@@ -21,8 +21,16 @@ export interface PeaksWindowData {
   timeZone: string;
   current: PeaksWindowBlock;
   prior: PeaksWindowBlock | null;
-  /** The local day of this org's oldest charge; null when it has none. */
+  /** The local day the record starts (never before `retentionFrom`); null when the org has no charge. */
   historyFrom: string | null;
+  /** Why there is no `prior` when compare was asked: its window would reach before the kept history. */
+  priorUnavailable?: "history" | null;
+  /** The oldest charge sits at the edge of what is kept, so the real start may be earlier. */
+  historyClipped?: boolean;
+  /** How many days the api keeps, the oldest day a window may start on, and the longest window: the picker limits itself from these, never from numbers of its own. */
+  retentionDays?: number;
+  retentionFrom?: string;
+  maxWindowDays?: number;
 }
 
 const DAY = 86_400_000;

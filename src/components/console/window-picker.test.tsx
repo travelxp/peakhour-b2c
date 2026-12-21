@@ -77,3 +77,22 @@ describe("WindowPicker in a business's zone", () => {
     h.query = "window=custom&from=2026-12-01&to=2026-12-10";
   });
 });
+
+describe("WindowPicker held to what the data can answer", () => {
+  it("min on the start date, and a start typed before it is clamped to it", async () => {
+    h.query = "window=custom&from=2026-12-01&to=2026-12-10";
+    await act(async () => root.render(<WindowPicker minDate="2026-11-20" />));
+    const from = container.querySelector("#window-from") as HTMLInputElement;
+    expect(from.min).toBe("2026-11-20");
+    type(from, "2026-01-01");
+    expect(String(h.replace.mock.calls.at(-1)?.[0])).toContain("from=2026-11-20");
+  });
+  it("a span longer than the maximum is cut: the end moves when the start was typed, the start when the end was", async () => {
+    h.query = "window=custom&from=2026-12-01&to=2026-12-10";
+    await act(async () => root.render(<WindowPicker maxDays={30} />));
+    type(container.querySelector("#window-from") as HTMLInputElement, "2026-01-01");
+    expect(String(h.replace.mock.calls.at(-1)?.[0])).toMatch(/from=2026-01-01.*to=2026-01-30/);
+    type(container.querySelector("#window-to") as HTMLInputElement, "2026-12-31");
+    expect(String(h.replace.mock.calls.at(-1)?.[0])).toMatch(/from=2026-12-02.*to=2026-12-31/);
+  });
+});

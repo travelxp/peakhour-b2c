@@ -10,7 +10,7 @@ import { act } from "react";
 const h = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_META_APP_ID = "1";
   process.env.NEXT_PUBLIC_META_ES_CONFIG_ID = "2";
-  return { get: vi.fn(), sw: vi.fn(), swOrg: vi.fn() };
+  return { get: vi.fn(), sw: vi.fn(), swOrg: vi.fn(), toastError: vi.fn(), noSwitch: false };
 });
 vi.mock("@/lib/api", () => ({
   api: { get: h.get, post: vi.fn() },
@@ -24,7 +24,12 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/hooks/use-facebook-sdk", () => ({ useFacebookSdk: () => "ready" }));
 vi.mock("@/providers/auth-provider", () => ({
-  useOptionalAuth: () => ({ business: { _id: "b1", name: "Table Story · Delhi" }, org: { _id: "o1", name: "Table Story" }, switchBusiness: h.sw, switchOrg: h.swOrg }),
+  useOptionalAuth: () => ({ business: { _id: "b1", name: "Table Story · Delhi" }, org: { _id: "o1", name: "Table Story" }, ...(h.noSwitch ? {} : { switchBusiness: h.sw, switchOrg: h.swOrg }) }),
+}));
+vi.mock("sonner", () => ({ toast: { error: h.toastError, success: vi.fn() } }));
+vi.mock("@/components/integrations/connect-target-dialog", async (orig) => ({
+  ...(await orig<typeof import("@/components/integrations/connect-target-dialog")>()),
+  WorkspacePickerDialog: ({ open }: { open: boolean }) => (open ? <div data-testid="workspace-picker">Switch business picker</div> : null),
 }));
 
 const { WhatsAppEmbeddedSignup } = await import("./whatsapp-embedded-signup");
@@ -54,6 +59,8 @@ beforeEach(() => {
   h.get.mockReset();
   h.sw.mockReset().mockResolvedValue(undefined);
   h.swOrg.mockReset().mockResolvedValue(undefined);
+  h.toastError.mockReset();
+  h.noSwitch = false;
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -103,6 +110,35 @@ describe("a store under another business", () => {
     expect(h.sw).toHaveBeenCalledWith("b9", { announce: true });
     expect(h.swOrg.mock.invocationCallOrder[0]!).toBeLessThan(h.sw.mock.invocationCallOrder[0]!);
     expect(targetReads()).toBeGreaterThan(before);
+  });
+  it("when the business switch fails AFTER the org switch changed the workspace, it says so where it survives, not 'Nothing changed'", async () => {
+    h.get.mockImplementation(async (path: string) => (path.includes("target-business") ? { ...other, orgId: "o2" } : { connected: false }));
+    h.sw.mockRejectedValue(new Error("no"));
+    await mount("tablestory.in");
+    await act(async () => byText(/Switch to Table Story · Kochi/)!.click());
+    await flush();
+    expect(h.swOrg).toHaveBeenCalledWith("o2");
+    expect(h.toastError).toHaveBeenCalledTimes(1);
+    expect(String(h.toastError.mock.calls[0]![0])).toContain("couldn’t open Table Story · Kochi");
+    expect(text()).not.toContain("Nothing changed");
+  });
+  it("when the first step fails nothing changed, and the card says so", async () => {
+    h.get.mockImplementation(async (path: string) => (path.includes("target-business") ? { ...other, orgId: "o2" } : { connected: false }));
+    h.swOrg.mockRejectedValue(new Error("no"));
+    await mount("tablestory.in");
+    await act(async () => byText(/Switch to Table Story · Kochi/)!.click());
+    await flush();
+    expect(h.sw).not.toHaveBeenCalled();
+    expect(h.toastError).not.toHaveBeenCalled();
+    expect(text()).toContain("Nothing changed");
+  });
+  it("with no session switch and no host picker, Switch opens the workspace picker (Connect is never off for good)", async () => {
+    h.noSwitch = true;
+    h.get.mockImplementation(async (path: string) => (path.includes("target-business") ? other : { connected: false }));
+    await mount("tablestory.in");
+    expect(host.querySelector('[data-testid="workspace-picker"]')).toBeNull();
+    await act(async () => byText(/Switch to Table Story · Kochi/)!.click());
+    expect(host.querySelector('[data-testid="workspace-picker"]')).not.toBeNull();
   });
   it("a store that belongs to the open business shows no warning and Connect is on", async () => {
     h.get.mockImplementation(async (path: string) => (path.includes("target-business") ? { ...other, matchesActive: true } : { connected: false }));

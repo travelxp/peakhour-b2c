@@ -29,6 +29,7 @@ import {
   getCapStatus,
   capRecoveryCta,
   spendableCap,
+  useCreditsWindowLimits,
 } from "@/hooks/use-credits";
 import { peaksPrice } from "@/lib/peaks-price-label";
 import {
@@ -367,6 +368,7 @@ export default function PeaksPage() {
   const capStatus = getCapStatus(balance);
   const noPlan = isNoPlan(balance);
   const zone = useTeamTimeZone();
+  const windowLimits = useCreditsWindowLimits();
 
   return (
     <PageShell width="standard">
@@ -381,7 +383,7 @@ export default function PeaksPage() {
         }
         actions={
           <Suspense fallback={null}>
-            <WindowPicker noFuture timeZone={zone} />
+            <WindowPicker noFuture timeZone={zone} minDate={windowLimits.minDate} maxDays={windowLimits.maxDays} />
           </Suspense>
         }
       />

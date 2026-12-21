@@ -97,3 +97,10 @@ describe("a channel's sales under its alias", () => {
     expect(salesCell(r, false, "linkedin")).toEqual({ kind: "number", value: 0 });
   });
 });
+
+describe("a failed leads read", () => {
+  it("is an error in every row, not Not counted", () => {
+    expect(leadsCell({ leads: null, leadsFailed: true }, false, "linkedin")).toEqual({ kind: "error" });
+    expect(leadsCell({ leads: null, leadsFailed: false }, false, "linkedin")).toEqual({ kind: "none", text: "Not counted" });
+  });
+});

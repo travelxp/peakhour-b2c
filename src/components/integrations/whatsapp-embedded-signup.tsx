@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { useFacebookSdk, type FacebookLoginResponse } from "@/hooks/use-facebook-sdk";
 import { Button } from "@/components/ui/button";
@@ -708,12 +709,20 @@ function WhatsAppEmbeddedSignupForBusiness({
     pollRef.current = setInterval(() => {
       if (completingRef.current) return; // the POST owns the outcome now
       if (popupRef.current && popupRef.current.closed) {
-        clearWatchdog(); // stops this poll + the watchdog
-        // a window Meta closed itself after FINISH or the code is a success still being finished, never "not connected"
+        // a window Meta closed itself after FINISH or the code is a success still being finished: the ids FINISH stored are still needed when the code callback arrives, so
+        // nothing is reset and the screen does not go idle. Only this poll stops (it has nothing left to watch); the callback finishes it, or the watchdog ends the wait.
         const finished = diagRef.current.sawFinish || diagRef.current.sawCode;
+        if (finished) {
+          if (pollRef.current) {
+            clearInterval(pollRef.current);
+            pollRef.current = null;
+          }
+          return;
+        }
+        clearWatchdog(); // stops this poll + the watchdog
         resetPieces();
         setPhase("idle");
-        if (!finished) setError(CONNECT_COPY.closed);
+        setError(CONNECT_COPY.closed);
       }
     }, 500);
   }, [sdkState, complete, flow]);
@@ -897,13 +906,24 @@ function WhatsAppEmbeddedSignupForBusiness({
                     return;
                   }
                   setSwitching(true);
+                  let orgChanged = false;
                   void (async () => {
                     // A business of another org: the org first, then the business (the org's own pick is not the one the store is under).
-                    if (target.orgId && activeOrgId && target.orgId !== activeOrgId && authSwitchOrg) await authSwitchOrg(target.orgId);
+                    if (target.orgId && activeOrgId && target.orgId !== activeOrgId && authSwitchOrg) {
+                      await authSwitchOrg(target.orgId);
+                      orgChanged = true;
+                    }
                     await authSwitch(target.businessId!, { announce: true });
                     setResolveTick((n) => n + 1);
                   })()
-                    .catch(() => setError("We couldn’t switch business. Nothing changed. Try again."))
+                    .catch(() => {
+                      if (orgChanged) {
+                        // The org switch already reloaded the page's workspace (this card is a new instance): say so where it survives, and where to finish.
+                        toast.error(`We switched to ${target.businessName ? `the workspace of ${target.businessName}` : "this store’s organization"}, but couldn’t open ${target.businessName ?? "its business"}. Choose it under Switch business, then connect again.`);
+                      } else {
+                        setError("We couldn’t switch business. Nothing changed. Try again.");
+                      }
+                    })
                     .finally(() => setSwitching(false));
                 }}
               >
@@ -934,9 +954,11 @@ function WhatsAppEmbeddedSignupForBusiness({
                 else setPickingBusiness(true);
               }}
             />
-            {!onSwitchBusiness && <WorkspacePickerDialog open={pickingBusiness} onClose={() => setPickingBusiness(false)} />}
           </div>
         )}
+
+        {/* The picker for every way of opening it: the no-shop line above and the wrong-business card (a host that is itself a modal brings its own). */}
+        {!onSwitchBusiness && <WorkspacePickerDialog open={pickingBusiness} onClose={() => setPickingBusiness(false)} />}
 
         {needsReauth && (
           <p role="alert" className="flex items-start gap-2 text-sm text-warning-on-tint">

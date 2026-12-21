@@ -1,4 +1,5 @@
 import type { MediaItem } from "@/lib/api/media";
+import { PREVIEW_COUNTS } from "@/lib/api/creative-studio";
 import { PRIVATE_NEEDS_PUBLIC } from "@/lib/drive/fit";
 
 // Kept local: importing studio-flow / studio-shortlist drags the Studio bundle into Drive.
@@ -12,8 +13,8 @@ const ceilToFive = (peaks: number): number => (peaks <= 0 ? 0 : Math.max(5, Math
 
 /** The rate-card row a plan that holds a reference photo bills per preview (api `creative/studio/constants.ts`, USE_CASE.reference). */
 export const VARIATION_USE_CASE = "creative.image_reference";
-/** How many previews a plan starts with (the Make page's middle choice, api DEFAULT_PREVIEW_COUNT). */
-export const VARIATION_PREVIEWS = 4;
+/** The most previews one press can make: the largest count Studio's Make page offers (read, not copied, so the ceiling follows Studio). */
+export const VARIATION_PREVIEWS = Math.max(...PREVIEW_COUNTS);
 
 /** A post takes a picture. (A video is not seeded into Create: its rules and poster need the upload path, so a video has no Use in a post here.) */
 export function canUseInPost(item: Pick<MediaItem, "kind">): boolean {
@@ -55,7 +56,7 @@ export function makeVariationsHref(item: Pick<MediaItem, "id" | "name" | "kind">
   return `${STUDIO_HOME}?${q.toString()}`;
 }
 
-/** What the button says at most: the previews a plan starts with at the reference row's price, rounded UP to the next 5. Undefined while the price is not known. */
+/** What the button says at most: the most previews a press can make at the reference row's price, rounded UP to the next 5. Undefined while the price is not known. */
 export function variationsCeiling(perPreview: number | undefined): number | undefined {
   if (perPreview === undefined || !(perPreview > 0)) return undefined;
   return ceilToFive(perPreview * VARIATION_PREVIEWS);

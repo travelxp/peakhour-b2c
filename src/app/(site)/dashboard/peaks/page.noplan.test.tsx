@@ -30,6 +30,7 @@ vi.mock("@/hooks/use-credits", async (orig) => ({
   useCreditsBalance: () => ({ data: h.loading ? undefined : h.balance, isLoading: h.loading }),
   useCreditsRateCard: () => ({ data: { useCases: [] }, isLoading: false }),
   useCreditsHistory: () => ({ data: undefined, isLoading: false }),
+  useCreditsWindowLimits: () => ({}),
 }));
 
 const { default: PeaksPage } = await import("./page");

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { canUseInPost, DOES_NOT_FIT, makeVariationsHref, NO_PUBLIC_LINK, useInPost, variationsCeiling } from "./file-actions";
+import { canUseInPost, DOES_NOT_FIT, makeVariationsHref, NO_PUBLIC_LINK, useInPost, VARIATION_PREVIEWS, variationsCeiling } from "./file-actions";
 import { PRIVATE_NEEDS_PUBLIC } from "./fit";
+import { PREVIEW_COUNTS } from "@/lib/api/creative-studio";
 
 describe("the file panel's doors out of Drive", () => {
   it("Make variations is for pictures only and carries the file as the reference", () => {
@@ -9,14 +10,18 @@ describe("the file panel's doors out of Drive", () => {
     expect(makeVariationsHref({ id: "d", name: "Menu", kind: "document" })).toBeNull();
   });
 
-  it("the most it can cost is 4 previews rounded UP to the next 5, and unknown stays unknown", () => {
-    expect(variationsCeiling(60)).toBe(240);
-    expect(variationsCeiling(58)).toBe(235);
+  it("the most it can cost is the most previews Studio offers, rounded UP to the next 5, and unknown stays unknown", () => {
+    expect(variationsCeiling(60)).toBe(360);
+    expect(variationsCeiling(58)).toBe(350); // 6 x 58 = 348
     expect(variationsCeiling(undefined)).toBeUndefined();
     expect(variationsCeiling(0)).toBeUndefined();
   });
 
   const img = { name: "A b", kind: "image" as const, visibility: "published" as const, publicUrl: "https://m/a.png" };
+  it("the ceiling follows Studio's largest preview count", () => {
+    expect(VARIATION_PREVIEWS).toBe(Math.max(...PREVIEW_COUNTS));
+    expect(VARIATION_PREVIEWS).toBeGreaterThan(4);
+  });
   it("a post takes a picture only, not a video or a document", () => {
     expect(canUseInPost({ kind: "image" })).toBe(true);
     expect(canUseInPost({ kind: "video" })).toBe(false);

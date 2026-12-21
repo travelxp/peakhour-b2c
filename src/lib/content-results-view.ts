@@ -89,9 +89,11 @@ export type ChannelCell = { kind: "number"; value: number } | { kind: "money"; s
  * One channel's Leads cell. A real 0 is said once the api counts leads for that app; an app that does not count them (a newsletter, TikTok, Threads) is "Not counted"; a read that failed
  * is an error, not a 0.
  */
-export function leadsCell(r: Pick<ContentResults, "leads"> | undefined, failed: boolean, channel: string): ChannelCell {
+export function leadsCell(r: Pick<ContentResults, "leads" | "leadsFailed"> | undefined, failed: boolean, channel: string): ChannelCell {
   if (failed) return { kind: "error" };
   if (!r) return { kind: "loading" };
+  // the api answered, but its leads read failed: an error with a retry, never "Not counted" (that is for an app nothing counts leads for)
+  if (r.leadsFailed) return { kind: "error" };
   const by = r.leads?.byChannel;
   if (!r.leads || !by || !(channel in by)) return { kind: "none", text: NOT_COUNTED };
   return { kind: "number", value: by[channel]! };

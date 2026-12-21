@@ -34,6 +34,7 @@ const data = (over: Record<string, unknown> = {}) => ({
   salesByWeek: [],
   leads: { now: 3, prev: null, byChannel: { linkedin: 3, facebook: 0, instagram: 0, x: 0 } },
   leadsReason: "",
+  leadsFailed: false,
   visitsReason: "Nothing counts visits yet",
   posts: [],
   ...over,
@@ -82,6 +83,16 @@ describe("Results by channel", () => {
     const li = row("LinkedIn")!;
     const retry = [...li.querySelectorAll("button")].find((b) => /try again|retry/i.test(b.textContent ?? ""));
     expect(retry).toBeDefined();
+    act(() => retry!.click());
+    expect(h.refetch).toHaveBeenCalled();
+  });
+  it("when the api's leads read failed, the Leads cell of every row is an error with a retry", async () => {
+    h.res = { data: data({ leads: null, leadsReason: "Leads from your posts could not be read just now", leadsFailed: true }), isError: false, refetch: h.refetch };
+    await mount();
+    const li = row("LinkedIn")!;
+    const retry = [...li.querySelectorAll("button")].find((b) => /try again|retry/i.test(b.textContent ?? ""));
+    expect(retry).toBeDefined();
+    expect(cells("LinkedIn").join("|")).not.toMatch(/Not counted\|[^|]*$/);
     act(() => retry!.click());
     expect(h.refetch).toHaveBeenCalled();
   });

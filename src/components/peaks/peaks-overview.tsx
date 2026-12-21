@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { ApiError } from "@/lib/api";
 import { ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { TrendChart } from "@/components/console/trend-chart";
@@ -48,12 +49,22 @@ export function PeaksOverview() {
   const noRecord = !!data?.prior && !priorHasRecord(data);
   const priorName = w.compareLabel.replace(/^vs /, "");
 
-  // The business's zone decides where a day starts: when it could not be read, say so and offer a retry rather than read the days in a guessed zone (or wait for ever).
-  if (clock.state === "failed") return <ErrorState what="your business's time zone" onRetry={clock.retry} />;
   if (balance.isError) return <ErrorState what="your Peaks" onRetry={() => void balance.refetch()} />;
   if (balance.isLoading) return <LoadingState shape="tiles" label="Loading Peaks" />;
 
-  const usedNa = win.isError ? "Peaks used could not be read" : undefined;
+  // The business's zone decides where a day starts: when it could not be read, the use figures say so with a retry (the balance does not depend on it and stays), rather than
+  // reading the days in a guessed zone or waiting for ever.
+  const zoneFailed = clock.state === "failed";
+  // A window the api refuses (older than its history, longer than it reads) is the person's to change, not a failure to retry: show the api's own sentence.
+  const refused = win.error instanceof ApiError && win.error.status === 400 ? win.error.message : null;
+  const usedNa = zoneFailed ? "Needs your business's time zone" : refused ? "This window cannot be shown" : win.isError ? "Peaks used could not be read" : undefined;
+  const failure = zoneFailed ? (
+    <ErrorState what="your business's time zone" onRetry={clock.retry} />
+  ) : refused ? (
+    <p role="alert" className="text-sm text-muted-foreground">{refused}</p>
+  ) : win.isError ? (
+    <ErrorState what="your Peaks use" onRetry={() => void win.refetch()} />
+  ) : null;
   return (
     <div className="grid gap-4">
       <TileGrid>
@@ -85,6 +96,11 @@ export function PeaksOverview() {
         />
       </TileGrid>
 
+      {data?.priorUnavailable === "history" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          There is no earlier window to compare with: Peaks history is kept for {data.retentionDays ?? 90} days.
+        </p>
+      )}
       {noRecord && data?.historyFrom && (
         <p role="status" className="text-sm text-muted-foreground">
           Peaks use is recorded from {dateLabel(`${data.historyFrom}T12:00:00.000Z`, "UTC")}, so there is nothing earlier to compare with.
@@ -97,8 +113,8 @@ export function PeaksOverview() {
           {data && <CardDescription>{range} · {fmt(data.current.total)} Peaks</CardDescription>}
         </CardHeader>
         <CardContent>
-          {win.isError ? (
-            <ErrorState what="your Peaks use" onRetry={() => void win.refetch()} />
+          {failure ? (
+            failure
           ) : !data ? (
             <LoadingState shape="chart" />
           ) : data.current.byPillar.length === 0 ? (
@@ -123,8 +139,8 @@ export function PeaksOverview() {
           {chart?.points.some((p) => p.prior !== undefined) && <CardDescription>Dashed: {priorName}</CardDescription>}
         </CardHeader>
         <CardContent>
-          {win.isError ? (
-            <ErrorState what="your Peaks use" onRetry={() => void win.refetch()} />
+          {failure ? (
+            failure
           ) : !data || !chart ? (
             <LoadingState shape="chart" />
           ) : data.current.total === 0 ? (

@@ -194,7 +194,7 @@ describe("the file panel", () => {
     expect(text).toContain("Use in a post");
     expect(text).toContain("Download");
     // 4 previews at the reference row's 58 = 232, shown as the next 5 up
-    expect(text).toContain("Make variations · up to 235 Peaks");
+    expect(text).toContain("Make variations · up to 350 Peaks");
     expect(html).toContain('href="/dashboard/studio?start=scratch&amp;reference=m9&amp;referenceName=Hamper"');
     expect(html).toContain("/dashboard/content/create?photo=https%3A%2F%2Fm.test%2Fa.png");
   });
