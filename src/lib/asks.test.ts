@@ -35,8 +35,11 @@ const keysOf = (items: Insight[], chip: Parameters<typeof topicsForChip>[1]) => 
 
 describe("answered of asked, where, the strip", () => {
   it("says only, all and none; nothing when the api measured nothing", () => {
-    expect(answeredHeadline({ count: 12, of: 41 })).toEqual({ text: "The assistant answered only 12 of 41", full: false });
-    expect(answeredHeadline({ count: 23, of: 23 })).toEqual({ text: "The assistant answered all 23", full: true });
+    expect(answeredHeadline({ count: 12, of: 41 })).toMatchObject({ text: "The assistant answered only 12 of 41", full: false });
+    expect(answeredHeadline({ count: 23, of: 23 })).toMatchObject({ text: "The assistant answered all 23", full: true });
+    expect(answeredHeadline({ count: Number.NaN, of: 18 })).toBeNull();
+    expect(answeredHeadline({ count: Number.POSITIVE_INFINITY, of: 18 })).toBeNull();
+    expect(answeredHeadline({ count: 99, of: 18 })).toMatchObject({ count: 18, of: 18, full: true });
     expect(answeredHeadline({ count: 0, of: 18 })?.text).toBe("The assistant answered none of 18");
     expect(answeredHeadline({ count: 30, of: 20 })?.text).toBe("The assistant answered all 20");
     expect(answeredHeadline(undefined)).toBeNull();

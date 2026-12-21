@@ -71,13 +71,13 @@ export function whereLine(where: Record<string, number> | undefined, names: Reco
     .join(" · ");
 }
 
-/** "The assistant answered only 12 of 41", "all 23", or null when the api measured nothing for the topic. */
-export function answeredHeadline(a: Insight["answered"]): { text: string; full: boolean } | null {
-  if (!a || !Number.isFinite(a.of) || a.of <= 0) return null;
+/** "The assistant answered only 12 of 41", "all 23", or null when the api measured nothing (or sent a number that is not one) for the topic. `count` is clamped to 0..of. */
+export function answeredHeadline(a: Insight["answered"]): { text: string; full: boolean; count: number; of: number } | null {
+  if (!a || !Number.isFinite(a.of) || a.of <= 0 || !Number.isFinite(a.count)) return null;
   const count = Math.min(Math.max(0, a.count), a.of);
-  if (count >= a.of) return { text: `The assistant answered all ${a.of.toLocaleString()}`, full: true };
-  if (count === 0) return { text: `The assistant answered none of ${a.of.toLocaleString()}`, full: false };
-  return { text: `The assistant answered only ${count.toLocaleString()} of ${a.of.toLocaleString()}`, full: false };
+  if (count >= a.of) return { text: `The assistant answered all ${a.of.toLocaleString()}`, full: true, count, of: a.of };
+  if (count === 0) return { text: `The assistant answered none of ${a.of.toLocaleString()}`, full: false, count, of: a.of };
+  return { text: `The assistant answered only ${count.toLocaleString()} of ${a.of.toLocaleString()}`, full: false, count, of: a.of };
 }
 
 /** The "Answered last month" strip: topics that were open and are now closed, newest asked first. */

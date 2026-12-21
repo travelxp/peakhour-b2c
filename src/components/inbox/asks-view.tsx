@@ -78,7 +78,7 @@ export function AsksView() {
   const data = state.data;
   const topics = topicsForChip(data.items, chip).filter((i) => topicMatches(i, search));
   // the api lists a store-information topic with its own request; the Knowledge row then counts only the questions that have no topic yet
-  const openGapTopics = data.items.filter((i) => i.type === "missing_store_info" && i.status === "open").length;
+  const openGapTopics = data.items.filter((i) => i.type === "missing_store_info" && i.status === "open" && Boolean(i.knowledgeRequestId)).length;
   const gaps = chip === "needs" ? knowledgeGapsRow({ knowledgeGaps: { count: Math.max(0, (data.knowledgeGaps?.count ?? 0) - openGapTopics), dismissible: false } }, openGapTopics > 0) : null;
   const strip = chip === "answered" ? [] : answeredStrip(data.items);
   return (
@@ -123,7 +123,7 @@ function TopicQueue({ topics, data, shop }: { topics: Insight[]; data: InsightsR
         <ItemList items={topics} itemKey={(t) => t.key} itemLabel={(t) => t.title} ariaLabel="Topics" selected={open?.key ?? null} onSelect={pick} renderItem={renderItem} />
       </div>
       <div data-slot="queue-detail" className="flex min-w-0 flex-col gap-3">
-        {open && <TopicDetail topic={open} data={data} shop={shop} />}
+        {open && <TopicDetail key={open.key} topic={open} data={data} shop={shop} />}
       </div>
     </div>
   );
@@ -185,7 +185,8 @@ function TopicDetail({ topic, data, shop }: { topic: Insight; data: InsightsResp
   const open = topic.status === "open";
   const headline = answeredHeadline(topic.answered);
   // a store-information topic is answered in place, on its own Knowledge request; any other topic's "Add an answer" opens Knowledge
-  const answerHere = open && topic.knowledgeRequestId !== undefined;
+  const requestId = topic.knowledgeRequestId ? topic.knowledgeRequestId : null;
+  const answerHere = open && requestId !== null;
   const answerOnKnowledge = open && !answerHere && primary.kind === "link" && !primary.external && topic.nextStep.kind === "knowledge";
   const pages = (topic.productPages ?? []).filter((p) => p.title.trim() !== "");
   const fixHref = pages.map((p) => adminUrl(shop, p.adminPath)).find((h): h is string => Boolean(h)) ?? null;
@@ -212,8 +213,8 @@ function TopicDetail({ topic, data, shop }: { topic: Insight; data: InsightsResp
         {topic.quotes && topic.quotes.length > 0 && (
           <Row label="What customers wrote">
             <ul className="space-y-1">
-              {topic.quotes.map((q) => (
-                <li key={q.text} className="text-muted-foreground">
+              {topic.quotes.map((q, qi) => (
+                <li key={`${qi}-${q.surface}`} className="text-muted-foreground">
                   <q>{q.text}</q>
                 </li>
               ))}
@@ -233,13 +234,13 @@ function TopicDetail({ topic, data, shop }: { topic: Insight; data: InsightsResp
           </Row>
         )}
       </dl>
-      {answerHere && composing && <AnswerBox requestId={topic.knowledgeRequestId!} question={topic.title} onDone={() => setComposing(false)} />}
+      {answerHere && composing && <AnswerBox key={requestId} requestId={requestId} question={topic.title} onDone={() => setComposing(false)} />}
       <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
         {answerHere && !composing && <Button size="sm" onClick={() => setComposing(true)}>Add an answer</Button>}
         {answerOnKnowledge && primary.kind === "link" && (
           <Button asChild size="sm"><Link href={primary.href} {...intent(primary.href)}>Add an answer</Link></Button>
         )}
-        {open && primary.kind === "link" && !primary.external && !answerOnKnowledge && (
+        {open && !answerHere && primary.kind === "link" && !primary.external && !answerOnKnowledge && (
           <Button asChild size="sm"><Link href={primary.href} {...intent(primary.href)}>{primary.label}</Link></Button>
         )}
         {open && primary.kind === "link" && primary.external && (
@@ -264,7 +265,7 @@ function TopicDetail({ topic, data, shop }: { topic: Insight; data: InsightsResp
             size="sm"
             variant="ghost"
             disabled={notNowPending}
-            onClick={() => (topic.knowledgeRequestId ? kbDismiss.mutate(topic.knowledgeRequestId) : dismissal.mutate({ key: topic.key }))}
+            onClick={() => (requestId ? kbDismiss.mutate(requestId) : dismissal.mutate({ key: topic.key }))}
           >
             Not now
           </Button>
@@ -323,7 +324,7 @@ function AnsweredStrip({ items }: { items: Insight[] }) {
                 <span className="font-medium">{i.title}</span>
                 {i.closedNote && <span className="text-muted-foreground"> · {i.closedNote}</span>}
               </span>
-              {i.answered && a && <span className="tabular-nums text-muted-foreground">{Math.min(i.answered.count, i.answered.of).toLocaleString()} of {i.answered.of.toLocaleString()}</span>}
+              {a && <span className="tabular-nums text-muted-foreground">{a.count.toLocaleString()} of {a.of.toLocaleString()}</span>}
             </li>
           );
         })}

@@ -27,6 +27,7 @@ const response = (items: unknown[], over: Record<string, unknown> = {}) => ({ wi
 
 let root: Root | null = null;
 let host: HTMLElement;
+let client: QueryClient;
 beforeEach(() => {
   h.search = "";
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
@@ -42,7 +43,7 @@ afterEach(() => {
 async function show(data: unknown) {
   h.get.mockResolvedValue(data);
   h.post.mockResolvedValue({});
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -132,5 +133,68 @@ describe("the topic page as drawn", () => {
     for (let i = 0; i < 100 && !button("Try again"); i++) await act(async () => void (await new Promise((r) => setTimeout(r, 10))));
     expect(button("Try again")).toBeDefined();
     expect(host.textContent).not.toContain("Nothing needs an answer");
+  });
+});
+
+describe("round-1 review", () => {
+  const countOf = (label: string) => [...host.querySelectorAll("button, a")].filter((b) => b.textContent?.trim() === label).length;
+  const second = () => item({ key: "returns", title: "Returns policy", knowledgeRequestId: "req2" });
+  const type = async (el: HTMLTextAreaElement, text: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, text);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  it("1. a store topic has ONE Add an answer control, not two", async () => {
+    await show(response([item()]));
+    expect(countOf("Add an answer")).toBe(1);
+  });
+  it("2. an answer typed for one topic does not follow the merchant to the next topic, and nor does its error", async () => {
+    await show(response([item(), second()]));
+    await click(button("Add an answer"));
+    const box = host.querySelector('textarea[aria-label^="Your answer"]') as HTMLTextAreaElement;
+    // an empty save leaves its error showing, and the merchant then types an answer and moves to the next topic without saving
+    await click(button("Save answer"));
+    expect(host.textContent).toContain("Write the answer first.");
+    await type(box, "Order by 20 Dec.");
+    h.search = "item=returns";
+    act(() => root!.render(<QueryClientProvider client={client}><AsksView /></QueryClientProvider>));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+    expect(host.textContent).toContain("Returns policy");
+    expect(host.querySelector('textarea[aria-label^="Your answer"]')).toBeNull();
+    await click(button("Add an answer"));
+    expect((host.querySelector('textarea[aria-label^="Your answer"]') as HTMLTextAreaElement).value).toBe("");
+    expect(host.querySelector('[data-slot="answer-box"] [role="alert"]')).toBeNull();
+  });
+  it("3. an empty request id is no request: the topic is not answered in place and Not now is an insight dismissal", async () => {
+    await show(response([item({ key: "size:table", type: "missing_product_info", knowledgeRequestId: "", productPages: undefined, nextStep: { label: "Add the size", kind: "knowledge" } })]));
+    expect(host.querySelector('[data-slot="answer-box"]')).toBeNull();
+    // its Add an answer is the Knowledge link, not an in-place box on a request that does not exist
+    expect(button("Add an answer")?.getAttribute("href")).toContain("tab=knowledge");
+    await click(button("Not now"));
+    expect(h.post).toHaveBeenCalledWith("/v1/insights/size%3Atable/dismiss");
+    expect(h.post).not.toHaveBeenCalledWith(expect.stringContaining("/v1/kb/requests/"));
+  });
+  it("5. an open store topic WITHOUT a request is not taken off the Knowledge row", async () => {
+    await show(response([item({ knowledgeRequestId: undefined })], { knowledgeGaps: { count: 3, dismissible: false } }));
+    expect(host.textContent).not.toContain("more questions to answer");
+  });
+  it("8. an answered count that is not a number is not shown, and one past the asks is clamped", async () => {
+    await show(response([item({ answered: { count: null, of: 41 } })]));
+    expect(host.textContent).not.toContain("The assistant answered");
+    await act(async () => root!.unmount());
+    document.body.innerHTML = "";
+    await show(response([item(), item({ key: "eggless", title: "Is the hamper eggless?", status: "closed", answered: { count: 99, of: 23 }, knowledgeRequestId: undefined }), item({ key: "nuts", title: "Nut free?", status: "closed", answered: { count: null, of: 23 }, knowledgeRequestId: undefined })]));
+    const strip = host.querySelector('[data-slot="answered-strip"]')!;
+    expect(strip.textContent).toContain("23 of 23");
+    expect(strip.textContent).not.toContain("99");
+    expect(strip.textContent).not.toContain("null of");
+  });
+  it("9. two quotes never share a React key (no duplicate-key warning)", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await show(response([item({ quotes: [{ text: "Will it arrive by Christmas?", surface: "whatsapp" }, { text: "Will it arrive by Christmas?", surface: "whatsapp" }] })]));
+    expect(err.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
+    err.mockRestore();
   });
 });
