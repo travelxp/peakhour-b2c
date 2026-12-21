@@ -19,7 +19,7 @@ export const consolePaths = {
   assistantOutcomes: (days: 7 | 28 | 30) => `${COMMERCE}/assistant/outcomes?window=${days}`,
   assistantWhere: `${COMMERCE}/assistant/where`,
   /** The same `window` the outcomes tile reads, so the tab and the tile are one number. */
-  assistantLeftToConfirm: (days: 7 | 28 | 30) => `${COMMERCE}/assistant/left-to-confirm?window=${days}`,
+  assistantLeftToConfirm: (days: 7 | 28 | 30, offset = 0) => `${COMMERCE}/assistant/left-to-confirm?window=${days}${offset > 0 ? `&offset=${offset}` : ""}`,
   assistantChatSetAside: `${COMMERCE}/assistant/left-to-confirm/set-aside`,
   assistantChatAnswer: `${COMMERCE}/assistant/left-to-confirm/answer`,
   assistantStoreChat: `${COMMERCE}/assistant/store-chat`,
@@ -108,7 +108,7 @@ export interface OutcomeFigure {
   comparable: number | null;
   reason?: string;
 }
-/** One chat the assistant promised to check (`GET /commerce/assistant/left-to-confirm`): the tile's own list. */
+/** One chat the assistant promised to check (`GET /commerce/assistant/left-to-confirm`): the tile's own list. WhatsApp chats are in it as well as the website's. */
 export interface LeftToConfirmItem {
   threadId: string;
   askedAt: string;
@@ -116,15 +116,31 @@ export interface LeftToConfirmItem {
   /** The knowledge request this chat raised; null when it raised none. */
   requestId: string | null;
   state: "open" | "answered" | "set_aside";
+  /** How many OTHER chats of the window raised the same request. "Not now" sets only this chat aside; the request closes when every one of them is. */
+  alsoAsked?: number;
+}
+
+/** An open knowledge request no chat of the window is linked to (any channel, any age): "Still open from earlier". */
+export interface StillOpenRequest {
+  requestId: string;
+  question: string;
+  timesAsked: number;
+  lastAskedAt: string | null;
 }
 
 export interface LeftToConfirm {
   window: { days: number; start: string; end: string };
   /** Every chat in the window: the "Left to confirm" tile's count. */
   total: number;
-  /** Of the items listed (the newest 100), those still to answer. */
+  /** Of ALL the chats of the window (not only the page), those still to answer. */
   toAnswer: number;
+  /** Open first, then answered and set aside; `page` says which part of the list this is. */
   items: LeftToConfirmItem[];
+  page?: { offset: number; limit: number; hasMore: boolean };
+  /** Open requests no chat of the window is linked to. */
+  stillOpen?: { total: number; items: StillOpenRequest[] };
+  /** What the tab says is open (and the Insights row counts): `toAnswer` plus `stillOpen.total`. */
+  openTotal?: number;
 }
 
 export interface AssistantOutcomes {

@@ -29,7 +29,7 @@ import {
 } from "@/hooks/use-knowledge-base";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
 import { useAnswerChat, useLeftToConfirm, useSetChatAside } from "@/hooks/use-commerce-console";
-import type { LeftToConfirmItem } from "@/lib/api/commerce-console";
+import type { LeftToConfirm, LeftToConfirmItem, StillOpenRequest } from "@/lib/api/commerce-console";
 import {
   APPROVED_LINE,
   EMPTY_FORM,
@@ -41,6 +41,8 @@ import {
   answerToPayload,
   chatAskedLine,
   leftToConfirmLine,
+  sharedAsideNote,
+  stillOpenLine,
   approveState,
   basedOnLine,
   channelLabel,
@@ -130,7 +132,8 @@ export function UnansweredTab() {
     );
   }
   if (!data) return null;
-  if (data.total === 0) {
+  const still = data.stillOpen?.items ?? [];
+  if (data.total === 0 && still.length === 0) {
     return (
       <div className="space-y-2">
         <p data-kb-questions className="flex flex-wrap items-center gap-2 text-sm">
@@ -142,17 +145,63 @@ export function UnansweredTab() {
     );
   }
   return (
-    <section aria-label="Left to confirm" className="space-y-3">
-      <p data-kb-questions className="text-sm text-muted-foreground">
-        {leftToConfirmLine(data)} Add an answer so it can give it next time.
-      </p>
-      <PlanIdeasLine />
+    <section aria-label="Left to confirm" className="space-y-6">
+      <div className="space-y-3">
+        <p data-kb-questions className="text-sm text-muted-foreground">
+          {leftToConfirmLine(data)} Add an answer so it can give it next time.
+        </p>
+        <PlanIdeasLine />
+        <ChatsPage days={COMMERCE_WINDOW_DAYS} offset={0} first={data} />
+      </div>
+      {still.length > 0 && (
+        <div aria-label="Still open from earlier" className="space-y-3">
+          <h2 className="text-base font-semibold">Still open from earlier</h2>
+          <p data-kb-still-open className="text-sm text-muted-foreground">{stillOpenLine(still.length)}</p>
+          <ul className="space-y-3">
+            {still.map((r) => (
+              <QuestionCard key={r.requestId} request={stillOpenAsRequest(r)} answerLabel="Add an answer" dismissLabel="Not now" />
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The api's still-open row in the shape the question card draws. */
+function stillOpenAsRequest(r: StillOpenRequest): KbRequest {
+  return { id: r.requestId, question: r.question, timesAsked: r.timesAsked, lastAskedAt: r.lastAskedAt, createdAt: null, status: "open", answeredEntryId: null };
+}
+
+/** One page of the list (open chats first, then the answered and set-aside ones) and, while there is more, the button that reads the next. `first` is the page already read for offset 0. */
+function ChatsPage({ days, offset, first }: { days: 7 | 28 | 30; offset: number; first?: LeftToConfirm }) {
+  const [more, setMore] = useState(false);
+  const own = useLeftToConfirm(days, offset);
+  const q = first ? { data: first, isLoading: false, isError: false, refetch: own.refetch } : own;
+  if (q.isLoading) return <Skeleton className="h-16 w-full" />;
+  if (q.isError || !q.data) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        Couldn&apos;t load more of the list.
+        <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Try again</Button>
+      </div>
+    );
+  }
+  const next = q.data.page?.hasMore ? q.data.page.offset + q.data.page.limit : null;
+  return (
+    <>
       <ul className="space-y-3">
-        {data.items.map((c) => (
+        {q.data.items.map((c) => (
           <ChatCard key={c.threadId} chat={c} />
         ))}
       </ul>
-    </section>
+      {next !== null && !more && (
+        <Button size="sm" variant="outline" onClick={() => setMore(true)}>
+          Show more
+        </Button>
+      )}
+      {next !== null && more && <ChatsPage days={days} offset={next} />}
+    </>
   );
 }
 
@@ -214,6 +263,7 @@ function ChatCard({ chat }: { chat: LeftToConfirmItem }) {
               Not now
             </Button>
           </div>
+          {sharedAsideNote(chat.alsoAsked ?? 0) && <p className="text-xs text-muted-foreground">{sharedAsideNote(chat.alsoAsked ?? 0)}</p>}
         </CardContent>
       </Card>
     </li>

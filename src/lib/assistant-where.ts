@@ -40,9 +40,9 @@ export interface AssistantWhere {
   themeEditorUrl?: string | null;
   themeEditorAddBlockUrl?: string | null;
   assistantMembersOnly?: boolean;
-  /** WhatsApp's number (last four digits only) and when Peakhour last checked its health; null when there is no number to name. */
   /** An Instagram account is connected for this business; null when the api could not read it. The Instagram row is drawn only on true. */
   instagramConnected?: boolean | null;
+  /** WhatsApp's number (last four digits only) and when Peakhour last checked its health; null when there is no number to name. */
   whatsappNumber?: { maskedNumber: string | null; checkedAt: string | null } | null;
 }
 

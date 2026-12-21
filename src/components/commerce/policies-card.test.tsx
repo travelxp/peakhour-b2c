@@ -39,4 +39,16 @@ describe("What it knows", () => {
     h.policies = { shipping: [row("s1", [], "e-very-old")] };
     expect(renderToStaticMarkup(<PoliciesCard />)).toContain("Words of e-very-old");
   });
+
+  it("names the market(s) next to the words of a policy that is only for some markets", () => {
+    h.policies = { returns: [row("r1", ["IN", "GB"], "e-in")] };
+    const out = renderToStaticMarkup(<PoliciesCard />);
+    expect(out).toContain("For IN, GB: ");
+    expect(out).toContain("Words of e-in");
+  });
+
+  it("an every-market policy names no market", () => {
+    h.policies = { returns: [row("r2", [], "e-all")] };
+    expect(renderToStaticMarkup(<PoliciesCard />)).not.toContain("For ");
+  });
 });

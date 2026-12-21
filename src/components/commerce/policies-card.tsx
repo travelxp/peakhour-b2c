@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ErrorState } from "@/components/console/page-states";
 import { useKbEntryCount } from "@/hooks/use-kb-lists";
 import { useKbEntry, useKbPolicies } from "@/hooks/use-knowledge-base";
-import { policyLabel, policyStatus, policyStatusLine, type PolicyRow, type PolicyType } from "@/lib/policy-builder";
+import { marketsLine, policyLabel, policyStatus, policyStatusLine, type PolicyRow, type PolicyType } from "@/lib/policy-builder";
 import { answersCountLine, excerptOf, pickPolicyRow } from "@/lib/assistant-tabs";
 
 /** "What it knows" on Commerce › Shopper assistant: each policy, whether it is live, and the start of what it says; the count of answers in the knowledge base. */
@@ -42,10 +42,19 @@ export function PoliciesCard() {
   );
 }
 
-/** The start of what a live policy says: the active entry of its first active row (the every-market one first), read BY ID, so it never depends on the list's first page. */
+/**
+ * The start of what a live policy says: the active entry of its first active row (the every-market one first), read BY ID, so it never depends on the list's first page.
+ * ★A row for a few markets names them ("For GB, IN"): an excerpt that applies to some countries must not read as the store's rule for all.
+ */
 function PolicyWords({ rows, fallback }: { rows: PolicyRow[] | undefined; fallback: string }) {
-  const id = pickPolicyRow(rows)?.activeEntryId ?? null;
-  const entry = useKbEntry(id);
+  const row = pickPolicyRow(rows);
+  const entry = useKbEntry(row?.activeEntryId ?? null);
   const words = entry.data?.entry.content;
-  return <span className="text-micro text-muted-foreground">{words ? excerptOf(words) : fallback}</span>;
+  if (!words) return <span className="text-micro text-muted-foreground">{fallback}</span>;
+  return (
+    <span className="text-micro text-muted-foreground">
+      {row && row.markets.length > 0 && <b className="font-medium text-foreground">{marketsLine(row.markets)}: </b>}
+      {excerptOf(words)}
+    </span>
+  );
 }

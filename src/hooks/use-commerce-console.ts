@@ -16,6 +16,7 @@ import {
   type VendorTerm,
 } from "@/lib/api/commerce-console";
 import type { AssistantWhere } from "@/lib/assistant-where";
+import { useRefreshKnowledge } from "@/hooks/use-knowledge-base";
 
 /**
  * Hooks over the Commerce Console's phase-3 endpoints (adapter: `@/lib/api/commerce-console`). Each read is keyed by org, business and the active store,
@@ -51,39 +52,37 @@ export function useAssistantOutcomes(days: 7 | 28 | 30) {
   return useQuery<AssistantOutcomes>({ queryKey: [CONSOLE_KEY, "assistant", days, ...key], queryFn: () => api.get<AssistantOutcomes>(store.path(consolePaths.assistantOutcomes(days))), enabled, ...READ });
 }
 
-/** The chats behind the "Left to confirm" tile: ONE list for the tile and the tab (`GET /commerce/assistant/left-to-confirm`). */
-export function useLeftToConfirm(days: 7 | 28 | 30) {
+/** The chats behind the "Left to confirm" tile: ONE list for the tile and the tab (`GET /commerce/assistant/left-to-confirm`), a page of it from `offset`. */
+export function useLeftToConfirm(days: 7 | 28 | 30, offset = 0) {
   const { store, enabled, key } = useScope();
-  return useQuery<LeftToConfirm>({ queryKey: [CONSOLE_KEY, "left-to-confirm", days, ...key], queryFn: () => api.get<LeftToConfirm>(store.path(consolePaths.assistantLeftToConfirm(days))), enabled, staleTime: 60_000, retry: false });
+  return useQuery<LeftToConfirm>({ queryKey: [CONSOLE_KEY, "left-to-confirm", days, offset, ...key], queryFn: () => api.get<LeftToConfirm>(store.path(consolePaths.assistantLeftToConfirm(days, offset))), enabled, staleTime: 60_000, retry: false });
 }
 
-/** "Not now" on a chat: kept on the chat (and the open request it raised is closed), so it holds on the next visit. */
+/** "Not now" on a chat: kept on the chat (the request it raised closes only when every chat linked to it is set aside). Refreshes what every other knowledge mutation refreshes. */
 export function useSetChatAside() {
   const { store } = useScope();
-  const qc = useQueryClient();
+  const refresh = useRefreshKnowledge();
   return useMutation({
-    mutationFn: (threadId: string) => api.post<{ state: string }>(store.path(consolePaths.assistantChatSetAside), { threadId }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: [CONSOLE_KEY, "left-to-confirm"] }),
+    mutationFn: (threadId: string) => api.post<{ state: string; requestClosed?: boolean }>(store.path(consolePaths.assistantChatSetAside), { threadId }),
+    onSuccess: refresh,
   });
 }
 
-/** "Add an answer" on a chat: writes the entry and marks the chat answered. The knowledge lists and the tile are read again. */
+/** "Add an answer" on a chat: writes the entry and marks the chat answered. Refreshes what every other knowledge mutation refreshes (entries, requests, suggestions, findings, Insights, this list). */
 export function useAnswerChat() {
   const { store } = useScope();
-  const qc = useQueryClient();
+  const refresh = useRefreshKnowledge();
   return useMutation({
     mutationFn: ({ threadId, content }: { threadId: string; content: string }) => api.post<{ entry: unknown }>(store.path(consolePaths.assistantChatAnswer), { threadId, content }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: [CONSOLE_KEY, "left-to-confirm"] });
-      for (const k of ["kb-entries", "kb-requests", "kb-suggestions"]) void qc.invalidateQueries({ queryKey: [k] });
-    },
+    onSuccess: refresh,
   });
 }
 
 /** Where the assistant is on: the api's one status plus the theme links (`GET /commerce/assistant/where`). */
 export function useAssistantWhere() {
   const { store, enabled, key } = useScope();
-  return useQuery<AssistantWhere>({ queryKey: [CONSOLE_KEY, "assistant-where", ...key], queryFn: () => api.get<AssistantWhere>(store.path(consolePaths.assistantWhere)), enabled, staleTime: 60_000, retry: false });
+  // only for a business with a connected store: the api answers 400 "No active store" otherwise, and the page would read that as a failed read
+  return useQuery<AssistantWhere>({ queryKey: [CONSOLE_KEY, "assistant-where", ...key], queryFn: () => api.get<AssistantWhere>(store.path(consolePaths.assistantWhere)), enabled: enabled && store.store !== null, staleTime: 60_000, retry: false });
 }
 
 /**

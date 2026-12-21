@@ -456,9 +456,23 @@ export function chatAskedLine(askedAt: string): string {
   return Number.isNaN(d.getTime()) ? "Asked recently" : `Asked on ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
 }
 
-/** The tab's first line: the tile's count, and how many are still to answer among the ones listed. */
-export function leftToConfirmLine(d: { total: number; toAnswer: number; items: unknown[]; window: { days: number } }): string {
+/**
+ * The tab's first line: the tile's count, and ALWAYS how many of the window's chats are still to answer ("1 is still to answer", "2 are", none). The requests still open from earlier are their own
+ * section below the list, with their own line (`stillOpenLine`).
+ */
+export function leftToConfirmLine(d: { total: number; toAnswer: number; window: { days: number } }): string {
   const chats = `${d.total} ${d.total === 1 ? "chat" : "chats"} in the last ${d.window.days} days where the assistant told the shopper it would check.`;
-  if (d.items.length < d.total) return `${chats} The newest ${d.items.length} are listed.`;
-  return d.toAnswer === 0 ? `${chats} All are answered or set aside.` : `${chats} ${d.toAnswer} still to answer.`;
+  const left = d.toAnswer === 0 ? "None are still to answer." : d.toAnswer === 1 ? "1 is still to answer." : `${d.toAnswer} are still to answer.`;
+  return `${chats} ${left}`;
+}
+
+/** The line over "Still open from earlier": questions shoppers asked, on any channel and of any age, that no chat of the window holds. */
+export function stillOpenLine(n: number): string {
+  return `${n} ${n === 1 ? "question" : "questions"} shoppers asked earlier (or on another channel) ${n === 1 ? "is" : "are"} still open. Add an answer, or set ${n === 1 ? "it" : "them"} aside.`;
+}
+
+/** Said under "Not now" on a chat that others also asked: it sets only THIS chat aside, and the question closes when every chat that asked it is. */
+export function sharedAsideNote(alsoAsked: number): string | null {
+  if (!Number.isInteger(alsoAsked) || alsoAsked <= 0) return null;
+  return `${alsoAsked === 1 ? "1 other chat" : `${alsoAsked} other chats`} asked this too. "Not now" sets only this chat aside; the question stays open until every chat that asked it is set aside.`;
 }
