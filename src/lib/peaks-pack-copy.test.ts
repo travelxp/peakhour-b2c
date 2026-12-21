@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { blockedCopy, cardBlockedCopy, cardReason, packReason, packRefusalShownAsIs } from "./peaks-pack-copy";
+import { blockedCopy, buyConfirmCopy, cardBlockedCopy, cardReason, packReason, packRefusalShownAsIs } from "./peaks-pack-copy";
 import type { PackBlockedReason, PeaksPack } from "@/hooks/use-peaks-packs";
 
 /**
@@ -89,5 +89,18 @@ describe("pack-checkout refusals shown as written", () => {
 
   it("an unknown code falls through to the shared handler", () => {
     expect(packRefusalShownAsIs("UNKNOWN")).toBe(false);
+  });
+});
+
+describe("the Buy confirm (as drawn)", () => {
+  it("names the pack and price, what the balance becomes, and the Pay button", () => {
+    expect(buyConfirmCopy({ credits: 15_000 }, "₹1,299.00", 18_420)).toEqual({
+      title: "Buy 15,000 Peaks for ₹1,299.00?",
+      what: "₹1,299.00 is charged now. Your balance goes from 18,420 to 33,420 Peaks. The invoice appears in Billing.",
+      confirm: "Pay ₹1,299.00",
+    });
+  });
+  it("leaves the balance sentence out when there is no balance to say it from", () => {
+    expect(buyConfirmCopy({ credits: 5_000 }, "₹499.00", undefined).what).toBe("₹499.00 is charged now. The invoice appears in Billing.");
   });
 });

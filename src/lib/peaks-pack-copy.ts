@@ -113,3 +113,16 @@ const BUYER_FACING_CODES = new Set([
 export function packRefusalShownAsIs(code: string): boolean {
   return BUYER_FACING_CODES.has(code);
 }
+
+/**
+ * What the Buy confirm says (prototype, Account > Peaks): the question names the pack and its price, then what happens now and what the balance becomes.
+ * `remaining` is undefined when there is no metered balance to say it from; the balance sentence is left out then, never guessed.
+ */
+export function buyConfirmCopy(pack: { credits: number }, price: string, remaining: number | undefined): { title: string; what: string; confirm: string } {
+  const n = (v: number) => v.toLocaleString("en-US");
+  return {
+    title: `Buy ${n(pack.credits)} Peaks for ${price}?`,
+    what: `${price} is charged now. ${remaining !== undefined ? `Your balance goes from ${n(remaining)} to ${n(remaining + pack.credits)} Peaks. ` : ""}The invoice appears in Billing.`,
+    confirm: `Pay ${price}`,
+  };
+}

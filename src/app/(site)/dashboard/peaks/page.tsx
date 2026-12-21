@@ -36,7 +36,7 @@ import {
   confirmPackPurchase,
   type PeaksPack,
 } from "@/hooks/use-peaks-packs";
-import { cardReason, packReason, packRefusalShownAsIs } from "@/lib/peaks-pack-copy";
+import { buyConfirmCopy, cardReason, packReason, packRefusalShownAsIs } from "@/lib/peaks-pack-copy";
 import { bestValueKey, perThousandLabel } from "@/lib/peaks-pack-unit-price";
 import type { CheckoutResult } from "@/components/upgrade/payment-modal";
 import { PaymentModal } from "@/components/upgrade/payment-modal-lazy";
@@ -48,6 +48,9 @@ import { ShopperCapCard } from "@/components/dashboard/shopper-cap-card";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { PeaksOverview } from "@/components/peaks/peaks-overview";
+import { LoadingState } from "@/components/console/page-states";
+import { WindowPicker } from "@/components/console/window-picker";
+import { useTeamTimeZone } from "@/hooks/use-inbox-desk";
 
 // ── Formatting helpers ────────────────────────────────────────────────────
 
@@ -76,7 +79,7 @@ function fmtPrice(amount: string, currency: string): string {
 
 // ── Buy more Peaks ─────────────────────────────────────────────────────────
 
-function BuyPeaks({ noPlan = false, balanceLoading = false }: { noPlan?: boolean; /** The balance is not known yet: buying waits, so a no-plan business never sees a live Buy that turns off a moment later. */ balanceLoading?: boolean }) {
+function BuyPeaks({ noPlan = false, balanceLoading = false, remaining }: { noPlan?: boolean; /** The balance is not known yet: buying waits, so a no-plan business never sees a live Buy that turns off a moment later. */ balanceLoading?: boolean; /** Peaks left now: the confirm says what the balance becomes. Undefined when there is no metered balance to say it from. */ remaining?: number }) {
   const qc = useQueryClient();
   const search = useSearchParams();
   const { data, isLoading, isError } = usePeaksPacks();
@@ -263,12 +266,12 @@ function BuyPeaks({ noPlan = false, balanceLoading = false }: { noPlan?: boolean
       <ConfirmAction
         open={confirming !== null}
         onOpenChange={(o) => { if (!o) setConfirming(null); }}
-        title={confirming ? `Buy ${fmtPeaks(confirming.credits)} Peaks?` : "Buy Peaks?"}
-        what={confirming ? `You pay ${fmtPrice(confirming.amount, confirming.currency)} once and ${confirming.credits.toLocaleString()} Peaks are added to your balance.` : ""}
-        stops="Bought Peaks do not expire. They are used after your monthly allowance."
+        title={confirming ? buyConfirmCopy(confirming, fmtPrice(confirming.amount, confirming.currency), remaining).title : "Buy Peaks?"}
+        what={confirming ? buyConfirmCopy(confirming, fmtPrice(confirming.amount, confirming.currency), remaining).what : ""}
+        stops="Bought Peaks do not expire. They are used after your monthly Peaks."
         cost={confirming ? `${fmtPrice(confirming.amount, confirming.currency)}, charged to your payment method` : undefined}
-        confirmLabel={confirming ? `Yes, pay ${fmtPrice(confirming.amount, confirming.currency)}` : "Pay"}
-        cancelLabel="Not now"
+        confirmLabel={confirming ? buyConfirmCopy(confirming, fmtPrice(confirming.amount, confirming.currency), remaining).confirm : "Pay"}
+        cancelLabel="Cancel"
         onConfirm={() => { if (confirming) void start(confirming.key); }}
       />
 
@@ -362,18 +365,23 @@ export default function PeaksPage() {
   const { data: rateCard, isLoading: rateLoading } = useCreditsRateCard();
   const capStatus = getCapStatus(balance);
   const noPlan = isNoPlan(balance);
+  const zone = useTeamTimeZone();
 
   return (
     <PageShell width="standard">
-      {/* The tiles, the by-pillar chart and the by-week chart are for the current period (the balance resets monthly); the
-          window picker is not used here because the balance and the charge record are period-based, not window-based. */}
+      {/* The window picker (7d, 28d, 90d, Custom, and the compare switch) drives the tiles and the two charts. The balance is always today's; the charge record below is the whole record. */}
       <PageHeader
         icon={<Zap className="mt-0.5 size-6" />}
         title="Peaks"
         description={
           noPlan
-            ? "Peaks pay for the work Peakhour does: drafts, replies, images and checks. Your Peaks are available once a subscription is active. Figures are for this month."
-            : "Peaks pay for the work Peakhour does: drafts, replies, images and checks. Figures are for this month and reset on your billing date."
+            ? "Peaks pay for the work Peakhour does: drafts, replies, images and checks. Your Peaks are available once a subscription is active."
+            : `Peaks pay for the work Peakhour does: drafts, replies, images and checks. ${balance && !balance.unlimited && balance.hardCap > 0 ? `Your subscription adds ${balance.hardCap.toLocaleString("en-US")} each month.` : "Your subscription adds its Peaks each month."}`
+        }
+        actions={
+          <Suspense fallback={null}>
+            <WindowPicker noFuture timeZone={zone} />
+          </Suspense>
         }
       />
 
@@ -413,13 +421,15 @@ export default function PeaksPage() {
         </div>
       ) : null}
 
-      {/* Tiles, Peaks by pillar, Peaks by week. */}
-      <PeaksOverview />
+      {/* Tiles, Peaks used by pillar, Peaks used by week, for the window the picker chose (it reads the address). */}
+      <Suspense fallback={<LoadingState shape="tiles" label="Loading Peaks" />}>
+        <PeaksOverview />
+      </Suspense>
 
       {/* ── Buy packs ─────────────────────────────────────────────── */}
       {/* Suspense: BuyPeaks reads useSearchParams (the ?pack= deep link and Stripe's ?session_id= return), which Next requires a boundary for. */}
       <Suspense fallback={null}>
-        <BuyPeaks noPlan={noPlan} balanceLoading={balanceLoading} />
+        <BuyPeaks noPlan={noPlan} balanceLoading={balanceLoading} remaining={balance && !balance.unlimited && balance.state !== "no_plan" ? balance.remaining : undefined} />
       </Suspense>
 
         {/* ── Rate card ─────────────────────────────────────────────── */}

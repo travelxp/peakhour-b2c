@@ -14,6 +14,8 @@ vi.mock("@/components/upgrade/payment-modal-lazy", () => ({ PaymentModal: () => 
 vi.mock("@/components/media/storage-peaks-card", () => ({ StoragePeaksCard: () => null }));
 vi.mock("@/components/dashboard/shopper-cap-card", () => ({ ShopperCapCard: () => null }));
 vi.mock("@/components/peaks/peaks-overview", () => ({ PeaksOverview: () => null }));
+vi.mock("@/hooks/use-inbox-desk", () => ({ useTeamTimeZone: () => "Asia/Kolkata" }));
+vi.mock("@/components/console/window-picker", () => ({ WindowPicker: () => null }));
 vi.mock("@/components/peaks/charge-record-card", () => ({ ChargeRecordCard: () => null }));
 vi.mock("@/hooks/use-peaks-packs", async (orig) => ({
   ...(await orig<typeof import("@/hooks/use-peaks-packs")>()),
@@ -63,7 +65,7 @@ describe("the Peaks page with no active plan (A1)", () => {
   it("an ordinary balance is unchanged: no warning banner, its reset line and a live Buy", () => {
     h.balance = base;
     const html = renderToStaticMarkup(<PeaksPage />);
-    expect(html).toContain("Figures are for this month and reset on your billing date.");
+    expect(html).toContain("Your subscription adds 5,000 each month.");
     expect(html).not.toContain("is not answering shoppers");
     expect(html).not.toContain("No active subscription");
     expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Buy · [^<]*<\/button>/);

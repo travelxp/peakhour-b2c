@@ -1,5 +1,6 @@
 "use client";
 
+import type { PeaksWindowData } from "@/lib/peaks-window";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
@@ -235,6 +236,20 @@ export function useCreditCharges() {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next ?? undefined,
     enabled: isAuthenticated && !!org?._id,
+    staleTime: 60_000,
+  });
+}
+
+/**
+ * Peaks used in a window of the business's own calendar days, by day and by pillar, with the window before it
+ * (`GET /v1/dashboard/credits/window`). The business's zone is sent so a day starts and ends where the business's does.
+ */
+export function useCreditsWindow(win: { from: string; to: string; compare: boolean; zone: string; ready: boolean }) {
+  const { isAuthenticated, org } = useAuth();
+  return useQuery<PeaksWindowData>({
+    queryKey: [CREDITS_KEY, "window", org?._id ?? null, win.from, win.to, win.compare, win.zone],
+    queryFn: () => api.get<PeaksWindowData>("/v1/dashboard/credits/window", { from: win.from, to: win.to, tz: win.zone, compare: win.compare ? "1" : "0" }),
+    enabled: isAuthenticated && !!org?._id && win.ready,
     staleTime: 60_000,
   });
 }
