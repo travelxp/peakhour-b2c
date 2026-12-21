@@ -30,6 +30,12 @@ export function usePromoLearning(active: boolean) {
   return useQuery<LearningAnswer>({ queryKey: [PROMO_AI_KEY, "learning", ...key], queryFn: () => api.get<LearningAnswer>(store.path(`${BASE}/learning`)), enabled: enabled && active, retry: false, staleTime: 5 * 60_000 });
 }
 
+/** The names of the store's collections for the "Bought from" picker. `synced` is false until the store's next catalogue sync has written them. */
+export function usePromoCollections(active: boolean) {
+  const { store, enabled, key } = useScope();
+  return useQuery<{ collections: Array<{ id: string; title: string }>; synced: boolean }>({ queryKey: [PROMO_AI_KEY, "collections", ...key], queryFn: () => api.get(store.path(`${BASE}/collections`)), enabled: enabled && active, retry: false, staleTime: 5 * 60_000 });
+}
+
 export function useUseSuggestion() {
   const qc = useQueryClient();
   const { store } = useScope();

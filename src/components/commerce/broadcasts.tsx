@@ -29,7 +29,7 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { useLocale } from "@/hooks/use-locale";
 import { filterPromos, promoCounts, promoItems, promoKey, rateOf, sentInWindow, type PromoFilter, type PromoItem } from "@/lib/commerce-console";
 import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
-import { usePromoPreview } from "@/hooks/use-promo-ai";
+import { usePromoCollections, usePromoPreview } from "@/hooks/use-promo-ai";
 import { alternativeGroups, hourInZone, promoTag, type PromoPreviewAnswer } from "@/lib/promo-ai";
 import type { PromoPrefill } from "@/components/commerce/promo-suggestions";
 import {
@@ -408,6 +408,7 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
   const [daysText, setDaysText] = useState(String(seed?.audience.days ?? 30));
   const [productQ, setProductQ] = useState("");
   const [productId, setProductId] = useState(seed?.audience.sourceProductId ?? "");
+  const [collectionId, setCollectionId] = useState(seed?.audience.collectionId ?? "");
   const [when, setWhen] = useState<"now" | "later">(seed?.scheduledFor ? "later" : "now");
   const [at, setAt] = useState(seed?.scheduledFor ? toLocalInput(seed.scheduledFor) : "");
   const [sendLater, setSendLater] = useState(false);
@@ -424,12 +425,13 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
   const [notice, setNotice] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
   // What the form says right now. A reach read that comes back after the form changed describes a group that is no longer on screen, so it is dropped.
-  const formSig = JSON.stringify([name, tpl, params, kind, daysText, productId, when, at, sendLater]);
+  const formSig = JSON.stringify([name, tpl, params, kind, daysText, productId, collectionId, when, at, sendLater]);
   const sigRef = useRef(formSig);
   useEffect(() => {
     sigRef.current = formSig;
   }, [formSig]);
   const products = useWaProducts(productQ, kind === "bought_product" || kind === "not_bought_product");
+  const collections = usePromoCollections(kind === "bought_collection");
   const previewM = usePreviewBroadcast();
   const createM = useCreateBroadcast();
 
@@ -452,9 +454,10 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
     if (!name.trim()) return "Give the promo a name.";
     if (!chosen) return "Choose a template.";
     const audience: BroadcastDraft["audience"] =
-      kind === "purchased_recent" || kind === "lapsed_buyers" ? { kind, days: Number(daysText) } : kind === "bought_product" || kind === "not_bought_product" ? { kind, sourceProductId: productId } : { kind };
+      kind === "purchased_recent" || kind === "lapsed_buyers" ? { kind, days: Number(daysText) } : kind === "bought_product" || kind === "not_bought_product" ? { kind, sourceProductId: productId } : kind === "bought_collection" ? { kind, collectionId } : { kind };
     if ((kind === "purchased_recent" || kind === "lapsed_buyers") && (!Number.isInteger(audience.days) || audience.days! < 1 || audience.days! > 365)) return "Choose how many days back, from 1 to 365.";
     if ((kind === "bought_product" || kind === "not_bought_product") && !productId) return "Choose the product.";
+    if (kind === "bought_collection" && !collectionId) return "Choose the collection.";
     let scheduledFor: string | null = null;
     if (when === "later") {
       const d = new Date(at);
@@ -473,9 +476,10 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
     if (!name.trim() || !chosen) return setNotice({ tone: "bad", text: "Give the promo a name and choose a template to save a draft. Nothing was sent." });
     // The audience is saved as chosen. A group that cannot be saved as it is (no product, days out of range) is said so; it is never turned into another group.
     if ((kind === "bought_product" || kind === "not_bought_product") && !productId) return setNotice({ tone: "bad", text: "Choose the product to save this draft. Nothing was sent." });
+    if (kind === "bought_collection" && !collectionId) return setNotice({ tone: "bad", text: "Choose the collection to save this draft. Nothing was sent." });
     const days = Number(daysText);
     if ((kind === "purchased_recent" || kind === "lapsed_buyers") && (!Number.isInteger(days) || days < 1 || days > 365)) return setNotice({ tone: "bad", text: "Choose how many days back, from 1 to 365, to save this draft. Nothing was sent." });
-    const audience: PromoDraft["audience"] = kind === "purchased_recent" || kind === "lapsed_buyers" ? { kind, days } : kind === "bought_product" || kind === "not_bought_product" ? { kind, sourceProductId: productId } : { kind };
+    const audience: PromoDraft["audience"] = kind === "purchased_recent" || kind === "lapsed_buyers" ? { kind, days } : kind === "bought_product" || kind === "not_bought_product" ? { kind, sourceProductId: productId } : kind === "bought_collection" ? { kind, collectionId } : { kind };
     saveDraft.mutate(
       { ...(draftId ? { id: draftId } : {}), name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor: when === "later" && at ? new Date(at).toISOString() : null },
       {
@@ -625,6 +629,24 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
                 <option key={p.sourceProductId} value={p.sourceProductId}>{p.title}</option>
               ))}
             </select>
+          </div>
+        )}
+        {kind === "bought_collection" && (
+          <div className="space-y-1" data-collection-picker>
+            <Label htmlFor="bc-collection">Collection</Label>
+            {collections.isPending ? (
+              <p role="status" className="text-sm text-muted-foreground">Loading your collections…</p>
+            ) : collections.isError ? (
+              <p role="alert" className="text-sm text-destructive">We could not read your collections just now. Nothing was changed.</p>
+            ) : (collections.data?.collections ?? []).length === 0 && !collectionId ? (
+              <p role="status" className="text-sm text-muted-foreground">Collections appear after your next catalogue sync.</p>
+            ) : (
+              <select id="bc-collection" className={field} value={collectionId} onChange={(e) => { setPreview(null); setCollectionId(e.target.value); }}>
+                <option value="">Choose a collection</option>
+                {collectionId && !(collections.data?.collections ?? []).some((x) => x.id === collectionId) && <option value={collectionId}>The suggested collection</option>}
+                {(collections.data?.collections ?? []).map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+              </select>
+            )}
           </div>
         )}
         <div className="space-y-1">

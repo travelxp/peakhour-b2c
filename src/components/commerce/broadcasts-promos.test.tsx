@@ -15,7 +15,8 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
   useWaProducts: () => ({ data: [] }),
   useWaTemplates: () => ({ isPending: false, isError: false, data: { templates: [{ name: "hampers", language: "en", body: "Hi, {{1}} ships until {{2}}.", slots: 2 }] } }),
 }));
-vi.mock("@/hooks/use-promo-ai", () => ({ usePromoPreview: () => idle }));
+const col = vi.hoisted(() => ({ v: { isPending: false, isError: false, data: { collections: [] as Array<{ id: string; title: string }>, synced: false } } as Record<string, unknown> }));
+vi.mock("@/hooks/use-promo-ai", () => ({ usePromoPreview: () => idle, usePromoCollections: () => col.v }));
 vi.mock("@/hooks/use-commerce-console", () => ({
   useDeletePromoDraft: () => idle,
   usePromoDrafts: () => ({ data: [], isError: false }),
@@ -70,6 +71,22 @@ describe("the composer, as the detail of a promo", () => {
     expect(fresh).not.toContain("Delete draft");
     expect(fresh).not.toContain("Message approved by Meta");
     expect(fresh).toContain("New promo");
+  });
+});
+
+describe("the collection picker", () => {
+  const view = () => renderToStaticMarkup(<Composer ratesAsOf="2026-11-03" blocked={null} initial={{ ...draft, audience: { kind: "bought_collection" } as never }} onSaved={() => undefined} onDeleted={() => undefined} onSent={() => undefined} />);
+  it("says when collections will appear, lists them by name once synced, and tells loading, error and empty apart", () => {
+    col.v = { isPending: false, isError: false, data: { collections: [], synced: false } };
+    expect(view()).toContain("Collections appear after your next catalogue sync.");
+    col.v = { isPending: false, isError: false, data: { collections: [{ id: "5", title: "Winter sale" }], synced: true } };
+    const out = view();
+    expect(out).toContain("Winter sale");
+    expect(out).toContain("Choose a collection");
+    col.v = { isPending: true };
+    expect(view()).toContain("Loading your collections");
+    col.v = { isPending: false, isError: true };
+    expect(view()).toContain("could not read your collections");
   });
 });
 

@@ -287,7 +287,7 @@ export function PromoInsights({ preview, sendLater, onSendLater }: { preview: Pr
         ) : (
           <p className="text-sm text-muted-foreground">Not enough reads yet to say when your shoppers read. Peakhour suggests {preview.readTimes.suggestedLabel} for now.</p>
         )}
-        <p className="mt-1 text-xs text-muted-foreground">{preview.readTimes.basis === "reads" ? `${formatNumber(preview.readTimes.reads)} reads of your messages in 90 days. ` : ""}Peakhour sends only between {preview.windowLabel}, store time. Suggested: {formatDateTime(preview.suggestedAt)}.</p>
+        <p className="mt-1 text-xs text-muted-foreground">{preview.readTimes.basis === "reads" ? `${formatNumber(preview.readTimes.reads)} times in 90 days that shoppers read your messages or wrote to you. ` : ""}Peakhour sends only between {preview.windowLabel}, store time. Suggested: {formatDateTime(preview.suggestedAt)}.</p>
         {preview.sendAt.waits && preview.sendAt.opensAt && <p role="status" className="text-sm">This time is outside your sending hours, so it waits until {formatDateTime(preview.sendAt.opensAt)}.</p>}
       </div>
       {left > 0 ? (

@@ -34,7 +34,7 @@ vi.mock("next/navigation", () => ({
     return new URLSearchParams(h.nav.search);
   },
 }));
-vi.mock("@/hooks/use-promo-ai", () => ({ usePromoPreview: () => idle, usePromoLearning: () => ({ isPending: true }), usePromoSuggestions: () => ({ isPending: true }), useUseSuggestion: () => idle, useMoreIdeas: () => idle, useDismissSuggestion: () => idle, useSavePromoSettings: () => idle, useSubmitStarters: () => idle }));
+vi.mock("@/hooks/use-promo-ai", () => ({ usePromoPreview: () => idle, usePromoCollections: () => ({ isPending: false, isError: false, data: { collections: [], synced: false } }), usePromoLearning: () => ({ isPending: true }), usePromoSuggestions: () => ({ isPending: true }), useUseSuggestion: () => idle, useMoreIdeas: () => idle, useDismissSuggestion: () => idle, useSavePromoSettings: () => idle, useSubmitStarters: () => idle }));
 vi.mock("@/components/commerce/promo-suggestions", () => ({ PromoSuggestions: () => null, PromoInsights: () => null, PromoLearning: () => null, HowPeakhourSuggests: () => null }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useSaveWaSettings: () => idle,

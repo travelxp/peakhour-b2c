@@ -117,7 +117,7 @@ export interface PromoDraft {
   templateName: string;
   language: string;
   bodyParams: string[];
-  audience: { kind: string; days?: number; sourceProductId?: string };
+  audience: { kind: string; days?: number; sourceProductId?: string; collectionId?: string };
   scheduledFor: string | null;
   createdAt: string;
   updatedAt: string;
