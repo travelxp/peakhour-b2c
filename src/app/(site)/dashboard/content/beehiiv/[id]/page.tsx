@@ -20,11 +20,11 @@ import { queryViewState } from "@/lib/query-view-state";
 import { channelName } from "@/lib/channel-catalogue";
 import { countText, openRateText, percent, STAYS_USEFUL, cannotReadReason } from "@/lib/newsletter-view";
 import { useIssueResults } from "@/lib/api/newsletter-page";
-import { KindSelect } from "../_components/kind-select";
-import { ReadAgain } from "../_components/read-again";
 import { ReuseNext } from "./_components/reuse-next";
 
 // the writing sheet is heavy and only opens on a press: its own chunk keeps this page light
+const KindSelect = dynamic(() => import("../_components/kind-select").then((m) => m.KindSelect), { ssr: false, loading: () => <Skeleton className="h-7 w-36" /> });
+const ReadAgain = dynamic(() => import("../_components/read-again").then((m) => m.ReadAgain), { ssr: false, loading: () => <Skeleton className="h-8 w-28" /> });
 const RepurposeSheet = dynamic(() => import("@/components/repurpose/repurpose-sheet").then((m) => m.RepurposeSheet), { ssr: false });
 
 interface FullArticle {
