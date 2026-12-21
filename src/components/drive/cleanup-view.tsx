@@ -1,16 +1,18 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { FileText, Film, Image as ImageIcon } from "lucide-react";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { ConfirmAction, EmptyState, ErrorState, LoadingState } from "@/components/console";
-import { getCleanup, getStorageUsage, trashCleanup, type CleanupGroup, type CleanupKind, type StorageUsage } from "@/lib/api/media";
-import { cleanupTotals } from "@/lib/drive/copy";
+import { formatBytes, getCleanup, getCleanupFiles, getStorageUsage, trashCleanup, type CleanupFile, type CleanupGroup, type CleanupKind, type StorageUsage } from "@/lib/api/media";
+import { cleanupTotals, type UntickedFile } from "@/lib/drive/copy";
+import { GATHER_PAGE, gatherIds, pruneUnticked } from "@/lib/drive/cleanup-pick";
 import { invalidateDrive } from "@/lib/drive/invalidate";
-import { CLEANUP_PER_CALL, afterCleanup, bigFilesTip, cleanupRow, fileCountText, gbShort, moveButtonText, movedLine } from "@/lib/drive/tab-copy";
+import { CLEANUP_PER_CALL, afterCleanup, bigFilesTip, cleanupRow, fileCountText, fileWhere, gbShort, moveButtonText, movedLine } from "@/lib/drive/tab-copy";
 
 /**
  * Clean up (Drive tabs). Peakhour suggests, the person decides, and nothing moves without one confirm.
@@ -35,15 +37,28 @@ export function useCleanup() {
   // Everything that can be moved starts chosen; what the person turns off is remembered, so a group that arrives later is chosen too.
   const [off, setOff] = useState<Set<CleanupKind>>(new Set());
   const chosen = useMemo(() => new Set(groups.filter((g) => g.trashable && g.count > 0 && !off.has(g.kind)).map((g) => g.kind)), [groups, off]);
-  const totals = useMemo(() => cleanupTotals(groups, chosen), [groups, chosen]);
+  // Files turned off inside a chosen group. Empty = the whole group moves by its name (no list needed).
+  const [unticked, setUnticked] = useState<Map<string, UntickedFile>>(new Map());
+  const totals = useMemo(() => cleanupTotals(groups, chosen, unticked), [groups, chosen, unticked]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [result, setResult] = useState<MoveResult | null>(null);
 
   const move = useMutation({
-    mutationFn: () => trashCleanup([...chosen].filter((k) => groups.find((g) => g.kind === k)?.trashable)),
+    mutationFn: async () => {
+      const kinds = [...chosen].filter((k) => groups.find((g) => g.kind === k)?.trashable);
+      if (unticked.size === 0) return { r: await trashCleanup(kinds), sent: null, seen: null, wanted: totals.count };
+      // Some files were turned off: send exactly the ones to move. The api checks each again (in use since, gone) and counts what it skipped.
+      const { ids, seen } = await gatherIds(groups, chosen, unticked, (kind, cursor) => getCleanupFiles(kind, cursor, GATHER_PAGE));
+      if (ids.length === 0) return { r: { deletedCount: 0, freedBytes: 0, blocked: 0, remaining: 0, skipped: 0 }, sent: 0, seen, wanted: totals.count };
+      return { r: await trashCleanup({ ids }), sent: ids.length, seen, wanted: totals.count };
+    },
     onMutate: () => setResult(null),
-    onSuccess: (r) => {
-      const line = movedLine({ deletedCount: r.deletedCount, freedBytes: r.freedBytes, blocked: r.blocked ?? 0, remaining: r.remaining ?? 0 });
+    onSuccess: ({ r, sent, seen, wanted }) => {
+      const left = (r.blocked ?? 0) + (r.skipped ?? 0);
+      // A list names its own files, so what is still to move is what was wanted and not sent; a group move reports it itself.
+      const remaining = sent === null ? (r.remaining ?? 0) : Math.max(0, wanted - sent) + left;
+      const line = movedLine({ deletedCount: r.deletedCount, freedBytes: r.freedBytes, blocked: left, remaining });
+      if (seen) setUnticked((prev) => pruneUnticked(prev, seen));
       setResult({ kind: line.kind, text: line.text });
       invalidateDrive(qc);
     },
@@ -56,11 +71,23 @@ export function useCleanup() {
     chosen,
     totals,
     capped: q.data?.capped ?? false,
-    toggle: (k: CleanupKind) =>
+    unticked,
+    toggle: (k: CleanupKind) => {
+      const turningOn = off.has(k) || !groups.find((g) => g.kind === k)?.count || cleanupTotals(groups, new Set([k]), unticked).count === 0;
       setOff((prev) => {
         const next = new Set(prev);
-        if (next.has(k)) next.delete(k);
+        if (turningOn) next.delete(k);
         else next.add(k);
+        return next;
+      });
+      // Turning a group back on takes every file back with it.
+      if (turningOn) setUnticked((prev) => new Map([...prev].filter(([, f]) => f.kind !== k)));
+    },
+    toggleFile: (kind: CleanupKind, f: Pick<CleanupFile, "id" | "sizeBytes">) =>
+      setUnticked((prev) => {
+        const next = new Map(prev);
+        if (next.has(f.id)) next.delete(f.id);
+        else next.set(f.id, { kind, bytes: f.sizeBytes });
         return next;
       }),
     confirmOpen,
@@ -82,6 +109,8 @@ export function CleanupPanel({
   result,
   usage,
   onToggle,
+  unticked = NO_FILES_OFF,
+  onToggleFile,
 }: {
   groups: CleanupGroup[];
   capped: boolean;
@@ -92,10 +121,13 @@ export function CleanupPanel({
   /** The storage figures for "After this clean up"; null while they load or fail (the rest of the page does not wait for them). */
   usage: StorageUsage | null;
   onToggle: (kind: CleanupKind) => void;
+  /** Files turned off inside a group, and the handler that turns one off or on. Without a handler the rows show no file list. */
+  unticked?: ReadonlyMap<string, UntickedFile>;
+  onToggleFile?: (kind: CleanupKind, f: CleanupFile) => void;
 }) {
   const rows = ORDER.map((k) => groups.find((g) => g.kind === k)).filter((g): g is CleanupGroup => !!g && g.count > 0);
   const big = groups.find((g) => g.kind === BIG && g.count > 0);
-  const totals = cleanupTotals(groups, chosen);
+  const totals = cleanupTotals(groups, chosen, unticked);
   const after = usage ? afterCleanup(usage, totals.bytes) : null;
 
   const resultBox = result && (
@@ -140,20 +172,9 @@ export function CleanupPanel({
               </p>
             </div>
             <ul>
-              {rows.map((g) => {
-                const copy = cleanupRow(g.kind, g.count);
-                const id = `cleanup-${g.kind}`;
-                return (
-                  <li key={g.kind} className="flex items-center gap-3 border-b px-4 py-3.5 last:border-b-0">
-                    <Checkbox id={id} checked={chosen.has(g.kind)} disabled={!canEdit || moving} onCheckedChange={() => onToggle(g.kind)} className="size-5" aria-label={copy.title} />
-                    <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
-                      <div className="text-[15px] font-medium">{copy.title}</div>
-                      <div className="mt-0.5 text-[13px] text-muted-foreground">{copy.why}</div>
-                    </label>
-                    <div className="whitespace-nowrap text-sm text-foreground/80">{gbShort(g.reclaimableBytes)}</div>
-                  </li>
-                );
-              })}
+              {rows.map((g) => (
+                <GroupRow key={g.kind} g={g} chosen={chosen} unticked={unticked} canEdit={canEdit} moving={moving} onToggle={onToggle} onToggleFile={onToggleFile} />
+              ))}
             </ul>
           </section>
         )}
@@ -178,6 +199,155 @@ export function CleanupPanel({
           <Link href="/dashboard/drive?tab=storage">Open Storage</Link>
         </Button>
       </aside>
+    </div>
+  );
+}
+
+const NO_FILES_OFF: ReadonlyMap<string, UntickedFile> = new Map();
+
+/** One group: its box, its size, and (opened only when pressed) its files, each with its own box. */
+function GroupRow({
+  g,
+  chosen,
+  unticked,
+  canEdit,
+  moving,
+  onToggle,
+  onToggleFile,
+}: {
+  g: CleanupGroup;
+  chosen: ReadonlySet<CleanupKind>;
+  unticked: ReadonlyMap<string, UntickedFile>;
+  canEdit: boolean;
+  moving: boolean;
+  onToggle: (kind: CleanupKind) => void;
+  onToggleFile?: (kind: CleanupKind, f: CleanupFile) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const copy = cleanupRow(g.kind, g.count);
+  const id = `cleanup-${g.kind}`;
+  const mine = [...unticked.values()].filter((f) => f.kind === g.kind);
+  const groupOn = chosen.has(g.kind);
+  const kept = Math.min(g.count, mine.length);
+  const left = groupOn ? g.count - kept : 0;
+  const bytes = groupOn ? Math.max(0, g.reclaimableBytes - mine.reduce((n, f) => n + f.bytes, 0)) : g.reclaimableBytes;
+  return (
+    <li className="border-b last:border-b-0">
+      <div className="flex items-center gap-3 px-4 py-3.5">
+        <Checkbox id={id} checked={groupOn && left > 0} disabled={!canEdit || moving} onCheckedChange={() => onToggle(g.kind)} className="size-5" aria-label={copy.title} />
+        <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
+          <div className="text-[15px] font-medium">{copy.title}</div>
+          <div className="mt-0.5 text-[13px] text-muted-foreground">{copy.why}</div>
+          {groupOn && left < g.count && <div className="mt-0.5 text-[13px] text-foreground/80">{left === 0 ? "No files chosen" : `${fileCountText(left)} of ${g.count.toLocaleString("en-US")} chosen`}</div>}
+        </label>
+        <div className="whitespace-nowrap text-sm text-foreground/80">{gbShort(bytes)}</div>
+        {onToggleFile && (
+          <Button type="button" variant="outline" size="sm" aria-expanded={open} aria-controls={`${id}-files`} onClick={() => setOpen((o) => !o)}>
+            {open ? "Hide files" : "See files"}
+            <span className="sr-only"> in {copy.title}</span>
+          </Button>
+        )}
+      </div>
+      {open && onToggleFile && (
+        <GroupFiles id={`${id}-files`} kind={g.kind} title={copy.title} groupOn={groupOn} unticked={unticked} canEdit={canEdit} moving={moving} onToggleFile={onToggleFile} />
+      )}
+    </li>
+  );
+}
+
+/** What the picture slot shows when there is no thumbnail. */
+function FileIcon({ kind }: { kind: string }) {
+  const Icon = kind === "image" ? ImageIcon : kind === "video" ? Film : FileText;
+  return <Icon className="size-5 text-muted-foreground" aria-hidden />;
+}
+
+/** The files of one group, fetched only when the group is opened, a page at a time. */
+function GroupFiles({
+  id,
+  kind,
+  title,
+  groupOn,
+  unticked,
+  canEdit,
+  moving,
+  onToggleFile,
+}: {
+  id: string;
+  kind: CleanupKind;
+  title: string;
+  groupOn: boolean;
+  unticked: ReadonlyMap<string, UntickedFile>;
+  canEdit: boolean;
+  moving: boolean;
+  onToggleFile: (kind: CleanupKind, f: CleanupFile) => void;
+}) {
+  const q = useInfiniteQuery({
+    queryKey: ["drive", "cleanup", "files", kind],
+    queryFn: ({ pageParam }) => getCleanupFiles(kind, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    staleTime: 120_000,
+  });
+  const files = q.data?.pages.flatMap((p) => p.files) ?? [];
+  return (
+    <div id={id} role="region" aria-label={`Files in ${title}`} className="border-t bg-muted/30 px-4 py-3">
+      {q.isPending ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading files…
+        </p>
+      ) : q.isError && files.length === 0 ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="min-w-0 flex-1">
+            <b className="font-medium">Couldn&apos;t load these files.</b> Nothing was changed.
+          </span>
+          <Button type="button" variant="outline" size="sm" onClick={() => void q.refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : files.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No files are left in this group.</p>
+      ) : (
+        <>
+          {!groupOn && <p className="mb-2 text-[13px] text-muted-foreground">Tick the group to choose files.</p>}
+          <ul className="flex flex-col">
+            {files.map((f) => {
+              const on = groupOn && !unticked.has(f.id);
+              const cid = `cleanup-file-${f.id}`;
+              return (
+                <li key={f.id} className="flex items-center gap-3 border-b py-2 last:border-b-0">
+                  <Checkbox id={cid} checked={on} disabled={!canEdit || moving || !groupOn} onCheckedChange={() => onToggleFile(kind, f)} className="size-5" aria-label={`Move ${f.name} to Trash`} />
+                  <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-md border bg-card">
+                    {f.thumbnailUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- a small thumbnail from the file's own address; sizing is fixed by the box
+                      <img src={f.thumbnailUrl} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+                    ) : (
+                      <FileIcon kind={f.kind} />
+                    )}
+                  </span>
+                  <label htmlFor={cid} className="min-w-0 flex-1 cursor-pointer">
+                    <div className="truncate text-sm font-medium">{f.name}</div>
+                    <div className="truncate text-[13px] text-muted-foreground">{fileWhere(f)}</div>
+                  </label>
+                  <span className="whitespace-nowrap text-sm text-foreground/80">{formatBytes(f.sizeBytes)}</span>
+                </li>
+              );
+            })}
+          </ul>
+          {q.isError && (
+            <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              <span className="min-w-0 flex-1">Couldn&apos;t load more files.</span>
+              <Button type="button" variant="outline" size="sm" onClick={() => void q.fetchNextPage()}>
+                Try again
+              </Button>
+            </div>
+          )}
+          {q.hasNextPage && !q.isError && (
+            <Button type="button" variant="outline" size="sm" className="mt-2" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
+              {q.isFetchingNextPage ? "Loading…" : "Show more"}
+            </Button>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -231,7 +401,7 @@ export function CleanupView({ c, canEdit }: { c: CleanupController; canEdit: boo
   if (q.isError) return <ErrorState what="Clean up" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   return (
     <>
-      <CleanupPanel groups={c.groups} capped={c.capped} chosen={c.chosen} canEdit={canEdit} moving={c.move.isPending} result={c.result} usage={usage.data ?? null} onToggle={c.toggle} />
+      <CleanupPanel groups={c.groups} capped={c.capped} chosen={c.chosen} canEdit={canEdit} moving={c.move.isPending} result={c.result} usage={usage.data ?? null} onToggle={c.toggle} unticked={c.unticked} onToggleFile={c.toggleFile} />
       {c.move.isError && (
         <div className="mt-3">
           <Button type="button" variant="outline" size="sm" onClick={() => c.setConfirmOpen(true)}>
