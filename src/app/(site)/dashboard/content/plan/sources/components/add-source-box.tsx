@@ -39,7 +39,7 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
   const qc = useQueryClient();
   const [text, setText] = useState("");
   const [imported, setImported] = useState<Candidate[]>([]);
-  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [edits, setEdits] = useState<ReadonlyMap<string, Edit>>(new Map());
   const [changing, setChanging] = useState<string | null>(null);
   const [banner, setBanner] = useState<Banner>(null);
   const [adding, setAdding] = useState(false);
@@ -55,9 +55,10 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
   /** Keep a person's changes only for addresses that are still in the box (pasted or imported): a line that leaves takes its changes with it, so pasting it again starts clean (a "Leave it out" is undone that way). */
   function keepEditsFor(candidates: Candidate[]) {
     const keys = new Set(candidates.map((c) => editKey(c.identifier)));
+    // a Map, not an object: the keys come from pasted text, so they are never property names
     setEdits((prev) => {
-      const next = Object.fromEntries(Object.entries(prev).filter(([k]) => keys.has(k)));
-      return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+      const next = new Map([...prev].filter(([k]) => keys.has(k)));
+      return next.size === prev.size ? prev : next;
     });
   }
   function changeText(next: string) {
@@ -67,7 +68,7 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
   const undecided = rows.filter((c) => c.ambiguous);
 
   function patchEdit(c: Candidate, e: Edit) {
-    setEdits((prev) => ({ ...prev, [editKey(c.identifier)]: { ...prev[editKey(c.identifier)], ...e } }));
+    setEdits((prev) => new Map(prev).set(editKey(c.identifier), { ...prev.get(editKey(c.identifier)), ...e }));
   }
 
   async function run(inputs: CreateSourceInput[], suggested: boolean) {
@@ -102,7 +103,7 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
     if (outcome.added + outcome.already > 0) {
       setText("");
       setImported([]);
-      setEdits({});
+      setEdits(new Map());
       setChanging(null);
     }
   }

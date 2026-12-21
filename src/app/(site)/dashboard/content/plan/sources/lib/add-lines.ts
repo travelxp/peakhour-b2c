@@ -110,14 +110,14 @@ export interface Edit {
 }
 
 /** The pasted sources followed by the imported ones, an address once, each with the person's changes applied and the ones they left out removed. */
-export function withEdits(pasted: Candidate[], imported: Candidate[], edits: Record<string, Edit>): Candidate[] {
+export function withEdits(pasted: Candidate[], imported: Candidate[], edits: ReadonlyMap<string, Edit>): Candidate[] {
   const seen = new Set<string>();
   const out: Candidate[] = [];
   for (const c of [...pasted, ...imported]) {
     const key = keyOf(c.identifier);
     if (seen.has(key)) continue;
     seen.add(key);
-    const e = edits[key];
+    const e = edits.get(key);
     if (e?.leaveOut) continue;
     // the name is shown as typed (a trailing space is part of typing "My feed"); it is trimmed once, when the request is made
     out.push({ ...c, ...(e?.name !== undefined ? { name: e.name } : {}), ...(e?.type ? { type: e.type, ambiguous: false } : {}), ...(e?.frequency ? { frequency: e.frequency } : {}) });
