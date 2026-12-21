@@ -71,6 +71,13 @@ export interface ComposeApproved {
   charged?: boolean;
   peaks?: number | null;
   title?: string;
+  /**
+   * SO1: what the one press did after the offer was written. Only `approved: true` means it was approved and started; otherwise `message` says why and where the offer waits (Waiting for
+   * your OK). `ship.pending` / `codesPending`: the discount is still being created. Absent on an older api.
+   */
+  start?: { approved?: boolean; message?: string; codesPending?: boolean };
+  /** A retry that finished an offer written earlier: nothing was charged by this press. */
+  alreadySaved?: boolean;
 }
 
 export interface ComposeRefineInput {

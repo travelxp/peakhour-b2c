@@ -231,7 +231,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       { sessionId: preview.sessionId, quoteToken: price.token, seenConflictIds: seenConflictIds(conflicts) },
       {
         onSuccess: (r) => {
-          toast.success(r.charged ? `Offer approved. ${r.peaks ?? price.peaks} Peaks used.` : "Offer approved.");
+          const used = r.charged ? `${r.peaks ?? price.peaks} Peaks used.` : "";
+          // SO1: ★"APPROVED" ONLY WHEN THE API SAYS IT STARTED; a written offer that did not start is saved under Waiting for your OK, and the api's words say why
+          if (r.start && r.start.approved !== true) toast.warning(`Saved, but not started. ${r.start.message ?? "Open Waiting for your OK to finish it."}${used ? ` ${used}` : ""}`);
+          else toast.success(`${r.charged ? `Offer approved. ${used}` : "Offer approved."}${r.start?.message ? ` ${r.start.message}` : ""}`);
           setConfirming(false);
           onDone();
         },

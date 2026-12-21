@@ -20,9 +20,10 @@ vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.bloc
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p }) }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn() } }));
 
 const { OfferComposer } = await import("./offers-composer");
+const { toast } = await import("sonner");
 
 const preview = {
   type: "offer_preview",
@@ -96,6 +97,25 @@ describe("OfferComposer", () => {
     const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     expect(h.approve.mutate).toHaveBeenCalledWith({ sessionId: "s1", quoteToken: "tok", seenConflictIds: ["d1"] }, expect.anything());
+  });
+
+  it("SO1: only an approve the api says STARTED is 'Offer approved'; a written offer that did not start is a warning with the api's words", async () => {
+    h.turn.mutateAsync = vi.fn(async () => ({ kind: "preview", sessionId: "s1", preview, refine }));
+    await show();
+    const box = container.querySelector("textarea") as HTMLTextAreaElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(() => { set.call(box, "x"); box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => btn("Show me the offer")!.click());
+    await act(() => btn("Approve offer")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => confirm.click());
+    const opts = h.approve.mutate.mock.calls[0]![1] as { onSuccess: (r: unknown) => void };
+    vi.mocked(toast.success).mockClear();
+    opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: false, message: "The profit check moved. The offer is saved under Waiting for your OK." } });
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("Saved, but not started. The profit check moved."));
+    opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true } });
+    expect(toast.success).toHaveBeenCalledWith("Offer approved. 15 Peaks used.");
   });
 
   it("an editor cannot approve", async () => {
