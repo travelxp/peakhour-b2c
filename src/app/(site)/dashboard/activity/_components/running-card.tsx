@@ -1,17 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { StatusPill } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { useCancelJob, type Job } from "@/hooks/use-jobs";
-import { canStop, jobProgress, jobTitle, runningMeta, stopCopy, type OrgRole } from "@/lib/activity";
+import { canStop, freshnessWord, jobProgress, jobTitle, runningMeta, stopCopy, type OrgRole } from "@/lib/activity";
 import { cn } from "@/lib/utils";
 
 /** "Running now": drawn only while something runs. Each row says who, how far, and its price; Stop opens its box only when pressed. */
-export function RunningCard({ jobs, role, focusJobId }: { jobs: Job[]; role: OrgRole; focusJobId: string | null }) {
+export function RunningCard({ jobs, role, focusJobId, updatedAt }: { jobs: Job[]; role: OrgRole; focusJobId: string | null; updatedAt?: number }) {
+  // "updates by itself · just now": re-worded every few seconds as the last read ages
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setClock(Date.now()), 5_000);
+    return () => clearInterval(t);
+  }, []);
+  const fresh = updatedAt ? freshnessWord(clock - updatedAt) : undefined;
   const cancel = useCancelJob();
   const [stoppingJob, setStopping] = useState<Job | null>(null);
   // A job that left the list (finished, or stopped by someone else) closes its box: never a box for work that is gone.
@@ -21,7 +28,7 @@ export function RunningCard({ jobs, role, focusJobId }: { jobs: Job[]; role: Org
     <section className="grid gap-2 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="running-now">
       <div className="flex flex-wrap items-baseline gap-2">
         <h2 id="running-now" className="font-display text-[0.9375rem] font-semibold">Running now</h2>
-        <span className="ml-auto text-sm text-muted-foreground">{jobs.length} · updates by itself</span>
+        <span className="ml-auto text-sm text-muted-foreground">{jobs.length} · updates by itself{fresh ? ` · ${fresh}` : ""}</span>
       </div>
       <ul className="divide-y">
         {jobs.map((job) => {

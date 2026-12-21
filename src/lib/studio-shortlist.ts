@@ -1,5 +1,6 @@
 import type { ShortlistItem } from "@/lib/api/creative-studio";
 import { channelLabel } from "@/lib/studio-publish";
+import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
 
 /** The tabs of the Shortlist: previews waiting on a post, the finals already made, and previews that are for no post yet. */
 export type ShortlistTab = "waiting" | "finals" | "scratch";
@@ -23,9 +24,9 @@ export const NO_FILTERS: Omit<ShortlistFilters, "tab"> = { channel: null, query:
 
 const norm = (s: string): string => s.toLocaleLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").trim();
 
-/** The text a search looks in: the preview's name, its product, its post and the post's channels. */
+/** The text a search looks in: the preview's name, its product, its note, its post and the post's channels. */
 function haystack(i: ShortlistItem): string {
-  return norm([i.headline, i.productTitle ?? "", i.post?.title ?? "", ...(i.post?.channels ?? []).map(channelLabel)].join(" "));
+  return norm([i.headline, i.productTitle ?? "", i.note ?? "", i.post?.title ?? "", ...(i.post?.channels ?? []).map(channelLabel)].join(" "));
 }
 
 /** The rows of one tab, narrowed by channel, search and More filters. The api's order (newest heart first) is kept. */
@@ -68,3 +69,45 @@ export function postMeta(post: NonNullable<ShortlistItem["post"]>): string {
 
 /** The ceiling of a price that is "up to": rounded UP to the next 5, never below the real figure (owner rule), so the confirm never promises less than it may charge. */
 export const ceilToFive = (peaks: number): number => (peaks <= 0 ? 0 : Math.max(5, Math.ceil(peaks / 5) * 5));
+
+/** "P2": the preview's number in its plan. Nothing from an api that predates the position. */
+export const previewTag = (i: ShortlistItem): string | null => (i.position ? `P${i.position}` : null);
+
+/** The day a heart was given, as "28 Nov" in the business's own time zone. Empty until that zone is known (never the browser's, never a guess) and when it has none. */
+export function heartDay(iso: string | null, zone: string | null): string {
+  if (!iso || !zone) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  try {
+    return d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: zone });
+  } catch {
+    return "";
+  }
+}
+
+/** "Preview 2 of 4 · Christmas hamper teaser": where this preview stands in its plan, and the post it is for. The count is left out when the api did not say it. */
+export function previewKicker(i: ShortlistItem, postTitle: string): string {
+  const place = i.position && i.total ? `Preview ${i.position} of ${i.total}` : "Preview";
+  return postTitle ? `${place} · ${postTitle}` : place;
+}
+
+/** "Preview · square post": what the picture is. */
+export const shapeLine = (i: ShortlistItem): string => {
+  const shape = i.kind === "words" || !i.format ? undefined : CREATIVE_PAGE_COPY.brief.formats[i.format];
+  return shape ? `Preview · ${shape}` : "Preview";
+};
+
+/** The second line of a list row: the preview's note and its product, the parts it has. */
+export const rowNote = (i: ShortlistItem): string => [i.note, i.productTitle].filter(Boolean).join(" · ");
+
+/**
+ * What happens to the final. The api only LINKS a plan's previews to its Content Plan post (brief.ideaId); nothing is attached or posted by Studio, so no sentence here says
+ * "attached". A preview for no post names Drive only; a planned post is named with its day whatever the use; an ad adds the offer-as-an-ad line.
+ */
+export function finalLands(i: ShortlistItem): string {
+  const drive = "It is saved in Drive under Made in Studio";
+  const day = i.post?.day ? new Date(i.post.day).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" }) : "";
+  const linked = i.post?.planned ? ` and linked to the post planned for ${day || "your Content Plan"}` : "";
+  const next = i.use === "ad" ? " From the final you can offer it as an ad." : i.post && i.use !== "drive" ? " From the final you choose where to post it." : "";
+  return `${drive}${linked}.${next}`;
+}

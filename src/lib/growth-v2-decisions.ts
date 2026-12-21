@@ -39,6 +39,89 @@ export function tabCounts(decisions: DecisionView[]): Record<QueueTab, number> {
   return counts;
 }
 
+// -- The four tabs (GROWTHW) ---------------------------------------------------------
+
+/** The Decisions screen's tabs as drawn: Waiting on you, Approved, Not now, Done by Peakhour; Blocked (the guardrail stops) stays beside them. */
+export type DecisionsTab = "waiting" | "approved" | "not_now" | "by_peakhour" | "blocked";
+
+export const DECISIONS_TABS: Array<{ id: DecisionsTab; label: string }> = [
+  { id: "waiting", label: "Waiting on you" },
+  { id: "approved", label: "Approved" },
+  { id: "not_now", label: "Not now" },
+  { id: "by_peakhour", label: "Done by Peakhour" },
+  { id: "blocked", label: "Blocked" },
+];
+
+/** The api queue behind each tab (the same names). */
+export const DECISIONS_TAB_QUEUE: Record<DecisionsTab, DecisionQueue> = { waiting: "waiting", approved: "approved", not_now: "not_now", by_peakhour: "by_peakhour", blocked: "blocked" };
+
+/**
+ * The tab a decision sits in, the api's split (`tabFilter`): proposed is Waiting on you; approved, applied, failed or reverted after a person answered (`decidedBy`) is
+ * Approved; held and rejected is Not now; what Peakhour did or closed alone (anything with nobody's answer, expired, superseded) is Done by Peakhour.
+ * Every decision is in exactly one tab.
+ */
+export function decisionTab(d: Pick<DecisionView, "status" | "decidedBy">): Exclude<DecisionsTab, "blocked"> {
+  switch (d.status) {
+    case "proposed":
+      return "waiting";
+    case "approved":
+    case "applied":
+    case "failed":
+    case "reverted":
+      // approved with no person's answer on it (claimed by the engine, a tripwire reversal) is Peakhour's own
+      return d.decidedBy ? "approved" : "by_peakhour";
+    case "held":
+    case "rejected":
+      return "not_now";
+    case "expired":
+    case "superseded":
+      return "by_peakhour";
+    default:
+      // A status the api adds later is nobody's to answer here: it sits with what Peakhour handled, never offered as something waiting on the person.
+      return "by_peakhour";
+  }
+}
+
+/**
+ * The second line of a row for the tab it is in, as the design says it: "Approved by Tara", "Not now", "Done by Peakhour". Waiting rows say nothing extra.
+ * The person's name comes from the api; with none on record it is plain "Approved" (never a made-up name).
+ */
+export function decisionStatusLine(d: Pick<DecisionView, "status" | "decidedBy" | "sentBack">): string | undefined {
+  const tab = decisionTab(d);
+  if (tab === "waiting") return undefined;
+  if (tab === "approved") {
+    const by = d.decidedBy?.name ? ` by ${d.decidedBy.name}` : "";
+    return d.status === "failed" ? `Approved${by}, but it did not go through` : d.status === "reverted" ? `Approved${by}, then undone` : `Approved${by}`;
+  }
+  // A held decision is "Not now" only when a person parked it; one the engine sent back (it could not be applied) says so.
+  if (tab === "not_now") return d.status === "rejected" ? "Not now, rejected" : d.sentBack === true ? "Sent back: it did not go through" : "Not now";
+  switch (d.status) {
+    case "applied":
+      return "Done by Peakhour";
+    case "failed":
+      return "Peakhour could not do it";
+    case "reverted":
+      return "Peakhour undid it";
+    case "superseded":
+      return "Replaced by a newer one";
+    case "expired":
+      return "Ran out of time";
+    case "approved":
+      // claimed by the engine itself and not settled yet: it is under way, not "out of time"
+      return "Peakhour is doing it";
+    default:
+      return "Handled by Peakhour";
+  }
+}
+
+/**
+ * The decisions that pass the "More filters" choices: the channel its operations touch, and the kind of change by the word the person sees
+ * (several kinds share "Budget"). `null` means any.
+ */
+export function moreFiltered<T extends Pick<DecisionView, "ops" | "kind">>(items: T[], f: { platform: string | null; kind: string | null }): T[] {
+  return items.filter((d) => (f.platform === null || d.ops.some((o) => o.platform === f.platform)) && (f.kind === null || KIND_LABEL[d.kind] === f.kind));
+}
+
 // -- Labels ------------------------------------------------------------------------
 
 export const KIND_LABEL: Record<DecisionKind, string> = {
