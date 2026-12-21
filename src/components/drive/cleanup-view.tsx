@@ -12,7 +12,7 @@ import { formatBytes, getCleanup, getCleanupFiles, getStorageUsage, trashCleanup
 import { cleanupTotals, type UntickedFile } from "@/lib/drive/copy";
 import { GATHER_PAGE, gatherIds, needsList, pruneUnticked, readGroups } from "@/lib/drive/cleanup-pick";
 import { invalidateDrive } from "@/lib/drive/invalidate";
-import { CLEANUP_PER_CALL, afterCleanup, bigFilesTip, cleanupRow, fileCountText, fileWhere, gbShort, moveButtonText, movedLine } from "@/lib/drive/tab-copy";
+import { CLEANUP_PER_CALL, afterCleanup, bigFilesTip, cleanupRow, fileCountText, fileWhere, gbShort, heldCopiesText, moveButtonText, movedLine } from "@/lib/drive/tab-copy";
 
 /**
  * Clean up (Drive tabs). Peakhour suggests, the person decides, and nothing moves without one confirm.
@@ -73,7 +73,7 @@ export function useCleanup() {
     },
     onMutate: () => setResult(null),
     onSuccess: ({ r, list }) => {
-      const line = movedLine({ deletedCount: r.deletedCount, freedBytes: r.freedBytes, blocked: r.blocked ?? 0, skipped: r.skipped ?? 0, remaining: r.remaining ?? 0, more: list ? list.more : undefined });
+      const line = movedLine({ deletedCount: r.deletedCount, freedBytes: r.freedBytes, blocked: r.blocked ?? 0, skipped: r.skipped ?? 0, held: r.held ?? 0, remaining: r.remaining ?? 0, more: list ? list.more : undefined });
       if (list) setUnticked((prev) => pruneUnticked(prev, list.seen));
       setResult({ kind: line.kind, text: line.text });
       invalidateDrive(qc);
@@ -157,10 +157,14 @@ export function CleanupPanel({
     </div>
   );
 
+  const heldN = groups.find((g) => g.kind === "duplicate_content_hash")?.held ?? 0;
+  const heldNote = heldN > 0 && <p className="text-[13px] text-muted-foreground">{heldCopiesText(heldN, "held")}</p>;
+
   if (rows.length === 0 && !big) {
     return (
       <div className="flex max-w-3xl flex-col gap-3.5">
         {resultBox}
+        {heldNote}
         <EmptyState
           title="Nothing to tidy up"
           text="We look again every week, and only suggest files that are not used anywhere."
@@ -194,6 +198,7 @@ export function CleanupPanel({
             </ul>
           </section>
         )}
+        {heldNote}
         {capped && <p className="text-xs text-muted-foreground">There is more than one go can move. Move these first, then look again.</p>}
         {big && <BigFilesTip group={big} />}
       </div>

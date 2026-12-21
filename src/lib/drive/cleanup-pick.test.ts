@@ -73,6 +73,15 @@ describe("Clean up: choosing single files", () => {
     expect([...kept.keys()]).toEqual(["b"]);
   });
 
+  it("reports held copies apart from skipped and in-use files", () => {
+    const t = movedLine({ deletedCount: 4, freedBytes: 0, blocked: 0, skipped: 0, held: 2, remaining: 0, more: false });
+    expect(t.text).toContain("2 copies were left because the file they copy is in the Trash or moving with them.");
+    expect(t.text).not.toContain("no longer");
+    expect(t.text).not.toContain("in use");
+    expect(t.kind).toBe("partial");
+    expect(movedLine({ deletedCount: 0, freedBytes: 0, blocked: 0, held: 1, remaining: 0, more: false }).text).toContain("1 copy was left");
+  });
+
   it("uses the list path only when a turned-off file is in a group that is being moved", () => {
     expect(needsList(off(), chosen)).toBe(false);
     expect(needsList(off(["b", "duplicate_content_hash", 1]), chosen)).toBe(true);

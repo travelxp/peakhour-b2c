@@ -315,6 +315,17 @@ describe("Clean up", () => {
     expect(panel(groups(), all)).not.toContain("See files");
   });
 
+  it("says how many copies are held because the file they copy is in the Trash, also when nothing else is left", () => {
+    const g = groups([{ held: 3 }]);
+    expect(flat(panel(g, all))).toContain("3 copies are held because the file they copy is in the Trash.");
+    expect(flat(panel(groups([{ held: 1 }]), all))).toContain("1 copy is held because the file it copies is in the Trash.");
+    expect(flat(panel(groups(), all))).not.toContain("held because");
+    const empty = groups([{ count: 0, reclaimableBytes: 0, held: 2 }, { count: 0, reclaimableBytes: 0 }, { count: 0, reclaimableBytes: 0 }, { count: 0 }]);
+    const text = flat(panel(empty, all));
+    expect(text).toContain("Nothing to tidy up");
+    expect(text).toContain("2 copies are held");
+  });
+
   it("shows how many files of a group are chosen once some are turned off, and counts them out of the total", () => {
     const off = new Map([["f1", { kind: "duplicate_content_hash" as const, bytes: 0.4 * GB }], ["f2", { kind: "duplicate_content_hash" as const, bytes: 0.1 * GB }]]);
     const text = flat(panel(groups(), all, { unticked: off, onToggleFile: () => {} }));

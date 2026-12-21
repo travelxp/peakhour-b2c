@@ -377,6 +377,8 @@ export interface CleanupGroup {
   reclaimableBytes: number;
   /** Large files are advice only: nothing is offered for removal. */
   trashable: boolean;
+  /** Exact copies left out because the file they copy is in the Trash: never offered, never moved. */
+  held?: number;
 }
 
 export function getCleanup(): Promise<{ groups: CleanupGroup[]; capped: boolean }> {
@@ -403,7 +405,7 @@ export function getCleanupFiles(kind: CleanupKind, cursor?: string | null, limit
   return api.get(`/v1/media/cleanup/files?${qs.toString()}`);
 }
 
-export type TrashCleanupResult = { deletedCount: number; freedBytes: number; blocked: number; remaining: number; skipped?: number };
+export type TrashCleanupResult = { deletedCount: number; freedBytes: number; blocked: number; remaining: number; skipped?: number; held?: number };
 
 /** Move whole groups, or exactly the files named (at most 1,000). */
 export function trashCleanup(what: CleanupKind[] | { ids: string[] }): Promise<TrashCleanupResult> {
