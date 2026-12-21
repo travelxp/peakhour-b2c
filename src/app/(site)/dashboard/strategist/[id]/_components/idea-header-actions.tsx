@@ -1,18 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ConfirmAction } from "@/components/console/confirm-action";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { CONTENT_PLAN } from "@/lib/content-nav";
 import { deleteIdea, setIdeaStarred } from "@/lib/api/content";
 import { planApi } from "../../../content/plan/_lib/plan-api";
 import { canSetAside } from "../_lib/idea-view";
 import type { IdeaDetail } from "./shared";
+
+// The dialog code only loads once Delete is pressed.
+const ConfirmAction = lazy(() => import("@/components/console/confirm-action").then((m) => ({ default: m.ConfirmAction })));
 
 /**
  * The header's buttons: Kept (the star: a kept idea cannot be deleted), Not now (an idea not started leaves the plan), Delete, and the one main step.
@@ -72,6 +74,8 @@ export function IdeaHeaderActions({ idea, onChanged, sendForOk }: { idea: IdeaDe
           {sendForOk.busy ? <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden /> : null}Send for OK <span className="font-normal opacity-75">· free</span>
         </Button>
       ) : null}
+      {asking ? (
+        <Suspense fallback={null}>
       <ConfirmAction
         open={asking}
         onOpenChange={setAsking}
@@ -83,6 +87,8 @@ export function IdeaHeaderActions({ idea, onChanged, sendForOk }: { idea: IdeaDe
         pending={del.isPending}
         onConfirm={() => del.mutate()}
       />
+      </Suspense>
+      ) : null}
     </div>
   );
 }

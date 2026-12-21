@@ -8,7 +8,7 @@ import { notFound, useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
-import { ErrorState, LoadingState } from "@/components/console";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { PlanBack } from "@/components/content/plan-back";
 import { ACTION_LABELS, IdeaDetail } from "./_components/shared";
 import { IdeaStepOne } from "./_components/idea-step-one";

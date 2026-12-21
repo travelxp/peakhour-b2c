@@ -64,7 +64,7 @@ async function mount(waitMs = 30) {
   await act(async () => { await new Promise((r) => setTimeout(r, waitMs)); });
 }
 const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) ?? null;
-const press = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click(); }); await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); };
+const press = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click(); }); await act(async () => { await new Promise((r) => setTimeout(r, 400)); }); };
 
 describe("the one idea page", () => {
   it("has a way back to Plan, the five steps with the current one marked, and opens on it first", async () => {

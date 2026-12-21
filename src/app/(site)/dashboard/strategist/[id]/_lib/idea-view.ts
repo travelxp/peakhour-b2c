@@ -1,7 +1,25 @@
 import type { IdeaDetail } from "../_components/shared";
-import { ORIGIN_LABEL } from "../../../content/plan/_lib/plan-api";
-import { originOf } from "../../../content/plan/_lib/plan-view";
-import { MONTH_SHORT } from "../../../content/plan/_lib/holiday-view";
+// Small local copies keep this page from pulling the whole Plan library into its first load.
+const ORIGIN_LABEL: Record<string, string> = {
+  holiday: "Holiday",
+  news: "News",
+  customer_question: "Customer question",
+  growth_plan: "Growth campaign",
+  worked_before: "Worked before",
+  studio: "Studio",
+  your_idea: "Your idea",
+  trend: "Search trend",
+  store: "Your store",
+};
+const MONTH_SHORT = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function originOf(i: { origin?: string; source?: string }): string {
+  if (i.origin) return i.origin;
+  const s = (i.source ?? "").toLowerCase();
+  if (s === "trending" || s.includes("news")) return "news";
+  if (s.includes("season") || s.includes("holiday") || s.includes("festival") || s.includes("event")) return "holiday";
+  if (s === "" || s === "manual" || s === "user" || s === "human" || s === "user_created" || s === "merchant") return "your_idea";
+  return "worked_before";
+}
 
 /** The idea page: what each step is called, which one a status is on, and the plain words for facts, strength and origin. No network here. */
 
@@ -69,7 +87,7 @@ export const strengthWord = (score: number): string => (score >= 8 ? "Strong" : 
 /** "Holiday: Christmas, 25 Dec", or the plain origin ("News", "Your idea"). */
 export function cameFrom(idea: Pick<IdeaDetail, "origin" | "source" | "forEvent">): string {
   // an origin the page does not know yet (the api may add one) reads as "Plan", never as "undefined"
-  const label = ORIGIN_LABEL[originOf({ origin: idea.origin as never, source: idea.source })] ?? "Plan";
+  const label = ORIGIN_LABEL[originOf({ origin: idea.origin, source: idea.source })] ?? "Plan";
   if (idea.forEvent) {
     // the key is "<name>|<month>" and the name may hold a "|" itself: the month is after the LAST one
     const cut = idea.forEvent.key.lastIndexOf("|");
