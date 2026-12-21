@@ -154,7 +154,7 @@ export function FreshRecurringForm({ onDone }: { onDone: () => void }) {
   const integrations = useQuery(contentHubIntegrationsQuery);
   const autoWrite = useAutoWrite();
   const [picked, setPicked] = useState<FreshRuleDraft>(() => ({ name: "", topic: "", channels: [], rule: startingRule() }));
-  const options = freshChannelOptions(integrations.data?.integrations);
+  const options = freshChannelOptions(integrations.data?.integrations, integrations.data?.metaPublish);
   // A ticked channel that is no longer connected (the list refetched) is not sent: only channels still offered count.
   const draft: FreshRuleDraft = { ...picked, channels: picked.channels.filter((c) => options.some((o) => o.value === c)) };
   const create = useMutation({

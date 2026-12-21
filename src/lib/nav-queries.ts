@@ -8,6 +8,7 @@ import type { ResolvedCatalog } from "@/lib/catalog";
 import type { PipelineIdea } from "@/app/(site)/dashboard/strategist/components/kanban-card";
 import type { Integration } from "@/app/(site)/dashboard/integrations/_components/shared";
 import { readNotStartedIdeas } from "@/lib/plan-not-started";
+import type { MetaPublishAnswer } from "@/lib/channel-connection";
 
 /**
  * The first, above-the-fold query of a primary destination, as `queryOptions`.
@@ -23,7 +24,7 @@ import { readNotStartedIdeas } from "@/lib/plan-not-started";
 /** Content hub: the connected channels. */
 export const contentHubIntegrationsQuery = queryOptions({
   queryKey: ["content-hub-integrations"],
-  queryFn: () => api.get<{ integrations: ContentHubIntegration[] }>("/v1/integrations"),
+  queryFn: () => api.get<{ integrations: ContentHubIntegration[]; metaPublish?: MetaPublishAnswer }>("/v1/integrations"),
   staleTime: 30_000,
 });
 

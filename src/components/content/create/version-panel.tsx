@@ -11,6 +11,7 @@ import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
 import { hasOwnEdits, isLocked, isStale, type PageVersion, versionName } from "@/lib/content-create-versions";
 import { OneVersionConfirm, RetryButton } from "./confirm-box";
 import { PhotosRow } from "./photos-row";
+import { PostCheckCard } from "./post-check-card";
 import type { Session } from "./use-create-session";
 
 const X_LIMIT = PLATFORM_LIMITS.x.maxChars;
@@ -229,6 +230,13 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
       </div>
 
       {!locked && problems.length > 0 && count > 0 && <p role="alert" className="text-sm text-destructive-on-tint">{problems.join(" ")}</p>}
+
+      {/* The post check: a free score for the hook, body and call to action, and the rewrites (Improve, Shorten, Expand, Change tone), under the box it is about. */}
+      {!locked && (
+        <div hidden={mode !== "edit"}>
+          <PostCheckCard platform={v.platform} name={name} text={v.original ? s.text : v.text} disabled={busy} onApply={(next) => (v.original ? s.setText(next) : s.setVersionText(v.platform, next))} />
+        </div>
+      )}
 
       {!locked && (
         <div className="space-y-1">

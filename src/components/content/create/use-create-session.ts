@@ -16,7 +16,7 @@ import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { buildAuthorOptions } from "@/lib/linkedin-composer";
-import { metaComposeTargets } from "@/lib/meta-compose";
+import { channelConnections, postableChannels, type ChannelConnection, type ChannelKey } from "@/lib/channel-connection";
 import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
 import { postTitle, fitRows, type FitRow } from "@/lib/content-create";
 import {
@@ -39,7 +39,7 @@ import {
   type PageVersion,
   versionName,
 } from "@/lib/content-create-versions";
-import { BLOG_CHANNELS } from "@/lib/content-create-versions";
+import { BLOG_CHANNELS, CREATE_ORDER } from "@/lib/content-create-versions";
 import { useLinkedInIdentity } from "@/app/(site)/dashboard/content/linkedin/_components/composer-identity";
 import type { ComposeChannel } from "@/lib/compose-channel";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
@@ -61,6 +61,8 @@ export interface Session {
   original: PageVersion | null;
   all: PageVersion[];
   connected: ComposeChannel[];
+  /** Every text channel's connection, one answer shared with Connected accounts and every other page (`lib/channel-connection.ts`); undefined while the list loads. */
+  connections: Record<ChannelKey, ChannelConnection> | undefined;
   integrationsError: boolean;
   integrationsPending: boolean;
   batchId: string | null;
@@ -196,18 +198,14 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   // ── connections, who LinkedIn posts as ──
   const integrations = useQuery(contentHubIntegrationsQuery);
   const identity = useLinkedInIdentity();
+  // ★ONE ANSWER TO "CONNECTED", shared with Connected accounts and every other page (`lib/channel-connection.ts`): a channel is offered when a post can be sent to it.
+  // LinkedIn's own identity read counts too: it is the proof the account answers.
   const connected = useMemo<ComposeChannel[]>(() => {
-    const rows = integrations.data?.integrations ?? [];
-    const has = (p: string) => rows.some((r) => r.provider === p && r.connected === true);
-    const out: ComposeChannel[] = [];
-    if (has("linkedin_content") || identity.data) out.push("linkedin");
-    const meta = metaComposeTargets(rows).map((t) => t.channel);
-    if (meta.includes("instagram")) out.push("instagram");
-    if (meta.includes("facebook")) out.push("facebook");
-    if (has("x")) out.push("x");
-    if (meta.includes("threads")) out.push("threads");
-    return out;
+    const can = new Set<string>(postableChannels(integrations.data));
+    if (identity.data) can.add("linkedin");
+    return CREATE_ORDER.filter((c) => can.has(c));
   }, [integrations.data, identity.data]);
+  const connections = useMemo(() => channelConnections(integrations.data), [integrations.data]);
   const blogConnected = useMemo(() => BLOG_CHANNELS.filter((c) => (integrations.data?.integrations ?? []).some((r) => r.provider === c && r.connected === true)), [integrations.data]);
   const liIdentity = identity.data;
   const authorOptions = useMemo(() => (liIdentity ? buildAuthorOptions(liIdentity) : []), [liIdentity]);
@@ -952,6 +950,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     original,
     all,
     connected,
+    connections,
     integrationsError: !integrations.isPending && integrations.isError,
     integrationsPending: integrations.isPending,
     batchId,

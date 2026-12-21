@@ -15,7 +15,8 @@ import type { PlatformKey, RewriteOp } from "@/components/composer";
 export type RewriteExtras = Record<string, unknown>;
 
 export interface RewriteContentInput {
-  op: RewriteOp;
+  /** `improve` is the post check's rewrite (it needs `extras.fixes`): it is not a toolbar chip, so it is not in the composer's `RewriteOp`. */
+  op: RewriteOp | "improve";
   text: string;
   platform: PlatformKey;
   /** Body format. Omit (default "text") for plain-text/social composers.
@@ -149,4 +150,34 @@ export function scoreIdea(ideaId: string) {
   return api.post<{ qualityScore: number; qualityNotes: string }>(
     `/v1/content/ideas/${ideaId}/score`,
   );
+}
+
+
+// ── Post check (POST /v1/content/check): free ─────────────────
+
+export type PostCheckChannel = "linkedin" | "instagram" | "facebook" | "x" | "threads";
+export type PostCheckBand = "strong" | "fair" | "weak";
+
+export interface PostCheckPart {
+  key: "hook" | "body" | "cta";
+  label: string;
+  score: number;
+  band: PostCheckBand;
+  reasons: Array<{ ok: boolean; text: string }>;
+}
+
+/** The api's answer (peakhour-api `services/content/post-check.ts`). The post is never sent back. */
+export interface PostCheckResult {
+  platform: PostCheckChannel;
+  score: number;
+  band: PostCheckBand;
+  parts: PostCheckPart[];
+  suggestions: string[];
+  chars: number;
+  maxChars: number | null;
+}
+
+/** Score a post's hook, body and call to action for one channel. Free: no Peaks, no model. */
+export function checkPost(input: { platform: PostCheckChannel; text: string }) {
+  return api.post<PostCheckResult>("/v1/content/check", { platform: input.platform, text: input.text });
 }

@@ -94,7 +94,7 @@ export function ComposeNewSheet({ open, onOpenChange, channel, brief }: ComposeN
   const platforms = useMemo<PlatformOption[]>(
     () => [
       ...BASE_PLATFORMS,
-      ...metaComposeTargets(integrations.data?.integrations).map((t) => ({
+      ...metaComposeTargets(integrations.data?.integrations, integrations.data?.metaPublish).map((t) => ({
         value: t.channel,
         label: META_COMPOSE_RULES[t.channel].label,
         blurb: META_COMPOSE_RULES[t.channel].blurb,
