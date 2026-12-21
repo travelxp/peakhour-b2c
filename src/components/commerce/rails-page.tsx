@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill, type StatusTone } from "@/components/console/status-pill";
@@ -13,9 +15,9 @@ import { useAddRailFromSuggestion, useEndRailTest, usePublishRail, useRailPlacem
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import { howPicked, pageWords, percent, railFailure, themeBlockMissing, whereWords, type InstallPageKey, type PlacementsData, type RailRow, type RailTest, type RailTone, type RailsData } from "@/lib/api/commerce-rails";
+import { clicksDelta, howPicked, livePagesWords, moneyWords, pageWords, percent, railFailure, testWords, themeBlockMissing, whereWords, type InstallPageKey, type PlacementsData, type RailRow, type RailsData, type RailTest, type RailTone, type RailTotals } from "@/lib/api/commerce-rails";
 
-export const READ_ONLY_NOTE = "Only an owner or admin can publish, switch off or add a Smart rail. You can look at everything here.";
+export const READ_ONLY_NOTE = "Only an owner or admin can add, publish or switch off a rail. You can look at everything here.";
 export const NO_RAILS_TITLE = "No Smart rails yet";
 /** The empty list says what the viewer can do next: add from a suggestion (owner/admin, when there is one), or ask an owner or admin. */
 export function noRailsText(canDecide: boolean, hasSuggestions: boolean): string {
@@ -70,24 +72,18 @@ function Loaded({ data }: { data: RailsData }) {
   const tests = data.rails.filter((r) => r.performance?.experiment);
 
   const live = data.rails.filter((r) => r.status.kind === "live").length;
-  const sum = (pick: (r: RailRow) => number | undefined) => data.rails.reduce((n, r) => n + (pick(r) ?? 0), 0);
-  const days = data.rails.find((r) => r.performance)?.performance?.days ?? 30;
-  const anyPerf = data.rails.some((r) => r.performance);
 
   return (
     <div className="flex flex-col gap-4">
       {!canDecide && <p role="note" data-slot="rails-read-only" className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">{READ_ONLY_NOTE}</p>}
       <ThemeBanner show={missing} placements={placements} />
       {placementsQ.isError && <p role="status" className="text-sm text-muted-foreground">We could not check your theme just now, so the Where column may be incomplete.</p>}
-      <TileGrid>
-        <Tile label="Rails live" value={String(live)} source={`${data.rails.length} in all`} />
-        <Tile label="Rail views" {...(anyPerf ? { value: sum((r) => r.performance?.impressions).toLocaleString(), source: `last ${days} days` } : { na: "Not counted yet" })} />
-        <Tile label="Clicks" {...(anyPerf ? { value: sum((r) => r.performance?.clicks).toLocaleString(), source: `last ${days} days` } : { na: "Not counted yet" })} />
-        <Tile label="Orders credited" {...(anyPerf ? { value: sum((r) => r.performance?.orders).toLocaleString(), source: `last ${days} days · the storefront's own count, not verified` } : { na: "Not counted yet" })} />
-      </TileGrid>
-      {tests.map((r) => <TestCard key={r.zoneId} rail={r} canDecide={canDecide} />)}
+      <RailTiles data={data} live={live} placements={placements} />
       <RailsTable rails={data.rails} placements={placements} canDecide={canDecide} hasSuggestions={suggestions.length > 0} />
-      <Suggestions query={suggestionsQ} canDecide={canDecide} />
+      <div className={tests.length > 0 ? "grid items-start gap-4 md:grid-cols-2" : "grid gap-4"}>
+        {tests.length > 0 && <TestsCard rails={tests} canDecide={canDecide} />}
+        <Suggestions query={suggestionsQ} canDecide={canDecide} />
+      </div>
       <p className="text-sm text-muted-foreground" data-slot="rails-build-note">
         {BUILD_NOTE}
         {data.shopDomain && <> <a className="underline underline-offset-2" href={`https://${data.shopDomain}/admin/apps`} target="_blank" rel="noreferrer">Open your Shopify admin</a></>}
@@ -124,7 +120,7 @@ function RailsTable({ rails, placements, canDecide, hasSuggestions }: { rails: R
           <tr>
             <th scope="col" className="px-3 py-2 font-medium">Rail</th>
             <th scope="col" className="px-3 py-2 font-medium">Where</th>
-            <th scope="col" className="px-3 py-2 font-medium">How picked</th>
+            <th scope="col" className="px-3 py-2 font-medium">How products are picked</th>
             <th scope="col" className="px-3 py-2 text-right font-medium">Clicks</th>
             <th scope="col" className="px-3 py-2 text-right font-medium">Orders</th>
             <th scope="col" className="px-3 py-2 font-medium">Status</th>
@@ -203,56 +199,79 @@ function RailLine({ rail, placements, canDecide }: { rail: RailRow; placements: 
   );
 }
 
-const verdictTone = (v: RailTest["result"]["verdict"]): StatusTone => (v === "b_ahead" ? "ok" : "info");
+/** The four numbers across all rails. The api counts an order, and a product line in it, once however many rails it is credited to; it is the storefront's own credit, so the line says so. */
+function RailTiles({ data, live, placements }: { data: RailsData; live: number; placements: PlacementsData | undefined }) {
+  const t: RailTotals | null | undefined = data.totals;
+  const currency = t?.currency ?? data.currency;
+  const days = t?.days ?? 30;
+  const unread = "Could not be read just now";
+  const delta = t ? clicksDelta(t.clicks, t.previousClicks) : null;
+  return (
+    <>
+      <TileGrid>
+        <Tile label="Rails live" value={String(live)} source={livePagesWords(data.rails, placements) ?? `${data.rails.length} in all`} />
+        {t ? <Tile label="Clicks on rail products" value={t.clicks.toLocaleString()} {...(delta ? { delta: { value: delta.value, tone: delta.tone, vs: `vs the ${days} days before` } } : {})} source={`last ${days} days`} /> : <Tile label="Clicks on rail products" na={unread} />}
+        {t ? (t.orders === null ? <Tile label="Orders with a rail product" na="Too many orders to count in one read" /> : <Tile label="Orders with a rail product" value={t.orders.toLocaleString()} source="clicked in a rail, then bought · the storefront's own count" />) : <Tile label="Orders with a rail product" na={unread} />}
+        {t ? (t.sales === null ? <Tile label="Sales from rail products" na={t.truncated ? "Too many orders to count in one read" : "Not shown: some orders have no price or mix currencies"} /> : <Tile label="Sales from rail products" value={moneyWords(t.sales, currency)} source="counted in store sales" />) : <Tile label="Sales from rail products" na={unread} />}
+      </TileGrid>
+      {!t && <p role="status" className="text-sm text-muted-foreground" data-slot="rails-totals-unread">We could not read the totals for your rails just now. The table below is not affected. Reload to try again.</p>}
+    </>
+  );
+}
 
-/** The test running on a rail: two shelves, each shown to part of your shoppers. Ending it keeps one. */
-function TestCard({ rail, canDecide }: { rail: RailRow; canDecide: boolean }) {
+/** The tests running on rails, one row each: the two shelves, add to cart so far, and whether the test can say yet. Ending one keeps one shelf. */
+function TestsCard({ rails, canDecide }: { rails: RailRow[]; canDecide: boolean }) {
+  return (
+    <section aria-label="Running tests" data-slot="rails-test" className="flex flex-col gap-3 rounded-lg border p-4">
+      <h2 className="text-base font-semibold">{rails.length > 1 ? "Tests running" : "Test running"}</h2>
+      <ul className="flex flex-col gap-4">
+        {rails.map((r) => <li key={r.zoneId}><TestRow rail={r} canDecide={canDecide} /></li>)}
+      </ul>
+    </section>
+  );
+}
+
+function TestRow({ rail, canDecide }: { rail: RailRow; canDecide: boolean }) {
   const t = rail.performance!.experiment!;
   const end = useEndRailTest();
-  const [winner, setWinner] = useState<"a" | "b" | null>(null);
+  const [open, setOpen] = useState(false);
+  const [winner, setWinner] = useState<"a" | "b">("a");
   const [error, setError] = useState<string | null>(null);
-  const keep = (w: "a" | "b") => {
+  const keep = () => {
     setError(null);
-    end.mutate({ zoneId: rail.zoneId, winner: w }, {
-      onSuccess: () => toast.success(w === "a" ? "Test ended. The rail stays as it was." : "Test ended. The rail now uses the new shelf."),
+    end.mutate({ zoneId: rail.zoneId, winner }, {
+      onSuccess: () => toast.success(winner === "a" ? "Test ended. The rail stays as it was." : "Test ended. The rail now uses the new shelf."),
       onError: (e) => setError(railFailure(e, "end")),
     });
   };
-  const arm = (name: string, a: RailTest["arms"]["a"]) => (
-    <div className="rounded-md border p-3">
-      <div className="font-medium">{name}</div>
-      <div className="text-sm text-muted-foreground">{a.sessions.toLocaleString()} shoppers · {a.clicks.toLocaleString()} clicks · {a.orders.toLocaleString()} orders</div>
-    </div>
-  );
+  const arm = (name: string, a: RailTest["arms"]["a"]) => `${name}: ${a.sessions.toLocaleString()} shoppers, ${a.clicks.toLocaleString()} clicks, ${a.orders.toLocaleString()} orders`;
   return (
-    <section aria-label="Running test" data-slot="rails-test" className="flex flex-col gap-3 rounded-lg border p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-base font-semibold">Running test: {rail.title ?? "a rail"}</h2>
-        <StatusPill tone={verdictTone(t.result.verdict)}>{t.result.label}</StatusPill>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">{rail.title ?? "A rail"} <span className="font-normal text-muted-foreground">· day {t.daysRunning}</span></div>
+        <p className="text-sm text-muted-foreground">{testWords(t)}</p>
+        {t.result.note && <p className="text-micro text-muted-foreground">{t.result.note}</p>}
+        <p className="text-micro text-muted-foreground">{arm("Current shelf", t.arms.a)} · {arm("New shelf", t.arms.b)}</p>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       </div>
-      <p className="text-sm text-muted-foreground">Day {t.daysRunning}. {100 - t.splitPct}% of shoppers see the current shelf, {t.splitPct}% see the new one. {t.result.note}</p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {arm("Current shelf (A)", t.arms.a)}
-        {arm("New shelf (B)", t.arms.b)}
-      </div>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {canDecide && (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={end.isPending} onClick={() => setWinner("a")}>Keep the current shelf</Button>
-          <Button size="sm" disabled={end.isPending} onClick={() => setWinner("b")}>Keep the new shelf</Button>
-        </div>
-      )}
+      {canDecide && <Button size="sm" variant="outline" disabled={end.isPending} onClick={() => { setWinner("a"); setOpen(true); }}>End test</Button>}
       <ConfirmAction
-        open={winner !== null}
-        onOpenChange={(o) => !o && setWinner(null)}
+        open={open}
+        onOpenChange={setOpen}
         title="End this test?"
         what={winner === "b" ? "Ends the test and makes the new shelf this rail's own." : "Ends the test and keeps the rail as it is."}
         where="On this rail in your store"
         confirmLabel="End test"
-        onConfirm={() => winner && keep(winner)}
+        onConfirm={keep}
         pending={end.isPending}
+        extra={
+          <RadioGroup value={winner} onValueChange={(v) => setWinner(v === "b" ? "b" : "a")} aria-label="Which shelf to keep" className="gap-2">
+            <div className="flex items-center gap-2"><RadioGroupItem value="a" id={`keep-a-${rail.zoneId}`} /><Label htmlFor={`keep-a-${rail.zoneId}`} className="font-normal">Keep the current shelf</Label></div>
+            <div className="flex items-center gap-2"><RadioGroupItem value="b" id={`keep-b-${rail.zoneId}`} /><Label htmlFor={`keep-b-${rail.zoneId}`} className="font-normal">Keep the new shelf</Label></div>
+          </RadioGroup>
+        }
       />
-    </section>
+    </div>
   );
 }
 
@@ -290,7 +309,7 @@ function Suggestions({ query, canDecide }: { query: ReturnType<typeof useRailSug
             {s.rail ? (
               <StatusPill tone={TONE[s.rail.status.tone]}>{s.rail.status.label}</StatusPill>
             ) : canDecide ? (
-              <Button size="sm" disabled={busy !== null} onClick={() => run(s.railType)}>{busy === s.railType ? "Adding…" : "Add as draft"}</Button>
+              <Button size="sm" disabled={busy !== null} onClick={() => run(s.railType)}>{busy === s.railType ? "Adding…" : <>Add rail <span className="text-muted-foreground">· free</span></>}</Button>
             ) : null}
           </li>
         ))}

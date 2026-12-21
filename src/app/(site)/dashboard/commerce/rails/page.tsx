@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { RailsPage } from "@/components/commerce/rails-page";
+import { NewRailButton } from "@/components/commerce/rails-new";
+import { WhenStore } from "@/components/commerce/store-required";
 
 export const metadata: Metadata = {
   title: "Smart rails · Commerce",
@@ -12,7 +14,8 @@ export default function Page() {
     <PageShell width="standard">
       <PageHeader
         title="Smart rails"
-        description="Shelves of products on your store that Peakhour keeps fresh. A new rail is a draft until you publish it, and nothing here changes your store without you."
+        description="Rows of products Peakhour keeps up to date on your store: bought together, you may also like and gift picks. A new rail is a draft until you publish it."
+        actions={<WhenStore><NewRailButton /></WhenStore>}
       />
       <RailsPage />
     </PageShell>

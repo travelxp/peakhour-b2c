@@ -10,6 +10,7 @@ const COMMERCE = "/v1/commerce";
 
 export const railPaths = {
   list: `${COMMERCE}/rails`,
+  create: `${COMMERCE}/rails`,
   suggestions: `${COMMERCE}/rails/suggestions`,
   placements: `${COMMERCE}/rails/placements`,
   fromSuggestion: `${COMMERCE}/rails/from-suggestion`,
@@ -37,6 +38,8 @@ export interface RailArm {
   impressions: number;
   clicks: number;
   ctr: number | null;
+  /** Adds to cart per view of the shelf; null with no views. */
+  addToCartRate?: number | null;
   orders: number;
   conversion: number | null;
 }
@@ -73,12 +76,27 @@ export interface RailSuggestion {
   rail?: { zoneId: string; title: string; status: { kind: RailStatusKind; label: string; tone: RailTone; published: boolean } };
 }
 
+/** The four tiles, for all rails at once (the api counts an order and a product line once however many rails it is credited to). */
+export interface RailTotals {
+  days: number;
+  clicks: number;
+  previousClicks: number;
+  /** Null when the read was cut short: never a short count passed off as the total. */
+  orders: number | null;
+  /** Null when an order had no price, the currencies were mixed, or the read was cut short. */
+  sales: number | null;
+  currency: string | null;
+  truncated: boolean;
+}
+
 export interface RailsData {
   supported: boolean;
   canDecide: boolean;
   currency: string | null;
   shopDomain: string | null;
   rails: RailRow[];
+  /** Null when the api could not read the tiles (the list is still good). */
+  totals?: RailTotals | null;
 }
 
 export interface RailSuggestionsData {
@@ -91,6 +109,25 @@ export interface AddRailAnswer {
   title: string;
   active: boolean;
   reused: boolean;
+}
+
+/** The kinds "New rail" offers (api NEW_RAIL_TYPES): each is filled and kept fresh by Peakhour. Your own rules and pinned products stay in the Shopify app. */
+export const NEW_RAIL_KINDS = [
+  { railType: "bestsellers", name: "Best sellers", about: "What sold the most lately." },
+  { railType: "trending", name: "Trending now", about: "What more shoppers are looking at and buying lately." },
+  { railType: "new_arrivals", name: "New arrivals", about: "Your newest products." },
+  { railType: "price_drops", name: "Price drops", about: "Products that cost less than they did." },
+  { railType: "back_in_stock", name: "Back in stock", about: "Products that have just come back." },
+  { railType: "low_inventory", name: "Selling out soon", about: "Products with only a few left." },
+  { railType: "dead_stock", name: "Slow-moving stock", about: "Products that have not sold for a while." },
+  { railType: "frequently_bought_together", name: "Bought together", about: "On product pages: what shoppers buy with that product." },
+] as const;
+
+export interface NewRailAnswer {
+  zoneId: string;
+  title: string;
+  active: boolean;
+  productCount: number;
 }
 
 export type InstallPageKey = "index" | "product" | "collection" | "cart";
@@ -155,6 +192,51 @@ export function whereWords(r: Pick<RailRow, "context" | "zoneId" | "status">, pl
   return r.status.published ? "Not on a page yet" : "Not on your store";
 }
 
+/** The change of the tile's number against the window before: whole percent, null when there is nothing before to compare with. */
+export function clicksDelta(now: number, before: number): { value: string; tone: "good" | "bad" | "flat" } | null {
+  if (before <= 0) return null;
+  const pct = Math.round(((now - before) / before) * 100);
+  return pct === 0 ? { value: "0%", tone: "flat" } : { value: `${Math.abs(pct)}%`, tone: pct > 0 ? "good" : "bad" };
+}
+
+/** Money in the store's currency, two decimals (owner rule: amounts 2 dp). */
+export function moneyWords(n: number, currency: string | null): string {
+  try {
+    return new Intl.NumberFormat("en-US", currency ? { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+  } catch {
+    return n.toFixed(2);
+  }
+}
+
+/** Where the live rails are, for the tile's line: "on product, cart and home pages". Null when no live rail has a page we can name. */
+export function livePagesWords(rails: readonly RailRow[], placements: PlacementsData | null | undefined): string | null {
+  const pages = new Set<string>();
+  for (const r of rails) {
+    if (r.status.kind !== "live") continue;
+    if (r.context === "product") { pages.add("product"); continue; }
+    if (!placements || !placements.checked) continue;
+    const z = placements.zones.find((x) => x.zoneId === r.zoneId);
+    for (const p of z?.placements ?? []) if (p.state === "rendering" || p.state === "placed_no_impressions") pages.add(pageWords(p.template).replace(/ page$/i, "").toLowerCase());
+  }
+  const list = [...pages];
+  if (list.length === 0) return null;
+  const last = list.pop()!;
+  return `on ${list.length ? `${list.join(", ")} and ${last}` : last} pages`;
+}
+
+/** What a running test says in a sentence: add to cart on the new shelf against the current one, and whether the test can say yet. */
+export function testWords(t: Pick<RailTest, "splitPct" | "arms" | "result">): string {
+  const a = t.arms.a.addToCartRate;
+  const b = t.arms.b.addToCartRate;
+  let cart = "";
+  if (typeof a === "number" && typeof b === "number" && a > 0 && t.arms.a.impressions > 0 && t.arms.b.impressions > 0) {
+    const pct = Math.round(((b - a) / a) * 100);
+    cart = pct === 0 ? "Add to cart is the same on both shelves so far" : `Add to cart is ${Math.abs(pct)}% ${pct > 0 ? "higher" : "lower"} on the new shelf so far`;
+  }
+  const verdict = t.result.verdict === "b_ahead" ? "the new shelf is ahead" : t.result.verdict === "a_ahead" ? "the current shelf is ahead" : "too early to call";
+  return `${100 - t.splitPct}% of shoppers see the current shelf, ${t.splitPct}% the new one. ${cart ? `${cart}; ${verdict}.` : `${verdict[0]!.toUpperCase()}${verdict.slice(1)}.`}`;
+}
+
 export function percent(v: number | null | undefined): string {
   return typeof v === "number" && Number.isFinite(v) ? `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%` : "—";
 }
@@ -166,7 +248,7 @@ export function themeBlockMissing(rails: readonly RailRow[], placements: Placeme
 }
 
 /** The sentence under a refused press: the api's own where it wrote one for the merchant, a plain one otherwise. Always says nothing changed when nothing did. */
-export function railFailure(e: unknown, what: "publish" | "unpublish" | "add" | "end"): string {
+export function railFailure(e: unknown, what: "publish" | "unpublish" | "add" | "end" | "create"): string {
   const err = (e ?? {}) as { status?: unknown; code?: unknown; message?: unknown };
   const status = typeof err.status === "number" ? err.status : null;
   const code = typeof err.code === "string" ? err.code : null;
@@ -175,6 +257,6 @@ export function railFailure(e: unknown, what: "publish" | "unpublish" | "add" | 
   if (status === 401) return "You have been signed out. Sign in again, then try once more.";
   if ((status === 409 || status === 400 || code === "CONFLICT" || code === "BAD_REQUEST") && message) return message;
   if (status === 404) return "That rail was not found. The list will refresh.";
-  const verb = { publish: "publish this rail", unpublish: "switch this rail off", add: "add this rail", end: "end this test" }[what];
+  const verb = { publish: "publish this rail", unpublish: "switch this rail off", add: "add this rail", end: "end this test", create: "add this rail" }[what];
   return `We could not ${verb} just now. Nothing was changed. Try again.`;
 }
