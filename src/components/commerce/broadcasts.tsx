@@ -58,7 +58,7 @@ import {
   type Broadcast,
   type Preview,
   audienceChipLabel,
-  leftOutLine,
+  previewLeftOutLine,
 } from "@/lib/wa-marketing";
 
 /** An ISO time as the `datetime-local` input's value, in the browser's own zone. */
@@ -530,7 +530,7 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
         {preview ? (
           <div className="space-y-1 rounded-lg border p-3" data-broadcast-review>
             <p className="font-medium">Reaches {preview.value.audienceSize} {preview.value.audienceSize === 1 ? "shopper" : "shoppers"}{priceWords}</p>
-            <p className="text-sm text-muted-foreground">Meta charges per message delivered. {leftOutLine(preview.value.leftOut)} {preview.value.estimateLine} Rates as of {ratesAsOf}.</p>
+            <p className="text-sm text-muted-foreground">Meta charges per message delivered. {previewLeftOutLine(preview.value)} {preview.value.estimateLine} Rates as of {ratesAsOf}.</p>
             {preview.value.problems.length > 0 && (
               <ul role="alert" className="list-disc pl-5 text-sm text-destructive">
                 {preview.value.problems.map((p) => (<li key={p}>{p}</li>))}

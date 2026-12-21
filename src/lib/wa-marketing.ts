@@ -100,6 +100,11 @@ export function audienceChipLabel(o: { kind: AudienceKind; label: string }, days
   return o.kind === "purchased_recent" && /^\d+$/.test(n) ? `Bought in the last ${n} days` : o.label;
 }
 
+/** The left-out line for a preview: nothing when the group was refused for its size (the figure would describe a group that is not being sent to). */
+export function previewLeftOutLine(p: Pick<Preview, "leftOut" | "problems">): string {
+  return p.problems.some((x) => /smaller group/i.test(x)) ? "" : leftOutLine(p.leftOut);
+}
+
 /** "86 shoppers who said no to offers are left out." Nothing when the api did not say (an older api), never a made-up 0. */
 export function leftOutLine(n: number | undefined): string {
   if (typeof n !== "number" || n <= 0) return "";

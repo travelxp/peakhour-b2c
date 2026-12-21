@@ -1,2 +1,2 @@
-/** Every Commerce page and tile reports this many days by default (owner 2026-12-21); a comparison is the window before it. */
+/** The one reporting window every Commerce page and tile uses: 30 days, compared with the 30 before (owner 2026-12-21). The api twin is `src/v1/services/commerce/window.ts`. */
 export const COMMERCE_WINDOW_DAYS = 30;
