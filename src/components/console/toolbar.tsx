@@ -20,7 +20,7 @@ export function Toolbar({ chips, value, onChange, search, moreFilters, className
   chips: ToolbarChip[];
   value: string;
   onChange: (key: string) => void;
-  search?: { value: string; onChange: (v: string) => void; placeholder?: string };
+  search?: { value: string; onChange: (v: string) => void; placeholder?: string; maxLength?: number };
   /** Extra filters, shown in a popover behind "More filters". */
   moreFilters?: React.ReactNode;
   className?: string;
@@ -36,7 +36,7 @@ export function Toolbar({ chips, value, onChange, search, moreFilters, className
         ))}
       </div>
       {search && (
-        <input type="search" aria-label={search.placeholder ?? "Search"} placeholder={search.placeholder ?? "Search"} value={search.value} onChange={(e) => search.onChange(e.target.value)} className="min-w-44 flex-1 rounded-lg border bg-card px-2.5 py-1.5 text-sm" />
+        <input type="search" aria-label={search.placeholder ?? "Search"} placeholder={search.placeholder ?? "Search"} maxLength={search.maxLength} value={search.value} onChange={(e) => search.onChange(e.target.value)} className="min-w-44 flex-1 rounded-lg border bg-card px-2.5 py-1.5 text-sm" />
       )}
       {moreFilters ? (
         <Popover>

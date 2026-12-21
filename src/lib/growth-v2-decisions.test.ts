@@ -4,6 +4,9 @@ import type { DecisionAction, DecisionStatus, DecisionView } from "./api/growth-
 import { FIXTURE_DECISIONS, previewDecisions } from "./growth-v2-fixtures";
 import {
   canApprove,
+  decisionStatusLine,
+  decisionTab,
+  moreFiltered,
   canHold,
   decisionNotice,
   describeImpact,
@@ -53,7 +56,7 @@ describe("the preview splits the sample the way the server does", () => {
     expect(blocked.decisions).toEqual([]);
     expect(blocked.blocks).toHaveLength(1);
     expect(open.blocks).toEqual([]);
-    for (const q of [open, done, blocked]) expect(q.counts).toEqual({ open: 3, done: 2, blocked: 1 });
+    for (const q of [open, done, blocked]) expect(q.counts).toEqual({ open: 3, done: 2, blocked: 1, waiting: 3, approved: 0, not_now: 0, by_peakhour: 2 });
   });
 
   it("every sample op carries the sentence the card shows", () => {
@@ -251,5 +254,53 @@ describe("PL-4: a seasonal goal or a phase move reads as a change to the plan", 
   it("the kind a merchant sees on a plan change says plan, never mandate (the engine proposes goals over time as plan changes)", () => {
     expect(KIND_LABEL.mandate_change).toBe("Plan change");
     for (const label of Object.values(KIND_LABEL)) expect(label).not.toMatch(/mandate|intent|council|strategist/i);
+  });
+});
+
+describe("the four tabs (GROWTHW): each decision is in exactly one", () => {
+  const person = { via: "inapp" as const, at: "2026-12-01T00:00:00Z", name: "Tara" };
+  const cases: Array<[DecisionStatus, boolean, string]> = [
+    ["proposed", false, "waiting"],
+    ["approved", true, "approved"],
+    ["approved", false, "by_peakhour"],
+    ["applied", true, "approved"],
+    ["failed", true, "approved"],
+    ["reverted", true, "approved"],
+    ["held", true, "not_now"],
+    ["rejected", true, "not_now"],
+    ["applied", false, "by_peakhour"],
+    ["failed", false, "by_peakhour"],
+    ["reverted", false, "by_peakhour"],
+    ["expired", false, "by_peakhour"],
+    ["superseded", false, "by_peakhour"],
+  ];
+  it.each(cases)("%s (answered by a person: %s) is in %s", (status, answered, tab) => {
+    expect(decisionTab({ status, ...(answered ? { decidedBy: person } : {}) })).toBe(tab);
+  });
+
+  it("says who approved it, as the design does, and never invents a name", () => {
+    expect(decisionStatusLine({ status: "applied", decidedBy: person })).toBe("Approved by Tara");
+    expect(decisionStatusLine({ status: "applied", decidedBy: { via: "whatsapp", at: person.at } })).toBe("Approved");
+    expect(decisionStatusLine({ status: "failed", decidedBy: person })).toBe("Approved by Tara, but it did not go through");
+    expect(decisionStatusLine({ status: "held", decidedBy: person })).toBe("Not now");
+    expect(decisionStatusLine({ status: "held", decidedBy: person, sentBack: true })).toBe("Sent back: it did not go through");
+    // sentBack only speaks for a held row: a stale flag on a rejected one is still a Not now
+    expect(decisionStatusLine({ status: "rejected", decidedBy: person, sentBack: true })).toBe("Not now, rejected");
+    expect(decisionStatusLine({ status: "applied" })).toBe("Done by Peakhour");
+    // ★an engine-claimed approval is under way, never "Ran out of time"; that is for expired only; and a status the api adds later is not offered as waiting
+    expect(decisionStatusLine({ status: "approved" })).toBe("Peakhour is doing it");
+    expect(decisionStatusLine({ status: "expired" })).toBe("Ran out of time");
+    expect(decisionStatusLine({ status: "paused" as never })).toBe("Handled by Peakhour");
+    expect(decisionTab({ status: "paused" as never })).toBe("by_peakhour");
+    expect(decisionStatusLine({ status: "proposed" })).toBeUndefined();
+  });
+
+  it("More filters keep a decision only when it touches the channel and is of the kind", () => {
+    const d = (platform: "meta" | "google_ads", kind: "budget_move" | "campaign_launch") => ({ kind, ops: [{ platform }] }) as never;
+    const items = [d("meta", "budget_move"), d("google_ads", "budget_move"), d("meta", "campaign_launch")];
+    expect(moreFiltered(items, { platform: null, kind: null })).toHaveLength(3);
+    expect(moreFiltered(items, { platform: "meta", kind: null })).toHaveLength(2);
+    expect(moreFiltered(items, { platform: "meta", kind: "Budget" })).toEqual([items[0]]);
+    expect(moreFiltered(items, { platform: "google_ads", kind: "Launch" })).toEqual([]);
   });
 });
