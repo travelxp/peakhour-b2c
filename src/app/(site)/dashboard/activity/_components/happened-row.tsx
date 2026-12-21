@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
-import { useGroupDetail } from "@/hooks/use-activity";
+import { useQueryClient } from "@tanstack/react-query";
+import { groupGone, refreshActivityLists, useGroupDetail } from "@/hooks/use-activity";
 import { useRetryJob } from "@/hooks/use-jobs";
 import { canRetry, groupItemCount, metaLine, peaksWord, STATUS_WORD, type OrgRole } from "@/lib/activity";
 import type { ActivityEntryWire } from "@/lib/api/console-home";
@@ -40,26 +41,38 @@ export function HappenedRow({ entry, role, focused, days = 28 }: { entry: Activi
 function GroupItems({ id, days, count }: { id: string; days: number; count: number }) {
   const [open, setOpen] = useState(false);
   const q = useGroupDetail(id, days, open);
+  const qc = useQueryClient();
+  const gone = q.isError && groupGone(q.error);
+  // A day that has left the window is a fact, not a failure: say so and reload the list (it no longer holds that row)
+  useEffect(() => {
+    if (gone) void refreshActivityLists(qc);
+  }, [gone, qc]);
   return (
     <details className="rounded-md border bg-muted/40 px-3 py-2 text-sm" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary className="cursor-pointer font-medium">Show the {count.toLocaleString("en-US")}</summary>
       <div className="mt-2 grid gap-1.5">
-        {q.isError ? (
+        {gone ? (
+          <p role="status" className="text-micro text-muted-foreground">This day is no longer in the window.</p>
+        ) : q.isError ? (
           <p role="alert" className="text-micro text-muted-foreground">We couldn&apos;t load these. <button type="button" className="underline" onClick={() => void q.refetch()}>Try again</button></p>
         ) : q.isLoading ? (
           <p role="status" className="text-micro text-muted-foreground">Loading…</p>
         ) : (
+          q.data && q.data.items.length === 0 ? (
+            <p role="status" className="text-micro text-muted-foreground">These conversations are no longer marked answered, so there is nothing to list here.</p>
+          ) : (
           <>
             <ul className="divide-y">
               {(q.data?.items ?? []).map((i) => (
                 <li key={i.id} className="flex items-center gap-2 py-1.5">
                   <span className="min-w-44 flex-1">{i.title}</span>
-                  <Button asChild size="sm" variant="ghost"><Link href={i.href}>Open</Link></Button>
+                  <Button asChild size="sm" variant="ghost"><Link href={i.href} aria-label={`Open ${i.title}`}>Open</Link></Button>
                 </li>
               ))}
             </ul>
             {q.data && q.data.total > q.data.items.length ? <p className="text-micro text-muted-foreground">and {(q.data.total - q.data.items.length).toLocaleString("en-US")} more in Inbox.</p> : null}
           </>
+          )
         )}
       </div>
     </details>

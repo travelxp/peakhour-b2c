@@ -98,7 +98,7 @@ export function metaLine(e: ActivityEntryWire): string {
   const parts: Array<string | undefined> = [pillarWord(e.pillar), e.outcome === "cancelled" && e.stoppedByName ? `stopped by ${e.stoppedByName}` : whoWord(e.by, e.byName), timeOf(e.at)];
   const cost = costWord(e);
   // A post going out is free: the writing was charged when it was drafted (never read as the post being free to make).
-  if (cost) parts.push(e.kind === "published" && cost === "free" ? "free (the writing was charged when drafted)" : cost);
+  if (cost) parts.push(e.kind === "published" && cost === "free" && e.writingCharged ? "free (the writing was charged when drafted)" : cost);
   if (e.meta) parts.push(e.meta);
   return parts.filter((p): p is string => !!p).join(" · ");
 }
@@ -157,7 +157,8 @@ export type OrgRole = string | undefined;
 /** The running jobs the filters keep. Failed, completed and cancelled hide the card (nothing running matches them). */
 export function filterRunning(jobs: readonly Job[], f: { pillar: ActivityPillar; status: StatusFilter; by: ByFilter }): Job[] {
   if (f.status === "done" || f.status === "failed" || f.status === "cancelled") return [];
-  return jobs.filter((j) => !j.routine && (f.pillar === "all" || j.pillar === f.pillar) && (f.by === "anyone" || j.by === (f.by === "person" ? "person" : "peakhour")));
+  // ONE doer rule with the api: a job with no starter is Peakhour's (never "unknown")
+  return jobs.filter((j) => !j.routine && (f.pillar === "all" || j.pillar === f.pillar) && (f.by === "anyone" || (j.by === "person" ? "person" : "peakhour") === f.by));
 }
 
 /** Viewers see everything and press nothing. Editors stop their team's work; Peakhour's own jobs are stopped by owners and admins. */

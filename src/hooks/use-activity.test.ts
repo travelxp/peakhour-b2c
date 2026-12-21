@@ -26,3 +26,31 @@ describe("activityNote", () => {
     expect(activityNote([page([])])).toBeUndefined();
   });
 });
+
+import { QueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/lib/api";
+import { groupGone, msToNextLocalDay, refreshActivityLists } from "./use-activity";
+
+describe("when the window moves", () => {
+  it("a group the api answers 404 for is 'gone' (a fact to say), any other failure is not", () => {
+    expect(groupGone(new ApiError("NOT_FOUND", "x", 404))).toBe(true);
+    expect(groupGone(new ApiError("SERVER", "x", 500))).toBe(false);
+    expect(groupGone(new Error("network"))).toBe(false);
+  });
+  it("reloads the list, counts and tiles but NOT the open groups (their own answer would only ask again, forever)", async () => {
+    const qc = new QueryClient();
+    for (const key of [["activity", "b1", "all", "any", "anyone", 28], ["activity", "b1", "counts", 28], ["activity", "b1", "peaks", 28], ["activity", "b1", "group", "resolved_day:2026-12-01:peakhour", 28], ["jobs", "active"]]) qc.setQueryData(key, 1);
+    await refreshActivityLists(qc);
+    const stale = (key: unknown[]) => qc.getQueryState(key)!.isInvalidated;
+    expect(stale(["activity", "b1", "all", "any", "anyone", 28])).toBe(true);
+    expect(stale(["activity", "b1", "counts", 28])).toBe(true);
+    expect(stale(["activity", "b1", "peaks", 28])).toBe(true);
+    expect(stale(["activity", "b1", "group", "resolved_day:2026-12-01:peakhour", 28])).toBe(false);
+    expect(stale(["jobs", "active"])).toBe(false);
+  });
+  it("waits until just after the next local midnight, never less than a second", () => {
+    expect(msToNextLocalDay(new Date(2026, 11, 21, 23, 59, 0))).toBe(61_000);
+    expect(msToNextLocalDay(new Date(2026, 11, 21, 0, 0, 0))).toBe(24 * 3600_000 + 1_000);
+    expect(msToNextLocalDay(new Date(2026, 11, 21, 23, 59, 59, 999))).toBeGreaterThanOrEqual(1_000);
+  });
+});

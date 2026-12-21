@@ -54,8 +54,24 @@ describe("the running card's freshness", () => {
     expect(freshnessWord(-5)).toBe("just now");
   });
   it("a published post's free line says why it is free; any other free row does not", () => {
-    expect(metaLine(entry({ kind: "published", outcome: "done", peaks: 0 }))).toContain("free (the writing was charged when drafted)");
-    expect(metaLine(entry({ kind: "job", outcome: "done", peaks: 0 }))).not.toContain("charged when drafted");
+    expect(metaLine(entry({ kind: "published", outcome: "done", peaks: 0, writingCharged: true }))).toContain("free (the writing was charged when drafted)");
+    // a hand-written post was never charged for drafting: plain "free", whatever the kind
+    const handWritten = metaLine(entry({ kind: "published", outcome: "done", peaks: 0 }));
+    expect(handWritten).toContain("free");
+    expect(handWritten).not.toContain("charged when drafted");
+    expect(metaLine(entry({ kind: "job", outcome: "done", peaks: 0, writingCharged: true }))).not.toContain("charged when drafted");
+  });
+});
+
+describe("running work and who did it", () => {
+  const run = (over: Partial<Job>) => job({ status: "running", ...over });
+  it("a running job with no 'by' is Peakhour's, in the Done by filter, as the api reads a missing starter", () => {
+    const noBy = run({ _id: "a", by: undefined });
+    const person = run({ _id: "b", by: "person" });
+    const f = (by: "anyone" | "peakhour" | "person") => filterRunning([noBy, person], { pillar: "all", status: "any", by }).map((j) => j._id);
+    expect(f("peakhour")).toEqual(["a"]);
+    expect(f("person")).toEqual(["b"]);
+    expect(f("anyone")).toEqual(["a", "b"]);
   });
 });
 

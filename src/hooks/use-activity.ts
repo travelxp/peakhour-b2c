@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/lib/api";
 import { getActivity, getActivityCounts, getGroupDetail, getPeaksSpent, getUpkeep } from "@/lib/api/activity-wire";
 import type { ActivityEntryWire, ActivityPageWire, ActivityQuery } from "@/lib/api/console-home";
 import type { Job } from "@/hooks/use-jobs";
@@ -76,14 +77,44 @@ export function usePeaksSpent(days: number) {
 export function useActivityCounts(days: number) {
   const { business } = useAuth();
   const d = Math.min(Math.max(Math.floor(days), 1), 90);
-  return useQuery({ queryKey: ["activity", business?._id ?? "none", "counts", d], queryFn: () => getActivityCounts(d), enabled: Boolean(business?._id), staleTime: 60_000 });
+  return useQuery({ queryKey: ["activity", business?._id ?? "none", "counts", d], queryFn: () => getActivityCounts(d), enabled: Boolean(business?._id), staleTime: 15_000 });
 }
 
 /** What is inside a grouped row, read only when it is opened. */
+/** The api answers 404 for a day that is no longer in the window (or was never a grouped row): not a failure to retry, a fact to say. */
+export const groupGone = (e: unknown): boolean => e instanceof ApiError && e.status === 404;
+
+/** Reload the list, the counts and the tiles, but not the open groups (their own answer would only ask again). */
+export function refreshActivityLists(qc: ReturnType<typeof useQueryClient>): Promise<void> {
+  return qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "activity" && q.queryKey[2] !== "group" });
+}
+
+/** The next local midnight after `now`, in ms from `now` (plus a second, so the new day has begun). */
+export function msToNextLocalDay(now: Date): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+  return Math.max(1_000, next.getTime() - now.getTime());
+}
+
+/** When the day turns, the window moves a day: reload the list and counts so nothing shown is for a day that has left it. */
+export function useRefreshOnNewDay(): void {
+  const qc = useQueryClient();
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const arm = (): void => {
+      t = setTimeout(() => {
+        void refreshActivityLists(qc);
+        arm();
+      }, msToNextLocalDay(new Date()));
+    };
+    arm();
+    return () => clearTimeout(t);
+  }, [qc]);
+}
+
 export function useGroupDetail(id: string, days: number, enabled: boolean) {
   const { business } = useAuth();
   const d = Math.min(Math.max(Math.floor(days), 1), 90);
-  return useQuery({ queryKey: ["activity", business?._id ?? "none", "group", id, d], queryFn: () => getGroupDetail(id, d), enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
+  return useQuery({ queryKey: ["activity", business?._id ?? "none", "group", id, d], queryFn: () => getGroupDetail(id, d), retry: (n, e) => !groupGone(e) && n < 1, enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
 }
 
 /** When a job that was running is no longer running, What happened reloads by itself (the finished item shows at the top without a refresh). */

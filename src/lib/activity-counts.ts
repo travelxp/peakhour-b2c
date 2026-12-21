@@ -46,5 +46,52 @@ export function chipCounts(finished: readonly CountCell[], running: ReadonlyArra
   return out;
 }
 
+/**
+ * Whether a chip's number includes the api's (finished-work) cells, and so can be "at least": the Running filter leaves only what runs now, which the page counts itself and exactly. The Status chip "Running" is
+ * always exact; every other number reads the api whenever the status filter is not Running.
+ */
+export function includesApi(group: "pillar" | "status" | "by", key: string, sel: Selection): boolean {
+  if (group === "status") return key !== "running";
+  return sel.status !== "running";
+}
+
+/** The running jobs, each id once, and none that already finished in the list this page holds (a job the poll still lists after it ended would be counted as running AND finished). */
+export function uniqueRunning<T extends { _id: string }>(running: readonly T[], finishedJobIds: ReadonlySet<string>): T[] {
+  const seen = new Set<string>();
+  return running.filter((j) => (seen.has(j._id) || finishedJobIds.has(j._id) ? false : (seen.add(j._id), true)));
+}
+
 /** "186", or "186+" when the api could not count everything ("at least"). Never shown for a chip with nothing to count behind it unknown. */
 export const countWord = (n: number | undefined, partial: boolean): string | undefined => (n === undefined ? undefined : `${n.toLocaleString("en-US")}${partial ? "+" : ""}`);
+
+export interface ChipWords {
+  pillar: Record<string, string>;
+  status: Record<string, string>;
+  by: Record<string, string>;
+}
+
+/**
+ * The words on the chips: each chip's number, with "+" only where the number includes the api's counts AND the api said they are partial.
+ *  - Typing in the search box hides every number: the numbers count the list WITHOUT the search, so they would promise rows the search takes away.
+ *  - A running job counts once: by its id, and not at all when it is already in the list as finished.
+ *  - "Any" and "Anyone" carry none (as drawn).
+ */
+export function chipWords(
+  api: { cells: readonly CountCell[]; partial: boolean } | undefined,
+  running: ReadonlyArray<{ _id: string; pillar?: string; by?: "peakhour" | "person"; routine?: boolean }>,
+  finishedJobIds: ReadonlySet<string>,
+  sel: Selection,
+  searching: boolean,
+): ChipWords {
+  const out: ChipWords = { pillar: {}, status: {}, by: {} };
+  if (!api || searching) return out;
+  const counts = chipCounts(api.cells, uniqueRunning(running.filter((j) => !j.routine), finishedJobIds), sel);
+  for (const group of ["pillar", "status", "by"] as const) {
+    for (const [key, n] of Object.entries(counts[group])) {
+      if (key === "any" || key === "anyone") continue;
+      const word = countWord(n, api.partial && includesApi(group, key, sel));
+      if (word !== undefined) out[group][key] = word;
+    }
+  }
+  return out;
+}

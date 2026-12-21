@@ -45,3 +45,62 @@ describe("countWord", () => {
     expect(countWord(undefined, false)).toBeUndefined();
   });
 });
+
+import { chipWords, includesApi, uniqueRunning } from "./activity-counts";
+
+const api = { cells: cells, partial: true };
+const sel0 = { pillar: "all", status: "any", by: "anyone" } as const;
+
+describe("a running job counts once", () => {
+  it("by its id, and not at all when the list already holds it as finished", () => {
+    const jobs = [{ _id: "a" }, { _id: "a" }, { _id: "b" }, { _id: "c" }];
+    expect(uniqueRunning(jobs, new Set(["c"])).map((j) => j._id)).toEqual(["a", "b"]);
+  });
+  it("so a job both polled as running and counted as finished is in the chips once", () => {
+    const one = [{ pillar: "studio", status: "done", by: "person", n: 1 }] as const;
+    const twice = chipWords({ cells: [...one], partial: false }, [{ _id: "j1", pillar: "studio", by: "person" }], new Set(), sel0, false);
+    expect(twice.pillar.studio).toBe("2");
+    const once = chipWords({ cells: [...one], partial: false }, [{ _id: "j1", pillar: "studio", by: "person" }], new Set(["j1"]), sel0, false);
+    expect(once.pillar.studio).toBe("1");
+  });
+});
+
+describe("the + on a chip", () => {
+  it("shows only where the number includes the api's partial counts: never under the Running filter, never on the Running chip", () => {
+    const run = [{ _id: "r1", pillar: "content", by: "peakhour" as const }];
+    const finished = chipWords(api, run, new Set(), sel0, false);
+    expect(finished.pillar.content).toBe("65+");
+    expect(finished.status.done).toBe("90+");
+    expect(finished.status.running).toBe("1");
+    expect(finished.by.person).toMatch(/\+$/);
+    const underRunning = chipWords(api, run, new Set(), { ...sel0, status: "running" }, false);
+    expect(underRunning.pillar.content).toBe("1");
+    expect(underRunning.by.peakhour).toBe("1");
+    expect(Object.values(underRunning.pillar).some((w) => w.endsWith("+"))).toBe(false);
+    expect(Object.values(underRunning.by).some((w) => w.endsWith("+"))).toBe(false);
+  });
+  it("a complete api answer shows no + anywhere", () => {
+    const words = chipWords({ cells, partial: false }, [], new Set(), sel0, false);
+    expect(Object.values({ ...words.pillar, ...words.status, ...words.by }).some((w) => w.endsWith("+"))).toBe(false);
+  });
+  it("includesApi: the Running chip is exact, every other number reads the api unless the Running filter is on", () => {
+    expect(includesApi("status", "running", sel0)).toBe(false);
+    expect(includesApi("status", "done", sel0)).toBe(true);
+    expect(includesApi("pillar", "content", sel0)).toBe(true);
+    expect(includesApi("pillar", "content", { ...sel0, status: "running" })).toBe(false);
+    expect(includesApi("by", "person", { ...sel0, status: "running" })).toBe(false);
+  });
+});
+
+describe("with a search typed, or nothing read yet", () => {
+  it("no chip carries a number while a search is typed (they would promise rows the search takes away), nor before the api answers", () => {
+    expect(chipWords(api, [], new Set(), sel0, true)).toEqual({ pillar: {}, status: {}, by: {} });
+    expect(chipWords(undefined, [], new Set(), sel0, false)).toEqual({ pillar: {}, status: {}, by: {} });
+  });
+  it("Any and Anyone carry none, All does", () => {
+    const w = chipWords(api, [], new Set(), sel0, false);
+    expect(w.pillar.all).toBeDefined();
+    expect(w.status.any).toBeUndefined();
+    expect(w.by.anyone).toBeUndefined();
+  });
+});
