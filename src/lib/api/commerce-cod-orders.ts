@@ -8,8 +8,8 @@
 const BASE = "/v1/commerce/cod-orders";
 
 export const codOrdersPaths = {
-  /** The report's window in days (the page's picker: 7, 30, 90; the api accepts any whole number from 1 to 365). */
-  page: (days: number) => `${BASE}/page?days=${days}`,
+  /** The report's window: a number of days (the picker's presets), or a custom range of dates (YYYY-MM-DD, both days included; the api reads it in the business's time zone, up to 365 days). */
+  page: (win: number | { from: string; to: string }) => `${BASE}/page?${typeof win === "number" ? `days=${win}` : `from=${encodeURIComponent(win.from)}&to=${encodeURIComponent(win.to)}`}`,
   table: (filter: CodOrdersFilter, cursor?: string | null) => `${BASE}/table?filter=${encodeURIComponent(filter)}&limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
   onHold: `${BASE}/on-hold`,
   writes: `${BASE}/writes`,
@@ -45,6 +45,8 @@ export interface CodOrderRow {
   payOnlineQuoteWhy: string | null;
   holdNote: { state: "held" | "released" | "not_held"; why: string } | null;
   customerName: string | null;
+  /** What was ordered: the first product's title, then "+N more"; null or absent when the order has no line items. */
+  items?: string | null;
   /** ORDERS3 (additive, On hold list only): why the order is held, in the api's words. */
   holdWhy?: string;
   /** The shopper's chat with this business (the Inbox thread id); null or absent when there is none. */

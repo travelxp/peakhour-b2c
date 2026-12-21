@@ -6,7 +6,8 @@ import type { CodOrderRow, CodOrdersPage } from "@/lib/api/commerce-cod-orders";
 
 const h = vi.hoisted(() => ({
   days: 30,
-  askedDays: [] as number[],
+  window: "30d" as string,
+  askedDays: [] as unknown[],
   access: { known: true, canDecide: true, canAct: true },
   page: {} as { data?: unknown; isPending?: boolean; isError?: boolean; error?: unknown; refetch: () => void },
   onHold: {} as { data?: unknown; isPending?: boolean; isError?: boolean; refetch: () => void },
@@ -21,9 +22,9 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/components/commerce/commerce-states", () => ({ CommerceGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("@/components/commerce/store-required", () => ({ StoreRequired: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock("@/components/console/window-picker", () => ({ useWindow: () => ({ days: h.days }) }));
+vi.mock("@/components/console/window-picker", () => ({ useWindow: () => ({ days: h.days, window: h.window, from: "2026-12-01", to: "2026-12-10" }) }));
 vi.mock("@/hooks/use-commerce-cod-orders", () => ({
-  useCodOrdersPage: (days: number) => { h.askedDays.push(days); return h.page; },
+  useCodOrdersPage: (win: unknown) => { h.askedDays.push(win); return h.page; },
   useCodOnHold: () => h.onHold,
   useCodOrdersTable: (f: string | null) => h.tables[f ?? ""] ?? { isPending: true, refetch: vi.fn() },
   useCodWritesStatus: () => h.writes,
@@ -184,6 +185,26 @@ describe("Commerce > Orders (cash on delivery)", () => {
     show();
     expect(h.askedDays).toContain(90);
     h.days = 30;
+  });
+  it("a custom window asks the api for the two dates, not a number of days", () => {
+    h.window = "custom";
+    show();
+    expect(h.askedDays).toContainEqual({ from: "2026-12-01", to: "2026-12-10" });
+    h.window = "30d";
+  });
+  it("product names show on a held order and in the recent table", () => {
+    h.onHold = { data: { connected: true, rows: [row({ items: "Linen shirt +2 more" })], atLeast: false }, refetch: vi.fn() };
+    h.tables = { ...h.tables, all: { data: pages([row({ id: "o2", label: "#1043", items: "Tote bag" })]), refetch: vi.fn() } };
+    show();
+    const t = container.textContent ?? "";
+    expect(t).toContain("Linen shirt +2 more");
+    expect(t).toContain("Tote bag");
+  });
+  it("Cancel is offered on a held order that is only waiting for a reply, and says the shopper isn't messaged", () => {
+    h.onHold = { data: { connected: true, rows: [row({ status: { kind: "waiting", worthChecking: null }, holdWhy: "Waiting for the shopper to confirm" })], atLeast: false }, refetch: vi.fn() };
+    show();
+    act(() => btn("Cancel order…")!.click());
+    expect(document.body.textContent).toContain("isn't messaged");
   });
 
   it("the tiles say their figures: share of all orders, share confirmed, and the money that came in online", () => {

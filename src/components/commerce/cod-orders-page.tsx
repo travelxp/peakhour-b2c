@@ -46,8 +46,9 @@ function StaleNotice({ what, onRetry }: { what: string; onRetry: () => void }) {
 
 function Body() {
   // the report's window is the page's picker (30 days on a Commerce page); the list below it is "recent" and keeps its own
-  const days = useWindow().days;
-  const page = useCodOrdersPage(days);
+  const w = useWindow();
+  const days = w.days;
+  const page = useCodOrdersPage(w.window === "custom" ? { from: w.from, to: w.to } : days);
   if (page.data) return <Loaded data={page.data} days={days} stale={page.isError ? () => void page.refetch() : null} />;
   if (page.isPending) return <LoadingState shape="tiles" label="Loading your orders" />;
   const refusal = pageRefusal(page.error);
@@ -157,6 +158,7 @@ function HeldItem({ row }: { row: CodOrderRow }) {
     <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
       <div className="flex flex-col gap-0.5">
         <span className="font-medium">{row.label}{row.customerName ? <span className="font-normal text-muted-foreground"> · {row.customerName}</span> : null} · {orderMoney(row.total)}</span>
+        {row.items && <span className="text-sm">{row.items}</span>}
         <span className="text-sm text-muted-foreground">{row.holdWhy ?? row.holdNote?.why ?? "Held"}</span>
       </div>
       <RowActions row={row} show={["release", "link", "cancel"]} chat={asked ? chatHref(row.conversationId as string) : null} />
@@ -212,7 +214,7 @@ function RowActions({ row, show, chat }: { row: CodOrderRow; show: ReadonlyArray
         open={confirming === "cancel"}
         onOpenChange={(o) => !o && setConfirming(null)}
         title={`Cancel order ${row.label}?`}
-        what={`${row.label} is cancelled in your store. The stock goes back on the shelf and your shopper isn't emailed.`}
+        what={`${row.label} is cancelled in your store. The stock goes back on the shelf and your shopper isn't messaged.`}
         where="In your store"
         stops="This can't be undone here."
         confirmLabel="Cancel order"
@@ -280,6 +282,7 @@ function Recent({ filter }: { filter: NonNullable<ReturnType<typeof recentFilter
                     <TableRow key={r.id}>
                       <TableCell>
                         {r.label}{r.customerName ? <span className="text-muted-foreground"> · {r.customerName}</span> : null}
+                        {r.items && <span className="block text-sm text-muted-foreground">{r.items}</span>}
                         <RowActions row={r} show={["link"]} />
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{orderMoney(r.total)}</TableCell>

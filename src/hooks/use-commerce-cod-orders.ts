@@ -20,10 +20,10 @@ function useScope() {
   return { store, enabled: isAuthenticated && !!org?._id && !!business?._id, base: [COD_ORDERS_KEY, org?._id ?? null, business?._id ?? null, store.merchantId ?? null] as const };
 }
 
-/** The page's first paint; `days` is the report's window (the picker's 7, 30, 90 or a custom length). */
-export function useCodOrdersPage(days: number) {
+/** The page's first paint; `win` is the report's window (the picker's days, or a custom from/to). */
+export function useCodOrdersPage(win: number | { from: string; to: string }) {
   const { store, enabled, base } = useScope();
-  return useQuery<CodOrdersPage>({ queryKey: [...base, "page", days], queryFn: () => api.get<CodOrdersPage>(store.path(codOrdersPaths.page(days))), enabled, staleTime: 30_000, retry: false });
+  return useQuery<CodOrdersPage>({ queryKey: [...base, "page", typeof win === "number" ? win : `${win.from}..${win.to}`], queryFn: () => api.get<CodOrdersPage>(store.path(codOrdersPaths.page(win))), enabled, staleTime: 30_000, retry: false });
 }
 
 export function useCodOnHold(enabled = true) {

@@ -4,6 +4,7 @@ import { codOrdersPaths, percentOf, placedWords, statusTone, statusWords } from 
 describe("Commerce > Orders words and paths", () => {
   it("the page asks for the picker's days", () => {
     expect(codOrdersPaths.page(30)).toBe("/v1/commerce/cod-orders/page?days=30");
+    expect(codOrdersPaths.page({ from: "2026-12-01", to: "2026-12-10" })).toBe("/v1/commerce/cod-orders/page?from=2026-12-01&to=2026-12-10");
   });
 
   it("status words are the design's", () => {
