@@ -726,6 +726,7 @@ export const STUDIO_COPY = {
     editInBrandKit: "Edit in Brand Kit",
     brandKitHref: "/dashboard/drive?tab=brand",
     trendsTitle: "Is it getting better?",
+    trendsError: "We couldn't read how it is doing for these dates. Pick other dates or try again.",
     trendsNeed: (n: number) => `Needs about ${n} posts to show a trend.`,
     trendsPosts: (n: number) => (n === 1 ? "1 approved post so far." : `${n.toLocaleString()} approved posts so far.`),
     trendsReady: (n: number) => `Based on ${n.toLocaleString()} approved posts.`,

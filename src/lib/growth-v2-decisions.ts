@@ -83,14 +83,15 @@ export function decisionTab(d: Pick<DecisionView, "status" | "decidedBy">): Excl
  * The second line of a row for the tab it is in, as the design says it: "Approved by Tara", "Not now", "Done by Peakhour". Waiting rows say nothing extra.
  * The person's name comes from the api; with none on record it is plain "Approved" (never a made-up name).
  */
-export function decisionStatusLine(d: Pick<DecisionView, "status" | "decidedBy">): string | undefined {
+export function decisionStatusLine(d: Pick<DecisionView, "status" | "decidedBy" | "sentBack">): string | undefined {
   const tab = decisionTab(d);
   if (tab === "waiting") return undefined;
   if (tab === "approved") {
     const by = d.decidedBy?.name ? ` by ${d.decidedBy.name}` : "";
     return d.status === "failed" ? `Approved${by}, but it did not go through` : d.status === "reverted" ? `Approved${by}, then undone` : `Approved${by}`;
   }
-  if (tab === "not_now") return d.status === "rejected" ? "Not now, rejected" : "Not now";
+  // A held decision is "Not now" only when a person parked it; one the engine sent back (it could not be applied) says so.
+  if (tab === "not_now") return d.status === "rejected" ? "Not now, rejected" : d.sentBack === true ? "Sent back: it did not go through" : "Not now";
   return d.status === "applied" ? "Done by Peakhour" : d.status === "failed" ? "Peakhour could not do it" : d.status === "reverted" ? "Peakhour undid it" : d.status === "superseded" ? "Replaced by a newer one" : "Ran out of time";
 }
 

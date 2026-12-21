@@ -1,6 +1,7 @@
 import type { HomeResponse, LearningResponse } from "@/lib/api/growth-v2";
 import { figureValue, formatCount, formatDay } from "@/lib/growth-v2-figure";
 import { PLATFORM_APPS, weeklyOutcomePoints } from "@/lib/growth-console";
+import { downloadText } from "@/lib/download";
 
 /**
  * Pure helpers behind What's working: the Tests table's Channel / Version A / Version B columns and "Download CSV". No React, so they are unit tested.
@@ -76,4 +77,12 @@ export function workingCsv(args: {
     for (const row of h.rows) out.push(line([row, ...h.columns.map((c) => figureValue(h.cells.find((x) => x.row === row && x.column === c)?.figure))]));
   }
   return out.join("\n");
+}
+
+/**
+ * Saves the CSV through the shared download helper (the anchor is in the page for the click and the object URL is released after a delay, so a slow browser still starts the download).
+ * A byte-order mark leads the file so Excel reads the rupee sign and accents as UTF-8, not as its legacy code page.
+ */
+export function downloadWorkingCsv(csv: string, windowFrom: string, windowTo: string): void {
+  downloadText(`\uFEFF${csv}`, `whats-working-${windowFrom}-to-${windowTo}.csv`, "text/csv;charset=utf-8");
 }

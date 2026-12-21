@@ -411,6 +411,8 @@ export interface DecisionView {
   status: DecisionStatus;
   expiresAt?: string;
   decidedBy?: { via: "inapp" | "whatsapp"; at: string; /** The person who answered, when they have a name on record. */ name?: string };
+  /** True on a `held` decision the engine sent back because it could not be applied; a person's Not now does not carry it. */
+  sentBack?: boolean;
   /** The end of the undo window; absent unless the decision is applied with an action still undoable. */
   undoUntil?: string;
   /** `whatsapp` is set only when a message went out. */

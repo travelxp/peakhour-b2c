@@ -364,6 +364,43 @@ describe("the four tabs and More filters (GROWTHW)", () => {
     expect(text()).toContain("Raise hampers to 900 a day");
   });
 
+  it("★a row keeps its summary beside the status line, and a decision the engine sent back is not called Not now", async () => {
+    routes.open = page("open", [decision()]);
+    routes.not_now = page("not_now", [
+      decision({ id: "nn1", title: "Parked by a person", summary: "Cost per outcome is lower there.", status: "held", decidedBy: { via: "inapp", at: ago(5) } }),
+      decision({ id: "nn2", title: "Sent back by the engine", summary: "A raise on hampers.", status: "held", sentBack: true, decidedBy: { via: "inapp", at: ago(4) } }),
+    ]);
+    serve();
+    await mount();
+    await click(/^Not now/);
+    const row = (title: string) => [...document.body.querySelectorAll("li")].find((l) => l.textContent?.includes(title))?.textContent ?? "";
+    expect(row("Parked by a person")).toContain("Not now");
+    expect(row("Parked by a person")).toContain("Cost per outcome is lower there.");
+    expect(row("Parked by a person")).not.toContain("Sent back");
+    expect(row("Sent back by the engine")).toContain("Sent back: it did not go through");
+    expect(row("Sent back by the engine")).toContain("A raise on hampers.");
+    expect(row("Sent back by the engine")).not.toContain("Not now");
+  });
+
+  it("★the Blocked tab says nothing is blocked even while a channel filter from another tab is set", async () => {
+    const google = decision({ id: "g1", title: "Raise a Google budget", ops: [{ platform: "google_ads", campaignRef: "c2", op: "set_daily_budget", from: 10, to: 12, description: "x" }] });
+    routes.open = page("open", [google]);
+    routes.blocked = page("blocked", [], { blocks: [] });
+    serve();
+    await mount();
+    await click("More filters");
+    const channel = document.body.querySelector("select") as HTMLSelectElement;
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+      set.call(channel, "meta");
+      channel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flush();
+    await click(/^Blocked/);
+    expect(text()).toContain("Nothing is blocked");
+    expect(text()).not.toContain("matches the filters");
+  });
+
   it("★More filters narrows the list by channel and says when nothing matches, without hiding the rest for good", async () => {
     const meta = decision({ id: "m1", title: "Move budget on Meta", ops: [{ platform: "meta", campaignRef: "c1", op: "set_daily_budget", from: 10, to: 8, description: "x" }] });
     const google = decision({ id: "g1", title: "Raise a Google budget", ops: [{ platform: "google_ads", campaignRef: "c2", op: "set_daily_budget", from: 10, to: 12, description: "x" }] });

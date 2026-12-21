@@ -82,3 +82,21 @@ export function patchPages(pages: MemoryPage[], fn: (lines: MemoryLine[]) => Mem
     return i === 0 && top ? top(next) : next;
   });
 }
+
+/** The longest window the api reads for "Is it getting better?" (its own cap; a longer one is refused with 400). */
+export const TREND_MAX_WINDOW_DAYS = 366;
+
+const DAY_MS = 86_400_000;
+const shiftDay = (ymd: string, days: number): string => new Date(Date.parse(`${ymd}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
+/**
+ * The days the trends read for a picked window: the window itself, or, when a typed address is longer than the api takes, its last {@link TREND_MAX_WINDOW_DAYS} days
+ * (`days` then says so, so "N days vs the N before" stays true to what was read).
+ */
+export function trendWindowOf(w: { from: string; to: string; days: number }): { from: string; to: string; days: number } {
+  if (w.days <= TREND_MAX_WINDOW_DAYS) return { from: w.from, to: w.to, days: w.days };
+  return { from: shiftDay(w.to, -(TREND_MAX_WINDOW_DAYS - 1)), to: w.to, days: TREND_MAX_WINDOW_DAYS };
+}
+
+/** `ymd` moved by `days` (negative = earlier), UTC calendar days; used to keep a picked custom window inside a page's cap. */
+export const shiftWindowDay = shiftDay;

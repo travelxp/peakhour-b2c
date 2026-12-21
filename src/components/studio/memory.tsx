@@ -7,11 +7,11 @@ import { creativeApi, type MemoryLine, type MemoryPage } from "@/lib/api/creativ
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { useStudioPrefs } from "@/hooks/use-studio";
-import { MEMORY_KEY, useMemory } from "@/hooks/use-studio-memory";
+import { MEMORY_KEY, MEMORY_TRENDS_KEY, useMemory, useMemoryTrends } from "@/hooks/use-studio-memory";
 import { downloadText } from "@/lib/download";
 import { ideasFeedStatus } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
-import { assembleMemory, exportBody, patchPages, runChange } from "@/lib/studio-memory";
+import { assembleMemory, exportBody, patchPages, runChange, trendWindowOf } from "@/lib/studio-memory";
 import { useAuth } from "@/providers/auth-provider";
 import { useWindow } from "@/components/console/window-picker";
 import { MemoryView, type MemoryActions } from "./memory-view";
@@ -24,9 +24,12 @@ const C = STUDIO_COPY.learned;
  */
 export function Memory() {
   const qc = useQueryClient();
-  // "Is it getting better?" reads the picked window against the one before it; the lines, rules and privacy do not depend on it.
+  // "Is it getting better?" reads the picked window against the one before it, on its own query: the lines, rules and privacy do not depend on it, so a window the api refuses
+  // or a new pick never reloads them. The api takes at most TREND_MAX_WINDOW_DAYS days; a longer address (typed by hand) is read as the last that many days, and the label says so.
   const win = useWindow();
-  const memory = useMemory({ from: win.from, to: win.to });
+  const trendWin = trendWindowOf(win);
+  const memory = useMemory();
+  const trends = useMemoryTrends({ from: trendWin.from, to: trendWin.to });
   const { proTools } = useStudioPrefs();
   const { org, orgs } = useAuth();
   const canChange = driveAbilities(orgs?.find((o) => o._id === org?._id)?.role).canEdit;
@@ -145,6 +148,7 @@ export function Memory() {
     }
     toast(C.wiped);
     void refresh();
+    void qc.invalidateQueries({ queryKey: [MEMORY_TRENDS_KEY] });
   };
 
   return (
@@ -159,7 +163,8 @@ export function Memory() {
             if (r.isError) toast.error(C.moreLinesFailed);
           })
         }
-        trendWindow={{ days: win.days, from: win.from, to: win.to, custom: win.window === "custom" }}
+        trendWindow={{ days: trendWin.days, from: trendWin.from, to: trendWin.to, custom: win.window === "custom" }}
+        trendsRead={{ trends: trends.data, error: trends.isError, stale: trends.isPlaceholderData, onRetry: () => void trends.refetch() }}
         proTools={proTools}
         canChange={canChange}
         busyIds={busyIds}

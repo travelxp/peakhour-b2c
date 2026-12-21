@@ -1,5 +1,6 @@
 "use client";
 
+import { useConnectedProviders } from "@/hooks/use-connected-providers";
 import Link from "next/link";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ import {
 import { CAMPAIGNS_ROUTE, DECISIONS_ROUTE, isNotSetUp, mandateStateOf } from "@/lib/growth-v2-nav";
 import { formatCount, formatDay, unitFor } from "@/lib/growth-v2-figure";
 import { growthWindow, moneyCurrency, weeklyOutcomePoints, whatChangedLines, workingTiles } from "@/lib/growth-console";
-import { testChannel, testVersion, workingCsv } from "@/lib/growth-working";
+import { downloadWorkingCsv, testChannel, testVersion, workingCsv } from "@/lib/growth-working";
 import { CreativeLeaderboard } from "./creative-leaderboard";
 import { EnquiryHeatmap } from "./enquiry-heatmap";
 import { LiftLine, experimentLook } from "./experiment-timeline";
@@ -45,6 +46,8 @@ export function WorkingScreen() {
   const home = useGrowthV2HomeWithPrior(gw.key, "last_period", gw.range, w.compare);
   const learning = useGrowthV2Learning();
   const counts = useGrowthV2DecisionCounts();
+  // The shared connection list (the sidebar reads it too), so naming the apps costs no request of its own.
+  const connected = useConnectedProviders();
   if (isNotSetUp(mandateStateOf(rules.data)) || (home.data && "refusal" in home.data && home.data.refusal === "NO_MANDATE")) return <GetStarted />;
   if (home.data && "refusal" in home.data) return <NotSetUp code={home.data.refusal} />;
   if (learning.data && "refusal" in learning.data) return <NotSetUp code={learning.data.refusal} />;
@@ -54,12 +57,7 @@ export function WorkingScreen() {
   const download = () => {
     if (!homeResult) return;
     const csv = workingCsv({ home: homeResult.data, learning: learned, unit: unitFor(homeResult.data.outcome.kind), windowFrom: w.from, windowTo: w.to });
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `whats-working-${w.from}-to-${w.to}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    downloadWorkingCsv(csv, w.from, w.to);
   };
   return (
     <PageShell width="wide">
@@ -79,7 +77,7 @@ export function WorkingScreen() {
         {(r) => (
           <>
             <TileGrid>
-              {workingTiles(r.data, compareVs, gw.words).map((t) => (
+              {workingTiles(r.data, compareVs, gw.words, connected.providers).map((t) => (
                 <Tile key={t.label} {...t} />
               ))}
             </TileGrid>
@@ -94,7 +92,7 @@ export function WorkingScreen() {
       ) : "data" in learning.data ? (
         <LearningBlocks result={learning.data as V2Result<LearningResponse>} currency={mandateFor(rules.data, learning.data.preview)?.currency ?? moneyCurrency(homeResult?.data.pacing.spentThisMonth)} unitPlural={unitFor(homeResult?.data.outcome.kind ?? mandateFor(rules.data, learning.data.preview)?.outcome.kind).many} unitObj={unitFor(homeResult?.data.outcome.kind ?? mandateFor(rules.data, learning.data.preview)?.outcome.kind)} />
       ) : null}
-      {homeResult ? <WhatChanged lines={whatChangedLines(homeResult.data, counts.data?.data.open, gw.words)} /> : null}
+      {homeResult ? <WhatChanged lines={whatChangedLines(homeResult.data, counts.data?.data.waiting ?? counts.data?.data.open, gw.words)} /> : null}
     </PageShell>
   );
 }

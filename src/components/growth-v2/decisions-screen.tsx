@@ -239,7 +239,8 @@ export function Inbox({
     );
   };
 
-  const filtered = search.trim() !== "" || filters.platform !== null || filters.kind !== null;
+  // The Blocked tab has no More filters: only the search can have emptied it.
+  const filtered = search.trim() !== "" || (!isBlocked && (filters.platform !== null || filters.kind !== null));
   const empty = (
     <EmptyState
       title={EMPTY[tab].title}
@@ -296,7 +297,7 @@ export function Inbox({
                   <span className="font-semibold">{d.title}</span>
                   <span className="whitespace-nowrap text-micro text-muted-foreground">{formatDay(d.createdAt)}</span>
                 </span>
-                <span className="line-clamp-2 text-micro text-muted-foreground">{decisionLogos(d).map((l) => channelName(l)).join(" and ")}{decisionLogos(d).length > 0 ? " · " : ""}{decisionStatusLine(d) ?? d.summary}</span>
+                <span className="line-clamp-2 text-micro text-muted-foreground">{[decisionLogos(d).map((l) => channelName(l)).join(" and "), decisionStatusLine(d), d.summary].filter((x) => x).join(" · ")}</span>
               </span>
             </>
           )}

@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { HomeResponse, LearningResponse } from "@/lib/api/growth-v2";
 import { billedBy, weeklyOutcomePoints, workingTiles } from "./growth-console";
-import { testChannel, testVersion, workingCsv } from "./growth-working";
+const dl = vi.hoisted(() => ({ downloadText: vi.fn() }));
+vi.mock("@/lib/download", () => dl);
+
+import { downloadWorkingCsv, testChannel, testVersion, workingCsv } from "./growth-working";
 
 const unit = { one: "order", many: "orders" };
 
@@ -51,11 +54,22 @@ describe("the weekly line and its prior (GROWTHW)", () => {
 });
 
 describe("the tile that says why view-only orders are not counted", () => {
-  it("names the apps, and is a reason, never a 0", () => {
-    const t = workingTiles(home(), "vs prior 28 days", "last 28 days").find((x) => x.label === "Orders after seeing an ad")!;
-    expect(t.na).toBe("Not counted");
-    expect(t.value).toBeUndefined();
-    expect(t.source).toBe("Instagram, Facebook and LinkedIn also report orders after only a view; we count clicks only");
+  const tile = (connected?: ReadonlySet<string>) => workingTiles(home(), "vs prior 28 days", "last 28 days", connected).find((x) => x.label === "Orders after seeing an ad")!;
+  it("is a reason, never a 0", () => {
+    expect(tile().na).toBe("Not counted");
+    expect(tile().value).toBeUndefined();
+  });
+  it("★names only the apps this business has connected", () => {
+    expect(tile(new Set(["instagram", "facebook", "linkedin", "x"])).source).toBe("Instagram, Facebook and LinkedIn also report orders after only a view; we count clicks only");
+    expect(tile(new Set(["instagram", "facebook"])).source).toBe("Instagram and Facebook also report orders after only a view; we count clicks only");
+    expect(tile(new Set(["linkedin"])).source).toBe("LinkedIn also reports orders after only a view; we count clicks only");
+    expect(tile(new Set(["linkedin"])).source).not.toContain("Instagram");
+  });
+  it("★names nobody when no such app is connected or the list is not known: the general words", () => {
+    const general = "Some channels also report orders after only a view; we count clicks only";
+    expect(tile().source).toBe(general);
+    expect(tile(new Set()).source).toBe(general);
+    expect(tile(new Set(["x", "google_ads"])).source).toBe(general);
   });
 });
 
@@ -122,5 +136,12 @@ describe("who bills the ad spend", () => {
     expect(billedBy([{ platform: "linkedin" }, { platform: "meta" }])).toBe("LinkedIn and Meta");
     expect(billedBy([{ platform: "x" }, { platform: "tiktok" }, { platform: "meta" }])).toBe("X, TikTok and Meta");
     expect(billedBy([])).toBe("the ad platform");
+  });
+});
+
+describe("saving the CSV", () => {
+  it("★goes through the shared download helper, with a byte-order mark first and the window in the name", () => {
+    downloadWorkingCsv("Window,a to b\n", "2026-10-27", "2026-11-23");
+    expect(dl.downloadText).toHaveBeenCalledWith("\uFEFFWindow,a to b\n", "whats-working-2026-10-27-to-2026-11-23.csv", "text/csv;charset=utf-8");
   });
 });

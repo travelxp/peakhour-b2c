@@ -57,6 +57,30 @@ const actions = { onStop: () => {}, onSave: async () => true, onAdd: async () =>
 const render = (over: Partial<Parameters<typeof MemoryView>[0]> = {}) =>
   renderToStaticMarkup(<MemoryView status="ready" data={data()} proTools={false} canChange onRetry={() => {}} actions={actions} {...over} />);
 
+describe("the trends' own read", () => {
+  const read = (over: Partial<NonNullable<Parameters<typeof MemoryView>[0]["trendsRead"]>>) => render({ trendsRead: { error: false, stale: false, onRetry: () => {}, ...over } });
+  it("★a refused window is an error inside the trends section only: the taste lines and the rules are still drawn", () => {
+    const html = read({ error: true });
+    expect(html).toContain("We couldn&#x27;t read how it is doing for these dates.");
+    expect(html).toContain("You prefer deep reds and gold borders");
+    expect(html).toContain("Your logo and legal text stay as they are.");
+  });
+  it("while the trends load there is a skeleton for them and the rest is drawn", () => {
+    const html = read({});
+    expect(html).toContain('aria-label="Is it getting better?"');
+    expect(html).toContain("You prefer deep reds and gold borders");
+  });
+  it("the last window's tiles stay, dimmed and busy, while the next one loads", () => {
+    const html = read({ trends: trends(), stale: true });
+    expect(html).toContain("opacity-60");
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("Liked on the first try");
+  });
+  it("a loaded window is drawn plain", () => {
+    expect(read({ trends: trends() })).not.toContain("opacity-60");
+  });
+});
+
 describe("memory page states", () => {
   it("loading: skeletons only", () => {
     const html = render({ status: "loading", data: undefined });
@@ -223,6 +247,20 @@ describe("trend and privacy", () => {
       expect(html).toContain("20 fewer in every 100");
       expect(html).toContain('data-tone="bad"');
       expect(html).toContain("no change");
+    });
+    it("★Peaks are compared after rounding to the nearest 5: 101 against 102 is flat with no tone, and a real move reads 'from 1,205' with an arrow", () => {
+      const peaks = (now: number, first: number) => render({ data: data({ trends: windowTrends({ lines: [{ key: "peaks_per_post", now, first, unit: "peaks", direction: "worse", evidence: { now: 5, first: 5 } }] }) }), trendWindow: win });
+      const flat = peaks(101, 102);
+      expect(flat).toContain("no change");
+      expect(flat).not.toContain("▲");
+      expect(flat).not.toContain("▼");
+      expect(flat).not.toContain('data-tone="bad"');
+      expect(flat).not.toContain('data-tone="good"');
+      const flatBig = peaks(1201, 1202);
+      expect(flatBig).toContain("no change");
+      const moved = peaks(1400, 1203);
+      expect(moved).toContain("▲");
+      expect(moved).toContain("from 1,205");
     });
     it("a custom window says its own length; a window too thin to compare says so in its words", () => {
       const html = render({ data: data({ trends: windowTrends({ comparable: false, lines: [] }) }), trendWindow: { ...win, days: 9, custom: true } });

@@ -283,6 +283,9 @@ describe("the four tabs (GROWTHW): each decision is in exactly one", () => {
     expect(decisionStatusLine({ status: "applied", decidedBy: { via: "whatsapp", at: person.at } })).toBe("Approved");
     expect(decisionStatusLine({ status: "failed", decidedBy: person })).toBe("Approved by Tara, but it did not go through");
     expect(decisionStatusLine({ status: "held", decidedBy: person })).toBe("Not now");
+    expect(decisionStatusLine({ status: "held", decidedBy: person, sentBack: true })).toBe("Sent back: it did not go through");
+    // sentBack only speaks for a held row: a stale flag on a rejected one is still a Not now
+    expect(decisionStatusLine({ status: "rejected", decidedBy: person, sentBack: true })).toBe("Not now, rejected");
     expect(decisionStatusLine({ status: "applied" })).toBe("Done by Peakhour");
     expect(decisionStatusLine({ status: "proposed" })).toBeUndefined();
   });
