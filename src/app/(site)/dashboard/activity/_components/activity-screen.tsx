@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ErrorState, EmptyState, LoadingState } from "@/components/console/page-states";
 import { useWindow } from "@/components/console/window-picker";
 import { Button } from "@/components/ui/button";
-import { useActivity, useRefreshWhenJobsEnd } from "@/hooks/use-activity";
+import { useActivity, useActivityCounts, useRefreshOnNewDay, useRefreshWhenJobsEnd } from "@/hooks/use-activity";
 import { useJobs } from "@/hooks/use-jobs";
 import { useAuth } from "@/providers/auth-provider";
 import {
@@ -24,6 +24,7 @@ import {
   type ActivityPillar,
   type StatusFilter,
 } from "@/lib/activity";
+import { chipWords } from "@/lib/activity-counts";
 import { ActivityTiles } from "./activity-tiles";
 import { BehindTheScenes } from "./behind-the-scenes";
 import { ChipGroup } from "./activity-filters";
@@ -50,6 +51,10 @@ export function ActivityScreen() {
   const runningAll = (active.data?.rows ?? []).filter(isRunning);
   useRefreshWhenJobsEnd(runningAll.filter((j) => !j.routine));
   const running = filterRunning(runningAll, { pillar, status, by });
+  // The chip numbers: the api counts what finished, this page adds what runs now. A failed read leaves the chips bare (the list still works).
+  const counted = useActivityCounts(days);
+  // the window moves when the BUSINESS's day turns: the api says exactly when
+  useRefreshOnNewDay(counted.data?.nextDayAt);
 
   // "Running" is the card above; the list below holds what has finished, so that chip asks it for nothing.
   const log = useActivity(
@@ -65,6 +70,8 @@ export function ActivityScreen() {
     router.replace(`${pathname}${s ? `?${s}` : ""}`, { scroll: false });
   }
 
+  // The numbers on the chips: none while a search is typed (they count the list without it)
+  const words = chipWords(counted.data, runningAll, { pillar, status, by }, search.trim() !== "");
   const shown = log.entries.filter((e) => matchesSearch(e, search));
   const dayGroups = groupByDay(shown);
   const filtered = pillar !== "all" || status !== "any" || by !== "anyone" || search.trim() !== "";
@@ -75,9 +82,9 @@ export function ActivityScreen() {
 
       <div role="group" aria-label="Filter the activity" className="grid gap-2 rounded-lg border bg-card px-4 py-3">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <ChipGroup<ActivityPillar> label="Pillar" chips={ACTIVITY_PILLARS} value={pillar} onChange={(k) => setParam("pillar", k, "all")} />
-          <ChipGroup<StatusFilter> label="Status" chips={STATUS_CHIPS} value={status} onChange={(k) => setParam("status", k, "any")} />
-          <ChipGroup<ByFilter> label="Done by" chips={BY_CHIPS} value={by} onChange={(k) => setParam("by", k, "anyone")} />
+          <ChipGroup<ActivityPillar> label="Pillar" chips={ACTIVITY_PILLARS} counts={words.pillar} value={pillar} onChange={(k) => setParam("pillar", k, "all")} />
+          <ChipGroup<StatusFilter> label="Status" chips={STATUS_CHIPS} counts={words.status} value={status} onChange={(k) => setParam("status", k, "any")} />
+          <ChipGroup<ByFilter> label="Done by" chips={BY_CHIPS} counts={words.by} value={by} onChange={(k) => setParam("by", k, "anyone")} />
         </div>
         <input type="search" aria-label="Search the activity" placeholder="Search the activity…" value={search} onChange={(e) => setSearch(e.target.value)} className="min-w-44 rounded-lg border bg-background px-2.5 py-1.5 text-sm" />
       </div>
@@ -85,7 +92,7 @@ export function ActivityScreen() {
       {active.isError ? (
         <ErrorState what="what is running" onRetry={() => void active.refetch()} />
       ) : running.length > 0 ? (
-        <RunningCard jobs={running} role={role} focusJobId={focusJobId} />
+        <RunningCard jobs={running} role={role} focusJobId={focusJobId} updatedAt={active.dataUpdatedAt || undefined} />
       ) : null}
 
       <section className="grid gap-1 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="what-happened">
@@ -111,7 +118,7 @@ export function ActivityScreen() {
           dayGroups.map((d) => (
             <div key={d.label}>
               <h3 className="mt-2 border-b pb-1 text-sm font-semibold text-muted-foreground">{d.label}</h3>
-              <ul>{d.items.map((e) => <HappenedRow key={e.id} entry={e} role={role} focused={focusJobId !== null && e.jobId === focusJobId} />)}</ul>
+              <ul>{d.items.map((e) => <HappenedRow key={e.id} entry={e} role={role} days={days} focused={focusJobId !== null && e.jobId === focusJobId} />)}</ul>
             </div>
           ))
         )}
