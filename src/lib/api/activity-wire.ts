@@ -20,8 +20,24 @@ export const getActivity = (q: ActivityQuery & { limit?: number; cursor?: string
 export const getUpkeep = (days: number) => api.get<UpkeepSummaryWire>("/v1/work-log", { mode: "upkeep", days: String(days) });
 
 export interface PeaksSpentWire { peaks: number; days: number; partial: boolean }
-/** Peaks charged for THIS business's jobs that finished in the window (nearest 5). */
+/** Peaks THIS business was charged in the window, after refunds (nearest 5): everything its Peaks ledger holds, not only jobs. */
 export const getPeaksSpent = (days: number) => api.get<PeaksSpentWire>("/v1/work-log", { mode: "peaks", days: String(days) });
+
+export interface ActivityCountsWire {
+  cells: Array<{ pillar: string; status: "done" | "failed" | "cancelled"; by: "peakhour" | "person"; n: number }>;
+  days: number;
+  /** The api could not count everything: the chips say "at least". */
+  partial: boolean;
+}
+/** The numbers on the filter chips: the window's finished items by pillar, status and doer. */
+export const getActivityCounts = (days: number) => api.get<ActivityCountsWire>("/v1/work-log", { mode: "counts", days: String(days) });
+
+export interface GroupDetailWire {
+  items: Array<{ id: string; title: string; at: string; href: string }>;
+  total: number;
+}
+/** What is inside a grouped row ("Show the 14"). */
+export const getGroupDetail = (id: string) => api.get<GroupDetailWire>("/v1/work-log/group", { id });
 
 export const ACTIVITY_CSV_PATH = "/v1/work-log/csv";
 export const activityCsvQuery = (q: ActivityQuery): string => new URLSearchParams(activityParams(q)).toString();

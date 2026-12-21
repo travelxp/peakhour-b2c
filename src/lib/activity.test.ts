@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Job } from "@/hooks/use-jobs";
 import type { ActivityEntryWire } from "@/lib/api/console-home";
-import { activityDays, canRetry, canStop, costWord, dayLabel, filterRunning, groupByDay, isRunning, jobProgress, jobTitle, matchesSearch, metaLine, parseByParam, parsePillarParam, parseStatusParam, peaksWord, stopCopy, whoWord } from "./activity";
+import { freshnessWord, groupItemCount, activityDays, canRetry, canStop, costWord, dayLabel, filterRunning, groupByDay, isRunning, jobProgress, jobTitle, matchesSearch, metaLine, parseByParam, parsePillarParam, parseStatusParam, peaksWord, stopCopy, whoWord } from "./activity";
 import { tileCounts } from "./activity-tiles";
 
 const entry = (over: Partial<ActivityEntryWire> = {}): ActivityEntryWire => ({ id: "job:1", kind: "job", pillar: "studio", title: "Finished making your previews", href: "/dashboard/studio", at: "2026-12-01T09:30:00.000Z", outcome: "done", by: "peakhour", ...over });
@@ -42,6 +42,29 @@ describe("who and what it cost", () => {
     const line = metaLine(entry({ peaks: 150, by: "person", byName: "Meera Nair" }));
     expect(line).toMatch(/^Studio · Meera Nair · \d\d:\d\d · 150 Peaks$/);
     expect(metaLine(entry({ outcome: "cancelled", stoppedByName: "Tara Sebastian", peaks: 60 }))).toContain("stopped by Tara Sebastian");
+  });
+});
+
+describe("the running card's freshness", () => {
+  it("says just now, then seconds, then minutes", () => {
+    expect(freshnessWord(2_000)).toBe("just now");
+    expect(freshnessWord(30_000)).toBe("30 seconds ago");
+    expect(freshnessWord(60_000)).toBe("1 minute ago");
+    expect(freshnessWord(185_000)).toBe("3 minutes ago");
+    expect(freshnessWord(-5)).toBe("just now");
+  });
+  it("a published post's free line says why it is free; any other free row does not", () => {
+    expect(metaLine(entry({ kind: "published", outcome: "done", peaks: 0 }))).toContain("free (the writing was charged when drafted)");
+    expect(metaLine(entry({ kind: "job", outcome: "done", peaks: 0 }))).not.toContain("charged when drafted");
+  });
+});
+
+describe("grouped rows", () => {
+  it("a day of answered conversations opens into its list; a single row, a job and another grouped kind do not", () => {
+    expect(groupItemCount({ id: "resolved_day:2026-12-01:peakhour", count: 14 })).toBe(14);
+    expect(groupItemCount({ id: "resolved_day:2026-12-01:peakhour", count: 1 })).toBeUndefined();
+    expect(groupItemCount({ id: "resolved_day:2026-12-01:peakhour" })).toBeUndefined();
+    expect(groupItemCount({ id: "job:1", count: 5 })).toBeUndefined();
   });
 });
 

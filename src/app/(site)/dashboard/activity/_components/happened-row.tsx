@@ -6,8 +6,9 @@ import { toast } from "sonner";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
+import { useGroupDetail } from "@/hooks/use-activity";
 import { useRetryJob } from "@/hooks/use-jobs";
-import { canRetry, metaLine, peaksWord, STATUS_WORD, type OrgRole } from "@/lib/activity";
+import { canRetry, groupItemCount, metaLine, peaksWord, STATUS_WORD, type OrgRole } from "@/lib/activity";
 import type { ActivityEntryWire } from "@/lib/api/console-home";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +31,38 @@ export function HappenedRow({ entry, role, focused }: { entry: ActivityEntryWire
         ) : null}
       </div>
       {entry.failure ? <FailureCard entry={entry} role={role} /> : null}
+      {groupItemCount(entry) ? <GroupItems id={entry.id} count={groupItemCount(entry)!} /> : null}
     </li>
+  );
+}
+
+/** "Show the 14": the conversations behind a grouped row, read only when it is opened. Each opens Inbox. */
+function GroupItems({ id, count }: { id: string; count: number }) {
+  const [open, setOpen] = useState(false);
+  const q = useGroupDetail(id, open);
+  return (
+    <details className="rounded-md border bg-muted/40 px-3 py-2 text-sm" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="cursor-pointer font-medium">Show the {count.toLocaleString("en-US")}</summary>
+      <div className="mt-2 grid gap-1.5">
+        {q.isError ? (
+          <p role="alert" className="text-micro text-muted-foreground">We couldn't load these. <button type="button" className="underline" onClick={() => void q.refetch()}>Try again</button></p>
+        ) : q.isLoading ? (
+          <p role="status" className="text-micro text-muted-foreground">Loading…</p>
+        ) : (
+          <>
+            <ul className="divide-y">
+              {(q.data?.items ?? []).map((i) => (
+                <li key={i.id} className="flex items-center gap-2 py-1.5">
+                  <span className="min-w-44 flex-1">{i.title}</span>
+                  <Button asChild size="sm" variant="ghost"><Link href={i.href}>Open</Link></Button>
+                </li>
+              ))}
+            </ul>
+            {q.data && q.data.total > q.data.items.length ? <p className="text-micro text-muted-foreground">and {(q.data.total - q.data.items.length).toLocaleString("en-US")} more in Inbox.</p> : null}
+          </>
+        )}
+      </div>
+    </details>
   );
 }
 

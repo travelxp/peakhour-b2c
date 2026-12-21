@@ -97,9 +97,24 @@ const timeOf = (iso: string): string => new Date(iso).toLocaleTimeString("en-GB"
 export function metaLine(e: ActivityEntryWire): string {
   const parts: Array<string | undefined> = [pillarWord(e.pillar), e.outcome === "cancelled" && e.stoppedByName ? `stopped by ${e.stoppedByName}` : whoWord(e.by, e.byName), timeOf(e.at)];
   const cost = costWord(e);
-  if (cost) parts.push(cost);
+  // A post going out is free: the writing was charged when it was drafted (never read as the post being free to make).
+  if (cost) parts.push(e.kind === "published" && cost === "free" ? "free (the writing was charged when drafted)" : cost);
   if (e.meta) parts.push(e.meta);
   return parts.filter((p): p is string => !!p).join(" · ");
+}
+
+/** A grouped row that has items behind it ("Answered 14 customers"): how many, else nothing. Only a day of answered conversations opens into a list. */
+export function groupItemCount(e: Pick<ActivityEntryWire, "id" | "count">): number | undefined {
+  return e.id.startsWith("resolved_day:") && (e.count ?? 0) > 1 ? e.count : undefined;
+}
+
+/** How long ago the running list was read: "just now" under 15 seconds, then seconds, then minutes. */
+export function freshnessWord(ageMs: number): string {
+  const s = Math.max(0, Math.round(ageMs / 1000));
+  if (s < 15) return "just now";
+  if (s < 60) return `${s} seconds ago`;
+  const m = Math.floor(s / 60);
+  return m === 1 ? "1 minute ago" : `${m} minutes ago`;
 }
 
 export const STATUS_WORD: Record<ActivityStatusWire, string> = { done: "Completed", failed: "Failed", cancelled: "Cancelled" };

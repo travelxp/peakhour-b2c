@@ -19,11 +19,18 @@ vi.mock("@/hooks/use-jobs", async (orig) => ({
   useRetryJob: () => ({ mutate: retry, isPending: false, isSuccess: retrySuccess }),
   useCancelJob: () => ({ mutate: cancel, isPending: false }),
 }));
+let groupState: { isError?: boolean; isLoading?: boolean; data?: { items: Array<{ id: string; title: string; at: string; href: string }>; total: number } } = {};
+const groupAsked: boolean[] = [];
+vi.mock("@/hooks/use-activity", async (orig) => ({
+  ...(await orig<typeof import("@/hooks/use-activity")>()),
+  useGroupDetail: (_id: string, enabled: boolean) => (groupAsked.push(enabled), { ...groupState, refetch: vi.fn() }),
+}));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const { HappenedRow } = await import("./happened-row");
 const { RunningCard } = await import("./running-card");
+const { ChipGroup } = await import("./activity-filters");
 
 let root: Root;
 let host: HTMLElement;
@@ -31,6 +38,8 @@ beforeEach(() => {
   retry.mockReset();
   cancel.mockReset();
   retrySuccess = false;
+  groupState = {};
+  groupAsked.length = 0;
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -62,6 +71,51 @@ describe("a finished item", () => {
     expect(host.textContent).toContain("Cancelled");
     expect(host.textContent).toContain("stopped by Tara Sebastian");
     expect(host.textContent).toContain("60 Peaks, charged in full as shown when stopping");
+  });
+});
+
+describe("filter chips", () => {
+  const chips = [{ key: "all", label: "All" }, { key: "content", label: "Content" }, { key: "inbox", label: "Inbox" }] as const;
+  it("shows a number on the chips that have one, and none on the rest (never a made-up 0)", () => {
+    render(<ChipGroup label="Pillar" chips={chips} value="all" onChange={() => {}} counts={{ all: "186", content: "64+" }} />);
+    const text = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent!.startsWith(label))!.textContent;
+    expect(text("All")).toBe("All186");
+    expect(text("Content")).toBe("Content64+");
+    expect(text("Inbox")).toBe("Inbox");
+    expect(host.querySelector('button[aria-pressed="true"]')!.textContent).toContain("All");
+  });
+});
+
+describe("a grouped row", () => {
+  const grouped = (over: Partial<ActivityEntryWire> = {}): ActivityEntryWire =>
+    done({ id: "resolved_day:2026-12-01:peakhour", jobId: undefined, kind: "resolved", pillar: "inbox", title: "Answered 14 customer conversations", href: "/dashboard/inbox", linkLabel: "Open Inbox", count: 14, by: "peakhour", byName: undefined, peaks: 15, ...over });
+  const summary = () => host.querySelector("details > summary");
+  it("says 'Show the 14' and reads nothing until it is opened", () => {
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(summary()!.textContent).toBe("Show the 14");
+    expect(groupAsked.every((a) => a === false)).toBe(true);
+    const d = host.querySelector("details") as HTMLDetailsElement;
+    act(() => { d.open = true; d.dispatchEvent(new Event("toggle")); });
+    expect(groupAsked.at(-1)).toBe(true);
+  });
+  it("lists each conversation with its own Open to Inbox, and says how many more there are", () => {
+    groupState = { data: { items: [{ id: "a", title: "Lakshmi R. · delivery date", at: "x", href: "/dashboard/inbox" }, { id: "b", title: "Arun K. · is it eggless?", at: "x", href: "/dashboard/inbox" }], total: 14 } };
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(host.textContent).toContain("Lakshmi R. · delivery date");
+    expect(host.textContent).toContain("and 12 more in Inbox.");
+    expect(host.querySelectorAll('details a[href="/dashboard/inbox"]')).toHaveLength(2);
+  });
+  it("a failed read says so with a Try again; it is never an empty list", () => {
+    groupState = { isError: true };
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(host.textContent).toContain("We couldn't load these.");
+    expect(has("Try again")).toBe(true);
+  });
+  it("a single answered conversation, or a job, has no list to open", () => {
+    render(<HappenedRow entry={grouped({ count: 1 })} role="viewer" focused={false} />);
+    expect(host.querySelector("details")).toBeNull();
+    act(() => root.render(<HappenedRow entry={done()} role="viewer" focused={false} />));
+    expect(host.querySelector("details")).toBeNull();
   });
 });
 

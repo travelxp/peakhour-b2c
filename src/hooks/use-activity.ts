@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getActivity, getPeaksSpent, getUpkeep } from "@/lib/api/activity-wire";
+import { getActivity, getActivityCounts, getGroupDetail, getPeaksSpent, getUpkeep } from "@/lib/api/activity-wire";
 import type { ActivityEntryWire, ActivityPageWire, ActivityQuery } from "@/lib/api/console-home";
 import type { Job } from "@/hooks/use-jobs";
 import { failedSourcesNote } from "@/hooks/use-work-log";
@@ -65,11 +65,24 @@ export function useUpkeep(days: number, enabled: boolean) {
   return useQuery({ queryKey: ["activity", business?._id ?? "none", "upkeep", d], queryFn: () => getUpkeep(d), enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
 }
 
-/** "Peaks spent": this business's jobs only (the Peaks history is org-wide, so it is not used). */
+/** "Peaks spent": this business's share of the Peaks ledger, after refunds. */
 export function usePeaksSpent(days: number) {
   const { business } = useAuth();
   const d = Math.min(Math.max(Math.floor(days), 1), 90);
   return useQuery({ queryKey: ["activity", business?._id ?? "none", "peaks", d], queryFn: () => getPeaksSpent(d), enabled: Boolean(business?._id), staleTime: 60_000 });
+}
+
+/** The numbers on the filter chips. A failed read just leaves the chips without numbers (the list itself still works). */
+export function useActivityCounts(days: number) {
+  const { business } = useAuth();
+  const d = Math.min(Math.max(Math.floor(days), 1), 90);
+  return useQuery({ queryKey: ["activity", business?._id ?? "none", "counts", d], queryFn: () => getActivityCounts(d), enabled: Boolean(business?._id), staleTime: 60_000 });
+}
+
+/** What is inside a grouped row, read only when it is opened. */
+export function useGroupDetail(id: string, enabled: boolean) {
+  const { business } = useAuth();
+  return useQuery({ queryKey: ["activity", business?._id ?? "none", "group", id], queryFn: () => getGroupDetail(id), enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
 }
 
 /** When a job that was running is no longer running, What happened reloads by itself (the finished item shows at the top without a refresh). */
