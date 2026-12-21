@@ -32,7 +32,7 @@ import {
   type GenerateSegmentInput,
   type WebPageListRow,
 } from "@/hooks/use-web-pages";
-import { WEB_PAGES_BANNER, WEB_PAGES_TABS, expectedGainLine, parseWebPagesCheck, parseWebPagesTab, webPageAddress, webPageRowState, webPagesEmptyCopy, type WebPagesTabKey } from "@/lib/website-console";
+import { WEB_PAGES_BANNER, WEB_PAGES_TABS, clampSearch, effectiveSearch, WEB_PAGES_SEARCH_MAX, expectedGainLine, parseWebPagesCheck, parseWebPagesTab, webPageAddress, webPageRowState, webPagesEmptyCopy, type WebPagesTabKey } from "@/lib/website-console";
 
 /** Plain-language "send back" reasons, for a business owner. */
 const SEND_BACK_REASONS = ["Says something we don't actually offer", "Wrong tone for our brand", "Too thin / not specific to us", "Needs a different angle", "Other (use note below)"] as const;
@@ -157,9 +157,9 @@ function ReadOnlyDetail({ row, state }: { row: WebPageListRow; state: "published
     <section aria-label={name} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold">{name}</h2>
-        {when ? <span className="text-micro text-muted-foreground">{state === "sent-back" ? "Sent back" : "Published"} {formatDate(when)}</span> : null}
+        {when ? <span className="text-micro text-muted-foreground">{state === "sent-back" ? "Sent back " : state === "published" ? "Published " : "Changed "}{formatDate(when)}</span> : null}
       </div>
-      <p className="flex flex-wrap items-center gap-2"><StatusPill tone={state === "published" ? "ok" : "med"}>{state === "published" ? "Published" : "Sent back"}</StatusPill><span className="font-mono text-xs text-muted-foreground">{webPageAddress(row.webPage.slug)}</span></p>
+      <p className="flex flex-wrap items-center gap-2">{state ? <StatusPill tone={state === "published" ? "ok" : "med"}>{state === "published" ? "Published" : "Sent back"}</StatusPill> : null}<span className="font-mono text-xs text-muted-foreground">{webPageAddress(row.webPage.slug)}</span></p>
       {state === "published" ? <p className="text-sm text-muted-foreground">{row.visits == null ? "Visits are not counted yet." : `${formatNumber(row.visits)} ${row.visits === 1 ? "visit" : "visits"}`}</p> : why ? <p className="text-sm text-muted-foreground">Why: {why}</p> : null}
       <p className="text-micro text-muted-foreground">{expectedGainLine(row.expectedClicks, formatNumber)}</p>
       <PagePreviewToggle id={row._id} />
@@ -171,12 +171,12 @@ function ReadOnlyDetail({ row, state }: { row: WebPageListRow; state: "published
  * The Published rollup. Pages live is a real count. Visits, clicks from Google and orders are not counted for a page on pages.peakhour.ai
  * (no Search Console property or tagged link covers it), so each says so instead of showing a zero.
  */
-function PublishedRollup({ live, error }: { live: number | undefined; error: boolean }) {
+export function PublishedRollup({ live, error, onRetry }: { live: number | undefined; error: boolean; onRetry: () => void }) {
   const { formatNumber } = useLocale();
   return (
     <ListCard title="Published pages">
       {error ? (
-        <p className="text-sm text-muted-foreground" role="alert">We couldn&apos;t load the numbers. Reload to try again.</p>
+        <ErrorState what="the published pages" onRetry={onRetry} />
       ) : live === undefined ? (
         <LoadingState shape="list" label="Loading published pages" />
       ) : (
@@ -209,8 +209,10 @@ export function WebPagesView() {
   const params = useSearchParams();
   const tab = parseWebPagesTab(params?.get("tab"));
   const check = parseWebPagesCheck(params?.get("check"));
-  const [text, setText] = useState("");
-  const q = useDebounced(text.trim());
+  const [text, setText] = useState(() => clampSearch(params?.get("q") ?? ""));
+  const debounced = useDebounced(text);
+  // under 2 characters is no search: no filtered state and no extra request
+  const q = effectiveSearch(debounced);
   const counts = useWebPageCounts(q, check);
   // the rollup is every page live, whatever the search box says
   const totals = useWebPageCounts();
@@ -230,6 +232,12 @@ export function WebPagesView() {
     const qs = next.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }
+
+  // the settled search lives in the address (?q=) and is read back on load; a search that is no search (under 2 characters) leaves the address clean
+  useEffect(() => {
+    if ((params?.get("q") ?? "") !== q) setParam("q", q || null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of the settled search writes the address
+  }, [q]);
 
   function openWithSeed(next: TopicSeed | undefined) {
     setSeed(next);
@@ -259,7 +267,7 @@ export function WebPagesView() {
         description="Pages Peakhour writes for searches your site doesn't answer yet. Each one waits for your approval before it goes live. Published on pages.peakhour.ai, not on your own website yet."
         actions={
           <>
-            <SyncNow onSync={() => { void list.refetch(); void counts.refetch(); void totals.refetch(); }} pending={list.isFetching || counts.isFetching} />
+            <SyncNow onSync={() => { void list.refetch(); void counts.refetch(); void totals.refetch(); }} pending={list.isFetching || counts.isFetching || totals.isFetching} />
             <Button onClick={() => openWithSeed(undefined)} disabled={busy}>
               <Sparkles aria-hidden className="size-4" />
               {generate.isPending ? "Writing pages…" : <>Generate pages<ActionCostShort action="webPages" prefix=" · " /> each</>}
@@ -275,7 +283,7 @@ export function WebPagesView() {
         chips={WEB_PAGES_TABS.map((t) => ({ key: t.key, label: t.label, count: chipCount(t.key) }))}
         value={tab}
         onChange={(k) => setParam("tab", k === "needs-you" ? null : k)}
-        search={{ value: text, onChange: setText, placeholder: "Search pages…" }}
+        search={{ value: text, onChange: (v) => setText(clampSearch(v)), placeholder: "Search pages…", maxLength: WEB_PAGES_SEARCH_MAX }}
         moreFilters={
           <fieldset className="flex flex-col gap-2 text-sm">
             <legend className="mb-1 font-medium">Checked before review</legend>
@@ -319,13 +327,13 @@ export function WebPagesView() {
                     {d.updatedAt || d.createdAt ? <span className="ml-auto text-micro font-normal text-muted-foreground">{formatDate((d.publishedAt ?? d.updatedAt ?? d.createdAt)!)}</span> : null}
                   </span>
                   <span className="truncate text-muted-foreground">{webPageAddress(d.webPage.slug)}</span>
-                  <span>{st === "published" ? <StatusPill tone="ok">Published</StatusPill> : st === "sent-back" ? <StatusPill tone="med">Sent back</StatusPill> : <StatusPill tone="high">Waiting on you</StatusPill>}</span>
+                  <span>{st === "published" ? <StatusPill tone="ok">Published</StatusPill> : st === "sent-back" ? <StatusPill tone="med">Sent back</StatusPill> : st === "needs-you" ? <StatusPill tone="high">Waiting on you</StatusPill> : null}</span>
                 </span>
               );
             }}
             renderDetail={(d) => {
               const st = webPageRowState(d, tab);
-              return st === "needs-you" ? <PageDetail key={d._id} draft={d} /> : <ReadOnlyDetail key={d._id} row={d} state={st === "published" ? "published" : "sent-back"} />;
+              return st === "needs-you" ? <PageDetail key={d._id} draft={d} /> : <ReadOnlyDetail key={d._id} row={d} state={st === "published" ? "published" : st === "sent-back" ? "sent-back" : null} />;
             }}
           />
           {list.data && list.data.total > rows.length ? <p className="text-micro text-muted-foreground">Showing the first {rows.length} of {list.data.total}. Search or filter to find the rest.</p> : null}
@@ -333,7 +341,7 @@ export function WebPagesView() {
         </>
       )}
 
-      <PublishedRollup live={totals.data?.published} error={totals.isError} />
+      <PublishedRollup live={totals.data?.published} error={totals.isError} onRetry={() => void totals.refetch()} />
 
       <p className="text-micro text-muted-foreground">
         Pages are written only from what we know about your business, with no invented claims. <Link href="/dashboard/growth/campaigns/audiences/business" className="underline">Check what we know</Link>.

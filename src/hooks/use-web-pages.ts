@@ -77,31 +77,6 @@ export interface WebPageList {
   expectedClicksUnavailable?: "not_enough_data";
 }
 
-export interface PendingWebPages {
-  rows: WebPageDraft[];
-  total: number;
-  skip: number;
-  limit: number;
-}
-
-/** The two history lists: pages that went live, and pages a person sent back. */
-export type WebPageHistoryKind = "published" | "sent-back";
-
-export interface WebPageHistoryRow extends WebPageDraft {
-  publishedAt?: string;
-  /** Visits to the page; null on every row today because nothing counts them (see `visitsUnavailable`). */
-  visits: number | null;
-}
-
-export interface WebPageHistory {
-  rows: WebPageHistoryRow[];
-  total: number;
-  skip: number;
-  limit: number;
-  /** Why `visits` is null on every row. */
-  visitsUnavailable?: "not_measured";
-}
-
 export interface GenerateOutcome {
   slug: string | null;
   draftId?: string;
@@ -155,24 +130,12 @@ export interface PublishResult {
 
 export const webPagesKeys = {
   all: ["web-pages"] as const,
-  pending: () => ["web-pages", "pending"] as const,
-  history: (kind: WebPageHistoryKind) => ["web-pages", "history", kind] as const,
   counts: (q: string, check: WebPageCheck | "") => ["web-pages", "counts", q, check] as const,
   list: (tab: WebPageTab, q: string, check: WebPageCheck | "") => ["web-pages", "list", tab, q, check] as const,
   detail: (id: string) => ["web-pages", "detail", id] as const,
 };
 
 // ── Hooks ──────────────────────────────────────────────────────────────────
-
-/** The caller's own review queue — pages waiting to be approved or sent back.
- *  Fetches the API's max page (50); the UI shows a "showing first N" note if the
- *  business somehow has more pending than that (they clear as they're actioned). */
-export function usePendingWebPages(limit = 50) {
-  return useQuery({
-    queryKey: webPagesKeys.pending(),
-    queryFn: () => api.get<PendingWebPages>("/v1/content/web-pages/pending", { limit: String(limit) }),
-  });
-}
 
 /** The numbers on the tabs, for the same search and filter as the list so a tab's number is its list's total (`GET /v1/content/web-pages/counts`). */
 export function useWebPageCounts(q = "", check: WebPageCheck | "" = "") {
@@ -183,6 +146,11 @@ export function useWebPageCounts(q = "", check: WebPageCheck | "" = "") {
   });
 }
 
+/** Kept rows are for the same tab only. Exported for its test. */
+export function keepForSameTab<T>(tab: WebPageTab, prevKey: readonly unknown[] | undefined, prev: T | undefined): T | undefined {
+  return prevKey?.[2] === tab ? prev : undefined;
+}
+
 const TAB_PATH: Record<WebPageTab, string> = { "needs-you": "pending", published: "published", "sent-back": "sent-back", all: "all" };
 
 /** One tab's pages, filtered by the search box and the check filter, on the server (so the page count stays right past one page). */
@@ -190,15 +158,8 @@ export function useWebPageList(tab: WebPageTab, q: string, check: WebPageCheck |
   return useQuery({
     queryKey: webPagesKeys.list(tab, q, check),
     queryFn: () => api.get<WebPageList>(`/v1/content/web-pages/${TAB_PATH[tab]}`, { limit: String(limit), ...(q ? { q } : {}), ...(check ? { check } : {}) }),
-    placeholderData: (prev) => prev,
-  });
-}
-
-/** Published or sent-back pages, newest first (`GET /v1/content/web-pages/published|sent-back`). */
-export function useWebPageHistory(kind: WebPageHistoryKind, limit = 20) {
-  return useQuery({
-    queryKey: webPagesKeys.history(kind),
-    queryFn: () => api.get<WebPageHistory>(`/v1/content/web-pages/${kind}`, { limit: String(limit) }),
+    // old rows stay while a search or filter refetches on the SAME tab; a tab switch shows loading, never the old tab's rows under the new label
+    placeholderData: (prev, prevQuery) => keepForSameTab(tab, prevQuery?.queryKey, prev),
   });
 }
 

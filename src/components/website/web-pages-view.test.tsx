@@ -18,7 +18,8 @@ vi.mock("@/components/dashboard/action-cost", () => ({ ActionCostShort: () => nu
 vi.mock("@/components/website/generate-pages-dialog", () => ({ GeneratePagesDialog: () => null }));
 vi.mock("@/components/website/template-gallery", () => ({ TemplateGallery: () => null }));
 
-const { WebPagesView } = await import("@/components/website/web-pages-view");
+const { WebPagesView, PublishedRollup } = await import("@/components/website/web-pages-view");
+const { keepForSameTab } = await import("@/hooks/use-web-pages");
 
 const row = (id: string, extra: Record<string, unknown> = {}) => ({ _id: id, title: `Page ${id}`, webPage: { slug: `for/x/${id}`, locale: "en", kind: "sector", name: `Page ${id}`, ai: { groundingVerified: true } }, updatedAt: "2026-12-20T10:00:00Z", expectedClicks: null, ...extra });
 
@@ -52,10 +53,29 @@ describe("Web pages tabs and rollup", () => {
     expect(html).toContain("Nothing sent back");
     expect(html).toContain("Peakhour rewrites it for free");
   });
-  it("a published page has no Approve button", () => {
-    const html = render("published", { counts, list: [row("p", { publishedAt: "2026-12-21T10:00:00Z" })] });
+  it("a published page opens a published detail: its visits line, no Approve, no Send back", () => {
+    const html = render("published", { counts, list: [row("p", { publishedAt: "2026-12-21T10:00:00Z", state: "published" })] });
+    expect(html).toContain("Visits are not counted yet.");
+    expect(html).toMatch(/status-pill[^>]*>Published</);
     expect(html).not.toContain(">Approve<");
-    expect(html).toContain("Published");
+    expect(html).not.toContain(">Send back<");
+  });
+  it("on All, a row with no known state is not shown as Sent back or as waiting", () => {
+    const html = render("all", { counts, list: [row("u", { state: null })] });
+    expect(html).not.toMatch(/status-pill[^>]*>Sent back</);
+    expect(html).not.toMatch(/status-pill[^>]*>Waiting on you</);
+    expect(html).not.toContain(">Approve<");
+  });
+  it("a tab switch never keeps the old tab's rows; a search on the same tab does", () => {
+    const prev = { rows: ["old"] };
+    expect(keepForSameTab("published", ["web-pages", "list", "needs-you", "", ""], prev)).toBeUndefined();
+    expect(keepForSameTab("needs-you", ["web-pages", "list", "needs-you", "ham", ""], prev)).toBe(prev);
+    expect(keepForSameTab("all", undefined, prev)).toBeUndefined();
+  });
+  it("a failed rollup read is the error state with a Try again button, and never a count", () => {
+    const html = renderToStaticMarkup(createElement(PublishedRollup, { live: undefined, error: true, onRetry: () => undefined }));
+    expect(html).toContain("Try again");
+    expect(html).not.toContain("pages live");
   });
   it("the Needs you tab keeps Approve and Send back", () => {
     const html = render("", { counts, list: [row("a")] });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseGscSiteBody, clickRatePct, compareValue, countedIn, ordersTile, SEARCH_WINDOWS, searchFigures, webPageHistoryLine, searchWindow, snapApiWindow, TRAFFIC_WINDOWS, sourceLabel, syncedWords, webPageAddress, WEB_PAGES_BANNER, WEB_PAGES_HOST } from "@/lib/website-console";
+import { chooseGscSiteBody, clickRatePct, compareValue, countedIn, ordersTile, SEARCH_WINDOWS, searchFigures, searchWindow, snapApiWindow, TRAFFIC_WINDOWS, sourceLabel, syncedWords, webPageAddress, WEB_PAGES_BANNER, WEB_PAGES_HOST } from "@/lib/website-console";
 
 describe("choosing a Search Console site", () => {
   it("with nothing chosen, the site becomes the one default property", () => {
@@ -126,19 +126,6 @@ describe("searchWindow", () => {
   });
 });
 
-describe("webPageHistoryLine", () => {
-  const fmt = (n: number) => String(n);
-  it("a published page with no visit count says so; it never shows 0 visits", () => {
-    expect(webPageHistoryLine("published", { visits: null }, fmt)).toBe("Visits are not counted yet");
-    expect(webPageHistoryLine("published", { visits: 1 }, fmt)).toBe("1 visit");
-    expect(webPageHistoryLine("published", { visits: 12 }, fmt)).toBe("12 visits");
-  });
-  it("a sent-back page shows the reason only when one was given", () => {
-    expect(webPageHistoryLine("sent-back", { visits: null, sourceMetadata: { rejectedReason: " Wrong tone " } }, fmt)).toBe("Why: Wrong tone");
-    expect(webPageHistoryLine("sent-back", { visits: null }, fmt)).toBe("");
-  });
-});
-
 describe("Web pages tabs and expected gain", () => {
   it("an unknown or missing tab opens Needs you; a known one is kept", async () => {
     const m = await import("@/lib/website-console");
@@ -161,5 +148,16 @@ describe("Web pages tabs and expected gain", () => {
     expect(m.expectedGainLine(null, fmt)).toBe("Expected gain: not enough data yet");
     expect(m.expectedGainLine(undefined, fmt)).toBe("Expected gain: not enough data yet");
     expect(m.expectedGainLine(0, fmt)).toBe("Expected gain: not enough data yet");
+  });
+});
+
+describe("Web pages search text", () => {
+  it("is cut to 100 characters and trimmed; under 2 characters it is no search", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.clampSearch("x".repeat(150))).toHaveLength(100);
+    expect(m.effectiveSearch("  ab ")).toBe("ab");
+    expect(m.effectiveSearch("a")).toBe("");
+    expect(m.effectiveSearch("  a ")).toBe("");
+    expect(m.effectiveSearch("")).toBe("");
   });
 });

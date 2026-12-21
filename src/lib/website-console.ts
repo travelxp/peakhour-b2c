@@ -136,13 +136,6 @@ export function searchWindow(trend: readonly SearchDay[] | undefined, n: number,
   return { current, prior, days, covered: days.length };
 }
 
-/** The small line under a page in the Published pages and Sent back lists. Empty when there is nothing true to say. */
-export function webPageHistoryLine(kind: "published" | "sent-back", row: { visits: number | null; sourceMetadata?: { rejectedReason?: string } }, formatNumber: (n: number) => string): string {
-  if (kind === "published") return row.visits === null ? "Visits are not counted yet" : `${formatNumber(row.visits)} ${row.visits === 1 ? "visit" : "visits"}`;
-  const why = row.sourceMetadata?.rejectedReason?.trim();
-  return why ? `Why: ${why}` : "";
-}
-
 /**
  * The PUT body for choosing a Search Console site: the chosen one is the default, every other property already chosen and still verified is kept (with its channel) and is not.
  * A kept property that is no longer verified is dropped: the api refuses the whole body for one unverified site.
@@ -196,4 +189,18 @@ export function webPagesEmptyCopy(tab: WebPagesTabKey): { title: string; text: s
   if (tab === "published") return { title: "No page is published yet", text: "Approve a page waiting on you and it goes live on pages.peakhour.ai." };
   if (tab === "all") return { title: "No pages yet", text: "Pick a template below and your first page lands in Needs you for review." };
   return { title: "Nothing is waiting on you", text: "Pick a template below and your first page lands here for review." };
+}
+
+/** Longest search text, the api's own cap. */
+export const WEB_PAGES_SEARCH_MAX = 100;
+/** Shortest search text the api runs (MIN_SEARCH_CHARS); shorter is no search at all, here and there. */
+export const WEB_PAGES_SEARCH_MIN = 2;
+/** The text as typed, cut to the cap. */
+export function clampSearch(raw: string): string {
+  return raw.slice(0, WEB_PAGES_SEARCH_MAX);
+}
+/** The search text that is sent and that counts as a filter: trimmed, and empty when shorter than the api's minimum. */
+export function effectiveSearch(raw: string): string {
+  const t = clampSearch(raw).trim();
+  return t.length >= WEB_PAGES_SEARCH_MIN ? t : "";
 }
