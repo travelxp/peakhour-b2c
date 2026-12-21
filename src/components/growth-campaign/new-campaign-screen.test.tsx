@@ -149,10 +149,13 @@ describe("an audience chosen on its own page (?audience=)", () => {
   it("cuts a slow read off after a few seconds and says so", async () => {
     h.search = `audience=${AID}`;
     gs.getSet.mockImplementation((_id: string, signal: AbortSignal) => new Promise((_r, rej) => signal.addEventListener("abort", () => rej(new ApiError("ABORTED", "x", 0)))));
-    vi.useFakeTimers();
+    const cutoff = new AbortController();
+    const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(cutoff.signal);
     await mount();
-    await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
-    vi.useRealTimers();
+    expect(spy).toHaveBeenCalledWith(5000);
+    await act(async () => { cutoff.abort(); });
+    await settle();
+    spy.mockRestore();
     expect(host!.textContent).toContain("could not read that audience just now");
     expect(buttonWith("Draft the plan").disabled).toBe(false);
   });
@@ -177,6 +180,53 @@ describe("an audience chosen on its own page (?audience=)", () => {
     expect(host!.querySelector('[aria-label^="Audience: Old"]')).toBeNull();
     expect(host!.textContent).toContain("28 more audiences");
     expect(host!.querySelector('[aria-label="No audience"]')?.getAttribute("aria-pressed")).toBe("false");
+  });
+  it("never asks the api for more than 50 audiences, however often Show more is pressed", async () => {
+    h.search = `audience=${AID}`;
+    gs.getSet.mockResolvedValue(aset());
+    const lib = Array.from({ length: 70 }, (_, i) => ({ ...aset().set, id: i.toString(16).padStart(24, "0"), name: `Set ${i}` }));
+    gs.listSets.mockImplementation(async (q: { limit?: number }) => ({ sets: lib.slice(0, q.limit ?? 50), total: 70, limit: q.limit ?? 50, offset: 0 }));
+    await mount();
+    await settle();
+    await act(async () => { (host!.querySelector('[aria-label="Change the audience"]') as HTMLElement).click(); });
+    await settle();
+    for (let i = 0; i < 4; i++) { const b = buttonWith("Show more"); if (b) await act(async () => { b.click(); }); await settle(); }
+    const limits = gs.listSets.mock.calls.map((c) => (c[0] as { limit?: number }).limit ?? 0);
+    expect(Math.max(...limits)).toBeLessThanOrEqual(50);
+    expect(limits).toContain(50);
+    expect(buttonWith("Show more")).toBeUndefined();
+    expect(host!.textContent).toContain("20 more audiences");
+  });
+  it("does not let a retry block drafting beyond the read: Draft waits while Try again is reading, and Skip is offered", async () => {
+    h.search = `audience=${AID}`;
+    gs.getSet.mockRejectedValueOnce(new ApiError("INTERNAL", "boom", 500)).mockReturnValueOnce(new Promise(() => {}));
+    await mount();
+    await settle();
+    expect(buttonWith("Draft the plan").disabled).toBe(false);
+    await act(async () => { buttonWith("Try again").click(); });
+    await settle();
+    expect(buttonWith("Draft the plan").disabled).toBe(true);
+    expect(buttonWith("Skip, no audience")).toBeTruthy();
+    await act(async () => { buttonWith("Skip, no audience").click(); });
+    expect(buttonWith("Draft the plan").disabled).toBe(false);
+  });
+  it("joins the read's cut-off to the caller's signal, and cleans up where it has no AbortSignal.any", async () => {
+    const { readSignal } = await import("./new-campaign-audience");
+    const outer = new AbortController();
+    const a = readSignal(outer.signal);
+    outer.abort();
+    expect(a.signal.aborted).toBe(true);
+    a.done();
+    const any = AbortSignal.any;
+    // @ts-expect-error simulate a runtime without AbortSignal.any
+    AbortSignal.any = undefined;
+    try {
+      const o2 = new AbortController();
+      const b = readSignal(o2.signal);
+      o2.abort();
+      expect(b.signal.aborted).toBe(true);
+      b.done();
+    } finally { AbortSignal.any = any; }
   });
   it("says nothing about audiences when the link has none", async () => {
     await mount();

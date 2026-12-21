@@ -23,6 +23,10 @@ describe("the audience in a New campaign link", () => {
     expect(q.notes.join(" ")).not.toContain("X does");
     expect(q.notes.join(" ")).not.toContain("TikTok");
   });
+  it("is unusable when no connected channel takes saved audiences at all (X only, or none connected)", () => {
+    for (const c of [["x"], [], ["x", "tiktok"]]) expect(presetFromSet(set(), c)).toMatchObject({ kind: "ignore", note: expect.stringContaining("None of your connected channels takes saved audiences") });
+    expect(presetFromSet(set()).kind).toBe("use");
+  });
   it("is unusable when none of the connected channels has it", () => {
     expect(presetFromSet(set({ channels: [ch("linkedin")] }), ["meta"])).toMatchObject({ kind: "ignore", note: expect.stringContaining("channel you have connected") });
   });

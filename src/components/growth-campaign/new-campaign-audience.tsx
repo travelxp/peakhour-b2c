@@ -14,6 +14,18 @@ import { PillButton } from "./sdk-controls";
 /** How long a read of the audience may hold up drafting: the draft never depends on it. */
 export const AUDIENCE_READ_MS = 5000;
 const PAGE = 12;
+/** The api's own ceiling on `limit` for the library list: more is refused, so Show more stops here and the search takes over. */
+export const AUDIENCE_LIST_MAX = 50;
+
+/** The caller's signal joined with the read's own time limit. `AbortSignal.any`/`timeout` where the runtime has them; otherwise one controller whose listener is removed in `done`. */
+export function readSignal(outer: AbortSignal): { signal: AbortSignal; done: () => void } {
+  if (typeof AbortSignal.any === "function" && typeof AbortSignal.timeout === "function") return { signal: AbortSignal.any([outer, AbortSignal.timeout(AUDIENCE_READ_MS)]), done: () => {} };
+  const ctl = new AbortController();
+  const onAbort = () => ctl.abort();
+  outer.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(onAbort, AUDIENCE_READ_MS);
+  return { signal: ctl.signal, done: () => { clearTimeout(timer); outer.removeEventListener("abort", onAbort); } };
+}
 const SMALL_BTN = "rounded-md border px-2 py-0.5 text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring";
 
 /** What New campaign knows about the audience it was opened with (or the one the person then picked). */
@@ -44,10 +56,8 @@ export function useCampaignAudience(all: readonly string[], connected: readonly 
     queryKey: ["audience-set", business?._id ?? "none", wanted ?? "none"],
     queryFn: async ({ signal }) => {
       // A slow read is cut off after a few seconds: the page then says it could not read the audience, and drafting goes on without it.
-      const ctl = new AbortController();
-      signal.addEventListener("abort", () => ctl.abort());
-      const timer = setTimeout(() => ctl.abort(), AUDIENCE_READ_MS);
-      try { return await audienceLibraryApi.getSet(wanted!, ctl.signal); } finally { clearTimeout(timer); }
+      const { signal: s, done } = readSignal(signal);
+      try { return await audienceLibraryApi.getSet(wanted!, s); } finally { done(); }
     },
     enabled: !!wanted,
     retry: false, // a failed read says so, with Try again; a 404 is an answer
@@ -56,7 +66,8 @@ export function useCampaignAudience(all: readonly string[], connected: readonly 
   const notFound = q.error instanceof ApiError && q.error.status === 404;
   const view: AudiencePreset | undefined = q.data ? presetFromSet(q.data.set, connected) : undefined;
   const usable = view?.kind === "use" ? view.id : undefined;
-  const pending = !!wanted && q.isPending;
+  // A retry (Try again) is a read too: drafting waits for it no longer than the cut-off, and Skip is there.
+  const pending = !!wanted && (q.isPending || q.isFetching);
 
   const note = !wanted ? null : q.isError ? (notFound ? AUDIENCE_NOT_FOUND_NOTE : AUDIENCE_UNREADABLE_NOTE) : view?.kind === "ignore" ? view.note : null;
   // A link that does not name exactly one audience says so, rather than silently dropping it.
@@ -113,14 +124,17 @@ function AudienceChooser({ current, currentUsable, none, connected, onChoose, on
   const [text, setText] = React.useState("");
   const [term, setTerm] = React.useState("");
   const [limit, setLimit] = React.useState(PAGE);
-  React.useEffect(() => { const t = setTimeout(() => { setTerm(text.trim()); setLimit(PAGE); }, 250); return () => clearTimeout(t); }, [text]);
-  const sets = useAudienceSets({ ...(term ? { q: term } : {}), limit });
+  const termNow = React.useRef("");
+  // Only a changed search starts the list over; the debounce firing on its own must not undo a Show more.
+  React.useEffect(() => { const t = setTimeout(() => { const next = text.trim(); if (next === termNow.current) return; termNow.current = next; setTerm(next); setLimit(PAGE); }, 250); return () => clearTimeout(t); }, [text]);
+  const sets = useAudienceSets({ ...(term ? { q: term } : {}), limit: Math.min(limit, AUDIENCE_LIST_MAX) });
   const fetched = sets.data?.sets ?? [];
   const listed = fetched.filter(isChoosable);
   // The one already on the plan is always there, even when the page or the search does not reach it.
   const shown = current && currentUsable && !listed.some((s) => s.id === current.id) ? [current, ...listed] : listed;
   const total = sets.data?.total ?? fetched.length;
   const more = Math.max(0, total - fetched.length);
+  const atCap = limit >= AUDIENCE_LIST_MAX;
   return (
     <div className="space-y-2 rounded-lg border p-3">
       <Input aria-label="Search your audiences" value={text} onValueChange={setText} placeholder="Search your audiences" maxLength={80} className="w-full rounded-md border bg-background px-3 py-1.5 text-sm" />
@@ -144,8 +158,8 @@ function AudienceChooser({ current, currentUsable, none, connected, onChoose, on
           </div>
           {more > 0 && (
             <p className="flex flex-wrap items-center gap-2 text-micro text-muted-foreground">
-              {more} more {more === 1 ? "audience" : "audiences"}. Search to find one, or
-              <Button onClick={() => setLimit((n) => n + PAGE)} className={SMALL_BTN}>Show more</Button>
+              {more} more {more === 1 ? "audience" : "audiences"}. Search to find {atCap ? "them" : "one, or"}
+              {!atCap && <Button onClick={() => setLimit((n) => Math.min(n + PAGE, AUDIENCE_LIST_MAX))} className={SMALL_BTN}>Show more</Button>}
             </p>
           )}
         </>

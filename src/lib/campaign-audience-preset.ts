@@ -34,6 +34,7 @@ export function presetFromSet(set: Pick<AudienceSet, "id" | "name" | "status" | 
   if (set.status === "superseded") return { kind: "ignore", note: `“${set.name}” was replaced by a newer audience, so it was not added. You can pick another below.` };
   const have = new Set(set.channels.map((c) => c.platform));
   const relevant = TAKES_SAVED.filter(([, key]) => !connected || connected.includes(key));
+  if (connected && relevant.length === 0) return { kind: "ignore", note: "None of your connected channels takes saved audiences, so it was not added." };
   const missing = relevant.filter(([p]) => !have.has(p)).map(([, , name]) => name);
   if (relevant.length > 0 && missing.length === relevant.length) return { kind: "ignore", note: `“${set.name}” has not been checked on ${connected ? "a channel you have connected" : "any channel"} yet, so no ad could use it. Check it in Audiences, then use it here.` };
   const notes: string[] = [];
