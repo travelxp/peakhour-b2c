@@ -4,10 +4,10 @@
  * Pure pieces, so none needs a screen to be tested: how a merchant starts a campaign by hand on each ad channel (and where), and
  * whether any ad channel is connected.
  */
-import { CAMPAIGNS_ROUTE } from "@/lib/growth-v2-nav";
+import { CAMPAIGNS_ROUTE, CONNECT_AD_ACCOUNT_HREF } from "@/lib/growth-v2-nav";
 import { adsChannelConnectionState, ADS_CHANNELS, type AdsChannelKey, type AdsIntegrationRow } from "@/app/(site)/dashboard/ads/ads-channels";
 
-export const CONNECT_AD_ACCOUNT_HREF = "/dashboard/integrations";
+export { CONNECT_AD_ACCOUNT_HREF };
 
 export const LINKEDIN_BOOST_HREF = "/dashboard/growth/campaigns/new?channel=linkedin";
 

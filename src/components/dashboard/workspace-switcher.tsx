@@ -13,7 +13,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
-import { PlanLimitDialog } from "@/components/upgrade/plan-limit-dialog";
 import { useEverOpened } from "@/hooks/use-ever-opened";
 import { useAuth } from "@/providers/auth-provider";
 import { cn } from "@/lib/utils";
@@ -21,6 +20,8 @@ import { cn } from "@/lib/utils";
 // Both dialogs open only from this menu, so they are their own chunks (they are ~15 KB of the dashboard
 // shell otherwise). The chunks are requested when the menu opens, which is before a click can land on them.
 const loadAddBusinessDialog = () => import("@/components/upgrade/add-business-dialog").then((m) => m.AddBusinessDialog);
+const loadPlanLimitDialog = () => import("@/components/upgrade/plan-limit-dialog").then((m) => m.PlanLimitDialog);
+const PlanLimitDialog = dynamic(loadPlanLimitDialog, { ssr: false });
 const loadUpgradePlanDialog = () => import("@/components/upgrade/upgrade-plan-dialog").then((m) => m.UpgradePlanDialog);
 const AddBusinessDialog = dynamic(loadAddBusinessDialog, { ssr: false });
 const UpgradePlanDialog = dynamic(loadUpgradePlanDialog, { ssr: false });
@@ -75,6 +76,7 @@ export function WorkspaceSwitcher({ variant = "sidebar" }: { variant?: "sidebar"
   const [unlocking, setUnlocking] = useState(false);
   const addingMounted = useEverOpened(adding);
   const planMounted = useEverOpened(choosingPlan);
+  const limitMounted = useEverOpened(locked !== null);
   async function chooseLockedPlan() {
     if (!locked || unlocking) return;
     void loadUpgradePlanDialog();
@@ -182,6 +184,7 @@ export function WorkspaceSwitcher({ variant = "sidebar" }: { variant?: "sidebar"
             if (!next) return;
             void loadAddBusinessDialog();
             void loadUpgradePlanDialog();
+            void loadPlanLimitDialog();
           }}
         >
           <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
@@ -259,6 +262,7 @@ export function WorkspaceSwitcher({ variant = "sidebar" }: { variant?: "sidebar"
         </DropdownMenu>
       </Item>
 
+      {limitMounted && (
       <PlanLimitDialog
         open={locked !== null}
         // Not while the switch is in flight: it would land after the user
@@ -271,6 +275,7 @@ export function WorkspaceSwitcher({ variant = "sidebar" }: { variant?: "sidebar"
         onCta={() => void chooseLockedPlan()}
         ctaBusy={unlocking}
       />
+      )}
 
       {planMounted && <UpgradePlanDialog open={choosingPlan} onOpenChange={setChoosingPlan} />}
 

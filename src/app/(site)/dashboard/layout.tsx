@@ -21,7 +21,6 @@ import { PeakhourMark, PeakhourWordmark } from "@/components/shared/peakhour-log
 import { TrialExpiryBanner } from "@/components/dashboard/trial-expiry-banner";
 import { CreditCapBanner } from "@/components/dashboard/credits-cap-banner";
 import { CommandMenu } from "@/components/molecules/command-menu";
-import { SidebarStorageMeter } from "@/components/dashboard/sidebar-storage-meter";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
 import { ConsoleHeader } from "@/components/dashboard/console-header";
 import { AskContextProvider } from "@/providers/ask-context-provider";
@@ -60,6 +59,11 @@ const AddSpaceDialog = dynamic(
 );
 const UploadTrayHost = dynamic(
   () => import("@/components/drive/upload-tray").then((m) => m.UploadTrayHost),
+  { ssr: false },
+);
+// The sidebar's storage meter draws nothing until its query answers, so its code (storage copy, the meter, the media api client) loads after first paint.
+const SidebarStorageMeter = dynamic(
+  () => import("@/components/dashboard/sidebar-storage-meter").then((m) => m.SidebarStorageMeter),
   { ssr: false },
 );
 // Studio's ready toast: the Studio hooks and copy are only fetched after first paint.

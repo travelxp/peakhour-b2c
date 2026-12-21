@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import dynamic from "next/dynamic"
 import { cva, type VariantProps } from "class-variance-authority"
 import { PanelLeftIcon } from "lucide-react"
 import { Slot } from "radix-ui"
@@ -10,13 +11,6 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Tooltip,
@@ -25,10 +19,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 
+// A closed Sheet draws nothing, so the drawer's code (the dialog machinery) is fetched only once a phone mounts the sidebar, and kept
+// from then on so the close animation plays. Desktop never downloads it.
+const loadMobileSheet = () => import("@/components/ui/sidebar-mobile-sheet").then((m) => m.MobileSidebarSheet)
+const MobileSidebarSheet = dynamic(loadMobileSheet, { ssr: false })
+
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
 const SIDEBAR_WIDTH = "16rem"
-const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
@@ -165,6 +163,11 @@ function Sidebar({
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
 
+  // Warm the drawer's chunk as soon as the sidebar is known to be on a phone, so the first tap on the menu button opens at once.
+  React.useEffect(() => {
+    if (isMobile) void loadMobileSheet()
+  }, [isMobile])
+
   if (collapsible === "none") {
     return (
       <div
@@ -182,26 +185,9 @@ function Sidebar({
 
   if (isMobile) {
     return (
-      <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
-        <SheetContent
-          data-sidebar="sidebar"
-          data-slot="sidebar"
-          data-mobile="true"
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
-          style={
-            {
-              "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
-            } as React.CSSProperties
-          }
-          side={side}
-        >
-          <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
-          </SheetHeader>
-          <div className="flex h-full w-full flex-col">{children}</div>
-        </SheetContent>
-      </Sheet>
+      <MobileSidebarSheet open={openMobile} onOpenChange={setOpenMobile} side={side} {...props}>
+        {children}
+      </MobileSidebarSheet>
     )
   }
 
