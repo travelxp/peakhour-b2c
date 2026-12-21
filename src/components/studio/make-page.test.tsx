@@ -290,6 +290,7 @@ describe("Make page", () => {
   });
 });
 
+const DAY = new Date("2026-12-12T00:00:00.000Z").toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
 const planIdea = (over: Partial<PlanIdea> = {}): PlanIdea => ({ id: "x1", title: "Christmas hamper teaser", summary: "", channels: ["instagram"], targetDate: "2026-12-12T00:00:00.000Z", made: { plans: 1, keptPreviews: 3, hasFinal: false, latestCreativeId: null }, ...over });
 
 describe("MAKE3: scratch fields and the picked line", () => {
@@ -302,7 +303,7 @@ describe("MAKE3: scratch fields and the picked line", () => {
   });
 
   it("pickedLine: the idea, its channels, its day and the previews already kept; parts it lacks are left out", () => {
-    expect(pickedLine(planIdea())).toEqual({ text: "Christmas hamper teaser · Instagram · post on 12 Dec", kept: "3 previews already kept" });
+    expect(pickedLine(planIdea())).toEqual({ text: `Christmas hamper teaser · Instagram · post on ${DAY}`, kept: "3 previews already kept" });
     expect(pickedLine(planIdea({ channels: [], targetDate: null, made: { plans: 0, keptPreviews: 1, hasFinal: false } }))).toEqual({ text: "Christmas hamper teaser", kept: "1 preview already kept" });
     expect(pickedLine(planIdea({ made: { plans: 0, keptPreviews: 0, hasFinal: false } })).kept).toBeNull();
   });
@@ -315,7 +316,7 @@ describe("MAKE3: scratch fields and the picked line", () => {
     const pick = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Christmas hamper teaser"));
     await click(pick!);
     const line = host.querySelector('[data-slot="studio-picked"]');
-    expect(line?.textContent).toContain("Picked: Christmas hamper teaser · Instagram · post on 12 Dec · 3 previews already kept");
+    expect(line?.textContent).toContain(`Picked: Christmas hamper teaser · Instagram · post on ${DAY} · 3 previews already kept`);
     expect(line?.querySelector("a")?.getAttribute("href")).toBe("/dashboard/content/plan");
   });
 });

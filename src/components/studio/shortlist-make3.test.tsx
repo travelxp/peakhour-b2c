@@ -45,6 +45,7 @@ vi.mock("@/components/studio/make-final", () => ({
 
 const { ShortlistPage, MoreLikeThis } = await import("./shortlist-page");
 
+const DAY = new Date("2026-12-12T00:00:00.000Z").toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
 const it1 = (over: Partial<ShortlistItem> = {}): ShortlistItem => ({
   creativeId: "c1",
   previewId: "p1",
@@ -105,7 +106,7 @@ describe("Shortlist tabs and chips", () => {
   it("Waiting on you lists the posts' previews under a heading per post, and not the scratch preview", async () => {
     await mount(<ShortlistPage />);
     const heads = [...host.querySelectorAll("h3")].map((h) => h.textContent);
-    expect(heads).toEqual(["Christmas hamper teaser · Instagram · 12 Dec · 2 kept · pick 1 for the final", "Office gifting · LinkedIn · 1 kept · pick 1 for the final"]);
+    expect(heads).toEqual([`Christmas hamper teaser · Instagram · ${DAY} · 2 kept · pick 1 for the final`, "Office gifting · LinkedIn · 1 kept · pick 1 for the final"]);
     expect(host.textContent).not.toContain("A bowl of rasam");
   });
 

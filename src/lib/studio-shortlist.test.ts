@@ -16,6 +16,7 @@ const item = (over: Partial<ShortlistItem> = {}): ShortlistItem => ({
   ...over,
 });
 const scratch = (over: Partial<ShortlistItem> = {}) => item({ creativeId: "c9", previewId: "p9", headline: "A bowl of rasam", post: null, ...over });
+const DAY = new Date("2026-12-12T00:00:00.000Z").toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
 const f = (over: Partial<Parameters<typeof filterShortlist>[1]> = {}) => ({ ...NO_FILTERS, tab: "waiting" as const, ...over });
 
 describe("the Shortlist tabs", () => {
@@ -65,7 +66,7 @@ describe("channel chips, search and More filters", () => {
 describe("headings and the price ceiling", () => {
   it("the kept line and the post's meta", () => {
     expect(keptLine(3)).toBe("3 kept · pick 1 for the final");
-    expect(postMeta({ title: "x", channels: ["instagram"], day: "2026-12-12T00:00:00.000Z", planned: true })).toBe("Instagram · 12 Dec");
+    expect(postMeta({ title: "x", channels: ["instagram"], day: "2026-12-12T00:00:00.000Z", planned: true })).toBe(`Instagram · ${DAY}`);
     expect(postMeta({ title: "x", channels: [], day: null, planned: false })).toBe("");
   });
   it("a ceiling rounds UP to the next 5 and is never below the real figure", () => {
