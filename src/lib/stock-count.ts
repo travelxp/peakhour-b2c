@@ -47,6 +47,23 @@ export function stockNotCountedNote(stockUnknown: number | undefined): string | 
     : `${n.toLocaleString("en-US")} products don't track stock, so they are counted on sales alone.`;
 }
 
+/** Products whose stock the last sync could not read (`InventorySummary.stockReadFailed`): `count` is all of them, `items` the first few by name. */
+export interface StockReadFailedFacts {
+  stockReadFailed?: { count: number; items: Array<{ sourceProductId: string; title: string }> };
+}
+
+/**
+ * "Couldn't read stock for N products" with their names (STOCK30). An unread stock is unknown, never zero, so the page says so instead of showing a number it does not have. Null when nothing failed
+ * (or the api sent nothing). Names are the api's titles; past the list "and N more" says how many are not named.
+ */
+export function stockReadFailedNote(d: StockReadFailedFacts, fmt: (n: number) => string = String): { text: string; names: string[]; more: number } | null {
+  const f = d.stockReadFailed;
+  if (!f || !Number.isFinite(f.count) || f.count <= 0) return null;
+  const names = f.items.map((i) => i.title).filter((t) => t.length > 0);
+  const more = Math.max(0, f.count - names.length);
+  return { text: `Couldn't read stock for ${fmt(f.count)} ${f.count === 1 ? "product" : "products"}. Their stock is unknown, not zero, so they are judged on sales alone until the next sync reads them.`, names, more };
+}
+
 /** What the api says its sales read covered (`InventorySummary.sales`). */
 export interface StockSalesFacts {
   sales?: { paidOrders: number; unitsUnmatched: number; unitsElsewhere: number; ordersWithoutLines?: number; read: "none" | "partial" | "complete" };

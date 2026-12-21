@@ -21,7 +21,7 @@ import { STOCK_EXTRAS, coverWords, filterStock, matchesStockExtra, perDay, stock
 import { useSaveVendorTerms, useSetStockNotNow, useStockNotNow } from "@/hooks/use-commerce-console";
 import { leadTimeWords, refusalSentence } from "@/lib/api/commerce-console";
 import { Input } from "@/components/ui/input";
-import { salesReadNote, stockNotCountedNote, stockPhrase } from "@/lib/stock-count";
+import { salesReadNote, stockNotCountedNote, stockPhrase, stockReadFailedNote } from "@/lib/stock-count";
 
 type Diagnose = ReturnType<typeof useInventoryDiagnosis>;
 type Brief = ReturnType<typeof useReplenisherBrief>;
@@ -100,6 +100,7 @@ function StockBody() {
   const data = inv.data;
   const note = stockNotCountedNote(data.stockUnknown);
   const salesNote = salesReadNote(data, formatNumber);
+  const readFailed = stockReadFailedNote(data, formatNumber);
   const capped = items !== undefined && items.length < data.scanned;
   const answers = [
     diagnose.data ? { id: "check", title: "Explain my stock", text: diagnose.data.diagnosis } : null,
@@ -134,6 +135,17 @@ function StockBody() {
           </TileGrid>
           {salesNote && (
             <p role="status" className={`rounded-lg border px-3 py-2 text-sm ${salesNote.tone === "warn" ? "border-warning/30 bg-warning/10 text-warning-on-tint" : "bg-muted/40 text-muted-foreground"}`}>{salesNote.text}</p>
+          )}
+          {readFailed && (
+            <div role="alert" className="flex flex-col gap-1 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning-on-tint">
+              <p className="font-medium">{readFailed.text}</p>
+              {readFailed.names.length > 0 && (
+                <p className="text-micro">
+                  {readFailed.names.join(", ")}
+                  {readFailed.more > 0 ? `, and ${formatNumber(readFailed.more)} more` : ""}
+                </p>
+              )}
+            </div>
           )}
           {note && <p className="text-micro text-muted-foreground">{note}</p>}
           {capped && <p className="text-micro text-muted-foreground">Showing {formatNumber(items.length)} of {formatNumber(data.scanned)}{data.truncated ? "+" : ""} products, the most urgent first. Search and the filters cover these {formatNumber(items.length)}; the counts above are for the whole catalogue.</p>}

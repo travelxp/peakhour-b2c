@@ -47,7 +47,18 @@ describe("stock not counted (CF-7)", () => {
   });
 });
 
-import { salesReadNote } from "./stock-count";
+import { salesReadNote, stockReadFailedNote } from "./stock-count";
+
+describe("stockReadFailedNote (STOCK30)", () => {
+  it("is null with nothing failed or nothing sent", () => {
+    expect(stockReadFailedNote({})).toBeNull();
+    expect(stockReadFailedNote({ stockReadFailed: { count: 0, items: [] } })).toBeNull();
+  });
+  it("says one product in the singular and names it; the unnamed rest are counted", () => {
+    expect(stockReadFailedNote({ stockReadFailed: { count: 1, items: [{ sourceProductId: "a", title: "Tee" }] } })).toMatchObject({ names: ["Tee"], more: 0, text: expect.stringContaining("Couldn't read stock for 1 product.") });
+    expect(stockReadFailedNote({ stockReadFailed: { count: 3, items: [{ sourceProductId: "a", title: "Tee" }] } })?.more).toBe(2);
+  });
+});
 
 describe("salesReadNote (STOCK30)", () => {
   const base = { windowDays: 30 };

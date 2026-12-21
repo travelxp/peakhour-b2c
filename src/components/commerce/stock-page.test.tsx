@@ -69,6 +69,17 @@ describe("Stock page (STOCK30)", () => {
     expect(container.querySelector('[role="status"]')?.textContent).toMatch(/3 paid orders .* none could be matched/);
   });
 
+  it("names the products whose stock could not be read: unknown, not zero, and nothing when all read", async () => {
+    await show();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    h.inv = { data: summary({ stockReadFailed: { count: 25, items: [{ sourceProductId: "p1", title: "Canvas tote" }, { sourceProductId: "p2", title: "Zip hoodie" }] } }), isPending: false, error: null, refetch: vi.fn() };
+    await show();
+    const alert = container.querySelector('[role="alert"]')?.textContent ?? "";
+    expect(alert).toContain("Couldn't read stock for 25 products");
+    expect(alert).toContain("unknown, not zero");
+    expect(alert).toContain("Canvas tote, Zip hoodie, and 23 more");
+  });
+
   it("Not now sets the suggestion aside; a set-aside product leaves the restock plan until shown again", async () => {
     await show();
     expect(container.textContent).toContain("Restock plan");

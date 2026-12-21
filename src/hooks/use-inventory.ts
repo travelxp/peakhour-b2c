@@ -31,6 +31,8 @@ export interface InventorySummary {
   counts: Record<StockHealth, number>;
   /** CF-7: how many of the products scanned have stock that is not counted. They are judged on sales alone and are already inside `counts`. Optional for the same reason. */
   stockUnknown?: number;
+  /** STOCK30: products whose stock the last sync could not read: all of them counted, the first few named. Optional: an api that predates it sends none. */
+  stockReadFailed?: { count: number; items: Array<{ sourceProductId: string; title: string }> };
   /** STOCK30: what the sales read covered. Optional: an api that predates it sends none, and the page then says nothing about it. */
   sales?: { paidOrders: number; unitsUnmatched: number; unitsElsewhere: number; ordersWithoutLines?: number; read: "none" | "partial" | "complete" };
   /** Orders waiting for payment in the window (cash on delivery, card holds): not counted as sold. */

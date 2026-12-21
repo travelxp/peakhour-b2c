@@ -1,4 +1,3 @@
-import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 import type { ActionCost } from "@/lib/action-cost";
 import type { ConsolePrice } from "@/components/console/price";
 import type { CatalogItem } from "@/hooks/use-commerce-catalog";
