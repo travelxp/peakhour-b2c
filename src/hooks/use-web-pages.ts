@@ -157,7 +157,7 @@ export const webPagesKeys = {
   all: ["web-pages"] as const,
   pending: () => ["web-pages", "pending"] as const,
   history: (kind: WebPageHistoryKind) => ["web-pages", "history", kind] as const,
-  counts: () => ["web-pages", "counts"] as const,
+  counts: (q: string, check: WebPageCheck | "") => ["web-pages", "counts", q, check] as const,
   list: (tab: WebPageTab, q: string, check: WebPageCheck | "") => ["web-pages", "list", tab, q, check] as const,
   detail: (id: string) => ["web-pages", "detail", id] as const,
 };
@@ -174,11 +174,12 @@ export function usePendingWebPages(limit = 50) {
   });
 }
 
-/** The numbers on the tabs (`GET /v1/content/web-pages/counts`). */
-export function useWebPageCounts() {
+/** The numbers on the tabs, for the same search and filter as the list so a tab's number is its list's total (`GET /v1/content/web-pages/counts`). */
+export function useWebPageCounts(q = "", check: WebPageCheck | "" = "") {
   return useQuery({
-    queryKey: webPagesKeys.counts(),
-    queryFn: () => api.get<WebPageCounts>("/v1/content/web-pages/counts"),
+    queryKey: webPagesKeys.counts(q, check),
+    queryFn: () => api.get<WebPageCounts>("/v1/content/web-pages/counts", { ...(q ? { q } : {}), ...(check ? { check } : {}) }),
+    placeholderData: (prev) => prev,
   });
 }
 

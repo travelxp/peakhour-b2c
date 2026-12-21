@@ -26,7 +26,7 @@ function render(tab: string, data: { counts?: unknown; list?: unknown[] | "error
   search = tab ? `tab=${tab}` : "";
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const t = (tab || "needs-you") as "needs-you";
-  if (data.counts) qc.setQueryData(["web-pages", "counts"], data.counts);
+  if (data.counts) qc.setQueryData(["web-pages", "counts", "", ""], data.counts);
   if (Array.isArray(data.list)) qc.setQueryData(["web-pages", "list", t, "", data.check ?? ""], { rows: data.list, total: data.list.length, skip: 0, limit: 50 });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(WebPagesView)));
 }

@@ -211,7 +211,9 @@ export function WebPagesView() {
   const check = parseWebPagesCheck(params?.get("check"));
   const [text, setText] = useState("");
   const q = useDebounced(text.trim());
-  const counts = useWebPageCounts();
+  const counts = useWebPageCounts(q, check);
+  // the rollup is every page live, whatever the search box says
+  const totals = useWebPageCounts();
   const list = useWebPageList(tab, q, check);
   const generate = useGenerateWebPages();
   const [generateOpen, setGenerateOpen] = useState(false);
@@ -257,7 +259,7 @@ export function WebPagesView() {
         description="Pages Peakhour writes for searches your site doesn't answer yet. Each one waits for your approval before it goes live. Published on pages.peakhour.ai, not on your own website yet."
         actions={
           <>
-            <SyncNow onSync={() => { void list.refetch(); void counts.refetch(); }} pending={list.isFetching || counts.isFetching} />
+            <SyncNow onSync={() => { void list.refetch(); void counts.refetch(); void totals.refetch(); }} pending={list.isFetching || counts.isFetching} />
             <Button onClick={() => openWithSeed(undefined)} disabled={busy}>
               <Sparkles aria-hidden className="size-4" />
               {generate.isPending ? "Writing pages…" : <>Generate pages<ActionCostShort action="webPages" prefix=" · " /> each</>}
@@ -331,7 +333,7 @@ export function WebPagesView() {
         </>
       )}
 
-      <PublishedRollup live={counts.data?.published} error={counts.isError} />
+      <PublishedRollup live={totals.data?.published} error={totals.isError} />
 
       <p className="text-micro text-muted-foreground">
         Pages are written only from what we know about your business, with no invented claims. <Link href="/dashboard/growth/campaigns/audiences/business" className="underline">Check what we know</Link>.
