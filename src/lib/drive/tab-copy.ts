@@ -40,6 +40,21 @@ export function cleanupRow(kind: CleanupKind, count: number): { title: string; w
   }
 }
 
+/** The "where used" line of a file in a group. Everything listed is used nowhere, so say that; a copy also says which file is kept. */
+/** Exact copies kept out of Clean up because the file they copy is in the Trash (it may be the only live copy). */
+export function heldCopiesText(n: number, mode: "held" | "left"): string {
+  const count = n === 1 ? "1 copy" : `${n.toLocaleString("en-US")} copies`;
+  const reason = `the file ${n === 1 ? "it copies is" : "they copy is"} in the Trash`;
+  if (mode === "held") return `${count} ${n === 1 ? "is" : "are"} held because ${reason}.`;
+  // After a move the file may be in this very move, so say so too.
+  return `${count} ${n === 1 ? "was" : "were"} left because ${reason.replace("in the Trash", "in the Trash or moving with " + (n === 1 ? "it" : "them"))}.`;
+}
+
+export function fileWhere(f: { copyOf: { name: string | null } | null}): string {
+  if (f.copyOf) return f.copyOf.name ? `Not used anywhere. A copy of ${f.copyOf.name}, which we keep.` : "Not used anywhere. A copy of another file, which we keep.";
+  return "Not used anywhere";
+}
+
 export function bigFilesTip(g: Pick<CleanupGroup, "count" | "reclaimableBytes">): { title: string; text: string } {
   return {
     title: `${g.count} ${g.count === 1 ? "file" : "files"} over 5 MB`,
@@ -62,13 +77,18 @@ export const moveButtonText = (count: number): string => (count > CLEANUP_PER_CA
  * The result line that stays after a move. Files "in use" are only the ones the api refused (`blocked`); the rest of a big backlog is simply not moved yet
  * (`remaining` counts what still matches, the refused ones included), and is said as that.
  */
-export function movedLine(r: { deletedCount: number; freedBytes: number; blocked: number; remaining: number }): { text: string; kind: "done" | "partial" | "none" } {
-  const more = Math.max(0, r.remaining - r.blocked);
+export function movedLine(r: { deletedCount: number; freedBytes: number; blocked: number; remaining: number; skipped?: number; held?: number; more?: boolean }): { text: string; kind: "done" | "partial" | "none" } {
+  const skipped = r.skipped ?? 0;
+  // `more` (a list move) says only whether the listing still holds files to move; a group move reports how many from the api.
+  const rest = r.more === undefined ? Math.max(0, r.remaining - r.blocked) : r.more ? 1 : 0;
   const inUse = r.blocked > 0 ? `${fileCountText(r.blocked)} ${r.blocked === 1 ? "was" : "were"} left because ${r.blocked === 1 ? "it is" : "they are"} in use now.` : "";
-  const next = more > 0 ? `${fileCountText(more)} ${more === 1 ? "is" : "are"} still to move. Press the button again to move the next ones.` : "";
-  if (r.deletedCount === 0) return { kind: "none", text: ["Nothing was moved.", r.blocked > 0 ? "The files you chose are in use now, so they were left alone." : "", next].filter(Boolean).join(" ") };
+  const held = r.held ?? 0;
+  const heldText = held > 0 ? heldCopiesText(held, "left") : "";
+  const gone = skipped > 0 ? `${fileCountText(skipped)} ${skipped === 1 ? "was" : "were"} no longer in this clean up.` : "";
+  const next = rest > 0 ? (r.more === undefined ? `${fileCountText(rest)} ${rest === 1 ? "is" : "are"} still to move. Press the button again to move the next ones.` : "There are more files to move. Press the button again to move the next ones.") : "";
+  if (r.deletedCount === 0) return { kind: "none", text: ["Nothing was moved.", r.blocked > 0 ? "The files you chose are in use now, so they were left alone." : "", gone, heldText, next].filter(Boolean).join(" ") };
   const done = `${fileCountText(r.deletedCount)} moved to Trash. ${gbShort(r.freedBytes)} freed.`;
-  return { kind: inUse || next ? "partial" : "done", text: [done, inUse, next].filter(Boolean).join(" ") };
+  return { kind: inUse || gone || heldText || next ? "partial" : "done", text: [done, inUse, gone, heldText, next].filter(Boolean).join(" ") };
 }
 
 /** "After this clean up": what the storage bar reads once the chosen files are in Trash, and the one sentence under it. */

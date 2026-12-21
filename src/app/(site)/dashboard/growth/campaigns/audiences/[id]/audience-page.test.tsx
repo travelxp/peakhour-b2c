@@ -84,7 +84,7 @@ describe("the audience page", () => {
     expect(container.textContent).toContain("You changed company size from “any” to “50 people or more”");
     expect(container.textContent).toContain("No campaign has used it yet.");
     expect(container.textContent).toContain("Why these people:");
-    expect(container.querySelector('a[href="/dashboard/growth/campaigns/new"]')?.textContent).toBe("New campaign");
+    expect(container.querySelector('a[href="/dashboard/growth/campaigns/new?audience=s1"]')?.textContent).toBe("Use in a campaign");
   });
 
   it("an editor can Check and Change; a viewer can do neither and still reads everything", async () => {
@@ -99,6 +99,14 @@ describe("the audience page", () => {
     expect(button("Check")).toBeUndefined();
     expect(button("Check again")).toBeUndefined();
     expect(container.textContent).toContain("LinkedIn · 48,000 people");
+  });
+
+  it("disables Use in a campaign, with a hint, while no channel has the audience", async () => {
+    h.getSet.mockResolvedValue({ set: { ...SET, channels: [] } });
+    await mount();
+    expect(container.querySelector('a[href^="/dashboard/growth/campaigns/new"]')).toBeNull();
+    expect(button("Use in a campaign")?.hasAttribute("disabled")).toBe(true);
+    expect(container.textContent).toContain("Check it on a channel first.");
   });
 
   it("not found, pick a business and failed are three different pages, none of them 'nothing here'", async () => {

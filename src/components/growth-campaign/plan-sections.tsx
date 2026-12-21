@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { ChannelLogo, ChannelLogoStack } from "@/components/console/channel-logo";
 import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
@@ -15,6 +15,8 @@ import { growthApi } from "@/lib/api/growth";
 import { linkedInContentApi } from "@/lib/api/linkedin-content";
 import { useAuth } from "@/providers/auth-provider";
 import { useAudienceSets } from "@/hooks/use-audience-library";
+import { audienceLibraryApi } from "@/lib/api/audiences";
+import { isChoosable } from "@/lib/campaign-audience-preset";
 import { cn } from "@/lib/utils";
 import {
   PLAN_APPS, PLAN_GOALS, activeApps, dailySpend, goalByKey, planDays, profitGuardReason, sharePercents, splitBudget, toggleApp, withoutStrandedBoostPost,
@@ -206,23 +208,53 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
   );
 }
 
-/** 4. Who sees it: the audience sets the library already holds. */
+/** The most pills Who sees it opens with (a chosen set is never left off, so it can grow past this). */
+const WHO_SHOWN = 12;
+
+/**
+ * 4. Who sees it: the audience sets the library already holds. The ones already on the plan are always shown as chosen, wherever they sit in the library.
+ * The pills a person sees when the card opens stay (in that order) until it closes, so un-choosing one never makes it vanish.
+ */
 export function WhoCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
+  const { business } = useAuth();
   const sets = useAudienceSets({});
   const chosen = new Set(plan.audienceIds);
   const flip = (id: string) => update({ audienceIds: chosen.has(id) ? plan.audienceIds.filter((x) => x !== id) : [...plan.audienceIds, id] });
+  const listed = sets.data?.sets ?? [];
+  const choosable = listed.filter(isChoosable);
+  // What opens first: the chosen sets (even a discarded one, so it can be taken off), then the usable ones, up to the cap. Discarded and replaced sets are left out BEFORE the cap.
+  const initial = sets.data
+    ? [...plan.audienceIds, ...choosable.map((s) => s.id).filter((id) => !chosen.has(id))].slice(0, Math.max(WHO_SHOWN, plan.audienceIds.length))
+    : [];
+  const [frozen, setFrozen] = React.useState<string[] | null>(null);
+  const initialKey = initial.join(",");
+  React.useEffect(() => { if (frozen === null && sets.data) setFrozen(initialKey ? initialKey.split(",") : []); }, [frozen, sets.data, initialKey]);
+  const base = frozen ?? initial;
+  // A set chosen after the card opened (the assistant, another tab) joins at the end.
+  const ids = [...base, ...plan.audienceIds.filter((id) => !base.includes(id))];
+  // A shown set the list did not return (another page, or since discarded) is read by its id, so it is still shown, and stays when taken off.
+  const missing = sets.data ? ids.filter((id) => !listed.some((s) => s.id === id)) : [];
+  const extra = useQueries({ queries: missing.map((id) => ({ queryKey: ["audience-set", business?._id ?? "none", id], queryFn: () => audienceLibraryApi.getSet(id), retry: false, staleTime: 60_000 })) });
+  const nameOf = (id: string): string => listed.find((s) => s.id === id)?.name ?? extra[missing.indexOf(id)]?.data?.set.name ?? "An audience";
+  // "N more" is exact only when the library came back whole: then it is the usable sets not on screen. Otherwise no number is claimed.
+  const whole = !!sets.data && sets.data.total <= listed.length;
+  const hidden = choosable.filter((s) => !ids.includes(s.id)).length;
+  const moreLine = ids.length > 0 && (whole ? (hidden > 0 ? `${hidden} more in Audiences.` : null) : "More in Audiences.");
   return (
     <PlanCard num={4} title="Who sees it" right={<Link className="underline" href="/dashboard/growth/campaigns/audiences">Audiences</Link>}>
       <div className="space-y-2 px-4 py-3">
-        {sets.isError ? <ErrorState what="your audiences" onRetry={() => void sets.refetch()} /> : !sets.data ? <p className="text-sm text-muted-foreground">Loading your audiences</p> : sets.data.sets.length === 0 ? (
+        {sets.isError ? <ErrorState what="your audiences" onRetry={() => void sets.refetch()} /> : !sets.data ? <p className="text-sm text-muted-foreground">Loading your audiences</p> : sets.data.total === 0 ? (
           <EmptyState title="No audiences yet" text="Peakhour describes who sees the ads from your business profile. Add one in Audiences, or start without one." action={<Button asChild size="sm" variant="outline"><Link href="/dashboard/growth/campaigns/audiences">Open Audiences</Link></Button>} />
+        ) : ids.length === 0 ? (
+          <EmptyState title="No audience you can use" text="Your audiences are all discarded or replaced. Add a new one in Audiences, or start without one." action={<Button asChild size="sm" variant="outline"><Link href="/dashboard/growth/campaigns/audiences">Open Audiences</Link></Button>} />
         ) : (
           <div role="group" aria-label="Audiences" className="flex flex-wrap gap-2">
-            {sets.data.sets.slice(0, 12).map((s) => (
-              <PillButton key={s.id} aria-label={`Audience: ${s.name}`} pressed={chosen.has(s.id)} onPressedChange={() => flip(s.id)}>{s.name}</PillButton>
+            {ids.map((id) => (
+              <PillButton key={id} aria-label={`Audience: ${nameOf(id)}`} pressed={chosen.has(id)} onPressedChange={() => flip(id)}>{nameOf(id)}</PillButton>
             ))}
           </div>
         )}
+        {moreLine && <p className="text-micro text-muted-foreground">{moreLine}</p>}
         <p className="text-sm text-muted-foreground">One description, turned into each channel&rsquo;s own audience. Customer lists are used only for customers who agreed to marketing, and are scrambled before they leave Peakhour.</p>
       </div>
     </PlanCard>

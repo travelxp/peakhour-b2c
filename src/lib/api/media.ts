@@ -377,14 +377,39 @@ export interface CleanupGroup {
   reclaimableBytes: number;
   /** Large files are advice only: nothing is offered for removal. */
   trashable: boolean;
+  /** Exact copies left out because the file they copy is in the Trash: never offered, never moved. */
+  held?: number;
 }
 
 export function getCleanup(): Promise<{ groups: CleanupGroup[]; capped: boolean }> {
   return api.get(`/v1/media/cleanup`);
 }
 
-export function trashCleanup(kinds: CleanupKind[]): Promise<{ deletedCount: number; freedBytes: number; blocked: number; remaining: number }> {
-  return api.post(`/v1/media/cleanup/trash`, { kinds });
+export interface CleanupFile {
+  id: string;
+  name: string;
+  kind: string;
+  mimeType?: string;
+  sizeBytes: number;
+  /** Absent for a private file, a document, or a video with no poster: the tile shows an icon instead. */
+  thumbnailUrl?: string;
+  createdAt?: string;
+  /** For an exact copy, the file we keep instead (name null when it cannot be read). */
+  copyOf: { id: string; name: string | null } | null;
+}
+
+/** One page of one group's files. `nextCursor` is null on the last page. */
+export function getCleanupFiles(kind: CleanupKind, cursor?: string | null, limit = 50): Promise<{ files: CleanupFile[]; nextCursor: string | null }> {
+  const qs = new URLSearchParams({ kind, limit: String(limit) });
+  if (cursor) qs.set("cursor", cursor);
+  return api.get(`/v1/media/cleanup/files?${qs.toString()}`);
+}
+
+export type TrashCleanupResult = { deletedCount: number; freedBytes: number; blocked: number; remaining: number; skipped?: number; held?: number };
+
+/** Move whole groups, or exactly the files named (at most 1,000). */
+export function trashCleanup(what: CleanupKind[] | { ids: string[] }): Promise<TrashCleanupResult> {
+  return api.post(`/v1/media/cleanup/trash`, Array.isArray(what) ? { kinds: what } : { ids: what.ids });
 }
 
 /** The organisation's Drive privacy choice (Settings). */
