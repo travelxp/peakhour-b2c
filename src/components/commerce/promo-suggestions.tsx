@@ -82,6 +82,15 @@ export function PromoSuggestions({ blocked, onOpenComposer, onScheduled }: { blo
   const items = d.items;
   const head = items.find((i) => i.id === openId) ?? items[0];
   const rest = items.filter((i) => i.id !== head?.id);
+  // the merchant turned the weekly ideas off: say so and point at the switch, instead of an empty week or a paid button
+  if (!d.suggestions) {
+    return (
+      <section aria-labelledby="peakhour-suggests" className="space-y-3" data-promo-suggests>
+        <h2 id="peakhour-suggests" className="text-base font-semibold">Peakhour suggests</h2>
+        <p role="status" className="text-sm text-muted-foreground" data-suggestions-off>Weekly suggestions are off. Turn them on with the switch in &ldquo;How Peakhour suggests&rdquo; below, and ideas appear here again. You can still write your own.</p>
+      </section>
+    );
+  }
 
   function askMore() {
     more.mutate(undefined, {
@@ -190,6 +199,9 @@ function HeadlineCard({ item, d, blocked, onOpenComposer, onScheduled }: { item:
     }
     // the time the api worked out NOW (a suggestion a few days old never comes back as a time in the past)
     const when = new Date(used.suggestedAt).getTime() > Date.now() ? used.suggestedAt : null;
+    // the time the merchant confirmed on the card; when the api's differs, nothing is created: the composer opens with the api's time and says it moved
+    const confirmedAt = suggestedFuture ? item.suggestedAt : null;
+    const moved = confirmedAt !== null && (when === null || new Date(when).getTime() !== new Date(confirmedAt).getTime());
     const draft: BroadcastDraft = {
       name: used.name,
       templateName: used.templateName,
@@ -202,6 +214,7 @@ function HeadlineCard({ item, d, blocked, onOpenComposer, onScheduled }: { item:
       ...(used.offerCampaignId ? { offerCampaignId: used.offerCampaignId } : {}),
     };
     const handBack = (why: string) => onOpenComposer(prefill({ name: used.name, templateName: used.templateName, language: used.language, bodyParams: used.bodyParams, scheduledFor: when, audience: used.audience, ...(used.offerCampaignId ? { offerCampaignId: used.offerCampaignId } : {}), notice: `${why} The message is written, so review it here and schedule it. Nothing was sent.` }));
+    if (moved) return handBack(`The time moved from ${formatDateTime(confirmedAt!)} to ${when ? formatDateTime(when) : "as soon as your sending hours open"}.`);
     try {
       const p = await previewM.mutateAsync(draft);
       if (p.problems.length > 0) return handBack(p.problems[0]!);
@@ -317,6 +330,7 @@ export function PromoInsights({ preview, sendLater, onSendLater }: { preview: Pr
 /** What past promos taught Peakhour. Empty and thin history say so plainly. */
 export function PromoLearning() {
   const q = usePromoLearning(true);
+  const { formatNumber } = useLocale();
   if (q.isPending) return <LoadingState shape="list" label="Reading what your promos taught" />;
   if (q.isError || !q.data) return <ErrorState what="what your promos taught" reason="This is a problem reading them, not an empty card." onRetry={() => void q.refetch()} />;
   const d = q.data;
@@ -325,7 +339,7 @@ export function PromoLearning() {
     <Card data-promo-learning>
       <CardHeader>
         <CardTitle className="text-sm">What your promos taught Peakhour</CardTitle>
-        <CardDescription>{d.promos > 0 ? `From ${d.promos} ${d.promos === 1 ? "promo" : "promos"} · ${d.messages.toLocaleString()} messages` : "Nothing yet. After your first promos finish, what worked shows here."}</CardDescription>
+        <CardDescription>{d.promos > 0 ? `From ${d.promos} ${d.promos === 1 ? "promo" : "promos"} · ${formatNumber(d.messages)} messages` : "Nothing yet. After your first promos finish, what worked shows here."}</CardDescription>
       </CardHeader>
       {d.lessons.length > 0 && (
         <CardContent>

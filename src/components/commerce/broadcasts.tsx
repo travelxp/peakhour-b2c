@@ -117,10 +117,14 @@ export function PromosBody() {
   const [prefill, setPrefill] = useState<PromoPrefill | null>(null);
   // Leaving the blank composer (to any promo, or to nothing) ends the suggestion it was opened with; a later "New promo" starts empty. Runs only when the address changes, never when a suggestion is handed over.
   const place = item || (oldDraft ? "draft" : composing ? "new" : "");
+  // A hand-off from a suggestion marks the address (`from=suggestion`); any other way in to the blank composer (the header's "Write my own") is the same page without the mark, and ends the suggestion even though the page is the same.
+  const mark = params?.get("from") ?? "";
   const [seenPlace, setSeenPlace] = useState(place);
-  if (place !== seenPlace) {
+  const [seenMark, setSeenMark] = useState(mark);
+  if (place !== seenPlace || mark !== seenMark) {
     setSeenPlace(place);
-    if (place !== "new") setPrefill(null);
+    setSeenMark(mark);
+    if (place !== "new" || (seenMark && !mark)) setPrefill(null);
   }
   const rows = list.data;
   const items = useMemo(() => promoItems(drafts.data, rows), [drafts.data, rows]);
@@ -137,10 +141,12 @@ export function PromosBody() {
   // `?item=new` opens the composer in the detail (the header's "New promo"); an old `?new=1` or `?draft=<id>` link still lands in the same place.
   const wanted = item || (oldDraft ? promoKey("draft", oldDraft) : composing ? "new" : null);
   // One write for the address: the old `new` and `draft` keys never outlive the choice made here.
-  const goTo = (key: string) => {
+  const goTo = (key: string, fromSuggestion = false) => {
     const p = new URLSearchParams(params?.toString() ?? "");
     p.delete("new");
     p.delete("draft");
+    if (fromSuggestion) p.set("from", "suggestion");
+    else p.delete("from");
     if (key) p.set("item", key);
     else p.delete("item");
     const qs = p.toString();
@@ -200,7 +206,7 @@ export function PromosBody() {
       {enabled && !blocked && (
         <PromoSuggestions
           blocked={blocked}
-          onOpenComposer={(p) => { setPrefill(p); goTo("new"); }}
+          onOpenComposer={(p) => { setPrefill(p); goTo("new", true); }}
           onScheduled={(id) => { setPrefill(null); goTo(promoKey("promo", id)); }}
         />
       )}
@@ -418,7 +424,10 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
   const [tpl, setTpl] = useState(seed && seed.templateName ? `${seed.templateName}|${seed.language}` : "");
   const [params, setParams] = useState<string[]>(seed?.bodyParams ?? []);
   const [kind, setKind] = useState<AudienceKind>((seed?.audience.kind as AudienceKind | undefined) ?? "all_opted_in");
-  const [daysText, setDaysText] = useState(String(seed?.audience.days ?? 30));
+  const seededNbp = seed?.audience.kind === "not_bought_product";
+  const [daysText, setDaysText] = useState(seededNbp ? "30" : String(seed?.audience.days ?? 30));
+  // "Never bought a product" means bought ever unless the merchant limits it: empty sends no days; a seed with days keeps them.
+  const [nbDays, setNbDays] = useState(seededNbp && seed?.audience.days ? String(seed.audience.days) : "");
   const [productQ, setProductQ] = useState("");
   const [productId, setProductId] = useState(seed?.audience.sourceProductId ?? "");
   const [collectionId, setCollectionId] = useState(seed?.audience.collectionId ?? "");
@@ -438,13 +447,13 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
   const [notice, setNotice] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
   // What the form says right now. A reach read that comes back after the form changed describes a group that is no longer on screen, so it is dropped.
-  const formSig = JSON.stringify([name, tpl, params, kind, daysText, productId, collectionId, when, at, sendLater]);
+  const formSig = JSON.stringify([name, tpl, params, kind, daysText, nbDays, productId, collectionId, when, at, sendLater]);
   const sigRef = useRef(formSig);
   useEffect(() => {
     sigRef.current = formSig;
   }, [formSig]);
   // Everything but the "send them later" choice: when any of it changes, the reach read and the "send later" choice made on it describe a form that is gone.
-  const fieldSig = JSON.stringify([name, tpl, params, kind, daysText, productId, collectionId, when, at]);
+  const fieldSig = JSON.stringify([name, tpl, params, kind, daysText, nbDays, productId, collectionId, when, at]);
   const [seenSig, setSeenSig] = useState(fieldSig);
   if (seenSig !== fieldSig) {
     setSeenSig(fieldSig);
@@ -460,7 +469,15 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
   const chosen = list.find((t) => `${t.name}|${t.language}` === tpl);
   // Only a list that loaded WITHOUT error and lacks the template means it is no longer approved. A failed or empty read (a refetch, a soft error) says nothing about approval: the read-error lines above show, and, as before, the server re-checks the template when the promo is created.
   // A suggestion hands over the starter message with empty blanks: the blanks are as many as the message has.
-  if (chosen && params.length !== chosen.slots) setParams(Array.from({ length: chosen.slots }, (_, i) => params[i] ?? ""));
+  // Only a hand-off (no values yet) or a longer message changes the blanks; a reopened draft keeps what was saved, and values a shorter message has no place for are named, not dropped silently.
+  const [slotNote, setSlotNote] = useState<string | null>(null);
+  if (chosen && params.length !== chosen.slots) {
+    if (params.length > chosen.slots) {
+      const lost = params.slice(chosen.slots).filter((p) => p.trim());
+      if (lost.length > 0) setSlotNote(`This message now has ${chosen.slots} ${chosen.slots === 1 ? "blank" : "blanks"}, so ${lost.length === 1 ? "one saved value was" : `${lost.length} saved values were`} left out: ${lost.map((p) => `"${p}"`).join(", ")}. Check the message before you send.`);
+    }
+    setParams(Array.from({ length: chosen.slots }, (_, i) => params[i] ?? ""));
+  }
   const noLongerApproved = !!templates.data && !templates.data.error && !!tpl && !chosen;
   const sendReady = !noLongerApproved;
 
@@ -475,8 +492,8 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
     if (!name.trim()) return "Give the promo a name.";
     if (!chosen) return "Choose a template.";
     const audience: BroadcastDraft["audience"] =
-      kind === "purchased_recent" || kind === "lapsed_buyers" ? { kind, days: Number(daysText) } : kind === "not_bought_product" ? { kind, sourceProductId: productId, days: Number(daysText) } : kind === "bought_product" ? { kind, sourceProductId: productId } : kind === "bought_collection" ? { kind, collectionId } : { kind };
-    if ((kind === "purchased_recent" || kind === "lapsed_buyers" || kind === "not_bought_product") && (!Number.isInteger(audience.days) || audience.days! < 1 || audience.days! > 365)) return "Choose how many days back, from 1 to 365.";
+      kind === "purchased_recent" || kind === "lapsed_buyers" ? { kind, days: Number(daysText) } : kind === "not_bought_product" ? { kind, sourceProductId: productId, ...(nbDays.trim() ? { days: Number(nbDays) } : {}) } : kind === "bought_product" ? { kind, sourceProductId: productId } : kind === "bought_collection" ? { kind, collectionId } : { kind };
+    if ((kind === "purchased_recent" || kind === "lapsed_buyers" || (kind === "not_bought_product" && nbDays.trim() !== "")) && (!Number.isInteger(audience.days) || audience.days! < 1 || audience.days! > 365)) return "Choose how many days back, from 1 to 365.";
     if ((kind === "bought_product" || kind === "not_bought_product") && !productId) return "Choose the product.";
     if (kind === "bought_collection" && !collectionId) return "Choose the collection.";
     let scheduledFor: string | null = null;
@@ -499,8 +516,10 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
     if ((kind === "bought_product" || kind === "not_bought_product") && !productId) return setNotice({ tone: "bad", text: "Choose the product to save this draft. Nothing was sent." });
     if (kind === "bought_collection" && !collectionId) return setNotice({ tone: "bad", text: "Choose the collection to save this draft. Nothing was sent." });
     const days = Number(daysText);
-    if ((kind === "purchased_recent" || kind === "lapsed_buyers" || kind === "not_bought_product") && (!Number.isInteger(days) || days < 1 || days > 365)) return setNotice({ tone: "bad", text: "Choose how many days back, from 1 to 365, to save this draft. Nothing was sent." });
-    const audience: PromoDraft["audience"] = kind === "purchased_recent" || kind === "lapsed_buyers" ? { kind, days } : kind === "bought_product" || kind === "not_bought_product" ? { kind, sourceProductId: productId, ...(kind === "not_bought_product" ? { days } : {}) } : kind === "bought_collection" ? { kind, collectionId } : { kind };
+    if ((kind === "purchased_recent" || kind === "lapsed_buyers") && (!Number.isInteger(days) || days < 1 || days > 365)) return setNotice({ tone: "bad", text: "Choose how many days back, from 1 to 365, to save this draft. Nothing was sent." });
+    const nbd = Number(nbDays);
+    if (kind === "not_bought_product" && nbDays.trim() !== "" && (!Number.isInteger(nbd) || nbd < 1 || nbd > 365)) return setNotice({ tone: "bad", text: "Choose how many days back, from 1 to 365, or leave it empty for everyone who ever bought. Nothing was sent." });
+    const audience: PromoDraft["audience"] = kind === "purchased_recent" || kind === "lapsed_buyers" ? { kind, days } : kind === "bought_product" || kind === "not_bought_product" ? { kind, sourceProductId: productId, ...(kind === "not_bought_product" && nbDays.trim() ? { days: nbd } : {}) } : kind === "bought_collection" ? { kind, collectionId } : { kind };
     saveDraft.mutate(
       { ...(draftId ? { id: draftId } : {}), name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor: when === "later" && at ? new Date(at).toISOString() : null, ...(suggestion ? { promo: { suggestionId: suggestion.id, kind: suggestion.kind, angle: suggestion.angle } } : {}), ...(offerCampaignId ? { offerCampaignId } : {}) },
       {
@@ -558,7 +577,7 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
       if (sigRef.current !== before) return null;
       setPreview({ draft: d, value });
       // The insights are a second, free read (reach per group, when shoppers read, who is left out). If it fails the review still stands; the page says so.
-      insightsM.mutate({ audiences: [d.audience, ...alternativeGroups(d.audience)], kind: d.promo?.kind ?? "own", sendAt: d.scheduledFor }, { onSuccess: (a) => { if (sigRef.current !== before) return; setInsights(a); if (!a.groups[0]?.leftOut) setSendLater(false); }, onError: () => setInsights(null) });
+      insightsM.mutate({ audiences: [d.audience, ...alternativeGroups(d.audience)], kind: d.promo?.kind ?? "own", sendAt: d.scheduledFor }, { onSuccess: (a) => { if (sigRef.current !== before) return; setInsights(a); if (a.clash.overLimit + a.clash.cartReminder === 0) setSendLater(false); }, onError: () => setInsights(null) });
       return value;
     } catch (err) {
       if (sigRef.current !== before) return null;
@@ -628,16 +647,16 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
           <span id="bc-audience-label" className="text-sm font-medium">Who gets it</span>
           <ToggleGroup type="single" variant="outline" spacing={2} aria-labelledby="bc-audience-label" className="flex-wrap" value={kind} onValueChange={(v) => { if (v) { setKind(v as AudienceKind); setPreview(null); } }}>
             {AUDIENCE_OPTIONS.map((o) => (
-              <ToggleGroupItem key={o.kind} value={o.kind} data-audience={o.kind} className="rounded-full px-3">{audienceChipLabel(o, daysText)}</ToggleGroupItem>
+              <ToggleGroupItem key={o.kind} value={o.kind} data-audience={o.kind} className="rounded-full px-3">{audienceChipLabel(o, o.kind === "not_bought_product" ? nbDays : daysText)}</ToggleGroupItem>
             ))}
           </ToggleGroup>
-          <p className="text-xs text-muted-foreground">{AUDIENCE_OPTIONS.find((o) => o.kind === kind)?.help}</p>
+          <p className="text-xs text-muted-foreground">{kind === "not_bought_product" && nbDays.trim() ? `Opted-in shoppers who bought from you in the last ${nbDays.trim()} days but never the product you choose.` : AUDIENCE_OPTIONS.find((o) => o.kind === kind)?.help}</p>
           <p className="text-xs text-muted-foreground">{AUDIENCE_CONSENT_LINE}</p>
         </div>
         {(kind === "purchased_recent" || kind === "lapsed_buyers" || kind === "not_bought_product") && (
           <div className="space-y-1">
-            <Label htmlFor="bc-days">Days back</Label>
-            <Input id="bc-days" className="w-28" inputMode="numeric" value={daysText} onChange={(e) => { setPreview(null); setDaysText(e.target.value); }} />
+            <Label htmlFor="bc-days">{kind === "not_bought_product" ? "Days back (optional)" : "Days back"}</Label>
+            <Input id="bc-days" className="w-28" inputMode="numeric" value={kind === "not_bought_product" ? nbDays : daysText} placeholder={kind === "not_bought_product" ? "Ever" : undefined} onChange={(e) => { setPreview(null); if (kind === "not_bought_product") setNbDays(e.target.value); else setDaysText(e.target.value); }} />
           </div>
         )}
         {(kind === "bought_product" || kind === "not_bought_product") && (
@@ -712,7 +731,7 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
         ) : (
           <p className="text-sm text-muted-foreground">Press &ldquo;Check who it reaches&rdquo; to see how many shoppers get it and what Meta would bill. Nothing is sent.</p>
         )}
-        {preview && insights && <PromoInsights preview={insights} sendLater={sendLater} onSendLater={(v) => { setSendLater(v); setPreview(null); setInsights(null); }} />}
+        {preview && insights && <PromoInsights preview={insights} sendLater={sendLater} onSendLater={(v) => { if (v === sendLater) return; setSendLater(v); setPreview(null); setInsights(null); }} />}
         {preview && !insights && insightsM.isError && <p role="status" className="text-sm text-muted-foreground">We could not read when your shoppers read or who is left out just now. The count above still stands.</p>}
         <div className="space-y-0.5 text-sm" data-rewrite-note>
           <p className="font-medium">Rewriting sends it back to Meta</p>
@@ -722,6 +741,7 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
           </p>
         </div>
         {prefill?.notice && <p role="status" className="text-sm">{prefill.notice}</p>}
+        {slotNote && <p role="status" className="text-sm" data-slot-note>{slotNote}</p>}
         {notice && <p role={notice.tone === "bad" ? "alert" : "status"} className={notice.tone === "bad" ? "text-sm text-destructive" : "text-sm"}>{notice.text}</p>}
         {blocked && <p role="status" className="text-sm text-muted-foreground">{blocked}</p>}
         <div className="flex flex-wrap items-center gap-2">

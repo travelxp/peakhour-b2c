@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   q: {} as Record<string, unknown>,
   use: vi.fn(),
   preview: vi.fn(),
+  create: vi.fn(),
   saveSettings: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -20,18 +21,18 @@ vi.mock("@/components/console/confirm-action", () => ({
 }));
 vi.mock("@/hooks/use-promo-ai", () => ({
   usePromoSuggestions: () => h.q,
-  usePromoLearning: () => ({ isPending: false, isError: false, data: { promos: 0, messages: 0, lessons: [] } }),
+  usePromoLearning: () => ({ isPending: false, isError: false, data: { promos: 2, messages: 12345, lessons: [] } }),
   useUseSuggestion: () => ({ ...idle, mutateAsync: h.use }),
   useMoreIdeas: () => idle,
   useDismissSuggestion: () => idle,
   useSavePromoSettings: () => ({ ...idle, mutate: h.saveSettings }),
   useSubmitStarters: () => idle,
 }));
-vi.mock("@/hooks/use-wa-marketing", () => ({ useCreateBroadcast: () => idle, usePreviewBroadcast: () => ({ ...idle, mutateAsync: h.preview }), useWaOverview: () => ({ data: { settings: { frequencyCap: { max: 1, perDays: 3 } } } }) }));
+vi.mock("@/hooks/use-wa-marketing", () => ({ useCreateBroadcast: () => ({ ...idle, mutateAsync: h.create }), usePreviewBroadcast: () => ({ ...idle, mutateAsync: h.preview }), useWaOverview: () => ({ data: { settings: { frequencyCap: { max: 1, perDays: 3 } } } }) }));
 vi.mock("@/hooks/use-commerce-price", () => ({ useCommercePrice: () => 25 }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDateTime: (d: string) => d, formatDate: (d: string) => d }) }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => `#${n}`, formatDateTime: (d: string) => d, formatDate: (d: string) => d }) }));
 
-const { PromoSuggestions, HowPeakhourSuggests } = await import("./promo-suggestions");
+const { PromoSuggestions, HowPeakhourSuggests, PromoLearning } = await import("./promo-suggestions");
 
 const starter = (status: string) => ({ kind: "order_by_date", label: "Order-by date", name: "starter_n", language: "en", slots: 2, status });
 const answer = (status = "APPROVED"): SuggestionsAnswer => ({
@@ -48,6 +49,7 @@ beforeEach(() => {
   root = createRoot(host);
   h.use.mockReset();
   h.preview.mockReset();
+  h.create.mockReset();
   h.saveSettings.mockReset();
   h.toast.error.mockClear();
 });
@@ -102,5 +104,45 @@ describe("the weekly suggestions switch (item 10)", () => {
     await act(() => opts.onError(new Error("boom")));
     expect(h.toast.error).toHaveBeenCalledTimes(1);
     expect(String(h.toast.error.mock.calls[0]![0])).toContain("Nothing was changed");
+  });
+});
+
+describe("round 2 (items 4, 6, 8)", () => {
+  const used = (suggestedAt: string) => ({ suggestionId: "a".repeat(24), name: "Written", templateName: "starter_n", language: "en", bodyParams: ["x", "y"], audience: { kind: "purchased_recent", days: 180 }, promo: {}, suggestedAt, sendHour: 8 });
+  const press = async (onOpenComposer: () => void) => {
+    await act(() => root.render(<PromoSuggestions blocked={null} onOpenComposer={onOpenComposer} onScheduled={() => undefined} />));
+    await act(() => btn("Use this…")!.click());
+    await act(async () => btn("confirm-stub")!.click());
+    await act(async () => {});
+  };
+  it("does not create when the api's time is not the one confirmed; the composer opens with the api's time and says it moved", async () => {
+    h.q = { isPending: false, isError: false, data: answer() };
+    h.use.mockResolvedValue(used("2999-12-12T08:00:00.000Z"));
+    const onOpenComposer = vi.fn();
+    await press(onOpenComposer);
+    expect(h.preview).not.toHaveBeenCalled();
+    expect(onOpenComposer.mock.calls[0]![0]).toMatchObject({ scheduledFor: "2999-12-12T08:00:00.000Z" });
+    expect((onOpenComposer.mock.calls[0]![0] as { notice: string }).notice).toContain("The time moved");
+  });
+  it("schedules as before when the api's time is the confirmed one", async () => {
+    h.q = { isPending: false, isError: false, data: answer() };
+    h.use.mockResolvedValue(used("2999-12-11T14:00:00.000Z"));
+    h.preview.mockResolvedValue({ audienceSize: 1, problems: [] });
+    h.create.mockResolvedValue({ id: "b1", audienceSize: 1 });
+    const onOpenComposer = vi.fn();
+    await press(onOpenComposer);
+    expect(h.preview).toHaveBeenCalledTimes(1);
+    expect(onOpenComposer).not.toHaveBeenCalled();
+  });
+  it("says weekly suggestions are off, with no ideas and no paid More ideas button", async () => {
+    h.q = { isPending: false, isError: false, data: { ...answer(), suggestions: false } };
+    await act(() => root.render(<PromoSuggestions blocked={null} onOpenComposer={() => undefined} onScheduled={() => undefined} />));
+    expect(document.body.textContent).toContain("Weekly suggestions are off");
+    expect(btn("More ideas")).toBeUndefined();
+    expect(btn("Use this…")).toBeUndefined();
+  });
+  it("the learning card counts messages in the merchant's locale", async () => {
+    await act(() => root.render(<PromoLearning />));
+    expect(document.body.textContent).toContain("#12345 messages");
   });
 });

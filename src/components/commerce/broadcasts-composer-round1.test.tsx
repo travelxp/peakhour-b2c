@@ -25,6 +25,7 @@ vi.mock("@/components/commerce/promo-suggestions", () => ({
     <div data-insights>
       <p>INSIGHTS later={String(sendLater)}</p>
       <button onClick={() => onSendLater(true)}>stub-later</button>
+      <button onClick={() => onSendLater(false)}>stub-leave</button>
     </div>
   ),
 }));
@@ -87,7 +88,8 @@ const send = async () => {
   await act(() => (btn("Schedule…") ?? btn("Send…"))!.click());
   await act(async () => {});
 };
-const answer = (leftOut: number) => ({ groups: [{ rule: { kind: "all_opted_in" }, reach: 5, failedLeftOut: 0, leftOut, tooLarge: false, expected: null, expectedText: "x" }] });
+// who the limit and the cart reminders leave out is the clash, never a group's opt-outs
+const answer = (left: number, optOuts = 7) => ({ groups: [{ rule: { kind: "all_opted_in" }, reach: 5, failedLeftOut: 0, leftOut: optOuts, tooLarge: false, expected: null, expectedText: "x" }], clash: { overLimit: left, cartReminder: 0 } });
 
 describe("the tag and the offer outlive the prefill (item 2)", () => {
   it("a draft saved after the prefill went away still carries the suggestion and the offer", async () => {
@@ -172,5 +174,54 @@ describe("the reach read does not outlive the form (items 4 and 8)", () => {
     await act(() => h.insights[1]!.onSuccess!(answer(0)));
     await send();
     expect(h.previews[2]).not.toHaveProperty("sendLater");
+  });
+});
+
+describe("round 2 (items 1, 3, 5, 7)", () => {
+  it("forgets 'send them later' when the limit and cart reminders leave nobody out, whatever the opt-outs", async () => {
+    await show(saved(), null);
+    await send();
+    await act(() => h.insights[0]!.onSuccess!(answer(2)));
+    await act(() => btn("stub-later")!.click());
+    await send();
+    // nobody is over the limit now, although 9 shoppers opted out: the choice has nothing left to decide
+    await act(() => h.insights[1]!.onSuccess!(answer(0, 9)));
+    await send();
+    expect(h.previews[2]).not.toHaveProperty("sendLater");
+  });
+  it("keeps 'send them later' while the limit still leaves shoppers out, even with no opt-outs", async () => {
+    await show(saved(), null);
+    await send();
+    await act(() => h.insights[0]!.onSuccess!(answer(2)));
+    await act(() => btn("stub-later")!.click());
+    await send();
+    await act(() => h.insights[1]!.onSuccess!(answer(3, 0)));
+    await send();
+    expect(h.previews[2]).toHaveProperty("sendLater", true);
+  });
+  it("pressing the choice that is already made changes nothing and keeps the read", async () => {
+    await show(saved(), null);
+    await send();
+    await act(() => h.insights[0]!.onSuccess!(answer(2)));
+    await act(() => btn("stub-leave")!.click());
+    expect(text()).toContain("INSIGHTS");
+  });
+  it("not bought a product sends no days until the merchant fills them", async () => {
+    await show(saved({ audience: { kind: "not_bought_product", sourceProductId: "p1" } }), null);
+    expect((document.getElementById("bc-days") as HTMLInputElement).value).toBe("");
+    await send();
+    expect(h.previews[0]!.audience).toEqual({ kind: "not_bought_product", sourceProductId: "p1" });
+    await act(() => btn("Save as draft")!.click());
+    expect(h.saves[0]!.audience).toEqual({ kind: "not_bought_product", sourceProductId: "p1" });
+  });
+  it("names the limit in the chip and the help when days are set", async () => {
+    await show(saved({ audience: { kind: "not_bought_product", sourceProductId: "p1", days: 45 } }), null);
+    expect(text()).toContain("Bought in the last 45 days, never a product");
+    expect(text()).toContain("bought from you in the last 45 days");
+  });
+  it("a reopened draft keeps its saved values; one the message has no blank for is named, not dropped silently", async () => {
+    await show(saved({ bodyParams: ["Table Story", "17 Dec", "extra"] }), null);
+    expect(document.querySelector("[data-slot-note]")?.textContent).toContain('"extra"');
+    await show(saved({ bodyParams: ["Table Story", "17 Dec"] }), null);
   });
 });

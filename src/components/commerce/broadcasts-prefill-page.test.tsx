@@ -97,6 +97,16 @@ const show = () => act(() => root.render(<PromosBody />));
 const btn = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(label)) as HTMLButtonElement | undefined;
 const nameBox = () => document.getElementById("bc-name") as HTMLInputElement | null;
 
+describe("Write my own while a suggestion is open", () => {
+  it("the header link (same page, no suggestion mark) clears the suggestion", async () => {
+    await show();
+    await act(() => btn("stub-suggestion")!.click());
+    expect(nameBox()!.value).toBe("From a suggestion");
+    await act(() => h.go("?item=new"));
+    expect(nameBox()!.value).toBe("");
+  });
+});
+
 describe("a suggestion does not leak into Write my own", () => {
   it("opens with the suggestion, then a later New promo is blank after the save", async () => {
     await show();

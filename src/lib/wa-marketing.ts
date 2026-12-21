@@ -105,7 +105,7 @@ export function audienceChipLabel(o: { kind: AudienceKind; label: string }, chos
   const n = String(chosen).trim();
   const days = /^\d+$/.test(n) ? Number(n) : NaN;
   if (!(days >= 1 && days <= 365)) return o.label;
-  return o.kind === "purchased_recent" ? `Bought in the last ${days} days` : o.kind === "lapsed_buyers" ? `Bought before, not in ${days} days` : o.label;
+  return o.kind === "purchased_recent" ? `Bought in the last ${days} days` : o.kind === "lapsed_buyers" ? `Bought before, not in ${days} days` : o.kind === "not_bought_product" ? `Bought in the last ${days} days, never a product` : o.label;
 }
 
 /** The left-out line for a preview: nothing when the group was refused for its size (the figure would describe a group that is not being sent to). */
@@ -152,7 +152,7 @@ export function audienceSentence(a: Audience, productTitle?: string, collectionT
     case "lapsed_buyers":
       return `Bought before, not in the last ${a.days ?? 0} days`;
     case "not_bought_product":
-      return `Bought before, never ${productTitle ?? "the product you chose"}`;
+      return a.days ? `Bought in the last ${a.days} days, never ${productTitle ?? "the product you chose"}` : `Bought before, never ${productTitle ?? "the product you chose"}`;
     case "bought_collection":
       return `Bought from ${collectionTitle ?? "a collection you chose"}`;
   }
