@@ -11,17 +11,9 @@ import type { PostFormat, StudioSettings } from "@/lib/api/creative";
 
 export type CreativeStatus = "brief" | "making_previews" | "previews_ready" | "previews_failed" | "has_final" | "archived";
 
-export type PreviewState =
-  | "rendering"
-  | "ready"
-  | "dropped"
-  | "failed"
-  | "skipped"
-  | "shortlisted"
-  | "finalizing"
-  | "final_ready"
-  | "final_blocked"
-  | "final_failed";
+/** Every state a preview can be in, in one list (a test pins which of them the creative page numbers, so a new state fails it until it is placed). */
+export const PREVIEW_STATES = ["rendering", "ready", "dropped", "failed", "skipped", "shortlisted", "finalizing", "final_ready", "final_blocked", "final_failed"] as const;
+export type PreviewState = (typeof PREVIEW_STATES)[number];
 
 export type FinalState = "queued" | "making" | "checking" | "ready" | "blocked" | "failed";
 export type LapseReason = "text" | "colour" | "product" | "restored";
@@ -317,6 +309,13 @@ export interface ShortlistItem {
   post?: ShortlistPost | null;
   /** Where the merchant said the picture will be used (Make, start from scratch). */
   use?: BriefUse | null;
+  /** "Preview 2 of 4": its place among the previews of its plan that made a picture, and how many there are. Absent from an api that predates it. */
+  position?: number | null;
+  total?: number | null;
+  /** The shape the plan asked for. */
+  format?: PostFormat;
+  /** The line under the name (the preview's own offer line), or null. */
+  note?: string | null;
 }
 
 export interface ShortlistPost {
