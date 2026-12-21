@@ -81,7 +81,8 @@ export interface IdeaCheck {
   depthPercent: number;
   money: { currency: string; priceMinor: number; offerPriceMinor: number; marginPct: number; floorPct: number; belowFloor: boolean; refusing?: { productId: string; title: string; reason: "below_floor" | "below_cost" } } | null;
   spendLimitMinor: number | null;
-  conflicts: { state: "checked"; items: Array<{ title: string; method: "automatic" | "code"; combines: boolean | null }>; more: number } | { state: "not_checked"; reason?: "rate_limited" };
+  /** Null when the offer could not be set up at this depth (`wouldRefuse` says why): the store was not asked. */
+  conflicts: null | { state: "checked"; items: Array<{ title: string; method: "automatic" | "code"; combines: boolean | null }>; more: number } | { state: "not_checked"; reason?: "rate_limited" };
   /** What Approve would answer at this depth (the approval's own re-check, the margin, a lapse, the budget, an overlap). Null = it would go through. */
   wouldRefuse?: string | null;
   /** The combined-margin block's sentence: Approve would be refused until the other discount is stopped. */
@@ -521,6 +522,7 @@ export function otherDiscounts(c: { isPending: boolean; isError: boolean; data: 
   }
   const d = c.data;
   if (d.blocked) return { state: "clash", tone: "crit", pill: "Clash", text: `${d.blocked.replace(/\s*Nothing was saved\.?$/, "")} Approve waits until you stop one of them.` };
+  if (d.conflicts === null) return { state: "not_checked", tone: "med", pill: "Not checked", text: "Your store's discounts were not read, because this offer cannot be set up as asked." };
   if (d.conflicts.state === "not_checked") return { state: "not_checked", tone: "med", pill: "Not checked", text: (d.conflicts.reason === "rate_limited" ? "You have checked a lot just now. Wait a minute, then check again." : "Peakhour could not read your store's discounts just now, so it can't say if one clashes. Try again to check.") };
   const items = d.conflicts.items;
   if (items.length === 0) return { state: "none", tone: "ok", pill: "No clash", text: NO_CLASH_TEXT };

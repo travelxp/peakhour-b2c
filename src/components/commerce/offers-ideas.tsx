@@ -129,7 +129,7 @@ function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingO
     : ideaFacts({ ...idea, depthPercent: depth });
   const wouldRefuse = check.data?.wouldRefuse ?? null;
   // a changed discount is held until its own check has answered in full: pending, failed or unread is "not yet", never "fine"
-  const checkUnsettled = changed && (check.isPending || check.isFetching || check.isError || !check.data?.money || check.data.conflicts.state === "not_checked");
+  const checkUnsettled = changed && (check.isPending || check.isFetching || check.isError || !check.data?.money || check.data.conflicts === null || check.data.conflicts.state === "not_checked");
   const unappliedDraft = editing && draft.trim() !== (depth === null ? "" : String(depth));
   const cannotApprove = idea.cannotApprove ?? null;
   const wontPass = fresh?.belowFloor === true || check.data?.blocked != null || wouldRefuse !== null || cannotApprove !== null;

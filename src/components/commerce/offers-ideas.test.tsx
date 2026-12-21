@@ -328,3 +328,14 @@ describe("Approve is held until the discount has been judged", () => {
     expect(h.checkArgs.at(-1)![4]).toEqual(["whatsapp", "email"]);
   });
 });
+
+describe("a depth the approval cannot set up", () => {
+  it("shows the refusal, reads the store as not checked, and holds Approve", () => {
+    const data = { depthPercent: 20, money: null, spendLimitMinor: null, conflicts: null, blocked: null, conflictsKept: false, wouldRefuse: "This offer's budget pays for 1 order, too few for 2 codes. Pick fewer channels." };
+    h.check = { ...h.check, data, isPending: false };
+    show([idea()]);
+    expect(container.textContent).toContain("too few for 2 codes");
+    expect(container.textContent).toContain("were not read");
+    expect(btn("Approve")!.disabled).toBe(true);
+  });
+});
