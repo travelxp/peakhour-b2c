@@ -7,13 +7,15 @@ import { StatusPill } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { useCancelJob, type Job } from "@/hooks/use-jobs";
-import { canStop, jobTitle, runningMeta, stopCopy, type OrgRole } from "@/lib/activity";
+import { canStop, jobProgress, jobTitle, runningMeta, stopCopy, type OrgRole } from "@/lib/activity";
 import { cn } from "@/lib/utils";
 
 /** "Running now": drawn only while something runs. Each row says who, how far, and its price; Stop opens its box only when pressed. */
 export function RunningCard({ jobs, role, focusJobId }: { jobs: Job[]; role: OrgRole; focusJobId: string | null }) {
   const cancel = useCancelJob();
-  const [stopping, setStopping] = useState<Job | null>(null);
+  const [stoppingJob, setStopping] = useState<Job | null>(null);
+  // A job that left the list (finished, or stopped by someone else) closes its box: never a box for work that is gone.
+  const stopping = stoppingJob && jobs.some((j) => j._id === stoppingJob._id) ? jobs.find((j) => j._id === stoppingJob._id)! : null;
   const copy = stopping ? stopCopy(stopping) : null;
   return (
     <section className="grid gap-2 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="running-now">
@@ -23,8 +25,8 @@ export function RunningCard({ jobs, role, focusJobId }: { jobs: Job[]; role: Org
       </div>
       <ul className="divide-y">
         {jobs.map((job) => {
-          const total = job.progress?.totalUnits ?? 0;
-          const pct = total > 0 ? Math.round(((job.progress?.processedUnits ?? 0) / total) * 100) : 0;
+          const { done, total } = jobProgress(job);
+          const pct = total > 0 ? Math.round((done / total) * 100) : 0;
           return (
             <li key={job._id} className={cn("grid gap-1.5 py-2.5", focusJobId === job._id && "rounded-md bg-primary/5 ring-1 ring-primary")}>
               <div className="flex flex-wrap items-center gap-2">

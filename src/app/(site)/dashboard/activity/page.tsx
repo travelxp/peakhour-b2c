@@ -14,7 +14,7 @@ export default function Page() {
         actions={
           <Suspense fallback={null}>
             <div className="flex flex-wrap items-center gap-2">
-              <WindowPicker compare={false} />
+              <WindowPicker compare={false} custom={false} />
               <DownloadCsv />
             </div>
           </Suspense>

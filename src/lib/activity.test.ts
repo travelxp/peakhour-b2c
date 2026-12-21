@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Job } from "@/hooks/use-jobs";
 import type { ActivityEntryWire } from "@/lib/api/console-home";
-import { canRetry, canStop, costWord, dayLabel, filterRunning, groupByDay, isRunning, jobTitle, matchesSearch, metaLine, parseByParam, parsePillarParam, parseStatusParam, stopCopy, whoWord } from "./activity";
+import { canRetry, canStop, costWord, dayLabel, filterRunning, groupByDay, isRunning, jobProgress, jobTitle, matchesSearch, metaLine, parseByParam, parsePillarParam, parseStatusParam, stopCopy, whoWord } from "./activity";
 import { peaksInWindow, tileCounts } from "./activity-tiles";
 
 const entry = (over: Partial<ActivityEntryWire> = {}): ActivityEntryWire => ({ id: "job:1", kind: "job", pillar: "studio", title: "Finished making your previews", href: "/dashboard/studio", at: "2026-12-01T09:30:00.000Z", outcome: "done", by: "peakhour", ...over });
@@ -46,13 +46,36 @@ describe("who and what it cost", () => {
 });
 
 describe("the Stop box", () => {
-  it("says stopping costs no extra Peaks but the job's Peaks are charged either way", () => {
-    expect(stopCopy({ peaks: 120 }).cost).toBe("No extra Peaks for stopping, but the 120 Peaks for this job are charged whether it is stopped or finishes.");
-    expect(stopCopy({ peaks: 120 }).what).toContain("already done is kept");
+  it("a running job: stopping costs nothing extra, but its Peaks (nearest 5) are charged either way", () => {
+    expect(stopCopy({ status: "running", peaks: 120 }).cost).toBe("Stopping costs nothing extra, but the 120 Peaks for this job are charged whether you stop it or it finishes.");
+    expect(stopCopy({ status: "running", peaks: 122 }).cost).toContain("the 120 Peaks");
+    expect(stopCopy({ status: "running", peaks: 120 }).what).toContain("already done is kept");
+  });
+  it("a queued job has not started: stopping it charges nothing, and the box says so", () => {
+    expect(stopCopy({ status: "pending", peaks: 120 }).cost).toMatch(/costs nothing.*no Peaks are charged/);
+    expect(stopCopy({ status: "pending", peaks: 120 }).cost).not.toMatch(/charged whether/);
   });
   it("does not state a price it does not have", () => {
-    expect(stopCopy({}).cost).toBe("No extra Peaks for stopping.");
-    expect(stopCopy({ peaks: 0 }).cost).not.toMatch(/charged whether/);
+    expect(stopCopy({ status: "running" }).cost).toBe("Stopping costs nothing extra.");
+    expect(stopCopy({ status: "running", peaks: 0 }).cost).not.toMatch(/charged whether/);
+  });
+});
+
+describe("progress and titles", () => {
+  it("falls back to parts done when the job has no units", () => {
+    expect(jobProgress({ childrenTotal: 4, childrenDone: 1 })).toEqual({ done: 1, total: 4 });
+    expect(jobProgress({ progress: { totalUnits: 10, processedUnits: 3 } as never, childrenTotal: 4, childrenDone: 1 })).toEqual({ done: 3, total: 10 });
+    expect(jobProgress({})).toEqual({ done: 0, total: 0 });
+  });
+  it("keeps the friendly titles of kinds with no name", () => {
+    expect(jobTitle({ kind: "content_analyse" })).toBe("Re-analysing content library");
+    expect(jobTitle({ kind: "tag_drafts" })).toBe("Tagging batch");
+    expect(jobTitle({ kind: "voice_card_refresh" })).toBe("Refreshing brand voice");
+    expect(jobTitle({ kind: "beehiiv_sync_full" })).toBe("Syncing Beehiiv");
+  });
+  it("Prices and budgets changed counts only the explicit list", () => {
+    const rows = [{ id: "summary:growth:stock_pause", count: 2, pillar: "growth" }, { id: "summary:growth:rebalance", count: 3, pillar: "growth" }, { id: "summary:growth:overlap_pause", count: 1, pillar: "growth" }, { id: "summary:growth:plan_started", count: 9, pillar: "growth" }, { id: "summary:commerce:action", count: 4, pillar: "commerce" }];
+    expect(tileCounts(rows as never).changes).toBe(10);
   });
 });
 

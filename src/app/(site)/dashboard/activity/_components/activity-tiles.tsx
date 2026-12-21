@@ -1,17 +1,16 @@
 "use client";
 
 import { Tile, TileGrid } from "@/components/console/tile";
-import { useCreditsHistory } from "@/hooks/use-credits";
+import { usePeaksSpent } from "@/hooks/use-activity";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
-import { tileCounts, peaksInWindow } from "@/lib/activity-tiles";
+import { tileCounts } from "@/lib/activity-tiles";
 
 /** The four counts at the top. Each links to where its results live; none compares with an earlier period (Activity is a record). */
-export function ActivityTiles({ days, from, to }: { days: number; from: string; to: string }) {
+export function ActivityTiles({ days }: { days: number }) {
   const log = useWorkLogSummary({ window: { days } });
-  const history = useCreditsHistory();
+  const spent = usePeaksSpent(days);
   const c = log.raw ? tileCounts(log.raw.rows) : null;
   const na = log.status === "error" ? "Could not load" : undefined;
-  const peaks = history.data ? peaksInWindow(history.data.days, from, to) : null;
   return (
     <TileGrid>
       <Tile label="Posts published" value={c?.posts.toLocaleString("en-US")} na={na} source="see results" href="/dashboard/content/results" />
@@ -19,9 +18,9 @@ export function ActivityTiles({ days, from, to }: { days: number; from: string; 
       <Tile label="Prices and budgets changed" value={c?.changes.toLocaleString("en-US")} na={na} source="see each change" href="/dashboard/commerce/pricing" />
       <Tile
         label="Peaks spent"
-        value={peaks?.toLocaleString("en-US")}
-        na={history.isError ? "Could not load" : undefined}
-        source={peaks !== null && days > 30 ? "last 30 days, after refunds · see Peaks" : "charged, after refunds · see Peaks"}
+        value={spent.data ? `${spent.data.partial ? "at least " : ""}${spent.data.peaks.toLocaleString("en-US")}` : undefined}
+        na={spent.isError ? "Could not load" : undefined}
+        source="on this business's jobs · see Peaks"
         href="/dashboard/peaks"
       />
     </TileGrid>

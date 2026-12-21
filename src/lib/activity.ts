@@ -49,8 +49,16 @@ const PILLAR_WORD: Record<string, string> = { content: "Content", inbox: "Inbox"
 export const pillarWord = (p: string | undefined): string => (p ? (PILLAR_WORD[p] ?? p) : "");
 
 /** The job sentence the rows read: its own name, else the kind made readable. */
+const FRIENDLY_TITLE: Record<string, string> = {
+  content_analyse: "Re-analysing content library",
+  tag_drafts: "Tagging batch",
+  voice_card_refresh: "Refreshing brand voice",
+  beehiiv_sync_full: "Syncing Beehiiv",
+};
+
 export function jobTitle(job: Pick<Job, "displayName" | "kind">): string {
   if (job.displayName) return job.displayName;
+  if (FRIENDLY_TITLE[job.kind]) return FRIENDLY_TITLE[job.kind]!;
   return job.kind.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
@@ -147,18 +155,28 @@ export function canRetry(role: OrgRole): boolean {
   return role === "owner" || role === "admin" || role === "editor";
 }
 
-/** The Stop box: stopping costs nothing more, the job's Peaks are charged either way, and what is done is kept (owner, 18 Dec). */
-export function stopCopy(job: Pick<Job, "peaks">): { what: string; cost: string } {
-  return {
-    what: "What is already done is kept. The rest stops at the next safe point.",
-    cost: job.peaks !== undefined && job.peaks > 0 ? `No extra Peaks for stopping, but the ${peaksWord(job.peaks)} for this job are charged whether it is stopped or finishes.` : "No extra Peaks for stopping.",
-  };
+/**
+ * The Stop box (owner, 18 Dec): a running job is charged its full price whether it is stopped or finishes, and what is done is kept. A job still queued never started: stopping it charges nothing.
+ * `peaks` is the hold price and the api sends it only for queued and running jobs.
+ */
+export function stopCopy(job: Pick<Job, "peaks" | "status">): { what: string; cost: string } {
+  const what = "What is already done is kept. The rest stops at the next safe point.";
+  if (job.status === "pending") return { what: "It has not started, so nothing is lost. It is taken off the queue.", cost: "Stopping it now costs nothing: it has not started, so no Peaks are charged." };
+  const n = job.peaks !== undefined && job.peaks > 0 ? Math.round(job.peaks / 5) * 5 : 0;
+  return { what, cost: n > 0 ? `Stopping costs nothing extra, but the ${n.toLocaleString("en-US")} Peaks for this job are charged whether you stop it or it finishes.` : "Stopping costs nothing extra." };
+}
+
+/** Progress of a running job: its own units, else how many of its parts are done. */
+export function jobProgress(job: Pick<Job, "progress" | "childrenDone" | "childrenTotal">): { done: number; total: number } {
+  const total = job.progress?.totalUnits ?? 0;
+  if (total > 0) return { done: job.progress?.processedUnits ?? 0, total };
+  const parts = job.childrenTotal ?? 0;
+  return parts > 0 ? { done: job.childrenDone ?? 0, total: parts } : { done: 0, total: 0 };
 }
 
 /** The line under a running row: "Studio · Meera Nair · started 10:40 · 1 of 4 done · 240 Peaks". */
 export function runningMeta(job: Job): string {
-  const total = job.progress?.totalUnits ?? 0;
-  const done = job.progress?.processedUnits ?? 0;
+  const { done, total } = jobProgress(job);
   const parts = [pillarWord(job.pillar), whoWord(job.by, job.byName), `started ${timeOf(job.createdAt)}`];
   if (job.cancelRequested) parts.push("stopping");
   else if (total > 0) parts.push(`${done} of ${total} done`);

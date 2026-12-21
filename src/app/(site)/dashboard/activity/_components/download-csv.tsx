@@ -16,11 +16,11 @@ export function DownloadCsv() {
   const params = useSearchParams();
   const w = useWindow();
   const [busy, setBusy] = useState(false);
+  const status = parseStatusParam(params.get("status"));
   async function download() {
     const pillar = parsePillarParam(params.get("pillar"));
-    const status = parseStatusParam(params.get("status"));
     const by = parseByParam(params.get("by"));
-    const q = activityCsvQuery({ days: w.days, ...(pillar !== "all" ? { pillar } : {}), ...(status === "done" || status === "failed" || status === "cancelled" ? { status } : {}), ...(by !== "anyone" ? { by } : {}) });
+    const q = activityCsvQuery({ days: Math.min(Math.max(Math.floor(w.days), 1), 90), ...(pillar !== "all" ? { pillar } : {}), ...(status === "done" || status === "failed" || status === "cancelled" ? { status } : {}), ...(by !== "anyone" ? { by } : {}) });
     setBusy(true);
     try {
       const res = await fetch(`${API_BASE_URL}${ACTIVITY_CSV_PATH}?${q}`, { credentials: "include" });
@@ -36,7 +36,7 @@ export function DownloadCsv() {
     }
   }
   return (
-    <Button variant="outline" size="sm" className="gap-2" onClick={() => void download()} disabled={busy}>
+    <Button variant="outline" size="sm" className="gap-2" onClick={() => void download()} disabled={busy || status === "running"} title={status === "running" ? "Running work is not in the file. Pick another status." : undefined}>
       {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Download className="size-4" aria-hidden />}
       Download CSV
     </Button>

@@ -45,7 +45,7 @@ export function ActivityScreen() {
 
   const active = useJobs("active");
   const runningAll = (active.data?.rows ?? []).filter(isRunning);
-  useRefreshWhenJobsEnd(runningAll);
+  useRefreshWhenJobsEnd(runningAll.filter((j) => !j.routine));
   const running = filterRunning(runningAll, { pillar, status, by });
 
   // "Running" is the card above; the list below holds what has finished, so that chip asks it for nothing.
@@ -68,7 +68,7 @@ export function ActivityScreen() {
 
   return (
     <div className="grid gap-4">
-      <ActivityTiles days={w.days} from={w.from} to={w.to} />
+      <ActivityTiles days={w.days} />
 
       <div role="group" aria-label="Filter the activity" className="grid gap-2 rounded-lg border bg-card px-4 py-3">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">

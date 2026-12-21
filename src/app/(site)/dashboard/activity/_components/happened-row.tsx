@@ -39,7 +39,8 @@ function FailureCard({ entry, role }: { entry: ActivityEntryWire; role: OrgRole 
   const retry = useRetryJob();
   const [open, setOpen] = useState(false);
   const fix = f.fix.kind !== "none" && f.fix.href ? { label: FIX_LABEL[f.fix.kind], href: f.fix.href } : null;
-  const state = retry.isSuccess ? "running" : f.retry.state;
+  // The api is the truth once it no longer says "available"; until it catches up, a press that worked reads as running.
+  const state = f.retry.state === "available" && retry.isSuccess ? "running" : f.retry.state;
   return (
     <div className="grid gap-2 rounded-md border bg-muted/40 px-3 py-2.5 text-sm">
       <p><b>What went wrong:</b> {f.what}</p>
@@ -58,7 +59,7 @@ function FailureCard({ entry, role }: { entry: ActivityEntryWire; role: OrgRole 
           onOpenChange={setOpen}
           title={`Try “${entry.title.replace(/^Could not finish /, "")}” again?`}
           what="Peakhour runs it again. The failed try was not charged, and pressing twice still runs it once."
-          cost="You pay once, for the run that works."
+          cost="Try again once. You are only charged if it works."
           confirmLabel="Try again"
           pending={retry.isPending}
           onConfirm={() => {

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getActivity, getUpkeep, type ActivityEntryWire, type ActivityPageWire, type ActivityQuery, type WorkLogKindWire } from "@/lib/api/console-home";
+import { getActivity, getPeaksSpent, getUpkeep, type ActivityEntryWire, type ActivityPageWire, type ActivityQuery, type WorkLogKindWire } from "@/lib/api/console-home";
 import type { Job } from "@/hooks/use-jobs";
 import { useAuth } from "@/providers/auth-provider";
 
@@ -74,6 +74,13 @@ export function useUpkeep(days: number, enabled: boolean) {
   const { business } = useAuth();
   const d = Math.min(Math.max(Math.floor(days), 1), 90);
   return useQuery({ queryKey: ["activity", business?._id ?? "none", "upkeep", d], queryFn: () => getUpkeep(d), enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
+}
+
+/** "Peaks spent": this business's jobs only (the Peaks history is org-wide, so it is not used). */
+export function usePeaksSpent(days: number) {
+  const { business } = useAuth();
+  const d = Math.min(Math.max(Math.floor(days), 1), 90);
+  return useQuery({ queryKey: ["activity", business?._id ?? "none", "peaks", d], queryFn: () => getPeaksSpent(d), enabled: Boolean(business?._id), staleTime: 60_000 });
 }
 
 /** When a job that was running is no longer running, What happened reloads by itself (the finished item shows at the top without a refresh). */

@@ -86,10 +86,18 @@ describe("a failure", () => {
     press("Try again");
     expect(host.querySelector('[data-slot="confirm-action"]')).not.toBeNull();
     expect(host.textContent).toContain("pressing twice still runs it once");
+    expect(host.textContent).toContain("Try again once. You are only charged if it works.");
     expect(retry).not.toHaveBeenCalled();
     act(() => { [...host.querySelectorAll('[data-slot="confirm-action"] button')].find((b) => b.textContent === "Try again")!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     expect(retry).toHaveBeenCalledTimes(1);
     expect(retry.mock.calls[0]![0]).toBe("1");
+  });
+  it("once the api says it was tried again, a local success does not override it", () => {
+    retrySuccess = true;
+    render(<HappenedRow entry={failed("busy", { kind: "none", href: null }, "finished")} role="editor" focused={false} />);
+    expect(host.textContent).toContain("Tried again");
+    expect(host.textContent).not.toContain("Trying again");
+    retrySuccess = false;
   });
   it("a viewer sees no Try again", () => {
     render(<HappenedRow entry={failed("busy", { kind: "none", href: null })} role="viewer" focused={false} />);
@@ -125,7 +133,7 @@ describe("Running now", () => {
     press("Stop Making 4 image previews");
     const box = host.querySelector('[data-slot="confirm-action"]')!;
     expect(box.textContent).toContain("Stop “Making 4 image previews”?");
-    expect(box.textContent).toContain("No extra Peaks for stopping, but the 240 Peaks for this job are charged whether it is stopped or finishes.");
+    expect(box.textContent).toContain("Stopping costs nothing extra, but the 240 Peaks for this job are charged whether you stop it or it finishes.");
     expect(box.textContent).toContain("What is already done is kept");
     expect(cancel).not.toHaveBeenCalled();
   });
