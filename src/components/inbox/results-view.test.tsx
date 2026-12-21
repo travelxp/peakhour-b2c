@@ -20,7 +20,8 @@ const metrics = {
   volume: { byChannel: { whatsapp: 1, storefront: 1 }, byHour: Array.from({ length: 24 }, (_, hour) => ({ hour, whatsapp: 0, storefront: 0 })) }, handOver: { count: 0, rate: null, reasons: [] }, resolution: { count: 0, medianMs: null, p90Ms: null }, timeZone: "UTC", truncated: false,
 };
 const side = (orders: number) => ({ orders, value: null, currency: null });
-const data = (byChannel: Record<string, unknown>, orders: number) => ({ metrics, people: [], csatEnabled: true, revenue: { basis: "estimated", orders, value: null, currency: null, mixedCurrency: false, truncated: false, byChannel } });
+const handler = (orders: number) => ({ orders, value: null, currency: null });
+const data = (byChannel: Record<string, unknown>, orders: number, assistant?: number) => ({ metrics, people: [], csatEnabled: true, revenue: { basis: "estimated", orders, value: null, currency: null, mixedCurrency: false, truncated: false, byChannel, ...(assistant === undefined ? {} : { byHandler: { assistant: handler(assistant), person: handler(orders - assistant - 5), unsplit: handler(5) } }) } });
 
 let root: Root | null = null;
 let host: HTMLElement;
@@ -50,10 +51,19 @@ describe("orders helped on every channel", () => {
     expect(tile?.textContent).toContain("Estimated");
     expect(host.textContent).not.toContain("999");
   });
-  it("the table has an Orders helped column, and a DM channel row only when it had orders", async () => {
+  it("the tile counts what the assistant handled alone; the table's column is named for what it counts (orders from chats, person-handled ones included)", async () => {
+    await show(data({ whatsapp: side(29), storefront: side(7), instagram: side(9), messenger: side(0), x: null }, 45, 20));
+    const tile = [...host.querySelectorAll("*")].find((e) => e.textContent?.startsWith("Orders the assistant helped with") && e.children.length > 0);
+    expect(tile?.textContent).toContain("20");
+    expect(tile?.textContent).not.toContain("45");
+    const table = host.querySelector("table")!;
+    expect(table.textContent).toContain("Orders from chats");
+    expect(table.textContent).not.toContain("Orders helped");
+  });
+  it("the table has an Orders from chats column, and a DM channel row only when it had orders", async () => {
     await show(data({ whatsapp: side(29), storefront: side(7), instagram: side(9), messenger: side(0), x: null }, 45));
     const table = host.querySelector("table")!;
-    expect(table.textContent).toContain("Orders helped");
+    expect(table.textContent).toContain("Orders from chats");
     const rows = [...table.querySelectorAll("tbody tr")].map((r) => r.textContent ?? "");
     expect(rows.some((r) => r.startsWith("WhatsApp") && r.includes("29"))).toBe(true);
     const ig = rows.find((r) => r.startsWith("Instagram"));

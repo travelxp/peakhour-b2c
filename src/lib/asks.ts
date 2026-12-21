@@ -1,4 +1,4 @@
-import { ACTIONABLE_TYPES, needsAnswer, type Insight } from "@/lib/insights";
+import { ACTIONABLE_TYPES, needsAnswer, needsChipCount, type Insight, type InsightsResponse } from "@/lib/insights";
 
 /**
  * What customers ask about (Console redesign, Inbox › asks): the topic queue's chips, built from the api's insights. The api decides what
@@ -34,9 +34,9 @@ export function topicsForChip(items: readonly Insight[], chip: AskChip): Insight
   }
 }
 
-/** Each chip's number is the topics the page lists under it, so a chip never counts what it does not show. */
-export function askChipCount(items: readonly Insight[], chip: AskChip): number {
-  return topicsForChip(items, chip).length;
+/** Each chip's number is what the page lists under it. The Needs chip also counts the Knowledge row once when it is shown, so it equals the api's `needsAction`. */
+export function askChipCount(data: Pick<InsightsResponse, "items" | "knowledgeGaps">, chip: AskChip): number {
+  return chip === "needs" ? needsChipCount(data) : topicsForChip(data.items, chip).length;
 }
 
 /** Case-insensitive match on the topic's title and summary; an empty search matches everything. */

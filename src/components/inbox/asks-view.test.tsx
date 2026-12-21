@@ -98,11 +98,17 @@ describe("the topic page as drawn", () => {
     await click(button("Save answer"));
     expect(h.post).toHaveBeenCalledWith("/v1/kb/requests/req1/answer", { content: "Order by 20 Dec for delivery by 24 Dec." });
   });
-  it("Not now on a store topic sets the Knowledge request aside, not an insight", async () => {
+  it("Not now on a store topic is the topic's own Not now: ONE call, and the api sets its Knowledge request aside with it", async () => {
     await show(response([item()]));
     await click(button("Not now"));
-    expect(h.post).toHaveBeenCalledWith("/v1/kb/requests/req1/dismiss");
-    expect(h.post).not.toHaveBeenCalledWith(expect.stringContaining("/v1/insights/"), expect.anything());
+    expect(h.post).toHaveBeenCalledWith("/v1/insights/delivery_times/dismiss");
+    expect(h.post).not.toHaveBeenCalledWith(expect.stringContaining("/v1/kb/requests/"));
+  });
+  it("a set-aside store topic lists under Not now with Bring it back, which restores it through the same path", async () => {
+    h.search = "chip=not_now";
+    await show(response([item({ status: "dismissed", knowledgeRequestId: undefined })]));
+    await click(button("Bring it back"));
+    expect(h.post).toHaveBeenCalledWith("/v1/insights/delivery_times/restore");
   });
   it("a product topic's Add an answer is the Knowledge link, and Not now is an insight dismissal", async () => {
     await show(response([item({ key: "size:table", type: "missing_product_info", knowledgeRequestId: undefined, productPages: undefined, nextStep: { label: "Add the size", kind: "knowledge" } })]));
@@ -120,7 +126,7 @@ describe("the topic page as drawn", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("did not save");
   });
   it("the Knowledge row counts only the questions with no topic of their own", async () => {
-    await show(response([item()], { knowledgeGaps: { count: 3, dismissible: false } }));
+    await show(response([item()], { knowledgeGaps: { count: 3, dismissible: false, leftover: 2 } }));
     expect(host.textContent).toContain("2 more questions to answer");
   });
   it("a failed read is an error with Try again, not an empty list", async () => {
@@ -179,6 +185,7 @@ describe("round-1 review", () => {
   it("5. an open store topic WITHOUT a request is not taken off the Knowledge row", async () => {
     await show(response([item({ knowledgeRequestId: undefined })], { knowledgeGaps: { count: 3, dismissible: false } }));
     expect(host.textContent).not.toContain("more questions to answer");
+    expect(host.textContent).toContain("3 questions to answer");
   });
   it("8. an answered count that is not a number is not shown, and one past the asks is clamped", async () => {
     await show(response([item({ answered: { count: null, of: 41 } })]));
@@ -196,5 +203,30 @@ describe("round-1 review", () => {
     await show(response([item({ quotes: [{ text: "Will it arrive by Christmas?", surface: "whatsapp" }, { text: "Will it arrive by Christmas?", surface: "whatsapp" }] })]));
     expect(err.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
     err.mockRestore();
+  });
+
+  // ── round-2 review ──
+  it("1. three chats on ONE topic: the api's leftover is 0, so no phantom row, and the Needs chip says 1", async () => {
+    await show(response([item()], { needsAction: 1, knowledgeGaps: { count: 3, dismissible: false, leftover: 0 } }));
+    expect(host.textContent).not.toContain("question to answer");
+    expect(host.textContent).not.toContain("questions to answer");
+    const chip = [...host.querySelectorAll("button, [role='tab'], [role='radio']")].find((b) => b.textContent?.startsWith("Needs an answer"));
+    expect(chip?.textContent).toContain("1");
+    expect(chip?.textContent).not.toContain("2");
+  });
+  it("4. on the Needs chip with no topic and a Knowledge row, the 'nothing needs an answer' state is not drawn beside it", async () => {
+    await show(response([item({ status: "closed", knowledgeRequestId: undefined })], { needsAction: 1, knowledgeGaps: { count: 4, dismissible: false, leftover: 4 } }));
+    expect(host.textContent).toContain("4 questions to answer");
+    expect(host.textContent).not.toContain("Nothing needs an answer");
+  });
+  it("4. with no topic and no row the empty state still says so", async () => {
+    await show(response([item({ status: "closed", knowledgeRequestId: undefined })], { needsAction: 0 }));
+    expect(host.textContent).toContain("Nothing needs an answer");
+  });
+  it("6. Fix the product page is not drawn when the second step is the same product link", async () => {
+    const same = { label: "Open the product", kind: "product", adminPath: "/products/777" };
+    await show(response([item({ key: "size:table", type: "missing_product_info", knowledgeRequestId: undefined, nextStep: { label: "Add the size", kind: "knowledge" }, secondStep: same })]));
+    const links = [...host.querySelectorAll("a")].map((x) => x.textContent ?? "");
+    expect(links.filter((x) => x.startsWith("Fix the product page") || x.startsWith("Open the product"))).toHaveLength(1);
   });
 });

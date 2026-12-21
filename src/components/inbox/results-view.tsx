@@ -97,7 +97,7 @@ const COLUMNS: BreakdownColumn<ChannelRow>[] = [
   { key: "resolved", header: "Resolved by the assistant", numeric: true, render: (r) => (r.conversations === null ? NOT_MEASURED : formatPercent(r.resolved)) },
   { key: "firstReply", header: "First reply by a person", numeric: true, sortValue: (r) => r.firstReplyMs ?? Number.POSITIVE_INFINITY, render: (r) => (r.conversations === null ? NOT_MEASURED : r.firstReplyMs === null ? "None yet" : formatWait(r.firstReplyMs)) },
   { key: "rating", header: "Rating", numeric: true, render: (r) => (r.conversations === null ? NOT_MEASURED : r.rating === null ? "None yet" : r.rating.toFixed(1)) },
-  { key: "orders", header: "Orders helped", numeric: true, sortValue: (r) => r.orders ?? -1, render: (r) => (r.orders === null ? NOT_MEASURED : r.orders.toLocaleString()) },
+  { key: "orders", header: "Orders from chats", numeric: true, sortValue: (r) => r.orders ?? -1, render: (r) => (r.orders === null ? NOT_MEASURED : r.orders.toLocaleString()) },
 ];
 
 /**

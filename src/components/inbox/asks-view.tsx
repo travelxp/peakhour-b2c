@@ -13,7 +13,7 @@ import { useWindow } from "@/components/console/window-picker";
 import { AdminLink } from "@/components/commerce/demand-insights";
 import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { useAnswerKbRequest, useDismissKbRequest } from "@/hooks/use-knowledge-base";
+import { useAnswerKbRequest } from "@/hooks/use-knowledge-base";
 import { useAsks, useInsightDismissal } from "@/hooks/use-insights";
 import { adminUrl } from "@/lib/demand-insights";
 import { KB_CONTENT_MAX, answerToPayload, kbErrorMessage } from "@/lib/knowledge-base";
@@ -41,7 +41,8 @@ import {
 /**
  * Inbox › What customers ask about (T2 with a T3 window): a queue of topics the assistant's conversations keep raising, from the api's
  * insights read (`GET /v1/insights`, windowed by the page's picker). Each topic has one way to answer it (the api's next step: add an answer
- * on Knowledge, or fix the product page in the store's admin), or "Not now". No customer's message is shown; the api's wording is normalised.
+ * on Knowledge, or fix the product page in the store's admin), or "Not now". A topic shows up to 3 of what customers wrote, each already scrubbed by the api
+ * (no email, number, link, name or address); nothing else of a customer's message is shown, and the topic's own wording is normalised.
  */
 export function AsksView() {
   const w = useWindow();
@@ -78,20 +79,20 @@ export function AsksView() {
 
   const data = state.data;
   const topics = topicsForChip(data.items, chip).filter((i) => topicMatches(i, search));
-  // the api lists a store-information topic with its own request; the Knowledge row then counts only the questions that have no topic yet
+  // the api lists a store-information topic with its own request and sends the count the Knowledge row stands for (`leftover`): nothing is subtracted here
   const left = leftoverGaps(data);
   const gaps = chip === "needs" ? knowledgeGapsRow({ knowledgeGaps: { count: left, dismissible: false } }, left < (data.knowledgeGaps?.count ?? 0)) : null;
   const strip = chip === "answered" ? [] : answeredStrip(data.items);
   return (
     <div className="flex flex-col gap-3.5">
       <Toolbar
-        chips={ASK_CHIPS.map((c) => ({ key: c.key, label: c.label, count: askChipCount(data.items, c.key) }))}
+        chips={ASK_CHIPS.map((c) => ({ key: c.key, label: c.label, count: askChipCount(data, c.key) }))}
         value={chip}
         onChange={pickChip}
         search={{ value: search, onChange: setSearch, placeholder: "Search topics…" }}
       />
       {gaps && <KnowledgeGapsRow label={gaps.label} href={gaps.href} />}
-      {topics.length === 0 ? (
+      {topics.length === 0 && gaps && !search ? null : topics.length === 0 ? (
         <EmptyState title={search ? "No topic matches that search" : EMPTY_TITLE[chip]} text={search ? undefined : EMPTY_TEXT[chip]} />
       ) : (
         <TopicQueue topics={topics} data={data} shop={shop} />
@@ -173,7 +174,6 @@ function TopicRow({ topic }: { topic: Insight }) {
 
 function TopicDetail({ topic, data, shop }: { topic: Insight; data: InsightsResponse; shop: string | null }) {
   const dismissal = useInsightDismissal();
-  const kbDismiss = useDismissKbRequest();
   const intent = useNavIntent();
   const [composing, setComposing] = useState(false);
   const pill = trendPill(topic.trend);
@@ -193,8 +193,9 @@ function TopicDetail({ topic, data, shop }: { topic: Insight; data: InsightsResp
   const fixHref = pages.map((p) => adminUrl(shop, p.adminPath)).find((h): h is string => Boolean(h)) ?? null;
   const pagesLine = pages.map((p) => p.title).join(", ");
   const canNotNow = open && canDismiss(topic);
-  const notNowPending = dismissal.isPending || kbDismiss.isPending;
-  const failed = dismissal.isError || kbDismiss.isError;
+  // ONE path: the api sets the topic aside and, for a store-information topic, its Knowledge request with it; Bring it back reverses both
+  const notNowPending = dismissal.isPending;
+  const failed = dismissal.isError;
   return (
     <div className="rounded-lg border bg-card">
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
@@ -250,7 +251,7 @@ function TopicDetail({ topic, data, shop }: { topic: Insight; data: InsightsResp
         {open && primary.kind === "conversations" && convo.linkable && (
           <Button asChild size="sm"><Link href={primary.href} {...intent(primary.href)}>{primary.label}</Link></Button>
         )}
-        {open && fixHref && !(primary.kind === "link" && primary.external && primary.href === fixHref) && (
+        {open && fixHref && !(primary.kind === "link" && primary.external && primary.href === fixHref) && !(second.kind === "link" && second.external && second.href === fixHref) && (
           <Button asChild size="sm" variant="outline"><span><AdminLink href={fixHref}>Fix the product page</AdminLink></span></Button>
         )}
         {open && second.kind === "link" && (
@@ -266,7 +267,7 @@ function TopicDetail({ topic, data, shop }: { topic: Insight; data: InsightsResp
             size="sm"
             variant="ghost"
             disabled={notNowPending}
-            onClick={() => (requestId ? kbDismiss.mutate(requestId) : dismissal.mutate({ key: topic.key }))}
+            onClick={() => dismissal.mutate({ key: topic.key })}
           >
             Not now
           </Button>

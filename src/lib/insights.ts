@@ -370,20 +370,15 @@ export function shopOf(stores: readonly { platform: string; shopDomain: string; 
 export const needsAnswer = (i: Pick<Insight, "status" | "type" | "knowledgeRequestId">): boolean =>
   i.status === "open" && (ACTIONABLE_TYPES.includes(i.type) || (i.type === "missing_store_info" && Boolean(i.knowledgeRequestId)));
 
-/** The Knowledge row's count once the topics listed for some of its questions are taken off (the same subtraction the page makes). */
-export function leftoverGaps(data: Pick<InsightsResponse, "items" | "knowledgeGaps">): number {
-  // the api counts it (the chats and requests the listed topics already carry); the subtraction below is only for an older api that does not send it
-  const sent = data.knowledgeGaps?.leftover;
-  if (typeof sent === "number" && Number.isFinite(sent)) return Math.max(0, Math.trunc(sent));
-  const listed = data.items.filter((i) => i.type === "missing_store_info" && i.status === "open" && Boolean(i.knowledgeRequestId)).length;
-  return Math.max(0, (data.knowledgeGaps?.count ?? 0) - listed);
+/**
+ * The Knowledge row's count: the api's `knowledgeGaps.leftover` (the questions no listed topic carries, counted by chats and requests, never by topics). No subtraction is made here, so the page,
+ * the chip and the badge can only say what the api said.
+ */
+export function leftoverGaps(data: Pick<InsightsResponse, "knowledgeGaps">): number {
+  const g = data.knowledgeGaps;
+  const n = typeof g?.leftover === "number" && Number.isFinite(g.leftover) ? g.leftover : g?.count;
+  return typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0;
 }
 
-/**
- * The number on the Inbox tab: the topics the Needs chip lists, plus ONE for the Knowledge row when questions are left that have no topic. Computed from the same items the chip lists with
- * {@link needsAnswer}, so the badge and the chip can never differ. Zero, a failed read and a read in flight all show no badge.
- */
-export function insightsBadge(data: unknown): number {
-  if (!isInsightsResponse(data)) return 0;
-  return data.items.filter(needsAnswer).length + (leftoverGaps(data) > 0 ? 1 : 0);
-}
+/** ★The number on the Needs chip (and so on the Inbox tab): the topics that need an answer, plus ONE when the Knowledge row is shown. It is the api's `needsAction` computed from the same items. */
+export const needsChipCount = (data: Pick<InsightsResponse, "items" | "knowledgeGaps">): number => data.items.filter(needsAnswer).length + (leftoverGaps(data) > 0 ? 1 : 0);

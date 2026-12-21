@@ -18,8 +18,8 @@ import {
   expiredNote,
   insightFilterFromParam,
   insightFilterFromSearch,
-  insightsBadge,
   leftoverGaps,
+  needsChipCount,
   insightsHref,
   insightsState,
   itemsForFilter,
@@ -105,19 +105,20 @@ describe("filtering and counts", () => {
     expect(chipCount({ items, needsAction: 7 }, "missing_info")).toBe(1);
     expect(chipCount({ items, needsAction: 7 }, "top_question")).toBe(1);
   });
-  it("the tab badge is the Needs chip's topics plus one for the Knowledge row, and nothing at zero or while unknown", () => {
+  it("the Needs count is the topics that need an answer plus ONE for the Knowledge row, with the api's leftover and no subtraction here", () => {
     const open = (key: string, type: Insight["type"], over: Partial<Insight> = {}) => item({ key, type, status: "open", ...over });
-    const data = response([open("a", "missing_product_info"), open("b", "missing_store_info", { knowledgeRequestId: "r1" }), open("c", "missing_store_info"), open("d", "top_question")], { knowledgeGaps: { count: 3, dismissible: false } });
-    // chip: a and b; the row stands for the 2 questions with no topic (3 - 1 listed)
-    expect(insightsBadge(data)).toBe(2 + 1);
-    expect(insightsBadge({ ...data, knowledgeGaps: { count: 1, dismissible: false } })).toBe(2);
-    // the api's own leftover wins: three chats on ONE listed topic leave nothing for the row (the old subtraction of topics would have said 2)
-    const three = response([open("b", "missing_store_info", { knowledgeRequestId: "r1" })], { knowledgeGaps: { count: 3, dismissible: false, leftover: 0 } });
+    const items = [open("a", "missing_product_info"), open("b", "missing_store_info", { knowledgeRequestId: "r1" }), open("c", "missing_store_info"), open("d", "top_question")];
+    // chip topics: a and b; the api says 2 questions have no topic
+    expect(needsChipCount(response(items, { knowledgeGaps: { count: 3, dismissible: false, leftover: 2 } }))).toBe(2 + 1);
+    expect(needsChipCount(response(items, { knowledgeGaps: { count: 3, dismissible: false, leftover: 0 } }))).toBe(2);
+    // three chats on ONE listed topic: the api's leftover is 0, so there is no phantom row (taking one topic off 3 would have left 2)
+    const three = response([open("b", "missing_store_info", { knowledgeRequestId: "r1" })], { knowledgeGaps: { count: 3, dismissible: false, leftover: 0 }, needsAction: 1 });
     expect(leftoverGaps(three)).toBe(0);
-    expect(insightsBadge(three)).toBe(1);
-    expect(insightsBadge(response([], { needsAction: 9 }))).toBe(0);
-    expect(insightsBadge(undefined)).toBe(0);
-    expect(insightsBadge({ nonsense: true })).toBe(0);
+    expect(needsChipCount(three)).toBe(1);
+    expect(needsChipCount(three)).toBe(three.needsAction);
+    // an api that sends no leftover is taken at its count, never reduced here
+    expect(leftoverGaps(response([], { knowledgeGaps: { count: 3, dismissible: false } }))).toBe(3);
+    expect(needsChipCount(response([], { knowledgeGaps: { count: 0, dismissible: false } }))).toBe(0);
   });
 });
 

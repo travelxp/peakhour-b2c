@@ -18,7 +18,6 @@ import {
 } from "@/lib/nav-queries";
 
 /** The days the asks page reads before the merchant picks a window (the console's default window). */
-const ASKS_DEFAULT_DAYS = resolveWindow({ get: () => null }).days;
 
 /**
  * Prefetch on intent: a pointer resting on a nav link, keyboard focus on it, or
@@ -61,8 +60,8 @@ export const INTENT_QUERIES: Record<string, (ctx: PrefetchContext, search: URLSe
     c.businessId && !legacyInboxTarget(search.get("tab"))
       ? [waConversationsOptions(c.businessId, inboxViewFromParams(search)), storefrontChatsOptions(c.businessId, inboxViewFromParams(search)), deskTagsQuery(c.businessId)]
       : [],
-  // the page reads asksQuery for its default window (28 days): warm that exact key, or the click starts a second read
-  "/dashboard/inbox/asks": (c) => (c.orgId && c.businessId ? [asksQuery(c.orgId, c.businessId, ASKS_DEFAULT_DAYS)] : []),
+  // the page reads asksQuery for the window the link's own address names (or its default): warm that exact key, or the click starts a second read
+  "/dashboard/inbox/asks": (c, search) => (c.orgId && c.businessId ? [asksQuery(c.orgId, c.businessId, resolveWindow(search).days)] : []),
   "/dashboard/content/create": (c) => (c.orgId && c.businessId ? [contentHubIntegrationsQuery(c.orgId, c.businessId)] : []),
   "/dashboard/content/plan": () => [planIdeasQuery],
   [GROWTH_HOME]: (c) => (c.businessId ? [growthV2HomeQuery(c.businessId)] : []),
