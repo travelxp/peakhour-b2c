@@ -27,7 +27,7 @@ export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only w
  * SO1: what the toast says after the one press. ★"Offer approved" ONLY WHEN THE API SAYS THE OFFER STARTED (`start.approved === true`; an older api with no `start` reads top-level `approved`).
  * Otherwise the words follow where the offer stands, and the charge is said once: what was paid is not asked again.
  */
-function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retrying = false): void {
+function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retrying = false, withMessage = true): void {
   const peaks = r.peaks ?? quotedPeaks;
   // top-level `charged` with Peaks above 0 means THIS press charged, whatever `alreadySaved` says; a resume otherwise never says "N Peaks"
   const thisPress = r.charged === true && (r.peaks ?? quotedPeaks ?? 0) > 0;
@@ -47,7 +47,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
     toast.success(["Offer approved.", used, note].filter(Boolean).join(" "));
     return;
   }
-  const why = r.start?.message ?? "Open Ideas waiting to finish it.";
+  const why = withMessage ? (r.start?.message ?? "Open Ideas waiting to finish it.") : "";
   const status = r.start?.status ?? "pending";
   const head = status === "approved" || r.start?.approved === true ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
   const later = thisPress && status === "pending" ? " Finishing it later costs nothing more." : "";
@@ -153,6 +153,9 @@ function ComposerBody() {
       },
     );
   };
+  // the sentence that opened the offer on screen: closing clears the box only while it still holds that sentence, never a new one typed since
+  const openedText = useRef<string | null>(null);
+  const clearIfSame = () => setText((t) => (t.trim() === openedText.current ? "" : t));
   const start = () => {
     // a saved (approved) session is never abandoned: the merchant closes its card first
     if (text.trim() === "" || sessionSaved) return;
@@ -165,6 +168,7 @@ function ComposerBody() {
       abandon.mutate({ sessionId: answer.sessionId });
       open(null);
     }
+    openedText.current = text.trim();
     run({ text: text.trim() });
   };
   const reset = () => {
@@ -184,7 +188,7 @@ function ComposerBody() {
           <PriceButton price={0} disabled={locked || text.trim() === "" || busyAny || sessionSaved} onClick={start}>{turn.isPending ? "Reading…" : answer?.kind === "ask" ? "Send" : "Show me the offer"}</PriceButton>
           {answer && !sessionSaved && <Button variant="ghost" onClick={reset} disabled={busyAny}>Start again</Button>}
         </div>
-        {sessionSaved && <p className="text-micro text-muted-foreground" data-slot="composer-close-hint">Close the offer above to describe a new one.</p>}
+        {sessionSaved && <p className="text-micro text-muted-foreground" data-slot="composer-close-hint">Close the offer card below to describe a new one.</p>}
       </div>
       {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
       {answer?.kind === "choose" && (
@@ -238,12 +242,12 @@ function ComposerBody() {
           }}
           onClosed={() => {
             open(null);
-            // a saved session that is closed (held, failed, retry or a gave-up watch) is finished with: the sentence goes too
-            if (sessionSaved) setText("");
+            // a saved session that is closed (held, failed, retry or a gave-up watch) is finished with: its sentence goes too
+            if (sessionSaved) clearIfSame();
           }}
           onDone={() => {
             open(null);
-            setText("");
+            clearIfSame();
           }}
         />
       )}
@@ -321,10 +325,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   }, [phase, watching, setupRun]);
   // a failed or held read is believed only once a fresh read has shown the offer still working (pending), or two fresh reads in a row agree: one old cached "failed" must not end a retry
   const matched = phase === "setup" && watching && polled && matchId !== null ? polled.offers.find((o) => o.campaignId === matchId) : undefined;
-  const [reads, setReads] = useState<{ at: number; terminal: number; working: boolean }>({ at: 0, terminal: 0, working: false });
+  const [reads, setReads] = useState<{ at: number; terminal: number; last: string | null; working: boolean }>({ at: 0, terminal: 0, last: null, working: false });
   if (phase === "setup" && polled && pollQ.dataUpdatedAt !== reads.at) {
     const bad = matched?.state === "failed" || matched?.state === "held";
-    setReads({ at: pollQ.dataUpdatedAt, terminal: bad ? reads.terminal + 1 : 0, working: reads.working || matched?.state === "pending" });
+    // two reads must agree on the SAME state: a change of state starts the count again
+    setReads({ at: pollQ.dataUpdatedAt, terminal: bad ? (reads.last === matched!.state ? reads.terminal + 1 : 1) : 0, last: bad ? matched!.state : null, working: reads.working || matched?.state === "pending" });
   }
   const believed = matched !== undefined && (matched.state === "failed" || matched.state === "held" ? reads.working || reads.terminal >= 2 : ["live", "scheduled", "stopped", "ended"].includes(matched.state));
   const mine = believed ? matched : undefined;
@@ -360,7 +365,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       setSetupRun((n) => n + 1);
       setSetupAt(Date.now());
       setPollFresh(false);
-      setReads({ at: 0, terminal: 0, working: false });
+      setReads({ at: 0, terminal: 0, last: null, working: false });
       setPhase("setup");
       onSaved();
       return "setup";
@@ -382,7 +387,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     // a saved row is never charged again: not live and saved, the card stays with a free "Try again". Not saved (no row, nothing created) it stays a normal preview with the api's words.
     const saved = savedRow(r);
     if (ls === "not_live" || (!ls && !started && (alreadyPaid(r) || saved) && status === "pending")) {
-      if (ls === "not_live" && r.start?.message) setError(r.start.message);
+      if (r.start?.message) setError(r.start.message);
       // a card already on retry stays on retry whatever this answer carries
       if (saved || alreadyPaid(r) || phase === "retry") {
         setPhase("retry");
@@ -431,7 +436,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           }
           const placed = place(r);
           // a retry that stays on retry shows its message inline only, with no second toast
-          if (!(retrying && placed === "retry")) announceApproval(r, retrying ? null : price.peaks, retrying);
+          if (!(retrying && placed === "retry")) announceApproval(r, retrying ? null : price.peaks, retrying, !(placed === "retry" && !!r.start?.message));
           if (placed !== null) return;
           onDone();
         },
@@ -594,11 +599,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">Setting up in Shopify… {watching ? "This shows as live once Shopify confirms it." : "Check Promotions in a minute."}<Button size="sm" variant="outline" onClick={onClosed}>Close</Button></p>}
       {shownPhase === "failed" && (
         <p role="alert" data-slot="composer-setup-failed" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
-          <span>Shopify could not set this offer up. Nothing more is charged.</span>
+          <span>Shopify could not set this offer up. Nothing more is charged. Open Ideas waiting to see it. <Link href="/dashboard/commerce/offers?tab=waiting" className="underline underline-offset-2">Ideas waiting</Link></span>
           <Button size="sm" variant="outline" onClick={onClosed}>Close</Button>
         </p>
       )}
-      {shownPhase === "retry" && rowId && rowStatus === "pending" && access.canDecide && (
+      {((shownPhase === "retry" && rowStatus === "pending") || shownPhase === "failed") && rowId && access.canDecide && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-slot="composer-discard">
           <Button size="sm" variant="ghost" disabled={dismiss.isPending || pending} onClick={() => setDiscarding(true)}>Discard this offer</Button>
           {paid && <span>Your Peaks for this offer are not returned.</span>}
