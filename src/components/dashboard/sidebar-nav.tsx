@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/sidebar";
 import { LockedNavItem } from "@/components/dashboard/locked-nav-item";
 import { activeSubHref } from "@/lib/growth-v2-nav";
-import { isPillarActive, navBadgeCount, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
+import { isPillarActive, navBadgeAtLeast, navBadgeCount, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
 import { useConnectedProviders } from "@/hooks/use-connected-providers";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import { useSupportSummary } from "@/hooks/use-support-summary";
@@ -47,14 +47,14 @@ const StudioShortlistBadgeLazy = dynamic(
  * along in `title` for the pointer and in visually-hidden text for the reader. The exact figure goes in both, because "9+" is
  * a display convenience and should never be the only number anyone can get.
  */
-export function NavCountBadge({ count, description }: { count: number; description: string }) {
+export function NavCountBadge({ count, description, atLeast = false }: { count: number; description: string; atLeast?: boolean }) {
   return (
     <span className="ml-auto flex items-center" title={description}>
       <span
         aria-hidden
         className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-micro font-semibold text-primary-foreground"
       >
-        {count > 9 ? "9+" : count}
+        {count > 9 ? "9+" : atLeast ? `${count}+` : count}
       </span>
       <span className="sr-only">{description}</span>
     </span>
@@ -79,7 +79,9 @@ function NeedsBadge({ badge }: { badge: NavBadgeKey }) {
   const needs = useNeedsYou();
   const count = navBadgeCount(badge, needs);
   if (!count) return null;
-  return <NavCountBadge count={count} description={BADGE_DESCRIPTION[badge]?.(count) ?? `${count} waiting`} />;
+  const atLeast = navBadgeAtLeast(badge, needs);
+  const said = BADGE_DESCRIPTION[badge]?.(count) ?? `${count} waiting`;
+  return <NavCountBadge count={count} atLeast={atLeast} description={atLeast ? `At least ${said}` : said} />;
 }
 
 /** GH-home: the Get started count, from the rules the nav already reads. Hidden while unknown and once every step is done. */
