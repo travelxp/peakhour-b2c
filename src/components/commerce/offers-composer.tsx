@@ -35,7 +35,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
   const paid = resumed ? "This offer was saved earlier; nothing more was charged." : thisPress ? `${peaks} Peaks for writing it.` : "";
   const ls = r.start?.liveState;
   if (ls === "completed") {
-    toast.success("This offer has already finished.");
+    toast.success(["This offer has already finished.", thisPress ? `${peaks} Peaks for writing it.` : ""].filter(Boolean).join(" "));
     return;
   }
   const started = ls ? ls === "live" || ls === "scheduled" || ls === "setting_up" : r.start ? r.start.approved === true : r.approved !== false;
@@ -110,6 +110,7 @@ function ComposerBody() {
   });
   const open = (a: ComposeAnswer | null) => {
     openId.current = a ? a.sessionId : null;
+    setCardPending(false);
     setSessionSaved(false);
     setAnswer(a);
   };
@@ -263,7 +264,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const dismiss = useDismissOfferIdea();
   // the status the saved row was left in: only a pending row can be declined
   const [rowStatus, setRowStatus] = useState<string | null>(null);
-  const polled = useOffersWhileSettingUp(phase === "setup" && watching).data;
+  // data older than the start of the setup (a cached failed/held from before) is ignored
+  const [setupAt, setSetupAt] = useState(0);
+  const pollQ = useOffersWhileSettingUp(phase === "setup" && watching);
+  const polled = pollQ.dataUpdatedAt >= setupAt ? pollQ.data : undefined;
   const price = preview.price;
   const priced = typeof price.peaks === "number";
   const floor = preview.limits?.lowestMarginPct;
@@ -327,6 +331,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       // the api sends `campaignId` whenever an offer campaign exists; with none there is nothing to match, so nothing is polled ("Check Promotions in a minute.")
       setWatching(!!r.start?.campaignId);
       setSetupRun((n) => n + 1);
+      setSetupAt(Date.now());
       setPhase("setup");
       onSaved();
       return "setup";
@@ -364,6 +369,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // the parent keeps its Start again / Show me the offer off until the request settles
   useEffect(() => {
     onPending(approve.isPending);
+    return () => onPending(false);
   }, [approve.isPending, onPending]);
   const go = () => {
     setError(null);
@@ -431,6 +437,12 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           }
           // a retry stays on the free retry card: no new quote, no priced preview; its error is shown
           if (retrying) {
+            // the clashes or numbers moved: the card takes the current preview (so the next Try again sends the current ids) and stays on retry
+            const moved = previewFromError(e);
+            if (moved) {
+              onChanged(moved.preview, moved.refine);
+              onSaved();
+            }
             setError(composeFailure(e));
             return;
           }
