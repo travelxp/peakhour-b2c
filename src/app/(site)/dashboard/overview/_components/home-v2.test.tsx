@@ -9,7 +9,7 @@ const { Performance } = await import("./performance");
 const { Recommends } = await import("./recommends");
 const { DidCard } = await import("./did-card");
 const { AskBox } = await import("./ask-box");
-const { checkingLine } = await import("@/lib/home-v2");
+const { checkingLine, readableUnlock, withoutIdea } = await import("@/lib/home-v2");
 
 const steps = (keys: Array<[string, boolean | null, boolean?]>) => keys.map(([key, done, relevant = true]) => ({ key: key as "store", done, relevant }));
 
@@ -77,16 +77,16 @@ describe("Recommends", () => {
     expect(renderToStaticMarkup(<Recommends {...props} status="error" ideas={[]} />)).toContain("Try again");
   });
   const unlock = [
-    { key: "country" as const, title: "Add your country", line: "Then Peakhour can plan for the holidays and shopping days where you sell", href: "/dashboard/settings/business", verb: "Add" },
-    { key: "store" as const, title: "Connect your store", line: "Then ideas can use your best sellers and stock", href: "/dashboard/connections", verb: "Connect" },
+    { key: "country" as const, title: "Add your country", line: "Then Peakhour can plan for the holidays and shopping days where you sell", href: "/dashboard/settings", verb: "Add" },
+    { key: "store" as const, title: "Connect your store", line: "Then ideas can use your best sellers and stock", href: "/dashboard/integrations", verb: "Connect" },
   ];
   it("with no ideas shows each unlock row with its button, and no Ignore menu", () => {
     const html = renderToStaticMarkup(<Recommends {...props} ideas={[]} unlock={unlock} />);
     expect(html).toContain("Add your country");
     expect(html).toContain("Then ideas can use your best sellers and stock");
-    expect(html).toContain('href="/dashboard/settings/business"');
+    expect(html).toContain('href="/dashboard/settings"');
     expect(html).toContain(">Add</a>");
-    expect(html).toContain('href="/dashboard/connections"');
+    expect(html).toContain('href="/dashboard/integrations"');
     expect(html).toContain(">Connect</a>");
     expect(html).not.toContain("More:");
     expect(html).not.toContain("New ideas come as your customers");
@@ -159,5 +159,20 @@ describe("checkingLine", () => {
     expect(checkingLine([null, 3, "x"])).toBe("Peakhour is checking x.");
     expect(checkingLine("x")).toBeNull();
     expect(checkingLine(undefined)).toBeNull();
+  });
+});
+
+describe("ideas answer helpers", () => {
+  const u = { key: "country", title: "Add your country", line: "Then more", href: "/dashboard/settings", verb: "Add" };
+  it("keeps good unlock rows and drops bad ones", () => {
+    expect(readableUnlock([u, { ...u, href: "//evil.example" }, { ...u, href: "https://evil.example" }, { ...u, key: 3 }, { ...u, line: undefined }, null])).toEqual([u]);
+    expect(readableUnlock("x")).toEqual([]);
+  });
+  it("dismissing the last idea clears failed, so no error shows", () => {
+    const idea = { key: "i:1", title: "t", evidence: "e", facts: [], button: { label: "Go", peaks: null, href: "/x" }, source: "season" as const };
+    const next = withoutIdea({ ideas: [idea], generatedAt: "", failed: ["questions"] }, "i:1");
+    expect(next?.ideas).toEqual([]);
+    expect(next?.failed).toEqual([]);
+    expect(withoutIdea(undefined, "i:1")).toBeUndefined();
   });
 });
