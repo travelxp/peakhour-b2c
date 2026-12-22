@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentBudgetSentence, promiseList, promisesOfRefusal, publishStance, reviewSourceName, reviewSourcesLine, refusalCode, assistantWindow, consolePaths, leadTimeWords, outcomeDelta, refusalSentence, sharePct, tileDeltaOf, weekLabel, weeksOfCurrency, windowWords } from "./commerce-console";
+import { cartsReadOf, cartWeekPoints, agentBudgetSentence, promiseList, promisesOfRefusal, publishStance, reviewSourceName, reviewSourcesLine, refusalCode, assistantWindow, consolePaths, leadTimeWords, outcomeDelta, refusalSentence, sharePct, tileDeltaOf, weekLabel, weeksOfCurrency, windowWords } from "./commerce-console";
 
 describe("commerce console adapter", () => {
   it("builds the window query from the window, never from a literal", () => {
@@ -103,5 +103,35 @@ describe("the review promise guard and source words", () => {
     expect(reviewSourcesLine([null, undefined, ""])).toBeNull();
     expect(reviewSourcesLine(["woocommerce", "woocommerce"])).toBe("WooCommerce");
     expect(reviewSourcesLine(["woocommerce", "judgeme"])).toBe("Judge.me and WooCommerce");
+  });
+});
+
+describe("cartWeekPoints pairs each week with the week the api named, not the same position in a longer list", () => {
+  it("draws the prior only where the api paired a week, filling weeks with nothing as zero", () => {
+    const d = {
+      weeks: [{ weekStart: "2026-12-07", currency: "INR", carts: 1, minor: 500 }],
+      priorWeeks: [{ weekStart: "2026-11-23", currency: "INR", carts: 2, minor: 900 }, { weekStart: "2026-11-30", currency: "INR", carts: 9, minor: 9999 }],
+      weekStarts: ["2026-11-30", "2026-12-07"],
+      priorWeekStarts: ["2026-11-16", "2026-11-23", "2026-11-30"],
+      priorOfWeek: ["2026-11-16", "2026-11-23"],
+    };
+    expect(cartWeekPoints(d, "INR", true)).toEqual([
+      { date: "2026-11-30", value: 0, prior: 0 },
+      { date: "2026-12-07", value: 500, prior: 900 },
+    ]);
+    expect(cartWeekPoints(d, "INR", false)).toEqual([{ date: "2026-11-30", value: 0 }, { date: "2026-12-07", value: 500 }]);
+  });
+});
+
+describe("cartsReadOf weekStarts", () => {
+  const w = (weekStart: string, minor: number) => ({ weekStart, currency: "INR", carts: 1, minor });
+  it("an api without weekStarts: the weeks with sales stand in, oldest first, so the chart is not empty", () => {
+    const r = cartsReadOf({ weeks: [w("2026-12-07", 200), w("2026-11-30", 100)] });
+    expect(r.weekStarts).toEqual(["2026-11-30", "2026-12-07"]);
+    expect(cartWeekPoints(r, "INR", false).reduce((n, p) => n + p.value, 0)).toBe(300);
+  });
+  it("an empty weekStarts is the same, and a real list is kept as sent", () => {
+    expect(cartsReadOf({ weeks: [w("2026-11-30", 100)], weekStarts: [] }).weekStarts).toEqual(["2026-11-30"]);
+    expect(cartsReadOf({ weeks: [w("2026-11-30", 100)], weekStarts: ["2026-11-23", "2026-11-30"] }).weekStarts).toEqual(["2026-11-23", "2026-11-30"]);
   });
 });

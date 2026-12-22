@@ -1,7 +1,8 @@
 "use client";
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import type { PeaksWindowData } from "@/lib/peaks-window";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import type { ChargePage } from "@/lib/charge-record";
 
@@ -237,4 +238,38 @@ export function useCreditCharges() {
     enabled: isAuthenticated && !!org?._id,
     staleTime: 60_000,
   });
+}
+
+/**
+ * Peaks used in a window of the business's own calendar days, by day and by pillar, with the window before it
+ * (`GET /v1/dashboard/credits/window`). The business's zone is sent so a day starts and ends where the business's does.
+ */
+export function useCreditsWindow(win: { from: string; to: string; compare: boolean; zone: string; ready: boolean }) {
+  const { isAuthenticated, org } = useAuth();
+  const qc = useQueryClient();
+  return useQuery<PeaksWindowData>({
+    queryKey: [CREDITS_KEY, "window", org?._id ?? null, win.from, win.to, win.compare, win.zone],
+    queryFn: async () => {
+      const r = await api.get<PeaksWindowData>("/v1/dashboard/credits/window", { from: win.from, to: win.to, tz: win.zone, compare: win.compare ? "1" : "0" });
+      // what the api says it keeps and reads, for the picker in the page header (which has no window data of its own)
+      if (r.retentionFrom || r.maxWindowDays) qc.setQueryData(WINDOW_LIMITS_KEY, { minDate: r.retentionFrom, maxDays: r.maxWindowDays } satisfies WindowLimits);
+      return r;
+    },
+    enabled: isAuthenticated && !!org?._id && win.ready,
+    staleTime: 60_000,
+    // a window the api refuses (400: older than its history, longer than it reads) is not going to work the next time
+    retry: (n, e) => !(e instanceof ApiError && e.status === 400) && n < 2,
+  });
+}
+
+const WINDOW_LIMITS_KEY = [CREDITS_KEY, "window-limits"] as const;
+export interface WindowLimits {
+  /** The oldest day a window may start on. */
+  minDate?: string;
+  /** The longest window, in days. */
+  maxDays?: number;
+}
+/** What the api last said a Peaks window may be (from its answer, not a number of ours); empty until the first answer. */
+export function useCreditsWindowLimits(): WindowLimits {
+  return useQuery<WindowLimits>({ queryKey: WINDOW_LIMITS_KEY, queryFn: async () => ({}), enabled: false, staleTime: Infinity }).data ?? {};
 }

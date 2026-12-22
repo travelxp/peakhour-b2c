@@ -5,7 +5,7 @@ describe("legacyInboxTarget", () => {
   it("sends each old tab to its new home", () => {
     expect(legacyInboxTarget("insights")).toBe("/dashboard/inbox/asks");
     expect(legacyInboxTarget("questions")).toBe("/dashboard/inbox/asks");
-    expect(legacyInboxTarget("ask")).toBe("/dashboard/inbox/asks#ask-your-inbox");
+    expect(legacyInboxTarget("ask")).toBe("/dashboard/inbox/asks");
     expect(legacyInboxTarget("leads")).toBe("/dashboard/leads");
     expect(legacyInboxTarget("reviews")).toBe("/dashboard/presence/reviews");
   });

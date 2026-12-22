@@ -96,6 +96,7 @@ export function BriefScreen({
   pendingAction = null,
   onActionDone,
   onProductsChange,
+  startReference = null,
 }: {
   embeddedIdeaId?: string;
   planIdea?: PlanIdea;
@@ -113,6 +114,8 @@ export function BriefScreen({
   onActionDone?: () => void;
   /** Tells the page which products the plan holds, so step 1 reads the real list. */
   onProductsChange?: (ids: string[]) => void;
+  /** A Drive photo the blank plan starts with as its reference (Drive's "Make variations"). Only Make's "Start from scratch" takes it. */
+  startReference?: { mediaId: string; name?: string } | null;
 } = {}) {
   const router = useRouter();
   const pathname = usePathname();
@@ -237,8 +240,15 @@ export function BriefScreen({
       setInitialised(true);
       return;
     }
-    setForm({ ...emptyForm(kindParam === "words" ? "words" : "image"), productIds: (productsParam ?? "").split(",").filter(Boolean).slice(0, 3), ...(countParam === "2" || countParam === "6" ? { count: Number(countParam) as PreviewCount } : {}) });
+    setForm({
+      ...emptyForm(kindParam === "words" ? "words" : "image"),
+      productIds: (productsParam ?? "").split(",").filter(Boolean).slice(0, 3),
+      ...(countParam === "2" || countParam === "6" ? { count: Number(countParam) as PreviewCount } : {}),
+      // Drive's "Make variations": the photo is the reference, and the plan is still the merchant's to describe and price before anything is made.
+      ...(free && scratchFields && startReference ? { reference: { mediaId: startReference.mediaId, ...(startReference.name ? { name: startReference.name } : {}) } } : {}),
+    });
     setInitialised(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the starting reference is read once, when the plan starts
   }, [initialised, savedId, saved.data, ideaId, ideas.data, productsParam, kindParam, countParam, planIdea]);
 
   // The page's one-shot ask, done exactly once when the plan is on screen. A brief that mounts with no ask does nothing.
