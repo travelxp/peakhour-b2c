@@ -279,6 +279,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const [retryingByApi, setRetrying] = useState(false);
   // the held card's reason: a status line, not an error
   const [heldNote, setHeldNote] = useState<string | null>(null);
+  // the polled failed offer's own reason, and whether we are closing it
+  const [failedNote, setFailedNote] = useState<{ reason: string | null; closing: boolean }>({ reason: null, closing: false });
   const [paid, setPaid] = useState(false);
   // a short wait after "still starting from your earlier press": Approve stays off for a few seconds
   const [cool, setCool] = useState(false);
@@ -287,8 +289,6 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     const t = setTimeout(() => setCool(false), 5_000);
     return () => clearTimeout(t);
   }, [cool]);
-  // a retry the api refused for want of a price: nothing to try again here; the merchant is sent to Ideas waiting
-  const [needsPrice, setNeedsPrice] = useState(false);
   const [matchId, setMatchId] = useState<string | null>(null);
   // an answer with no way to match the offer: no polling; the merchant is told where to look
   const [watching, setWatching] = useState(true);
@@ -356,7 +356,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const believed = matched !== undefined && (matched.state === "failed" || matched.state === "held" ? reads.working || reads.terminal >= 2 : ["live", "scheduled", "stopped", "ended"].includes(matched.state));
   const mine = believed ? matched : undefined;
   // a failed offer is sticky: moved to its own phase while rendering (stops polling; the two-minute timer cannot revert it)
-  if (mine?.state === "failed" && phase === "setup") setPhase("failed");
+  if (mine?.state === "failed" && phase === "setup") {
+    setFailedNote({ reason: mine.reason ?? null, closing: mine.closing === true });
+    setPhase("failed");
+  }
   // held is final for this offer: the card says why, with Close
   if (mine?.state === "held" && phase === "setup") {
     setHeldNote(mine.holdReason ?? "Shopify is holding this offer for now. Check Offers › Running to see where it stands.");
@@ -515,7 +518,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               return;
             }
           }
-          // another press of this session is still starting it: the card stays priced with its quote token and key; wait a moment, then press again (the api resumes free if the row exists, or charges the price shown if not)
+          // another press of this session is still starting it: the card stays priced with its quote token; the error minted a new key for the next press (the session's charge id stops a double charge); the api resumes free if the row exists, or charges the price shown if not
           if (e instanceof ApiError && e.code === "APPROVAL_IN_PROGRESS" && !retrying) {
             setError("Still starting from your earlier press. Wait a moment, then press again; nothing more is charged if it was saved.");
             setCool(true);
@@ -523,10 +526,12 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           }
           // already approved and nothing above placed it: never leave a priced Approve for an approved session
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
-            setHeldNote(e.message || "This offer was already approved. Check Offers › Running to see where it stands.");
+            // an approved row: held, no Discard, no Try again
+            setStarting(false);
+            const dd2 = e.details as { recommendationId?: string } | undefined;
+            if (dd2?.recommendationId) setRowId(dd2.recommendationId);
             setRetrying(false);
-            setPhase("held");
-            onSaved();
+            place({ approved: false, start: { approved: false, status: "approved", ...(e.message ? { message: e.message } : {}) } }, "This offer was already approved. Check Offers › Running to see where it stands.");
             return;
           }
           // a retry stays on the free retry card: no new quote, no priced preview; its error is shown
@@ -540,7 +545,6 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               setStarting(false);
               setHeldNote(null);
               setRetrying(false);
-              setNeedsPrice(false);
               setError("The price needs refreshing.");
               onRequote(undefined, true);
               return;
@@ -645,7 +649,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">Setting up in Shopify… {watching ? "This shows as live once Shopify confirms it." : "Check Offers › Running in a minute."}<Link href="/dashboard/commerce/offers?tab=running" className="underline underline-offset-2">Running</Link><Button size="sm" variant="outline" onClick={onClosed}>Close</Button></p>}
       {shownPhase === "failed" && (
         <p role="alert" data-slot="composer-setup-failed" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
-          <span>Shopify could not set this offer up. Nothing more is charged. Open Ended to see it. <Link href="/dashboard/commerce/offers?tab=ended" className="underline underline-offset-2">Ended</Link></span>
+          <span>{failedNote.closing ? "We are closing this offer." : <>{failedNote.reason ?? "Shopify could not set this offer up."} Nothing more is charged. Open Ended to see it.</>} <Link href="/dashboard/commerce/offers?tab=ended" className="underline underline-offset-2">Ended</Link></span>
           <Button size="sm" variant="outline" onClick={onClosed}>Close</Button>
         </p>
       )}
@@ -666,13 +670,9 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         <div className="flex flex-wrap items-center gap-2">
           {shownPhase === "retry" ? (
             <>
-              {needsPrice ? (
-                <span data-slot="composer-needs-price" className="text-sm">This offer needs a fresh price. Open Ideas waiting to approve it there. <Link href="/dashboard/commerce/offers?tab=waiting" className="underline underline-offset-2">Ideas waiting</Link></span>
-              ) : (
-                <Button disabled={!access.canDecide || pending || busy || dismiss.isPending} onClick={go}>{pending ? "Trying…" : "Try again"}</Button>
-              )}
+              <Button disabled={!access.canDecide || pending || busy || dismiss.isPending} onClick={go}>{pending ? "Trying…" : "Try again"}</Button>
               <Button variant="outline" onClick={onClosed} disabled={pending || dismiss.isPending}>Close</Button>
-              {!needsPrice && <span data-slot="composer-paid" className="text-sm text-muted-foreground">{paid ? "No extra Peaks — you already paid for this offer." : "Trying again costs no Peaks."}</span>}
+              <span data-slot="composer-paid" className="text-sm text-muted-foreground">{paid ? "No extra Peaks — you already paid for this offer." : "Trying again costs no Peaks."}</span>
             </>
           ) : (
             <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || pending || busy || cool} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>

@@ -1244,4 +1244,33 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     expect(c[n + 1]![0].actionKey).not.toBe(c[n]![0].actionKey);
   });
+
+  it("SO6 round 24: a polled failed card shows the row's reason, a closing row says so; an unplaced ALREADY_APPROVED has no Discard or Try again", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c1" } }));
+    h.polled = { offers: [{ campaignId: "c1", title: "x", state: "failed", reason: "Shopify did not confirm the discount." }] };
+    await twoReads();
+    expect(container.querySelector("[data-slot=composer-setup-failed]")!.textContent).toContain("Shopify did not confirm the discount.");
+    expect(container.querySelector("[data-slot=composer-setup-failed]")!.textContent).not.toContain("could not set this offer up");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c2" } }));
+    h.polled = { offers: [{ campaignId: "c2", title: "x", state: "failed", closing: true }] };
+    await twoReads();
+    const t = container.querySelector("[data-slot=composer-setup-failed]")!.textContent!;
+    expect(t).toContain("We are closing this offer.");
+    expect(t).not.toContain("Nothing more is charged");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409)));
+    expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
+    expect(container.querySelector("[data-slot=composer-discard]")).toBeNull();
+    expect(btn("Try again")).toBeUndefined();
+    expect(btn("Approve offer")).toBeUndefined();
+  });
 });

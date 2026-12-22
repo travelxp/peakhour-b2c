@@ -38,7 +38,7 @@ export function useOffers() {
   });
 }
 
-/** SO6: the offers list re-read every few seconds while an offer is still being set up in Shopify (the Live rule). Same cache entry as `useOffers`. */
+/** SO6: the offers list re-read every few seconds while an offer is still being set up in Shopify (the Live rule). Its own cache entry (the offers key plus "setup-watch"), so a failed poll never puts `useOffers` into error. */
 export function useOffersWhileSettingUp(enabled: boolean) {
   const store = useActiveStore();
   const { isAuthenticated, org, business } = useAuth();

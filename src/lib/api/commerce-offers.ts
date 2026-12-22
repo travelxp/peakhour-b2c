@@ -125,6 +125,8 @@ export interface RunningOffer {
   endsAt: string | null;
   depthPercent: number | null;
   reason?: string;
+  /** The offer is being closed: no failure wording. */
+  closing?: boolean;
   holdReason?: string;
   /** The hourly sweep retries this held offer by itself. */
   retrying?: boolean;
