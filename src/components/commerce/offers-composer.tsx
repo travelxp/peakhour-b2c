@@ -29,8 +29,8 @@ export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only w
  */
 function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retrying = false): void {
   const peaks = r.peaks ?? quotedPeaks;
-  // top-level `charged` means THIS press charged; a resume (alreadySaved, or paid earlier per `start.charged`) never says "N Peaks"
-  const thisPress = r.charged === true && !r.alreadySaved && (r.peaks ?? quotedPeaks ?? 0) > 0;
+  // top-level `charged` with Peaks above 0 means THIS press charged, whatever `alreadySaved` says; a resume otherwise never says "N Peaks"
+  const thisPress = r.charged === true && (r.peaks ?? quotedPeaks ?? 0) > 0;
   // a resume is a saved row answered again: the api says so (alreadySaved), or a Try again on a row that is already paid; an answer that says THIS press charged is never a resume, even with no Peaks figure
   const resumed = r.charged !== true && (r.alreadySaved === true || (retrying && alreadyPaid(r)));
   const paid = resumed ? "This offer was saved earlier; nothing more was charged." : thisPress ? `${peaks} Peaks for writing it.` : "";
@@ -236,7 +236,11 @@ function ComposerBody() {
             openId.current = null;
             setSessionSaved(true);
           }}
-          onClosed={() => open(null)}
+          onClosed={() => {
+            open(null);
+            // a saved session that is closed (held, failed, retry or a gave-up watch) is finished with: the sentence goes too
+            if (sessionSaved) setText("");
+          }}
           onDone={() => {
             open(null);
             setText("");
@@ -315,7 +319,15 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     }, 5_000);
     return () => clearInterval(t);
   }, [phase, watching, setupRun]);
-  const mine = phase === "setup" && watching && polled ? polled.offers.find((o) => matchId !== null && o.campaignId === matchId && ["live", "scheduled", "failed", "held", "stopped", "ended"].includes(o.state)) : undefined;
+  // a failed or held read is believed only once a fresh read has shown the offer still working (pending), or two fresh reads in a row agree: one old cached "failed" must not end a retry
+  const matched = phase === "setup" && watching && polled && matchId !== null ? polled.offers.find((o) => o.campaignId === matchId) : undefined;
+  const [reads, setReads] = useState<{ at: number; terminal: number; working: boolean }>({ at: 0, terminal: 0, working: false });
+  if (phase === "setup" && polled && pollQ.dataUpdatedAt !== reads.at) {
+    const bad = matched?.state === "failed" || matched?.state === "held";
+    setReads({ at: pollQ.dataUpdatedAt, terminal: bad ? reads.terminal + 1 : 0, working: reads.working || matched?.state === "pending" });
+  }
+  const believed = matched !== undefined && (matched.state === "failed" || matched.state === "held" ? reads.working || reads.terminal >= 2 : ["live", "scheduled", "stopped", "ended"].includes(matched.state));
+  const mine = believed ? matched : undefined;
   // a failed offer is sticky: moved to its own phase while rendering (stops polling; the two-minute timer cannot revert it)
   if (mine?.state === "failed" && phase === "setup") setPhase("failed");
   // held is final for this offer: the card says why, with Close
@@ -348,6 +360,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       setSetupRun((n) => n + 1);
       setSetupAt(Date.now());
       setPollFresh(false);
+      setReads({ at: 0, terminal: 0, working: false });
       setPhase("setup");
       onSaved();
       return "setup";
@@ -363,7 +376,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     }
     // a card on retry whose answer did not start the offer stays on retry with its message, but only for a pending (or missing) status: rejected, expired, approved and completed were handled above
     if (phase === "retry" && !started && ls !== "completed" && (status === "pending") && r.start?.approved !== true) {
-      if (r.start?.message) setError(r.start.message);
+      setError(r.start?.message ?? "Still not started. Try again in a minute, or check Ideas waiting.");
       return "retry";
     }
     // a saved row is never charged again: not live and saved, the card stays with a free "Try again". Not saved (no row, nothing created) it stays a normal preview with the api's words.

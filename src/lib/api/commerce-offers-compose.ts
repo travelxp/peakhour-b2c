@@ -111,14 +111,18 @@ export interface ComposeRefineInput {
 /** SO6: the five rows of "What this offer covers", from the api's sentences. Null when the api sent no terms (older api): nothing is shown. */
 export function termsRows(p: ComposePreview): Array<{ key: string; label: string; lines: string[] }> | null {
   const t = p.terms;
-  if (!t || !t.products || !t.customers || !t.methodSentence || !t.whenSentence || !t.discount) return null;
-  return [
-    { key: "products", label: "Products", lines: [t.products.sentence] },
-    { key: "customers", label: "Customers", lines: [t.customers.sentence] },
-    { key: "method", label: "How it applies", lines: [t.methodSentence] },
-    { key: "when", label: "When", lines: [t.whenSentence] },
-    { key: "cost", label: "What it costs you", lines: [t.discount.sentence, t.discount.capSentence, t.discount.budgetSentence].filter((x): x is string => typeof x === "string" && x !== "") },
-  ];
+  if (!t) return null;
+  // each row stands on its own field (a BOGO may carry no discount sentence); null only when no row remains
+  const rows: Array<{ key: string; label: string; lines: string[] }> = [];
+  if (t.products?.sentence) rows.push({ key: "products", label: "Products", lines: [t.products.sentence] });
+  if (t.customers?.sentence) rows.push({ key: "customers", label: "Customers", lines: [t.customers.sentence] });
+  if (t.methodSentence) rows.push({ key: "method", label: "How it applies", lines: [t.methodSentence] });
+  if (t.whenSentence) rows.push({ key: "when", label: "When", lines: [t.whenSentence] });
+  if (t.discount) {
+    const lines = [t.discount.sentence, t.discount.capSentence, t.discount.budgetSentence].filter((x): x is string => typeof x === "string" && x !== "");
+    if (lines.length > 0) rows.push({ key: "cost", label: "What it costs you", lines });
+  }
+  return rows.length > 0 ? rows : null;
 }
 
 /** SO6: has this session already been paid for? True when the api says so (`start.charged`), when THIS press charged (top-level `charged`; `start.charged` can read false for a moment while the usage row lands), or when the row was saved earlier. It words the retry line and the Discard text; it never decides a price, because a saved row's retry never charges. */
