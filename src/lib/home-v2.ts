@@ -302,6 +302,20 @@ export function ideaPrice(peaks: number | null): string | null {
   return peaks === null ? null : `${peaks.toLocaleString("en-US")} Peaks`;
 }
 
+/**
+ * "Peakhour is checking holidays and shopping days in India, your best sellers and stock, and questions customers ask."
+ * Phrases come from the api capitalised; every one after the first starts in lower case, unless it begins with a proper name or acronym
+ * (the first word starts with two capitals, like "UK"). Null when there is nothing to say.
+ */
+export function checkingLine(watching: string[]): string | null {
+  const phrases = watching.map((w) => w.trim().replace(/[.\s]+$/, "")).filter(Boolean);
+  if (phrases.length === 0) return null;
+  const lower = (w: string) => (/^[A-Z]{2}/.test(w.split(" ")[0] ?? "") ? w : w.charAt(0).toLowerCase() + w.slice(1));
+  const parts = phrases.map(lower);
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")}${parts.length > 2 ? "," : ""} and ${parts[parts.length - 1]}`;
+  return `Peakhour is checking ${list}.`;
+}
+
 // ── Greeting and trend line ────────────────────────────────
 
 /** "Good morning, Tara", "Welcome, Tara" for a business with nothing connected yet. The name is dropped when the account has none. */

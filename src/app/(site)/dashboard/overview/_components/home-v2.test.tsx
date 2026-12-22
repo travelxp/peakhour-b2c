@@ -9,6 +9,7 @@ const { Performance } = await import("./performance");
 const { Recommends } = await import("./recommends");
 const { DidCard } = await import("./did-card");
 const { AskBox } = await import("./ask-box");
+const { checkingLine } = await import("@/lib/home-v2");
 
 const steps = (keys: Array<[string, boolean | null, boolean?]>) => keys.map(([key, done, relevant = true]) => ({ key: key as "store", done, relevant }));
 
@@ -75,6 +76,39 @@ describe("Recommends", () => {
   it("shows a failed read as an error", () => {
     expect(renderToStaticMarkup(<Recommends {...props} status="error" ideas={[]} />)).toContain("Try again");
   });
+  const unlock = [
+    { key: "country" as const, title: "Add your country", line: "Then Peakhour can plan for the holidays and shopping days where you sell", href: "/dashboard/settings/business", verb: "Add" },
+    { key: "store" as const, title: "Connect your store", line: "Then ideas can use your best sellers and stock", href: "/dashboard/connections", verb: "Connect" },
+  ];
+  it("with no ideas shows each unlock row with its button, and no Ignore menu", () => {
+    const html = renderToStaticMarkup(<Recommends {...props} ideas={[]} unlock={unlock} />);
+    expect(html).toContain("Add your country");
+    expect(html).toContain("Then ideas can use your best sellers and stock");
+    expect(html).toContain('href="/dashboard/settings/business"');
+    expect(html).toContain(">Add</a>");
+    expect(html).toContain('href="/dashboard/connections"');
+    expect(html).toContain(">Connect</a>");
+    expect(html).not.toContain("More:");
+    expect(html).not.toContain("New ideas come as your customers");
+  });
+  it("with no ideas says what Peakhour is checking, after the unlock rows", () => {
+    const html = renderToStaticMarkup(<Recommends {...props} ideas={[]} unlock={unlock} watching={["Holidays and shopping days in India", "Your best sellers and stock"]} />);
+    expect(html).toContain("Peakhour is checking holidays and shopping days in India and your best sellers and stock.");
+    expect(html.indexOf("Connect your store")).toBeLessThan(html.indexOf("Peakhour is checking"));
+  });
+  it("with no unlock rows still says what it is checking", () => {
+    expect(renderToStaticMarkup(<Recommends {...props} ideas={[]} watching={["Questions customers ask"]} />)).toContain("Peakhour is checking questions customers ask.");
+  });
+  it("keeps the plain line when both are empty, and for an older api that sends neither", () => {
+    expect(renderToStaticMarkup(<Recommends {...props} ideas={[]} unlock={[]} watching={[]} />)).toContain("New ideas come as your customers and the season change.");
+    expect(renderToStaticMarkup(<Recommends {...props} ideas={[]} watching={undefined} unlock={undefined} />)).toContain("New ideas come as your customers and the season change.");
+  });
+  it("shows no unlock or checking line when there are ideas", () => {
+    const html = renderToStaticMarkup(<Recommends {...props} ideas={[idea]} unlock={unlock} watching={["Questions customers ask"]} />);
+    expect(html).toContain("Plan Pongal gift boxes now");
+    expect(html).not.toContain("Add your country");
+    expect(html).not.toContain("Peakhour is checking");
+  });
 });
 
 describe("What Peakhour did and Ask", () => {
@@ -92,5 +126,20 @@ describe("What Peakhour did and Ask", () => {
   });
   it("names the Ask box", () => {
     expect(renderToStaticMarkup(<AskBox />)).toContain('aria-label="Ask Peakhour"');
+  });
+});
+
+describe("checkingLine", () => {
+  it("joins one, two and three phrases in plain English", () => {
+    expect(checkingLine(["Your best sellers and stock"])).toBe("Peakhour is checking your best sellers and stock.");
+    expect(checkingLine(["Holidays and shopping days in India", "Questions customers ask"])).toBe("Peakhour is checking holidays and shopping days in India and questions customers ask.");
+    expect(checkingLine(["Holidays and shopping days in India", "Your best sellers and stock", "Questions customers ask"])).toBe(
+      "Peakhour is checking holidays and shopping days in India, your best sellers and stock, and questions customers ask.",
+    );
+  });
+  it("keeps an acronym, drops a trailing full stop, and is null for nothing", () => {
+    expect(checkingLine(["UK holidays."])).toBe("Peakhour is checking UK holidays.");
+    expect(checkingLine([])).toBeNull();
+    expect(checkingLine(["  "])).toBeNull();
   });
 });
