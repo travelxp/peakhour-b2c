@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { useRepurposedBatch } from "@/hooks/use-repurposed-batch";
 import { repurposedDestination } from "@/lib/needs-ok-link";
@@ -18,6 +19,10 @@ export default function RepurposedBatchPage() {
   useEffect(() => {
     if (status !== undefined) router.replace(repurposedDestination(status, id));
   }, [status, id, router]);
-  if (q.isError) return <ErrorState what="this post" onRetry={() => void q.refetch()} />;
-  return <LoadingState shape="split" label="Opening this post" />;
+  return (
+    <PageShell>
+      <PageHeader title="Opening this post" />
+      {q.isError ? <ErrorState what="this post" onRetry={() => void q.refetch()} /> : <LoadingState shape="split" label="Opening this post" />}
+    </PageShell>
+  );
 }
