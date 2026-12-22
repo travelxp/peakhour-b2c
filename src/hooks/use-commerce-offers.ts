@@ -171,9 +171,9 @@ export function useComposeRefine() {
 export function useComposeApprove() {
   const store = useActiveStore();
   const refresh = useRefreshAfterWrite();
-  return useMutation<ComposeApproved, Error, { sessionId: string; quoteToken: string | null; seenConflictIds: string[] }>({
-    mutationFn: ({ sessionId, quoteToken, seenConflictIds }) =>
-      api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
+  return useMutation<ComposeApproved, Error, { sessionId: string; quoteToken: string | null; seenConflictIds: string[]; /** SO6: a retry reuses its own key so the press is one press */ actionKey?: Record<string, string> }>({
+    mutationFn: ({ sessionId, quoteToken, seenConflictIds, actionKey }) =>
+      api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...(actionKey ?? newActionKey()), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
     onSettled: refresh,
   });
 }

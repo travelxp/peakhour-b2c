@@ -12,7 +12,7 @@ import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeRefine, useComposeRequote, useComposeTurn, useDismissOfferIdea, useOffers, useOffersWhileSettingUp } from "@/hooks/use-commerce-offers";
 import { useOfferDate } from "@/components/commerce/offers-running";
 import { useOffersEngine } from "@/hooks/use-offers-engine";
-import { api, whileKeepalive } from "@/lib/api";
+import { ApiError, api, newActionKey, whileKeepalive } from "@/lib/api";
 import { offerPaths } from "@/lib/api/commerce-offers";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
@@ -28,7 +28,10 @@ export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only w
  */
 function announceApproval(r: ComposeApproved, quotedPeaks: number | null): void {
   const peaks = r.peaks ?? quotedPeaks;
-  const paid = r.alreadySaved ? "This offer was saved earlier; nothing more was charged." : r.charged ? `${peaks} Peaks for writing it.` : "";
+  // top-level `charged` means THIS press charged; a resume (alreadySaved, or paid earlier per `start.charged`) never says "N Peaks"
+  const thisPress = r.charged === true && !r.alreadySaved && (r.peaks ?? quotedPeaks ?? 0) > 0;
+  const resumed = r.alreadySaved === true || (!thisPress && r.start?.charged === true);
+  const paid = resumed ? "This offer was saved earlier; nothing more was charged." : thisPress ? `${peaks} Peaks for writing it.` : "";
   const ls = r.start?.liveState;
   if (ls === "completed") {
     toast.success("This offer has already finished.");
@@ -38,14 +41,14 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null): void 
   if (started) {
     // SO6: never "live" until the offer state says so: a discount still being created is "setting up"
     const note = [r.start?.message, startedPending(r) ? "Setting up in Shopify…" : ""].filter(Boolean).join(" ");
-    const used = r.alreadySaved ? paid : r.charged ? `${peaks} Peaks used.` : "";
+    const used = resumed ? paid : thisPress ? `${peaks} Peaks used.` : "";
     toast.success(["Offer approved.", used, note].filter(Boolean).join(" "));
     return;
   }
   const why = r.start?.message ?? "Open Waiting for your OK to finish it.";
   const status = r.start?.status ?? "pending";
   const head = status === "approved" ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
-  const later = !r.alreadySaved && r.charged && status === "pending" ? " Finishing it later costs nothing more." : "";
+  const later = thisPress && status === "pending" ? " Finishing it later costs nothing more." : "";
   toast.warning([head, why, paid ? `${paid}${later}` : ""].filter(Boolean).join(" "));
 }
 
@@ -241,7 +244,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const [watching, setWatching] = useState(true);
   const [rowId, setRowId] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState(false);
+  const [setupRun, setSetupRun] = useState(0);
   const dismiss = useDismissOfferIdea();
+  // the retry's own key (one per card), and the status the saved row was left in: only a pending row can be declined
+  const retryKey = useRef<Record<string, string> | null>(null);
+  const [rowStatus, setRowStatus] = useState<string | null>(null);
   const known = useOffers().data;
   const polled = useOffersWhileSettingUp(phase === "setup" && watching).data;
   const price = preview.price;
@@ -264,6 +271,12 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   }, [expiresAt]);
   const lapsed = quoteLapsed(price, now);
 
+  // SO6: polling stops after about two minutes for THIS started offer (the timer restarts per start), and the merchant is told where to look
+  useEffect(() => {
+    if (phase !== "setup" || !watching) return;
+    const t = setTimeout(() => setWatching(false), 120_000);
+    return () => clearTimeout(t);
+  }, [phase, watching, setupRun]);
   const mine = phase === "setup" && watching && polled ? polled.offers.find((o) => (campaignId.current ? o.campaignId === campaignId.current : o.title === preview.title && !before.current?.has(o.campaignId)) && ["live", "scheduled", "failed"].includes(o.state)) : undefined;
   const shownPhase = mine?.state === "failed" ? "failed" : phase;
   const settledState = mine && mine.state !== "failed" ? mine.state : null;
@@ -276,8 +289,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
 
   const go = () => {
     setError(null);
+    const retrying = phase === "retry";
+    if (retrying && !retryKey.current) retryKey.current = newActionKey();
     approve.mutate(
-      { sessionId: preview.sessionId, quoteToken: price.token, seenConflictIds: seenConflictIds(conflicts) },
+      { sessionId: preview.sessionId, quoteToken: price.token, seenConflictIds: seenConflictIds(conflicts), ...(retrying && retryKey.current ? { actionKey: retryKey.current } : {}) },
       {
         onSuccess: (r) => {
           announceApproval(r, price.peaks);
@@ -286,12 +301,14 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           const started = ls ? ls === "live" || ls === "scheduled" || ls === "setting_up" : r.start ? r.start.approved === true : r.approved !== false;
           const status = r.start?.status ?? "pending";
           setPaid(alreadyPaid(r));
-          setRowId(r.start?.recommendationId ?? r.start?.actionId ?? null);
+          setRowId(r.start?.recommendationId ?? null);
+          setRowStatus(r.start?.status ?? null);
           if (started && startedPending(r)) {
             campaignId.current = r.start?.campaignId ?? null;
             // with liveState the id is always there and is the only match; without it only the older flags decide whether to watch
             setWatching(ls ? !!r.start?.campaignId : !(r.start?.settingUp === true && !r.start?.campaignId && !r.start?.shipPending && !r.start?.codesPending));
             before.current = new Set((known?.offers ?? []).filter((o) => o.title === preview.title).map((o) => o.campaignId));
+            setSetupRun((n) => n + 1);
             setPhase("setup");
             return;
           }
@@ -305,6 +322,20 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         },
         onError: (e) => {
           setConfirming(false);
+          // paid and finished already: the answer is "finished", not a failure
+          if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
+            const d = e.details as { liveState?: string; start?: { liveState?: string } } | undefined;
+            if ((d?.start?.liveState ?? d?.liveState) === "completed") {
+              toast.success("This offer has already finished.");
+              onDone();
+              return;
+            }
+          }
+          // a retry stays on the free retry card: no new quote, no priced preview; its error is shown
+          if (retrying) {
+            setError(composeFailure(e));
+            return;
+          }
           // the price was lapsed or not honoured: nothing was charged, so ask for a fresh price (no change of the offer is used) and say so once it is here
           if (quoteNotHonoured(e)) {
             setError(null);
@@ -400,10 +431,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={onDone}>Close</Button>
         </p>
       )}
-      {(shownPhase === "failed" || shownPhase === "retry") && rowId && access.canDecide && (
+      {shownPhase === "retry" && rowId && rowStatus === "pending" && access.canDecide && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-slot="composer-discard">
           <Button size="sm" variant="ghost" disabled={dismiss.isPending || approve.isPending} onClick={() => setDiscarding(true)}>Discard this offer</Button>
-          <span>Your Peaks for this offer are not returned.</span>
+          {paid && <span>Your Peaks for this offer are not returned.</span>}
         </p>
       )}
       {shownPhase !== "setup" && shownPhase !== "failed" && (
@@ -425,11 +456,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         open={discarding}
         onOpenChange={setDiscarding}
         title="Discard this offer?"
-        what="The saved offer is declined and nothing is set up in your store. Your Peaks for this offer are not returned."
+        what={`The saved offer is declined and nothing is set up in your store.${paid ? " Your Peaks for this offer are not returned." : ""}`}
         confirmLabel="Discard offer"
         destructive
         pending={dismiss.isPending}
-        onConfirm={() => rowId && dismiss.mutate({ id: rowId }, { onSuccess: () => { setDiscarding(false); onDone(); }, onError: (e) => { setDiscarding(false); setError(composeFailure(e)); } })}
+        onConfirm={() => rowId && dismiss.mutate({ id: rowId }, { onSuccess: () => { setDiscarding(false); toast.success(paid ? "Offer discarded. Your Peaks for it are not returned." : "Offer discarded."); onDone(); }, onError: (e) => { setDiscarding(false); setError(composeFailure(e)); } })}
       />
       <ConfirmAction
         open={confirming}

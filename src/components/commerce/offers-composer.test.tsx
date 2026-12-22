@@ -240,12 +240,64 @@ describe("OfferComposer", () => {
   it("SO6: a failed start offers Discard with the no-refund line, and confirming declines the saved row", async () => {
     await openPreview();
     const opts = await approveOnce();
-    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", message: "No.", recommendationId: "r1" } }));
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", message: "No.", recommendationId: "r1" } }));
     expect(container.querySelector("[data-slot=composer-discard]")!.textContent).toContain("Your Peaks for this offer are not returned.");
     await act(() => btn("Discard this offer")!.click());
     const ok = [...document.querySelectorAll("button")].find((b) => b.textContent === "Discard offer") as HTMLButtonElement;
     await act(() => ok.click());
     expect(h.dismiss.mutate).toHaveBeenCalledWith({ id: "r1" }, expect.anything());
+  });
+
+  it("SO6: a resume (start.charged, top-level charged false, peaks 0) never says N Peaks were charged", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => opts.onSuccess({ approved: false, charged: false, peaks: 0, start: { approved: false, charged: true, liveState: "not_live", message: "Moved." } }));
+    const said = vi.mocked(toast.warning).mock.calls[0]![0] as string;
+    expect(said).toContain("nothing more was charged");
+    expect(said).not.toMatch(/\d+ Peaks/);
+    expect(btn("Try again")).toBeDefined();
+  });
+
+  it("SO6: no Discard for an approved (not pending) row; the retry reuses one key, never returns to a priced card, and shows its error", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "approved", message: "No.", recommendationId: "r1" } }));
+    expect(container.querySelector("[data-slot=composer-discard]")).toBeNull();
+    await act(() => btn("Try again")!.click());
+    await act(() => btn("Try again")!.click());
+    const calls = h.approve.mutate.mock.calls;
+    expect(calls[1]![0].actionKey).toBeDefined();
+    expect(calls[2]![0].actionKey).toBe(calls[1]![0].actionKey);
+    const o2 = calls[2]![1] as { onError: (e: unknown) => void };
+    await act(() => o2.onError(new ApiError("PREVIEW_CHANGED", "Numbers moved.", 409, undefined, { preview: { ...preview, sessionId: "s1" }, refine })));
+    expect(btn("Try again")).toBeDefined();
+    expect(btn("Approve offer")).toBeUndefined();
+    expect(container.textContent).toContain("Numbers moved.");
+  });
+
+  it("SO6: ALREADY_APPROVED with a completed offer reads as finished", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const o = h.approve.mutate.mock.calls[1]![1] as { onError: (e: unknown) => void };
+    await act(() => o.onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { start: { liveState: "completed" } })));
+    expect(toast.success).toHaveBeenLastCalledWith("This offer has already finished.");
+  });
+
+  it("SO6: polling stops after two minutes and says to check Promotions", async () => {
+    vi.useFakeTimers();
+    try {
+      await openPreview();
+      const opts = await approveOnce();
+      await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c5" } }));
+      expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).not.toContain("Check Promotions");
+      await act(() => { vi.advanceTimersByTime(121_000); });
+      expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("an editor cannot approve", async () => {
