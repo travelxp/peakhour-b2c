@@ -42,7 +42,7 @@ export const PAGE_APPROVALS: readonly PageApproval[] = [
   { pageId: "integrations.index", contentHash: "sha256:f58312d4bf6bcae062249c515e7616e36bbf9d5544b70b6273750416a4be6a10", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "integrations.instagram", contentHash: "sha256:c860c9b4c99f5eb67fe7f84a64f9a6251e13d425b9d11541556e2ff5124ebf31", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "integrations.linkedin", contentHash: "sha256:8e428815fdee54671a2b126e4c2aff45dd6c9b26cef0f2be0799f8164ac61a5a", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
-  { pageId: "integrations.meta.ads", contentHash: "sha256:a73e91e88b86336d885c37984464b2b80f943dbbd0c1b7395eff97974821eb81", reviewer: "owner", approvedAt: "2026-12-22", source: "placeholder" },
+  { pageId: "integrations.meta.ads", contentHash: "sha256:a73e91e88b86336d885c37984464b2b80f943dbbd0c1b7395eff97974821eb81", reviewer: "Prashant Chothani", approvedAt: "2026-12-22", source: "cms" },
   { pageId: "integrations.whatsapp", contentHash: "sha256:220be56da6aa9e1e9d001d90924dc8ac19c784f372505bf925e755334af0b4c7", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "integrations.x", contentHash: "sha256:53ca00ed35eda2794e2b105232cb3c8b06e73758c1b41453645f1b7d9b1a84ef", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "integrations.x.ads", contentHash: "sha256:fbed5033cbc60e5ec25a17834cc75c6072482ac4691ce126441d04e17fffad12", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
