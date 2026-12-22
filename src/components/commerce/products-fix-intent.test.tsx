@@ -5,7 +5,7 @@ import { act } from "react";
 import type { CatalogItem } from "@/hooks/use-commerce-catalog";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const h = vi.hoisted(() => ({ search: "" }));
+const h = vi.hoisted(() => ({ search: "", asked: [] as Array<{ id: string; enabled: boolean }> }));
 
 const row = (id: string, title: string, issues: string[]): CatalogItem => ({
   productId: id, title, imageUrl: null, priceMinor: 249900, currency: "INR", status: "active", channel: "shopify",
@@ -13,8 +13,11 @@ const row = (id: string, title: string, issues: string[]): CatalogItem => ({
 });
 const catalog = { items: [row("p1", "Kaya Studio Console Table", ["thin_description"]), row("p2", "Teak Bench", [])], total: 2, pages: 1, page: 1, channel: "shopify" };
 
+const far = row("p900", "Far Away Lamp", ["thin_description"]);
 vi.mock("@/hooks/use-commerce-catalog", () => ({
   useCommerceCatalog: () => ({ data: catalog, isPending: false, error: null, refetch: vi.fn() }),
+  // The one-product read: only asked for an id that is not in the loaded page; it answers for p900.
+  useCommerceProduct: (id: string, enabled: boolean) => { h.asked.push({ id, enabled }); return { data: enabled && id === "p900" ? { items: [far] } : undefined }; },
   LISTING_ISSUE_LABEL: { thin_description: "Description too thin" },
 }));
 vi.mock("@/hooks/use-commerce-console", () => ({ useResync: () => ({ mutate: vi.fn(), isPending: false, isError: false }), useSyncStatus: () => ({ data: undefined }) }));
@@ -61,6 +64,21 @@ describe("Products page opened from an Ask answer's button", () => {
     h.search = "item=p1&fix=delete";
     act(() => root.render(<ProductsPage />));
     expect(fixPanel()?.dataset.intent).toBe("");
+  });
+  it("an id outside the loaded page is fetched by itself and opens its fix panel too", () => {
+    h.search = "item=p900&fix=details";
+    h.asked = [];
+    act(() => root.render(<ProductsPage />));
+    expect(h.asked.at(-1)).toEqual({ id: "p900", enabled: true });
+    expect(container.textContent).toContain("Far Away Lamp");
+    expect(fixPanel()?.dataset.product).toBe("src-p900");
+    expect(fixPanel()?.dataset.intent).toBe("details");
+  });
+  it("an id already in the page makes no extra read", () => {
+    h.search = "item=p1";
+    h.asked = [];
+    act(() => root.render(<ProductsPage />));
+    expect(h.asked.every((a) => a.enabled === false)).toBe(true);
   });
   it("an id that is not in the store opens no listing", () => {
     h.search = "item=nope&fix=details";

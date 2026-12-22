@@ -17,7 +17,7 @@ import { useUrlParam } from "@/components/commerce/use-url-param";
 import { FixListing, type FixIntent } from "@/components/commerce/fix-listing";
 import { useResync, useSyncStatus } from "@/hooks/use-commerce-console";
 import { refusalSentence } from "@/lib/api/commerce-console";
-import { useCommerceCatalog, LISTING_ISSUE_LABEL, type CatalogItem } from "@/hooks/use-commerce-catalog";
+import { useCommerceCatalog, useCommerceProduct, LISTING_ISSUE_LABEL, type CatalogItem } from "@/hooks/use-commerce-catalog";
 import { useSearchVisibility } from "@/hooks/use-search-visibility";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
@@ -170,6 +170,9 @@ function ProductsBody() {
   );
 
   const items = useMemo(() => query.data?.items ?? [], [query.data]);
+  // A link to a product that is not on the page loaded (an Ask answer's button): read that one product by id, in the same scope, and open it.
+  const inPage = items.some((i) => i.productId === item);
+  const single = useCommerceProduct(item, !!item && !!query.data && !inPage);
   const counts = useMemo(() => productCounts(items), [items]);
   const missing = useMemo(() => missingCostItems(items, costRead), [items, costRead]);
   const rows = useMemo(() => {
@@ -188,7 +191,7 @@ function ProductsBody() {
     return <ErrorState what="your products" reason="Nothing was changed." onRetry={() => void query.refetch()} />;
   }
   const data = query.data;
-  const selected = items.find((i) => i.productId === item) ?? null;
+  const selected = items.find((i) => i.productId === item) ?? single.data?.items.find((i) => i.productId === item) ?? null;
   const capped = data.total > items.length || apiPage > 1;
 
   return (
