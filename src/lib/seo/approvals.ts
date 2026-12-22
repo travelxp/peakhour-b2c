@@ -32,7 +32,7 @@ export const PAGE_APPROVALS: readonly PageApproval[] = [
   { pageId: "features.local.listing.health", contentHash: "sha256:4e491d3eaed5a350524ec803e42af05141b97353f18798f587af13793c3b0518", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.review.management", contentHash: "sha256:f4d5cfed5be477bcd91a9bd484bbe9370b99d659df51b746b2b3fd3d5fd629d8", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.social.media.content", contentHash: "sha256:376ca1ae851c2d376de4717c3ed6bdef9f8e7bb895b42df38469040ce88157ef", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
-  { pageId: "growth", contentHash: "sha256:596dd90793f72e206647cc304a4f0327b69db11963292667b9550943228b0c09", reviewer: "owner", approvedAt: "2026-12-22", source: "placeholder" },
+  { pageId: "growth", contentHash: "sha256:596dd90793f72e206647cc304a4f0327b69db11963292667b9550943228b0c09", reviewer: "Prashant Chothani", approvedAt: "2026-12-22", source: "cms" },
   { pageId: "help", contentHash: "sha256:b6495576ab3121ec0f8a47fd83a12a08ab76198ce3d5e2fb3d0b2c32db7e7fda", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "home", contentHash: "sha256:02549be857b9fedc8f58a772efd5540de66b3233ab1f0bece7f105b0fe42895c", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "how.it.works", contentHash: "sha256:e3c21e960d62e56d00cc40ded4ae90b3a51f9ca96963e478f16aefc891990a3b", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
