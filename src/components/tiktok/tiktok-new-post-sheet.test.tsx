@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const h = vi.hoisted(() => ({ commit: vi.fn(), publish: vi.fn() }));
 vi.mock("@/lib/api", () => ({ api: {}, ApiError: class extends Error {}, API_BASE_URL: "https://api.example" }));
 vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commit, publishItemNow: h.publish } }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "UTC" }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 vi.mock("@/components/shared/media-image", () => ({ MediaImage: () => null }));
 const h2 = vi.hoisted(() => ({ pick: [] as { id: string; url: string; mime: string; name?: string }[] }));
