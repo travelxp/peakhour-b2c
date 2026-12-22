@@ -48,7 +48,7 @@ export function PaymentMethodCard({ fallbackGateway, fallbackStatus, shopify }: 
           </div>
         )}
         {v?.reason && !parts ? <p className="text-xs text-muted-foreground">{v.reason}</p> : null}
-        {v && !v.canReplace ? (
+        {q.isError || (v && !v.canReplace) ? (
           <p className="text-xs text-muted-foreground">
             To change it, <a className="underline underline-offset-2" href="mailto:hello@peakhour.ai">contact support</a>.
           </p>

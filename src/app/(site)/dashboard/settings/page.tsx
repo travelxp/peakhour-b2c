@@ -7,7 +7,7 @@ import { IntegrationFitAttention } from "@/components/integrations/integration-f
 import { DrivePrivacyCard } from "@/components/drive/drive-privacy-card";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { useCommerceSummary } from "@/hooks/use-commerce-summary";
-import { useDashboardOrg } from "@/hooks/use-dashboard-org";
+import { useBusinessCategoryLabel, useCanChangeCategory, useDashboardOrg } from "@/hooks/use-dashboard-org";
 import { useGeneralRules } from "@/lib/general-rules";
 import { useAuth } from "@/providers/auth-provider";
 import { ConnectNotices } from "./_components/connect-notices";
@@ -40,6 +40,9 @@ function SettingsContent() {
   const { org, orgs, business } = useAuth();
   const orgQ = useDashboardOrg();
   const rulesQ = useGeneralRules();
+  // the category in words, with a way to change it for an owner or admin (it has its own page)
+  const categoryLabel = useBusinessCategoryLabel();
+  const canChangeCategory = useCanChangeCategory();
   // The store currency (read only): the store's own, never the legacy ad-budget field.
   const currency = useCommerceSummary().data?.store.currency ?? null;
   // Bumped after a save, so the form opens again on what the api now holds.
@@ -66,7 +69,7 @@ function SettingsContent() {
         <div className="grid gap-4 sm:gap-6">
           {/* Wrong-brand integrations flagged by the fit-reconcile cron. Renders nothing when there's no pollution. */}
           <IntegrationFitAttention />
-          <GeneralForm key={`${business?._id ?? "none"}:${saves}`} org={orgQ.data} rules={rulesQ.data} currency={currency} businessName={businessName} onSaved={() => setSaves((n) => n + 1)} />
+          <GeneralForm key={`${business?._id ?? "none"}:${saves}`} org={orgQ.data} rules={rulesQ.data} currency={currency} businessName={businessName} categoryLabel={categoryLabel} canChangeCategory={canChangeCategory} onSaved={() => setSaves((n) => n + 1)} />
           <DrivePrivacyCard canChange={driveAbilities(orgs.find((o) => o._id === org?._id)?.role).isAdmin} />
         </div>
       )}

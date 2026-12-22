@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, MessageCircle } from "lucide-react";
 import { useAuth } from "@/providers/auth-provider";
+import { useWhenZone } from "@/hooks/use-when-zone";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -123,6 +124,8 @@ function LoadingState() {
 
 function WhatsAppSettings() {
   const { user, orgs, org, business } = useAuth();
+  // the zone the ledger and the conversation show times in when the business's own is not read yet: its country's, then the browser's (nobody has a personal zone)
+  const fallbackZone = useWhenZone();
   const pathname = usePathname();
   const params = useSearchParams();
 
@@ -274,7 +277,7 @@ function WhatsAppSettings() {
               registry that failed to load costs a display name, not the row. */}
           <ActivityLedger
             domains={domains.data ?? []}
-            timeZonePreference={user?.preferences?.timezone}
+            timeZonePreference={fallbackZone}
             isAdmin={isAdmin}
           />
         </div>
@@ -285,7 +288,7 @@ function WhatsAppSettings() {
           {/* WA M6. Like the ledger, it does not wait on the settings tab's
               reads; it reads the contacts itself, only to say why it is empty. */}
           <ConversationThread
-            timeZonePreference={user?.preferences?.timezone}
+            timeZonePreference={fallbackZone}
             currentUserId={currentUserId}
             isAdmin={isAdmin}
             numbersHref={whatsappTabHref(pathname, params.toString(), WHATSAPP_SETTINGS_TAB)}

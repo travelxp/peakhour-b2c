@@ -11,10 +11,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DashboardOrgPlanSummary } from "@/hooks/use-dashboard-org";
 import type { GeneralCountryRule } from "@/lib/general-rules";
 
-const h = vi.hoisted(() => ({ put: vi.fn(async () => ({})), updateProfile: vi.fn(async () => ({})) }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { name: "Tara", preferences: {} }, refreshUser: vi.fn(async () => undefined), business: { _id: "biz-1" } }) }));
+const h = vi.hoisted(() => ({ put: vi.fn(async () => ({})), post: vi.fn(async () => ({ grounded: true, productCount: 12, businessCategory: "food_beverage" })), updateProfile: vi.fn(async () => ({})), prefs: {} as Record<string, string> }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { name: "Tara", preferences: h.prefs }, refreshUser: vi.fn(async () => undefined), business: { _id: "biz-1" } }) }));
 vi.mock("@/lib/auth", () => ({ updateProfile: h.updateProfile }));
-vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: { put: h.put, get: vi.fn() } }));
+vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: { put: h.put, post: h.post, get: vi.fn() } }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // jsdom has no ResizeObserver or pointer capture, which the Radix switch and select use
@@ -40,7 +40,9 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   h.put.mockClear();
+  h.post.mockClear();
   h.updateProfile.mockClear();
+  h.prefs = {};
 });
 
 function mount(o: DashboardOrgPlanSummary) {
@@ -51,7 +53,7 @@ function mount(o: DashboardOrgPlanSummary) {
   const draw = (x: DashboardOrgPlanSummary) =>
     root.render(
       <QueryClientProvider client={qc}>
-        <GeneralForm org={x} rules={[IN]} currency="INR" businessName="Table Story" onSaved={() => undefined} />
+        <GeneralForm org={x} rules={[IN]} currency="INR" businessName="Table Story" onSaved={() => undefined} categoryLabel="Food & Beverage" canChangeCategory />
       </QueryClientProvider>,
     );
   act(() => draw(o));
@@ -110,5 +112,60 @@ describe("the business time zone", () => {
     mount(org({ businessTimeZone: { timeZone: null, chosen: false } }));
     const zone = host.querySelector('button[role="combobox"][aria-label="Time zone"]') as HTMLElement;
     expect(zone.textContent).toContain("Choose a time zone");
+  });
+});
+
+describe("the Indian number format", () => {
+  it("can be switched OFF: the request carries numberFormat null, so the stored en-IN is removed", async () => {
+    h.prefs = { numberFormat: "en-IN", dateFormat: "DD/MM/YYYY" };
+    mount(org());
+    const sw = host.querySelector('button[role="switch"]') as HTMLButtonElement;
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    act(() => sw.click());
+    expect(save().disabled).toBe(false);
+    await act(async () => {
+      save().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(h.updateProfile).toHaveBeenCalledTimes(1);
+    const sent = (h.updateProfile.mock.calls[0] as unknown as [{ preferences: Record<string, unknown> }])[0].preferences;
+    expect(sent.numberFormat).toBeNull();
+    expect(sent.dateFormat).toBe("DD/MM/YYYY");
+  });
+  it("switched on sends en-IN", async () => {
+    mount(org());
+    act(() => (host.querySelector('button[role="switch"]') as HTMLButtonElement).click());
+    await act(async () => {
+      save().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect((h.updateProfile.mock.calls[0] as unknown as [{ preferences: Record<string, unknown> }])[0].preferences.numberFormat).toBe("en-IN");
+  });
+});
+
+describe("what the old page had, carried over", () => {
+  it("shows the category with its Edit link, and an editable Type that is sent when changed", async () => {
+    mount(org({ businessType: "Spice shop" } as Partial<DashboardOrgPlanSummary>));
+    const row = host.querySelector('[data-testid="category-row"]') as HTMLElement;
+    expect(row.textContent).toContain("Food & Beverage");
+    expect(row.querySelector("a")?.getAttribute("href")).toBe("/dashboard/growth/campaigns/audiences/business");
+    const typeInput = host.querySelector('input[id$="-businessType"]') as HTMLInputElement;
+    expect(typeInput.value).toBe("Spice shop");
+    type(typeInput, "Tea merchant");
+    await act(async () => {
+      save().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(h.put).toHaveBeenCalledWith("/v1/dashboard/org", { businessType: "Tea merchant" });
+  });
+  it("Re-scan my catalogue asks first, then posts reground-catalog; a member does not see it", async () => {
+    mount(org());
+    const open = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Re-scan my catalogue")) as HTMLButtonElement;
+    act(() => open.click());
+    expect(h.post).not.toHaveBeenCalled();
+    const confirm = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Re-scan") as HTMLButtonElement;
+    await act(async () => confirm.click());
+    expect(h.post).toHaveBeenCalledWith("/v1/dashboard/reground-catalog");
+    act(() => root.unmount());
+    host.remove();
+    mount(org({ canEditGeneral: false }));
+    expect([...host.querySelectorAll("button")].some((b) => b.textContent?.includes("Re-scan"))).toBe(false);
   });
 });

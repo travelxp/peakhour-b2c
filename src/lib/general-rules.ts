@@ -66,6 +66,8 @@ export function normalizeTaxNumber(country: string, raw: string): string {
 
 export interface GeneralFormValues {
   name: string;
+  /** What kind of business it is, in the person's words ("Spice shop"). The category is the api's own list and is changed on its own page. */
+  businessType: string;
   legalName: string;
   taxNumber: string;
   phone: string;
@@ -84,7 +86,7 @@ export type GeneralField = keyof GeneralFormValues;
 export type GeneralErrors = Partial<Record<GeneralField, string>>;
 
 /** The order the fields are drawn in, so the first error gets the focus. */
-export const GENERAL_FIELD_ORDER: GeneralField[] = ["name", "legalName", "taxNumber", "phone", "email", "website", "whatYouSell", "street", "street2", "city", "postalCode", "region", "country"];
+export const GENERAL_FIELD_ORDER: GeneralField[] = ["name", "businessType", "legalName", "taxNumber", "phone", "email", "website", "whatYouSell", "street", "street2", "city", "postalCode", "region", "country"];
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -156,8 +158,11 @@ export function checkGeneralForm(v: GeneralFormValues, rules: readonly GeneralCo
   const number = normalizeTaxNumber(v.country, v.taxNumber);
   // ★ONLY WHAT CHANGED, AND ONLY WITH A RULE TO CHECK IT BY: a value that was saved and was not touched never blocks a save (it may sit in a disabled field), the rules may not have loaded, and a
   //  country with no rule here is the api's to check. Clearing the field is never an error.
-  const taxChanged = !saved || normalizeTaxNumber(saved.country, saved.taxNumber) !== number || saved.country !== v.country || saved.region !== v.region;
-  if (number && taxChanged && rules && rules.length > 0) {
+  // ★A FIELD THAT IS NOT DRAWN NEVER BLOCKS A SAVE: a country with no tax number here (the US) draws no field, so a legacy number on file is not this form's to refuse when only the state moves.
+  //  A moved country or state re-checks the number only where the country HAS a tax number (the GSTIN must agree with the state).
+  const numberChanged = !saved || normalizeTaxNumber(saved.country, saved.taxNumber) !== number;
+  const moved = !saved || saved.country !== v.country || saved.region !== v.region;
+  if (number && (numberChanged || (moved && !!rule?.taxId)) && rules && rules.length > 0) {
     if (!v.country.trim()) e.taxNumber = "Choose the country first, so the number can be checked.";
     else if (!rule) {
       // no rule for this country: nothing to check it by here; the api decides
@@ -184,6 +189,7 @@ export function firstError(e: GeneralErrors): GeneralField | null {
 /** What `GET /v1/dashboard/org` gives the form (the fields it reads). */
 export interface GeneralSource {
   name?: string | null;
+  businessType?: string | null;
   websiteUrl?: string | null;
   taxonomy?: { sectors?: string[] } | null;
   location?: { country?: string } | null;
@@ -197,6 +203,7 @@ export interface GeneralSource {
 export function initialGeneralValues(o: GeneralSource): GeneralFormValues {
   return {
     name: o.name ?? "",
+    businessType: o.businessType ?? "",
     legalName: o.billing?.legalName ?? "",
     taxNumber: o.billing?.taxNumber ?? "",
     phone: o.contact?.phone ?? "",
@@ -223,13 +230,15 @@ export function buildGeneralUpdate(v: GeneralFormValues, init: GeneralFormValues
   const body: Record<string, unknown> = {};
   const t = (s: string) => s.trim();
   if (t(v.name) !== t(init.name)) body.name = t(v.name);
+  if (t(v.businessType) !== t(init.businessType)) body.businessType = t(v.businessType);
   if (t(v.legalName) !== t(init.legalName)) body.legalName = t(v.legalName);
   const numberNow = normalizeTaxNumber(v.country, v.taxNumber);
   const numberThen = normalizeTaxNumber(init.country, init.taxNumber);
   if (numberNow !== numberThen) body.taxNumber = numberNow;
   const contact: Record<string, string> = {};
   if (t(v.phone) !== t(init.phone)) contact.phone = t(v.phone);
-  if (t(v.email).toLowerCase() !== t(init.email).toLowerCase()) contact.email = t(v.email);
+  // trimmed and compared exactly: the api stores the address lower-cased, and a person who only changed its case is making a change
+  if (t(v.email) !== t(init.email)) contact.email = t(v.email);
   if (Object.keys(contact).length > 0) body.contact = contact;
   if (t(v.website) !== t(init.website)) body.websiteUrl = websiteAddress(v.website);
   if (t(v.whatYouSell) !== t(init.whatYouSell)) body.taxonomy = { sectors: parseWhatYouSell(v.whatYouSell) };

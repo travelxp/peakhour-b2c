@@ -12,6 +12,7 @@ export interface DashboardOrgPlanSummary {
   name?: string;
   /** The signed-in business's own category (FR), and the labelled list the select offers; the api is the one source of the 17. */
   businessCategory?: string;
+  businessType?: string | null;
   businessCategoryOptions?: Array<{ value: string; label: string }>;
   subscription?: {
     /** The org's base row's tier key, or null when no live base row covers

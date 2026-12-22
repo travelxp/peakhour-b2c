@@ -1,9 +1,12 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { RefreshCw } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { ConfirmAction } from "@/components/console/confirm-action";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { TimeZoneCombobox } from "@/components/ui/time-zone-combobox";
 import { api, ApiError } from "@/lib/api";
-import { updateProfile, type UserPreferences } from "@/lib/auth";
+import { updateProfile } from "@/lib/auth";
 import { INDIAN_NUMBER_FORMAT, isIndianFormat } from "@/lib/settings-general";
 import { useAuth } from "@/providers/auth-provider";
 import { deskKeys } from "@/hooks/use-desk-settings";
@@ -83,7 +86,24 @@ const describedBy = (id: string, error?: string, hint?: string) => (error ? `${i
  * values after a save (`onSaved`: the parent keys it). A reader below admin sees the same page read only, with the phone masked by the api, and no Save.
  * The time zone is the BUSINESS's (one value for Posts, reports and quiet hours; owner or admin). The number format is the signed-in person's own preference. One Save.
  */
-export function GeneralForm({ org, rules, currency, businessName, onSaved }: { org: DashboardOrgPlanSummary; rules: readonly GeneralCountryRule[]; currency: string | null; businessName: string; onSaved: () => void }) {
+export function GeneralForm({
+  org,
+  rules,
+  currency,
+  businessName,
+  onSaved,
+  categoryLabel = null,
+  canChangeCategory = false,
+}: {
+  org: DashboardOrgPlanSummary;
+  rules: readonly GeneralCountryRule[];
+  currency: string | null;
+  businessName: string;
+  onSaved: () => void;
+  /** The business category in words (it has its own page, so it is shown here and changed there). */
+  categoryLabel?: string | null;
+  canChangeCategory?: boolean;
+}) {
   const uid = useId();
   const queryClient = useQueryClient();
   const { user, refreshUser, business: biz } = useAuth();
@@ -107,6 +127,8 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
   const [errors, setErrors] = useState<GeneralErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [rescanOpen, setRescanOpen] = useState(false);
+  const [rescanning, setRescanning] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
   // THE BUSINESS'S zone (owner or admin), one value for Posts, reports and quiet hours: never the signed-in person's own
@@ -159,7 +181,8 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
           name: user.name,
           preferences: {
             ...(user.preferences ?? {}),
-            numberFormat: indian ? (INDIAN_NUMBER_FORMAT as UserPreferences["numberFormat"]) : user.preferences?.numberFormat === INDIAN_NUMBER_FORMAT ? undefined : user.preferences?.numberFormat,
+            // ★SWITCHING IT OFF SENDS null: an absent key would be dropped on the wire and the spread above would put the stored en-IN straight back
+            numberFormat: indian ? INDIAN_NUMBER_FORMAT : user.preferences?.numberFormat === INDIAN_NUMBER_FORMAT ? null : user.preferences?.numberFormat,
           },
         });
         await refreshUser();
@@ -183,6 +206,28 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
     }
   }
 
+  // Re-scan my catalogue: the category, the type and what you sell are read again from the synced products. The page refetches after it; what was typed and not saved here stays as typed.
+  async function rescan() {
+    setRescanning(true);
+    try {
+      const r = await api.post<{ grounded: boolean; reason?: string; businessCategory?: string; productCount?: number }>("/v1/dashboard/reground-catalog");
+      if (r?.grounded) {
+        await queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === DASHBOARD_ORG_KEY });
+        const cat = r.businessCategory ? ` — ${r.businessCategory.replace(/_/g, " ")}` : "";
+        toast.success(`Updated from your ${r.productCount ?? ""} products${cat}`.replace("  ", " "));
+      } else if (r?.reason === "empty_catalog") {
+        toast.error("No products synced yet. Sync your store first, then re-scan.");
+      } else {
+        toast.message("Nothing to update from your catalogue right now.");
+      }
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Re-scan failed. Please try again.");
+    } finally {
+      setRescanning(false);
+      setRescanOpen(false);
+    }
+  }
+
   const ro = !canEdit;
   const taxId = rule?.taxId ?? null;
   return (
@@ -202,13 +247,35 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
         }}
       >
         <Card>
-          <CardHeader>
+          <CardHeader className="flex-row items-center justify-between gap-2">
             <CardTitle>Business details</CardTitle>
+            {canEdit ? (
+              <Button type="button" size="sm" variant="ghost" className="gap-1.5 text-muted-foreground" disabled={rescanning} title="Read your category, type and what you sell again from your synced products" onClick={() => setRescanOpen(true)}>
+                <RefreshCw aria-hidden className={`h-3.5 w-3.5 ${rescanning ? "animate-spin" : ""}`} />
+                {rescanning ? "Scanning…" : "Re-scan my catalogue"}
+              </Button>
+            ) : null}
           </CardHeader>
           <CardContent className="grid gap-4">
             <Field id={id("name")} label="Business name" hint="Shown in posts, replies and on Google." error={errors.name}>
               <Input id={id("name")} value={v.name} disabled={ro} maxLength={256} aria-invalid={!!errors.name} aria-describedby={describedBy(id("name"), errors.name, "x")} onChange={(e) => set("name", e.target.value)} />
             </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <p className="text-sm font-medium">Category</p>
+                <p className="flex items-center gap-2 text-sm" data-testid="category-row">
+                  {categoryLabel ?? <span className="text-muted-foreground">Not set yet</span>}
+                  {canChangeCategory ? (
+                    <Link href="/dashboard/growth/campaigns/audiences/business" className="text-xs font-normal underline underline-offset-2">
+                      Edit
+                    </Link>
+                  ) : null}
+                </p>
+              </div>
+              <Field id={id("businessType")} label="Type" hint="What kind of business it is, in your words." error={errors.businessType}>
+                <Input id={id("businessType")} value={v.businessType} disabled={ro} maxLength={120} aria-describedby={describedBy(id("businessType"), errors.businessType, "x")} onChange={(e) => set("businessType", e.target.value)} />
+              </Field>
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field id={id("legalName")} label="Legal name" hint="Printed on your invoices. Used on invoices for all your businesses." error={errors.legalName}>
                 <Input id={id("legalName")} value={v.legalName} disabled={ro} maxLength={256} aria-describedby={describedBy(id("legalName"), errors.legalName, "x")} onChange={(e) => set("legalName", e.target.value)} />
@@ -348,6 +415,18 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
           <span className="text-xs text-muted-foreground">Changes apply to {businessName} only.</span>
         </div>
       </form>
+      <ConfirmAction
+        open={rescanOpen}
+        onOpenChange={setRescanOpen}
+        title="Re-scan your catalogue?"
+        what="Peakhour reads your synced products again and may change your category, your type and what you sell. Your name, address and tax details are not touched. What you have typed here and not saved stays as you typed it."
+        stops="It is quick, and you can edit anything it changes."
+        cost="No Peaks are used."
+        confirmLabel="Re-scan"
+        cancelLabel="Not now"
+        pending={rescanning}
+        onConfirm={() => void rescan()}
+      />
     </div>
   );
 }

@@ -23,11 +23,11 @@ const GB: GeneralCountryRule = {
   regions: [{ code: "ENG", name: "England" }],
   taxId: { kind: "vat", field: "vatId", label: "VAT number", example: "GB123456789", pattern: "^GB(?:[0-9]{9}|[0-9]{12})$", hint: "" },
 };
-const US: GeneralCountryRule = { code: "US", name: "United States", postalLabel: "ZIP code", postalExample: "94103", postalPattern: "^[0-9]{5}(?:-[0-9]{4})?$", regionLabel: "State", regions: [{ code: "TX", name: "Texas" }], taxId: null };
+const US: GeneralCountryRule = { code: "US", name: "United States", postalLabel: "ZIP code", postalExample: "94103", postalPattern: "^[0-9]{5}(?:-[0-9]{4})?$", regionLabel: "State", regions: [{ code: "TX", name: "Texas" }, { code: "OH", name: "Ohio" }], taxId: null };
 const RULES = [IN, GB, US];
 
 const base: GeneralFormValues = {
-  name: "Table Story · Kochi", legalName: "Table Story Foods Pvt Ltd", taxNumber: "32AAKCT4417M1Z6", phone: "+91 484 5550 210", email: "hello@tablestory.in", website: "tablestory.in",
+  name: "Table Story · Kochi", businessType: "Spice shop", legalName: "Table Story Foods Pvt Ltd", taxNumber: "32AAKCT4417M1Z6", phone: "+91 484 5550 210", email: "hello@tablestory.in", website: "tablestory.in",
   whatYouSell: "Kerala spices, spice gift boxes", street: "14/220 Panampilly Avenue", street2: "", city: "Kochi", postalCode: "682036", region: "Kerala", country: "IN",
 };
 
@@ -95,7 +95,7 @@ describe("small pieces", () => {
 
 describe("buildGeneralUpdate: only what changed", () => {
   const saved = initialGeneralValues({
-    name: "Table Story · Kochi", websiteUrl: "https://tablestory.in", taxonomy: { sectors: ["Kerala spices", "spice gift boxes"] }, location: { country: "IN" },
+    name: "Table Story · Kochi", businessType: "Spice shop", websiteUrl: "https://tablestory.in", taxonomy: { sectors: ["Kerala spices", "spice gift boxes"] }, location: { country: "IN" },
     address: { line1: "14/220 Panampilly Avenue", city: "Kochi", region: "Kerala", postalCode: "682036", country: "IN" }, canEditGeneral: true,
     contact: { phone: "+91 484 5550 210", phoneMasked: "+91 484 •••• 210", email: "hello@tablestory.in" },
     billing: { legalName: "Table Story Foods Pvt Ltd", taxNumber: "32AAKCT4417M1Z6", taxLabel: "GSTIN", billingEmail: null },
@@ -164,5 +164,38 @@ describe("hasChanges", () => {
     expect(hasChanges(base, base)).toBe(false);
     expect(hasChanges({ ...base, taxNumber: "32aakct 4417 m1z6" }, base)).toBe(false);
     expect(hasChanges({ ...base, city: "Kozhikode" }, base)).toBe(true);
+  });
+});
+
+describe("round 3: only what is drawn can block a save", () => {
+  const usSaved: GeneralFormValues = { ...base, country: "US", region: "Texas", postalCode: "73301", taxNumber: "32AAKCT4417M1Z6", street: "1 Main St", city: "Austin" };
+  it("a US region change with a legacy tax number on file saves: no tax field is drawn for the US", () => {
+    expect(checkGeneralForm({ ...usSaved, region: "Ohio" }, RULES, usSaved)).toEqual({});
+    expect(checkGeneralForm(usSaved, RULES, usSaved)).toEqual({});
+  });
+  it("a number typed for a country with no tax number is still refused, because the person changed it", () => {
+    expect(checkGeneralForm({ ...usSaved, taxNumber: "123" }, RULES, usSaved).taxNumber).toMatch(/no tax number/);
+  });
+  it("an India GSTIN is re-checked against the state when the state moves", () => {
+    const saved = { ...base };
+    expect(checkGeneralForm({ ...base, region: "Karnataka" }, RULES, saved).taxNumber).toMatch(/must match/);
+  });
+});
+
+describe("round 3: what an India save sends", () => {
+  it("a GSTIN saved with the address sends the region beside it, and an India form with no region is refused before anything is sent", () => {
+    const edited = { ...base, taxNumber: "29AAKCT4417M1Z8", region: "Karnataka", postalCode: "560001", city: "Bengaluru" };
+    const body = buildGeneralUpdate(edited, base) as { taxNumber?: string; address?: { region?: string; country: string } };
+    expect(body.taxNumber).toBe("29AAKCT4417M1Z8");
+    expect(body.address).toMatchObject({ region: "Karnataka", country: "IN" });
+    expect(checkGeneralForm({ ...edited, region: "" }, RULES, base).region).toMatch(/^Choose a state/);
+  });
+  it("the type is sent only when it changed", () => {
+    expect(buildGeneralUpdate(base, base)).toEqual({});
+    expect(buildGeneralUpdate({ ...base, businessType: "Tea merchant" }, base)).toEqual({ businessType: "Tea merchant" });
+  });
+  it("emails compare trimmed and exactly: a change of case is a change, spaces are not", () => {
+    expect(buildGeneralUpdate({ ...base, email: "  hello@tablestory.in " }, base)).toEqual({});
+    expect(buildGeneralUpdate({ ...base, email: "Hello@tablestory.in" }, base)).toEqual({ contact: { email: "Hello@tablestory.in" } });
   });
 });

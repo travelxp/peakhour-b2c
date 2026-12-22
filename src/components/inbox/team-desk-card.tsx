@@ -13,7 +13,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { useDeskSettings, useDeskTags, useDeskTeam, useSaveDeskSettings, useTagAdmin } from "@/hooks/use-inbox-desk";
 import { useInsights } from "@/hooks/use-insights";
 import { actionError } from "@/lib/inbox-customer";
-import { useAuth } from "@/providers/auth-provider";
+import { useWhenZone } from "@/hooks/use-when-zone";
 import {
   AWAY_MAX,
   AUTO_CLOSE_MAX_DAYS,
@@ -457,7 +457,6 @@ export function TagManagerView({
 }
 
 export function TeamDeskCard({ role }: { role: string | null }) {
-  const { user } = useAuth();
   const settings = useDeskSettings();
   const team = useDeskTeam();
   const tags = useDeskTags();
@@ -467,8 +466,8 @@ export function TeamDeskCard({ role }: { role: string | null }) {
   const insights = useInsights();
   const topics = useMemo(() => (insights.data?.items ?? []).map((i) => ({ key: i.key, title: i.title })), [insights.data]);
   const canEdit = canManageDesk(role);
-  // ★DEFAULTS TO THE PERSON'S OWN Settings > Preferences TIMEZONE, then the browser's, for a business that has set none
-  const fallbackZone = user?.preferences?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  // ★DEFAULTS TO THE BUSINESS'S zone (Settings > General), then its country's, then the browser's, for team hours that have set none: there is no personal zone
+  const fallbackZone = useWhenZone() ?? "UTC";
   const [edited, setEdited] = useState<DeskForm | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tagError, setTagError] = useState<string | null>(null);

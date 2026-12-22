@@ -1,0 +1,27 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { deskKeys } from "@/hooks/use-desk-settings";
+import { useDashboardOrg } from "@/hooks/use-dashboard-org";
+import { api } from "@/lib/api";
+import type { TeamZoneResponse } from "@/lib/inbox-desk";
+import { resolveBusinessZone } from "@/lib/business-zone";
+import { useAuth } from "@/providers/auth-provider";
+
+/**
+ * The zone a screen reads "today" and clock times in: the BUSINESS's (the same `/team-zone` query the Inbox uses, cached once), then a default for the business's country, then the browser's.
+ * Nobody has a personal zone: Settings > General's picker is the business's, and it is the one value. (Drive's `useBusinessZone` is the held-zone variant for a line that must never be empty.)
+ */
+export function useWhenZone(): string | null {
+  const { business } = useAuth();
+  const q = useQuery({
+    queryKey: deskKeys.zone(business?._id ?? "none"),
+    queryFn: () => api.get<TeamZoneResponse>("/v1/inbox-desk/team-zone"),
+    enabled: Boolean(business?._id),
+    staleTime: 30_000,
+  });
+  const org = useDashboardOrg().data;
+  const country = org?.address?.country ?? org?.location?.country ?? null;
+  const browser = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : null;
+  return resolveBusinessZone(q.data?.businessTimeZone, country, browser);
+}

@@ -26,6 +26,7 @@ import { SubscriptionCard } from "./_components/subscription-card";
 import { PaymentMethodCard } from "./_components/payment-method-card";
 import { InvoiceDetailsCard, checkInvoiceDetails, detailsOf, type InvoiceDetailsValues } from "./_components/invoice-details-card";
 import { InvoicesCard } from "./_components/invoices-card";
+import { KeyedByBusiness } from "@/components/dashboard/keyed-by-business";
 
 const DATE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
 const TITLE = "Billing";
@@ -37,7 +38,16 @@ const DESCRIPTION = "Your subscription, how you pay, and your invoices.";
  * "Subscription", never "plan". The trial note lives here and in the account menu, not in a header badge. Buy Peaks opens the existing Peaks page. Cancel subscription
  * is the owner's, with one confirm that says what stops and when, and runs through the existing billing engine. A Shopify-billed subscription is shown as Shopify's.
  */
+/** The page is keyed by the business, so a switch gives the invoice-details form a fresh start: nothing typed for one business is saved to another. */
 export default function BillingPage() {
+  return (
+    <KeyedByBusiness>
+      <BillingPageBody />
+    </KeyedByBusiness>
+  );
+}
+
+function BillingPageBody() {
   const queryClient = useQueryClient();
   const { formatDate, formatNumber } = useLocale();
   const date = (iso: string | null | undefined) => (iso ? formatDate(iso, DATE) : "");
@@ -117,7 +127,7 @@ export default function BillingPage() {
   const rule = ruleFor(rulesQ.data, country);
   const changed =
     details.legalName.trim() !== saved.legalName.trim() ||
-    details.billingEmail.trim().toLowerCase() !== saved.billingEmail.trim().toLowerCase() ||
+    details.billingEmail.trim() !== saved.billingEmail.trim() ||
     normalizeTaxNumber(country ?? "", details.taxNumber) !== normalizeTaxNumber(country ?? "", saved.taxNumber);
 
   const save = () => {
@@ -126,7 +136,7 @@ export default function BillingPage() {
     if (Object.keys(found).length > 0) return;
     const body: { legalName?: string; taxNumber?: string; billingEmail?: string } = {};
     if (details.legalName.trim() !== saved.legalName.trim()) body.legalName = details.legalName.trim();
-    if (details.billingEmail.trim().toLowerCase() !== saved.billingEmail.trim().toLowerCase()) body.billingEmail = details.billingEmail.trim();
+    if (details.billingEmail.trim() !== saved.billingEmail.trim()) body.billingEmail = details.billingEmail.trim();
     if (normalizeTaxNumber(country ?? "", details.taxNumber) !== normalizeTaxNumber(country ?? "", saved.taxNumber)) body.taxNumber = details.taxNumber.trim();
     saveProfile.mutate(body, {
       onSuccess: () => {
@@ -167,7 +177,9 @@ export default function BillingPage() {
   // A failed read is an error with a way to retry, never an empty list or a card that reads as "no add-ons" / "no payment method"
   const readFailed = (summaryQ.isError && !summaryQ.data) || (ordersQ.isError && !ordersQ.data);
   const noTaxNumber = !!rule && !rule.taxId;
-  const cancelNote = card.cancelProductKey && !card.canCancel ? "Only the owner can cancel the subscription." : null;
+  // a Shopify-billed subscription is cancelled in the Shopify admin (the card says so): nothing here offers to cancel it
+  const shopifyBilled = card.billedBy === "shopify";
+  const cancelNote = card.cancelProductKey && !card.canCancel && !shopifyBilled ? "Only the owner can cancel the subscription." : null;
 
   return (
     <PageShell width="narrow">
@@ -234,7 +246,7 @@ export default function BillingPage() {
           <Button disabled={saveProfile.isPending || !changed || manageNote !== null} onClick={save}>
             {saveProfile.isPending ? "Saving" : "Save"}
           </Button>
-          {card.cancelProductKey ? (
+          {card.cancelProductKey && !shopifyBilled ? (
             <Button variant="ghost" disabled={!card.canCancel || cancel.isPending} title={cancelNote ?? undefined} onClick={() => setConfirming(true)}>
               Cancel subscription
             </Button>
