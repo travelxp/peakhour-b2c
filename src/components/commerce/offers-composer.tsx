@@ -151,7 +151,7 @@ function ComposerBody({ business }: { business: string | null }) {
     openId.current = null;
     setSessionSaved(true);
   };
-  // known-saved is forgotten only once a requote has priced the session again (it was answered, so no row exists), never before
+  // known-saved is forgotten on any preview answer for this session, whether a requote (with or without reopen) or a refine: a preview means no saved row exists; never before one
   const forgetKnownSaved = () => {
     knownSavedRef.current = false;
   };
@@ -355,6 +355,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const [heldNote, setHeldNote] = useState<string | null>(null);
   // the polled failed offer's own reason, and whether we are closing it
   const [failedNote, setFailedNote] = useState<{ text: string | null; ended: boolean }>({ text: null, ended: true });
+  // after a free retry was refused for want of a price and the session was priced again, the merchant is told the earlier press saved nothing
+  const [earlier, setEarlier] = useState(false);
   const [paid, setPaid] = useState(false);
   // a short wait after "still starting from your earlier press": Approve stays off for a few seconds
   const [cool, setCool] = useState(false);
@@ -557,6 +559,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const go = () => {
     if (inFlight.current) return;
     inFlight.current = true;
+    setEarlier(false);
     setError(null);
     // What is sent: a retry of a row we KNOW exists (rowId or paid) sends the shown token (the api ignores it for a saved row, which is resumed WITHOUT runChargedTask and can never charge) and ignores `lapsed`.
     // A retry with no known row sends NO token: if the session has no row the api answers QUOTE_REQUIRED, the card is priced again and the merchant sees the priced Approve before anything is charged, so "Trying again costs no Peaks." stays true.
@@ -609,7 +612,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
             // priced down like the first press: if the fresh price cannot be had either, Approve stays off with the unpriced line
             setPriceDown(e.message || PRICE_DOWN);
             setError(null);
-            onRequote((ok) => { if (ok) setPriceDown(null); }, true);
+            onRequote((ok) => { if (ok) { setPriceDown(null); setEarlier(true); } }, true);
             return;
           }
           if (e instanceof ApiError && e.code === "PRICE_UNAVAILABLE") {
@@ -685,7 +688,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               setHeldNote(null);
               setRetrying(false);
               setError("The price needs refreshing.");
-              onRequote((ok) => { if (ok) setError(null); }, true);
+              onRequote((ok) => { if (ok) { setError(null); setEarlier(true); } }, true);
               return;
             }
             // the clashes or numbers moved: the card takes the current preview (so the next Try again sends the current ids) and stays on retry
@@ -808,6 +811,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={onClosed}>Close</Button>
         </p>
       )}
+      {earlier && shownPhase === null && price.available !== false && priceDown === null && <p role="status" data-slot="composer-earlier" className="text-sm">Your earlier press did not save this offer. Nothing was charged. Approve it at the price shown.</p>}
       {shownPhase !== "setup" && shownPhase !== "failed" && shownPhase !== "held" && shownPhase !== "retry" && (price.available === false || priceDown !== null) && <p role="status" data-slot="composer-unpriced" className="flex flex-wrap items-center gap-2 text-sm"><span>{priceDown ?? PRICE_DOWN}</span><Button size="sm" variant="outline" disabled={requoting || busy || pending} onClick={() => { setError(null); onRequote((ok) => { if (ok) setPriceDown(null); }); }}>{requoting ? "Updating…" : "Get a fresh price"}</Button></p>}
       {shownPhase !== "setup" && shownPhase !== "failed" && shownPhase !== "held" && (
         <div className="flex flex-wrap items-center gap-2">

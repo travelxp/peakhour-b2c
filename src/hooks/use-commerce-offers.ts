@@ -251,7 +251,7 @@ export function goneApproveError(e: unknown, sessionId: string, abandon: (sessio
 }
 
 /** Approve: the only charge, under the signed quote the preview carried (`x-peaks-quote`), once per press (`Idempotency-Key`). Refreshes the lists when it has answered. */
-type ApproveVars = { sessionId: string; quoteToken: string | null; seenConflictIds: string[]; /** SO6: a retry reuses its own key so the press is one press */ actionKey?: Record<string, string>; /** The Peaks the card showed, for a toast when the answer carries no figure. */ quotedPeaks?: number };
+type ApproveVars = { sessionId: string; quoteToken: string | null; seenConflictIds: string[]; /** SO6: a retry reuses its own key so the press is one press */ actionKey?: Record<string, string>; /** The Peaks the card showed, for a toast when the answer carries no figure. */ quotedPeaks?: number; /** Set by the hook itself: this press's own number. */ pressNo?: number };
 export function useComposeApprove() {
   const store = useActiveStore();
   const refresh = useRefreshAfterWrite();
@@ -266,7 +266,8 @@ export function useComposeApprove() {
   const alive = useRef(true);
   // per press (keyed by its variables object): did the card's own per-call callbacks run, and was the gone case told. react-query's query-core runs the per-call callbacks synchronously in its #dispatch,
   // right after this hook's onSettled resolves; they are dropped only if the card unmounted before that. Each press has its own entry, so a later press never reads an earlier one's flags.
-  const presses = useRef(new WeakMap<object, { handled: boolean; done: boolean }>());
+  const pressNo = useRef(0);
+  const presses = useRef(new Map<number, { handled: boolean; done: boolean }>());
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -278,7 +279,8 @@ export function useComposeApprove() {
       api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...(actionKey ?? newActionKey()), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
     // decided AFTER the lists are refreshed: a card that unmounts during the refresh is gone too
     onSettled: async (r, e, v) => {
-      const mine = presses.current.get(v) ?? { handled: false, done: false };
+      const mine = (v.pressNo !== undefined ? presses.current.get(v.pressNo) : undefined) ?? { handled: false, done: false };
+      if (v.pressNo !== undefined) setTimeout(() => presses.current.delete(v.pressNo!), 1000);
       const gone = () => {
         if (mine.done) return;
         mine.done = true;
@@ -295,10 +297,12 @@ export function useComposeApprove() {
     },
   });
   const baseMutate = mutation.mutate;
+  const baseMutateAsync = mutation.mutateAsync;
   const mutate = useCallback<typeof baseMutate>((vars, opts) => {
     const mine = { handled: false, done: false };
-    presses.current.set(vars, mine);
-    baseMutate(vars, {
+    const no = ++pressNo.current;
+    presses.current.set(no, mine);
+    baseMutate({ ...vars, pressNo: no }, {
       ...opts,
       onSuccess: (...a) => {
         mine.handled = true;
@@ -310,7 +314,14 @@ export function useComposeApprove() {
       },
     });
   }, [baseMutate]);
-  return { ...mutation, mutate };
+  // mutateAsync has no per-call callbacks: the answer reaches the caller itself, so it is a press that is always handled
+  const mutateAsync = useCallback<typeof baseMutateAsync>((vars, opts) => {
+    const mine = { handled: true, done: false };
+    const no = ++pressNo.current;
+    presses.current.set(no, mine);
+    return baseMutateAsync({ ...vars, pressNo: no }, opts);
+  }, [baseMutateAsync]);
+  return { ...mutation, mutate, mutateAsync };
 }
 
 /** A fresh preview, and so a fresh signed price, for the open offer. Free, and it uses none of the offer's changes. */
