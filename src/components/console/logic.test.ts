@@ -28,6 +28,12 @@ describe("sortRows", () => {
     expect(sortRows(rows, col, "desc").map((r) => r.n)).toEqual([9, 5, 2, null]);
     expect(sortRows(rows, col, "asc").map((r) => r.n)).toEqual([2, 5, 9, null]);
   });
+  it("★a group keeps its rows apart in BOTH directions: the second group stays below the first, each ordered inside itself", () => {
+    const mixed = [{ n: 3, lead: 1 }, { n: 7, lead: 0 }, { n: 1, lead: 1 }, { n: 2, lead: 0 }];
+    const grouped = { key: "n", header: "N", numeric: true, group: (r: { lead: number }) => r.lead };
+    expect(sortRows(mixed, grouped, "desc").map((r) => r.n)).toEqual([7, 2, 3, 1]);
+    expect(sortRows(mixed, grouped, "asc").map((r) => r.n)).toEqual([2, 7, 1, 3]);
+  });
   it("sorts strings through sortValue and returns rows untouched without a column", () => {
     const named = [{ a: "b" }, { a: "a" }];
     expect(sortRows(named, { key: "a", header: "A", sortValue: (r) => r.a }, "asc").map((r) => r.a)).toEqual(["a", "b"]);

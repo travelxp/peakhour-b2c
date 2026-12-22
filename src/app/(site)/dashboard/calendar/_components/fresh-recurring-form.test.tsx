@@ -20,9 +20,9 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 // The editor's cadence list sits in a closed dropdown, so the form's choice of cadences is read from what it passes down.
 vi.mock("@/components/scheduler/recurring-schedule-editor", () => ({
-  RecurringScheduleEditor: ({ freqs }: { freqs?: readonly string[] }) => {
+  RecurringScheduleEditor: ({ freqs, zoneHidden }: { freqs?: readonly string[]; zoneHidden?: boolean }) => {
     h.editorFreqs.push(freqs);
-    return <div data-testid="editor" />;
+    return <div data-testid="editor" data-zone-hidden={zoneHidden ? "yes" : "no"} />;
   },
 }));
 vi.mock("@/components/brand/channel-icon", () => ({ ChannelIconCompact: ({ channel }: { channel: string }) => <span data-icon={channel} /> }));
@@ -152,7 +152,7 @@ describe("the rule card", () => {
   });
   const panel = async (rules: RecurringRuleDto[]) => {
     h.list.mockResolvedValue({ rules });
-    h.get.mockImplementation(async (url: string) => (url === "/v1/content/auto-write" ? status() : { integrations: [] }));
+    h.get.mockImplementation(async (url: string) => (url === "/v1/content/auto-write" ? status() : url.includes("team-zone") ? ZONE : { integrations: [] }));
     mount(<RecurringPanel />);
     await flush();
     await flush();
@@ -193,6 +193,50 @@ describe("the rule card", () => {
   });
 });
 
+const ZONE = { businessTimeZone: "Asia/Kolkata", hoursTimeZone: "Asia/Kolkata", zoneSource: "chosen" };
+
+describe("the business zone gates the form (TZONE review)", () => {
+  const typeInto = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+    act(() => void el.dispatchEvent(new Event("input", { bubbles: true })));
+  };
+  const openWith = async (zone: () => Promise<unknown>) => {
+    const mod = await import("./fresh-recurring-form");
+    h.get.mockImplementation(async (url: string) => (url === "/v1/content/auto-write" ? status() : url.includes("team-zone") ? zone() : { integrations: [{ provider: "linkedin_content", connected: true }] }));
+    mount(<mod.FreshRecurringForm onDone={vi.fn()} />);
+    await flush();
+    await flush();
+    typeInto(host.querySelector("#fresh-name") as HTMLInputElement, "Tuesday tip");
+    typeInto(host.querySelector("#fresh-topic") as HTMLTextAreaElement, "A cooking tip");
+    act(() => (host.querySelector('button[role="checkbox"][aria-label="LinkedIn"]') as HTMLElement).click());
+  };
+  it("a zone that cannot be read says so with a Retry, and nothing can be created under UTC", async () => {
+    await openWith(() => Promise.reject(new Error("blip")));
+    expect(q("zone-gate-failed")).not.toBeNull();
+    expect((q("fresh-submit") as HTMLButtonElement).disabled).toBe(true);
+    expect(h.create).not.toHaveBeenCalled();
+  });
+  it("the zone name beside the time is hidden until the zone is known, and shown after", async () => {
+    await openWith(() => Promise.reject(new Error("blip")));
+    expect(q("editor")!.getAttribute("data-zone-hidden")).toBe("yes");
+  });
+  it("a business with no zone is asked to choose one, and cannot create either", async () => {
+    await openWith(async () => ({ businessTimeZone: null, hoursTimeZone: null, zoneSource: null }));
+    expect(q("zone-gate-unset")).not.toBeNull();
+    expect((q("fresh-submit") as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("a known zone lets it through and the rule carries that zone", async () => {
+    await openWith(async () => ZONE);
+    expect(q("editor")!.getAttribute("data-zone-hidden")).toBe("no");
+    expect(q("zone-gate-failed")).toBeNull();
+    expect((q("fresh-submit") as HTMLButtonElement).disabled).toBe(false);
+    h.create.mockResolvedValue({});
+    await act(async () => q("fresh-submit")!.click());
+    expect(h.create.mock.calls[0]![0].timezone).toBe("Asia/Kolkata");
+  });
+});
+
 describe("the form as a whole (reads the connections, creates the rule)", () => {
   const typeInto = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -201,7 +245,7 @@ describe("the form as a whole (reads the connections, creates the rule)", () => 
   };
   const open = async (integrations: Array<Record<string, unknown>>) => {
     const mod = await import("./fresh-recurring-form");
-    h.get.mockImplementation(async (url: string) => (url === "/v1/content/auto-write" ? status() : { integrations }));
+    h.get.mockImplementation(async (url: string) => (url === "/v1/content/auto-write" ? status() : url.includes("team-zone") ? ZONE : { integrations }));
     mount(<mod.FreshRecurringForm onDone={vi.fn()} />);
     await flush();
     await flush();

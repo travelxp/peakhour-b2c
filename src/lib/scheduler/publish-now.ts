@@ -1,6 +1,5 @@
 import { ApiError } from "@/lib/api";
 import { channelName } from "@/lib/channel-catalogue";
-import { detectTimezone } from "./format";
 import { scheduler } from "./client";
 import type { KeyKeeper } from "./idempotency-key";
 import type { CommitPlanRequest, ScheduledItemDto } from "./types";
@@ -172,19 +171,19 @@ export async function sendNow(planId: string, entry: NowEntry): Promise<NowEntry
 }
 
 /** The commit body for "now": this minute. Built once per post and reused on a retry, so the time never moves. */
-export function nowBody(args: { title?: string | undefined; source: CommitPlanRequest["source"]; channels: CommitPlanRequest["channels"]; /** The zone of the caller's own team clock; this browser's zone when the page has none. */ timezone?: string | undefined }): CommitPlanRequest {
+export function nowBody(args: { title?: string | undefined; source: CommitPlanRequest["source"]; channels: CommitPlanRequest["channels"]; /** ★REQUIRED (TZONE review): the business zone the caller read for this business. There is no held fallback: a post made under a guessed UTC goes out on the wrong clock. */ timezone: string }): CommitPlanRequest {
   return {
     ...(args.title ? { title: args.title } : {}),
     source: args.source,
     channels: args.channels,
     staggerStrategy: "synchronized",
     canonicalScheduledAtUtc: new Date().toISOString(),
-    timezone: args.timezone ?? detectTimezone(),
+    timezone: args.timezone,
   };
 }
 
 /** Commit the post for this minute (under the keeper's key) and name each item by its channel. Throws what the api refused with. */
-export async function commitNow(args: { fingerprint: string; keeper: KeyKeeper; title?: string | undefined; source: CommitPlanRequest["source"]; channels: CommitPlanRequest["channels"]; timezone?: string | undefined }): Promise<NowPlan> {
+export async function commitNow(args: { fingerprint: string; keeper: KeyKeeper; title?: string | undefined; source: CommitPlanRequest["source"]; channels: CommitPlanRequest["channels"]; timezone: string }): Promise<NowPlan> {
   const { key, body } = args.keeper.claim(args.fingerprint, () => nowBody(args));
   const plan = await scheduler.commitPlan(body, { idempotencyKey: key });
   // known: the next post is a new post

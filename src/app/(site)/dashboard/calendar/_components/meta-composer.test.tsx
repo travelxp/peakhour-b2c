@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   pick: { current: null as null | ((assets: { id: string; url: string; mime: string; name?: string }[]) => void) },
 }));
 
+const zone = vi.hoisted(() => ({ v: { zone: "Asia/Kolkata" as string | null, ready: true, failed: false, unset: false, retry: () => {} } }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => zone.v, useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("@/lib/scheduler/client", () => ({
   scheduler: { commitPlan: h.commitPlan, publishItemNow: h.publishItemNow, listItems: h.listItems },
 }));
@@ -91,6 +93,7 @@ async function click(b: HTMLButtonElement) {
 }
 
 beforeEach(() => {
+  zone.v = { zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: () => {} };
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -101,6 +104,25 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+});
+
+describe("MetaComposer: the business zone (TZONE review)", () => {
+  it("Publish now is dated on the business zone it read", async () => {
+    zone.v = { ...zone.v, zone: "Asia/Dubai" };
+    mount("threads", "Posting to @acme");
+    type("New batch out of the oven");
+    await click(button(/Publish now/));
+    expect(h.commitPlan.mock.calls[0]![0].timezone).toBe("Asia/Dubai");
+  });
+  it("★with the zone not read, Publish now waits and the note says why: nothing is committed under UTC", async () => {
+    zone.v = { zone: null, ready: false, failed: true, unset: false, retry: vi.fn() };
+    mount("threads", "Posting to @acme");
+    type("New batch out of the oven");
+    expect(button(/Publish now/).disabled).toBe(true);
+    expect(host.querySelector('[data-testid="zone-gate-failed"]')).not.toBeNull();
+    await click(button(/Publish now/));
+    expect(h.commitPlan).not.toHaveBeenCalled();
+  });
 });
 
 describe("MetaComposer", () => {

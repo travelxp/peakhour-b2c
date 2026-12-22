@@ -1,5 +1,8 @@
 "use client";
 
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { ZoneGateNote } from "@/components/shared/zone-gate-note";
+import { toWallInput, wallToInstant } from "@/lib/zoned-time";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -70,14 +73,6 @@ const PromoSuggestions = dynamic(() => import("@/components/commerce/promo-sugge
 const PromoInsights = dynamic(() => import("@/components/commerce/promo-suggestions").then((m) => m.PromoInsights), { ssr: false });
 const PromoLearning = dynamic(() => import("@/components/commerce/promo-suggestions").then((m) => m.PromoLearning), { ssr: false });
 const HowPeakhourSuggests = dynamic(() => import("@/components/commerce/promo-suggestions").then((m) => m.HowPeakhourSuggests), { ssr: false });
-
-/** An ISO time as the `datetime-local` input's value, in the browser's own zone. */
-function toLocalInput(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
 
 /** The clock, read when a button is pressed (never while drawing). */
 const nowMs = (): number => Date.now();
@@ -445,6 +440,9 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, startNam
   const [suggestion] = useState<{ id: string; kind: string; angle: string } | null>(() => prefill?.suggestion ?? (initial?.promo?.suggestionId ? { id: initial.promo.suggestionId, kind: initial.promo.kind, angle: initial.promo.angle } : null));
   const [offerCampaignId] = useState<string | undefined>(() => prefill?.offerCampaignId ?? initial?.offerCampaignId ?? undefined);
   const [storeZone] = useState<string | null>(() => prefill?.zone ?? null);
+  // TZONE: the send hour is read on the business zone (the store's own when the suggestion names it), never a held UTC; with neither known the promo waits
+  const zoneState = useBusinessZoneState();
+  const sendZone = storeZone ?? zoneState.zone;
   const [name, setName] = useState(seed?.name ?? startName);
   // the name from a link is read once, as the composer opens
   useEffect(() => {
@@ -462,7 +460,11 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, startNam
   const [productId, setProductId] = useState(seed?.audience.sourceProductId ?? "");
   const [collectionId, setCollectionId] = useState(seed?.audience.collectionId ?? "");
   const [when, setWhen] = useState<"now" | "later">(seed?.scheduledFor ? "later" : "now");
-  const [at, setAt] = useState(seed?.scheduledFor ? toLocalInput(seed.scheduledFor) : "");
+  // ★THE SEND TIME IS A WALL TIME ON THE BUSINESS ZONE (never the browser's): what the person typed is held as typed, and a saved time is shown on that zone once it is known
+  const [typedAt, setAt] = useState<string | null>(null);
+  // the seed is copied on mount (the prefill prop goes null once the draft is saved and read again)
+  const [seedAt] = useState<string | null>(() => seed?.scheduledFor ?? null);
+  const at = typedAt ?? (seedAt && sendZone && !Number.isNaN(new Date(seedAt).getTime()) ? toWallInput(new Date(seedAt), sendZone) : "");
   const [sendLater, setSendLater] = useState(false);
   const [insights, setInsights] = useState<PromoPreviewAnswer | null>(null);
   const insightsM = usePromoPreview();
@@ -528,14 +530,16 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, startNam
     if (kind === "bought_collection" && !collectionId) return "Choose the collection.";
     let scheduledFor: string | null = null;
     if (when === "later") {
-      const d = new Date(at);
-      if (!at || Number.isNaN(d.getTime())) return "Choose when to send it.";
-      if (d.getTime() < nowMs()) return "Choose a time that has not passed.";
-      scheduledFor = d.toISOString();
+      if (!sendZone) return "Choose your business time zone in Settings before you pick a send time.";
+      const iso = at ? wallToInstant(at, sendZone) : null;
+      if (!iso) return "Choose when to send it.";
+      if (new Date(iso).getTime() < nowMs()) return "Choose a time that has not passed.";
+      scheduledFor = iso;
     }
     // PROMOAI: tagged with what produced it and the hour it is set to go, so the learning card can compare promos. A promo written from nothing is "own".
-    const sendHour = hourInZone(scheduledFor ?? new Date().toISOString(), storeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
-    return { name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor, promo: promoTag({ suggestion: suggestion as Parameters<typeof promoTag>[0]["suggestion"], sendHour }), ...(sendLater ? { sendLater: true } : {}), ...(offerCampaignId ? { offerCampaignId } : {}) };
+    // with no zone known the promo goes WITHOUT the send-hour tag (the api takes the tag whole or not at all): a missing tag is better than one on a guessed clock
+    const sendHour = sendZone ? hourInZone(scheduledFor ?? new Date().toISOString(), sendZone) : null; // TZONE: the business zone, never the browser's
+    return { name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor, ...(sendHour !== null ? { promo: promoTag({ suggestion: suggestion as Parameters<typeof promoTag>[0]["suggestion"], sendHour }) } : {}), ...(sendLater ? { sendLater: true } : {}), ...(offerCampaignId ? { offerCampaignId } : {}) };
   }
 
   /** Saves what is on screen as a draft. A draft needs only a name and a template; it is never sent from here. */
@@ -551,7 +555,7 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, startNam
     if (kind === "not_bought_product" && nbDays.trim() !== "" && (!Number.isInteger(nbd) || nbd < 1 || nbd > 365)) return setNotice({ tone: "bad", text: "Choose how many days back, from 1 to 365, or leave it empty for everyone who ever bought. Nothing was sent." });
     const audience: PromoDraft["audience"] = kind === "purchased_recent" || kind === "lapsed_buyers" ? { kind, days } : kind === "bought_product" || kind === "not_bought_product" ? { kind, sourceProductId: productId, ...(kind === "not_bought_product" && nbDays.trim() ? { days: nbd } : {}) } : kind === "bought_collection" ? { kind, collectionId } : { kind };
     saveDraft.mutate(
-      { ...(draftId ? { id: draftId } : {}), name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor: when === "later" && at ? new Date(at).toISOString() : null, ...(suggestion ? { promo: { suggestionId: suggestion.id, kind: suggestion.kind, angle: suggestion.angle } } : {}), ...(offerCampaignId ? { offerCampaignId } : {}) },
+      { ...(draftId ? { id: draftId } : {}), name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor: when === "later" && at && sendZone ? (wallToInstant(at, sendZone) ?? null) : null, ...(suggestion ? { promo: { suggestionId: suggestion.id, kind: suggestion.kind, angle: suggestion.angle } } : {}), ...(offerCampaignId ? { offerCampaignId } : {}) },
       {
         onSuccess: (d) => {
           setDraftId(d.id);
@@ -745,7 +749,8 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, startNam
           <legend className="text-sm font-medium">When</legend>
           <label className="mr-4 text-sm"><input type="radio" name="bc-when" checked={when === "now"} onChange={() => { setWhen("now"); setPreview(null); }} /> Send now</label>
           <label className="text-sm"><input type="radio" name="bc-when" checked={when === "later"} onChange={() => { setWhen("later"); setPreview(null); }} /> Schedule</label>
-          {when === "later" && <Input aria-label="Send at" type="datetime-local" className="mt-1 max-w-xs" value={at} onChange={(e) => { setAt(e.target.value); setPreview(null); }} />}
+          {when === "later" && !sendZone && <ZoneGateNote zone={zoneState} />}
+          {when === "later" && <Input aria-label="Send at" type="datetime-local" className="mt-1 max-w-xs" disabled={!sendZone} value={at} onChange={(e) => { setAt(e.target.value); setPreview(null); }} />}
         </fieldset>
         {preview ? (
           <div className="space-y-1 rounded-lg border p-3" data-broadcast-review>
