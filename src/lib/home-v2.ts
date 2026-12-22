@@ -3,7 +3,7 @@
  * performance tiles a business gets, and where the Setup card goes. No React, so each is unit tested.
  */
 import { deltaOf, type TileDelta } from "@/components/console/tile";
-import type { DoNextJobWire, HomeSetupWire } from "@/lib/api/do-next";
+import type { DoNextJobWire, HomeIdeasWire, HomeSetupWire, IdeaUnlockWire } from "@/lib/api/do-next";
 import type { HomeTilesWire } from "@/lib/api/console-home";
 import { formatStoreMoney } from "@/lib/home-overview";
 
@@ -300,6 +300,31 @@ export function updatedWord(updatedAt: number, now: number): string {
 /** The peaks suffix on an idea button: "Draft it · 45 Peaks" is `Draft it` plus a 45 Peaks tag. */
 export function ideaPrice(peaks: number | null): string | null {
   return peaks === null ? null : `${peaks.toLocaleString("en-US")} Peaks`;
+}
+
+/**
+ * "Peakhour is checking holidays and shopping days in India, your best sellers and stock, and questions customers ask."
+ * The api sends each phrase already cased for the middle of a sentence, so case is never changed here: trim, drop a trailing full stop, join.
+ * Anything that is not a non-empty string is skipped. Null when there is nothing to say.
+ */
+export function checkingLine(watching: unknown): string | null {
+  const parts = (Array.isArray(watching) ? watching : []).filter((w): w is string => typeof w === "string").map((w) => w.trim().replace(/[.\s]+$/, "")).filter(Boolean);
+  if (parts.length === 0) return null;
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")}${parts.length > 2 ? "," : ""} and ${parts[parts.length - 1]}`;
+  return `Peakhour is checking ${list}.`;
+}
+
+/** Unlock rows the card can show: string key, title, line, verb, and an in-app href ("/..." but not "//..."). Anything else is dropped. */
+export function readableUnlock(unlock: unknown): IdeaUnlockWire[] {
+  if (!Array.isArray(unlock)) return [];
+  return unlock.filter(
+    (u): u is IdeaUnlockWire => typeof u?.key === "string" && typeof u?.title === "string" && typeof u?.line === "string" && typeof u?.verb === "string" && typeof u?.href === "string" && u.href.startsWith("/") && !u.href.startsWith("//"),
+  );
+}
+
+/** The ideas answer after one idea is dismissed. `failed` is cleared: the error is for a server answer that had no ideas, not for an emptied card. */
+export function withoutIdea(d: HomeIdeasWire | undefined, key: string): HomeIdeasWire | undefined {
+  return d ? { ...d, ideas: d.ideas.filter((i) => i.key !== key), failed: [] } : d;
 }
 
 // ── Greeting and trend line ────────────────────────────────
