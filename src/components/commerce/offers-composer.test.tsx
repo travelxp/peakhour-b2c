@@ -421,23 +421,6 @@ describe("OfferComposer", () => {
     expect(btn("Try again")).toBeUndefined();
   });
 
-  it("SO6 round 3: same-title offers present at the first press are never taken for the new one (title fallback)", async () => {
-    h.known = [{ campaignId: "old1", title: "20% off winter coats", state: "live" }];
-    await openPreview();
-    const opts = await approveOnce();
-    await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, shipPending: true } }));
-    h.polled = { offers: [{ campaignId: "old1", title: "20% off winter coats", state: "live" }] };
-    await show();
-    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
-    // a new id with no usable date cannot be proven to be this offer
-    h.polled = { offers: [{ campaignId: "old1", title: "20% off winter coats", state: "live" }, { campaignId: "new2", title: "20% off winter coats", state: "live" }] };
-    await show();
-    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
-    h.polled = { offers: [{ campaignId: "old1", title: "20% off winter coats", state: "live" }, { campaignId: "new2", title: "20% off winter coats", state: "live", createdAt: new Date().toISOString() }] };
-    await show();
-    expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
-  });
-
   it("SO6 round 4: no snapshot means no title watching; held and ended are final; an unplaced ALREADY_APPROVED is held, never priced", async () => {
     // the list was not loaded at the press: nothing to tell old from new, so no title watching
     h.known = undefined as unknown as unknown[];
@@ -516,26 +499,36 @@ describe("OfferComposer", () => {
     expect(btn("Try again")).toBeUndefined();
   });
 
-  it("SO6 round 7: while the list is read before the first press the card shows Approving and sends nothing if the card was closed meanwhile; a row id with no status defaults to pending", async () => {
-    let release: (v: unknown) => void = () => undefined;
-    h.refetch = () => new Promise((res) => { release = res; });
+  it("SO6 round 8: no campaignId means no polling and no title matching; an approved status with no liveState is held; a row id with no status can be discarded; Start again waits for the request", async () => {
+    h.known = [{ campaignId: "old1", title: "20% off winter coats", state: "live" }];
     await openPreview();
-    await act(() => btn("Approve offer")!.click());
-    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
-    await act(() => confirm.click());
-    expect(h.approve.mutate).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("Approving…");
-    expect(btn("Start again")!.disabled).toBe(true);
-    // the merchant leaves: the session is no longer the open one
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, shipPending: true } }));
+    h.polled = { offers: [{ campaignId: "new2", title: "20% off winter coats", state: "live", createdAt: new Date().toISOString() }] };
+    await show();
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
+    expect(btn("Close")).toBeDefined();
+    // approved, no liveState: held, no Try again, and the toast says approved
+    h.polled = undefined;
     act(() => root.unmount());
-    await act(async () => { release({ data: { offers: [] } }); });
-    expect(h.approve.mutate).not.toHaveBeenCalled();
     root = createRoot(container);
-    h.refetch = undefined;
     await openPreview();
-    const opts = await approveOnce();
-    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", recommendationId: "r1", message: "No." } }));
+    opts = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "approved", message: "Check Promotions.", recommendationId: "r1" } }));
+    expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
+    expect(btn("Try again")).toBeUndefined();
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Approved, but not set up.");
+    // a row id with no status can be discarded; a pending request keeps the box off
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", recommendationId: "r2", message: "No." } }));
     expect(container.querySelector("[data-slot=composer-discard]")).not.toBeNull();
+    h.approve.isPending = true;
+    await show();
+    expect(btn("Show me the offer")!.disabled).toBe(true);
   });
 
   it("an editor cannot approve", async () => {
