@@ -103,6 +103,18 @@ describe("Recommends", () => {
     expect(renderToStaticMarkup(<Recommends {...props} ideas={[]} unlock={[]} watching={[]} />)).toContain("New ideas come as your customers and the season change.");
     expect(renderToStaticMarkup(<Recommends {...props} ideas={[]} watching={undefined} unlock={undefined} />)).toContain("New ideas come as your customers and the season change.");
   });
+  it("with no ideas and a failed read shows the error with Try again, not the empty lines", () => {
+    const html = renderToStaticMarkup(<Recommends {...props} ideas={[]} failed={["questions"]} unlock={unlock} watching={["questions customers ask"]} />);
+    expect(html).toContain("Try again");
+    expect(html).not.toContain("Add your country");
+    expect(html).not.toContain("Peakhour is checking");
+    expect(html).not.toContain("New ideas come as your customers");
+  });
+  it("with ideas ignores a failed read", () => {
+    const html = renderToStaticMarkup(<Recommends {...props} ideas={[idea]} failed={["questions"]} />);
+    expect(html).toContain("Plan Pongal gift boxes now");
+    expect(html).not.toContain("Try again");
+  });
   it("shows no unlock or checking line when there are ideas", () => {
     const html = renderToStaticMarkup(<Recommends {...props} ideas={[idea]} unlock={unlock} watching={["questions customers ask"]} />);
     expect(html).toContain("Plan Pongal gift boxes now");

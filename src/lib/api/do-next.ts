@@ -57,7 +57,7 @@ export type IdeaReason = "already_done" | "not_for_us" | "not_now";
 /** What would bring more ideas. Shown only while there are none. */
 export interface IdeaUnlockWire { key: "country" | "store"; title: string; line: string; href: string; verb: string }
 /** `watching` and `unlock` are optional: an older api omits them. */
-export interface HomeIdeasWire { ideas: HomeIdeaWire[]; generatedAt: string; watching?: string[]; unlock?: IdeaUnlockWire[] }
+export interface HomeIdeasWire { ideas: HomeIdeaWire[]; generatedAt: string; watching?: string[]; unlock?: IdeaUnlockWire[]; /** Names of reads that failed. */ failed?: string[] }
 
 export const getHomeIdeas = () => api.get<HomeIdeasWire>("/v1/do-next/ideas");
 export const postIdeasShown = (keys: string[]) => api.post<Record<string, never>>("/v1/do-next/ideas/shown", { keys });
