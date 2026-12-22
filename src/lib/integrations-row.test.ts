@@ -77,3 +77,21 @@ describe("groupCount", () => {
     expect(groupCount("social", [{ connected: true }, { connected: true }])).toBe("2 connected");
   });
 });
+
+describe("rowDetail: one sync shape (A3-8, A3-9, A3-10)", () => {
+  const live = row({ connected: true, status: "active", lastSyncAt: "2026-12-20" });
+  it("a passing failure shows Last synced and the last failed try", () => {
+    const r = { ...live, syncState: { lastOkAt: "2026-12-20", lastFailedAt: "2026-12-22", lastError: "the app returned an error" } };
+    expect(rowDetail(r, fmt)).toBe("Last synced on 2026-12-20 · last try failed on 2026-12-22 (the app returned an error)");
+  });
+  it("a Meta login with no lastSyncAt shows the outside-posts sync's own record", () => {
+    expect(rowDetail({ ...live, lastSyncAt: undefined, syncState: { lastOkAt: "2026-12-21" } }, fmt)).toBe("synced on 2026-12-21");
+    expect(rowDetail({ ...live, lastSyncAt: undefined, syncState: { lastFailedAt: "2026-12-22" } }, fmt)).toBe("Not synced yet · last try failed on 2026-12-22");
+  });
+  it("orders have their own read time", () => {
+    expect(rowDetail({ ...live, syncState: { lastOkAt: "2026-12-20", ordersOkAt: "2026-12-22" } }, fmt)).toBe("synced on 2026-12-20 · orders read on 2026-12-22");
+  });
+  it("no failure, no word about one", () => {
+    expect(rowDetail(live, fmt)).toBe("synced on 2026-12-20");
+  });
+});

@@ -6,6 +6,32 @@ import { isRecoverableStatus, showsComingSoon } from "@/lib/integration-card-sta
 import { resolveProvider, savedMetaPageId } from "@/lib/integrations-meta";
 import { CONNECTION_WORDS, metaRefusal, type MetaPublishAnswer } from "@/lib/channel-connection";
 
+export interface SyncState {
+  lastOkAt?: string;
+  lastFailedAt?: string;
+  lastError?: string;
+  /** Shopify: when the orders were last read in full. */
+  ordersOkAt?: string;
+}
+
+/**
+ * "Last synced <time> · last try failed <time>": the sync words of a row, from the ONE sync shape (A3-8/9/10). A passing failure no longer disappears; a failure older than the last
+ * success is never sent. With no success on record and a failure: "Not synced yet · last try failed <time>". Empty when the api sent nothing.
+ */
+export function syncWords(row: Pick<RowInput, "lastSyncAt" | "syncState">, formatSynced: (iso: string) => string): string[] {
+  const s = row.syncState;
+  const ok = s?.lastOkAt ?? row.lastSyncAt;
+  const parts: string[] = [];
+  if (s?.lastFailedAt) {
+    const failed = `last try failed ${formatSynced(s.lastFailedAt)}${s.lastError ? ` (${s.lastError})` : ""}`;
+    parts.push(ok ? `Last synced ${formatSynced(ok)} · ${failed}` : `Not synced yet · ${failed}`);
+  } else if (ok) {
+    parts.push(`synced ${formatSynced(ok)}`);
+  }
+  if (s?.ordersOkAt) parts.push(`orders read ${formatSynced(s.ordersOkAt)}`);
+  return parts;
+}
+
 export interface RowInput {
   provider: string;
   name: string;
@@ -15,6 +41,8 @@ export interface RowInput {
   status?: string;
   lastError?: string;
   lastSyncAt?: string;
+  /** One shape for every sync (api `integrations/sync-state.ts`): when it last worked, when the last try failed (only while newer), and in a few words why. */
+  syncState?: SyncState;
   account?: { name: string; extra?: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
@@ -83,7 +111,7 @@ export function rowDetail(row: RowInput, formatSynced: (iso: string) => string):
   if (row.connected) {
     if (needsPageChoice(row)) return "Choose the Page this business uses. Posting, ads and messages are paused until you do.";
     const email = typeof row.account?.extra?.email === "string" ? row.account.extra.email : "";
-    const parts = [row.account?.name, email, row.lastSyncAt ? `synced ${formatSynced(row.lastSyncAt)}` : ""].filter((p): p is string => !!p);
+    const parts = [row.account?.name, email, ...syncWords(row, formatSynced)].filter((p): p is string => !!p);
     return parts.join(" · ") || "Connected";
   }
   if (showsComingSoon(row.availability, row.status)) return "Coming soon";

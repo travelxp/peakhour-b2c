@@ -5,6 +5,7 @@
  * rendering anything.
  */
 import { isRecoverableStatus } from "@/lib/integration-card-state";
+import { metaRefusal, type MetaPublishAnswer } from "@/lib/channel-connection";
 import { capabilitySwitchedOff, flattenMetaIntegration, META_VIRTUAL_CARDS, isMetaVirtual, type MetaLoginInfo } from "@/lib/integrations-meta";
 import { minorToMajor } from "@/lib/money";
 import { waitingFor, type NeedsYouGroup, type NeedsYouItem, type Pillar } from "@/hooks/use-needs-you";
@@ -56,15 +57,20 @@ function metaCardNeverHeld(r: HomeIntegrationRow): boolean {
  * exactly the Meta accounts that page shows as connected, and flags the one
  * whose own login is broken.
  */
-export function connectedAccounts(rows: readonly HomeIntegrationRow[] | undefined): ConnectedAccount[] {
+export function connectedAccounts(rows: readonly HomeIntegrationRow[] | undefined, metaPublish?: MetaPublishAnswer): ConnectedAccount[] {
   const out: ConnectedAccount[] = [];
   const flat = flattenMetaIntegration<HomeIntegrationRow>([...(rows ?? [])], (item, card) => ({
     name: card.name,
     account: { ...item.account, name: card.getResourceSummary(item.account?.extra || {}) || item.account?.name },
   }));
   for (const r of flat) {
-    const live = r.connected === true;
-    const broken = !live && isRecoverableStatus(r.status) && !metaCardNeverHeld(r);
+    // ONE RULE (A3-3): Facebook Pages and Instagram are live only when a post can really be sent (the api's `metaPublish` answer, `channel-connection.ts`): a Pages login with no Page
+    // chosen is not "live" here while Create says "Choose a Page". A login the api calls broken is listed as needing a reconnect.
+    const key = r.provider === "facebook_pages" ? "facebook" : r.provider === "instagram" ? "instagram" : null;
+    const refusal = r.connected === true && key ? metaRefusal(metaPublish?.[key]) : null;
+    if (refusal !== null && refusal !== "needs_reconnect") continue;
+    const live = r.connected === true && refusal === null;
+    const broken = !live && (refusal === "needs_reconnect" || (isRecoverableStatus(r.status) && !metaCardNeverHeld(r)));
     if (!live && !broken) continue;
     out.push({
       provider: r.provider,

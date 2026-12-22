@@ -241,3 +241,13 @@ describe("setupCardMayShow", () => {
     expect(setupCardMayShow({})).toBe(true);
   });
 });
+
+describe("connectedAccounts: the one publish rule (A3-3)", () => {
+  const pages = row({ provider: "facebook_pages", name: "Facebook Pages", connected: true, status: "active" });
+  it("lists a Pages login live only when a post can be sent", () => {
+    expect(connectedAccounts([pages]).map((a) => a.state)).toEqual(["live"]);
+    expect(connectedAccounts([pages], { facebook: { canPublish: true } }).map((a) => a.state)).toEqual(["live"]);
+    expect(connectedAccounts([pages], { facebook: { canPublish: false, why: "no_page_chosen" } })).toEqual([]);
+    expect(connectedAccounts([pages], { facebook: { canPublish: false, why: "needs_reconnect" } }).map((a) => a.state)).toEqual(["needs_reconnect"]);
+  });
+});

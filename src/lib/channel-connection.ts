@@ -93,6 +93,10 @@ export function metaRefusal(answer: { canPublish: boolean; why?: string } | unde
   }
 }
 
+/** The statuses a login is stopped in and a merchant fixes by logging in again: ONE list, so a page reading a single provider's `/status` says "Needs reconnecting" like Connected accounts does. */
+export const RECONNECT_STATUSES: readonly string[] = ["needs_reauth", "expired"];
+export const statusNeedsReconnect = (status: string | undefined): boolean => status !== undefined && RECONNECT_STATUSES.includes(status);
+
 /** One provider's connection state, from the integrations list (facebook_pages and instagram also read the api's `metaPublish` answer). Any provider, not only the five channels. */
 export function providerConnection(list: IntegrationsList | undefined, provider: string): ConnectionState {
   const health = channelHealth(list?.integrations, provider);

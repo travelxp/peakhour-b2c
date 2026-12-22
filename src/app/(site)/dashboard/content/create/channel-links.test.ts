@@ -42,4 +42,13 @@ describe("channelLinks", () => {
     for (const l of links) expect(l.href.startsWith("/dashboard/content/"), l.slug).toBe(true);
     for (const a of ads) expect(links.map((l) => l.slug)).not.toContain(a.slug);
   });
+
+  it("A3-11: a Facebook login with no Page chosen is not offered as a connected channel (the Where card says Choose a Page)", () => {
+    const fb = CHANNELS.find((c) => c.providerKey === "facebook_pages");
+    if (!fb) return;
+    const conns = connectionsByProvider([connected(fb.providerKey)]);
+    expect(channelLinks([fb], conns).length).toBe(1);
+    expect(channelLinks([fb], conns, { facebook: { canPublish: false, why: "no_page_chosen" } })).toEqual([]);
+    expect(channelLinks([fb], conns, { facebook: { canPublish: true } }).length).toBe(1);
+  });
 });

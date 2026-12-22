@@ -33,7 +33,7 @@ function Banner({ children, action }: { children: React.ReactNode; action?: Reac
  * One news draft: the post as it will go out, where it comes from (Main source, Says the same, Checked against), the checks it passed, and the decision.
  * The scheduling box opens only after Approve and schedule is pressed.
  */
-export function NewsCard({ story, zone, disconnected }: { story: NewsStory; zone: string; disconnected: string[] }) {
+export function NewsCard({ story, zone, disconnected, reconnect = [] }: { story: NewsStory; zone: string; disconnected: string[]; reconnect?: string[] }) {
   const { row, proof } = story;
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -55,7 +55,9 @@ export function NewsCard({ story, zone, disconnected }: { story: NewsStory; zone
 
   // WHY THIS PERSON CANNOT DECIDE is the api's own sentence (`cannotDecideWhy`, the one Needs your OK shows); only when it sent none does the page say it from the role.
   const cannot = !row.canDecide ? (row.cannotDecideWhy ?? (roleNote ? "You can read drafts, not approve them." : "You changed this draft, so someone else has to approve it.")) : null;
-  const missingChannels = channels.filter((c) => disconnected.includes(c.channel));
+  const missingChannels = channels.filter((c) => disconnected.includes(c.channel) || reconnect.includes(c.channel));
+  // the same words Connected accounts uses: a stopped login needs reconnecting, it is not "not connected"
+  const stopped = missingChannels.length > 0 && missingChannels.every((c) => reconnect.includes(c.channel));
 
   return (
     <div className="flex flex-col gap-3">
@@ -110,8 +112,8 @@ export function NewsCard({ story, zone, disconnected }: { story: NewsStory; zone
 
         {cannot ? <Banner><b>{cannot}</b></Banner> : null}
         {missingChannels.length > 0 ? (
-          <Banner action={<Button asChild size="sm" variant="outline"><Link href={ACCOUNTS}>Connect</Link></Button>}>
-            <b>{missingChannels.map((c) => c.name).join(" and ")} {missingChannels.length === 1 ? "is" : "are"} not connected.</b> Connect {missingChannels.length === 1 ? "it" : "them"}, or choose another channel.
+          <Banner action={<Button asChild size="sm" variant="outline"><Link href={ACCOUNTS}>{stopped ? "Reconnect" : "Connect"}</Link></Button>}>
+            <b>{missingChannels.map((c) => c.name).join(" and ")} {missingChannels.length === 1 ? "is" : "are"} {stopped ? "signed out" : "not connected"}.</b> {stopped ? "Reconnect" : "Connect"} {missingChannels.length === 1 ? "it" : "them"}, or choose another channel.
           </Banner>
         ) : null}
         {taken ? (
