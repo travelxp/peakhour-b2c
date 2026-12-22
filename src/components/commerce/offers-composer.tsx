@@ -19,7 +19,7 @@ import { offerPaths } from "@/lib/api/commerce-offers";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { useAuth } from "@/providers/auth-provider";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
-import { alreadyPaid, blockersFailure, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, startedPending, termsRows, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
+import { alreadyPaid, blockersFailure, lostReply, savedRow, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, startedPending, termsRows, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
 
 export const COMPOSER_INTRO = "Say what to discount, by how much and for how long. For example: 20% off winter coats this weekend, keep a 25% margin.";
 export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only when you approve it, and the price is shown first.";
@@ -61,7 +61,6 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
 /** A row exists for this session (so a retry of it can never charge). */
 const EARLIER_PRESS = "(free if your earlier press went through)";
 const PRICE_DOWN = "We can't price this offer right now. Nothing was charged. Try again in a few minutes.";
-const savedRow = (r: ComposeApproved): boolean => !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined || r.start?.approved === true || alreadyPaid(r);
 
 export function OfferComposer() {
   const blockers = useComposeBlockers();
@@ -130,9 +129,10 @@ function ComposerBody() {
     abandonRef.current = abandon.mutate;
   });
   const open = (a: ComposeAnswer | null) => {
+    // a refine or a fresh price on the same session keeps the "possibly saved" mark; another session starts clean
+    if (!a || openId.current !== a.sessionId) maybeSavedRef.current = false;
     openId.current = a ? a.sessionId : null;
     pendingRef.current = false;
-    maybeSavedRef.current = false;
     setCardPending(false);
     setSessionSaved(false);
     setAnswer(a);
@@ -524,7 +524,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           inFlight.current = false;
           setConfirming(false);
           // a lost reply (no answer, parse error, 408) has not been answered: the key stays
-          const lost = !(e instanceof ApiError) || e.code === "PARSE_ERROR" || e.status === 0 || e.status === 408;
+          const lost = lostReply(e);
           // a replay of the same key while the first press runs is answered 409 APPROVAL_IN_PROGRESS; the key stays only for a lost reply; a definitive answer, a 5xx, a 429 or "still starting" gets a new key (the session's charge id stops a double charge)
           if (!lost) pressKey.current = null;
           // possibly saved until a definitive answer: a lost reply, or another press still starting it
@@ -573,8 +573,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
                 return;
               }
             } else if (dd?.approvalStatus === "rejected" || dd?.approvalStatus === "expired") {
-              // older-api fallback: the current api sends `liveState` with ALREADY_APPROVED, so this branch is reached only from an api that does not
-              // the row was turned down or ran out of time: its own wording, held
+              // the row was turned down or ran out of time: the current api sends no liveState for these, so this branch is the live one; its own wording, held
               place({ approved: false, start: { approved: false, status: dd.approvalStatus, ...(dd.recommendationId ? { recommendationId: dd.recommendationId } : {}), ...(typeof dd.charged === "boolean" ? { charged: dd.charged } : {}) } });
               return;
             } else if (dd?.approvalStatus === "approved") {
@@ -754,7 +753,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
             maybeSaved && priced ? (
               <Button disabled={!access.canDecide || lapsed || pending || busy || cool} onClick={() => setConfirming(true)}>
                 {pending ? "Approving…" : "Approve offer"}
-                {!pending && <span className="font-normal opacity-75" data-slot="price">{priceLabel(price.peaks!)} {EARLIER_PRESS}</span>}
+                {!pending && <span className="font-normal opacity-75" data-slot="price">{priceLabel(price.peaks!)}{price.peaks! > 0 && ` ${EARLIER_PRESS}`}</span>}
               </Button>
             ) : (
                         <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || pending || busy || cool} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
@@ -782,7 +781,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         what={`${said.what}${said.cap ? ` ${said.cap}` : ""} It goes to your store as a discount once it is set up.`}
         where="On your Shopify store"
         stops={preview.window.read ?? "It ends on its own date, or when you stop it in Running."}
-        cost={priced ? (maybeSaved ? `${price.peaks} Peaks ${EARLIER_PRESS}` : price.peaks!) : undefined}
+        cost={priced ? (maybeSaved && price.peaks! > 0 ? `${priceLabel(price.peaks!).replace("· ", "")} ${EARLIER_PRESS}` : price.peaks!) : undefined}
         confirmLabel="Approve offer"
         onConfirm={go}
         pending={pending}

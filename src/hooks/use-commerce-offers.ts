@@ -6,8 +6,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
+import { ME_KEY } from "@/lib/auth-session";
 import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
-import { alreadyPaid, composeFailure } from "@/lib/api/commerce-offers-compose";
+import { composeFailure, lostReply, savedRow } from "@/lib/api/commerce-offers-compose";
 import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
 import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type IdeaCheck, type OfferReach, type OffersData } from "@/lib/api/commerce-offers";
 
@@ -170,11 +171,10 @@ export function useComposeRefine() {
   });
 }
 
-let activeBusinessId: string | null = null;
-
-/** A row exists for the answer's session (so it must not be abandoned). */
-function hasRow(r: ComposeApproved): boolean {
-  return r.start?.approved === true || !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined || alreadyPaid(r);
+/** The business the session is on right now, read from the auth state when a press settles (the card and its hook may be long gone by then). */
+export function sameBusinessNow(qc: { getQueryData: (key: readonly unknown[]) => unknown }, pressBusiness: string | null): boolean {
+  const me = qc.getQueryData(ME_KEY) as { business?: { _id?: string } | null } | null | undefined;
+  return (me?.business?._id ?? null) === pressBusiness;
 }
 
 /** The approve answer for a card that is gone: a toast naming the Peaks and the outcome, decided from `start.liveState` first like the card is. */
@@ -201,12 +201,12 @@ export function toastApproveAnswer(r: ComposeApproved) {
 export function goneApproveSuccess(r: ComposeApproved, sessionId: string, abandon: (sessionId: string) => void, sameBusiness = true) {
   toastApproveAnswer(r);
   // a business switch leaves the session to the stale sweep: the close would go to the other business
-  if (sameBusiness && !hasRow(r)) abandon(sessionId);
+  if (sameBusiness && !savedRow(r)) abandon(sessionId);
 }
 /** The card is gone and the press failed: the sentence, and the session is closed after a definitive refusal (a lost reply, a press still starting or an approved session may be saved, so those are left alone). */
 export function goneApproveError(e: unknown, sessionId: string, abandon: (sessionId: string) => void, sameBusiness = true) {
   toast.error(composeFailure(e));
-  const refused = e instanceof ApiError && e.status >= 400 && e.status < 500 && !["ALREADY_APPROVED", "APPROVAL_IN_PROGRESS"].includes(e.code ?? "");
+  const refused = !lostReply(e) && e instanceof ApiError && e.status >= 400 && e.status < 500 && !["ALREADY_APPROVED", "APPROVAL_IN_PROGRESS"].includes(e.code ?? "");
   if (sameBusiness && refused) abandon(sessionId);
 }
 
@@ -217,10 +217,7 @@ export function useComposeApprove() {
   // the card is gone (the store or business was switched mid-press): the answer still reaches the merchant, as a toast naming the Peaks and the outcome
   const { business } = useAuth();
   const pressBusiness = business?._id ?? null;
-  // the business the page is on now: kept by every mounted composer, so a press that settles after a business switch is told apart
-  useEffect(() => {
-    activeBusinessId = pressBusiness;
-  }, [pressBusiness]);
+  const qc = useQueryClient();
   const abandon = (sessionId: string) => void api.post(store.path(offerPaths.composeAbandon), { sessionId }).catch(() => undefined);
   const alive = useRef(true);
   useEffect(() => {
@@ -233,10 +230,10 @@ export function useComposeApprove() {
     mutationFn: ({ sessionId, quoteToken, seenConflictIds, actionKey }) =>
       api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...(actionKey ?? newActionKey()), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
     onSuccess: (r, v) => {
-      if (!alive.current) goneApproveSuccess(r, v.sessionId, abandon, pressBusiness === activeBusinessId);
+      if (!alive.current) goneApproveSuccess(r, v.sessionId, abandon, sameBusinessNow(qc, pressBusiness));
     },
     onError: (e, v) => {
-      if (!alive.current) goneApproveError(e, v.sessionId, abandon, pressBusiness === activeBusinessId);
+      if (!alive.current) goneApproveError(e, v.sessionId, abandon, sameBusinessNow(qc, pressBusiness));
     },
     onSettled: refresh,
   });

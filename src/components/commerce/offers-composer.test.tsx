@@ -1510,4 +1510,29 @@ describe("OfferComposer", () => {
     await act(() => o3.onError(new ApiError("QUOTE_NOT_HONOURED", "Price moved.", 409)));
     expect(btn("Approve offer")!.textContent).not.toContain("(free if");
   });
+
+  it("SO6 round 31: the possibly-saved mark survives a fresh price on the same session; a free price drops the suffix", async () => {
+    vi.useFakeTimers();
+    try {
+      await openPreview({ ...preview, price: { ...preview.price, expiresAt: Date.now() + 60_000 } });
+      const opts = await approveOnce();
+      await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("REQUEST_TIMEOUT", "Timed out.", 408)));
+      await act(() => { vi.advanceTimersByTime(70_000); });
+      await act(() => btn("Get a fresh price")!.click());
+      const ro = h.requote.mutate.mock.calls[0]![1] as { onSuccess: (a: unknown) => void };
+      await act(() => ro.onSuccess({ kind: "preview", sessionId: "s1", preview: { ...preview, price: { ...preview.price, expiresAt: Date.now() + 600_000 } }, refine }));
+      expect(btn("Approve offer")!.textContent).toContain("(free if your earlier press went through)");
+      h.abandon.mutate.mockClear();
+      await act(() => btn("Start again")!.click());
+      expect(h.abandon.mutate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview({ ...preview, price: { peaks: 0, free: true, token: "tok", expiresAt: Date.now() + 600_000 } });
+    const o2 = await approveOnce();
+    await act(() => (o2 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
+    expect(btn("Approve offer")!.textContent).not.toContain("(free if");
+  });
 });

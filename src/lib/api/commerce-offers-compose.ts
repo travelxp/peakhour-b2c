@@ -207,3 +207,13 @@ export function previewFromError(e: unknown): { preview: ComposePreview; refine:
   const d = e.details as { preview?: ComposePreview; refine?: ComposeRefine } | undefined;
   return d?.preview && d.refine ? { preview: d.preview, refine: d.refine } : null;
 }
+
+/** A reply that was lost: no ApiError at all, a parse error, no status (0) or a 408. The press may have been saved, so its key is kept and its session is never abandoned. */
+export function lostReply(e: unknown): boolean {
+  return !(e instanceof ApiError) || e.code === "PARSE_ERROR" || e.status === 0 || e.status === 408;
+}
+
+/** A row exists for this approve answer's session (so a retry of it can never charge, and the session must not be abandoned). */
+export function savedRow(r: ComposeApproved): boolean {
+  return !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined || r.start?.approved === true || alreadyPaid(r);
+}

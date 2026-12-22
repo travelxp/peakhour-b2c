@@ -10,7 +10,8 @@ vi.mock("@/lib/api", async () => {
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1" }, isAuthenticated: true }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ merchantId: "m1", path: (p: string) => p }) }));
 
-const { toastApproveAnswer, goneApproveSuccess, goneApproveError } = await import("./use-commerce-offers");
+const { toastApproveAnswer, goneApproveSuccess, goneApproveError, sameBusinessNow } = await import("./use-commerce-offers");
+const { QueryClient } = await import("@tanstack/react-query");
 const { ApiError } = await import("@/lib/api");
 
 describe("approve answer with the card gone", () => {
@@ -56,6 +57,24 @@ describe("approve answer with the card gone", () => {
     // a business switch: the close would go to the other business, so it is left to the stale sweep
     goneApproveError(new ApiError("QUOTE_NOT_HONOURED", "Price moved.", 409), "s1", abandon, false);
     goneApproveSuccess({ approved: false, start: { approved: false, liveState: "not_live" } } as never, "s1", abandon, false);
+    expect(abandon).not.toHaveBeenCalled();
+  });
+  it("a lost reply never abandons, whatever the status", () => {
+    const abandon = vi.fn();
+    goneApproveError(new ApiError("REQUEST_TIMEOUT", "Timed out.", 408), "s1", abandon);
+    goneApproveError(new ApiError("PARSE_ERROR", "Lost.", 200), "s1", abandon);
+    goneApproveError(new ApiError("NETWORK", "Offline.", 0), "s1", abandon);
+    goneApproveError(new Error("offline"), "s1", abandon);
+    expect(abandon).not.toHaveBeenCalled();
+  });
+  it("a real business switch is seen from the auth state when the press settles", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["me"], { business: { _id: "b1" } });
+    expect(sameBusinessNow(qc, "b1")).toBe(true);
+    qc.setQueryData(["me"], { business: { _id: "b2" } });
+    expect(sameBusinessNow(qc, "b1")).toBe(false);
+    const abandon = vi.fn();
+    goneApproveError(new ApiError("QUOTE_NOT_HONOURED", "Price moved.", 409), "s1", abandon, sameBusinessNow(qc, "b1"));
     expect(abandon).not.toHaveBeenCalled();
   });
 });
