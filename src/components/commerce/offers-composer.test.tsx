@@ -587,7 +587,7 @@ describe("OfferComposer", () => {
     await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
     await act(() => btn("Try again")!.click());
     const c = h.approve.mutate.mock.calls;
-    await act(() => (c[1]![1] as { onError: (e: unknown) => void }).onError(new ApiError("DUPLICATE_REQUEST", "Still running.", 409)));
+    await act(() => (c[1]![1] as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost reply.", 200)));
     await act(() => btn("Try again")!.click());
     expect(c[2]![0].actionKey).toBe(c[1]![0].actionKey);
     await act(() => (c[2]![1] as { onError: (e: unknown) => void }).onError(new ApiError("RATE_LIMITED", "Slow down.", 429)));
@@ -815,7 +815,7 @@ describe("OfferComposer", () => {
     await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c4" } }));
     h.polled = { offers: [{ campaignId: "c4", title: "x", state: "stopped" }] };
     await show();
-    expect(toast.success).toHaveBeenLastCalledWith("This offer was stopped.");
+    expect(toast.warning).toHaveBeenLastCalledWith("This offer was stopped. Check Offers › Ended to see it.");
     expect((container.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
     h.polled = undefined;
     act(() => root.unmount());
@@ -1429,11 +1429,13 @@ describe("OfferComposer", () => {
 
   it("SO6 round 27b: the cap line stays in the header when capSource is derived or none, and goes when the terms say it", async () => {
     await openPreview({ ...preview, terms, lines: { capLine: "I set the cash limit from your budget." }, capSource: "derived" });
-    expect(container.querySelector("[data-slot=composer-preview]")!.textContent).toContain("I set the cash limit from your budget.");
+    // only where the cap came from, never the amount again
+    expect(container.querySelector("[data-slot=composer-preview]")!.querySelector("header")!.textContent).toContain("I set the cash limit from your offer budget.");
+    expect(container.querySelector("[data-slot=composer-preview]")!.querySelector("header")!.textContent).not.toContain("from your budget.");
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview({ ...preview, terms, lines: { capLine: "I set the cash limit from your budget." }, capSource: "merchant" });
-    expect(container.querySelector("[data-slot=composer-preview]")!.textContent).not.toContain("I set the cash limit from your budget.");
+    expect(container.querySelector("[data-slot=composer-preview]")!.querySelector("header")!.textContent).not.toContain("cash limit");
   });
 
   it("SO6 round 29: PRICE_UNAVAILABLE on a retry clears its line once priced; a closing row stays closing after the watch gives up; ALREADY_APPROVED details merge charged and recommendationId", async () => {
@@ -1474,5 +1476,38 @@ describe("OfferComposer", () => {
     expect(container.querySelector("[data-slot=composer-setup-failed]")).not.toBeNull();
     expect(container.querySelector("[data-slot=composer-discard]")).toBeNull();
     expect(btn("Try again")).toBeUndefined();
+  });
+
+  it("SO6 round 30: a lost reply marks the session possibly saved: the price says so and Start again does not abandon; APPROVAL_IN_PROGRESS holds Try again; a definitive answer lifts it", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
+    expect(btn("Approve offer")!.textContent).toContain("(free if your earlier press went through)");
+    h.abandon.mutate.mockClear();
+    await act(() => btn("Start again")!.click());
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+    // APPROVAL_IN_PROGRESS on a retry: message plus a short wait, Try again off
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const o1 = await approveOnce();
+    await act(() => o1.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => q.onError(new ApiError("APPROVAL_IN_PROGRESS", "Being approved.", 409)));
+    expect(container.textContent).toContain("Still starting from your earlier press.");
+    expect(btn("Try again")!.disabled).toBe(true);
+    // a definitive refusal lifts the mark: Start again abandons again
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const o2 = await approveOnce();
+    await act(() => (o2 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
+    await act(() => btn("Approve offer")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => confirm.click());
+    const o3 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => o3.onError(new ApiError("QUOTE_NOT_HONOURED", "Price moved.", 409)));
+    expect(btn("Approve offer")!.textContent).not.toContain("(free if");
   });
 });

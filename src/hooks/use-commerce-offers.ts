@@ -170,6 +170,8 @@ export function useComposeRefine() {
   });
 }
 
+let activeBusinessId: string | null = null;
+
 /** A row exists for the answer's session (so it must not be abandoned). */
 function hasRow(r: ComposeApproved): boolean {
   return r.start?.approved === true || !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined || alreadyPaid(r);
@@ -195,23 +197,30 @@ export function toastApproveAnswer(r: ComposeApproved) {
   else toast.warning(`${r.start?.message ?? "The offer was saved but not started."}${peaks} Open Offers › Ideas waiting to finish it.`);
 }
 
-/** Approve: the only charge, under the signed quote the preview carried (`x-peaks-quote`), once per press (`Idempotency-Key`). Refreshes the lists when it has answered. */
 /** The card is gone and the answer is in: the toast, and the session is closed when nothing was saved. */
-export function goneApproveSuccess(r: ComposeApproved, sessionId: string, abandon: (sessionId: string) => void) {
+export function goneApproveSuccess(r: ComposeApproved, sessionId: string, abandon: (sessionId: string) => void, sameBusiness = true) {
   toastApproveAnswer(r);
-  if (!hasRow(r)) abandon(sessionId);
+  // a business switch leaves the session to the stale sweep: the close would go to the other business
+  if (sameBusiness && !hasRow(r)) abandon(sessionId);
 }
-/** The card is gone and the press failed: the sentence, and the session is closed after a definitive refusal (a lost reply, a duplicate or an approved session may be saved, so those are left alone). */
-export function goneApproveError(e: unknown, sessionId: string, abandon: (sessionId: string) => void) {
+/** The card is gone and the press failed: the sentence, and the session is closed after a definitive refusal (a lost reply, a press still starting or an approved session may be saved, so those are left alone). */
+export function goneApproveError(e: unknown, sessionId: string, abandon: (sessionId: string) => void, sameBusiness = true) {
   toast.error(composeFailure(e));
-  const refused = e instanceof ApiError && e.status >= 400 && e.status < 500 && !["ALREADY_APPROVED", "APPROVAL_IN_PROGRESS", "DUPLICATE_REQUEST"].includes(e.code ?? "");
-  if (refused) abandon(sessionId);
+  const refused = e instanceof ApiError && e.status >= 400 && e.status < 500 && !["ALREADY_APPROVED", "APPROVAL_IN_PROGRESS"].includes(e.code ?? "");
+  if (sameBusiness && refused) abandon(sessionId);
 }
 
+/** Approve: the only charge, under the signed quote the preview carried (`x-peaks-quote`), once per press (`Idempotency-Key`). Refreshes the lists when it has answered. */
 export function useComposeApprove() {
   const store = useActiveStore();
   const refresh = useRefreshAfterWrite();
   // the card is gone (the store or business was switched mid-press): the answer still reaches the merchant, as a toast naming the Peaks and the outcome
+  const { business } = useAuth();
+  const pressBusiness = business?._id ?? null;
+  // the business the page is on now: kept by every mounted composer, so a press that settles after a business switch is told apart
+  useEffect(() => {
+    activeBusinessId = pressBusiness;
+  }, [pressBusiness]);
   const abandon = (sessionId: string) => void api.post(store.path(offerPaths.composeAbandon), { sessionId }).catch(() => undefined);
   const alive = useRef(true);
   useEffect(() => {
@@ -224,10 +233,10 @@ export function useComposeApprove() {
     mutationFn: ({ sessionId, quoteToken, seenConflictIds, actionKey }) =>
       api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...(actionKey ?? newActionKey()), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
     onSuccess: (r, v) => {
-      if (!alive.current) goneApproveSuccess(r, v.sessionId, abandon);
+      if (!alive.current) goneApproveSuccess(r, v.sessionId, abandon, pressBusiness === activeBusinessId);
     },
     onError: (e, v) => {
-      if (!alive.current) goneApproveError(e, v.sessionId, abandon);
+      if (!alive.current) goneApproveError(e, v.sessionId, abandon, pressBusiness === activeBusinessId);
     },
     onSettled: refresh,
   });

@@ -53,5 +53,9 @@ describe("approve answer with the card gone", () => {
     abandon.mockClear();
     goneApproveError(new ApiError("ALREADY_APPROVED", "Done.", 409), "s1", abandon);
     expect(abandon).not.toHaveBeenCalled();
+    // a business switch: the close would go to the other business, so it is left to the stale sweep
+    goneApproveError(new ApiError("QUOTE_NOT_HONOURED", "Price moved.", 409), "s1", abandon, false);
+    goneApproveSuccess({ approved: false, start: { approved: false, liveState: "not_live" } } as never, "s1", abandon, false);
+    expect(abandon).not.toHaveBeenCalled();
   });
 });
