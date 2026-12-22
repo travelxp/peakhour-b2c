@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { firstUnavailableReason, ENGAGEMENT_CAPABLE, shortReason, completeWindow, engagementRateOf, contentEngagements, contentViews, sumPair, summaryDown, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { TIKTOK_VIDEO_LIST_MAX, videosMayBeCut } from "@/lib/content-console";
 import { canReportViews, homeChannelWindow } from "@/hooks/use-content-views";
-import { homeLoading, postVisits, setupPlace, onlyPending, resultsHref, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
+import { homeLoading, postVisits, postVisitsPrior, setupPlace, onlyPending, resultsHref, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
 import type { HomeSetupWire } from "./api/do-next";
 import type { HomeTilesWire } from "./api/console-home";
 
@@ -95,6 +95,17 @@ describe("setup, summary and post visits", () => {
     expect(postVisits({ connected: true, channels: [{ channel: "Direct", sessions: 900 }] }, false)).toEqual({ value: 0 });
     expect(postVisits({ connected: false }, false)).toHaveProperty("na");
     expect(postVisits(undefined, true)).toHaveProperty("na");
+  });
+  it("the visits change figure compares Organic Social with the window before; a missing earlier figure is null, never zero", () => {
+    const channels = [{ channel: "Organic Social", sessions: 90 }, { channel: "Direct", sessions: 900 }];
+    expect(postVisitsPrior({ compare: { available: true, channelsAvailable: true, channels } })).toBe(90);
+    // the earlier list exists but has no Organic Social: no earlier figure, not 0
+    expect(postVisitsPrior({ compare: { available: true, channelsAvailable: true, channels: [{ channel: "Direct", sessions: 5 }] } })).toBeNull();
+    expect(postVisitsPrior({ compare: { available: true, channelsAvailable: false, channels: [] } })).toBeNull();
+    expect(postVisitsPrior({ compare: { available: true, channels } })).toBeNull();
+    expect(postVisitsPrior({ compare: { available: false } })).toBeNull();
+    expect(postVisitsPrior({})).toBeNull();
+    expect(postVisitsPrior(undefined)).toBeNull();
   });
 });
 
