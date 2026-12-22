@@ -20,7 +20,8 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id:
 const h = vi.hoisted(() => ({ read: vi.fn(), integrations: vi.fn(), zone: vi.fn() }));
 vi.mock("@/lib/api", async (orig) => {
   const real = await orig<typeof import("@/lib/api")>();
-  return { ...real, api: { ...real.api, get: h.zone } };
+  // only the zone read is answered; any other path fails loudly
+  return { ...real, api: { ...real.api, get: (path: string) => (path === "/v1/inbox-desk/team-zone" ? h.zone() : Promise.reject(new Error(`unexpected api.get ${path}`))) } };
 });
 vi.mock("@/lib/api/channel-page", () => ({ channelPageApi: { read: h.read } }));
 vi.mock("@/lib/nav-queries", async (orig) => {
@@ -247,13 +248,26 @@ describe("states", () => {
     expect(text()).not.toContain("not been read");
   });
 
-  it("A3-18: no day is printed until the business's zone has been read (no India fallback), and none when that read failed", async () => {
+  const metaRow = (extra: Record<string, unknown> = {}) => connected("facebook", { account: { extra: { pages: [{ pageId: "pa", pageName: "Page A", instagramAccountId: "iga" }], selectedPageId: "pa" } }, syncState: { metrics: { instagram: { lastOkAt: "2026-12-12T20:00:00Z", lastFailedAt: "2026-12-20T05:00:00Z", lastError: "the app is rate limited, retrying" } } }, ...extra });
+
+  it("A3-18: with no known zone (the read failed) the warning still shows, WITHOUT a day, never in India time", async () => {
     h.zone.mockRejectedValue(new Error("down"));
-    h.integrations.mockResolvedValue(connected("facebook", { account: { extra: { pages: [{ pageId: "pa", pageName: "Page A", instagramAccountId: "iga" }], selectedPageId: "pa" } }, syncState: { metrics: { instagram: { lastOkAt: "2026-12-12T20:00:00Z", lastFailedAt: "2026-12-20T05:00:00Z", lastError: "x" } } } }));
+    h.integrations.mockResolvedValue(metaRow());
     h.read.mockResolvedValue(data("instagram"));
     await mount("instagram");
-    expect(text()).not.toContain("numbers have not updated");
-    expect(text()).toContain("Posts");
+    expect(text()).toContain("Your Instagram numbers did not update: the app is rate limited, retrying.");
+    expect(text()).not.toContain("update on");
+    expect(text()).not.toContain("since");
+  });
+
+  it("A3-18: a business with no zone set (the api answers both null) gets the warning without a day, never Kolkata's", async () => {
+    h.zone.mockResolvedValue({ hoursTimeZone: null, businessTimeZone: null });
+    h.integrations.mockResolvedValue(metaRow());
+    h.read.mockResolvedValue(data("instagram"));
+    await mount("instagram");
+    expect(text()).toContain("Your Instagram numbers did not update: the app is rate limited, retrying.");
+    expect(text()).not.toContain("update on");
+    expect(text()).not.toContain("since");
   });
 
   it("A3-18: the line is not shown beside the reconnect banner, which already says the login needs renewing", async () => {

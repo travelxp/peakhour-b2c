@@ -40,10 +40,7 @@ import { CHANNEL_PAGES, CONNECT_A_CHANNEL, CONTENT_CALENDAR, CONTENT_HOME } from
 import { figure } from "@/lib/content-console";
 import { reconnectHref } from "@/lib/integrations-connect";
 import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
-import { deskKeys } from "@/hooks/use-desk-settings";
-import { api } from "@/lib/api";
-import { teamZoneFrom } from "@/lib/team-time-zone";
-import type { TeamZoneResponse } from "@/lib/inbox-desk";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import { flattenMetaIntegration } from "@/lib/integrations-meta";
 import { formatSyncedInZone, metricsWords } from "@/lib/integrations-row";
 import { useAuth } from "@/providers/auth-provider";
@@ -87,12 +84,11 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
   const conn = hub.data ? providerConnection(hub.data, provider) : null;
   const data = read.data;
   // ★A3-18: the schedule can report success while THIS business's numbers did not update; the api keeps a record per business and channel, shown as text beside the figures, in the business's zone.
-  // ★ONLY ONCE THE BUSINESS'S ZONE HAS BEEN READ: `useBusinessZone` falls back to India time while loading or on a failed read, and a day printed in the wrong zone is worse than no day. (TZONE b2c#1113 adds `useBusinessZoneState`: switch to it and drop this query.)
-  const zoneRead = useQuery({ queryKey: deskKeys.zone(business?._id ?? "none"), queryFn: () => api.get<TeamZoneResponse>("/v1/inbox-desk/team-zone"), enabled: Boolean(business?._id), staleTime: 30_000 });
-  const zone = zoneRead.data ? teamZoneFrom(zoneRead.data.hoursTimeZone, zoneRead.data.businessTimeZone) : null;
+  // ★A DAY IS PRINTED ONLY IN A ZONE THE BUSINESS HAS (loaded, and set): while loading, on a failed read or with no zone chosen the line still shows, WITHOUT the day, and never in India time.
+  const { zone } = useBusinessZoneState();
   const syncRow = hub.data ? flattenMetaIntegration(Array.isArray(hub.data.integrations) ? hub.data.integrations : []).find((r) => r.provider === provider) : undefined;
   // not while the reconnect banner already says the login needs renewing
-  const stale = conn === "not_connected" || conn === "needs_reconnect" || !zone ? null : metricsWords(syncRow?.syncState, channel, view.name, (iso) => formatSyncedInZone(iso, zone));
+  const stale = conn === "not_connected" || conn === "needs_reconnect" ? null : metricsWords(syncRow?.syncState, channel, view.name, (iso) => (zone ? formatSyncedInZone(iso, zone) : ""));
 
   return (
     <>

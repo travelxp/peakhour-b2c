@@ -16,7 +16,7 @@ import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { buildAuthorOptions } from "@/lib/linkedin-composer";
-import { channelConnections, postableChannels, providerConnection, type ChannelConnection, type ChannelKey, type ConnectionState } from "@/lib/channel-connection";
+import { channelConnections, postableChannels, providerConnection, statusNeedsReconnect, type ChannelConnection, type ChannelKey, type ConnectionState, type IntegrationsList } from "@/lib/channel-connection";
 import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
 import { useBestTimesState } from "@/components/scheduler/use-best-times";
 import type { BestTimeView } from "@/lib/scheduler/best-times";
@@ -62,6 +62,17 @@ import type { CommitPlanRequest } from "@/lib/scheduler/types";
 export type Notice = { tone: "good" | "info" | "warn"; bold: string; rest: string; retry?: string[]; reload?: boolean; reconnect?: boolean } | null;
 
 export type LiveText = { kind: "text"; text: string } | { kind: "left" } | { kind: "gone" } | { kind: "locked" };
+
+/**
+ * A blog site's state under the one connection rule, for the PUBLISH GATE: a connected login stays publishable unless its status NEEDS THE MERCHANT (`statusNeedsReconnect`: expired or needs_reauth).
+ * ★A status "error" is a failed sync of a working login, which the rule does not call a reconnect (RECONNECT_STATUSES leaves it out), so it must not close the gate.
+ */
+function blogConnection(list: IntegrationsList, provider: string): ConnectionState {
+  const row = list.integrations?.find((r) => r.provider === provider);
+  if (row?.connected === true && !statusNeedsReconnect(row.status)) return "connected";
+  if (row && statusNeedsReconnect(row.status)) return "needs_reconnect";
+  return providerConnection(list, provider);
+}
 
 export type BlogState = ConnectionState | "unknown";
 
@@ -262,7 +273,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const connections = useMemo(() => channelConnections(integrations.data), [integrations.data]);
   // ★ A3-12: a blog site's state comes from the one connection rule, so a WordPress login that needs reconnecting reads "Needs reconnecting" here too, never "not connected".
   // Until the connections list has been read a blog site's state is "unknown" (never "not connected": that would claim what nobody has read).
-  const blogStates = useMemo(() => Object.fromEntries(BLOG_CHANNELS.map((c) => [c, integrations.data ? providerConnection(integrations.data, c) : "unknown"])) as Record<string, BlogState>, [integrations.data]);
+  const blogStates = useMemo(() => Object.fromEntries(BLOG_CHANNELS.map((c) => [c, integrations.data ? blogConnection(integrations.data, c) : "unknown"])) as Record<string, BlogState>, [integrations.data]);
   const blogConnected = useMemo(() => BLOG_CHANNELS.filter((c) => blogStates[c] === "connected"), [blogStates]);
   const liIdentity = identity.data;
   const authorOptions = useMemo(() => (liIdentity ? buildAuthorOptions(liIdentity) : []), [liIdentity]);

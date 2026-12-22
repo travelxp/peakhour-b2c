@@ -891,6 +891,16 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(link?.getAttribute("href")).toBe("/dashboard/integrations");
   });
 
+  it("★A3-12: a blog login that is connected but whose last sync failed (status error) stays publishable: only expired or needs_reauth closes the gate", async () => {
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true, status: "error" }]);
+    h.get.mockResolvedValue(batch([article()]));
+    await mount("b1");
+    await click(tab(/WordPress/));
+    expect(document.body.textContent).not.toContain("Needs reconnecting");
+    expect(document.body.textContent).not.toContain("not connected");
+    expect(button(/Schedule only this/)).toBeTruthy();
+  });
+
   it("a connected blog site is offered in Repurpose as an article, priced, and never ticked for the merchant", async () => {
     h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
     await mount();
