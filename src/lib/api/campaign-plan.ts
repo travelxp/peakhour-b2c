@@ -253,6 +253,8 @@ export interface PlanEvent {
 export interface PlanStart {
   at: string;
   outcome: "all_started" | "rolled_back" | "nothing_created";
+  /** Whether the held-back region was really kept free of ads (the api says so only when no live channel reached it). */
+  holdoutKept?: boolean;
   channels: PlanChannelResult[];
 }
 
@@ -632,6 +634,8 @@ export interface PlanCoverProduct {
   inStock: boolean;
   stockKnown: boolean;
   unitsSold: number;
+  /** ★The api's own verdict (the stock guard pauses by it): out of stock, or under the guard's days while the guard is on. The page keeps no rule of its own. */
+  atRisk: boolean;
 }
 
 /** One audience's size on one channel: a count, under the platform's minimum, not published by the channel, or not counted yet. */

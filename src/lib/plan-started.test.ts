@@ -116,7 +116,12 @@ describe("nextWords", () => {
     // ★the line is said only when the start really had a region to hold back
     expect(nextWords(plan(run, { holdout: true })).at(-1)).toBe("When it ends, how it did shows here and on each campaign's Overview.");
     expect(nextWords(plan(run, { holdout: false })).at(-1)).toBe("When it ends, how it did shows here and on each campaign's Overview.");
-    expect(nextWords(plan(run, { holdout: true, holdoutRegion: { label: "Kerala" } as never })).at(-1)).toBe("When it ends, how it did shows here and on each campaign's Overview, with the region you held back as the comparison, so you see the orders the ads caused.");
+    // ★round 8 (A10): a region the plan holds but the start did not keep (a live channel reached it, or none was live) is NOT named as the comparison
+    expect(nextWords(plan(run, { holdout: true, holdoutRegion: { label: "Kerala" } as never })).at(-1)).toBe("When it ends, how it did shows here and on each campaign's Overview.");
+    const kept = { start: { at: "x", outcome: "all_started" as const, holdoutKept: true, channels: run } };
+    expect(nextWords(plan(run, { holdout: true, holdoutRegion: { label: "Kerala" } as never, ...kept })).at(-1)).toBe("When it ends, how it did shows here and on each campaign's Overview, with the region you held back as the comparison, so you see what the ads caused.");
+    // ★round 8 (A10): the first-figures line uses the goal's own result word
+    expect(nextWords(plan(run, { brief: { goal: "leads" } }))[1]).toBe("The first spend, clicks and leads show on Campaigns once the channels report them, usually by the next day.");
     // a paused-only plan says nothing about figures: nothing is spending
     expect(nextWords(plan([ch({ channel: "tiktok", state: "created_paused" })])).join(" ")).not.toContain("The first spend");
   });

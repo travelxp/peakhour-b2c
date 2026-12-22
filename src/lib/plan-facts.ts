@@ -71,15 +71,11 @@ export function landingStock(cover: PlanCoverAnswer | undefined): { state: "ok" 
 }
 
 /**
- * ★TROUBLE ON THE STOCK LINE: a counted product that is out of stock or whose cover is UNDER the days the guard pauses at (the plan's own number, else the api's threshold), or a chosen product gone from the catalog,
- * because the guard would pause this plan today. The same rule as the api's `atRisk`.
+ * ★TROUBLE ON THE STOCK LINE IS THE API'S VERDICT, NOT A RULE KEPT HERE: a product is `atRisk` when the guard would pause by it today (out of stock, or under its days while the guard is on), and a chosen
+ * product gone from the catalog is trouble too. The page used to repeat the rule and could disagree with the guard.
  */
-export function stockTrouble(cover: PlanCoverAnswer | undefined, guardDays?: number, guardOn = true): boolean {
-  // the guard-days line only counts when the guard is ON: with it off nothing pauses at any number of days
-  const limit = guardOn ? (guardDays ?? cover?.thresholdDays) : undefined;
-  // ★THE API'S OWN RULE (`atRisk` in plan-guards/stock.ts, which the guard pauses by): only a product whose stock IS counted can be at risk, and it is at risk when out of stock or its cover is UNDER the days. A product
-  // whose stock is not counted is not trouble (the guard cannot act on it; the line already says "stock is not counted"). A chosen product gone from the catalog is still trouble.
-  return (cover?.products ?? []).some((p) => p.stockKnown && (!p.inStock || (p.daysOfCover !== null && limit !== undefined && p.daysOfCover < limit))) || (cover?.missing.length ?? 0) > 0;
+export function stockTrouble(cover: PlanCoverAnswer | undefined): boolean {
+  return (cover?.products ?? []).some((p) => p.atRisk) || (cover?.missing.length ?? 0) > 0;
 }
 
 /** Whether the plan keeps taking orders past the ship-by day: worked out here from the plan's end day and the ship-by day, so a plan edited since the read is judged on its own dates. */
@@ -160,23 +156,3 @@ export function audienceLine(a: PlanAudienceRead): string {
   return `${a.name}: ${parts.length > 0 ? parts.join("; ") : "size known after start"}.`;
 }
 
-/** The places each plan app shows in (the api's `sizes` table), so an ad is judged only against the apps that are on. A key no app names is kept. */
-const APP_PLACEMENTS: Record<string, readonly string[]> = {
-  instagram: ["instagram_", "audience_network"],
-  facebook: ["facebook_", "audience_network"],
-  messenger: [],
-  threads: [],
-  whatsapp_status: [],
-  google_search: ["google_search"],
-  google_shopping: ["google_pmax", "google_display", "google_discovery"],
-  youtube: ["youtube_"],
-  linkedin: ["linkedin_"],
-  x: ["x_"],
-  tiktok: ["tiktok_"],
-};
-const KNOWN_PLACEMENTS = Object.values(APP_PLACEMENTS).flat();
-const placementHit = (key: string, prefix: string): boolean => (prefix.endsWith("_") ? key.startsWith(prefix) : key === prefix);
-export function placementIsActive(key: string, appKeys: readonly string[]): boolean {
-  if (!KNOWN_PLACEMENTS.some((p) => placementHit(key, p))) return true;
-  return appKeys.some((a) => (APP_PLACEMENTS[a] ?? []).some((p) => placementHit(key, p)));
-}

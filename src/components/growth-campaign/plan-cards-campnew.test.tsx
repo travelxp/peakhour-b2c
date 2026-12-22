@@ -6,7 +6,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace:
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1", currency: "INR" }, orgs: [{ _id: "o1", role: "owner" }] }) }));
 
-vi.mock("@/hooks/use-creative-insights", () => ({ useCreativeInsights: () => ({ items: {}, isError: false, refetch: () => {} }) }));
+const insightItems = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+vi.mock("@/hooks/use-creative-insights", () => ({ useCreativeInsights: () => ({ items: insightItems.current, isError: false, refetch: () => {} }) }));
 
 const { GoalCard, BudgetCard, LandCard, OfferCard, WhereCard, WhoCard, AdsCard, describeSet, placesWords } = await import("./plan-sections");
 const { draftPlan } = await import("@/lib/api/campaign-plan");
@@ -14,7 +15,7 @@ const { draftPlan } = await import("@/lib/api/campaign-plan");
 const plan = draftPlan({ goal: "orders", text: "Sell hampers", budget: 30000 }, { id: "p", now: new Date("2026-12-05T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "connected", linkedin: "connected" } as never });
 const money = (n: number) => `Rs ${n}`;
 const guard = (data: unknown) => ({ data, isPending: false, isError: false, refetch: () => {} }) as never;
-const p = (title: string, over = {}) => ({ id: title, title, daysOfCover: 10, inStock: true, stockKnown: true, unitsSold: 30, ...over });
+const p = (title: string, over = {}) => ({ id: title, title, daysOfCover: 10, inStock: true, stockKnown: true, unitsSold: 30, atRisk: false, ...over });
 const cover = (products: unknown[], over = {}) => ({ data: { thresholdDays: 5, guardOn: true, products, missing: [] }, isPending: false, isError: false, hasProducts: products.length > 0, refetch: () => {}, ...over }) as never;
 
 describe("Goal card: the aim, the most, and the products", () => {
@@ -68,7 +69,7 @@ describe("Budget card: stock today", () => {
   });
   it("★a warning, not a tick, when a product is out of stock, not counted or gone from the catalog", () => {
     const clean = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A")])} />);
-    const out = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A"), p("B", { inStock: false })])} />);
+    const out = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A"), p("B", { inStock: false, atRisk: true })])} />);
     const unknown = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { stockKnown: false })])} />);
     const gone = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={{ ...(cover([p("A")]) as object), data: { thresholdDays: 5, guardOn: true, products: [p("A")], missing: ["x"] } } as never} />);
     const warns = (h: string) => (h.match(/text-warning/g) ?? []).length;
@@ -77,16 +78,21 @@ describe("Budget card: stock today", () => {
     expect(warns(unknown)).toBe(warns(clean));
     expect(warns(gone)).toBeGreaterThan(warns(clean));
   });
-  it("★a product at or under the days the guard pauses at is trouble (a warning), by the plan's own number else the api's", () => {
+  it("★a product the api says is at risk is a warning (the page keeps no days rule of its own), and the note says 'fewer than N days'", () => {
     const warns = (h: string) => (h.match(/text-warning/g) ?? []).length;
     const clean = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 20 })])} />);
-    const atLimit = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 4 })])} />);
-    expect(warns(atLimit)).toBeGreaterThan(warns(clean));
-    // ★exactly at the limit is not trouble (the api's atRisk is <)
-    const exactly = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 5 })])} />);
-    expect(warns(exactly)).toBe(warns(clean));
-    const ownDays = renderToStaticMarkup(<BudgetCard plan={{ ...plan, stockGuardDays: 30 }} update={upd} money={money} cover={cover([p("A", { daysOfCover: 20 })])} />);
-    expect(warns(ownDays)).toBeGreaterThan(warns(clean));
+    const risky = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 4, atRisk: true })])} />);
+    expect(warns(risky)).toBeGreaterThan(warns(clean));
+    // the same days with the api saying no is no warning
+    const calm = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 4, atRisk: false })])} />);
+    expect(warns(calm)).toBe(warns(clean));
+    expect(clean).toContain("pauses this campaign when a product has fewer than 5 days of stock left.");
+  });
+  it("★the goal line names the products only from this plan's own stock read (none chosen, a failed read or the previous list's answer names nothing)", () => {
+    const g = (c: unknown) => renderToStaticMarkup(<GoalCard plan={{ ...plan, brief: { goal: "orders", text: "" } }} update={() => {}} guard={{ data: undefined, isPending: true, isError: false, refetch: () => {} }} money={money} cover={c as never} />);
+    expect(g(cover([p("Festive hamper")]))).toContain("of Festive hamper");
+    expect(g(cover([p("Festive hamper")], { isPlaceholderData: true }))).not.toContain("Festive hamper");
+    expect(g(cover([p("Festive hamper")], { hasProducts: false }))).not.toContain("Festive hamper");
   });
   it("★a plan with no products says there is no stock to watch, not a calm stock line", () => {
     const h = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([], { hasProducts: false })} />);
@@ -260,6 +266,20 @@ describe("Ad card pill follows the policy check", () => {
   it("\u2605a warn with no summary still says why", () => {
     const h = render([{ ...ad("w", "warn"), preflight: { decision: "warn", summary: null } }]);
     expect(h).toContain("Some wording needs a look before this ad runs.");
+  });
+  it("★a place shows only when the api names an app that is ON for it; one with no app is dropped (Messenger places never show on a Facebook-only plan)", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["growth-creatives", "approved-by-channel"], { creatives: [ad("x", "allow")] });
+    const place = (placement: string, apps: string[]) => ({ placement, label: placement.replace("_", " "), format: "single_image", shape: "1:1", headline: null, body: null, description: null, fits: true, apps, issues: [] });
+    insightItems.current = { x: { placements: [place("facebook_feed", ["facebook"]), place("instagram_stories", ["instagram"]), place("messenger_inbox", ["messenger"]), place("mystery_place", [])], tired: { state: "unknown" } } };
+    const h = renderToStaticMarkup(<QueryClientProvider client={qc}><AdsCard plan={{ ...plan, apps: { facebook: { on: true } } as never }} /></QueryClientProvider>);
+    expect(h).toContain("facebook feed");
+    expect(h).not.toContain("instagram stories");
+    expect(h).not.toContain("messenger inbox");
+    expect(h).not.toContain("mystery place");
+    // ★round 8 (A10): the ad row names only the Meta apps that are on
+    expect(h).not.toContain("Instagram and Facebook");
+    insightItems.current = {};
   });
   it("★a warn reads 'Check' and a block reads 'Blocked' in red; only an allow reads 'Approved'", () => {
     const h = render([ad("w", "warn"), ad("b", "block"), ad("a", "allow")]);
