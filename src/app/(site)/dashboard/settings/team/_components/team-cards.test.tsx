@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { TeamAreasAnswer, TeamMember } from "@/lib/auth";
 import { AreasCard } from "./areas-card";
+import { InviteCard } from "./invite-card";
 import { MembersCard } from "./members-card";
 
 const members: TeamMember[] = [
@@ -63,18 +64,44 @@ describe("MembersCard, round-1 review", () => {
   });
 });
 
+describe("round-2 review", () => {
+  it("an admin's area chooser on the owner's row also waits for the signed-in person", () => {
+    const html = renderToStaticMarkup(<MembersCard {...props} currentRole="admin" currentUserId={null} />);
+    expect(html).toContain("Owner · all queues");
+    expect(html).not.toContain("Areas of Asha");
+  });
+  it("a refresh that fails with a list already loaded keeps the list and says so; the error box is only for nothing loaded", () => {
+    const stale = renderToStaticMarkup(<AreasCard areas={answer()} failed onRetry={noop} canEdit={false} busyAreas={new Set()} onTell={noop} />);
+    expect(stale).toContain("Inbox");
+    expect(stale).toContain("Could not refresh the areas");
+    expect(stale).not.toMatch(/Couldn.{1,6}t load the areas/);
+  });
+  it("two areas can be saving at once: both controls are off, not only the last one", () => {
+    const two = { ...answer(), areas: [answer().areas[0]!, { ...answer().areas[0]!, area: "sales", label: "Sales" }] } as TeamAreasAnswer;
+    const html = renderToStaticMarkup(<AreasCard areas={two} failed={false} onRetry={noop} canEdit busyAreas={new Set(["support", "sales"] as const)} onTell={noop} />);
+    expect((html.match(/disabled=""/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    const free = renderToStaticMarkup(<AreasCard areas={two} failed={false} onRetry={noop} canEdit busyAreas={new Set()} onTell={noop} />);
+    expect(free).not.toContain('disabled=""');
+  });
+  it("a pending invitation shows when it expires beside when it was invited", () => {
+    const html = renderToStaticMarkup(<InviteCard invites={[{ email: "new@x.co", role: "editor", invitedBy: "o", createdAt: "2026-12-01", expiresAt: "2026-12-08" } as never]} invitesFailed={false} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={null} formatDate={(d) => `on ${d}`} emailId="e" />);
+    expect(html).toContain("invited on 2026-12-01");
+    expect(html).toContain("expires on 2026-12-08");
+  });
+});
+
 describe("AreasCard", () => {
   it("a failed read says so and never shows an empty list", () => {
-    const html = renderToStaticMarkup(<AreasCard areas={null} failed onRetry={noop} canEdit busyArea={null} onTell={noop} />);
+    const html = renderToStaticMarkup(<AreasCard areas={null} failed onRetry={noop} canEdit busyAreas={new Set()} onTell={noop} />);
     expect(html).toMatch(/Couldn.{1,6}t load the areas/);
     expect(html).not.toContain("Nobody yet");
   });
   it("while loading it shows a loading state, not the list", () => {
-    const html = renderToStaticMarkup(<AreasCard areas={null} failed={false} onRetry={noop} canEdit busyArea={null} onTell={noop} />);
+    const html = renderToStaticMarkup(<AreasCard areas={null} failed={false} onRetry={noop} canEdit busyAreas={new Set()} onTell={noop} />);
     expect(html).toContain("Loading the areas");
   });
   it("an empty area names the owner, the footer line and the time zone show", () => {
-    const html = renderToStaticMarkup(<AreasCard areas={answer()} failed={false} onRetry={noop} canEdit={false} busyArea={null} onTell={noop} />);
+    const html = renderToStaticMarkup(<AreasCard areas={answer()} failed={false} onRetry={noop} canEdit={false} busyAreas={new Set()} onTell={noop} />);
     expect(html).toContain("Nobody yet. Goes to Asha");
     expect(html).toContain("Daily summary at 9:00");
     expect(html).toContain("If nobody is in an area, its queue goes to the owner.");
@@ -82,7 +109,7 @@ describe("AreasCard", () => {
     expect(html).toContain("Inbox");
   });
   it("a member who cannot edit gets no select", () => {
-    const html = renderToStaticMarkup(<AreasCard areas={answer({ tell: { mode: "now" } })} failed={false} onRetry={noop} canEdit={false} busyArea={null} onTell={noop} />);
+    const html = renderToStaticMarkup(<AreasCard areas={answer({ tell: { mode: "now" } })} failed={false} onRetry={noop} canEdit={false} busyAreas={new Set()} onTell={noop} />);
     expect(html).toContain("Told at once");
     expect(html).not.toContain("How Support is told");
   });

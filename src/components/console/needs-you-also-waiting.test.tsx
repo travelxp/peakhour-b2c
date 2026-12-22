@@ -17,3 +17,10 @@ describe("AlsoWaitingLine hides queues this person does not look after", () => {
     expect(html).toContain("?");
   });
 });
+
+describe("AlsoWaitingLine with every queue hidden", () => {
+  it("draws nothing at all, not a bare 'Also waiting' heading", () => {
+    const html = renderToStaticMarkup(<AlsoWaitingLine alsoWaiting={counts as never} hidden={["inbox", "leads", "comments", "googleReviews"]} />);
+    expect(html).toBe("");
+  });
+});

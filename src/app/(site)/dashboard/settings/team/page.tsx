@@ -56,14 +56,14 @@ export default function TeamPage() {
   const [busyUsers, setBusyUsers] = useState<ReadonlySet<string>>(new Set());
   const [refreshFailed, setRefreshFailed] = useState(false);
   const loadSeq = useRef(0);
-  const [busyArea, setBusyArea] = useState<MemberArea | null>(null);
+  const [busyAreas, setBusyAreas] = useState<ReadonlySet<MemberArea>>(new Set());
   const [resending, setResending] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
     const [m, a, i] = await Promise.allSettled([getTeamMembers(), getTeamAreas(), isAdmin ? getPendingInvites() : Promise.resolve({ invites: [] as PendingInvite[] })]);
     if (seq !== loadSeq.current) return; // a newer read started meanwhile: its answer is the one to show
-    setRefreshFailed(m.status === "rejected" || a.status === "rejected");
+    setRefreshFailed(m.status === "rejected");
     if (m.status === "fulfilled") setMembers(m.value.members);
     setMembersFailed(m.status === "rejected");
     if (a.status === "fulfilled") setAreas(a.value);
@@ -102,7 +102,7 @@ export default function TeamPage() {
   const onRemove = (userId: string) => run(userId, "remove that person", () => removeMember(userId), "Member removed");
 
   const onTell = async (area: MemberArea, tell: AreaTell) => {
-    setBusyArea(area);
+    setBusyAreas((cur) => new Set(cur).add(area));
     try {
       await updateAreaTelling(area, tell);
       toast.success("Saved");
@@ -110,7 +110,11 @@ export default function TeamPage() {
       toast.error(failure(err, "Could not save that. Try again in a moment."));
     } finally {
       await load();
-      setBusyArea(null);
+      setBusyAreas((cur) => {
+        const next = new Set(cur);
+        next.delete(area);
+        return next;
+      });
     }
   };
 
@@ -186,7 +190,7 @@ export default function TeamPage() {
         </>
       )}
 
-      <AreasCard areas={areas} failed={areasFailed} onRetry={() => void load()} canEdit={isAdmin} busyArea={busyArea} onTell={onTell} />
+      <AreasCard areas={areas} failed={areasFailed} onRetry={() => void load()} canEdit={isAdmin} busyAreas={busyAreas} onTell={onTell} />
 
       {isAdmin ? <InviteCard invites={invites} invitesFailed={invitesFailed} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={resending} formatDate={formatDate} emailId={emailId} /> : null}
     </PageShell>

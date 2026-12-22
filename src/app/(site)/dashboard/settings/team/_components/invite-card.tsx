@@ -98,6 +98,7 @@ export function InviteCard({ invites, invitesFailed, onInvite, onResend, onRevok
                         <Clock aria-hidden="true" className="size-3" />
                         invited {formatDate(inv.createdAt)}
                       </span>
+                      <span>· expires {formatDate(inv.expiresAt)}</span>
                     </div>
                   </div>
                   <Button variant="ghost" size="sm" disabled={resending === inv.email} onClick={() => onResend(inv.email)}>

@@ -67,6 +67,8 @@ const ALSO_HREF: Record<keyof AlsoWaiting, { label: string; href: string }> = {
  */
 export function AlsoWaitingLine({ alsoWaiting, only, reasons, atLeast, hidden }: { alsoWaiting: AlsoWaiting; only?: (keyof AlsoWaiting)[]; reasons?: Partial<Record<keyof AlsoWaiting, string>>; atLeast?: Partial<Record<keyof AlsoWaiting, true>>; hidden?: (keyof AlsoWaiting)[] }) {
   const keys = (Object.keys(ALSO_HREF) as (keyof AlsoWaiting)[]).filter((k) => (!only || only.includes(k)) && !hidden?.includes(k));
+  // every queue is one this person does not look after: no line at all, not a bare "Also waiting"
+  if (keys.length === 0) return null;
   return (
     <p className="text-sm text-muted-foreground" data-slot="also-waiting">
       Also waiting (not counted above):{" "}

@@ -65,7 +65,10 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
                       {m.isOwner ? (
                         <div className="flex flex-wrap items-center gap-2">
                           <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${AREA_TONE.owner}`}>Owner · all queues</span>
-                          {isAdmin ? <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES.filter((a) => a.value !== "owner")} value={mine.filter((a) => a !== "owner")} placeholder="" disabled={busy} onChange={(v) => onAreas(m.userId, v as MemberArea[])} /> : null}
+                          {isAdmin && currentUserId !== null ? (
+                            // the chooser leaves Owner out (the owner always holds it), but a stored "owner" area stays in what is sent
+                            <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES.filter((a) => a.value !== "owner")} value={mine.filter((a) => a !== "owner")} placeholder="" disabled={busy} onChange={(v) => onAreas(m.userId, [...(v as MemberArea[]), ...(mine.includes("owner") ? (["owner"] as MemberArea[]) : [])])} />
+                          ) : null}
                         </div>
                       ) : isAdmin ? (
                         <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES} value={mine} placeholder="No area" disabled={busy} onChange={(v) => onAreas(m.userId, v as MemberArea[])} />

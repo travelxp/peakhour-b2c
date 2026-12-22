@@ -13,8 +13,8 @@ export interface AreasCardProps {
   failed: boolean;
   onRetry: () => void;
   canEdit: boolean;
-  /** The area whose telling is being saved. */
-  busyArea: MemberArea | null;
+  /** The areas whose telling is being saved (a Set: two quick saves on different areas do not clear each other). */
+  busyAreas: ReadonlySet<MemberArea>;
   onTell: (area: MemberArea, tell: AreaTell) => void;
 }
 
@@ -41,7 +41,7 @@ function Covers({ row }: { row: TeamAreaRow }) {
 }
 
 /** Settings > Team, Areas: who sees and is told about each queue, and how each area is told (at once, or one daily summary at a time in the business time zone). Owner and Admin change how. */
-export function AreasCard({ areas, failed, onRetry, canEdit, busyArea, onTell }: AreasCardProps) {
+export function AreasCard({ areas, failed, onRetry, canEdit, busyAreas, onTell }: AreasCardProps) {
   return (
     <Card>
       <CardHeader className="flex-row items-baseline justify-between gap-3 pb-3">
@@ -49,12 +49,13 @@ export function AreasCard({ areas, failed, onRetry, canEdit, busyArea, onTell }:
         <span className="text-sm text-muted-foreground">Who sees and is told about each queue</span>
       </CardHeader>
       <CardContent>
-        {failed ? (
+        {failed && !areas ? (
           <ErrorState what="the areas" onRetry={onRetry} />
         ) : !areas ? (
           <LoadingState shape="list" label="Loading the areas" />
         ) : (
           <>
+            {failed ? <p role="status" className="mb-2 text-xs text-muted-foreground">Could not refresh the areas, so this list may be out of date. <button type="button" className="underline underline-offset-2" onClick={onRetry}>Try again</button></p> : null}
             <ul className="divide-y" aria-label="Areas">
               {areas.areas.map((row) => (
                 <li key={row.area} className="flex flex-wrap items-center gap-3 py-3">
@@ -73,11 +74,11 @@ export function AreasCard({ areas, failed, onRetry, canEdit, busyArea, onTell }:
                         label={`How ${row.label} is told`}
                         items={TELL_CHOICES}
                         value={row.tell.mode}
-                        disabled={busyArea === row.area}
+                        disabled={busyAreas.has(row.area)}
                         onChange={(mode) => onTell(row.area, mode === "daily" ? { mode: "daily", at: row.tell.mode === "daily" ? row.tell.at : areas.defaultDailyAt } : { mode: "now" })}
                       />
                       {row.tell.mode === "daily" ? (
-                        <ChoiceSelect label={`Time of the ${row.label} summary`} items={TIME_CHOICES} value={row.tell.at} disabled={busyArea === row.area} onChange={(at) => onTell(row.area, { mode: "daily", at })} />
+                        <ChoiceSelect label={`Time of the ${row.label} summary`} items={TIME_CHOICES} value={row.tell.at} disabled={busyAreas.has(row.area)} onChange={(at) => onTell(row.area, { mode: "daily", at })} />
                       ) : null}
                     </div>
                   ) : (
