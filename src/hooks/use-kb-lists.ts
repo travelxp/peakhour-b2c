@@ -30,3 +30,17 @@ export function useKbSuggestions() {
     retry: false,
   });
 }
+
+/**
+ * The number on the Knowledge base tab: the active answers in the knowledge base (`total` of GET /v1/kb/entries?status=active). One row is read, never the list.
+ * Its key starts with the entries list's own, so every edit that refreshes the list refreshes this count.
+ */
+export function useKbEntryCount() {
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<number>({
+    queryKey: ["kb-entries", org?._id ?? null, business?._id ?? null, "count"],
+    queryFn: async () => (await api.get<{ total: number }>("/v1/kb/entries", { status: "active", limit: "1" })).total,
+    enabled: isAuthenticated && !!org?._id,
+    retry: false,
+  });
+}

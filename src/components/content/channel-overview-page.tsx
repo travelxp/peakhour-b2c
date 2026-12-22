@@ -13,7 +13,7 @@ import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { Button } from "@/components/ui/button";
 import { channelPageApi, type ChannelPageData, type ChannelPageKey, type ChannelPost } from "@/lib/api/channel-page";
-import { channelHealth } from "@/lib/channels-nav";
+import { CONNECTION_WORDS, providerConnection } from "@/lib/channel-connection";
 import {
   CHANNEL_VIEWS,
   COL_HEADER,
@@ -39,7 +39,7 @@ import {
 import { CHANNEL_PAGES, CONNECT_A_CHANNEL, CONTENT_CALENDAR, CONTENT_HOME } from "@/lib/content-nav";
 import { figure } from "@/lib/content-console";
 import { reconnectHref } from "@/lib/integrations-connect";
-import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
+import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
 import { useAuth } from "@/providers/auth-provider";
 
 /** Posts shown before "Show all". */
@@ -75,9 +75,10 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
     retry: 1,
     queryFn: () => channelPageApi.read({ channel, from: w.from, to: w.to, prevFrom: w.prevFrom, prevTo: w.prevTo }),
   });
-  const hub = useQuery(contentHubIntegrationsQuery);
+  const hub = useContentHubIntegrations();
   const provider = CHANNEL_PAGES.find((c) => c.key === channel)!.provider;
-  const health = hub.data ? channelHealth(hub.data.integrations, provider) : null;
+  // The shared connection rule (`lib/channel-connection.ts`): the same words and states as Create and Connected accounts.
+  const conn = hub.data ? providerConnection(hub.data, provider) : null;
   const data = read.data;
 
   return (
@@ -101,7 +102,7 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
           </>
         }
       />
-      {health === "none" ? (
+      {conn === "not_connected" ? (
         <EmptyState
           title={`${view.name} is not connected`}
           text={`Connect ${view.name} to see its numbers and posts here.`}
@@ -113,7 +114,8 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
         />
       ) : (
         <>
-          {health === "broken" ? <ReconnectBanner name={view.name} href={reconnectHref(`/dashboard/content/${channel}`, provider)} /> : null}
+          {conn === "needs_reconnect" ? <ReconnectBanner name={view.name} href={reconnectHref(`/dashboard/content/${channel}`, provider)} /> : null}
+          {conn === "needs_page" || conn === "needs_instagram" || conn === "needs_login_choice" ? <SetupBanner name={view.name} words={CONNECTION_WORDS[conn]} /> : null}
           {read.isError ? (
             <ErrorState what={`${view.name} numbers`} reason="Peakhour could not read them just now. Nothing has changed." onRetry={() => void read.refetch()} />
           ) : !data ? (
@@ -128,6 +130,20 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
         {settings}
       </Settings>
     </>
+  );
+}
+
+/** The login works but posts cannot go out yet (a Page to choose, an Instagram account to link): the same words as Connected accounts, and the one place that fixes it. */
+function SetupBanner({ name, words }: { name: string; words: string }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
+      <span className="min-w-0 flex-1">
+        <strong className="font-semibold">{words}.</strong> Until then, {name} posts cannot be sent from Peakhour.
+      </span>
+      <Button asChild size="sm" variant="outline">
+        <Link href={CONNECT_A_CHANNEL}>Open Connected accounts</Link>
+      </Button>
+    </div>
   );
 }
 
@@ -300,7 +316,7 @@ function PostRow({ channel, post, cols, days, numbers }: { channel: ChannelPageK
         </span>
         <span className="block text-xs text-muted-foreground">{postMeta(post, view.name)}</span>
         {post.boostWhy ? <span className="block text-xs text-brand-ink">{post.boostWhy}</span> : null}
-        {post.figuresNote === "not_read_on_x" ? <span className="block text-xs text-muted-foreground">Views aren&apos;t read for posts made on X</span> : !numbers ? <span className="block text-xs text-muted-foreground">Not shared yet</span> : !post.measured ? <span className="block text-xs text-muted-foreground">Numbers not read yet</span> : null}
+        {post.figuresNote === "not_read_on_x" ? <span className="block text-xs text-muted-foreground">Views aren&apos;t read for posts made on X</span> : post.figuresNote === "views_after_2_days" ? <span className="block text-xs text-muted-foreground">Views are read 2 days after posting</span> : !numbers ? <span className="block text-xs text-muted-foreground">Not shared yet</span> : !post.measured ? <span className="block text-xs text-muted-foreground">Numbers not read yet</span> : null}
       </td>
       {cols.map((c) => {
         const cell = cellOf(c, post);

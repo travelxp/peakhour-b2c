@@ -8,6 +8,9 @@ import {
   countOrDash,
   NOT_UNDOABLE,
   audienceSentence,
+  audienceChipLabel,
+  leftOutLine,
+  previewLeftOutLine,
   confirmSentence,
   moneyMinor,
   notSentLine,
@@ -38,9 +41,38 @@ describe("readinessCopy says what is in the way", () => {
 
 describe("the sentences", () => {
   it("name each audience", () => {
-    expect(audienceSentence({ kind: "purchased_recent", days: 30 })).toBe("Bought in last 30 days");
+    expect(audienceSentence({ kind: "purchased_recent", days: 30 })).toBe("Bought in the last 30 days");
     expect(audienceSentence({ kind: "bought_product", sourceProductId: "1" }, "Linen shirt")).toBe("Bought Linen shirt");
-    expect(AUDIENCE_OPTIONS.map((o) => o.kind)).toEqual(["all_opted_in", "purchased_recent", "bought_product", "cod_buyers", "never_purchased"]);
+    expect(AUDIENCE_OPTIONS.map((o) => o.kind)).toEqual(["all_opted_in", "purchased_recent", "bought_product", "cod_buyers", "never_purchased", "lapsed_buyers", "not_bought_product", "bought_collection"]);
+    expect(audienceSentence({ kind: "bought_collection", collectionId: "5" }, undefined, "Winter sale")).toBe("Bought from Winter sale");
+    expect(audienceSentence({ kind: "bought_collection", collectionId: "5" })).toBe("Bought from a collection you chose");
+    // the five audiences, in the words the design draws
+    expect(AUDIENCE_OPTIONS.map((o) => o.label)).toEqual(["Everyone who agreed", "Bought in the last N days", "Bought a product", "Paid cash on delivery", "Never bought", "Bought before, not in N days", "Never bought a product", "Bought from a collection"]);
+  });
+  it("puts the chosen days into the chip, and nothing odd when the box is empty or not a number", () => {
+    const o = AUDIENCE_OPTIONS[1]!;
+    expect(audienceChipLabel(o, "180")).toBe("Bought in the last 180 days");
+    expect(audienceChipLabel(o, "")).toBe("Bought in the last N days");
+    expect(audienceChipLabel(o, "1e3")).toBe("Bought in the last N days");
+    expect(audienceChipLabel(o, "0")).toBe("Bought in the last N days");
+    expect(audienceChipLabel(o, "366")).toBe("Bought in the last N days");
+    expect(audienceChipLabel(o, "365")).toBe("Bought in the last 365 days");
+    expect(audienceChipLabel(o, 7)).toBe("Bought in the last 7 days");
+    expect(audienceChipLabel(AUDIENCE_OPTIONS[0]!, "180")).toBe("Everyone who agreed");
+  });
+  it("says how many said no, and says nothing when the api did not say or nobody did", () => {
+    expect(leftOutLine(86)).toBe("86 shoppers who said no to offers are left out.");
+    expect(leftOutLine(1)).toBe("1 shopper who said no to offers is left out.");
+    expect(leftOutLine(0)).toBe("");
+    expect(leftOutLine(undefined)).toBe("");
+    expect(leftOutLine(null)).toBe("");
+  });
+  it("hides the left-out line when the api flags the group as refused for its size, and keeps it otherwise", () => {
+    expect(previewLeftOutLine({ leftOut: 86, tooLarge: true })).toBe("");
+    expect(previewLeftOutLine({ leftOut: 86, tooLarge: false })).toBe("86 shoppers who said no to offers are left out.");
+    expect(previewLeftOutLine({ leftOut: 86 })).toContain("86 shoppers");
+    // the words of a problem never decide it
+    expect(previewLeftOutLine({ leftOut: 86, tooLarge: false, problems: ["Choose a smaller group."] } as never)).toContain("86 shoppers");
   });
   it("the confirmation states how many, when, the estimate and that it cannot be undone", () => {
     const s = confirmSentence(120, "About 95 rupees. This is an estimate, billed by Meta to you directly. Peakhour adds nothing.", null);

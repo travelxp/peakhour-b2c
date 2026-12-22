@@ -26,7 +26,7 @@ export interface HomeWork {
   totals: Record<WorkMetric, number>;
   /** Sparse, oldest-first — only days something happened. */
   days: { date: string; count: number }[];
-  /** The server's "today" in UTC, so a client filling gaps agrees with it. */
+  /** The server's "today": the BUSINESS'S local day (its own time zone), so a client filling gaps agrees with it. */
   today: string;
 }
 

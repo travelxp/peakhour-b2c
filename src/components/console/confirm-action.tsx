@@ -42,6 +42,8 @@ export interface ConfirmActionProps {
   pending?: boolean;
   /** For what cannot be undone: the exact words the person must type before the primary verb works (a campaign's name). Exact, spaces at the ends aside. */
   typeToConfirm?: string;
+  /** A choice that belongs to the question (a tick box): drawn under the facts, in the dialog or the inline card. */
+  extra?: React.ReactNode;
 }
 
 function Facts({ what, where, stops, cost }: Pick<ConfirmActionProps, "what" | "where" | "stops" | "cost">) {
@@ -83,6 +85,7 @@ export function ConfirmAction(props: ConfirmActionProps) {
         <h3 className="font-display text-[0.9375rem] font-semibold">{title}</h3>
         <Facts what={what} where={where} stops={stops} cost={cost} />
         {typing}
+        {props.extra}
         <div className="flex flex-wrap gap-1.5">
           <Button variant={destructive ? "destructive" : "default"} size="sm" disabled={pending || unconfirmed} onClick={() => { onConfirm(needsTyping ? typed.trim() : undefined); onOpenChange(false); }}>{confirmLabel}</Button>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>{cancelLabel}</Button>
@@ -99,6 +102,8 @@ export function ConfirmAction(props: ConfirmActionProps) {
             <div><Facts what={what} where={where} stops={stops} cost={cost} />{typing}</div>
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {/* a choice is a control with its own label, not part of the description a screen reader reads as one sentence */}
+        {props.extra}
         <AlertDialogFooter>
           <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction disabled={pending || unconfirmed} className={cn(destructive && "bg-destructive text-white hover:bg-destructive/90")} onClick={() => onConfirm(needsTyping ? typed.trim() : undefined)}>{confirmLabel}</AlertDialogAction>

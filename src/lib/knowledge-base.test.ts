@@ -58,12 +58,16 @@ describe("parseTags", () => {
 });
 
 describe("formToPayload", () => {
-  const ok = { title: " Hours ", content: " 9-5 ", tags: "a, b", channels: ["shopify"] };
+  const ok = { title: " Hours ", content: " 9-5 ", tags: "a, b", channels: ["shopify"], handOver: false };
   it("accepts a valid form, trimmed", () => {
-    expect(formToPayload(ok)).toEqual({ ok: true, payload: { title: "Hours", content: "9-5", tags: ["a", "b"], channels: ["shopify"] } });
+    expect(formToPayload(ok)).toEqual({ ok: true, payload: { title: "Hours", content: "9-5", tags: ["a", "b"], channels: ["shopify"], handOver: false } });
+  });
+  it("always sends handOver, so un-ticking the switch clears it", () => {
+    expect(formToPayload({ ...ok, handOver: true })).toMatchObject({ ok: true, payload: { handOver: true } });
+    expect(formToPayload({ ...ok, handOver: false })).toMatchObject({ ok: true, payload: { handOver: false } });
   });
   it("accepts exactly the bounds", () => {
-    const r = formToPayload({ title: "t".repeat(KB_TITLE_MAX), content: "c".repeat(KB_CONTENT_MAX), tags: Array.from({ length: KB_TAGS_MAX }, (_, i) => `t${i}`).join(","), channels: [] });
+    const r = formToPayload({ title: "t".repeat(KB_TITLE_MAX), content: "c".repeat(KB_CONTENT_MAX), tags: Array.from({ length: KB_TAGS_MAX }, (_, i) => `t${i}`).join(","), channels: [], handOver: false });
     expect(r.ok).toBe(true);
   });
   it.each([
@@ -91,7 +95,8 @@ describe("answerToPayload", () => {
 
 describe("copy", () => {
   it("entryToForm round-trips tags and channels", () => {
-    expect(entryToForm(entry({ channels: ["shopify"] }))).toEqual({ title: "Returns", content: "30 days.", tags: "returns, refund", channels: ["shopify"] });
+    expect(entryToForm(entry({ channels: ["shopify"] }))).toEqual({ title: "Returns", content: "30 days.", tags: "returns, refund", channels: ["shopify"], handOver: false });
+    expect(entryToForm(entry({ handOver: true })).handOver).toBe(true);
   });
   it("channelsLine says All channels for none", () => {
     expect(channelsLine([])).toBe("All channels");

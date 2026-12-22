@@ -341,7 +341,7 @@ describe("the page", () => {
       if (path.includes("/rules")) throw new ApiError("NOT_FOUND", "no rules", 404);
       if (path.includes("rate-card")) return CARD;
       if (path.includes("/v1/peaks/quote")) return quote();
-      return { queue: "open", decisions: [], blocks: [], waiting: [], counts: { open: 0, done: 0, blocked: 0 } };
+      return { queue: "open", decisions: [], blocks: [], waiting: [], counts: { open: 0, done: 0, blocked: 0, waiting: 0, approved: 0, not_now: 0, by_peakhour: 0 } };
     });
     const { DecisionsScreen } = await import("./decisions-screen");
     qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });

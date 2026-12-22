@@ -31,7 +31,10 @@ async function settle(n = 4) { for (let i = 0; i < n; i++) await flush(); }
 async function mount(initial: XOutsidePostsStatus) {
   let current = initial;
   h.get.mockImplementation(async () => current);
-  h.put.mockImplementation(async (_u: string, b: { enabled: boolean }) => { current = { ...current, enabled: b.enabled }; return current; });
+  h.put.mockImplementation(async (_u: string, b: { enabled?: boolean; views?: boolean }) => {
+    current = b.views !== undefined ? { ...current, views: b.views } : { ...current, enabled: b.enabled as boolean, ...(b.enabled ? {} : { views: false }) };
+    return current;
+  });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -61,6 +64,67 @@ describe("round 23: a stale X login is told to reconnect, not shown a switch tha
     await mount(status());
     expect(host.querySelector('[data-testid="x-outside-reconnect"]')).toBeNull();
     expect(sw()).not.toBeNull();
+  });
+});
+
+const viewsSw = () => host.querySelector<HTMLButtonElement>("#x-views");
+
+describe("XF: the views-and-likes choice under the read switch", () => {
+  it("is not shown while the read is off, and is off by default once it is on", async () => {
+    await mount(status());
+    expect(viewsSw()).toBeNull();
+    expect(host.querySelector('[data-testid="x-views-choice"]')).toBeNull();
+    act(() => root.unmount());
+    host.remove();
+    await mount(status({ enabled: true }));
+    expect(viewsSw()!.getAttribute("aria-checked")).toBe("false");
+  });
+  it("says the price from the api's row in its label, never typed", async () => {
+    await mount(status({ enabled: true, peaksPerUnit: 60, postsPerUnit: 10 }));
+    expect(host.querySelector('[data-testid="x-views-label"]')!.textContent).toBe("Also read views and likes 2 days after each post (+60 Peaks per 10 posts)");
+    act(() => root.unmount());
+    host.remove();
+    await mount(status({ enabled: true, peaksPerUnit: 30, postsPerUnit: 5 }));
+    expect(host.querySelector('[data-testid="x-views-label"]')!.textContent).toBe("Also read views and likes 2 days after each post (+30 Peaks per 5 posts)");
+  });
+  it("turning it ON asks first with the price; nothing is saved until Yes; the read stays on", async () => {
+    await mount(status({ enabled: true }));
+    await click(viewsSw()!);
+    expect(document.body.querySelector('[data-testid="x-views-confirm"]')!.textContent).toContain("60 Peaks");
+    expect(h.put).not.toHaveBeenCalled();
+    await click(button("Yes"));
+    expect(h.put).toHaveBeenCalledWith("/v1/x/content/posting/outside-posts", { views: true });
+    expect(viewsSw()!.getAttribute("aria-checked")).toBe("true");
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+  });
+  it("No saves nothing; turning it OFF asks nothing", async () => {
+    await mount(status({ enabled: true }));
+    await click(viewsSw()!);
+    await click(button("No"));
+    expect(h.put).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    host.remove();
+    await mount(status({ enabled: true, views: true }));
+    await click(viewsSw()!);
+    expect(document.body.querySelector('[data-testid="x-views-confirm"]')).toBeNull();
+    expect(h.put).toHaveBeenCalledWith("/v1/x/content/posting/outside-posts", { views: false });
+  });
+  it("turning the read OFF takes the choice with it", async () => {
+    await mount(status({ enabled: true, views: true }));
+    await click(sw());
+    expect(h.put).toHaveBeenCalledWith("/v1/x/content/posting/outside-posts", { enabled: false });
+    expect(viewsSw()).toBeNull();
+  });
+  it("with no price it cannot be turned on", async () => {
+    await mount(status({ enabled: true, peaksPerUnit: null }));
+    expect(viewsSw()!.disabled).toBe(true);
+  });
+  it("a refused save is shown as an error", async () => {
+    await mount(status({ enabled: true }));
+    h.put.mockRejectedValueOnce(new Error("Only an admin can change this."));
+    await click(viewsSw()!);
+    await click(button("Yes"));
+    expect(host.querySelector('[data-testid="x-outside-error"]')!.textContent).toBe("Only an admin can change this.");
   });
 });
 

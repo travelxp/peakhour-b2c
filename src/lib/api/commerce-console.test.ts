@@ -19,11 +19,11 @@ describe("commerce console adapter", () => {
     expect(tileDeltaOf(5, 5, "vs before")).toMatchObject({ value: "no change", tone: "flat" });
   });
 
-  it("reads the assistant's 7 or 28 days only, and says when the picker is not followed", () => {
+  it("reads the assistant's 7 or 30 days only, and says when the picker is not followed", () => {
     expect(assistantWindow({ window: "7d" })).toEqual({ days: 7, follows: true });
-    expect(assistantWindow({ window: "28d" })).toEqual({ days: 28, follows: true });
-    expect(assistantWindow({ window: "90d" })).toEqual({ days: 28, follows: false });
-    expect(assistantWindow({ window: "custom" })).toEqual({ days: 28, follows: false });
+    expect(assistantWindow({ window: "30d" })).toEqual({ days: 30, follows: true });
+    expect(assistantWindow({ window: "90d" })).toEqual({ days: 30, follows: false });
+    expect(assistantWindow({ window: "custom" })).toEqual({ days: 30, follows: false });
   });
 
   it("delta of an outcome uses its comparable figure", () => {

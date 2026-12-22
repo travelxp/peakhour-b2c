@@ -9,6 +9,7 @@ import { act } from "react";
  */
 let query = "";
 const h = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "org-1" }, business: { _id: "biz-1" }, isAuthenticated: true }) }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(query), useRouter: () => ({ push: vi.fn(), replace: h.replace }) }));
 vi.mock("@tanstack/react-query", async (orig) => ({ ...(await orig<typeof import("@tanstack/react-query")>()), useQuery: () => ({ data: { integrations: [{ provider: "tiktok", connected: true, status: "active" }] } }) }));
 vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));

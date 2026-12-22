@@ -142,7 +142,7 @@ describe("mergeDecisionPages", () => {
       decisions: ids.map((id) => ({ id }) as never),
       blocks: blockIds.map((id) => ({ id }) as never),
       waiting: waiting.map((id) => ({ id }) as never),
-      counts: { open: ids.length, done: 0, blocked: blockIds.length },
+      counts: { open: ids.length, done: 0, blocked: blockIds.length, waiting: ids.length, approved: 0, not_now: 0, by_peakhour: 0 },
       ...(nextCursor ? { nextCursor } : {}),
     },
   });

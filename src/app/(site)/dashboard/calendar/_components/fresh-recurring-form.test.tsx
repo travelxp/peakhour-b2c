@@ -11,6 +11,7 @@ import type { AutoWriteStatus } from "@/lib/auto-write";
 import type { RecurringRuleDto } from "@/lib/scheduler/types";
 
 const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), list: vi.fn(), create: vi.fn(), editorFreqs: [] as unknown[] }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "org-1" }, business: { _id: "biz-1" }, isAuthenticated: true }) }));
 vi.mock("@/lib/api", () => ({ api: { get: h.get, post: h.post }, API_BASE_URL: "https://api.example", ApiError: class ApiError extends Error {} }));
 vi.mock("@/lib/scheduler/client", () => ({
   scheduler: { listRecurringRules: h.list, createRecurringRule: h.create, pauseRecurringRule: vi.fn(), resumeRecurringRule: vi.fn() },
@@ -227,7 +228,7 @@ describe("the form as a whole (reads the connections, creates the rule)", () => 
     tick("LinkedIn");
     expect((q("fresh-submit") as HTMLButtonElement).disabled).toBe(false);
     // the connection list refetches and LinkedIn is gone
-    await act(async () => void client.setQueryData(["content-hub-integrations"], { integrations: [] }));
+    await act(async () => void client.setQueryData(["content-hub-integrations", "org-1", "biz-1"], { integrations: [] }));
     await flush();
     expect((q("fresh-submit") as HTMLButtonElement).disabled).toBe(true);
     expect(q("fresh-problems")!.textContent).toMatch(/Choose at least one channel/);
@@ -239,7 +240,7 @@ describe("the form as a whole (reads the connections, creates the rule)", () => 
     fill();
     tick("LinkedIn");
     tick("X");
-    await act(async () => void client.setQueryData(["content-hub-integrations"], { integrations: [{ provider: "linkedin_content", connected: true }] }));
+    await act(async () => void client.setQueryData(["content-hub-integrations", "org-1", "biz-1"], { integrations: [{ provider: "linkedin_content", connected: true }] }));
     await flush();
     h.create.mockResolvedValue({});
     await act(async () => q("fresh-submit")!.click());

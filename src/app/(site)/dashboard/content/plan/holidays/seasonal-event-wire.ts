@@ -25,7 +25,7 @@ export interface HolidayFields {
 }
 
 /** The fields this dialog has a control for; it rebuilds exactly these from the form. */
-const FORM_FIELDS = new Set(["name", "month", "relevance", "dates", "status"]);
+const FORM_FIELDS = new Set(["name", "month", "relevance", "dates", "status", "shipBy"]);
 
 /**
  * Carry through every field of the opened event that the form does not control,
