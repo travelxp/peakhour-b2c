@@ -32,5 +32,8 @@ describe("the one zone for 'when'", () => {
     expect(source).toMatch(/\{zoneGate \?\? \(\s*<ActivityLedger/);
     expect(source).toMatch(/\{zoneGate \?\? \(\s*<ConversationThread/);
     expect(source).not.toMatch(/useWhenZone\(\)/);
+    // ★NEVER UTC FOR A BUSINESS THAT HOLDS NO ZONE (owner rule): it is asked to pick one
+    expect(source).not.toMatch(/"UTC"/);
+    expect(source).toMatch(/zoneState\.unset \? \(\s*<PickZonePrompt \/>/);
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { PickZonePrompt } from "@/providers/business-zone-provider";
 import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -124,12 +125,14 @@ function LoadingState() {
 
 function WhatsAppSettings() {
   const { user, orgs, org, business } = useAuth();
-  // ★THE ZONE THE LEDGER AND THE CONVERSATION SHOW TIMES IN is the BUSINESS's, never the browser's: they wait while it is read (a placeholder), say so with a retry when it could not be read, and use UTC when the business has set none (the same rule as useLocale).
+  // ★THE ZONE THE LEDGER AND THE CONVERSATION SHOW TIMES IN is the BUSINESS's, never the browser's: they wait while it is read (a placeholder), say so with a retry when it could not be read, and ask the business to pick a zone when it holds none (never UTC and never the browser's zone; the same rule as useLocale).
   const zoneState = useWhenZoneState();
-  const fallbackZone = zoneState.zone ?? (zoneState.unset ? "UTC" : null);
+  const fallbackZone = zoneState.zone;
   const zoneGate =
     zoneState.status === "pending" ? (
       <div className="h-64 rounded-lg bg-muted animate-pulse" data-slot="zone-pending" />
+    ) : zoneState.unset ? (
+      <PickZonePrompt />
     ) : zoneState.status === "error" ? (
       <div role="alert" data-slot="zone-error" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
         <span>We could not read your business time zone, so times are not shown for now.</span>

@@ -7,11 +7,14 @@ const read = (f: string) => readFileSync(resolve(process.cwd(), f), "utf8");
 describe("the billing and settings pages keep loading, empty and error apart", () => {
   const billing = read("src/app/(site)/dashboard/settings/billing/page.tsx");
   it("a pending or not-yet-fetched subscription read is loading; only a failed read is an error, and only for that card", () => {
-    expect(billing).toMatch(/cardQ\.isPending/);
-    expect(billing).not.toMatch(/cardQ\.isLoading/);
+    // ★A READ IN FLIGHT (`isLoading`) is loading: a disabled query is "pending" for ever and would spin for ever
+    expect(billing).toMatch(/cardQ\.isLoading/);
+    expect(billing).not.toMatch(/cardQ\.isPending/);
     expect(billing).not.toMatch(/if \(cardQ\.isError \|\| !cardQ\.data\)/);
+    // a failed refresh never hides a card it already has
+    expect(billing).toMatch(/const card = cardQ\.data \?\? null;/);
     // the error sits in the subscription's own slot, inside the page that still draws the invoice details
-    expect(billing).toMatch(/\) : \(\s*<ErrorState what="your subscription"/);
+    expect(billing).toMatch(/\) : cardQ\.isError \? \(\s*<ErrorState what="your subscription"/);
   });
   it("a Shopify-billed subscription has no Cancel subscription button here; the confirm names the exact line", () => {
     expect(billing).toMatch(/canCancelHere = !!card\?\.cancelProductKey && card\.billedBy !== "shopify"/);

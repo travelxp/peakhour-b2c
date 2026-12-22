@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useMemo, type ReactNode } from "react";
+import Link from "next/link";
 import { useWhenZoneState, type WhenZoneState, type WhenZoneStatus } from "@/hooks/use-when-zone";
 
 /**
@@ -39,6 +40,8 @@ export function useBusinessZoneState(): ZoneContext | undefined {
  */
 export function BusinessZoneBanner() {
   const state = useBusinessZoneState();
+  // ★A BUSINESS THAT HOLDS NO ZONE (none chosen, no store zone, and its country has no one zone): dates show a placeholder, never UTC and never the browser's zone, and this says how to fix it
+  if (state?.status === "ready" && state.unset) return <PickZonePrompt />;
   if (state?.status !== "error") return null;
   return (
     <div role="alert" data-slot="zone-banner" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
@@ -46,6 +49,18 @@ export function BusinessZoneBanner() {
       <button type="button" className="font-medium underline underline-offset-2" onClick={state.retry}>
         Try again
       </button>
+    </div>
+  );
+}
+
+/** The link that fixes an unset zone: the business's own time zone is picked in Settings > General. */
+export function PickZonePrompt() {
+  return (
+    <div role="status" data-slot="zone-unset" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+      <span>Dates and times are not shown until your business time zone is set.</span>
+      <Link href="/dashboard/settings" className="font-medium underline underline-offset-2">
+        Pick your business time zone
+      </Link>
     </div>
   );
 }

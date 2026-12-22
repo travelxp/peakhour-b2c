@@ -4,6 +4,7 @@
  * invalidates that query) shows while the Settings page stays mounted. WHAT A PAGE'S OWN ONCE-LOADED COPY GETS WRONG: it keeps the old label.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -74,5 +75,19 @@ describe("the Settings category label", () => {
     h.get.mockImplementation(async () => ({ businessCategory: "pet_grooming", businessCategoryOptions: OPTIONS }));
     await mount(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
     expect(text()).toBe("pet grooming");
+  });
+});
+
+describe("the Settings page", () => {
+  it("draws the Category row from that hook (page.tsx reads it, general-form.tsx draws it), not from its own once-loaded copy of the org", () => {
+    const page = readFileSync("src/app/(site)/dashboard/settings/page.tsx", "utf8");
+    const form = readFileSync("src/app/(site)/dashboard/settings/_components/general-form.tsx", "utf8");
+    expect(page).toContain("useBusinessCategoryLabel()");
+    expect(page).toContain("categoryLabel={categoryLabel}");
+    expect(form).toContain("{categoryLabel ??");
+    for (const src of [page, form]) {
+      expect(src).not.toMatch(/categoryLabel\(/);
+      expect(src).not.toMatch(/orgDetails\??\.businessCategory/);
+    }
   });
 });

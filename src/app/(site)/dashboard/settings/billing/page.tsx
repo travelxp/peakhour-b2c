@@ -10,7 +10,8 @@ import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { safeMoney } from "@/lib/subscription-copy";
 import { claimArrival, finishArrival } from "@/lib/checkout-arrival";
-import { ErrorState } from "@/components/console/page-states";
+import { EmptyState, ErrorState } from "@/components/console/page-states";
+import { useAuth } from "@/providers/auth-provider";
 import { UpgradePlanDialog } from "@/components/upgrade/upgrade-plan-dialog";
 import { useDashboardOrg } from "@/hooks/use-dashboard-org";
 import { useRoleAbilities } from "@/hooks/use-role-abilities";
@@ -52,6 +53,7 @@ function BillingPageBody() {
   const queryClient = useQueryClient();
   const { formatDate, formatNumber } = useLocale();
   const date = (iso: string | null | undefined) => (iso ? formatDate(iso, DATE) : "");
+  const { org: authOrg, business: authBusiness, isLoading: authLoading } = useAuth();
   const cardQ = useSubscriptionCard();
   const summaryQ = useBillingSummary();
   const ordersQ = useBillingOrders();
@@ -159,7 +161,7 @@ function BillingPageBody() {
     const body: { legalName?: string; taxNumber?: string; vatId?: string; billingEmail?: string } = {};
     if (details.legalName.trim() !== saved.legalName.trim()) body.legalName = details.legalName.trim();
     if (details.billingEmail.trim() !== saved.billingEmail.trim()) body.billingEmail = details.billingEmail.trim();
-    if (normalizeTaxNumber(country ?? "", details.taxNumber) !== normalizeTaxNumber(country ?? "", saved.taxNumber)) body[freeVat ? "vatId" : "taxNumber"] = details.taxNumber.trim();
+    if (normalizeTaxNumber(country ?? "", details.taxNumber) !== normalizeTaxNumber(country ?? "", saved.taxNumber)) body[freeVat ? "vatId" : "taxNumber"] = normalizeTaxNumber(country ?? "", details.taxNumber);
     const sent = details;
     saveProfile.mutate(body, {
       onSuccess: (response) => {
@@ -183,8 +185,17 @@ function BillingPageBody() {
   };
 
   const header = <PageHeader title={TITLE} description={DESCRIPTION} />;
-  // pending (loading, or not fetched yet) is loading; only a failed read is an error
-  if (cardQ.isPending) {
+  // ★NO BUSINESS OR ORG OPEN (once sign-in has settled): the card read is disabled, so it would stay "pending" for ever. Say so, in the page's own words, instead of a spinner.
+  if (!authLoading && (!authOrg?._id || !authBusiness?._id)) {
+    return (
+      <PageShell width="narrow">
+        {header}
+        <EmptyState title="Pick a business" text="Billing belongs to a business. Open one to see its subscription and invoices." />
+      </PageShell>
+    );
+  }
+  // ★LOADING IS A READ IN FLIGHT (`isLoading`), not "pending": a disabled query is pending for ever and would spin for ever
+  if (cardQ.isLoading || authLoading) {
     return (
       <PageShell width="narrow">
         {header}
@@ -195,7 +206,7 @@ function BillingPageBody() {
     );
   }
   // A failed read is an error, never "no subscription": shown IN the subscription's own place. The rest of the page (invoice details, invoices) has its own reads and still draws.
-  const card = cardQ.isError ? null : cardQ.data ?? null;
+  const card = cardQ.data ?? null;
   const orders = ordersQ.data ?? [];
   // A failed read is an error with a way to retry, never an empty list or a card that reads as "no add-ons" / "no payment method"
   const readFailed = (summaryQ.isError && !summaryQ.data) || (ordersQ.isError && !ordersQ.data);
@@ -227,9 +238,9 @@ function BillingPageBody() {
             <SubscriptionCard card={card} summary={summaryQ.data} selfServeExtensionUsed={!orgQ.data || orgQ.data.subscription?.selfServeExtensionUsed === true /* ★UNKNOWN UNTIL THE ORG READ LOADS: the button stays hidden rather than offering an extension that may already be used */} onChange={() => setUpgradeOpen(true)} onChanged={refreshBilling} />
             <PaymentMethodCard fallbackGateway={summaryQ.data?.paymentMethod?.gateway ?? null} fallbackStatus={summaryQ.data?.paymentMethod?.status ?? null} shopify={card.billedBy === "shopify"} />
           </>
-        ) : (
+        ) : cardQ.isError ? (
           <ErrorState what="your subscription" onRetry={() => void cardQ.refetch()} />
-        )}
+        ) : null}
         <InvoiceDetailsCard
           query={profileQ}
           value={details}
@@ -284,7 +295,7 @@ function BillingPageBody() {
           </Button>
           {canCancelHere ? (
             <Button variant="ghost" disabled={!card.canCancel || cancel.isPending} title={cancelNote ?? undefined} onClick={() => setConfirming(true)}>
-              Cancel subscription
+              {cancelAddOn ? `Cancel ${cancelAddOn.name}` : "Cancel subscription"}
             </Button>
           ) : null}
           {cancelNote ? <span className="text-xs text-muted-foreground">{cancelNote}</span> : null}

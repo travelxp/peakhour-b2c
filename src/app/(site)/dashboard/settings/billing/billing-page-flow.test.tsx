@@ -18,6 +18,8 @@ const h = vi.hoisted(() => ({
   profile: { data: undefined as unknown, isLoading: false, isError: false, refetch: vi.fn() },
   mutate: vi.fn(),
   rulesQ: { data: [] as unknown[] | undefined, isError: false },
+  auth: { org: { _id: "o1" } as unknown, business: { _id: "b1" } as unknown, isLoading: false },
+  cardState: { isLoading: false, isPending: false, isError: false },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -30,7 +32,8 @@ vi.mock("@/components/console/confirm-action", () => ({
   ConfirmAction: (p: { open: boolean; title: string; what: string; stops: string; cancelLabel: string }) =>
     p.open ? <div data-slot="confirm">{[p.title, p.what, p.stops, p.cancelLabel].join(" | ")}</div> : null,
 }));
-vi.mock("@/components/console/page-states", () => ({ ErrorState: () => <p>error</p> }));
+vi.mock("@/components/console/page-states", () => ({ ErrorState: () => <p data-slot="card-error">error</p>, EmptyState: ({ title }: { title: string }) => <p data-slot="no-business">{title}</p> }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => h.auth }));
 vi.mock("@/components/upgrade/upgrade-plan-dialog", () => ({ UpgradePlanDialog: () => null }));
 vi.mock("@/components/dashboard/keyed-by-business", () => ({ KeyedByBusiness: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("@/hooks/use-dashboard-org", () => ({ useDashboardOrg: () => ({ data: {} }) }));
@@ -57,14 +60,14 @@ vi.mock("@/lib/api/billing-settings", () => ({
   SUBSCRIPTION_CARD_KEY: "c",
   INVOICES_KEY: "i",
   BILLING_PROFILE_KEY: "p",
-  useSubscriptionCard: () => ({ isPending: false, isError: false, data: h.card, refetch: vi.fn() }),
+  useSubscriptionCard: () => ({ ...h.cardState, data: h.card, refetch: vi.fn() }),
   useBillingProfile: () => h.profile,
   useInvoices: () => ({}),
   useSaveBillingProfile: () => ({ mutate: (...a: unknown[]) => h.mutate(...a), isPending: false }),
   useCancelSubscription: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock("@/lib/general-rules", async (orig) => ({ ...(await orig<typeof import("@/lib/general-rules")>()), useGeneralRules: () => h.rulesQ }));
-vi.mock("./_components/subscription-card", () => ({ SubscriptionCard: () => null }));
+vi.mock("./_components/subscription-card", () => ({ SubscriptionCard: () => <i data-slot="subscription-card" /> }));
 vi.mock("./_components/payment-method-card", () => ({ PaymentMethodCard: () => null }));
 vi.mock("./_components/invoices-card", () => ({ InvoicesCard: () => null }));
 vi.mock("./_components/invoice-details-card", async (orig) => {
@@ -107,6 +110,8 @@ const PLAN_CARD = { plan: { name: "Growth", renewsAt: null }, addOns: [], billed
 
 beforeEach(() => {
   h.card = PLAN_CARD;
+  h.auth = { org: { _id: "o1" }, business: { _id: "b1" }, isLoading: false };
+  h.cardState = { isLoading: false, isPending: false, isError: false };
   h.arrival = null;
   window.sessionStorage.clear();
   resetArrivals();
@@ -178,7 +183,7 @@ describe("the checkout return", () => {
 
 describe("the cancel confirm follows its target", () => {
   const openConfirm = (host: HTMLElement) => {
-    const btn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Cancel subscription")) as HTMLButtonElement;
+    const btn = [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Cancel ") && !b.textContent.includes("Keep")) as HTMLButtonElement;
     act(() => btn.click());
     return host.querySelector('[data-slot="confirm"]')?.textContent ?? "";
   };
@@ -276,5 +281,63 @@ describe("a country with no rule here (Germany) on Billing", () => {
     const b = mount();
     expect(b.host.querySelector("[data-free-vat]")?.getAttribute("data-free-vat")).toBe("true");
     b.done();
+  });
+});
+
+describe("the subscription read's own states (round 11)", () => {
+  it("★a read in flight is the spinner; a DISABLED (never started) read is not: with no business open the page says so instead of spinning for ever", () => {
+    h.card = undefined;
+    h.cardState = { isLoading: true, isPending: true, isError: false };
+    let m = mount();
+    expect(m.host.querySelector("[role=status]")).not.toBeNull();
+    m.done();
+    h.auth = { org: { _id: "o1" }, business: null, isLoading: false };
+    h.cardState = { isLoading: false, isPending: true, isError: false };
+    m = mount();
+    expect(m.host.querySelector("[role=status]")).toBeNull();
+    expect(m.host.querySelector("[data-slot=no-business]")).not.toBeNull();
+    m.done();
+  });
+
+  it("★a query that is pending but NOT reading (disabled) with a business open is no spinner either", () => {
+    h.card = undefined;
+    h.cardState = { isLoading: false, isPending: true, isError: false };
+    const m = mount();
+    expect(m.host.querySelector("[role=status]")).toBeNull();
+    m.done();
+  });
+
+  it("while sign-in has not settled it is the spinner, never the no-business state", () => {
+    h.card = undefined;
+    h.auth = { org: null, business: null, isLoading: true };
+    h.cardState = { isLoading: false, isPending: true, isError: false };
+    const m = mount();
+    expect(m.host.querySelector("[role=status]")).not.toBeNull();
+    expect(m.host.querySelector("[data-slot=no-business]")).toBeNull();
+    m.done();
+  });
+
+  it("★a failed BACKGROUND refresh keeps the card it already has; the error shows only when there is nothing to show", () => {
+    h.cardState = { isLoading: false, isPending: false, isError: true };
+    let m = mount();
+    expect(m.host.querySelector("[data-slot=subscription-card]")).not.toBeNull();
+    expect(m.host.querySelector("[data-slot=card-error]")).toBeNull();
+    m.done();
+    h.card = undefined;
+    m = mount();
+    expect(m.host.querySelector("[data-slot=subscription-card]")).toBeNull();
+    expect(m.host.querySelector("[data-slot=card-error]")).not.toBeNull();
+    m.done();
+  });
+
+  it("the page-level Cancel button names its target: an add-on's name when the api's target is an add-on", () => {
+    h.card = { ...PLAN_CARD, cancelProductKey: "addon_x", canCancel: true, addOns: [{ productKey: "addon_x", name: "Extra seats", endsAt: null, state: "active", billedBy: "web" }] };
+    let m = mount();
+    expect([...m.host.querySelectorAll("button")].some((b) => b.textContent === "Cancel Extra seats")).toBe(true);
+    m.done();
+    h.card = { ...PLAN_CARD, cancelProductKey: "growth", canCancel: true };
+    m = mount();
+    expect([...m.host.querySelectorAll("button")].some((b) => b.textContent === "Cancel subscription")).toBe(true);
+    m.done();
   });
 });

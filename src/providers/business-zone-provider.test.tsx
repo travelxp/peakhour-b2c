@@ -86,16 +86,21 @@ describe("useLocale under the provider", () => {
     h.zone = "Asia/Kolkata";
     h.status = "ready";
   });
-  it("a business that holds no zone reads dates in UTC (Settings asks it to pick one), not the browser's", () => {
+  it("★a business that holds no zone reads a placeholder, never UTC and never the browser's zone; the banner says how to pick one", () => {
     h.zone = null;
     h.status = "ready";
     h.unset = true;
     const { host, done } = draw(
       <BusinessZoneProvider>
+        <BusinessZoneBanner />
         <Probe id="page" />
       </BusinessZoneProvider>,
     );
-    expect(host.querySelector("[data-testid=page]")?.textContent).toMatch(/6:40/);
+    const text = host.querySelector("[data-testid=page]")?.textContent ?? "";
+    expect(text).toBe("Zone not set");
+    expect(text).not.toMatch(/6:40|UTC/);
+    expect(host.querySelector("[data-slot=zone-unset] a")?.textContent).toBe("Pick your business time zone");
+    expect(host.querySelector("[data-slot=zone-unset] a")?.getAttribute("href")).toBe("/dashboard/settings");
     done();
     h.zone = "Asia/Kolkata";
     h.unset = false;

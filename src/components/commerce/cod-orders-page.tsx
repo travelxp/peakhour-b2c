@@ -49,10 +49,12 @@ function StaleNotice({ what, onRetry }: { what: string; onRetry: () => void }) {
 
 function Body() {
   // ★NO WINDOW, AND NO ORDERS READ, UNTIL THE BUSINESS ZONE IS KNOWN: "today" and the custom range's end come from it, and a window built on the browser's zone would be the wrong day (and a wrong query that is then redone).
-  const { zone, status, retry } = useOrdersZoneState();
+  const { zone, status, retry, unset } = useOrdersZoneState();
   if (zone === null) {
     if (status === "error") return <ErrorState what="your business time zone" reason="Orders need it to know which day is today. Nothing was changed." onRetry={retry} />;
     if (status === "pending") return <LoadingState shape="tiles" label="Loading your orders" />;
+    // ★NO BUSINESS OPEN: nothing to ask for, the page's own "pick a business" state draws (the zone prompt is for a business that holds no zone)
+    if (!unset) return <EmptyState title="Pick a business" text="Orders belong to a business. Open one to see its orders." />;
     // read and settled, and the business holds no zone (none chosen, none from its store, no default for its country): ask for one rather than build "today" on the browser's
     return (
       <EmptyState
