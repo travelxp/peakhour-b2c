@@ -73,5 +73,7 @@ describe("a saved thread is reopened only when it may be", () => {
     expect(restorableMessages(undefined)).toEqual([]);
     expect(hasContent(q)).toBe(true);
     expect(hasContent(empty)).toBe(false);
+    expect(hasContent({ id: "5", role: "assistant", parts: [{ type: "text", text: "  " }, { type: "reasoning", text: "" }] } as UIMessage)).toBe(false);
+    expect(hasContent({ id: "6", role: "assistant", parts: [{ type: "reasoning", text: "thinking" }] } as UIMessage)).toBe(true);
   });
 });

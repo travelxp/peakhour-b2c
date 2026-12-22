@@ -24,6 +24,8 @@ function AskPageInner() {
   const [fromAddress] = useState(() => (q ? null : threadFromSearch(searchParams)));
   const [threadId, setThreadId] = useState<string>(() => fromAddress ?? newThreadId());
   const [resume, setResume] = useState(Boolean(fromAddress));
+  // True once the conversation exists on the server (reopened, or its first question went out): only then does the address name it.
+  const [started, setStarted] = useState(Boolean(fromAddress));
   const businessId = useAuth().business?._id;
   const threadBusiness = useRef<string | undefined>(businessId);
   // The typed question is taken from the address once (while rendering, so the conversation mounts once with it and sends it once), and the address is then cleaned,
@@ -35,17 +37,22 @@ function AskPageInner() {
     setInitialInput(q);
     setThreadId(newThreadId());
     setResume(false);
+    setStarted(false);
   } else if (!q && taken !== null) {
     setTaken(null);
   }
   // The address always names the open thread (and drops a consumed `?q=`), so a reload or Back reopens this conversation instead of asking again.
+  // It is rewritten whenever it differs (the panel's open event or a link to the bare page drops `?thread=` while this page stays mounted).
+  const threadParam = searchParams.get("thread");
   useEffect(() => {
-    window.history.replaceState(window.history.state, "", askPageUrl(threadId));
-  }, [threadId, q]);
+    const want = askPageUrl(started ? threadId : null);
+    if (window.location.pathname + window.location.search !== want) window.history.replaceState(window.history.state, "", want);
+  }, [threadId, started, q, threadParam]);
   const fresh = () => {
     threadBusiness.current = businessId;
     setThreadId(newThreadId());
     setResume(false);
+    setStarted(false);
     setInitialInput(undefined);
   };
   // A conversation belongs to one business: switching starts a new one (unless the thread was just opened for the new business).
@@ -82,12 +89,14 @@ function AskPageInner() {
           setResume(false);
           setInitialInput(undefined);
         }}
+        onStarted={() => setStarted(true)}
         onThreadGone={(id) => {
           if (id === threadId) fresh();
         }}
         onOpenThread={(t) => {
           threadBusiness.current = t.businessId;
           setThreadId(t.threadId);
+          setStarted(true);
           setResume(true);
           setInitialInput(undefined);
         }}

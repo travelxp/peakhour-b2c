@@ -20,10 +20,11 @@ vi.mock("@/components/dashboard/page-shell", () => ({
 }));
 vi.mock("@/components/ask/ask-workspace", async () => {
   const React = await import("react");
-  function AskWorkspace(p: { threadId: string; resume?: boolean; initialInput?: string; sendInitial?: boolean }) {
+  function AskWorkspace(p: { threadId: string; resume?: boolean; initialInput?: string; sendInitial?: boolean; onStarted?: () => void }) {
     // One entry per mount: the real conversation sends its initial question on mount.
     React.useEffect(() => {
       h.mounts.push({ threadId: p.threadId, resume: p.resume, initialInput: p.initialInput, sendInitial: p.sendInitial });
+      if (p.sendInitial && p.initialInput) p.onStarted?.(); // the real conversation reports its first question
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
     return null;
   }
@@ -53,7 +54,7 @@ describe("Ask page with a question from Home", () => {
     expect(withQuestion[0].sendInitial).toBe(true);
     // The question is gone from the address; the address now names the thread instead.
     expect(window.location.search).not.toContain("q=");
-    expect(window.location.search).toMatch(/^\?thread=ask-test-/);
+    expect(window.location.search).toMatch(/^\?thread=ask-test-/); // the question was sent, so the thread exists
   });
 
   it("New conversation starts empty: the question is not asked again", async () => {
@@ -71,6 +72,36 @@ describe("Ask page with a question from Home", () => {
     expect(h.mounts).toHaveLength(1);
     expect(h.mounts[0]).toMatchObject({ threadId: h.thread, resume: true, initialInput: undefined });
     expect(window.location.search).toBe(`?thread=${h.thread}`);
+  });
+
+  it("puts ?thread= back when the address loses it while the page stays mounted", async () => {
+    h.thread = "ask-0a1b2c3d-1111-2222-3333-444455556666";
+    m = await mount(<AskPage />);
+    // A router.push to the bare page, or the panel's open event, drops the parameter.
+    h.thread = null;
+    window.history.replaceState(null, "", "/dashboard/ask");
+    await m.rerender(<AskPage />);
+    expect(window.location.search).toBe("?thread=ask-0a1b2c3d-1111-2222-3333-444455556666");
+  });
+
+  it("keeps a new, unsent conversation off the address until its first question goes out", async () => {
+    m = await mount(<AskPage />);
+    expect(window.location.search).toBe("");
+  });
+
+  it("puts ?thread= back when the address loses it while the page stays mounted", async () => {
+    h.thread = "ask-0a1b2c3d-1111-2222-3333-444455556666";
+    m = await mount(<AskPage />);
+    // A router.push to the bare page, or the panel's open event, drops the parameter.
+    h.thread = null;
+    window.history.replaceState(null, "", "/dashboard/ask");
+    await m.rerender(<AskPage />);
+    expect(window.location.search).toBe("?thread=ask-0a1b2c3d-1111-2222-3333-444455556666");
+  });
+
+  it("keeps a new, unsent conversation off the address until its first question goes out", async () => {
+    m = await mount(<AskPage />);
+    expect(window.location.search).toBe("");
   });
 
   it("ignores a ?thread= that is not a thread id", async () => {

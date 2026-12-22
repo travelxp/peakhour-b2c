@@ -73,9 +73,9 @@ export function canReopen(detail: { businessId?: string | null } | null | undefi
 /** The thread read answered "not found" (deleted, or never saved because no question was sent). */
 export const isThreadGone = (e: unknown): boolean => (e as { status?: number } | null)?.status === 404;
 
-/** Whether a message has anything to draw: an assistant message that only holds step markers (a reply that failed before any text) has none. */
+/** Whether a message has anything to draw: an assistant message that only holds step markers or empty text or reasoning (a reply that failed or was stopped before any text) has none. */
 export function hasContent(m: UIMessage): boolean {
-  return m.role !== "assistant" || (m.parts ?? []).some((p) => p.type !== "step-start");
+  return m.role !== "assistant" || (m.parts ?? []).some((p) => p.type !== "step-start" && !((p.type === "text" || p.type === "reasoning") && !(p as { text?: string }).text?.trim()));
 }
 
 /** A saved thread's messages as the chat reopens them: an empty trailing assistant reply is dropped, so the question stays last (and can be retried). */

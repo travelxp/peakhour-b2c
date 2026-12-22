@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UIMessage } from "ai";
+import { act } from "react";
 import { installDomStubs, mount, click, settle, type Mounted } from "./__tests__/dom";
 
 /** Ask follows the answer (re-sticks on every send) and reopens a saved thread after a hard refresh. */
@@ -81,6 +82,58 @@ describe("a reopened thread whose reply failed", () => {
     m = await mount(view({ initialMessages: msgs }));
     expect(m.container.querySelectorAll('[data-slot="ask-message"][data-role="assistant"]')).toHaveLength(0);
     expect(m.container.textContent).toContain("How are sales?");
+  });
+});
+
+describe("a stopped question with no text yet", () => {
+  it("keeps its Stopped note and a Retry, though the empty assistant message is not drawn", async () => {
+    h.chat = { messages: [user("u1", "Long question"), ai("a1", [{ type: "step-start" }])], status: "streaming", error: undefined };
+    m = await mount(view());
+    await click(m.container.querySelector('button[aria-label="Stop answering"]')!);
+    h.chat = { ...h.chat, status: "ready" };
+    await m.rerender(view());
+    expect(m.container.querySelector('[data-slot="stopped"]')?.textContent).toContain("Stopped before an answer came");
+    expect(m.container.querySelectorAll('[data-slot="ask-message"][data-role="assistant"]')).toHaveLength(0);
+    const retry = [...m.container.querySelectorAll("button")].find((b) => /retry answer/i.test(b.textContent ?? ""));
+    await click(retry!);
+    expect(h.regenerate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a reopened thread that may be mid-answer", () => {
+  it("says so, reads the thread once more after a wait (about 20 s), and shows the longer transcript", async () => {
+    {
+      const saved = [user("u1", "How are sales?")];
+      const refetch = vi.fn(async () => [user("u1", "How are sales?"), ai("a1", [{ type: "text", text: "Sales are up." }])]);
+      const setMessages = vi.fn();
+      h.chat = { messages: saved, status: "ready", error: undefined, setMessages } as typeof h.chat;
+      m = await mount(view({ initialMessages: saved, reopened: { arriving: true, refetch, refetchAfterMs: 150 } }));
+      expect(m.container.querySelector('[data-slot="ask-arriving"]')?.textContent).toContain("An answer may still be arriving");
+      expect(refetch).not.toHaveBeenCalled();
+      await settle(400);
+      expect(refetch).toHaveBeenCalledTimes(1);
+      expect(setMessages).toHaveBeenCalledTimes(1);
+      expect(m.container.querySelector('[data-slot="ask-arriving"]')).toBeNull();
+    }
+  });
+  it("does not say so for a thread that is settled, and reads again on the next send", async () => {
+    const saved = [user("u1", "q"), ai("a1", [{ type: "text", text: "a" }])];
+    const refetch = vi.fn(async () => saved);
+    h.chat = { messages: saved, status: "ready", error: undefined };
+    m = await mount(view({ initialMessages: saved, reopened: { arriving: false, refetch } }));
+    expect(m.container.querySelector('[data-slot="ask-arriving"]')).toBeNull();
+    await click(m.container.querySelector('[data-slot="ask-message"] button, button'));
+    h.chat = { ...h.chat };
+    const box = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask Peakhour"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "next");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(h.sendMessage).toHaveBeenCalledTimes(1);
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 });
 
