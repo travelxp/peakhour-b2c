@@ -24,7 +24,7 @@ import { CHANNEL_KEYS, type ConnectionState } from "@/lib/channel-connection";
 
 type Pop = "sch" | "pub" | null;
 /** Connected, but a post cannot be sent yet and Connected accounts can fix it. */
-const FIXABLE = new Set<ConnectionState>(["needs_page", "needs_instagram", "needs_login_choice", "needs_reconnect"]);
+const FIXABLE = new Set<ConnectionState>(["needs_page", "needs_instagram", "needs_login_choice", "needs_pages_login", "needs_reconnect"]);
 const NOTICE_TONE = { good: "border-success bg-success/10", info: "border-state-info bg-state-info/10", warn: "border-warning bg-warning/10" } as const;
 
 /** The first six words of a draft's first line, with an ellipsis ONLY when more words were cut. */
