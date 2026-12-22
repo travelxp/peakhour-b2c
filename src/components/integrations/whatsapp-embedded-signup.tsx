@@ -706,7 +706,7 @@ function WhatsAppEmbeddedSignupForBusiness({
     // Poll the captured popup. A manual close with no CANCEL message unwinds to
     // idle straight away. Guard on completingRef so a normal post-FINISH close
     // (Meta auto-closes the window on success) doesn't trip a false reset.
-    pollRef.current = setInterval(() => {
+    const watchPopup = (): void => {
       if (completingRef.current) return; // the POST owns the outcome now
       if (popupRef.current && popupRef.current.closed) {
         // a window Meta closed itself after FINISH or the code is a success still being finished: the ids FINISH stored are still needed when the code callback arrives, so
@@ -724,7 +724,8 @@ function WhatsAppEmbeddedSignupForBusiness({
         setPhase("idle");
         setError(CONNECT_COPY.closed);
       }
-    }, 500);
+    };
+    pollRef.current = setInterval(watchPopup, 500);
   }, [sdkState, complete, flow]);
 
   const disconnect = useCallback(async () => {
