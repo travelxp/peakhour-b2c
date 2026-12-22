@@ -67,6 +67,8 @@ interface SearchInsightsResponse {
   health?: { checked: number; indexed: number; notIndexed: number; issues: HealthIssue[]; summary: string };
   actions: SearchAction[];
   locked: number;
+  /** Suggestions already marked Done and left off the list (null when the api could not read them, so all are listed). */
+  doneCount?: number | null;
   trend?: Array<{ date: string; clicks: number; impressions: number; ctr: number; position: number }>;
   trendWindowDays?: number;
   /** The window the totals and chart cover, in days. */
@@ -88,7 +90,7 @@ function HealthLink({ url, title }: { url: string; title?: string }) {
   return <a href={page.href} target="_blank" rel="noopener noreferrer" className="truncate font-mono text-xs underline" title={page.href}>{text}</a>;
 }
 
-function ActionRow({ n, a, property }: { n: number; a: SearchAction; property?: string }) {
+function ActionRow({ n, a, property, onDone, donePending }: { n: number; a: SearchAction; property?: string; onDone: () => void; donePending: boolean }) {
   const page = describeActionPage(a.url, property);
   const { formatNumber } = useLocale();
   return (
@@ -119,6 +121,7 @@ function ActionRow({ n, a, property }: { n: number; a: SearchAction; property?: 
           <Link href="/dashboard/website/pages">Write in Web pages<ActionCostShort action="webPages" prefix=" · " /> each</Link>
         </Button>
       ) : null}
+      <Button size="sm" variant="outline" onClick={onDone} disabled={donePending} aria-label={`Mark done: ${a.headline}`}>Done</Button>
     </li>
   );
 }
@@ -187,6 +190,15 @@ export function SearchView() {
       void qc.invalidateQueries({ queryKey: ["search-insights"] });
     },
     onError: (e: Error) => toast.error(e.message ?? "Could not choose that site"),
+  });
+  // Done leaves the suggestion off the list for 90 days (the api keeps it per business); the toast offers the way back for a mistaken press.
+  const doneMut = useMutation({
+    mutationFn: ({ query, undo }: { query: string; undo?: boolean }) => api.post(undo ? "/v1/content/search-insights/undo-done" : "/v1/content/search-insights/done", { query, siteUrl: insightsQ.data?.siteUrl ?? property }),
+    onSuccess: (_r, v) => {
+      void qc.invalidateQueries({ queryKey: ["search-insights"] });
+      if (!v.undo) toast.success("Marked done.", { action: { label: "Undo", onClick: () => doneMut.mutate({ query: v.query, undo: true }) } });
+    },
+    onError: (e: Error) => toast.error(e.message ?? "Could not save that. Try again."),
   });
   useSetAskEntityIds({ siteUrl: insightsQ.data?.siteUrl ?? property });
 
@@ -273,7 +285,7 @@ export function SearchView() {
           {data.actions.length === 0 ? (
             <p className="text-sm text-muted-foreground">No actions right now. Once your pages gather enough search impressions, the highest-impact things to do appear here.</p>
           ) : (
-            <ul className="flex flex-col divide-y">{data.actions.map((a, i) => <ActionRow key={`${a.query}-${i}`} n={i + 1} a={a} property={data.siteUrl ?? property} />)}</ul>
+            <ul className="flex flex-col divide-y">{data.actions.map((a, i) => <ActionRow key={`${a.query}-${i}`} n={i + 1} a={a} property={data.siteUrl ?? property} donePending={doneMut.isPending} onDone={() => doneMut.mutate({ query: a.query })} />)}</ul>
           )}
           {data.locked > 0 ? <p className="text-micro text-muted-foreground"><b>{data.locked} more</b> ranked actions are ready on the Content subscription. <Link className="underline" href="/dashboard/settings/billing">See subscriptions</Link></p> : null}
         </ListCard>
