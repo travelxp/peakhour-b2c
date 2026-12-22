@@ -37,8 +37,20 @@ describe("Content redirects", () => {
     await expect((mod.default as Page)({ searchParams: Promise.resolve({ add: "1" }) })).rejects.toThrow("REDIRECT /dashboard/content/plan/sources?add=1");
   });
 
-  it("a reuse set goes to its place in Needs your OK", async () => {
-    const mod = await import("./repurposed/[id]/page");
-    await expect((mod.default as Page)({ params: Promise.resolve({ id: "abc" }) })).rejects.toThrow(/REDIRECT \/dashboard\/content\/needs-ok\?item=repurposed(:|%3A)abc/);
+  it("a reuse set goes to where it is dealt with now, by its status", async () => {
+    const { repurposedDestination: d } = await import("@/lib/needs-ok-link");
+    expect(d("pending_approval", "abc")).toEqual({ href: "/dashboard/content/needs-ok?item=batch%3Aabc" });
+    expect(d("approved", "abc")).toEqual({ href: "/dashboard/calendar" });
+    expect(d("scheduled", "abc")).toEqual({ href: "/dashboard/calendar" });
+    expect(d("published", "abc")).toEqual({ href: "/dashboard/content/results" });
+    expect(d("draft", "abc")).toEqual({ href: "/dashboard/content/create?batch=abc" });
+    // a failed one goes where a retry is offered: Create for a Create batch, else the Calendar
+    expect(d("failed", "abc", true)).toEqual({ href: "/dashboard/content/create?batch=abc" });
+    expect(d("failed", "abc")).toEqual({ href: "/dashboard/calendar" });
+    // closed ones are not open anywhere: they say what happened, and never point at Needs your OK as the row
+    for (const [status, word] of [["skipped", /skipped/], ["discarded", /discarded/], ["expired", /ran out of time/], ["mystery", /not open anywhere/]] as const) {
+      const r = d(status, "abc");
+      expect("gone" in r && r.gone.title).toMatch(word);
+    }
   });
 });

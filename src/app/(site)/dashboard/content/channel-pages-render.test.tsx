@@ -245,6 +245,18 @@ describe("states", () => {
     expect(text()).toContain("Posts");
   });
 
+  it("a Pages-less login (WhatsApp or ads only) says 'Connect your Facebook Page' with a link back through Connected accounts, never 'Needs reconnecting'", async () => {
+    h.integrations.mockResolvedValue({
+      integrations: [{ provider: "facebook", connected: true, status: "active", account: { extra: { pages: [{ pageId: "pa", pageName: "Page A", instagramAccountId: "iga" }], selectedPageId: "pa" } } }],
+      metaPublish: { facebook: { canPublish: false, why: "no_pages_login" }, instagram: { canPublish: false, why: "no_pages_login" } },
+    });
+    h.read.mockResolvedValue(data("instagram"));
+    await mount("instagram");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Connect your Facebook Page");
+    expect(text()).not.toContain("needs you to log in again");
+    expect(link(/Connect your Facebook Page/)?.getAttribute("href")).toContain("/dashboard/integrations?returnTo=");
+  });
+
   it("says when boost suggestions could not be read, instead of showing none", async () => {
     h.read.mockResolvedValue(data("linkedin", { boostFailed: true }));
     await mount("linkedin");

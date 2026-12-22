@@ -23,7 +23,7 @@ const h = vi.hoisted(() => ({
   commitPlan: vi.fn(), commitNow: vi.fn(), sendAllNow: vi.fn(), sendNow: vi.fn(),
   toastError: vi.fn(), toastSuccess: vi.fn(),
   approve: vi.fn(), xQuote: vi.fn(), identity: vi.fn(), integrations: vi.fn(), metaPublish: vi.fn(),
-  checkPost: vi.fn(), rewrite: vi.fn(),
+  checkPost: vi.fn(), rewrite: vi.fn(), list: vi.fn(), discard: vi.fn(),
 }));
 
 vi.mock("@/providers/auth-provider", () => ({
@@ -76,6 +76,8 @@ vi.mock("@/lib/api/content-create", () => ({
       return { ...dto, create: { ...dto.create, versions: dto.create.versions.map((v: { platform: string }) => (srv.states[v.platform] ? { ...v, state: srv.states[v.platform]!.state, scheduledItemId: srv.states[v.platform]!.itemId, failReason: srv.states[v.platform]!.reason ?? null } : v)) } };
     },
     latest: h.latest,
+    list: h.list,
+    discard: h.discard,
     save: h.save,
     remove: h.remove,
     record: async (id: string, platform: string, rec: { state: string; itemId: string; reason?: string }) => {
@@ -160,10 +162,12 @@ const batch = (versions: Array<Record<string, unknown>> = [version("x")]) => ({
 });
 
 let qcCurrent: QueryClient;
+/** Extra props for the workspace in one test (the Drafts list open, the seed text). */
+let extra: { draftsOpen?: boolean; onDrafts?: (open: boolean) => void; seedText?: string } = {};
 function render(batchParam: string | null, channel: string | null = null, seedPhoto: string | null = null) {
   root.render(
     <QueryClientProvider client={qcCurrent}>
-      <CreateWorkspace seedText={batchParam ? "" : TEXT} seedPhoto={seedPhoto} batchParam={batchParam} onBatch={onBatch} channel={channel} />
+      <CreateWorkspace seedText={extra.seedText ?? (batchParam ? "" : TEXT)} seedPhoto={seedPhoto} batchParam={batchParam} onBatch={onBatch} channel={channel} {...(extra.draftsOpen !== undefined ? { draftsOpen: extra.draftsOpen } : {})} {...(extra.onDrafts ? { onDrafts: extra.onDrafts } : {})} />
     </QueryClientProvider>,
   );
 }
@@ -193,7 +197,9 @@ beforeEach(() => {
   window.sessionStorage.clear();
   h.recommend.mockResolvedValue({ recommendations: [] });
   h.quote.mockImplementation(async (channels: string[]) => quoteFor(channels));
+  extra = {};
   h.latest.mockResolvedValue({ draft: null });
+  h.list.mockResolvedValue({ drafts: [], next: null, counts: { all: 0, mine: 0 } });
   h.save.mockResolvedValue({ id: "b1", edited: [], updatedAt: T1 });
   h.create.mockResolvedValue({ id: "b1", updatedAt: T0 });
   onBatch.mockReset();
@@ -773,18 +779,19 @@ describe("round 2 review", () => {
   });
 
   it("★continuing a draft takes it at once and nothing makes a second draft while it loads", async () => {
-    h.latest.mockResolvedValue({ draft: { id: "d9", updatedAt: null, versions: 2 } });
+    h.latest.mockResolvedValue({ draft: { id: "d9", updatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), versions: 2, title: "Plum cake needed six spices and she never measured them at all" } });
+    extra = { seedText: "" };
     await mount();
-    host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]');
-    // the draft exists only as an offer when the box is empty
-    await act(async () => render(null));
-    const offer = all("button").find((b) => /Continue your draft/.test(b.textContent ?? ""));
-    if (offer) {
-      await click(offer);
-      expect(onBatch).toHaveBeenCalledWith("d9");
-      await click(button(/^Save draft$/));
-      expect(h.create).not.toHaveBeenCalled();
-    }
+    // the draft exists only as an offer when the box is empty: its first words, when it was saved, All drafts; ★never a version count
+    const line = document.querySelector('p[role="status"]');
+    expect(line?.textContent).toContain("Continue “Plum cake needed six spices and…”");
+    expect(line?.textContent).toMatch(/saved .*ago/);
+    expect(line?.textContent).toContain("All drafts");
+    expect(line?.textContent).not.toMatch(/version/);
+    await click(all("button").find((b) => /^“Plum cake/.test(b.textContent ?? "")));
+    expect(onBatch).toHaveBeenCalledWith("d9");
+    await click(button(/^Save draft$/));
+    expect(h.create).not.toHaveBeenCalled();
   });
 
   it("★a save against a draft that moved says so, reads it again, keeps the typing and sends nothing", async () => {
@@ -1046,6 +1053,314 @@ describe("★the post check is back on Create (team report 2026-12-21)", () => {
   });
 });
 
+describe("Write for: the original's channel", () => {
+  const select = () => document.querySelector<HTMLSelectElement>("#write-for")!;
+  const pick = (v: string) => act(async () => {
+    select().value = v;
+    select().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  it("★lists every connected channel, keeps the words when it changes, and a draft made after the change goes out on the new channel", async () => {
+    await mount();
+    expect([...select().options].map((o) => o.value).sort()).toEqual(["facebook", "x"]);
+    expect(select().value).toBe("facebook");
+    await pick("x");
+    await settle();
+    expect(select().value).toBe("x");
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="X post"], textarea[aria-label="Your post"]')!.value).toBe(TEXT);
+    expect(tab(/X \(original\)/)).toBeTruthy();
+    await click(button(/^Save draft$/));
+    expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ originalChannel: "x", originalText: TEXT }));
+  });
+
+  it("★the checks run again on the new channel (X is 280 characters)", async () => {
+    await mount();
+    const long = "a".repeat(400);
+    typeInto(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!, long);
+    await pick("x");
+    await settle();
+    expect(host.textContent).toMatch(/280/);
+  });
+
+  it("★a saved draft sends the new channel with the save, and a channel that already has a version is greyed out with the reason", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    const x = [...select().options].find((o) => o.value === "x")!;
+    expect(x.disabled).toBe(true);
+    expect(x.textContent).toContain("has a version");
+    h.get.mockResolvedValue(batch([]));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount("b1");
+    await pick("x");
+    await settle();
+    await click(button(/^Save draft$/));
+    expect(h.save.mock.calls.at(-1)![1]).toMatchObject({ originalChannel: "x" });
+  });
+
+  it("★a FAILED original written for another channel is a fresh draft there: no 'did not take it', and the old channel's sent marks are gone", async () => {
+    h.get.mockResolvedValue({ ...batch([]), create: { ...batch([]).create, versions: [version("facebook", { original: true, text: TEXT, state: "failed", failReason: "token expired", writtenFromHash: null, whatChanged: null })] } });
+    await mount("b1");
+    expect(host.textContent).toContain("token expired");
+    await pick("x");
+    await settle();
+    expect(host.textContent).not.toContain("token expired");
+    expect(host.textContent).not.toContain("did not take it");
+  });
+
+  it("a sent original cannot change channel", async () => {
+    h.get.mockResolvedValue({ ...batch([]), create: { ...batch([]).create, versions: [version("facebook", { original: true, text: TEXT, state: "published", writtenFromHash: null, whatChanged: null })] } });
+    await mount("b1");
+    expect(select().disabled).toBe(true);
+  });
+});
+
+describe("the Drafts list", () => {
+  const row = (over: Record<string, unknown> = {}) => ({ id: "d1", title: "Plum cake", channels: ["linkedin", "instagram"], originalChannel: "linkedin", updatedAt: new Date(Date.now() - 3_600_000).toISOString(), savedBy: { userId: "u1", name: "Meera" }, mine: true, scheduled: 0, published: 0, deletable: 2, canWrite: true, ...over });
+  const page = (drafts: Array<Record<string, unknown>>, counts = { all: drafts.length, mine: drafts.filter((d) => d.mine).length }) => ({ drafts, next: null, counts });
+
+  it("★lists the business's drafts with who saved them and the channels, and Open loads one straight away", async () => {
+    h.list.mockResolvedValue(page([row(), row({ id: "d2", title: "Boxing Day", mine: false, savedBy: { userId: "u2", name: "Arjun" }, canWrite: false, channels: ["instagram"] })]));
+    extra = { draftsOpen: true, seedText: "" };
+    await mount();
+    expect(host.textContent).toContain("2 drafts · this business");
+    expect(host.textContent).toContain("Plum cake");
+    expect(host.textContent).toContain("Meera (you)");
+    expect(host.textContent).toContain("Arjun");
+    expect(host.querySelector('[aria-label="Versions for LinkedIn, Instagram"]')).toBeTruthy();
+    // a draft that is not yours cannot be deleted by you (its author, an owner or an admin can)
+    expect((button(/Delete Boxing Day/) as HTMLButtonElement).disabled).toBe(true);
+    await click(button(/^Open Plum cake$/));
+    expect(onBatch).toHaveBeenLastCalledWith("d1");
+  });
+
+  it("★Open and New post with unsaved words ask first, under the button: Open without saving opens, Save draft and open saves then opens, nothing opens before", async () => {
+    h.list.mockResolvedValue(page([row()]));
+    const onDrafts = vi.fn();
+    extra = { draftsOpen: true, onDrafts }; // a new post holding TEXT: nothing saved
+    await mount();
+    await click(button(/^Open Plum cake$/));
+    expect(host.textContent).toContain("Your changes here are not saved.");
+    expect(onBatch).not.toHaveBeenCalled();
+    await click(button(/^Open without saving$/));
+    expect(h.save).not.toHaveBeenCalled();
+    expect(onBatch).toHaveBeenCalledTimes(1);
+    expect(onBatch).toHaveBeenLastCalledWith("d1");
+    expect(onDrafts).not.toHaveBeenCalled(); // the address moves ONCE, in onBatch
+    expect(host.textContent).not.toContain("Your changes here are not saved.");
+  });
+
+  it("★Save draft and open saves first and only then opens; a save that fails opens nothing and says so", async () => {
+    h.list.mockResolvedValue(page([row()]));
+    extra = { draftsOpen: true };
+    await mount();
+    await click(button(/^New post$/));
+    expect(host.textContent).toContain("Your changes here are not saved.");
+    h.create.mockRejectedValueOnce(new Error("down"));
+    await click(button(/^Save draft and open$/));
+    expect(host.textContent).toContain("could not be saved, so nothing was opened");
+    expect(onBatch).not.toHaveBeenCalled();
+    await click(button(/^Save draft and open$/));
+    expect(h.create).toHaveBeenCalled();
+    expect(onBatch).toHaveBeenLastCalledWith(null);
+  });
+
+  it("★Save draft and open on a NEW post moves the address once (to the opened draft): ?drafts=1 is not dropped on the way", async () => {
+    h.list.mockResolvedValue(page([row()]));
+    extra = { draftsOpen: true };
+    await mount();
+    await click(button(/^Open Plum cake$/));
+    await click(button(/^Save draft and open$/));
+    expect(h.create).toHaveBeenCalled();
+    expect(onBatch).toHaveBeenCalledTimes(1);
+    expect(onBatch).toHaveBeenLastCalledWith("d1");
+  });
+
+  it("★opening a draft from another one does not read the old one again while the address catches up", async () => {
+    h.get.mockResolvedValue(batch());
+    h.list.mockResolvedValue(page([row({ id: "d2" })]));
+    extra = { draftsOpen: true, seedText: "" };
+    await mount("b1");
+    h.get.mockClear();
+    await click(button(/^Open Plum cake$/));
+    expect(onBatch).toHaveBeenLastCalledWith("d2");
+    expect(h.get).not.toHaveBeenCalledWith("b1");
+  });
+
+  it("★the list opens whatever is wrong with the page behind it: no connected channel, a draft that could not be read", async () => {
+    h.list.mockResolvedValue(page([row()]));
+    extra = { draftsOpen: true, seedText: "" };
+    h.integrations.mockReturnValue({ only: [] });
+    await mount();
+    expect(host.querySelector('section[aria-label="Drafts"]')).toBeTruthy();
+    expect(host.textContent).not.toContain("Connect a channel to post");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    h.integrations.mockReturnValue([]);
+    h.get.mockRejectedValue(new Error("That draft could not be opened"));
+    await mount("b1");
+    expect(host.querySelector('section[aria-label="Drafts"]')).toBeTruthy();
+  });
+
+  it("★a viewer can open the list (its rows say what they may do); only a running write turns the button off", async () => {
+    srv.viewer = true;
+    await mount();
+    expect((button(/^Drafts/) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("★closing the Delete box before the request answers still leaves the open draft", async () => {
+    h.get.mockResolvedValue(batch());
+    h.list.mockResolvedValue(page([row({ id: "b1" })]));
+    let done!: (v: unknown) => void;
+    h.discard.mockReturnValue(new Promise((r) => { done = r; }));
+    extra = { draftsOpen: true, seedText: "" };
+    await mount("b1");
+    await click(button(/^Delete Plum cake$/));
+    await click(all("button").find((b) => b.textContent === "Delete draft"));
+    await click(all("button").find((b) => b.textContent === "Cancel" && !!b.closest('[role="dialog"]')));
+    expect(onBatch).not.toHaveBeenCalled();
+    await act(async () => { done({ id: "b1", discarded: true }); });
+    await settle();
+    expect(onBatch).toHaveBeenLastCalledWith(null, { keepDrafts: true });
+  });
+
+  it("with nothing unsaved, Open goes straight there (no question)", async () => {
+    h.list.mockResolvedValue(page([row()]));
+    extra = { draftsOpen: true, seedText: "" };
+    await mount();
+    await click(button(/^Open Plum cake$/));
+    expect(host.textContent).not.toContain("Your changes here are not saved.");
+    expect(onBatch).toHaveBeenLastCalledWith("d1");
+  });
+
+  it("★while a save is running the Drafts button is off, so the page cannot be left under it", async () => {
+    h.get.mockResolvedValue(batch());
+    await mount("b1");
+    h.save.mockReturnValue(new Promise(() => {}));
+    typeInto(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!, `${TEXT} More.`);
+    await click(button(/^Save draft$/));
+    expect((button(/^Drafts/) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("★deleting the draft that is open leaves it: the batch goes off the address (the list stays) and its cached read is dropped", async () => {
+    h.get.mockResolvedValue(batch());
+    h.list.mockResolvedValue(page([row({ id: "b1" })]));
+    h.discard.mockResolvedValue({ id: "b1", discarded: true });
+    extra = { draftsOpen: true, seedText: "" };
+    await mount("b1");
+    expect(qcCurrent.getQueryCache().findAll({ queryKey: ["content-create-batch"] }).filter((q) => q.state.data !== undefined).length).toBeGreaterThan(0);
+    await click(button(/^Delete Plum cake$/));
+    await click(all("button").find((b) => b.textContent === "Delete draft"));
+    expect(h.discard).toHaveBeenCalledWith("b1");
+    expect(onBatch).toHaveBeenLastCalledWith(null, { keepDrafts: true });
+    expect(qcCurrent.getQueryCache().findAll({ queryKey: ["content-create-batch"] }).filter((q) => q.state.data !== undefined)).toHaveLength(0);
+  });
+
+  it("deleting another draft does not touch the one on screen", async () => {
+    h.get.mockResolvedValue(batch());
+    h.list.mockResolvedValue(page([row({ id: "other" })]));
+    h.discard.mockResolvedValue({ id: "other", discarded: true });
+    extra = { draftsOpen: true, seedText: "" };
+    await mount("b1");
+    await click(button(/^Delete Plum cake$/));
+    await click(all("button").find((b) => b.textContent === "Delete draft"));
+    expect(onBatch).not.toHaveBeenCalled();
+  });
+
+  it("★a draft with every version posted has no Delete button, and says why", async () => {
+    h.list.mockResolvedValue(page([row({ deletable: 0, scheduled: 0 })]));
+    extra = { draftsOpen: true, seedText: "" };
+    await mount();
+    expect(button(/^Delete Plum cake/)).toBeUndefined();
+    expect(host.textContent).toContain("Every version is already posted; nothing to delete.");
+  });
+
+  it("★every save of a draft makes the Drafts list and its count read again", async () => {
+    h.get.mockResolvedValue(batch());
+    await mount("b1");
+    const before = h.list.mock.calls.length;
+    typeInto(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!, `${TEXT} More.`);
+    await click(button(/^Save draft$/));
+    await settle();
+    expect(h.list.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it("★the Continue line leaves out 'saved' when the time is unknown, and shows an ellipsis only when the words were cut", async () => {
+    h.latest.mockResolvedValue({ draft: { id: "dS", updatedAt: null, versions: 1, title: "Short title" } });
+    extra = { seedText: "" };
+    await mount();
+    const line = host.querySelector('p[role="status"]')?.textContent ?? "";
+    expect(line).toContain("Continue “Short title”");
+    expect(line).not.toContain("saved");
+    expect(line).not.toContain("…");
+  });
+
+  it("a row with no saved time says no time (never 'Saved Invalid date')", async () => {
+    h.list.mockResolvedValue(page([row({ updatedAt: null })]));
+    extra = { draftsOpen: true, seedText: "" };
+    await mount();
+    expect(host.textContent).toContain("Meera (you)");
+    expect(host.textContent).not.toContain("Saved");
+  });
+
+  it("Mine asks the api for the viewer's own and says the counts", async () => {
+    h.list.mockResolvedValue(page([row()], { all: 3, mine: 1 }));
+    extra = { draftsOpen: true };
+    await mount();
+    expect(button(/^Mine/)?.textContent).toContain("1");
+    expect(button(/^Everyone/)?.textContent).toContain("3");
+    await click(button(/^Mine/));
+    expect(h.list).toHaveBeenLastCalledWith({ mine: true, cursor: null });
+  });
+
+  it("★Delete asks under its button, says how many versions go, and discards only after the press", async () => {
+    h.list.mockResolvedValue(page([row()]));
+    h.discard.mockResolvedValue({ id: "d1", discarded: true });
+    extra = { draftsOpen: true };
+    await mount();
+    expect(h.discard).not.toHaveBeenCalled();
+    await click(button(/^Delete Plum cake$/));
+    expect(document.body.textContent).toContain("Delete this draft?");
+    expect(document.body.textContent).toContain("Its 2 versions go too. Scheduled and posted versions are not touched.");
+    await click(all("button").find((b) => b.textContent === "Delete draft"));
+    expect(h.discard).toHaveBeenCalledWith("d1");
+  });
+
+  it("★a draft with a scheduled version stays: the box says so and offers no Delete button", async () => {
+    h.list.mockResolvedValue(page([row({ scheduled: 1, deletable: 1 })]));
+    extra = { draftsOpen: true };
+    await mount();
+    await click(button(/^Delete Plum cake$/));
+    expect(document.body.textContent).toContain("This draft stays");
+    expect(all("button").some((b) => b.textContent === "Delete draft")).toBe(false);
+  });
+
+  it("says plainly when there are no drafts, and that a failed read is an error, not an empty list", async () => {
+    extra = { draftsOpen: true };
+    await mount();
+    expect(host.textContent).toContain("No drafts");
+    document.body.innerHTML = "";
+    h.list.mockRejectedValue(new Error("The drafts could not be read."));
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount();
+    expect(host.querySelector('[role="alert"]')?.textContent ?? "").toContain("could not be read");
+    expect(host.textContent).not.toContain("No drafts");
+  });
+
+  it("the Drafts button shows the business's count and opens the list", async () => {
+    h.list.mockResolvedValue(page([row()], { all: 4, mine: 1 }));
+    const onDrafts = vi.fn();
+    extra = { onDrafts };
+    await mount();
+    expect(button(/^Drafts/)?.textContent).toContain("4");
+    await click(button(/^Drafts/));
+    expect(onDrafts).toHaveBeenCalledWith(true);
+  });
+});
+
 describe("Preview shows the post as its channel will show it; Edit is the boxes", () => {
   const LONG = `${"Our Christmas hampers are packed by hand and sent the same week you order them, so there is time to spare. ".repeat(4)}Last orders on 20 Dec. #Gifts`;
   const pic = "https://m.test/hamper.jpg";
@@ -1132,16 +1447,16 @@ describe("Preview shows the post as its channel will show it; Edit is the boxes"
 
 describe("★every Create read is keyed by the business", () => {
   it("after a business switch the page offers THAT business's last draft, not the cached one of the other", async () => {
-    h.latest.mockResolvedValueOnce({ draft: { id: "dA", updatedAt: null, versions: 2 } }).mockResolvedValue({ draft: { id: "dB", updatedAt: null, versions: 1 } });
+    h.latest.mockResolvedValueOnce({ draft: { id: "dA", updatedAt: null, versions: 2, title: "Draft of A" } }).mockResolvedValue({ draft: { id: "dB", updatedAt: null, versions: 1, title: "Draft of B" } });
     qcCurrent = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     const page = <QueryClientProvider client={qcCurrent}><CreateWorkspace seedText="" batchParam={null} onBatch={onBatch} channel={null} /></QueryClientProvider>;
     await act(async () => root.render(page));
     await settle();
-    expect(all("button").some((b) => /Continue your draft/.test(b.textContent ?? ""))).toBe(true);
+    expect(all("button").some((b) => /Draft of A/.test(b.textContent ?? ""))).toBe(true);
     await act(async () => clock.set({ ready: false, businessKey: "biz2" }));
     await act(async () => clock.set({ ready: true }));
     await settle();
-    await click(all("button").find((b) => /Continue your draft/.test(b.textContent ?? "")));
+    await click(all("button").find((b) => /Draft of B/.test(b.textContent ?? "")));
     expect(onBatch).toHaveBeenLastCalledWith("dB");
   });
 });

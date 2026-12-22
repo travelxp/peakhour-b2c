@@ -9,6 +9,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState } from "@/components/console/page-states";
 import { PriceButton } from "@/components/console/price-button";
+import { ItemGone } from "@/components/console/item-gone";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { useApproveOffer, useDismissOfferIdea, useOfferIdeaCheck } from "@/hooks/use-commerce-offers";
@@ -75,6 +76,8 @@ export function WaitingIdeas({ ideas, codeWriting, canDecide, timezone = null }:
       <QueueSplit
         items={ideas}
         itemKey={(i) => i.id}
+        strict
+        renderUnlisted={() => <ItemGone what="offer idea" />}
         listLabel="Offer ideas waiting"
         renderItem={(i) => (
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
