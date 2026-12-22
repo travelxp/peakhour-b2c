@@ -126,7 +126,7 @@ describe("The Campaigns table, as drawn", () => {
     const text = total!.textContent!.replace(/\s+/g, " ");
     expect(text).toContain("Whole business");
     expect(text).toContain("3–30 Nov · 3 campaigns listed");
-    for (const part of ["₹58,000", "₹1,92,400", "118", "3.3×", "₹492 / order"]) expect(text).toContain(part);
+    for (const part of ["₹58,000", "₹192,400", "118", "3.3×", "₹492 / order"]) expect(text).toContain(part);
   });
 
   it("★Ad spend by channel shows the plan's own measure: a return only for a return plan, cost per result otherwise; More filters is always there", async () => {
