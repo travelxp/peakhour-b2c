@@ -2,11 +2,11 @@
 
 /**
  * Ask Peakhour, full page: the deep link to the same conversation the docked panel shows (the panel's "Open full page"). Supports
- * a `?q=` deep link that seeds the composer (e.g. "Ask about this"). threadId is minted client-side and reset by "New conversation".
+ * a `?q=` deep link that is sent as the first question (typed on Home or in the header box). threadId is minted client-side and reset by "New conversation".
  * On this page there is no page hint: the answer is about the whole org.
  */
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { AskButton } from "@/components/ask/ask-ui";
@@ -15,9 +15,24 @@ import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 
 function AskPageInner() {
   const searchParams = useSearchParams();
-  const initialInput = searchParams.get("q") ?? undefined;
+  const q = searchParams.get("q");
   const [threadId, setThreadId] = useState<string>(() => newThreadId());
   const [resume, setResume] = useState(false);
+  // The typed question is taken from the address once (while rendering, so the conversation mounts once with it and sends it once), and the address is then cleaned,
+  // so a reload or Back does not ask it again. `taken` forgets it once the address no longer has it, so the same question typed again is asked again.
+  const [initialInput, setInitialInput] = useState<string | undefined>();
+  const [taken, setTaken] = useState<string | null>(null);
+  if (q && q !== taken) {
+    setTaken(q);
+    setInitialInput(q);
+    setThreadId(newThreadId());
+    setResume(false);
+  } else if (!q && taken !== null) {
+    setTaken(null);
+  }
+  useEffect(() => {
+    if (q) window.history.replaceState(window.history.state, "", "/dashboard/ask");
+  }, [q]);
 
   return (
     // `fill`: the shell owns the chrome measurement, so the thread scrolls inside the page rather than growing it.
@@ -30,6 +45,7 @@ function AskPageInner() {
             onClick={() => {
               setThreadId(newThreadId());
               setResume(false);
+              setInitialInput(undefined);
             }}
           >
             <Plus className="size-4" aria-hidden />
@@ -43,15 +59,18 @@ function AskPageInner() {
         threadId={threadId}
         resume={resume}
         initialInput={initialInput}
+        sendInitial
         recentBeside
         onThreadDeleted={(id) => {
           if (id !== threadId) return;
           setThreadId(newThreadId());
           setResume(false);
+          setInitialInput(undefined);
         }}
         onOpenThread={(t) => {
           setThreadId(t.threadId);
           setResume(true);
+          setInitialInput(undefined);
         }}
       />
     </PageShell>
