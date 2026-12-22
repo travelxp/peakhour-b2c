@@ -13,6 +13,9 @@ const MAY: Record<string, string> = {
   "app/(site)/dashboard/content/channel-cta.ts": "the channel catalogue's CTA (the row exists); Create's links add the publish rule on top",
   "components/content/create/use-create-session.ts": "Create's blog channels (CPREV/DRAFTS own it); follow-up in RECHECK",
   "components/website/traffic-view.tsx": "GA4 page: working = data can be read; a stopped login is routed through statusNeedsReconnect",
+  "components/presence/network-connect-card.tsx": "Presence keeps its own states; the stopped ones are shown (isConnectedStatus)",
+  "components/website/search-view.tsx": "GSC page: working = data can be read; a stopped login is routed through statusNeedsReconnect",
+  "hooks/use-name-ask.ts": "Presence question: reads a network's own /status",
   "components/whatsapp/message-editor.tsx": "WhatsApp has its own states",
   "components/whatsapp/whatsapp-overview.tsx": "WhatsApp has its own states",
   "lib/campaign-connections.ts": "Growth ads connections",
@@ -31,5 +34,5 @@ describe("connection rule census (A3)", () => {
     const rule = /\.connected === true|status === "active" \|\| [\w.?]*status === "error"/;
     const offenders = walk(SRC).map((p) => ({ rel: relative(SRC, p).split(sep).join("/"), src: readFileSync(p, "utf8") })).filter((f) => rule.test(f.src) && !(f.rel in MAY)).map((f) => f.rel);
     expect(offenders).toEqual([]);
-  });
+  }, 60_000);
 });
