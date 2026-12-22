@@ -214,7 +214,9 @@ export function toastApproveAnswer(r: ComposeApproved) {
 
 /** The card is gone and the answer is in: the toast, and the session is closed when nothing was saved. */
 export function goneApproveSuccess(r: ComposeApproved, sessionId: string, abandon: (sessionId: string) => void, sameBusiness = true) {
-  toastApproveAnswer(r);
+  // nothing was saved: the card's own sentence, then the session is closed
+  if (!savedRow(r)) toast.warning(consoleSentence(r.start?.message) ?? "This offer could not be started. Nothing was charged.");
+  else toastApproveAnswer(r);
   // a business switch leaves the session to the stale sweep: the close would go to the other business
   if (sameBusiness && !savedRow(r)) abandon(sessionId);
 }
@@ -223,9 +225,10 @@ export function goneApproveError(e: unknown, sessionId: string, abandon: (sessio
   if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
     // it did go through: told as the outcome it has, not as an error
     const d = e.details as { liveState?: NonNullable<ComposeApproved["start"]>["liveState"]; campaignId?: string; recommendationId?: string; charged?: boolean; start?: ComposeApproved["start"] } | undefined;
-    const start = { ...(d?.start ?? {}), approved: true, ...(d?.liveState ? { liveState: d.liveState } : {}), ...(d?.campaignId ? { campaignId: d.campaignId } : {}), ...(d?.recommendationId ? { recommendationId: d.recommendationId } : {}) };
+    // as the card builds it: the details' own `start` first, the top-level fields as the fallback
+    const start = { ...(d?.start ?? {}), approved: true, ...(d?.start?.liveState === undefined && d?.liveState ? { liveState: d.liveState } : {}), ...(d?.start?.campaignId === undefined && d?.campaignId ? { campaignId: d.campaignId } : {}), ...(d?.start?.recommendationId === undefined && d?.recommendationId ? { recommendationId: d.recommendationId } : {}), ...(d?.start?.charged === undefined && d?.charged === true ? { charged: true } : {}) };
     const as = (e.details as { approvalStatus?: string } | undefined)?.approvalStatus;
-    if (start.liveState) toastApproveAnswer({ approved: true, start } as ComposeApproved);
+    if (start.liveState) toastApproveAnswer({ approved: true, alreadySaved: true, start } as ComposeApproved);
     // no liveState: read the row's own status as the card does
     else if (as === "rejected") toast.warning("Not started. This offer was turned down. Nothing was started.");
     else if (as === "expired") toast.warning("Not started. This offer ran out of time. Nothing was started.");

@@ -53,7 +53,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
   }
   const status = r.start?.status ?? "pending";
   // the default reason agrees with the card: pending rows finish in Ideas waiting, approved rows are looked up in Offers › Running, rejected and expired rows have nothing to finish
-  const defaultWhy = r.start?.approved === true && r.start?.retrying !== true && ls === "not_live" ? (r.start?.campaignId ? "Check Offers › Ended to see it." : "Nothing more is charged.") : status === "approved" || r.start?.approved === true ? "Check Offers › Running to see where this offer stands." : status === "rejected" || status === "expired" ? "" : "Open Ideas waiting to finish it.";
+  const defaultWhy = r.start?.approved === true && r.start?.retrying !== true && ls === "not_live" ? (r.start?.campaignId ? "Check Offers › Ended to see it." : thisPress || resumed ? "" : "Nothing more is charged.") : status === "approved" || r.start?.approved === true ? "Check Offers › Running to see where this offer stands." : status === "rejected" || status === "expired" ? "" : "Open Ideas waiting to finish it.";
   // the api's sentence only when it names no Shopify-only place; the Console's own pointer is always there
   const why = withMessage ? [consoleSentence(r.start?.message), defaultWhy].filter(Boolean).join(" ") : "";
   const head = status === "approved" || r.start?.approved === true ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
@@ -115,6 +115,15 @@ function ComposerBody({ business }: { business: string | null }) {
   const [error, setError] = useState<string | null>(null);
   // an approved session is never offered "Start again" and is never abandoned
   const [sessionSaved, setSessionSaved] = useState(false);
+  // a requote or a refine was answered SESSION_CLOSED: the lost press had approved the session, so the card moves to its saved state
+  const [closedId, setClosedId] = useState<string | null>(null);
+  const sessionClosedFor = (sid: string, e: unknown): boolean => {
+    if (!(e instanceof ApiError) || e.code !== "SESSION_CLOSED") return false;
+    setSavedState();
+    setClosedId(sid);
+    setError(null);
+    return true;
+  };
   const [cardPending, setCardPending] = useState(false);
 
   // the open session, for the best-effort close when the merchant leaves. Set where it changes (never read in render), so an answer that arrives for a session that is no longer the open one is told apart and dropped.
@@ -131,13 +140,22 @@ function ComposerBody({ business }: { business: string | null }) {
   const onPending = useCallback((p: boolean) => {
     pendingRef.current = p;
     setCardPending(p);
-  }, []);
+  }, [setCardPending]);
   const onMaybeSaved = useCallback((m: boolean) => {
     maybeSavedRef.current = m;
   }, []);
   useEffect(() => {
     abandonRef.current = abandon.mutate;
   });
+  // the open session's id is changed only by these three, all defined before the effects that read it
+  const setSavedState = () => {
+    openId.current = null;
+    setSessionSaved(true);
+  };
+  const reopenSession = (sid: string) => {
+    openId.current = sid;
+    setSessionSaved(false);
+  };
   const open = (a: ComposeAnswer | null) => {
     // a refine or a fresh price on the same session keeps the "possibly saved" mark; another session starts clean
     if (!a || openId.current !== a.sessionId) maybeSavedRef.current = false;
@@ -258,8 +276,7 @@ function ComposerBody({ business }: { business: string | null }) {
             const sid = answer.sessionId;
             // a retry that was refused for want of a price saved and charged nothing: the session opens again as a priced preview
             if (reopen) {
-              openId.current = sid;
-              setSessionSaved(false);
+              reopenSession(sid);
             }
             requote.mutate({ sessionId: sid }, {
               onSuccess: (a) => {
@@ -267,21 +284,22 @@ function ComposerBody({ business }: { business: string | null }) {
                 open(a.kind === "preview" && answer.notes ? { ...a, notes: answer.notes } : a);
                 done?.(a.kind === "preview");
               },
-              onError: (e) => setError(composeFailure(e)),
+              onError: (e) => {
+                done?.(false);
+                if (!sessionClosedFor(sid, e)) setError(composeFailure(e));
+              },
             });
           }}
           onRefine={(input) => {
             setError(null);
             const sid = answer.sessionId;
-            refine.mutate({ sessionId: sid, ...input }, { onSuccess: (a) => { if (openId.current === sid) open(a); }, onError: (e) => setError(composeFailure(e)) });
+            refine.mutate({ sessionId: sid, ...input }, { onSuccess: (a) => { if (openId.current === sid) open(a); }, onError: (e) => { if (!sessionClosedFor(sid, e)) setError(composeFailure(e)); } });
           }}
           onChanged={(p, r) => open({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r, ...(answer.notes ? { notes: answer.notes } : {}) })}
           onPending={onPending}
           onMaybeSaved={onMaybeSaved}
-          onSaved={() => {
-            openId.current = null;
-            setSessionSaved(true);
-          }}
+          sessionClosed={closedId === answer.sessionId}
+          onSaved={setSavedState}
           onClosed={() => {
             open(null);
             // a saved session that is closed (held, failed, retry or a gave-up watch) is finished with: its sentence goes too
@@ -297,7 +315,7 @@ function ComposerBody({ business }: { business: string | null }) {
   );
 }
 
-function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onClosed, onSaved, onPending, onMaybeSaved }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void, reopen?: boolean) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void; onMaybeSaved: (m: boolean) => void }) {
+function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onClosed, onSaved, onPending, onMaybeSaved, sessionClosed }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void, reopen?: boolean) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void; onMaybeSaved: (m: boolean) => void; sessionClosed: boolean }) {
   const money = useCommerceMoney();
   const access = useCommerceAccess();
   const approve = useComposeApprove();
@@ -315,6 +333,13 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const [cool, setCool] = useState(false);
   // an earlier press was not answered for sure: it may have saved the offer, so the price says a retry is free if it did
   const [maybeSaved, setMaybeSaved] = useState(false);
+  // the session was found closed by an approve we never heard back from: it is a saved row now, so Try again resumes it (free, same key)
+  useEffect(() => {
+    if (!sessionClosed) return;
+    setPhase((p) => p ?? "retry");
+    setRowStatus((r) => r ?? "pending");
+    setError(null);
+  }, [sessionClosed]);
   const markMaybeSaved = (m: boolean) => {
     setMaybeSaved(m);
     onMaybeSaved(m);
@@ -729,7 +754,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       <RefineControls refine={refine} preview={preview} busy={busy || pending || phase !== null} onRefine={(i) => { setError(null); onRefine(i); }} />
 
       {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
-      {lapsed && phase === null && (
+      {lapsed && !maybeSaved && phase === null && (
         <p role="status" data-slot="composer-lapsed" className="flex flex-wrap items-center gap-2 text-sm">
           <span>The price shown has lapsed. Get a fresh one before you approve. It is free and does not use up a change.</span>
           <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || pending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
@@ -767,12 +792,12 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
             </>
           ) : (
             maybeSaved && priced ? (
-              <Button disabled={!access.canDecide || lapsed || pending || busy || cool} onClick={() => setConfirming(true)}>
+              <Button disabled={!access.canDecide || pending || busy || cool} onClick={() => setConfirming(true)}>
                 {pending ? "Approving…" : "Approve offer"}
                 {!pending && <span className="font-normal opacity-75" data-slot="price">{priceLabel(price.peaks!)}{price.peaks! > 0 && ` ${EARLIER_PRESS}`}</span>}
               </Button>
             ) : (
-                        <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || pending || busy || cool} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
+                        <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || (lapsed && !maybeSaved) || pending || busy || cool} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
                 {pending ? "Approving…" : "Approve offer"}
               </PriceButton>
             )

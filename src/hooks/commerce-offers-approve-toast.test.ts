@@ -102,4 +102,13 @@ describe("approve answer with the card gone", () => {
     expect(t).toContain("15 Peaks used.");
     expect(t).not.toContain("Nothing more is charged");
   });
+  it("an unsaved answer gets the card's own sentence; ALREADY_APPROVED names it as saved earlier", () => {
+    h.warning.mockClear();
+    const abandon = vi.fn();
+    goneApproveSuccess({ approved: false, start: { approved: false, liveState: "not_live" } } as never, "s1", abandon);
+    expect(h.warning).toHaveBeenLastCalledWith("This offer could not be started. Nothing was charged.");
+    expect(abandon).toHaveBeenCalledWith("s1");
+    goneApproveError(new ApiError("ALREADY_APPROVED", "Already.", 409, undefined, { start: { liveState: "not_live", approved: true, campaignId: "c1" }, charged: true }), "s1", abandon);
+    expect(String(h.warning.mock.calls.at(-1)![0])).toContain("saved earlier; nothing more was charged");
+  });
 });

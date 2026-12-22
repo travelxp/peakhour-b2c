@@ -1514,16 +1514,15 @@ describe("OfferComposer", () => {
     expect(btn("Approve offer")!.textContent).not.toContain("(free if");
   });
 
-  it("SO6 round 31: the possibly-saved mark survives a fresh price on the same session; a free price drops the suffix", async () => {
+  it("SO6 round 31: a lapsed quote offers no fresh price while the session may be saved; a free price drops the suffix", async () => {
     vi.useFakeTimers();
     try {
       await openPreview({ ...preview, price: { ...preview.price, expiresAt: Date.now() + 60_000 } });
       const opts = await approveOnce();
       await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("REQUEST_TIMEOUT", "Timed out.", 408)));
       await act(() => { vi.advanceTimersByTime(70_000); });
-      await act(() => btn("Get a fresh price")!.click());
-      const ro = h.requote.mutate.mock.calls[0]![1] as { onSuccess: (a: unknown) => void };
-      await act(() => ro.onSuccess({ kind: "preview", sessionId: "s1", preview: { ...preview, price: { ...preview.price, expiresAt: Date.now() + 600_000 } }, refine }));
+      // the quote lapsed, but the session may be saved: a fresh price would be refused as closed, so none is offered
+      expect(btn("Get a fresh price")).toBeUndefined();
       expect(btn("Approve offer")!.textContent).toContain("(free if your earlier press went through)");
       h.abandon.mutate.mockClear();
       await act(() => btn("Start again")!.click());
@@ -1680,5 +1679,45 @@ describe("OfferComposer", () => {
     h.abandon.mutate.mockClear();
     await act(async () => { answer({ kind: "preview", sessionId: "s9", preview, refine }); await Promise.resolve(); });
     expect(h.abandon.mutate).not.toHaveBeenCalled();
+  });
+
+  it("SO6 round 36: after a lost reply a lapsed quote still lets Approve through; SESSION_CLOSED on a requote or refine moves the card to its saved state; a retry's failed requote restores it", async () => {
+    vi.useFakeTimers();
+    try {
+      await openPreview({ ...preview, price: { ...preview.price, expiresAt: Date.now() + 60_000 } });
+      const opts = await approveOnce();
+      const key1 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].actionKey;
+      await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
+      await act(() => { vi.advanceTimersByTime(70_000); });
+      // lapsed, but the earlier press may have saved the offer: no lapse gate and no "get a fresh price"
+      expect(container.querySelector("[data-slot=composer-lapsed]")).toBeNull();
+      expect(btn("Approve offer")!.disabled).toBe(false);
+      await act(() => btn("Approve offer")!.click());
+      const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+      await act(() => confirm.click());
+      expect(h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].actionKey).toBe(key1);
+    } finally {
+      vi.useRealTimers();
+    }
+    // a requote answered SESSION_CLOSED: the card is its saved (retry) state
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview({ ...preview, price: { ...preview.price, expiresAt: Date.now() - 1000 } });
+    await act(() => btn("Get a fresh price")!.click());
+    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => rq.onError(new ApiError("SESSION_CLOSED", "This offer was already approved.", 409)));
+    expect(btn("Try again")).toBeDefined();
+    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Show me the offer")!.disabled).toBe(true);
+  });
+
+  it("SO6 round 36b: the not-set-up toast drops 'Nothing more is charged' when this press charged", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true, liveState: "not_live", recommendationId: "r1" } }));
+    const w = vi.mocked(toast.warning).mock.calls[0]![0] as string;
+    expect(w).toContain("15 Peaks");
+    expect(w).not.toContain("Nothing more is charged");
   });
 });

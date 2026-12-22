@@ -223,7 +223,7 @@ export function savedRow(r: ComposeApproved): boolean {
 
 /**
  * Is the session possibly saved after this failed press? Only a lost reply or APPROVAL_IN_PROGRESS (another press still starting it) SETS the mark.
- * A 429 or a 5xx (such as 503 TRY_AGAIN) can only KEEP a mark that is already there: a first press that is throttled or refused for a server reason saved nothing.
+ * Only a 429 and a 503 TRY_AGAIN can only KEEP a mark that is already there: a first press that is throttled, or refused with that 503, saved nothing. Any OTHER 5xx is a lost reply (`lostReply`) and sets the mark.
  * CREDITS_EXHAUSTED (no Peaks left) and PRICE_UNAVAILABLE are always definitive, so they clear it, as does any other 4xx.
  */
 export function possiblySaved(e: unknown, already: boolean): boolean {
