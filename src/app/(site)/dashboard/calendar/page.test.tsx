@@ -215,6 +215,73 @@ describe("calendar ?post=&at= (a link to one scheduled post)", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(drawer()).toBe("i1");
   });
+  const wait = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  const rerender = (client: QueryClient) => act(async () => { root.render(<QueryClientProvider client={client}><CalendarPage /></QueryClientProvider>); });
+  it("★decides only once the zone is settled: items that arrive BEFORE the zone do not decide, and the zone arriving (a new window) does not clear the link", async () => {
+    zone.v = { zone: null, ready: false, failed: false, unset: false, retry: () => {} };
+    h.items = [item("i1")];
+    window.history.replaceState(null, "", `/dashboard/calendar?post=i1&${AT}`);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await rerender(client);
+    await wait();
+    expect(drawer()).toBeNull();
+    expect(host.textContent).not.toContain("gone or not yours"); // not decided against the fallback zone's window
+    zone.v = { zone: "Pacific/Kiritimati", ready: true, failed: false, unset: false, retry: () => {} };
+    await rerender(client);
+    await wait();
+    expect(drawer()).toBe("i1");
+  });
+  it("★with stale data a failed refresh keeps the grid and shows an inline retry, not the full error", async () => {
+    h.items = [item("i1")];
+    window.history.replaceState(null, "", "/dashboard/calendar");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await rerender(client);
+    await wait();
+    expect(host.querySelector("[data-view]")).not.toBeNull();
+    h.listItems.mockImplementation(async () => { throw new Error("down"); });
+    await act(async () => { await client.invalidateQueries({ queryKey: ["scheduler:items"] }); });
+    await wait();
+    expect(host.querySelector("[data-view]")).not.toBeNull(); // the grid stays
+    expect(host.textContent).toContain("The calendar shows what was last read");
+    expect(host.textContent).toContain("Try again");
+  });
+  it("★a SECOND link on the same route (page mounted) re-arms: it re-anchors and opens that post", async () => {
+    h.items = [item("i1"), item("i2")];
+    await mount("");
+    expect(drawer()).toBeNull();
+    await act(async () => {
+      window.history.replaceState(null, "", `/dashboard/calendar?post=i2&${AT}`);
+      notifyUrl();
+    });
+    await wait();
+    expect(drawer()).toBe("i2");
+    expect(window.location.search).toBe("");
+  });
+  it("a link whose `at` has no offset, or no `at` at all, is not armed (never 'gone')", async () => {
+    h.items = [item("i1")];
+    await mount("?post=zz&at=2026-06-10T09:00:00");
+    expect(host.textContent).not.toContain("gone or not yours");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount("?post=zz");
+    expect(host.textContent).not.toContain("gone or not yours");
+  });
+  it("★a full page (500 items) that lacks the post says it could not check, not gone", async () => {
+    h.items = Array.from({ length: 500 }, (_, i) => item(`n${i}`));
+    await mount(`?post=zz&${AT}`);
+    expect(host.textContent).toContain("Couldn't check for that post");
+    expect(host.textContent).not.toContain("gone or not yours");
+  });
+  it("★moving to another window before the link is decided drops it: nothing opens or says gone there", async () => {
+    let release: (v: unknown) => void = () => {};
+    h.listItems.mockImplementationOnce(() => new Promise((r) => { release = r; }));
+    await mount(`?post=i1&${AT}`);
+    await key("ArrowRight");
+    await act(async () => release({ items: [item("i1")] }));
+    await wait();
+    expect(drawer()).toBeNull();
+    expect(host.textContent).not.toContain("gone or not yours");
+  });
   it("with no link the page opens on today and no drawer", async () => {
     h.items = [item("i1")];
     await mount("");

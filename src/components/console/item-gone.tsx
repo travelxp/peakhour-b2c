@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
  * The detail pane for a `?item=` link that names a row the page does not hold (dealt with, filtered out, not yours).
  * Nothing is selected, so no action can land on a different item. Pair with `<QueueSplit strict renderUnlisted=... />`.
  */
-export function ItemGone({ what = "item", extra, title, text, back, onBack }: { what?: string; extra?: React.ReactNode; title?: string; text?: string; back?: { href?: string; label: string; onClick?: () => void }; onBack?: { label: string; run: () => void } }) {
+export function ItemGone({ what = "item", extra, title, text, back, onBack }: { what?: string; extra?: React.ReactNode; title?: string; text?: string; back?: { label: string; href: string } | { label: string; onClick: () => void }; onBack?: { label: string; run: () => void } }) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname() ?? "";
@@ -25,7 +25,7 @@ export function ItemGone({ what = "item", extra, title, text, back, onBack }: { 
         {onBack ? (
           <Button type="button" size="sm" variant="outline" onClick={onBack.run}>{onBack.label}</Button>
         ) : back ? (
-          <Button type="button" size="sm" variant="outline" onClick={() => (back.onClick ? back.onClick() : back.href ? router.replace(back.href) : undefined)}>{back.label}</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => ("onClick" in back ? back.onClick() : router.replace(back.href))}>{back.label}</Button>
         ) : (
           <Button type="button" size="sm" variant="outline" onClick={clear}>Back to the list</Button>
         )}
