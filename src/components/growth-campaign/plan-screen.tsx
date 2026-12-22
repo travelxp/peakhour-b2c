@@ -314,6 +314,8 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const forecast = usePlanForecast(plan.id, savedKey, true);
   const pre = usePlanPreflight(plan.id, savedStamp, true);
   const checks = React.useMemo(() => preflight(pre.data), [pre.data]);
+  // ★A CHECK THAT IS BEING READ AGAIN (or is the last answer kept while the new one loads) is not the answer for what is on the screen: its rows are dimmed.
+  const checksReading = pre.isPlaceholderData || pre.isFetching;
   const savedPaused = plan.status === "saved_paused";
   // The plan's products by name with their days of stock. Read from the SAVED plan's products (the page has no editor for them), so it is asked once per product list.
   const coverQ = usePlanCover(plan.id, plan.productIds ?? [], true, savedStamp);
@@ -366,12 +368,12 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="flex min-w-0 flex-col gap-3.5">
           <GoalCard plan={plan} update={update} guard={{ data: guard.data, isPending: guard.isPending, isError: guard.isError, refetch: () => void guard.refetch() }} money={money} cover={cover} />
-          <BudgetCard plan={plan} update={update} money={money} cover={cover} facts={facts} />
+          <BudgetCard plan={plan} update={update} money={money} cover={cover} facts={facts} shipByStale={unsaved && plan.endDate !== base.current.endDate} />
           <WhereCard plan={plan} update={update} money={money} connections={planCtx.connections} />
           <WhoCard plan={plan} update={update} facts={facts} />
           <AdsCard plan={plan} />
-          <OfferCard plan={plan} update={update} offerCheck={checks.find((c) => c.id === "offer")} checkStale={unsaved && (JSON.stringify(plan.offer ?? null) !== JSON.stringify(base.current.offer ?? null) || (plan.brief.offer ?? "") !== (base.current.brief.offer ?? ""))} />
-          <LandCard plan={plan} update={update} cover={cover} landingCheck={checks.find((c) => c.id === "landing")} checkStale={unsaved && plan.landingUrl !== base.current.landingUrl} />
+          <OfferCard plan={plan} update={update} offerCheck={checks.find((c) => c.id === "offer")} checkStale={checksReading || unsaved && (JSON.stringify(plan.offer ?? null) !== JSON.stringify(base.current.offer ?? null) || (plan.brief.offer ?? "") !== (base.current.brief.offer ?? ""))} />
+          <LandCard plan={plan} update={update} cover={cover} landingCheck={checks.find((c) => c.id === "landing")} checkStale={checksReading || unsaved && plan.landingUrl !== base.current.landingUrl} />
           <MeasuredCard plan={plan} update={update} holdoutCheck={checks.find((c) => c.id === "holdout")} />
           <ChannelSettingsPanel plan={plan} money={money} onSetting={(ch, key, v) => update(withSettingValue(plan, ch, key, v))} />
         </div>

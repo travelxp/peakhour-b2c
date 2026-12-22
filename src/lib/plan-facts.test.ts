@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { PlanCoverAnswer, ProfitGuardAnswer } from "@/lib/api/campaign-plan";
-import { recentBuyersNote, stockTrouble, runsPastShipBy, audienceLine, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, reachWords, shipByLine } from "./plan-facts";
+import { placementIsActive, recentBuyersNote, stockTrouble, runsPastShipBy, audienceLine, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, reachWords, shipByLine } from "./plan-facts";
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const p = (title: string, over: Partial<PlanCoverAnswer["products"][number]> = {}) => ({ id: title, title, daysOfCover: 10, inStock: true, stockKnown: true, unitsSold: 30, ...over });
 const cover = (products: PlanCoverAnswer["products"], missing: string[] = []): PlanCoverAnswer => ({ thresholdDays: 5, guardOn: true, products, missing });
+
+describe("placementIsActive", () => {
+  it("★a placement counts only while its own app is on; one this table does not know is kept", () => {
+    expect(placementIsActive("instagram_feed", ["instagram"])).toBe(true);
+    expect(placementIsActive("facebook_feed", ["instagram"])).toBe(false);
+    expect(placementIsActive("audience_network", ["facebook"])).toBe(true);
+    expect(placementIsActive("google_search", ["linkedin"])).toBe(false);
+    expect(placementIsActive("some_new_place", ["linkedin"])).toBe(true);
+  });
+});
 
 describe("listWords", () => {
   it("joins names the way a person says them", () => {
@@ -125,10 +135,13 @@ describe("recentBuyersNote", () => {
 });
 
 describe("stockTrouble and runsPastShipBy", () => {
-  it("a product at or under the guard's days is trouble; the plan's number wins over the api's", () => {
-    expect(stockTrouble(cover([p("A", { daysOfCover: 5 })]))).toBe(true);
-    expect(stockTrouble(cover([p("A", { daysOfCover: 6 })]))).toBe(false);
+  it("a product under the guard's days is trouble (the api's atRisk rule: < not <=); the plan's number wins over the api's", () => {
+    expect(stockTrouble(cover([p("A", { daysOfCover: 4.9 })]))).toBe(true);
+    // ★exactly at the limit is NOT trouble: the api's atRisk uses <, so the page and the guard agree (kills < to <=)
+    expect(stockTrouble(cover([p("A", { daysOfCover: 5 })]))).toBe(false);
     expect(stockTrouble(cover([p("A", { daysOfCover: 6 })]), 10)).toBe(true);
+    // stock the store does not count is not trouble by its days
+    expect(stockTrouble(cover([p("A", { daysOfCover: 1, stockKnown: false })]))).toBe(false);
     expect(stockTrouble(cover([p("A", { daysOfCover: null })]))).toBe(false);
     // the guard off: no number of days is trouble
     expect(stockTrouble(cover([p("A", { daysOfCover: 3 })]), 10, false)).toBe(false);

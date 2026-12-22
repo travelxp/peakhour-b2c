@@ -71,13 +71,15 @@ export function landingStock(cover: PlanCoverAnswer | undefined): { state: "ok" 
 }
 
 /**
- * ★TROUBLE ON THE STOCK LINE: a product that is out of stock, not counted, gone from the catalog, or whose cover is AT OR UNDER the days the guard pauses at (the plan's own number, else the api's threshold),
- * because the guard would pause this plan today.
+ * ★TROUBLE ON THE STOCK LINE: a counted product that is out of stock or whose cover is UNDER the days the guard pauses at (the plan's own number, else the api's threshold), or a chosen product gone from the catalog,
+ * because the guard would pause this plan today. The same rule as the api's `atRisk`.
  */
 export function stockTrouble(cover: PlanCoverAnswer | undefined, guardDays?: number, guardOn = true): boolean {
   // the guard-days line only counts when the guard is ON: with it off nothing pauses at any number of days
   const limit = guardOn ? (guardDays ?? cover?.thresholdDays) : undefined;
-  return (cover?.products ?? []).some((p) => !p.stockKnown || !p.inStock || (p.daysOfCover !== null && limit !== undefined && p.daysOfCover <= limit)) || (cover?.missing.length ?? 0) > 0;
+  // ★THE API'S OWN RULE (`atRisk` in plan-guards/stock.ts, which the guard pauses by): only a product whose stock IS counted can be at risk, and it is at risk when out of stock or its cover is UNDER the days. A product
+  // whose stock is not counted is not trouble (the guard cannot act on it; the line already says "stock is not counted"). A chosen product gone from the catalog is still trouble.
+  return (cover?.products ?? []).some((p) => p.stockKnown && (!p.inStock || (p.daysOfCover !== null && limit !== undefined && p.daysOfCover < limit))) || (cover?.missing.length ?? 0) > 0;
 }
 
 /** Whether the plan keeps taking orders past the ship-by day: worked out here from the plan's end day and the ship-by day, so a plan edited since the read is judged on its own dates. */
@@ -94,17 +96,16 @@ export interface LimitWords {
 
 /**
  * The goal card's limit. The aim is the api's (75% of the limit, rounded down) and is said only when it came; the most is the limit itself. The average order and the cost are the same orders
- * the limit was worked from. The payment fee is named only when the merchant has set it (see `limitNotes`); delivery cost is never recorded, so it is never claimed. Null when there is no limit (the page then says why instead).
+ * the limit was worked from. The payment fee is named once, in `limitNotes`; delivery cost is never recorded, so it is never claimed. Null when there is no limit (the page then says why instead).
  */
 export function limitWords(guard: ProfitGuardAnswer | undefined, money: (n: number) => string): LimitWords | null {
   if (!guard || guard.limitPerOrder == null) return null;
   const avg = guard.basis?.averageOrder;
   const keep = avg != null && avg > 0 ? ` on an average order of ${money(avg)}` : "";
-  const fee = guard.basis?.paymentFeePct;
-  const feeWords = fee != null && fee > 0 ? ` and the ${fee}% your payment processor keeps` : "";
+  // ★THE PAYMENT FEE IS NAMED ONCE, under the goal card (`limitNotes`), not again in this sentence.
   return {
     aim: guard.aimPerOrder != null && guard.aimPerOrder > 0 ? `Aim for ${money(guard.aimPerOrder)} an order.` : null,
-    most: `The most you can pay is ${money(guard.limitPerOrder)}: that is what you keep${keep} after what the products cost${feeWords}. Above that, an order loses money.`,
+    most: `The most you can pay is ${money(guard.limitPerOrder)}: that is what you keep${keep} after what the products cost. Above that, an order loses money.`,
   };
 }
 
@@ -169,4 +170,25 @@ export function recentBuyersNote(on: boolean, others: readonly string[], metaOn 
   if (!metaOn) return "Nobody is left out: none of this plan's channels can take a customer list yet.";
   const base = "At Start, people who bought in the last 30 days and agreed to marketing are left out. Their addresses are scrambled before they leave Peakhour.";
   return others.length === 0 ? base : `${base} ${listWords(others)} cannot take a customer list yet, so nobody is left out there.`;
+}
+
+/** The places each plan app shows in (the api's `sizes` table), so an ad is judged only against the apps that are on. A key no app names is kept. */
+const APP_PLACEMENTS: Record<string, readonly string[]> = {
+  instagram: ["instagram_", "audience_network"],
+  facebook: ["facebook_", "audience_network"],
+  messenger: [],
+  threads: [],
+  whatsapp_status: [],
+  google_search: ["google_search"],
+  google_shopping: ["google_pmax", "google_display", "google_discovery"],
+  youtube: ["youtube_"],
+  linkedin: ["linkedin_"],
+  x: ["x_"],
+  tiktok: ["tiktok_"],
+};
+const KNOWN_PLACEMENTS = Object.values(APP_PLACEMENTS).flat();
+const placementHit = (key: string, prefix: string): boolean => (prefix.endsWith("_") ? key.startsWith(prefix) : key === prefix);
+export function placementIsActive(key: string, appKeys: readonly string[]): boolean {
+  if (!KNOWN_PLACEMENTS.some((p) => placementHit(key, p))) return true;
+  return appKeys.some((a) => (APP_PLACEMENTS[a] ?? []).some((p) => placementHit(key, p)));
 }
