@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   drafts: [] as unknown[],
   draftsError: false,
   search: "",
+  started: [] as unknown[],
   channels: { data: undefined as unknown, isError: false, refetch: vi.fn() },
   integrations: vi.fn(),
   metaAccounts: vi.fn(),
@@ -35,7 +36,7 @@ vi.mock("@/lib/api/tiktok-ads", async (orig) => ({ ...(await orig<typeof import(
 vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
 vi.mock("@/components/ads/advertising-declaration-section", () => ({ AdvertisingDeclarationSection: () => null }));
 vi.mock("@/components/growth-campaign/linkedin-campaign-parts", () => ({ LinkedInCampaignsNotice: () => null }));
-vi.mock("@/components/growth-campaign/use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [] }), usePlanDrafts: () => ({ drafts: h.drafts, ready: true, isError: h.draftsError, refetch: vi.fn() }) }));
+vi.mock("@/components/growth-campaign/use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: h.started }), usePlanDrafts: () => ({ drafts: h.drafts, ready: true, isError: h.draftsError, refetch: vi.fn() }) }));
 vi.mock("./campaigns-tabs", () => ({ CampaignsTabs: ({ counts }: { counts?: Record<string, unknown> }) => <nav data-slot="tabs-strip" data-counts={JSON.stringify(counts ?? null)} /> }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("./lead-form-card", () => ({ LeadFormCard: () => <section data-testid="lead-form-card">LEAD-FORM-CARD</section> }));
@@ -52,6 +53,7 @@ beforeEach(() => {
   h.drafts = [];
   h.draftsError = false;
   h.search = "";
+  h.started = [];
   h.channels = { data: undefined, isError: false, refetch: vi.fn() };
   h.integrations.mockReset().mockResolvedValue({ integrations: [] });
   for (const f of [h.metaAccounts, h.metaCampaigns, h.googleCampaigns, h.linkedinCampaigns, h.xAccounts, h.xCampaigns, h.tiktokCampaigns]) f.mockReset();
@@ -232,6 +234,23 @@ describe("The Campaigns table, as drawn", () => {
       expect(first()).toContain("Search · buy cardamom");
     }
     expect(new Set(dirs).size).toBe(2);
+  });
+
+  it("★'No campaigns match' is not said when the plans above hold every campaign", async () => {
+    const grouped = { ...DATA, campaigns: DATA.campaigns.map((c) => ({ ...c, planId: "p1" })) };
+    h.channels = { data: { data: grouped, preview: false }, isError: false, refetch: vi.fn() };
+    h.started = [{ id: "p1", name: "Spring plan", status: "started", start: { channels: [] } }];
+    await mount();
+    expect(container.querySelector('[data-slot="plan-groups"]')).not.toBeNull();
+    expect(container.textContent).not.toContain("No campaigns match");
+    // with no plan and a filter that matches nothing it is still said
+    act(() => root.unmount());
+    container.replaceChildren();
+    root = createRoot(container);
+    h.started = [];
+    h.channels = { data: { data: { ...DATA, campaigns: [] }, preview: false }, isError: false, refetch: vi.fn() };
+    await mount();
+    expect(container.textContent).toContain("No campaigns match");
   });
 
   it("a business with no Growth plan sees its campaigns with dashes that say why, not a 0", async () => {

@@ -292,10 +292,20 @@ const REASONS: Record<string, string> = {
   leads_not_measured: "This channel does not report leads for this campaign.",
   leads_unreadable: "The leads could not be read just now.",
   nothing_to_divide_by: "Nothing yet to work it out from.",
+  // One sentence per goal: a campaign for something other than orders has no sales, orders or return, and says what it is for.
+  goal_is_visits: "This campaign is for visits to your site, so it has no sales or orders.",
+  goal_is_awareness: "This campaign is for people getting to know you, so it has no sales or orders.",
+  goal_is_engagement: "This campaign is for engagement, so it has no sales or orders.",
+  goal_is_installs: "This campaign is for app installs, so it has no sales or orders.",
+  not_managed: "Peakhour does not run this campaign, so there is no daily budget to show or change here.",
+  unreadable: "The daily budget could not be read just now.",
 };
+/** Reasons that end in the window ("no_leads_held_this_week"): one sentence each, read by prefix. */
+const REASON_PREFIXES: ReadonlyArray<readonly [string, string]> = [["no_leads_held_this_", "No leads from this campaign were recorded in this window."]];
 const whyOf = (f: Parameters<typeof absentReason>[0]): string => {
   const r = f !== undefined && "absent" in f ? f.absent : undefined;
-  return (r !== undefined ? REASONS[r] : undefined) ?? absentReason(f) ?? "Not available yet";
+  const byPrefix = r !== undefined ? REASON_PREFIXES.find(([p]) => r.startsWith(p))?.[1] : undefined;
+  return (r !== undefined ? REASONS[r] : undefined) ?? byPrefix ?? absentReason(f) ?? "Not available yet";
 };
 const dash = (f: Parameters<typeof absentReason>[0]): Cell => ({ text: "–", why: whyOf(f) });
 
@@ -325,7 +335,8 @@ export function campaignCells(c: CampaignRow, planCurrency: string, plan?: PlanR
       sales: figureValue(c.sales) === undefined ? dash(c.sales) : { text: money(c.sales) },
       orders: outcomes === undefined ? dash(c.outcomes) : { text: formatCount(outcomes) },
       ret: roas === undefined ? dash(c.roas) : { text: `${roas.toFixed(1)}×` },
-      cost: figureValue(c.efficiency) === undefined ? dash(c.efficiency) : { text: efficiencyText(plan.metric, c.efficiency, moneyCurrency(c.spend) || planCurrency, unitFor(plan.kind).one) },
+      // ★A plan judged on RETURN has no cost per result: that cell is a dash with its reason, never a multiple under a cost heading.
+      cost: plan.metric === "roas" ? { text: "–", why: "This plan is judged on return, so there is no cost per result." } : figureValue(c.efficiency) === undefined ? dash(c.efficiency) : { text: efficiencyText(plan.metric, c.efficiency, moneyCurrency(c.spend) || planCurrency, unitFor(plan.kind).one) },
     };
   }
   return {
@@ -460,8 +471,8 @@ export function campaignsCsv(rows: readonly CampaignRow[], planCurrency = "", pl
       lead ? "" : num(count),
       lead ? num(c.leads) : "",
       lead ? "" : num(c.roas),
-      num(cost),
-      lead ? "lead" : other ? unitFor(other.kind).one : "order",
+      other?.metric === "roas" && !lead ? "" : num(cost),
+      lead ? "lead" : other?.metric === "roas" ? "" : other ? unitFor(other.kind).one : "order",
     ];
   });
   return [head, ...body].map((r) => r.map((x) => csvCell(String(x))).join(",")).join("\n");

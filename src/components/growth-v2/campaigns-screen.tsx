@@ -214,7 +214,7 @@ export function PlanGroups({ groups, data }: { groups: PlanGroup[]; data: Channe
                 <li key={`${channel}:${row.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm">
                   <span className="inline-flex min-w-40 items-center gap-1.5 whitespace-nowrap"><ChannelLogoStack channels={PLATFORM_APPS[row.platform].logos} size={13} />{PLATFORM_APPS[row.platform].label}</span>
                   <Link href={campaignPageHref(row)} className="min-w-0 flex-1 truncate font-semibold hover:underline">{row.name}</Link>
-                  <StatusPill tone={statusTone(row.status)}>{row.status.charAt(0).toUpperCase() + row.status.slice(1)}</StatusPill>
+                  <StatusPill tone={statusTone(row.status)}>{statusWord(row)}</StatusPill>
                   <span className="text-muted-foreground" title={channelStateWord(result.state).word}>{figureText(row.spend, (n) => formatMoney(n, moneyCurrency(row.spend) || planCurrency))}</span>
                 </li>
               ))}
@@ -289,7 +289,7 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
         );
       },
     },
-    { key: "goal", header: "Goal", sortValue: (c) => c.goal?.label ?? "", render: (c) => (c.goal ? c.goal.label : <span className="text-muted-foreground" title="This campaign records no goal">–</span>) },
+    { key: "goal", header: "Goal", sortValue: (c) => c.goal?.label ?? null, render: (c) => (c.goal ? c.goal.label : <span className="text-muted-foreground" title="This campaign records no goal">–</span>) },
     { key: "status", header: "Status", sortValue: (c) => statusWord(c), render: (c) => (c.waiting ? <Link href={c.waiting.href} className="no-underline"><StatusPill tone="high">{statusWord(c)}</StatusPill></Link> : <StatusPill tone={statusTone(c.status)}>{statusWord(c)}</StatusPill>) },
     {
       key: "spend",
@@ -333,7 +333,8 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
         rows={rows}
         rowKey={(c) => `${c.platform}:${c.id}`}
         initialSort={{ key: "spend", dir: "desc" }}
-        empty={<p className="p-6 text-center text-sm text-muted-foreground">No campaigns match. Connect a channel or create one below.</p>}
+        // Nothing left for the table but plans above hold the rest: "No campaigns match" would be false.
+        empty={rows.length === 0 && listed > 0 ? null : <p className="p-6 text-center text-sm text-muted-foreground">No campaigns match. Connect a channel or create one below.</p>}
         footer={[
           { span: 4, content: <span>Whole business <span className="font-normal text-muted-foreground">· {windowRangeWords(data.window.from, data.window.to)} · {listed} {listed === 1 ? "campaign" : "campaigns"} listed</span></span> },
           { numeric: true, content: total(t.spend) },

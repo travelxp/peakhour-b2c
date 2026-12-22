@@ -102,6 +102,24 @@ describe("campaignsCsv follows the plan's outcome like the table does", () => {
   });
 });
 
+describe("a plan judged on return has no cost per result", () => {
+  it("★the cost cell and the CSV cost and unit are empty, not a multiple under a cost heading", () => {
+    const plan = { kind: "bookings", metric: "roas" } as unknown as PlanResult;
+    const row = camp({ outcomes: { value: 7 }, efficiency: { value: 3.2 } });
+    expect(campaignCells(row, "INR", plan).cost).toMatchObject({ text: "–" });
+    expect(campaignCells(row, "INR", plan).cost.why).toContain("judged on return");
+    const cells = campaignsCsv([row], "INR", plan).split("\n")[1]!.split(",");
+    expect(cells.slice(-2)).toEqual(["", ""]);
+  });
+  it("the absent reasons speak plainly: one sentence per goal, the leads window, a budget Peakhour does not run", () => {
+    const words: Record<string, string> = { goal_is_visits: "visits to your site", goal_is_awareness: "getting to know you", goal_is_engagement: "engagement", goal_is_installs: "app installs", no_leads_held_this_week: "No leads", not_managed: "does not run", unreadable: "could not be read" };
+    for (const [reason, word] of Object.entries(words)) {
+      const k = campaignCells(camp({ sales: { absent: reason }, orders: { absent: reason }, roas: { absent: reason }, costPerOrder: { absent: reason } }), "INR");
+      expect(k.sales.why, reason).toContain(word);
+    }
+  });
+});
+
 describe("campaignCells: one unit per column, a lead is never a sale", () => {
   it("an order campaign", () => {
     const k = campaignCells(camp({ sales: { value: 68400, currency: "INR" }, orders: { value: 41 }, roas: { value: 3.7 }, costPerOrder: { value: 451 } }), "INR");
@@ -143,7 +161,7 @@ describe("totalCells and the window words", () => {
     const k = campaignCells(camp({ outcomes: { value: 7 }, efficiency: { value: 900 }, orders: { value: 99 }, costPerOrder: { value: 1 } }), "INR", plan);
     expect([k.orders.text, k.cost.text]).toEqual(["7", "₹900 / booking"]);
     // a return plan shows the multiple, a sales plan keeps orders
-    expect(campaignCells(camp({ outcomes: { value: 7 }, efficiency: { value: 2.5 } }), "INR", { kind: "bookings", metric: "roas" }).cost.text).toBe("2.5×");
+    expect(campaignCells(camp({ outcomes: { value: 7 }, efficiency: { value: 2.5 } }), "INR", { kind: "bookings", metric: "roas" }).cost.text).toBe("–"); // ★a plan judged on return has no cost per result
     expect(resultHeader({ outcome: { kind: "sales" }, efficiency: { metric: "cost_per_outcome" } } as never)).toBe("Orders");
   });
   it("the window ends the day before the api's exclusive end", () => {

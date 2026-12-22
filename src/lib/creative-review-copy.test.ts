@@ -268,10 +268,13 @@ describe("filters and labels", () => {
 describe("the empty state with a source chosen", () => {
   it("★claims nothing about the other sources, with or without a channel", () => {
     const e = emptyState(S({ total: 5 }), "running", undefined, "studio");
-    expect(e.title).toBe("None from studio");
+    expect(e.title).toBe("None from Studio");
     expect(e.body).toContain("Choose another source");
     expect(e.body).toContain("You have 5 creatives in all");
     expect(emptyState(S({ total: 5 }), "all", "linkedin", "post").title).toMatch(/^None from your posts on /);
+    // ★brand and product names keep their capitals
+    expect(emptyState(S({ total: 5 }), "all", undefined, "peakhour").title).toBe("None written by Peakhour");
+    expect(emptyState(S({ total: 5 }), "all", undefined, "peakhour").body).toContain("written by Peakhour");
     // no creatives at all is still said plainly
     expect(emptyState(S({ total: 0 }), "all", undefined, "studio").title).toBe("No ad creatives yet");
   });

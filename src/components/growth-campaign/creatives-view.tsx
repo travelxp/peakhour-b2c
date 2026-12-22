@@ -88,8 +88,8 @@ function CreativeReview() {
   };
 
   const page = useInfiniteQuery({
-    // ★Keyed by the statuses asked for, not the chip: All and Getting tired ask the same rows and share one list.
-    queryKey: ["growth-creatives", "list", filter.statuses.join(","), platform, source],
+    // ★Keyed by the statuses asked for, and by Getting tired apart: All no longer shares the tired scan's list, so it is not left holding up to 10 pages the scan fetched.
+    queryKey: ["growth-creatives", "list", filter.key === "tired" ? "tired" : "list", filter.statuses.join(","), platform, source],
     queryFn: ({ pageParam }) =>
       growthApi.listCreatives({
         status: filter.statuses,
@@ -211,7 +211,7 @@ function CreativeReview() {
           }
         />
       )}
-      {isFetchNextPageError && <ErrorState what="the rest of your ad creatives" onRetry={() => void fetchNextPage()} />}
+      {isFetchNextPageError && filter.key !== "tired" && <ErrorState what="the rest of your ad creatives" onRetry={() => void fetchNextPage()} />}
       {insights.isError && <ErrorState what="the placement previews and Getting tired signals" onRetry={insights.refetch} />}
       <WriteNewAds />
       <GoogleCallouts />

@@ -53,6 +53,15 @@ export function sourceParam(raw: string | null | undefined): CreativeSource | ""
   return CREATIVE_SOURCE_CHIPS.find((c) => c.key === raw)?.key ?? "";
 }
 
+/**
+ * ★The source as a PHRASE in a sentence, written out (never `label.toLowerCase()`: that turned "Written by Peakhour" into "written by peakhour"). A brand or product name keeps its capital.
+ */
+export const SOURCE_PHRASE: Record<CreativeSource, string> = {
+  studio: "from Studio",
+  post: "from your posts",
+  peakhour: "written by Peakhour",
+};
+
 export function sourceLabel(source: CreativeSource): string {
   return CREATIVE_SOURCE_CHIPS.find((c) => c.key === source)?.label ?? source;
 }
@@ -190,8 +199,8 @@ export function emptyState(
     const tab = filterFor(filter).label;
     const where = platform ? ` on ${platformLabel(platform)}` : "";
     return {
-      title: `None ${sourceLabel(source).toLowerCase()}${where}`,
-      body: `No creative ${sourceLabel(source).toLowerCase()}${where} is in \u201c${tab}\u201d. ${all} Choose another source to see the others.`,
+      title: `None ${SOURCE_PHRASE[source]}${where}`,
+      body: `No creative ${SOURCE_PHRASE[source]}${where} is in \u201c${tab}\u201d. ${all} Choose another source to see the others.`,
     };
   }
   if (platform) {
