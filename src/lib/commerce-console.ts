@@ -216,3 +216,37 @@ export function productsCsv(rows: readonly CatalogItem[], money: (minor: number 
   const body = rows.map((r) => [r.title || "Untitled product", `${listingPct(r.health.qualityScore)}%`, r.health.issues.join("; "), money(r.priceMinor, r.currency), r.status].map(cell).join(","));
   return [head, ...body].join("\n");
 }
+
+/** One read the Needs you header depends on. `atLeast` marks a count the api could not give in full (shown as "N+"). */
+export type NeedsRead = { state: "pending" } | { state: "error" } | { state: "ok"; count: number; atLeast?: boolean };
+
+/** The recommendations read: the api's counts of the WHOLE list by kind when it sends them, else only the total (an older api). */
+export type NeedsRecs =
+  | { state: "pending" }
+  | { state: "error" }
+  | { state: "ok"; total: number; kinds?: { price: number; offer: number; other: number } };
+
+/**
+ * The Needs you header on Commerce, by kind ("2 price tests · 3 stock or listing jobs · 1 offer idea · 4 reviews"), from the api's COUNTS of the whole list
+ * (`totalsByKind`, each recommendation in one bucket), never from the one page of items shown. With an older api that sends only the total it says "N to decide".
+ * States are never flattened: while recommendations or reviews are pending it is "…"; a failed recommendations read is "?" (a worked read is never "?");
+ * a failed reviews read says "couldn't read reviews" (the caller offers a retry) instead of dropping them or saying "Nothing waiting"; a failed offers read adds
+ * "couldn't read offers" (the Offers row below is missing then; the offer count itself comes from the recommendations read).
+ */
+export function needsYouHeader(recs: NeedsRecs, reviews: NeedsRead, offers: NeedsRead): { text: string; reviewsFailed: boolean; offersFailed: boolean } {
+  const reviewsFailed = reviews.state === "error";
+  const offersFailed = offers.state === "error";
+  if (recs.state === "error") return { text: "?", reviewsFailed, offersFailed };
+  if (recs.state === "pending" || reviews.state === "pending") return { text: "…", reviewsFailed: false, offersFailed: false };
+  const part = (n: number, one: string, many: string) => (n > 0 ? `${n} ${n === 1 ? one : many}` : null);
+  const kinds = recs.kinds;
+  const parts: Array<string | null> = [
+    ...(kinds
+      ? [part(kinds.price, "price test", "price tests"), part(kinds.other, "stock or listing job", "stock or listing jobs"), part(kinds.offer, "offer idea", "offer ideas")]
+      : [part(recs.total, "to decide", "to decide")]),
+    reviews.state === "ok" ? (reviews.count > 0 ? `${reviews.count}${reviews.atLeast ? "+" : ""} ${reviews.count === 1 && !reviews.atLeast ? "review" : "reviews"}` : null) : "couldn't read reviews",
+    offersFailed ? "couldn't read offers" : null,
+  ];
+  const text = parts.filter((x): x is string => x !== null).join(" · ");
+  return { text: text || "Nothing waiting", reviewsFailed, offersFailed };
+}

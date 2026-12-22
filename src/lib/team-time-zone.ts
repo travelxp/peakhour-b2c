@@ -1,9 +1,10 @@
 /**
- * The ONE time zone every time in the Inbox is shown in (Console redesign): the business's own (the zone of its team hours in Settings), else India time.
+ * The ONE time zone every time in the Inbox, Create and Needs your OK is shown in: the business's own zone (Settings > General; else its store's, else its owner's: the api answers with the one in force).
+ * ★NEVER INDIA BY DEFAULT (TZONE, A1-10): with no zone known it is UTC, and every screen that shows it says so ("UTC"), so nobody reads a guess as their own clock.
  * Nobody is asked to convert, and two teammates in two places read the same clock. A held value, set by the open Inbox from the business's settings
  * (`useTeamTimeZone`), so the pure formatters keep their plain signatures; a caller may still pass a zone.
  */
-export const DEFAULT_TEAM_TIME_ZONE = "Asia/Kolkata";
+export const DEFAULT_TEAM_TIME_ZONE = "UTC";
 
 let zone = DEFAULT_TEAM_TIME_ZONE;
 /** Whose zone is held: a business switch drops it (the other business's zone is never carried over). */
@@ -20,22 +21,22 @@ export function isKnownZone(z: unknown): z is string {
   }
 }
 
-/** Set from the business's zone; an unknown or missing one is India time. */
+/** Set from the business's zone; an unknown or missing one is UTC (said by name on screen). */
 export function setTeamTimeZone(z: string | null | undefined): string {
   zone = isKnownZone(z) ? z.trim() : DEFAULT_TEAM_TIME_ZONE;
   return zone;
 }
 
 /**
- * The zone for a business, from what the api answered, in this order: its team-hours zone, the business's own saved zone, else India time. A zone is only ever SET
- * from an answer (never from "not loaded yet"), and a different business drops the held one first, so one business's zone is never read for another.
+ * The zone for a business, from what the api answered: its own zone (TZONE: the team hours are hours ON it, so `hours` never overrides it; it is read only for an api that has no business zone to give), else UTC.
+ * A zone is only ever SET from an answer (never from "not loaded yet"), and a different business drops the held one first, so one business's zone is never read for another.
  */
 export function teamZoneFrom(hours: unknown, business: unknown): string {
-  return isKnownZone(hours) ? hours.trim() : isKnownZone(business) ? business.trim() : DEFAULT_TEAM_TIME_ZONE;
+  return isKnownZone(business) ? business.trim() : isKnownZone(hours) ? hours.trim() : DEFAULT_TEAM_TIME_ZONE;
 }
 
 /**
- * Tell the module which business is on screen: another REAL one than before resets the held zone to India time until its own answer arrives. "none" (a screen with no business, a
+ * Tell the module which business is on screen: another REAL one than before resets the held zone to UTC until its own answer arrives. "none" (a screen with no business, a
  * sibling rendering before one is picked) is not a business: it never resets the held zone, so the last real business's zone stays until a different real business is shown.
  * ★This held value is for DISPLAY formatters only. Anything that WRITES a time (Create's schedule and publish) takes the zone it got from its own `useTeamClock()` and passes it on.
  */

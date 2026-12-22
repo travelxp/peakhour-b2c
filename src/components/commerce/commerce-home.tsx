@@ -27,7 +27,7 @@ import { useReviewsList } from "@/hooks/use-commerce-reputation";
 import { useWaOverview } from "@/hooks/use-wa-marketing";
 import { agentLabel } from "@/lib/commerce-agents";
 import { statusMeta } from "@/lib/commerce-action-status";
-import { listingBand } from "@/lib/commerce-console";
+import { listingBand, needsYouHeader } from "@/lib/commerce-console";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 
@@ -77,16 +77,29 @@ function NeedsYouCard() {
   const offerIds = new Set((offers.data?.waiting ?? []).map((w) => w.id));
   const offerCount = offerIds.size;
   const items = (recs.data?.items ?? []).filter((r) => !offerIds.has(r.id));
-  const waiting = reviews.data?.items.length ?? 0;
+  // ★the api's own total of reviews waiting for a reply (the list is capped); an older api sends none, so the page count is shown as "N+" when it may be capped
+  const pageWaiting = reviews.data?.items.length ?? 0;
+  const waiting = reviews.data?.total ?? pageWaiting;
+  const reviewsCapped = reviews.data?.total === undefined && pageWaiting >= 20;
 
-  const summary = recs.isError ? "?" : `${recs.data?.total ?? 0} to decide${waiting ? ` · ${waiting} ${waiting === 1 ? "review" : "reviews"}` : ""}`;
+  // by kind from the api's counts of the WHOLE list, never the one page shown; each read keeps its own state (pending, failed, answered)
+  const totals = recs.data?.totalsByKind;
+  const head = needsYouHeader(
+    recs.isError ? { state: "error" } : recs.isPending ? { state: "pending" } : { state: "ok", total: recs.data?.total ?? 0, ...(totals ? { kinds: totals } : {}) },
+    reviews.isError ? { state: "error" } : reviews.isLoading ? { state: "pending" } : { state: "ok", count: waiting, ...(reviewsCapped ? { atLeast: true } : {}) },
+    offers.isError ? { state: "error" } : offers.isLoading ? { state: "pending" } : { state: "ok", count: offerCount },
+  );
+  const summary = head.text;
 
   return (
     <section data-slot="needs-you-list" className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">
       <div className="flex flex-wrap items-baseline gap-2">
         <h2 className="font-display text-[0.9375rem] font-semibold">Needs you</h2>
         <span className="ml-auto text-sm text-muted-foreground">
-          {summary} · <Link href={items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
+          {summary}
+          {head.reviewsFailed && <> <Button size="xs" variant="outline" onClick={() => void reviews.refetch()}>Try again</Button></>}
+          {head.offersFailed && <> <Button size="xs" variant="outline" onClick={() => void offers.refetch()}>Try again</Button></>}
+          {" · "}<Link href={items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
         </span>
       </div>
       {recs.isPending ? (
@@ -129,7 +142,6 @@ function NeedsYouCard() {
           )}
         </ul>
       )}
-      {reviews.isError && !recs.isError && <ErrorState what="product reviews waiting for a reply" onRetry={() => void reviews.refetch()} />}
     </section>
   );
 }

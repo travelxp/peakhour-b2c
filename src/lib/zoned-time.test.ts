@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatWall, slotInZone, timeOfDayInZone, wallToInstant } from "./zoned-time";
+import { convertSlot, formatWall, slotInZone, timeOfDayInZone, wallToInstant } from "./zoned-time";
 
 describe("zoned-time", () => {
   it("names the instant of a wall time in a zone, across a daylight change", () => {
@@ -31,5 +31,19 @@ describe("zoned-time", () => {
   });
   it("moves a time of day", () => {
     expect(timeOfDayInZone({ hour: 8, minute: 0 }, "UTC", "Asia/Kolkata", now)).toBe("1:30 pm");
+  });
+});
+
+describe("convertSlot (TZONE review): one conversion for the line and the offered time", () => {
+  const now = new Date("2026-12-17T10:00:00Z"); // a Thursday
+  it("moves a slot onto another zone's weekday, hour and minute", () => {
+    expect(convertSlot({ dayOfWeek: 1, hour: 1 }, "Asia/Kolkata", "Asia/Dubai", now)).toEqual({ dayOfWeek: 0, hour: 23, minute: 30 });
+    expect(convertSlot({ dayOfWeek: 5, hour: 9 }, "Asia/Dubai", "Asia/Kolkata", now)).toEqual({ dayOfWeek: 5, hour: 10, minute: 30 });
+  });
+  it("the same zone is the same slot", () => {
+    expect(convertSlot({ dayOfWeek: 3, hour: 15 }, "Asia/Dubai", "Asia/Dubai", now)).toEqual({ dayOfWeek: 3, hour: 15, minute: 0 });
+  });
+  it("words the same slot the line does", () => {
+    expect(slotInZone({ dayOfWeek: 1, hour: 1 }, "Asia/Kolkata", "Asia/Dubai", now)).toBe("Sun 11:30 pm");
   });
 });

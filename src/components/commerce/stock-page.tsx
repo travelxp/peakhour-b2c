@@ -138,7 +138,11 @@ function StockBody() {
           )}
           {readFailed && (
             <div role="alert" className="flex flex-col gap-1 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning-on-tint">
-              <p className="font-medium">{readFailed.text}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium">{readFailed.text}</p>
+                {/* drawn: the banner carries "Try again" (Commerce > Stock partial read) */}
+                <Button size="sm" variant="outline" disabled={inv.isFetching} onClick={() => void inv.refetch()}>{inv.isFetching ? "Reading…" : "Try again"}</Button>
+              </div>
               {readFailed.names.length > 0 && (
                 <p className="text-micro">
                   {readFailed.names.join(", ")}
