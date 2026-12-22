@@ -389,7 +389,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       return "held";
     }
     // a card on retry whose answer did not start the offer stays on retry with its message, but only for a pending (or missing) status: rejected, expired, approved and completed were handled above
-    if (phase === "retry" && !started && ls !== "completed" && (status === "pending") && r.start?.approved !== true) {
+    if (phase === "retry" && !started && (status === "pending") && r.start?.approved !== true) {
       setError(r.start?.message ?? "Still not started. Try again in a minute, or check Ideas waiting.");
       return "retry";
     }
