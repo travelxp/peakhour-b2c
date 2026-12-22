@@ -44,10 +44,12 @@ export function useCreateDrafts(mine: boolean, enabled = true) {
 }
 
 /** Throw a draft away. The list, the "continue" line and Needs your OK's tile read it again. */
-export function useDiscardDraft() {
+export function useDiscardDraft(onDeleted?: (id: string) => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => contentCreate.discard(id),
+    // on the hook (not on a press): it still runs when the box that pressed Delete has closed and unmounted
+    onSuccess: (_r, id) => onDeleted?.(id),
     onSettled: () => invalidateCreateLists(qc),
   });
 }

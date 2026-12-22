@@ -107,7 +107,7 @@ export interface Session {
   write: (platforms: string[], tokens: RepurposeQuoteTokens, how: "add" | "again" | "update") => Promise<string[]>;
   remove: (platform: string) => Promise<void>;
   /** True when the draft was saved (false: nothing to save, busy, or the save failed). */
-  saveDraft: () => Promise<boolean>;
+  saveDraft: (opts?: { address?: boolean }) => Promise<boolean>;
   /** Words on the page that no saved draft holds (a new post with text, or an original or a version changed since it was saved). */
   unsaved: boolean;
   schedule: (only?: string[]) => Promise<void>;
@@ -384,7 +384,19 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   };
   const setOriginalChannel = (c: ComposeChannel) => {
     // ★Only an unsent original, and never a channel that already has a version in this post (a channel is one version): the page greys those out, this is the same rule for any other caller
-    setOrig((o) => (o && !isLocked(o.state) && o.platform !== c && !live.current.versions.some((v) => v.platform === c) ? { ...o, platform: c, dirty: true } : o));
+    const cur = live.current.orig;
+    if (!cur || isLocked(cur.state) || cur.platform === c || live.current.versions.some((v) => v.platform === c)) return;
+    const old = cur.platform;
+    // ★A new channel is a fresh start (the api does the same on save: draft again, no failure reason, no calendar item): nothing the OLD channel's send left behind may speak for it
+    sent.current.delete(old);
+    pressKeys.current.delete(old);
+    scheduleKeys.current.delete(old);
+    nowKeys.current.delete(old);
+    for (const [k, platforms] of unconfirmed.current) if (platforms.includes(old)) unconfirmed.current.delete(k);
+    setOrig((o) => {
+      if (!o || o.platform !== old) return o;
+      return { ...o, platform: c, state: "draft", failReason: null, scheduledItemId: null, dirty: true };
+    });
   };
   const setVersionText = (platform: string, t: string) => patchVersion(platform, { text: t, dirty: true });
   const setVersionThread = (platform: string, parts: string[]) => patchVersion(platform, { thread: parts, dirty: true });
@@ -524,18 +536,19 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     }
   }
 
-  const adoptBatch = (id: string) => {
+  const adoptBatch = (id: string, address = true) => {
     setLeft(null);
     setMadeHere(id);
     setBatch(id);
-    onBatch(id);
+    // `address: false`: the caller (Save draft and open) is about to move the address itself, once
+    if (address) onBatch(id);
   };
 
   /**
    * The draft this press belongs to, made when there is none: scheduling or publishing the original (or saving a draft) needs a batch to point at, and a press writes INTO it. Free: nothing
    * is written by a model. Null (and the reason shown) when it could not be made; nothing is sent after that.
    */
-  async function ensureBatch(): Promise<string | null> {
+  async function ensureBatch(address = true): Promise<string | null> {
     if (batchRef.current) return batchRef.current;
     const o = live.current.orig;
     const t = live.current.text;
@@ -546,7 +559,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       // the page was left while the draft was being made (a business switch): the draft belongs to where it was made, and is not taken in here
       if (epoch.current !== ep) return null;
       loadedAt.current = r.updatedAt;
-      adoptBatch(r.id);
+      adoptBatch(r.id, address);
       invalidateCreateLists(qc);
       return r.id;
     } catch (e) {
@@ -587,12 +600,12 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     return dto;
   }
 
-  async function saveDraft(): Promise<boolean> {
+  async function saveDraft(opts?: { address?: boolean }): Promise<boolean> {
     if (viewerNote || busyRef.current || !text.trim()) return false;
     busyRef.current = true;
     setBusy("saving");
     try {
-      const id = await ensureBatch();
+      const id = await ensureBatch(opts?.address !== false);
       if (!id) return false;
       if (await persist()) {
         toast.success(`Draft saved with ${live.current.versions.length + 1} version${live.current.versions.length === 0 ? "" : "s"}.`);
@@ -1103,7 +1116,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       if (batchRef.current === id) { onBatch(id); return; }
       startNew({ address: false });
       batchRef.current = id;
-      setLeft(null);
+      // ★`left` keeps the OLD draft's id until the address reaches the new one (the old id is still the page's batchParam this render, and must not be read or hydrated again); it is cleared only if it is this very draft being opened again
+      setLeft((cur) => (cur === id ? null : cur));
       onBatch(id);
     },
   };

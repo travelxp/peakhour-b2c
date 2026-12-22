@@ -16,7 +16,8 @@ import { useAuth } from "@/providers/auth-provider";
  * lives somewhere else, says so, with the way on. Never a blank Create page.
  */
 export function DraftLink({ id, onBatch, onSeed, onGo }: { id: string; onBatch: (batchId: string) => void; onSeed: (s: { text: string; channel: string | null; title: string }) => void; onGo: (href: string) => void }) {
-  const businessId = useAuth().business?._id;
+  const auth = useAuth();
+  const businessId = auth.business?._id;
   const q = useQuery({ queryKey: ["content-create-draft-opens", businessId ?? "none", id], enabled: !!businessId, staleTime: 0, gcTime: 0, retry: false, queryFn: () => contentCreate.opens(id) });
   const done = useRef<string | null>(null);
   const data = q.data;
@@ -29,10 +30,11 @@ export function DraftLink({ id, onBatch, onSeed, onGo }: { id: string; onBatch: 
   }, [data, id]);
 
   // no business chosen: nothing can be read, so say so (the same words as the workspace) instead of loading for ever
+  if (auth.isLoading) return <LoadingState shape="list" label="Opening your draft" />;
   if (!businessId) return <EmptyState title="Choose a business" text="Create writes and schedules posts for one business. Pick one to start." />;
   if (q.isPending) return <LoadingState shape="list" label="Opening your draft" />;
   if (q.isError) {
-    const gone = q.error instanceof ApiError && q.error.code === "DRAFT_NOT_FOUND";
+    const gone = q.error instanceof ApiError && (q.error.code === "DRAFT_NOT_FOUND" || q.error.code === "BAD_REQUEST");
     if (!gone) return <ErrorState what="this draft" reason={q.error instanceof Error ? q.error.message : "It could not be read."} onRetry={() => void q.refetch()} />;
     return <Gone title="That draft is gone" text="It was deleted, or it belongs to another business. Nothing was opened." />;
   }

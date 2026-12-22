@@ -8,8 +8,8 @@ import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 
-const h = vi.hoisted(() => ({ opens: vi.fn(), business: { _id: "biz-1" } as { _id: string } | null }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.business }) }));
+const h = vi.hoisted(() => ({ opens: vi.fn(), business: { _id: "biz-1" } as { _id: string } | null, loading: false }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.business, isLoading: h.loading }) }));
 vi.mock("@/lib/api/content-create", () => ({ contentCreate: { opens: h.opens } }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
@@ -30,6 +30,7 @@ beforeEach(() => {
   root = createRoot(host);
   for (const m of [h.opens, go.batch, go.seed, go.go]) m.mockReset();
   h.business = { _id: "biz-1" };
+  h.loading = false;
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
@@ -69,6 +70,20 @@ describe("DraftLink", () => {
     expect(host.textContent).not.toContain("That draft is gone");
     expect(host.querySelector('[role="alert"]')).toBeTruthy();
     expect([...host.querySelectorAll("button")].some((b) => /try again|retry/i.test(b.textContent ?? ""))).toBe(true);
+  });
+
+  it("★while the account is still loading it loads; 'Choose a business' only once it is known there is none", async () => {
+    h.business = null;
+    h.loading = true;
+    await mount();
+    expect(host.textContent).not.toContain("Choose a business");
+    expect(host.textContent).toContain("Opening your draft");
+  });
+
+  it("a bad id (400) is 'gone' like a missing draft", async () => {
+    h.opens.mockRejectedValue(new ApiError("BAD_REQUEST", "Invalid draft id", 400));
+    await mount();
+    expect(host.textContent).toContain("That draft is gone");
   });
 
   it("★with no business chosen it says so (the workspace's own words) and reads nothing", async () => {

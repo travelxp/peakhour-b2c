@@ -34,7 +34,7 @@ export function continueWords(title: string | null | undefined): string {
   return words.length > 6 ? `${words.slice(0, 6).join(" ")}…` : words.join(" ");
 }
 
-export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel, draftsOpen = false, onDrafts }: { seedText: string; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null; /** The Drafts list is open (`?drafts=1`: the Needs your OK tile links there). */ draftsOpen?: boolean; onDrafts?: (open: boolean) => void }) {
+export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel, draftsOpen = false, onDrafts }: { seedText: string; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null; /** The Drafts list is open (`?drafts=1`: the Needs your OK tile links there). */ draftsOpen?: boolean; onDrafts?: (open: boolean) => void }) {
   const s = useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel });
   // the count on the Drafts button is the list's own first page (Everyone), the same number Needs your OK's tile shows
   const draftList = useCreateDrafts(false);
@@ -47,6 +47,22 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
   // ★No time is made on a guessed zone: when the team's zone cannot be read, nothing here can schedule or publish, and the page says so
   if (s.zone.state === "failed") return <ErrorState what="your team's time zone" reason="Create needs it to send a post at the right time." onRetry={s.zone.retry} />;
   if (s.zone.state === "no-business") return <EmptyState title="Choose a business" text="Create writes and schedules posts for one business. Pick one to start." />;
+  if (draftsOpen) {
+    return (
+      <div className="space-y-4">
+        <DraftsPanel
+          onOpen={(id) => { setActive("original"); s.openDraft(id); }}
+          onNew={() => { s.startNew(); setActive("original"); }}
+          onBack={() => onDrafts?.(false)}
+          unsaved={s.unsaved}
+          busy={s.busy !== "idle"}
+          onSaveDraft={() => s.saveDraft({ address: false })}
+          onDeleted={(id) => { if (id === s.batchId || id === batchParam) s.startNew({ keepDrafts: true }); }}
+        />
+      </div>
+    );
+  }
+
   if (s.loadError) return <ErrorState what="this draft" reason={s.loadError.message} onRetry={s.loadError.retry} />;
   if (s.loading || s.integrationsPending) return <LoadingState shape="list" label="Loading Create" />;
   if (s.integrationsError) return <ErrorState what="your channels" reason="Create needs to know which channels are connected." />;
@@ -82,22 +98,6 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
   const busy = s.busy !== "idle" || s.viewerNote !== null || s.rewriting.length > 0;
   const hasLinkedIn = s.all.some((v) => v.platform === "linkedin");
 
-  if (draftsOpen) {
-    return (
-      <div className="space-y-4">
-        <DraftsPanel
-          onOpen={(id) => { setActive("original"); s.openDraft(id); }}
-          onNew={() => { s.startNew(); setActive("original"); }}
-          onBack={() => onDrafts?.(false)}
-          unsaved={s.unsaved}
-          busy={s.busy !== "idle"}
-          onSaveDraft={s.saveDraft}
-          onDeleted={(id) => { if (id === s.batchId || id === batchParam) s.startNew({ keepDrafts: true }); }}
-        />
-      </div>
-    );
-  }
-
   const openRepurpose = (channels: string[] = []) => {
     setPreset(channels);
     setActive("repurpose");
@@ -117,7 +117,7 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
       )}
 
       <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Post actions">
-        <Button variant="outline" disabled={busy} onClick={() => onDrafts?.(true)}>Drafts{draftList.counts ? <span className="ml-1.5 tabular-nums text-muted-foreground">{draftList.counts.all}</span> : null}</Button>
+        <Button variant="outline" disabled={s.busy !== "idle" || s.rewriting.length > 0} onClick={() => onDrafts?.(true)}>Drafts{draftList.counts ? <span className="ml-1.5 tabular-nums text-muted-foreground">{draftList.counts.all}</span> : null}</Button>
         <Button variant="outline" disabled={busy || !s.text.trim()} onClick={() => void s.saveDraft()}>Save draft</Button>
         <Button variant="outline" disabled={busy || !s.text.trim()} onClick={() => openRepurpose()}>Repurpose</Button>
         <div className="ml-auto flex flex-wrap gap-2">
