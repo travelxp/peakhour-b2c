@@ -71,10 +71,11 @@ function Body({ story, zone, onClose, onDone }: { story: NewsStory; zone: string
         return;
       }
       const undo = undoWindowOpen(done.undoUntil);
-      const calendar = calendarPostHref(done.scheduled, zone);
+      const calendar = calendarPostHref(done.scheduled);
       toast.success(approvedMessage(n, done.notScheduled), {
         ...(undo ? { action: { label: "Undo", onClick: () => void needsOkApi.undoApprove(row).then(refreshAll).catch((e) => toast.error(errorWords(e, zone))) } } : {}),
-        ...(calendar ? { cancel: { label: "Open on Calendar", onClick: () => window.location.assign(calendar) } } : {}),
+        // a client-side link (no page load, no use of the Cancel slot)
+        ...(calendar ? { description: <Link href={calendar} className="underline underline-offset-2">Open on Calendar</Link> } : {}),
       });
       onDone({});
     },

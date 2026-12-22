@@ -8,7 +8,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { bestTimeLine } from "@/lib/scheduler/best-times";
-import { useBestTimes } from "@/components/scheduler/use-best-times";
 import { isStale, scheduleCount, schedulable, timeProblem, type PageVersion, versionName } from "@/lib/content-create-versions";
 import { cn } from "@/lib/utils";
 import { ConfirmBox, RetryButton } from "./confirm-box";
@@ -23,8 +22,27 @@ import { useCreateSession } from "./use-create-session";
 import { CHANNEL_KEYS, type ConnectionState } from "@/lib/channel-connection";
 
 type Pop = "sch" | "pub" | null;
+
+/**
+ * TZONE: when the zone every time here is on was DERIVED (nobody chose it) the page says where it came from and links to where it is chosen:
+ * "New York time · from your store · Change". A zone somebody chose (Settings > General, the Shopify app) needs no note.
+ */
+export function zoneNoteWords(zone: { name: string; source: "chosen" | "store" | "owner" | null }): string | null {
+  if (zone.source === "store") return `${zone.name} · from your store`;
+  if (zone.source === "owner") return `${zone.name} · from your account`;
+  return null;
+}
+function ZoneNote({ zone }: { zone: { name: string; source: "chosen" | "store" | "owner" | null } }) {
+  const words = zoneNoteWords(zone);
+  if (!words) return null;
+  return (
+    <p className="text-xs text-muted-foreground" data-testid="create-zone-note">
+      {words} · <Link href="/dashboard/settings" className="underline underline-offset-2">Change</Link>
+    </p>
+  );
+}
 /** Connected, but a post cannot be sent yet and Connected accounts can fix it. */
-const FIXABLE = new Set<ConnectionState>(["needs_page", "needs_instagram", "needs_login_choice", "needs_reconnect"]);
+const FIXABLE = new Set<ConnectionState>(["needs_page", "needs_instagram", "needs_login_choice", "needs_pages_login", "needs_reconnect"]);
 const NOTICE_TONE = { good: "border-success bg-success/10", info: "border-state-info bg-state-info/10", warn: "border-warning bg-warning/10" } as const;
 
 /** The first six words of a draft's first line, with an ellipsis ONLY when more words were cut. */
@@ -41,11 +59,12 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
   const [active, setActive] = useState<string>("original");
   const [pop, setPop] = useState<Pop>(null);
   const [preset, setPreset] = useState<string[]>([]);
-  const tz = s.zone.id; // every time on this page is on the team clock (team hours, else the business's own zone, else India time)
-  const best = useBestTimes(s.all.map((v) => v.platform));
+  const tz = s.zone.id; // every time on this page is on the business's own zone (Settings > General; else its store's or owner's, said below; else UTC, by name)
+  const best = s.best; // the session reads it once for every channel: it also pre-fills each version's time
 
   // ★No time is made on a guessed zone: when the team's zone cannot be read, nothing here can schedule or publish, and the page says so
   if (s.zone.state === "failed") return <ErrorState what="your team's time zone" reason="Create needs it to send a post at the right time." onRetry={s.zone.retry} />;
+  if (s.zone.state === "unset") return <EmptyState title="Choose your business time zone" text="Create schedules and posts on your business time zone, and yours is not set yet." action={<Link href="/dashboard/settings" className="underline underline-offset-2">Choose it in Settings</Link>} />;
   if (s.zone.state === "no-business") return <EmptyState title="Choose a business" text="Create writes and schedules posts for one business. Pick one to start." />;
   if (draftsOpen) {
     return (
@@ -211,6 +230,7 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
             </button>
           </div>
 
+          <ZoneNote zone={s.zone} />
           {active === "repurpose" ? (
             <RepurposePicker s={s} preset={preset} onDone={(first) => setActive(first ?? "original")} />
           ) : current ? (

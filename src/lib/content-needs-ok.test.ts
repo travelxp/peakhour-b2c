@@ -173,14 +173,13 @@ describe("what an approve says", () => {
 });
 
 describe("calendarPostHref (the approve toast's link)", () => {
-  const at = "2026-12-20T20:00:00.000Z"; // the 21st in Mumbai, the 20th in New York
-  it("names the post and its day in the BUSINESS's zone, never the browser's", () => {
-    expect(calendarPostHref([{ itemId: "i1", at }], "Asia/Kolkata")).toBe("/dashboard/calendar?post=i1&date=2026-12-21");
-    expect(calendarPostHref([{ itemId: "i1", at }], "America/New_York")).toBe("/dashboard/calendar?post=i1&date=2026-12-20");
+  const at = "2026-12-20T20:00:00.000Z";
+  it("carries the item's exact instant, never a zone-day", () => {
+    expect(calendarPostHref([{ itemId: "i1", at }])).toBe("/dashboard/calendar?post=i1&at=2026-12-20T20%3A00%3A00.000Z");
   });
-  it("skips the newsletter's LinkedIn job (not a Calendar item) and makes no link when nothing is on the Calendar", () => {
-    expect(calendarPostHref([{ itemId: "batch", at, onCalendar: false }, { itemId: "i2", at }], "UTC")).toBe("/dashboard/calendar?post=i2&date=2026-12-20");
-    expect(calendarPostHref([{ itemId: "batch", at, onCalendar: false }], "UTC")).toBeNull();
-    expect(calendarPostHref([], "UTC")).toBeNull();
+  it("skips the newsletter's LinkedIn job and an entry with no item id; with nothing on the Calendar there is no link", () => {
+    expect(calendarPostHref([{ itemId: "batch", at, onCalendar: false }, { itemId: "", at }, { itemId: "i2", at }])).toBe("/dashboard/calendar?post=i2&at=2026-12-20T20%3A00%3A00.000Z");
+    expect(calendarPostHref([{ itemId: "batch", at, onCalendar: false }])).toBeNull();
+    expect(calendarPostHref([])).toBeNull();
   });
 });

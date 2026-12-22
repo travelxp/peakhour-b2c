@@ -116,7 +116,7 @@ export function useNeedsOkActions(zone: string, notify: (t: PageToast) => void) 
       // Undo only while the api still holds a window: a newsletter approve answers undoUntil = now, so it has none
       const canUndo = undoWindowOpen(done.undoUntil);
       // a channel the api could not schedule is named in its own words (the rest still went to Calendar)
-      const calendar = calendarPostHref(done.scheduled, zone);
+      const calendar = calendarPostHref(done.scheduled);
       notify(newToast({ message: approvedMessage(n, done.notScheduled), ...(calendar ? { link: { label: "Open on Calendar", href: calendar } } : {}), undo: canUndo ? undoWith(() => needsOkApi.undoApprove(row)) : undefined }));
       settle();
       return null;

@@ -29,6 +29,9 @@
  *   - Esc: close drawer
  */
 
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { teamTimeZone } from "@/lib/team-time-zone";
+import { ZoneGateNote } from "@/components/shared/zone-gate-note";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -51,7 +54,6 @@ import { cn } from "@/lib/utils";
 import { scheduler } from "@/lib/scheduler/client";
 import {
   channelDisplayName,
-  detectTimezone,
   formatScheduleLabel,
 } from "@/lib/scheduler/format";
 import type {
@@ -66,8 +68,9 @@ import { ComposeSheetProvider, useComposeSheet } from "@/components/compose/comp
 import { NewPostButton } from "@/components/compose/new-post-button";
 import { WeekCards } from "./_components/week-cards";
 import { localDay } from "@/lib/calendar-cards";
-import { anchorFromDateParam } from "@/lib/calendar-link";
+import { anchorFromAtParam } from "@/lib/calendar-link";
 import { ItemGone } from "@/components/console/item-gone";
+import { ErrorState } from "@/components/console/page-states";
 import { CALENDAR_IDEAS_MOVED_TO, CALENDAR_TAB_LABELS, CALENDAR_TABS, parseCalendarTab } from "@/lib/calendar-tabs";
 
 // Opened on demand (item click / compose button), so neither ships in the first load.
@@ -190,20 +193,20 @@ function CalendarPageBody() {
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
   const queryClient = useQueryClient();
-  // SSR-safe init: both `tz` and `anchor` are hydrated on mount.
+  // SSR-safe init: `anchor` is set on mount (the calendar's zone is the business's, below, never the browser's).
   // Initialising `new Date()` directly in useState runs on the
   // server too, causing hydration mismatch when the server's "now"
   // differs from the client's "now" by even a second — and the
   // resulting queryKey would differ across the boundary, firing
   // two queries.
-  const [tz, setTz] = useState("UTC");
+  // TZONE (A1-6): the calendar days, drags and labels are on the BUSINESS zone, the same clock Create schedules on, never the browser's
+  // ★The days and labels read the held zone (UTC, said by name, until the business's is known); a DRAG writes a time, so it waits for the zone itself (ZoneGateNote says why) and never reschedules under a guess.
+  const zoneState = useBusinessZoneState();
+  const tz = zoneState.zone ?? teamTimeZone();
   const [anchor, setAnchor] = useState<Date | null>(null);
   useEffect(() => {
-    const zone = detectTimezone();
-    setTz(zone);
-    // a link's `date` is a day in the BUSINESS's zone; mid-day of that day in this zone lands in the same week or month window
-    const linked = typeof window !== "undefined" ? anchorFromDateParam(new URL(window.location.href).searchParams.get("date"), zone, localMidnightUtc) : null;
-    setAnchor(linked ?? new Date());
+    // the link's instant (`?at=`) is the anchor: the window holds the post whatever zone the page draws in
+    setAnchor(link.at ?? new Date());
     /**
      * ?compose=1 opens the composer on arrival; ?compose=<channel> opens it on that channel (parseComposeParam).
      *
@@ -229,12 +232,12 @@ function CalendarPageBody() {
       if (request.open) {
         composeSheet.open(request.channel);
       }
-      // the link's `post` and `date` are read once (above) and then dropped from the address, as `compose` is
-      const hadLink = url.searchParams.has("post") || url.searchParams.has("date");
+      // the link's `post` and `at` were read once (state initialiser) and are dropped from the address, as `compose` is
+      const hadLink = url.searchParams.has("post") || url.searchParams.has("at");
       if (url.searchParams.has("compose") || hadLink) {
         url.searchParams.delete("compose");
         url.searchParams.delete("post");
-        url.searchParams.delete("date");
+        url.searchParams.delete("at");
         window.history.replaceState(null, "", url.pathname + url.search + url.hash);
       }
     }
@@ -275,13 +278,14 @@ function CalendarPageBody() {
    * and without touching all eleven window/filter mutators.
    */
   const [drawerWindow, setDrawerWindow] = useState<string | null>(null);
-  /**
-   * `?post=<item id>&date=<yyyy-mm-dd>` (a link from an approval toast, Plan or Posted): the page opens on that day's window and opens that post's drawer. Read once, on arrival.
-   * `linkedWindow` pins the window the post was found in (as `drawerWindow` does), so arrow-keying away and back never re-opens a drawer the person left.
-   * ★An id the window does not hold (cancelled, replaced by a reschedule, another business's) opens NOTHING: the notice says so, and no other post is opened in its place.
-   */
-  const [linkedPost, setLinkedPost] = useState<string | null>(() => (searchParams.get("post") ?? "").trim() || null);
-  const [linkedWindow, setLinkedWindow] = useState<string | null>(null);
+  // `link` is read ONCE (a state initialiser, so StrictMode's second run changes nothing) and the address is cleaned in the mount effect above.
+  const [link] = useState(() => ({ post: (searchParams.get("post") ?? "").trim() || null, at: anchorFromAtParam(searchParams.get("at")) }));
+  /** The post a link named, until the first settled load of its window decides (found: the drawer opens; not found: the notice). ★ONE-SHOT: it is cleared by that decision, so a later window never matches it. */
+  const [linkedPost, setLinkedPost] = useState<string | null>(link.post);
+  /** The window the "gone" notice belongs to. It shows only there, and clears on any window change, Today, a shift, Escape or Dismiss. */
+  const [linkedGone, setLinkedGone] = useState<string | null>(null);
+  /** The window a LINK opened the drawer in: leaving that window closes the drawer for good (it is not pinned to come back with the window). */
+  const [linkOpened, setLinkOpened] = useState<string | null>(null);
 
   const { rangeStart, rangeEnd } = useMemo(() => {
     if (!anchor) {
@@ -322,7 +326,7 @@ function CalendarPageBody() {
     [rangeStart, rangeEnd, channelFilter, statusFilter],
   );
 
-  const { data, isLoading, refetch, isFetching } = useQuery<ListItemsResponse>({
+  const { data, isLoading, isError, refetch, isFetching } = useQuery<ListItemsResponse>({
     queryKey,
     // The other tabs have no use for the week: nothing is fetched while they are shown.
     enabled: anchor !== null && tab === "calendar",
@@ -343,20 +347,44 @@ function CalendarPageBody() {
    * it editing something that no longer exists.
    */
   const windowKey = queryKey.join("|");
-  const linkedItem = linkedPost && data ? (data.items.find((i) => i._id === linkedPost) ?? null) : null;
-  // the window the linked post was found in is pinned during render (own state, set once)
-  if (linkedItem && linkedWindow === null) setLinkedWindow(windowKey);
   const drawerItem = useMemo(
-    () =>
-      drawerWindow === windowKey
-        ? ((data?.items ?? []).find((i) => i._id === drawerItemId) ?? null)
-        : linkedWindow === windowKey && linkedPost
-          ? ((data?.items ?? []).find((i) => i._id === linkedPost) ?? null)
-          : null,
-    [data, drawerItemId, drawerWindow, windowKey, linkedWindow, linkedPost],
+    () => (drawerWindow === windowKey ? ((data?.items ?? []).find((i) => i._id === drawerItemId) ?? null) : null),
+    [data, drawerItemId, drawerWindow, windowKey],
   );
-  // loaded, and the post is not in the window the link named: say so (never open another post)
-  const linkedGone = Boolean(linkedPost && data && linkedWindow === null && !isFetching);
+  // ★A LINKED POST IS DECIDED ONCE, on the first SETTLED load of its window (not loading, not fetching, not an error: a failed read shows neither the drawer nor "gone"). Found: the ordinary drawer opens on it
+  // (pinned to this window, as a click does). Not found: the notice, and NO other post is opened in its place.
+  useEffect(() => {
+    if (!linkedPost || !data || isFetching || isError) return;
+    if (data.items.some((i) => i._id === linkedPost)) {
+      setDrawerItemId(linkedPost);
+      setDrawerWindow(windowKey);
+      setLinkOpened(windowKey);
+    } else {
+      setLinkedGone(windowKey);
+    }
+    setLinkedPost(null);
+  }, [linkedPost, data, isFetching, isError, windowKey]);
+  // the notice leaves with the window, and with Today or a shift (each sets a new anchor)
+  useEffect(() => {
+    setLinkedGone((g) => (g !== null && g !== windowKey ? null : g));
+    if (linkOpened !== null && linkOpened !== windowKey) {
+      setDrawerItemId(null);
+      setDrawerWindow(null);
+      setLinkOpened(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on a window change only
+  }, [windowKey]);
+  useEffect(() => {
+    setLinkedGone(null);
+  }, [anchor]);
+  const goneNote =
+    linkedGone === windowKey ? (
+      <ItemGone
+        title="This post is gone or not yours"
+        text="It may have been cancelled, moved to another time, or it belongs to another business. Nothing else was opened in its place."
+        back={{ label: "Dismiss", onClick: () => setLinkedGone(null) }}
+      />
+    ) : null;
 
   // Channel chip palette — derived from items so we don't show chips
   // for channels the business has never scheduled to. Stable order:
@@ -415,6 +443,7 @@ function CalendarPageBody() {
       } else if (e.key === "Escape") {
         setDrawerItemId(null);
         setDrawerWindow(null);
+        setLinkedGone(null);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -472,6 +501,10 @@ function CalendarPageBody() {
       toDayLocal: Date;
       mode: "bundle" | "item";
     }) => {
+      if (!zoneState.ready) {
+        toast.error("Your business time zone is not known yet, so nothing can be rescheduled.");
+        return;
+      }
       // Preserve the item's original local time-of-day on the new day —
       // dragging Mon 09:00 → Wed should land on Wed 09:00, not Wed
       // midnight.
@@ -512,7 +545,7 @@ function CalendarPageBody() {
         );
       }
     },
-    [queryClient, tz],
+    [queryClient, tz, zoneState.ready],
   );
 
   const headlineLabel = useMemo(() => {
@@ -732,7 +765,11 @@ function CalendarPageBody() {
         <div className="grid h-100 place-items-center rounded-lg border bg-background text-sm text-muted-foreground">
           Loading your calendar…
         </div>
+      ) : isError ? (
+        <ErrorState what="your calendar" reason="It could not be read just now. Nothing was changed." onRetry={() => void refetch()} />
       ) : data && data.items.length === 0 ? (
+        <div className="flex flex-col gap-3">
+        {goneNote}
         <div className="grid h-75 place-items-center rounded-lg border border-dashed bg-background p-6 text-center">
           <div>
             <div className="text-sm font-medium">Nothing scheduled yet</div>
@@ -747,15 +784,11 @@ function CalendarPageBody() {
             </div>
           </div>
         </div>
+        </div>
       ) : (
         <>
-        {linkedGone ? (
-          <ItemGone
-            title="This post is gone or not yours"
-            text="It may have been cancelled, moved to another time, or it belongs to another business. Nothing else was opened in its place."
-            back={{ label: "Dismiss", onClick: () => setLinkedPost(null) }}
-          />
-        ) : null}
+        <ZoneGateNote zone={zoneState} />
+        {goneNote}
         <CalendarView
           items={data?.items ?? []}
           rangeStart={rangeStart}
@@ -766,7 +799,7 @@ function CalendarPageBody() {
             setDrawerItemId(item._id);
             setDrawerWindow(windowKey);
           }}
-          onItemMove={onItemMove}
+          {...(zoneState.ready ? { onItemMove } : {})}
         />
         </>
       )}
@@ -793,7 +826,6 @@ function CalendarPageBody() {
           if (!open) {
             setDrawerItemId(null);
             setDrawerWindow(null);
-            setLinkedPost(null);
           }
         }}
       >
@@ -816,7 +848,6 @@ function CalendarPageBody() {
               onCancelled={() => {
                 setDrawerItemId(null);
                 setDrawerWindow(null);
-                setLinkedPost(null);
               }}
             />
           )}

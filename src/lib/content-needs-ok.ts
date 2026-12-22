@@ -171,14 +171,13 @@ export function errorWords(err: unknown, zone: string): string {
 }
 
 /**
- * Where an approve's toast sends the person: the Calendar, on the first post that IS a Calendar item (`?post=<item id>&date=<yyyy-mm-dd>`). ★THE DAY IS THE BUSINESS'S (`zone`), never the browser's.
- * The newsletter's LinkedIn job (`onCalendar: false`) is not a Calendar item, so it never makes a link; with nothing on the Calendar there is no link.
+ * Where an approve's toast sends the person: the Calendar, on the first post that IS a Calendar item (`?post=<item id>&at=<ISO instant>`). ★THE INSTANT, NOT A DAY: the Calendar anchors on it, so the week it opens holds the post
+ * in any zone. The newsletter's LinkedIn job (`onCalendar: false`) and an entry with no item id are not Calendar items, so they never make a link; with nothing on the Calendar there is no link.
  */
-export function calendarPostHref(scheduled: ReadonlyArray<{ itemId: string; at: string; onCalendar?: false }>, zone: string): string | null {
-  const one = scheduled.find((s) => s.onCalendar !== false && Number.isFinite(Date.parse(s.at)));
+export function calendarPostHref(scheduled: ReadonlyArray<{ itemId: string; at: string; onCalendar?: false }>): string | null {
+  const one = scheduled.find((s) => s.onCalendar !== false && s.itemId && Number.isFinite(Date.parse(s.at)));
   if (!one) return null;
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(one.at));
-  return `/dashboard/calendar?post=${encodeURIComponent(one.itemId)}&date=${day}`;
+  return `/dashboard/calendar?post=${encodeURIComponent(one.itemId)}&at=${encodeURIComponent(new Date(one.at).toISOString())}`;
 }
 
 /** What an approve says: how many went to Calendar, then each channel the api could not schedule, in its own words. */
