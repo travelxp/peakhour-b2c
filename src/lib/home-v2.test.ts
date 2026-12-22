@@ -152,7 +152,7 @@ describe("selectTiles", () => {
     expect(v).toMatchObject({ state: "ok", now: 4, prev: 5, note: "Without Facebook (couldn't read it)" });
     const m = selectTiles({ ...base, tiles: tiles(noStore), views: v }).find((x) => x.key === "views")!;
     expect(m.value).toBe("4");
-    expect(m.note).toBe("Without Facebook (couldn't read it) · up to yesterday");
+    expect(m.note).toBe("Without Facebook (couldn't read it) · impressions, up to yesterday · the latest 2 days may still read low (X reports late)");
     expect(m.from).toBe("from 5");
   });
   it("a failed newsletter does not make the views partial; two failed channels are listed with one join", () => {
@@ -252,8 +252,8 @@ describe("selectTiles", () => {
   });
   it("the compare label is added to the Post views note only when a change is drawn", () => {
     const v = (prev: number | null) => selectTiles({ ...base, tiles: tiles(noStore), views: { state: "ok", now: 18, prev, na: null, note: null, atLeast: false }, viewsCompareLabel: "vs prior 28 days" }).find((x) => x.key === "views")!;
-    expect(v(15).note).toBe("Up to yesterday · vs prior 28 days");
-    expect(v(null).note).toBe("Up to yesterday");
+    expect(v(15).note).toBe("Impressions, up to yesterday · the latest 2 days may still read low (X reports late) · vs prior 28 days");
+    expect(v(null).note).toBe("Impressions, up to yesterday · the latest 2 days may still read low (X reports late)");
   });
   it("a missing channel keeps the change over the others; a counted channel with no earlier figure, or a cut window, still has none", () => {
     const o = { summaryFailed: false, connectedKnown: true, compare: true, channelName: (k: string) => (k === "x" ? "X" : k === "facebook" ? "Facebook" : "Instagram") };
@@ -310,9 +310,9 @@ describe("selectTiles", () => {
     expect(completeWindow(w, "2026-12-17").compareLabel).toBe("vs prior 27 days");
     expect(completeWindow({ ...w, compare: false }, "2026-12-17").compareLabel).toBe("");
     const m = selectTiles({ ...base, tiles: tiles(noStore), views: contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names }) });
-    expect(m.find((x) => x.key === "views")!.note).toBe("Up to yesterday");
+    expect(m.find((x) => x.key === "views")!.note).toBe("Impressions, up to yesterday · the latest 2 days may still read low (X reports late)");
     const labelled = selectTiles({ ...base, viewsCompareLabel: "vs prior 27 days", tiles: tiles(noStore), views: contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names }) });
-    expect(labelled.find((x) => x.key === "views")!.note).toBe("Up to yesterday · vs prior 27 days");
+    expect(labelled.find((x) => x.key === "views")!.note).toBe("Impressions, up to yesterday · the latest 2 days may still read low (X reports late) · vs prior 27 days");
     expect(resultsHref(500, true)).toBe("/dashboard/content/results?window=90d");
   });
   it("a cut channel list gives a lower bound with '+', no change, and its own note (not 'no earlier figure')", () => {

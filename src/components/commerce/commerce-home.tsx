@@ -295,7 +295,9 @@ function SalesByOwner() {
 export function OwnerRows({ data, words }: { data: SalesWindow; words: string }) {
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
-  if (!data.ordersRead || !data.byOwner) return <p className="text-sm text-muted-foreground">Not counted yet: connect order access to see who each sale came from.</p>;
+  if (!data.ordersRead) return <p className="text-sm text-muted-foreground">Not counted yet: connect order access to see who each sale came from.</p>;
+  // a failed read is said as a failed read (never an empty split or a re-attribution), with the api's reason
+  if (!data.byOwner) return <p role="status" className="text-sm text-muted-foreground">{data.byOwnerReason ?? "Who each sale came from could not be read just now."}</p>;
   const by = data.byOwner;
   const counted = (p: OwnerPart): p is { gmvMinor: number; orderCount: number } => p.gmvMinor !== null;
   const total = [by.store, by.growth, by.content].reduce((n, p) => n + (counted(p) ? p.gmvMinor : 0), 0);

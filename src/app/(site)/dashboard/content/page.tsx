@@ -48,7 +48,7 @@ function ContentHome() {
   const needs = useDoNext("content");
   const act = useJobActions();
   const summary = useHomeSummary();
-  const log = useWorkLogSummary({ pillar: "content", author: "peakhour", window: w });
+  const log = useWorkLogSummary({ pillar: "content", author: "peakhour", window: w.window === "custom" ? { days: w.days } : w });
   const { user } = useAuth();
   const locale = user?.preferences?.numberFormat || undefined;
   // visits from posts: Google Analytics' Organic Social channel, asked for the page's window when it is one GA offers

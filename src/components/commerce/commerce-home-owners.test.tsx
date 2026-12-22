@@ -25,3 +25,11 @@ describe("OwnerRows (FIGS)", () => {
     expect(html).toContain("50%");
   });
 });
+
+describe("OwnerRows when the split could not be read (FIGS)", () => {
+  it("says so with the api's reason instead of drawing a split", () => {
+    const html = renderToStaticMarkup(<OwnerRows words="last 30 days" data={{ ordersRead: true, currency: "USD", byOwner: null, byOwnerReason: "Which orders came from ads could not be read just now, so the split is not shown." } as never} />);
+    expect(html).toContain("could not be read just now");
+    expect(html).not.toContain("From ads (Growth)");
+  });
+});

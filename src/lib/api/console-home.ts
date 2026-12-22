@@ -105,8 +105,8 @@ export interface WorkLogSummaryWire {
 }
 
 /** Home's "What Peakhour did": one row per verb and pillar over the window (the api groups; nothing is merged here). */
-export const getWorkLogSummary = (days: number, opts: { pillar?: WirePillar; author?: "peakhour" | "all" } = {}) =>
-  api.get<WorkLogSummaryWire>("/v1/work-log", { mode: "summary", days: String(days), ...(opts.pillar ? { pillar: opts.pillar } : {}), ...(opts.author ? { author: opts.author } : {}) });
+export const getWorkLogSummary = (days: number, opts: { pillar?: WirePillar; author?: "peakhour" | "all"; from?: string } = {}) =>
+  api.get<WorkLogSummaryWire>("/v1/work-log", { mode: "summary", days: String(days), ...(opts.from ? { from: opts.from } : {}), ...(opts.pillar ? { pillar: opts.pillar } : {}), ...(opts.author ? { author: opts.author } : {}) });
 
 export interface WorkLogPageWire {
   entries: WorkLogEntryWire[];
@@ -116,8 +116,9 @@ export interface WorkLogPageWire {
   generatedAt: string;
 }
 
-export function getWorkLog(args: { pillar?: WirePillar; days?: number; limit?: number; cursor?: string } = {}) {
+export function getWorkLog(args: { pillar?: WirePillar; days?: number; from?: string; limit?: number; cursor?: string } = {}) {
   const params: Record<string, string> = {};
+  if (args.from) params.from = args.from;
   if (args.pillar) params.pillar = args.pillar;
   if (args.days) params.days = String(args.days);
   if (args.limit) params.limit = String(args.limit);
@@ -169,6 +170,8 @@ export interface ActivityQuery {
   status?: ActivityStatusWire;
   by?: ActivityByWire;
   days?: number;
+  /** The first day the page prints (YYYY-MM-DD); the api starts the rows at that day's midnight in the business zone. */
+  from?: string;
 }
 
 

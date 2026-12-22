@@ -54,7 +54,7 @@ function HomePage() {
   const { views, resolved: viewsResolved, compareLabel: viewsCompareLabel } = useHomeViews(days, true, tiles.data ? tiles.data.currency === null : tiles.isError ? false : null);
   const setup = useHomeSetup();
   const ideas = useHomeIdeas();
-  const did = useWorkLogSummary({ window: w, author: "peakhour" });
+  const did = useWorkLogSummary({ window: w.window === "custom" ? { days: w.days } : w, author: "peakhour" });
   const discovery = useQuery({
     queryKey: ["dashboard-discovery", org?._id, business?._id],
     queryFn: () => api.get<DashboardDiscovery>("/v1/onboarding/discovery"),

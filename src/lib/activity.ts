@@ -3,6 +3,7 @@
  * No React here, so every sentence and rule is unit tested.
  */
 import type { Job } from "@/hooks/use-jobs";
+import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 import type { ActivityByWire, ActivityEntryWire, ActivityStatusWire, WirePillar } from "@/lib/api/console-home";
 
 export type ActivityPillar = "all" | Extract<WirePillar, "content" | "inbox" | "growth" | "commerce" | "presence" | "studio">;
@@ -209,6 +210,6 @@ export function runningMeta(job: Job): string {
 
 /** The window Activity reads: a preset, 1 to 90 days. A custom range in the URL (the picker offers none here) falls back to the default 28 days, never an unbounded read. */
 export function activityDays(w: { window: string; days: number }): number {
-  if (w.window === "custom") return 28;
-  return Math.min(Math.max(Math.floor(w.days) || 28, 1), 90);
+  if (w.window === "custom") return COMMERCE_WINDOW_DAYS;
+  return Math.min(Math.max(Math.floor(w.days) || COMMERCE_WINDOW_DAYS, 1), 90);
 }

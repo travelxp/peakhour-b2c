@@ -6,9 +6,9 @@ import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { tileCounts } from "@/lib/activity-tiles";
 
 /** The four counts at the top. Each links to where its results live; none compares with an earlier period (Activity is a record). */
-export function ActivityTiles({ days }: { days: number }) {
-  const log = useWorkLogSummary({ window: { days } });
-  const spent = usePeaksSpent(days);
+export function ActivityTiles({ days, from }: { days: number; from?: string }) {
+  const log = useWorkLogSummary({ window: { days, ...(from ? { from } : {}) } });
+  const spent = usePeaksSpent(days, from);
   const c = log.raw ? tileCounts(log.raw.rows) : null;
   const na = log.status === "error" ? "Could not load" : undefined;
   return (

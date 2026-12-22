@@ -73,6 +73,8 @@ export interface SalesWindow {
   current: SalesFigures | null;
   prior: SalesFigures | null;
   byOwner: { store: OwnerPart; growth: OwnerPart; content: OwnerPart } | null;
+  /** Why `byOwner` is null while the orders were read (the paid-campaign read failed). Absent on an older api. */
+  byOwnerReason?: string | null;
 }
 
 export interface ReviewFigures {

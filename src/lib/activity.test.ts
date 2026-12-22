@@ -132,10 +132,10 @@ describe("Peaks words, search and the window", () => {
     expect(costWord({ outcome: "failed", peaks: 120 })).toBe("120 Peaks charged");
     expect(costWord({ outcome: "failed", peaks: 0 })).toBe("not charged");
   });
-  it("a custom window falls back to 28 days, and days stay within 1 to 90", () => {
-    expect(activityDays({ window: "custom", days: 400 })).toBe(28);
+  it("a custom window falls back to 30 days, and days stay within 1 to 90", () => {
+    expect(activityDays({ window: "custom", days: 400 })).toBe(30);
     expect(activityDays({ window: "90d", days: 90 })).toBe(90);
-    expect(activityDays({ window: "28d", days: 0 })).toBe(28);
+    expect(activityDays({ window: "30d", days: 0 })).toBe(30);
   });
 });
 

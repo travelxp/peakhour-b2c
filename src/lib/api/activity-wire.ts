@@ -10,6 +10,7 @@ const activityParams = (q: ActivityQuery): Record<string, string> => ({
   ...(q.status ? { status: q.status } : {}),
   ...(q.by ? { by: q.by } : {}),
   ...(q.days ? { days: String(q.days) } : {}),
+  ...(q.from ? { from: q.from } : {}),
 });
 
 /** What happened, the Activity page's cut of the work log: one page, newest first. */
@@ -17,11 +18,11 @@ export const getActivity = (q: ActivityQuery & { limit?: number; cursor?: string
   api.get<ActivityPageWire>("/v1/work-log", { view: "activity", ...activityParams(q), ...(q.limit ? { limit: String(q.limit) } : {}), ...(q.cursor ? { cursor: q.cursor } : {}) });
 
 /** "Behind the scenes": the routine jobs of the window, one row per kind. */
-export const getUpkeep = (days: number) => api.get<UpkeepSummaryWire>("/v1/work-log", { mode: "upkeep", days: String(days) });
+export const getUpkeep = (days: number, from?: string) => api.get<UpkeepSummaryWire>("/v1/work-log", { mode: "upkeep", days: String(days), ...(from ? { from } : {}) });
 
 export interface PeaksSpentWire { peaks: number; days: number; partial: boolean }
 /** Peaks THIS business was charged in the window, after refunds (nearest 5): everything its Peaks ledger holds, not only jobs. */
-export const getPeaksSpent = (days: number) => api.get<PeaksSpentWire>("/v1/work-log", { mode: "peaks", days: String(days) });
+export const getPeaksSpent = (days: number, from?: string) => api.get<PeaksSpentWire>("/v1/work-log", { mode: "peaks", days: String(days), ...(from ? { from } : {}) });
 
 export interface ActivityCountsWire {
   cells: Array<{ pillar: string; status: "done" | "failed" | "cancelled"; by: "peakhour" | "person"; n: number }>;
@@ -34,7 +35,7 @@ export interface ActivityCountsWire {
   recentJobIds: string[];
 }
 /** The numbers on the filter chips: the window's finished items by pillar, status and doer. */
-export const getActivityCounts = (days: number) => api.get<ActivityCountsWire>("/v1/work-log", { mode: "counts", days: String(days) });
+export const getActivityCounts = (days: number, from?: string) => api.get<ActivityCountsWire>("/v1/work-log", { mode: "counts", days: String(days), ...(from ? { from } : {}) });
 
 export interface GroupDetailWire {
   items: Array<{ id: string; title: string; at: string; href: string }>;
