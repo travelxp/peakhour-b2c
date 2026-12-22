@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
+import { useWhenZone } from "@/hooks/use-when-zone";
 import { useAuth } from "@/providers/auth-provider";
 import {
   formatDate as _formatDate,
@@ -9,6 +10,7 @@ import {
   formatNumber as _formatNumber,
   formatRelativeTime as _formatRelativeTime,
   localeOf,
+  withBusinessZone,
 } from "@/lib/locale";
 
 /**
@@ -20,7 +22,10 @@ import {
  */
 export function useLocale() {
   const { user, org } = useAuth();
-  const prefs = user?.preferences ?? null;
+  const zone = useWhenZone();
+  const userPrefs = user?.preferences ?? null;
+  // the business zone, never the person's own saved one
+  const prefs = useMemo(() => withBusinessZone(userPrefs, zone), [userPrefs, zone]);
   const orgCurrency = org?.currency ?? null;
 
   const formatDate = useCallback(

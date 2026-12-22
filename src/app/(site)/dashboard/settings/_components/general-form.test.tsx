@@ -41,7 +41,7 @@ describe("GeneralForm", () => {
   it("says next to the legal name and the tax number that they are shared by every business, and keeps 'only' for the rest", () => {
     const html = render(org());
     expect(html.match(/Used on invoices for all your businesses/g)?.length).toBe(2);
-    expect(html).toContain("Changes apply to Table Story only.");
+    expect(html).toContain("Legal name and tax number apply to all your businesses; everything else to Table Story only.");
   });
   it("names the tax number and the postal code the country's own way, and has none for the USA", () => {
     expect(render(org())).toContain("GSTIN");

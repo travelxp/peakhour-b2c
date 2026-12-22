@@ -88,6 +88,7 @@ export type GeneralErrors = Partial<Record<GeneralField, string>>;
 /** The order the fields are drawn in, so the first error gets the focus. */
 export const GENERAL_FIELD_ORDER: GeneralField[] = ["name", "businessType", "legalName", "taxNumber", "phone", "email", "website", "whatYouSell", "street", "street2", "city", "postalCode", "region", "country"];
 
+const ADDRESS_FIELDS: GeneralField[] = ["street", "street2", "city", "postalCode", "region", "country"];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 /** A website as the person typed it ("tablestory.in") made into the address the api stores ("https://tablestory.in"). Empty stays empty. */
@@ -128,10 +129,12 @@ export function phoneProblem(raw: string): string | null {
 export function checkGeneralForm(v: GeneralFormValues, rules: readonly GeneralCountryRule[] | undefined, saved?: GeneralFormValues): GeneralErrors {
   const e: GeneralErrors = {};
   if (!v.name.trim()) e.name = "Enter the business name.";
-  const phone = phoneProblem(v.phone);
+  // ★EACH FIELD IS CHECKED ONLY WHEN IT DIFFERS FROM WHAT IS SAVED (the way the tax number is): a legacy value nobody touched never blocks a save of something else
+  const same = (k: GeneralField) => !!saved && v[k].trim() === saved[k].trim();
+  const phone = same("phone") ? null : phoneProblem(v.phone);
   if (phone) e.phone = phone;
-  if (v.email.trim() && !EMAIL.test(v.email.trim())) e.email = "That email does not look right.";
-  const site = v.website.trim();
+  if (!same("email") && v.email.trim() && !EMAIL.test(v.email.trim())) e.email = "That email does not look right.";
+  const site = same("website") ? "" : v.website.trim();
   if (site) {
     try {
       const u = new URL(websiteAddress(site));
@@ -140,14 +143,15 @@ export function checkGeneralForm(v: GeneralFormValues, rules: readonly GeneralCo
       e.website = "That website address does not look right. It looks like tablestory.in.";
     }
   }
+  const addressTouched = !saved || ADDRESS_FIELDS.some((k) => !same(k));
   const anyAddress = [v.street, v.street2, v.city, v.postalCode, v.region].some((x) => x.trim());
   const rule = ruleFor(rules, v.country);
-  if (anyAddress || v.country.trim()) {
+  if (addressTouched && (anyAddress || v.country.trim())) {
     if (!v.street.trim()) e.street = "Enter the street.";
     if (!v.city.trim()) e.city = "Enter the city.";
     if (!v.country.trim()) e.country = "Choose a country.";
   }
-  if (rule && (anyAddress || v.country.trim())) {
+  if (addressTouched && rule && (anyAddress || v.country.trim())) {
     if (!v.region.trim()) e.region = `Choose a ${rule.regionLabel.toLowerCase()}.`;
     else if (!regionOf(rule, v.region)) e.region = `That is not a ${rule.regionLabel.toLowerCase()} of ${rule.name}. Choose a region from the list.`;
     // an Indian PIN is six digits: "682 036" is read as 682036 (the api stores it without the space)
@@ -215,11 +219,11 @@ export function initialGeneralValues(o: GeneralSource): GeneralFormValues {
     city: o.address?.city ?? "",
     postalCode: o.address?.postalCode ?? "",
     region: o.address?.region ?? "",
-    country: (o.address?.country ?? o.location?.country ?? "").toUpperCase(),
+    // empty when no address is saved: the country is the person's to choose, never filled from the business's location
+    country: (o.address?.country ?? "").toUpperCase(),
   };
 }
 
-const ADDRESS_FIELDS: GeneralField[] = ["street", "street2", "city", "postalCode", "region", "country"];
 
 /**
  * What to send for an edited form: ONLY what changed, so an untouched field is never rewritten (a name sent again would mark the profile as the person's own and stop the

@@ -28,7 +28,7 @@ const card = (over: Partial<SubscriptionCardView> = {}): SubscriptionCardView =>
   startedAt: null,
   trialEndedAt: null,
   includes: { peaks: 1000, driveGb: 10, seats: 3 },
-  addOns: [{ productKey: "drive_100gb", name: "Extra Drive", state: "active", endsAt: null }],
+  addOns: [{ productKey: "drive_100gb", name: "Extra Drive", state: "active", endsAt: null, billedBy: "shopify" }],
   canCancel: true,
   ...over,
 });
@@ -41,8 +41,12 @@ describe("the Subscription card for a Shopify-billed subscription", () => {
     expect(html).toContain("Shopify admin");
     expect(html).not.toMatch(/>Cancel</);
   });
+  it("a web-billed add-on keeps its Cancel button even on a Shopify-billed plan", () => {
+    const html = draw(card({ addOns: [{ productKey: "x", name: "Extra seats", state: "active", endsAt: null, billedBy: "web" }] }));
+    expect(html).toMatch(/>Cancel</);
+  });
   it("a web-billed add-on keeps its Cancel button", () => {
-    const html = draw(card({ billedBy: "web", plan: { ...card().plan, channel: "web" } }));
+    const html = draw(card({ billedBy: "web", plan: { ...card().plan, channel: "web" }, addOns: [{ productKey: "drive_100gb", name: "Extra Drive", state: "active", endsAt: null, billedBy: "web" }] }));
     expect(html).toMatch(/>Cancel</);
   });
 });

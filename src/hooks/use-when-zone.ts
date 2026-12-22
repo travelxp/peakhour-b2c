@@ -20,8 +20,11 @@ export function useWhenZone(): string | null {
     enabled: Boolean(business?._id),
     staleTime: 30_000,
   });
-  const org = useDashboardOrg().data;
+  const orgQ = useDashboardOrg();
+  const org = orgQ.data;
   const country = org?.address?.country ?? org?.location?.country ?? null;
   const browser = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : null;
+  // ★NO "TODAY" UNTIL THE ZONE QUERY SETTLES: a guess made while it loads would be a day off for a business on the other side of the date line, and would then jump
+  if (business?._id && q.isPending) return null;
   return resolveBusinessZone(q.data?.businessTimeZone, country, browser);
 }

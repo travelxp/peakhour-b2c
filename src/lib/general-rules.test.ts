@@ -32,6 +32,18 @@ const base: GeneralFormValues = {
 };
 
 describe("checkGeneralForm", () => {
+  it("a name-only save is not blocked by a country that is set while no address is saved", () => {
+    const saved = initialGeneralValues({ name: "Table Story", location: { country: "IN" }, address: null });
+    expect(saved.country).toBe("");
+    expect(checkGeneralForm({ ...saved, name: "Table Story Kochi" }, RULES, saved)).toEqual({});
+  });
+  it("an untouched legacy bad PIN, phone, email or website never blocks a save of something else", () => {
+    const saved = { ...base, postalCode: "6820", phone: "call me", email: "hello", website: "not a site" };
+    expect(checkGeneralForm({ ...saved, legalName: "New Name" }, RULES, saved)).toEqual({});
+    // touching the PIN checks it again
+    expect(checkGeneralForm({ ...saved, postalCode: "6821" }, RULES, saved).postalCode).toMatch(/PIN code/);
+    expect(checkGeneralForm({ ...saved, phone: "nope" }, RULES, saved).phone).toBeTruthy();
+  });
   it("a whole India form is fine", () => {
     expect(checkGeneralForm(base, RULES)).toEqual({});
   });

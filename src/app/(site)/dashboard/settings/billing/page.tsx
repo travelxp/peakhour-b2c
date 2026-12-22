@@ -153,7 +153,8 @@ function BillingPageBody() {
   };
 
   const header = <PageHeader title={TITLE} description={DESCRIPTION} />;
-  if (cardQ.isLoading) {
+  // pending (loading, or not fetched yet) is loading; only a failed read is an error
+  if (cardQ.isPending) {
     return (
       <PageShell width="narrow">
         {header}
@@ -163,23 +164,15 @@ function BillingPageBody() {
       </PageShell>
     );
   }
-  // A failed read is an error, never "no subscription": the card, the cancel and the padlock text all read from it.
-  if (cardQ.isError || !cardQ.data) {
-    return (
-      <PageShell width="narrow">
-        {header}
-        <ErrorState what="your subscription" onRetry={() => void cardQ.refetch()} />
-      </PageShell>
-    );
-  }
-  const card = cardQ.data;
+  // A failed read is an error, never "no subscription": shown IN the subscription's own place. The rest of the page (invoice details, invoices) has its own reads and still draws.
+  const card = cardQ.isError ? null : cardQ.data ?? null;
   const orders = ordersQ.data ?? [];
   // A failed read is an error with a way to retry, never an empty list or a card that reads as "no add-ons" / "no payment method"
   const readFailed = (summaryQ.isError && !summaryQ.data) || (ordersQ.isError && !ordersQ.data);
   const noTaxNumber = !!rule && !rule.taxId;
   // a Shopify-billed subscription is cancelled in the Shopify admin (the card says so): nothing here offers to cancel it
-  const shopifyBilled = card.billedBy === "shopify";
-  const cancelNote = card.cancelProductKey && !card.canCancel && !shopifyBilled ? "Only the owner can cancel the subscription." : null;
+  // Cancel targets the line Peakhour bills (the api names it), even when the card shows a Shopify line; a business whose only line is Shopify's has no key and no button
+  const cancelNote = card?.cancelProductKey && !card.canCancel ? "Only the owner can cancel the subscription." : null;
 
   return (
     <PageShell width="narrow">
@@ -194,8 +187,14 @@ function BillingPageBody() {
             }}
           />
         ) : null}
-        <SubscriptionCard card={card} summary={summaryQ.data} selfServeExtensionUsed={orgQ.data?.subscription?.selfServeExtensionUsed === true} onChange={() => setUpgradeOpen(true)} onChanged={refreshBilling} />
-        <PaymentMethodCard fallbackGateway={summaryQ.data?.paymentMethod?.gateway ?? null} fallbackStatus={summaryQ.data?.paymentMethod?.status ?? null} shopify={card.billedBy === "shopify"} />
+        {card ? (
+          <>
+            <SubscriptionCard card={card} summary={summaryQ.data} selfServeExtensionUsed={orgQ.data?.subscription?.selfServeExtensionUsed === true} onChange={() => setUpgradeOpen(true)} onChanged={refreshBilling} />
+            <PaymentMethodCard fallbackGateway={summaryQ.data?.paymentMethod?.gateway ?? null} fallbackStatus={summaryQ.data?.paymentMethod?.status ?? null} shopify={card.billedBy === "shopify"} />
+          </>
+        ) : (
+          <ErrorState what="your subscription" onRetry={() => void cardQ.refetch()} />
+        )}
         <InvoiceDetailsCard
           query={profileQ}
           value={details}
@@ -246,7 +245,7 @@ function BillingPageBody() {
           <Button disabled={saveProfile.isPending || !changed || manageNote !== null} onClick={save}>
             {saveProfile.isPending ? "Saving" : "Save"}
           </Button>
-          {card.cancelProductKey && !shopifyBilled ? (
+          {card?.cancelProductKey ? (
             <Button variant="ghost" disabled={!card.canCancel || cancel.isPending} title={cancelNote ?? undefined} onClick={() => setConfirming(true)}>
               Cancel subscription
             </Button>
@@ -260,7 +259,7 @@ function BillingPageBody() {
         onOpenChange={setConfirming}
         title="Cancel your subscription?"
         what="Your subscription ends and Peakhour pauses: nothing more is charged, the shopper assistant stops answering and nothing new is published. Your data and settings are kept."
-        stops={card.plan.renewsAt ? `You keep everything until ${date(card.plan.renewsAt)}, the end of what you have paid for. Then it stops.` : "At the end of the period you have paid for."}
+        stops={card?.plan.renewsAt ? `You keep everything until ${date(card.plan.renewsAt)}, the end of what you have paid for. Then it stops.` : "At the end of the period you have paid for."}
         cost="Nothing more is charged after that date."
         destructive
         confirmLabel="Yes, cancel it"

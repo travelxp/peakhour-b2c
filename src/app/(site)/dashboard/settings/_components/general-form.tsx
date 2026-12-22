@@ -169,7 +169,14 @@ export function GeneralForm({
     setErrors(found);
     const bad = firstError(found);
     if (bad) {
+      // an error on a field that is not drawn (the tax number of a country that has none) would be silent: say it as a toast
+      if (found.taxNumber && rule && !rule.taxId) toast.error(found.taxNumber);
       root.current?.querySelector<HTMLElement>(`[id="${id(bad)}"]`)?.focus();
+      return;
+    }
+    // ★NEVER A FALSE "Saved": the number format is saved with the person's profile, which the api only takes with their name. Without one, say so before anything is written.
+    if (prefsDirty && !user?.name) {
+      setFailure("Add your name under Account first, then save the number format.");
       return;
     }
     setSaving(true);
@@ -327,11 +334,9 @@ export function GeneralForm({
             <Field id={id("street")} label="Street" error={errors.street}>
               <Input id={id("street")} value={v.street} disabled={ro} maxLength={200} autoComplete="address-line1" aria-invalid={!!errors.street} aria-describedby={describedBy(id("street"), errors.street)} onChange={(e) => set("street", e.target.value)} />
             </Field>
-            {v.street2 || init.street2 ? (
-              <Field id={id("street2")} label="Street, second line" error={errors.street2}>
-                <Input id={id("street2")} value={v.street2} disabled={ro} maxLength={200} autoComplete="address-line2" onChange={(e) => set("street2", e.target.value)} />
-              </Field>
-            ) : null}
+            <Field id={id("street2")} label="Street, second line" error={errors.street2}>
+              <Input id={id("street2")} value={v.street2} disabled={ro} maxLength={200} autoComplete="address-line2" onChange={(e) => set("street2", e.target.value)} />
+            </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field id={id("city")} label="City" error={errors.city}>
                 <Input id={id("city")} value={v.city} disabled={ro} maxLength={120} autoComplete="address-level2" aria-invalid={!!errors.city} aria-describedby={describedBy(id("city"), errors.city)} onChange={(e) => set("city", e.target.value)} />
@@ -412,7 +417,7 @@ export function GeneralForm({
           <Button type="submit" disabled={saving || !dirty || (ro && !prefsDirty)}>
             {saving ? "Saving" : "Save"}
           </Button>
-          <span className="text-xs text-muted-foreground">Changes apply to {businessName} only.</span>
+          <span className="text-xs text-muted-foreground">Legal name and tax number apply to all your businesses; everything else to {businessName} only.</span>
         </div>
       </form>
       <ConfirmAction

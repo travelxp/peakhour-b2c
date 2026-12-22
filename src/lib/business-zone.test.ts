@@ -10,6 +10,13 @@ describe("the one zone for 'when'", () => {
     expect(resolveBusinessZone("", "DE", "America/Chicago")).toBe("America/Chicago");
     expect(resolveBusinessZone(undefined, null, null)).toBeNull();
   });
+  it("for a country with several zones the browser's zone beats the country default while the business has none", () => {
+    expect(resolveBusinessZone(null, "US", "America/Los_Angeles")).toBe("America/Los_Angeles");
+    expect(resolveBusinessZone(null, "CA", "America/Vancouver")).toBe("America/Vancouver");
+    expect(resolveBusinessZone(null, "US", null)).toBe("America/New_York");
+    expect(resolveBusinessZone("America/Chicago", "US", "America/Los_Angeles")).toBe("America/Chicago");
+    expect(resolveBusinessZone(null, "IN", "America/Chicago")).toBe("Asia/Kolkata");
+  });
   it("a name the engine cannot read is not a zone", () => {
     expect(resolveBusinessZone("Mars/Olympus", "GB", null)).toBe("Europe/London");
     expect(countryDefaultZone("ZZ")).toBeNull();

@@ -49,27 +49,34 @@ function SettingsContent() {
   const [saves, setSaves] = useState(0);
   const businessName = orgQ.data?.name || business?.name || "this business";
 
-  const failed = (orgQ.isError && !orgQ.data) || (rulesQ.isError && !rulesQ.data);
-  const loading = !failed && (!orgQ.data || !rulesQ.data);
+  // The country rules only help the form check things before it sends them (the api still checks): when they cannot be read the form is still drawn, with a notice, never an error page
+  const failed = orgQ.isError && !orgQ.data;
+  const rulesFailed = rulesQ.isError && !rulesQ.data;
+  const loading = !failed && (!orgQ.data || (!rulesQ.data && !rulesFailed));
   if (loading) return <SettingsLoading />;
 
   return (
     <PageShell width="narrow">
       <PageHeader title="General" description={`Details about ${businessName} that Peakhour uses in posts, replies, invoices and reports.`} />
       <ConnectNotices />
-      {failed || !orgQ.data || !rulesQ.data ? (
+      {failed || !orgQ.data ? (
         <ErrorState
           what="your settings"
           onRetry={() => {
             void orgQ.refetch();
-            void rulesQ.refetch();
           }}
         />
       ) : (
         <div className="grid gap-4 sm:gap-6">
           {/* Wrong-brand integrations flagged by the fit-reconcile cron. Renders nothing when there's no pollution. */}
           <IntegrationFitAttention />
-          <GeneralForm key={`${business?._id ?? "none"}:${saves}`} org={orgQ.data} rules={rulesQ.data} currency={currency} businessName={businessName} categoryLabel={categoryLabel} canChangeCategory={canChangeCategory} onSaved={() => setSaves((n) => n + 1)} />
+          {rulesFailed ? (
+            <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+              The list of countries and tax numbers could not be loaded, so the address and tax number are not checked here first. Peakhour still checks them when you save.{" "}
+              <button type="button" className="underline underline-offset-2" onClick={() => void rulesQ.refetch()}>Try again</button>
+            </p>
+          ) : null}
+          <GeneralForm key={`${business?._id ?? "none"}:${saves}`} org={orgQ.data} rules={rulesQ.data ?? []} currency={currency} businessName={businessName} categoryLabel={categoryLabel} canChangeCategory={canChangeCategory} onSaved={() => setSaves((n) => n + 1)} />
           <DrivePrivacyCard canChange={driveAbilities(orgs.find((o) => o._id === org?._id)?.role).isAdmin} />
         </div>
       )}

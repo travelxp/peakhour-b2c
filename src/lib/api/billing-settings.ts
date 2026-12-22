@@ -30,7 +30,7 @@ export interface SubscriptionCardView {
   startedAt: string | null;
   trialEndedAt: string | null;
   includes: { peaks: number | null; driveGb: number | null; seats: number | null };
-  addOns: Array<{ productKey: string | null; name: string; state: string; endsAt: string | null }>;
+  addOns: Array<{ productKey: string | null; name: string; state: string; endsAt: string | null; billedBy?: "shopify" | "web" }>;
   canCancel: boolean;
 }
 

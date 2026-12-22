@@ -9,6 +9,9 @@ const COUNTRY_ZONE: Readonly<Record<string, string>> = {
   CA: "America/Toronto",
 };
 
+/** Countries that span several zones: a default would be wrong for most of the country, so the browser's zone wins over it while the business has none. */
+const MULTI_ZONE = new Set(["US", "CA", "AU", "BR", "MX", "RU", "ID", "KZ", "CN", "AR", "CL"]);
+
 /** A sensible zone for a country we sell in, or null where we hold none (the browser's zone is then the answer). */
 export function countryDefaultZone(country: string | null | undefined): string | null {
   return COUNTRY_ZONE[(country ?? "").trim().toUpperCase()] ?? null;
@@ -28,6 +31,7 @@ function readable(zone: unknown): zone is string {
 export function resolveBusinessZone(businessZone: string | null | undefined, country: string | null | undefined, browserZone: string | null | undefined): string | null {
   if (readable(businessZone)) return businessZone.trim();
   const byCountry = countryDefaultZone(country);
+  if (byCountry && MULTI_ZONE.has((country ?? "").trim().toUpperCase()) && readable(browserZone)) return browserZone.trim();
   if (byCountry) return byCountry;
   return readable(browserZone) ? browserZone.trim() : null;
 }

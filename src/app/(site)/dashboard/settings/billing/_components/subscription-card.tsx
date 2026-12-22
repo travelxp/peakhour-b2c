@@ -137,8 +137,8 @@ export function SubscriptionCard({
                         {a.name}
                         <span className="block text-xs text-muted-foreground">{[cost, ending].filter(Boolean).join(" · ")}</span>
                       </span>
-                      {/* a Shopify-billed add-on is cancelled in the Shopify admin (the line above says so), never from here */}
-                      {a.productKey && !a.endsAt && !shopify ? (
+                      {/* an add-on Shopify bills is cancelled in the Shopify admin (the line above says so), never from here; one Peakhour bills can be cancelled here even on a Shopify-billed plan */}
+                      {a.productKey && !a.endsAt && a.billedBy !== "shopify" ? (
                         <Button size="sm" variant="ghost" disabled={cancelAddOn.isPending || addOnRoleNote !== null} title={addOnRoleNote ?? undefined} onClick={() => setAddOn({ productKey: a.productKey!, name: a.name })}>
                           Cancel
                         </Button>

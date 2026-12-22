@@ -36,6 +36,17 @@ export function localeOf(prefs: UserPreferences | null | undefined): string | un
   return s.dateFormat ? DATE_FORMAT_LOCALE[s.dateFormat] : s.numberLocale;
 }
 
+/**
+ * The preferences the formatters read, with the time zone the BUSINESS's (nobody has a personal zone: Settings > General sets the one). Whatever zone sits in the person's
+ * own preferences (an old save) is ignored; with no business zone the browser's applies.
+ */
+export function withBusinessZone(prefs: UserPreferences | null | undefined, zone: string | null | undefined): UserPreferences | null {
+  if (!prefs && !zone) return null;
+  const rest = { ...(prefs ?? {}) } as UserPreferences;
+  delete (rest as { timezone?: string }).timezone;
+  return zone ? ({ ...rest, timezone: zone } as UserPreferences) : rest;
+}
+
 // ── Public API ──────────────────────────────────────────────────
 
 /**

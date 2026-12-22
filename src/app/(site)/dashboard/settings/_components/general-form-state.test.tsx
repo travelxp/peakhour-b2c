@@ -11,11 +11,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DashboardOrgPlanSummary } from "@/hooks/use-dashboard-org";
 import type { GeneralCountryRule } from "@/lib/general-rules";
 
-const h = vi.hoisted(() => ({ put: vi.fn(async () => ({})), post: vi.fn(async () => ({ grounded: true, productCount: 12, businessCategory: "food_beverage" })), updateProfile: vi.fn(async () => ({})), prefs: {} as Record<string, string> }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { name: "Tara", preferences: h.prefs }, refreshUser: vi.fn(async () => undefined), business: { _id: "biz-1" } }) }));
+const h = vi.hoisted(() => ({ put: vi.fn(async () => ({})), post: vi.fn(async () => ({ grounded: true, productCount: 12, businessCategory: "food_beverage" })), updateProfile: vi.fn(async () => ({})), prefs: {} as Record<string, string>, name: "Tara" as string | undefined, toastSuccess: vi.fn() }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { name: h.name, preferences: h.prefs }, refreshUser: vi.fn(async () => undefined), business: { _id: "biz-1" } }) }));
 vi.mock("@/lib/auth", () => ({ updateProfile: h.updateProfile }));
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: { put: h.put, post: h.post, get: vi.fn() } }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: h.toastSuccess } }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // jsdom has no ResizeObserver or pointer capture, which the Radix switch and select use
 (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
@@ -43,6 +43,8 @@ afterEach(() => {
   h.post.mockClear();
   h.updateProfile.mockClear();
   h.prefs = {};
+  h.name = "Tara";
+  h.toastSuccess.mockClear();
 });
 
 function mount(o: DashboardOrgPlanSummary) {
@@ -130,6 +132,23 @@ describe("the Indian number format", () => {
     const sent = (h.updateProfile.mock.calls[0] as unknown as [{ preferences: Record<string, unknown> }])[0].preferences;
     expect(sent.numberFormat).toBeNull();
     expect(sent.dateFormat).toBe("DD/MM/YYYY");
+  });
+  it("with no name on file the number format is never reported as Saved: an error says what to do and nothing is written", async () => {
+    h.name = undefined;
+    mount(org());
+    act(() => (host.querySelector('button[role="switch"]') as HTMLButtonElement).click());
+    await act(async () => {
+      save().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(h.updateProfile).not.toHaveBeenCalled();
+    expect(h.put).not.toHaveBeenCalled();
+    expect(h.toastSuccess).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/Add your name/);
+  });
+  it("always draws the second street line, and the footer says what applies to all businesses", () => {
+    mount(org());
+    expect(host.querySelector('input[id$="-street2"]')).not.toBeNull();
+    expect(host.textContent).toContain("Legal name and tax number apply to all your businesses; everything else to Table Story only.");
   });
   it("switched on sends en-IN", async () => {
     mount(org());
