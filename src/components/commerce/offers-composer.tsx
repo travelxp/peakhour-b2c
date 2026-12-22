@@ -20,7 +20,7 @@ import { useActiveStore } from "@/providers/active-store-provider";
 import { useAuth } from "@/providers/auth-provider";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
 import { scopeEpoch } from "@/lib/plan-stash";
-import { alreadyPaid, blockersFailure, consoleSentence, lostReply, possiblySaved, savedRow, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, startedPending, termsRows, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
+import { NOT_SET_UP_HEAD, alreadyPaid, blockersFailure, consoleSentence, lostReply, possiblySaved, savedRow, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, startedPending, termsRows, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
 
 export const COMPOSER_INTRO = "Say what to discount, by how much and for how long. For example: 20% off winter coats this weekend, keep a 25% margin.";
 export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only when you approve it, and the price is shown first.";
@@ -56,7 +56,8 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
   const defaultWhy = r.start?.approved === true && r.start?.retrying !== true && ls === "not_live" ? (r.start?.campaignId ? "Check Offers › Ended to see it." : thisPress || resumed ? "" : "Nothing more is charged.") : status === "approved" || r.start?.approved === true ? "Check Offers › Running to see where this offer stands." : status === "rejected" || status === "expired" ? "" : "Open Ideas waiting to finish it.";
   // the api's sentence only when it names no Shopify-only place; the Console's own pointer is always there
   const why = [withMessage ? consoleSentence(r.start?.message) : null, defaultWhy].filter(Boolean).join(" ");
-  const head = status === "approved" || r.start?.approved === true ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
+  const notSetUp = r.start?.approved === true && r.start?.retrying !== true && ls === "not_live" && status !== "rejected" && status !== "expired";
+  const head = notSetUp ? NOT_SET_UP_HEAD : status === "approved" || r.start?.approved === true ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
   const later = thisPress && status === "pending" && r.start?.approved !== true ? " Finishing it later costs nothing more." : "";
   toast.warning([head, why, paid ? `${paid}${later}` : ""].filter(Boolean).join(" "));
 }
@@ -147,10 +148,13 @@ function ComposerBody({ business }: { business: string | null }) {
     openId.current = null;
     setSessionSaved(true);
   };
+  // known-saved is forgotten only once a requote has priced the session again (it was answered, so no row exists), never before
+  const forgetKnownSaved = () => {
+    knownSavedRef.current = false;
+  };
   const reopenSession = (sid: string) => {
     // reached after QUOTE_REQUIRED, QUOTE_EXPIRED or PRICE_UNAVAILABLE on a retry: no row exists, so nothing is possibly saved any more
     maybeSavedRef.current = false;
-    knownSavedRef.current = false;
     openId.current = sid;
     setSessionSaved(false);
   };
@@ -299,6 +303,7 @@ function ComposerBody({ business }: { business: string | null }) {
             requote.mutate({ sessionId: sid }, {
               onSuccess: (a) => {
                 if (openId.current !== sid) return;
+                if (reopen && a.kind === "preview") forgetKnownSaved();
                 open(a.kind === "preview" && answer.notes ? { ...a, notes: answer.notes } : a);
                 done?.(a.kind === "preview");
               },
@@ -554,7 +559,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     if (!pressKey.current) pressKey.current = newActionKey();
     const key = pressKey.current;
     approve.mutate(
-      { sessionId: preview.sessionId, quoteToken: retrying ? null : price.token, seenConflictIds: seenConflictIds(conflicts), actionKey: key },
+      { sessionId: preview.sessionId, quoteToken: price.token, quotedPeaks: retrying ? undefined : (price.peaks ?? undefined), seenConflictIds: seenConflictIds(conflicts), actionKey: key },
       {
         onSuccess: (r) => {
           inFlight.current = false;
@@ -785,7 +790,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={onClosed}>Close</Button>
         </p>
       )}
-      {(shownPhase === "retry" || shownPhase === "held" || shownPhase === "failed") && rowStatus === "pending" && !starting && rowId && access.canDecide && (
+      {(shownPhase === "retry" || shownPhase === "held") && rowStatus === "pending" && !starting && rowId && access.canDecide && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-slot="composer-discard">
           <Button size="sm" variant="ghost" disabled={dismiss.isPending || pending} onClick={() => setDiscarding(true)}>Discard this offer</Button>
           {paid && <span>Your Peaks for this offer are not returned.</span>}

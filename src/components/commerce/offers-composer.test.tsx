@@ -351,7 +351,8 @@ describe("OfferComposer", () => {
     await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
     expect(container.querySelector("[data-slot=composer-lapsed]")).toBeNull();
     await act(() => btn("Try again")!.click());
-    expect(h.approve.mutate.mock.calls[1]![0].quoteToken).toBeNull();
+    // the shown token is sent; the api ignores it when a row exists
+    expect(h.approve.mutate.mock.calls[1]![0].quoteToken).toBe("tok");
     for (const b of container.querySelectorAll("[aria-pressed]")) expect((b as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -1780,9 +1781,11 @@ describe("OfferComposer", () => {
     const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
     const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    // an older api (no details.status) keeps the saved state, and nothing is abandoned
+    h.abandon.mutate.mockClear();
     await act(() => rq.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
-    expect(btn("Try again")).toBeUndefined();
-    expect(btn("Start again")).toBeDefined();
+    expect(btn("Try again")).toBeDefined();
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
     // details.status: composed is saved even with no earlier press, abandoned is not even after a lost press
     act(() => root.unmount());
     root = createRoot(container);
@@ -1801,5 +1804,30 @@ describe("OfferComposer", () => {
     await act(() => r3.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "abandoned" })));
     expect(btn("Try again")).toBeUndefined();
     expect(btn("Start again")).toBeDefined();
+  });
+
+  it("SO6 round 39: a composed session with no row ends the loop: requote 200, approve, saved; a gone toast without a Peaks figure still names the charge", async () => {
+    await openPreview();
+    const o1 = await approveOnce();
+    await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
+    await act(() => btn("30%")!.click());
+    const r1 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
+    await act(() => btn("Try again")!.click());
+    const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
+    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onSuccess: (a: unknown) => void };
+    await act(() => rq.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
+    expect(btn("Approve offer")).toBeDefined();
+    const confirmAt = async () => {
+      await act(() => btn("Approve offer")!.click());
+      const c = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+      await act(() => c.click());
+    };
+    await confirmAt();
+    const a2 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]!;
+    expect(a2[0].quoteToken).toBe("tok");
+    await act(() => (a2[1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true, liveState: "setting_up", campaignId: "c2" } }));
+    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
   });
 });

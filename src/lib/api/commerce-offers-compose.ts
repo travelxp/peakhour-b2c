@@ -241,3 +241,6 @@ export function consoleSentence(msg: string | null | undefined): string | null {
   if (typeof msg !== "string" || msg.trim() === "") return null;
   return SHOPIFY_ONLY_PLACES.some((w) => msg.includes(w)) ? null : msg;
 }
+
+/** The head of the toast for an offer that was approved but that Shopify could not set up (the card and the gone-card toast say it the same way). */
+export const NOT_SET_UP_HEAD = "Approved, but Shopify could not set it up.";

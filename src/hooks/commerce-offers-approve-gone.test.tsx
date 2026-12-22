@@ -43,4 +43,25 @@ describe("approve settled after the card unmounted during the refresh", () => {
     expect(h.success).toHaveBeenCalledTimes(1);
     expect(h.success).toHaveBeenCalledWith("Offer approved. 15 Peaks used. Setting up in Shopify… Check Offers › Running to see where it stands.");
   });
+  it("a card that kept its own callbacks is not told again by the hook", async () => {
+    h.success.mockClear();
+    h.post.mockResolvedValue({ approved: true, charged: true, peaks: 15, start: { approved: true, liveState: "setting_up" } });
+    const qc = new QueryClient();
+    vi.spyOn(qc, "invalidateQueries").mockResolvedValue(undefined as never);
+    let mutate!: (v: { sessionId: string; quoteToken: string | null; seenConflictIds: string[] }, o?: { onSuccess?: () => void }) => void;
+    function Probe() {
+      const m = useComposeApprove().mutate;
+      useEffect(() => {
+        mutate = m;
+      }, [m]);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => { root.render(<QueryClientProvider client={qc}><Probe /></QueryClientProvider>); });
+    const own = vi.fn();
+    await act(async () => { mutate({ sessionId: "s2", quoteToken: "t", seenConflictIds: [] }, { onSuccess: own }); await new Promise((r) => setTimeout(r, 50)); });
+    expect(own).toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+    await act(async () => { root.unmount(); });
+  });
 });

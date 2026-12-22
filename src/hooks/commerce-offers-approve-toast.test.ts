@@ -116,4 +116,11 @@ describe("approve answer with the card gone", () => {
     toastApproveAnswer({ approved: true, start: { approved: true, liveState: "not_live", status: "approved", campaignId: "c1" } } as never);
     expect(String(h.warning.mock.calls.at(-1)![0])).toContain("Offers › Ended");
   });
+  it("names the charge with the quoted Peaks, or says Peaks were used, when the answer carries no figure", () => {
+    h.success.mockClear();
+    toastApproveAnswer({ approved: true, charged: true, start: { approved: true, liveState: "live" } } as never, 15);
+    expect(String(h.success.mock.calls.at(-1)![0])).toContain("15 Peaks used.");
+    toastApproveAnswer({ approved: true, charged: true, start: { approved: true, liveState: "live" } } as never);
+    expect(String(h.success.mock.calls.at(-1)![0])).toContain("Peaks were used.");
+  });
 });
