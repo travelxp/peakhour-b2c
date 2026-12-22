@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseGscSiteBody, clickRatePct, compareValue, countedIn, ordersTile, SEARCH_WINDOWS, searchFigures, searchWindow, snapApiWindow, TRAFFIC_WINDOWS, sourceLabel, syncedWords, webPageAddress, WEB_PAGES_BANNER, WEB_PAGES_HOST } from "@/lib/website-console";
+import { actionsSummary, chooseGscSiteBody, clickRatePct, compareValue, countedIn, ordersTile, SEARCH_WINDOWS, searchFigures, searchWindow, snapApiWindow, TRAFFIC_WINDOWS, sourceLabel, syncedWords, webPageAddress, WEB_PAGES_BANNER, WEB_PAGES_HOST } from "@/lib/website-console";
 
 describe("choosing a Search Console site", () => {
   it("with nothing chosen, the site becomes the one default property", () => {
@@ -201,5 +201,15 @@ describe("Web pages read-only line, send back message and paging", () => {
     const rows = m.flattenPages([{ rows: [{ _id: "a" }, { _id: "b" }] }, { rows: [{ _id: "b" }, { _id: "c" }] }]);
     expect(rows.map((r) => r._id)).toEqual(["a", "b", "c"]);
     expect(m.flattenPages(undefined)).toEqual([]);
+  });
+});
+
+describe("the What to do next header line", () => {
+  it("counts the actions and adds up their own click estimates; no estimate is no figure, never +0", () => {
+    expect(actionsSummary([{ estMonthlyClicks: 400 }, { estMonthlyClicks: 240 }, { estMonthlyClicks: 0 }])).toBe("3 to do · about +640 clicks a month in all");
+    expect(actionsSummary([{ estMonthlyClicks: 0 }])).toBe("1 to do");
+    expect(actionsSummary([])).toBeNull();
+    // the api cut the list (more sit behind the subscription): "Top N" and "in these", never "in all"
+    expect(actionsSummary([{ estMonthlyClicks: 400 }, { estMonthlyClicks: 240 }], String, 5)).toBe("Top 2 to do · about +640 clicks a month in these");
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   consolePriceOf,
+  needsYouHeader,
   coverWords,
   filterProducts,
   filterPromos,
@@ -160,5 +161,35 @@ describe("promos", () => {
   it("never prints 0% for nothing sent", () => {
     expect(rateOf(0, 0)).toBe("?");
     expect(rateOf(97, 100)).toBe("97%");
+  });
+});
+
+describe("the Commerce Needs you header", () => {
+  const ok = (count: number, atLeast?: boolean) => ({ state: "ok" as const, count, ...(atLeast ? { atLeast } : {}) });
+  const recs = { state: "ok" as const, total: 9, kinds: { price: 2, offer: 1, other: 6 } };
+  it("counts by kind from the server totals, leaves out a kind with none, and says so when nothing waits", () => {
+    expect(needsYouHeader(recs, ok(4), ok(1)).text).toBe("2 price tests · 6 stock or listing jobs · 1 offer idea · 4 reviews");
+    expect(needsYouHeader({ state: "ok", total: 1, kinds: { price: 0, offer: 0, other: 1 } }, ok(1), ok(0)).text).toBe("1 stock or listing job · 1 review");
+    expect(needsYouHeader({ state: "ok", total: 0, kinds: { price: 0, offer: 0, other: 0 } }, ok(0), ok(0)).text).toBe("Nothing waiting");
+  });
+  it("an api that sends only the total reads \"N to decide\", never a question mark for a read that worked", () => {
+    expect(needsYouHeader({ state: "ok", total: 5 }, ok(2), ok(0)).text).toBe("5 to decide · 2 reviews");
+  });
+  it("a capped review count reads N+", () => {
+    expect(needsYouHeader(recs, ok(20, true), ok(0)).text).toContain("20+ reviews");
+  });
+  it("is an ellipsis while recommendations or reviews are pending, and a question mark only when recommendations failed", () => {
+    expect(needsYouHeader({ state: "pending" }, ok(1), ok(1)).text).toBe("…");
+    expect(needsYouHeader(recs, { state: "pending" }, ok(1)).text).toBe("…");
+    expect(needsYouHeader({ state: "error" }, ok(1), ok(1)).text).toBe("?");
+  });
+  it("a failed reviews read says so and flags a retry; it is never dropped or read as nothing", () => {
+    const h = needsYouHeader({ state: "ok", total: 0, kinds: { price: 0, offer: 0, other: 0 } }, { state: "error" }, ok(0));
+    expect(h).toEqual({ text: "couldn't read reviews", reviewsFailed: true, offersFailed: false });
+  });
+  it("a failed offers read says so and flags a retry; the offer count still comes from the recommendations", () => {
+    const h = needsYouHeader(recs, ok(0), { state: "error" });
+    expect(h.text).toBe("2 price tests · 6 stock or listing jobs · 1 offer idea · couldn't read offers");
+    expect(h.offersFailed).toBe(true);
   });
 });
