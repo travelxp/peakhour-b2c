@@ -27,6 +27,7 @@ import { useCampaignDetail } from "./use-campaign-detail";
 export function startedPill(plan: Pick<CampaignPlan, "status" | "start">): { word: string; tone: "ok" | "med" | "crit" } {
   if (plan.status === "started") return { word: "Started", tone: "ok" };
   if (plan.status === "starting") return { word: "Starting", tone: "med" };
+  if (plan.start?.outcome === "in_progress") return { word: "Starting", tone: "med" };
   if (plan.status === "start_failed") {
     if (plan.start?.channels.some((c) => c.state === "started")) return { word: "Partly started", tone: "med" };
     return { word: plan.start?.outcome === "rolled_back" ? "Rolled back" : "Not started", tone: "crit" };

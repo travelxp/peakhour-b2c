@@ -52,10 +52,11 @@ describe("the draft calls", () => {
     expect(body.channelShares).toEqual({ meta: 100 });
     expect(body).not.toHaveProperty("draftedBy");
   });
-  it("\u2605a save leaves excludeRecentBuyers out when it is on, and sends false only when the merchant turned it off", () => {
+  it("\u2605a save always sends the boolean: true stays true, false stays false, and a missing value is sent as false (missing means off)", () => {
     const base = draftPlan({ goal: "orders", text: "x", budget: 100 }, { id: "p", now: new Date("2026-12-07T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "absent", linkedin: "absent", x: "absent" } });
-    expect(planToBody({ ...base, excludeRecentBuyers: true })).not.toHaveProperty("excludeRecentBuyers");
-    expect(planToBody({ ...base, excludeRecentBuyers: undefined })).not.toHaveProperty("excludeRecentBuyers");
+    expect((planToBody({ ...base, excludeRecentBuyers: true }) as Record<string, unknown>).excludeRecentBuyers).toBe(true);
     expect((planToBody({ ...base, excludeRecentBuyers: false }) as Record<string, unknown>).excludeRecentBuyers).toBe(false);
+    expect((planToBody({ ...base, excludeRecentBuyers: undefined }) as Record<string, unknown>).excludeRecentBuyers).toBe(false);
+    expect(base.excludeRecentBuyers).toBe(true);
   });
 });

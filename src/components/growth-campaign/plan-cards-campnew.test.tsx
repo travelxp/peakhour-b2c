@@ -206,21 +206,34 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     expect(h).toContain("the audience sizes");
   });
   it("★the recent-buyers switch is on by default, names the channels that cannot take a list, and says what turning it off means", () => {
-    const withGoogle = { ...plan, apps: { ...plan.apps, google_search: { ...plan.apps.google_search, on: true } } } as never;
-    const on = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={withGoogle} update={() => {}} /></QueryClientProvider>);
+    const withGoogle = { ...plan, apps: { ...plan.apps, google_search: { ...plan.apps.google_search, on: true } } } as unknown as typeof plan;
+    const on = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={{ ...withGoogle, excludeRecentBuyers: true } as never} update={() => {}} /></QueryClientProvider>);
     expect(on).toContain("Leave out people who bought in the last 30 days");
     expect(on).toContain("cannot take a customer list yet");
     const off = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={{ ...plan, excludeRecentBuyers: false }} update={() => {}} /></QueryClientProvider>);
     expect(off).toContain("People who bought recently will see these ads too.");
   });
-  it("\u2605after Start the switch is locked and says why; before Start it is free", () => {
+  it("\u2605the switch is locked while starting or started, and after a failed start that left a campaign that may be live; a start that made nothing stays free", () => {
     const html = (p: unknown) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={p as never} update={() => {}} /></QueryClientProvider>);
-    const started = html({ ...plan, status: "started", start: { at: "x", outcome: "all_started", channels: [] } });
+    // the switch's OWN disabled attribute, not any disabled thing on the card
+    const switchLocked = (h: string) => /\sdisabled(=|\s|>)/.test(h.match(/<[^>]*role="switch"[^>]*>/)?.[0] ?? "");
+    const started = html({ ...plan, status: "started", start: { at: "x", outcome: "all_started", channels: [{ channel: "meta", state: "started" }] } });
     expect(started).toContain("Applies at Start; this plan has started.");
-    expect(started).toMatch(/data-disabled/);
-    const draft = html(plan);
-    expect(draft).not.toContain("Applies at Start; this plan has started.");
-    expect(draft).not.toMatch(/data-disabled/);
+    expect(switchLocked(started)).toBe(true);
+    expect(switchLocked(html({ ...plan, status: "starting" }))).toBe(true);
+    const live = html({ ...plan, status: "start_failed", start: { at: "x", outcome: "rolled_back", channels: [{ channel: "meta", state: "rollback_failed" }] } });
+    expect(switchLocked(live)).toBe(true);
+    const nothing = html({ ...plan, status: "start_failed", start: { at: "x", outcome: "nothing_created", channels: [{ channel: "meta", state: "refused" }] } });
+    expect(switchLocked(nothing)).toBe(false);
+    expect(nothing).not.toContain("Applies at Start; this plan has started.");
+    expect(switchLocked(html(plan))).toBe(false);
+  });
+  it("\u2605a missing excludeRecentBuyers reads as OFF, and with no Instagram or Facebook on the note says nobody is left out", () => {
+    const html = (p: unknown) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={p as never} update={() => {}} /></QueryClientProvider>);
+    const { excludeRecentBuyers: _gone, ...bare } = { ...plan } as Record<string, unknown>;
+    expect(html(bare)).toContain("People who bought recently will see these ads too.");
+    const noMeta = { ...plan, excludeRecentBuyers: true, apps: Object.fromEntries(Object.entries(plan.apps).map(([k, v]) => [k, { ...(v as object), on: k === "google_search" }])) };
+    expect(html(noMeta)).toContain("Nobody is left out: none of this plan&#x27;s channels can take a customer list yet.");
   });
   it("says every ad link is tagged on the landing card", () => {
     const h = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} />);

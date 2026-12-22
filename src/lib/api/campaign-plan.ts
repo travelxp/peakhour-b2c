@@ -123,7 +123,7 @@ export interface CampaignPlan {
   startedByName?: string;
   /** Hold out a region to measure what the ads caused. */
   holdout: boolean;
-  /** Leave out people who bought in the last 30 days. Absent reads as on (the api's default for a new campaign). Applied by Start only, for shoppers who agreed to marketing; today only Instagram and Facebook (Meta) take the customer list, and every other channel says so. Sent only when off. */
+  /** Leave out people who bought in the last 30 days. ABSENT READS AS OFF (an older plan keeps what it was built with); a new plan is created with true, and every save sends the boolean. Applied by Start only, for shoppers who agreed to marketing; today only Instagram and Facebook (Meta) take the customer list, and every other channel says so. */
   excludeRecentBuyers?: boolean;
   overlap: OverlapChoice;
   /** Typed per-channel settings the merchant set, `channelSettings[channel][rowKey]`; the shape of a value is the row's `type` (channel-settings-spec.ts). */
@@ -720,8 +720,8 @@ export function planToBody(plan: CampaignPlan): PlanBody {
     stockGuard: plan.stockGuard,
     ...(plan.stockGuardDays !== undefined ? { stockGuardDays: plan.stockGuardDays } : {}),
     holdout: plan.holdout,
-    // Only an explicit off is sent: on is the api's own default, so a save never writes a field the plan did not choose.
-    ...(plan.excludeRecentBuyers === false ? { excludeRecentBuyers: false } : {}),
+    // ALWAYS THE BOOLEAN: a missing value means OFF (a plan built before the field keeps what it was built with), so the page says which it is on every save.
+    excludeRecentBuyers: plan.excludeRecentBuyers === true,
     overlap: plan.overlap,
     channelSettings: plan.channelSettings,
     productIds: plan.productIds,

@@ -289,6 +289,11 @@ export function describeSet(set: { description?: string; explanation?: string } 
 const WHO_SHOWN = 12;
 
 /** The channels of the plan, by name, that cannot take a customer list yet (everything but Instagram and Facebook). */
+/** Whether an Instagram or Facebook app is on in the plan: the only apps that can take a customer list today. */
+function metaIsOn(plan: CampaignPlan): boolean {
+  return !plan.apps || activeApps(plan).some((k) => settingsChannelForApp(k) === "meta");
+}
+
 function recentBuyerOthers(plan: CampaignPlan): string[] {
   if (!plan.apps) return [];
   return [...new Set(activeApps(plan).map((k) => settingsChannelForApp(k)).filter((c): c is NonNullable<typeof c> => c !== null && c !== "meta").map((c) => channelName(c)))];
@@ -303,7 +308,8 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
   const sets = useAudienceSets({});
   const chosen = new Set(plan.audienceIds);
   // The recent-buyers choice is applied once, at Start: after that the switch only shows what was chosen.
-  const startedAlready = plan.start !== undefined || plan.status === "starting" || plan.status === "started" || plan.status === "start_failed";
+  // Locked while a start is under way or done, or after a failed start that left a campaign that may be live (the api's mayBeLive rule); a start that made nothing can be edited and started again.
+  const startedAlready = plan.status === "starting" || plan.status === "started" || (plan.status === "start_failed" && (plan.start?.channels ?? []).some((c) => c.state === "started" || c.state === "created_paused" || c.state === "rollback_failed"));
   const flip = (id: string) => update({ audienceIds: chosen.has(id) ? plan.audienceIds.filter((x) => x !== id) : [...plan.audienceIds, id] });
   const listed = sets.data?.sets ?? [];
   const choosable = listed.filter(isChoosable);
@@ -355,7 +361,7 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
           </ul>
         ))}
         {moreLine && <p className="text-micro text-muted-foreground">{moreLine}</p>}
-        <PlanRow title="Leave out people who bought in the last 30 days" note={recentBuyersNote(plan.excludeRecentBuyers !== false, recentBuyerOthers(plan))} action={<SwitchControl label="Leave out recent buyers" checked={plan.excludeRecentBuyers !== false} disabled={startedAlready} onChange={(v) => update({ excludeRecentBuyers: v })} />} />
+        <PlanRow title="Leave out people who bought in the last 30 days" note={recentBuyersNote(plan.excludeRecentBuyers === true, recentBuyerOthers(plan), metaIsOn(plan))} action={<SwitchControl label="Leave out recent buyers" checked={plan.excludeRecentBuyers === true} disabled={startedAlready} onChange={(v) => update({ excludeRecentBuyers: v })} />} />
         {startedAlready && <p className="text-micro text-muted-foreground">Applies at Start; this plan has started.</p>}
         <p className="text-sm text-muted-foreground">One description, turned into each channel&rsquo;s own audience. Customer lists are used only for customers who agreed to marketing, and are scrambled before they leave Peakhour.</p>
       </div>
