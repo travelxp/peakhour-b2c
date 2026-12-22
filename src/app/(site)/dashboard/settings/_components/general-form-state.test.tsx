@@ -133,22 +133,61 @@ describe("the Indian number format", () => {
     expect(sent.numberFormat).toBeNull();
     expect(sent.dateFormat).toBe("DD/MM/YYYY");
   });
-  it("with no name on file the number format is never reported as Saved: an error says what to do and nothing is written", async () => {
+  it("with no name on file the business details still save and ONLY the number format is reported: never a false Saved", async () => {
+    h.name = undefined;
+    mount(org());
+    type(nameInput(), "Table Story Kochi");
+    act(() => (host.querySelector('button[role="switch"]') as HTMLButtonElement).click());
+    await act(async () => {
+      save().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(h.put).toHaveBeenCalledWith("/v1/dashboard/org", { name: "Table Story Kochi" });
+    expect(h.updateProfile).not.toHaveBeenCalled();
+    expect(h.toastSuccess).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/business details were saved\. The number format was not: Add your name/);
+  });
+  it("only the number format with no name writes nothing and says why", async () => {
     h.name = undefined;
     mount(org());
     act(() => (host.querySelector('button[role="switch"]') as HTMLButtonElement).click());
     await act(async () => {
       save().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
-    expect(h.updateProfile).not.toHaveBeenCalled();
     expect(h.put).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/^Add your name/);
+  });
+  it("a number format that fails after the business details saved names the part that saved, and a second Save does not send the business details again", async () => {
+    h.updateProfile.mockRejectedValueOnce(new Error("profile down"));
+    mount(org());
+    type(nameInput(), "Table Story Kochi");
+    act(() => (host.querySelector('button[role="switch"]') as HTMLButtonElement).click());
+    await act(async () => {
+      save().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(h.put).toHaveBeenCalledTimes(1);
     expect(h.toastSuccess).not.toHaveBeenCalled();
-    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/Add your name/);
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/business details were saved/);
+    // the baseline moved: the name is no longer pending, only the number format is
+    await act(async () => {
+      save().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(h.put).toHaveBeenCalledTimes(1);
+    expect(h.updateProfile).toHaveBeenCalledTimes(2);
+  });
+  it("the tax number is sent only when the person typed in its field", async () => {
+    mount(org({ invoiceDetails: { legalName: null, taxNumber: "32AAKCT4417M1Z6", taxNumbers: { gstin: "32AAKCT4417M1Z6" }, taxLabel: "GSTIN", billingEmail: null } }));
+    type(nameInput(), "Renamed");
+    await act(async () => {
+      save().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(h.put).toHaveBeenLastCalledWith("/v1/dashboard/org", { name: "Renamed" });
+    type(host.querySelector('input[id$="-taxNumber"]') as HTMLInputElement, "32AAKCT4417M1Z7");
+    expect(save().disabled).toBe(false);
   });
   it("always draws the second street line, and the footer says what applies to all businesses", () => {
     mount(org());
     expect(host.querySelector('input[id$="-street2"]')).not.toBeNull();
-    expect(host.textContent).toContain("Legal name and tax number apply to all your businesses; everything else to Table Story only.");
+    expect(host.textContent).toContain("Legal name applies to all your businesses; everything else to Table Story only.");
   });
   it("switched on sends en-IN", async () => {
     mount(org());

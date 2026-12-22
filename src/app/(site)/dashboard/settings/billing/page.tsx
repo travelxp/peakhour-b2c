@@ -170,9 +170,11 @@ function BillingPageBody() {
   // A failed read is an error with a way to retry, never an empty list or a card that reads as "no add-ons" / "no payment method"
   const readFailed = (summaryQ.isError && !summaryQ.data) || (ordersQ.isError && !ordersQ.data);
   const noTaxNumber = !!rule && !rule.taxId;
-  // a Shopify-billed subscription is cancelled in the Shopify admin (the card says so): nothing here offers to cancel it
-  // Cancel targets the line Peakhour bills (the api names it), even when the card shows a Shopify line; a business whose only line is Shopify's has no key and no button
-  const cancelNote = card?.cancelProductKey && !card.canCancel ? "Only the owner can cancel the subscription." : null;
+  // ★A SHOPIFY-BILLED SUBSCRIPTION IS CANCELLED IN SHOPIFY: this page offers no "Cancel subscription" for it (the card says where). A web-billed add-on beside it cancels from its OWN row on the card.
+  //  The confirm names the exact line being cancelled: the add-on the api targets, else the subscription itself.
+  const canCancelHere = !!card?.cancelProductKey && card.billedBy !== "shopify";
+  const cancelTargetName = card ? card.addOns.find((a) => a.productKey === card.cancelProductKey)?.name ?? card.plan.name : "";
+  const cancelNote = canCancelHere && !card!.canCancel ? "Only the owner can cancel the subscription." : null;
 
   return (
     <PageShell width="narrow">
@@ -245,7 +247,7 @@ function BillingPageBody() {
           <Button disabled={saveProfile.isPending || !changed || manageNote !== null} onClick={save}>
             {saveProfile.isPending ? "Saving" : "Save"}
           </Button>
-          {card?.cancelProductKey ? (
+          {canCancelHere ? (
             <Button variant="ghost" disabled={!card.canCancel || cancel.isPending} title={cancelNote ?? undefined} onClick={() => setConfirming(true)}>
               Cancel subscription
             </Button>
@@ -257,8 +259,8 @@ function BillingPageBody() {
       <ConfirmAction
         open={confirming}
         onOpenChange={setConfirming}
-        title="Cancel your subscription?"
-        what="Your subscription ends and Peakhour pauses: nothing more is charged, the shopper assistant stops answering and nothing new is published. Your data and settings are kept."
+        title={`Cancel ${cancelTargetName || "your subscription"}?`}
+        what="This line ends and Peakhour pauses what it covers: nothing more is charged, the shopper assistant stops answering and nothing new is published. Your data and settings are kept."
         stops={card?.plan.renewsAt ? `You keep everything until ${date(card.plan.renewsAt)}, the end of what you have paid for. Then it stops.` : "At the end of the period you have paid for."}
         cost="Nothing more is charged after that date."
         destructive

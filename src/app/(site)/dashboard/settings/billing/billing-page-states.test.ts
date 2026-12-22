@@ -13,9 +13,10 @@ describe("the billing and settings pages keep loading, empty and error apart", (
     // the error sits in the subscription's own slot, inside the page that still draws the invoice details
     expect(billing).toMatch(/\) : \(\s*<ErrorState what="your subscription"/);
   });
-  it("Cancel follows the api's cancel target, not whether the card shows a Shopify line", () => {
-    expect(billing).toMatch(/card\?\.cancelProductKey \?/);
-    expect(billing).not.toMatch(/shopifyBilled/);
+  it("a Shopify-billed subscription has no Cancel subscription button here; the confirm names the exact line", () => {
+    expect(billing).toMatch(/canCancelHere = !!card\?\.cancelProductKey && card\.billedBy !== "shopify"/);
+    expect(billing).toMatch(/\{canCancelHere \? \(/);
+    expect(billing).toMatch(/title=\{`Cancel \$\{cancelTargetName/);
   });
   it("the settings page draws the form when only the country rules failed, with a notice", () => {
     const page = read("src/app/(site)/dashboard/settings/page.tsx");

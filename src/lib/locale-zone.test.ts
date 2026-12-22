@@ -16,7 +16,7 @@ describe("dates are formatted in the business's zone, never the person's old pre
   });
   it("useLocale binds the business zone", () => {
     const source = readFileSync(resolve(process.cwd(), "src/hooks/use-locale.ts"), "utf8");
-    expect(source).toMatch(/useWhenZone\(\)/);
+    expect(source).toMatch(/useBusinessZoneValue\(\)/);
     expect(source).toMatch(/withBusinessZone\(/);
     expect(source).not.toMatch(/preferences\??\.timezone/);
   });

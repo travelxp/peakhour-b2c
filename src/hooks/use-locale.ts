@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { useWhenZone } from "@/hooks/use-when-zone";
+import { useBusinessZoneValue } from "@/providers/business-zone-provider";
 import { useAuth } from "@/providers/auth-provider";
 import {
   formatDate as _formatDate,
@@ -22,7 +22,8 @@ import {
  */
 export function useLocale() {
   const { user, org } = useAuth();
-  const zone = useWhenZone();
+  // the business zone, resolved ONCE by the dashboard layout's provider (not per component)
+  const zone = useBusinessZoneValue();
   const userPrefs = user?.preferences ?? null;
   // the business zone, never the person's own saved one
   const prefs = useMemo(() => withBusinessZone(userPrefs, zone), [userPrefs, zone]);

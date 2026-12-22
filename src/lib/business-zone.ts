@@ -17,7 +17,8 @@ export function countryDefaultZone(country: string | null | undefined): string |
   return COUNTRY_ZONE[(country ?? "").trim().toUpperCase()] ?? null;
 }
 
-function readable(zone: unknown): zone is string {
+/** Is this a zone name the engine can read? */
+export function isReadableZone(zone: unknown): zone is string {
   if (typeof zone !== "string" || !zone.trim()) return false;
   try {
     new Intl.DateTimeFormat("en", { timeZone: zone.trim() });
@@ -29,9 +30,9 @@ function readable(zone: unknown): zone is string {
 
 /** Business zone, else the country's default, else the browser's, else null (never the signed-in person's own setting). */
 export function resolveBusinessZone(businessZone: string | null | undefined, country: string | null | undefined, browserZone: string | null | undefined): string | null {
-  if (readable(businessZone)) return businessZone.trim();
+  if (isReadableZone(businessZone)) return businessZone.trim();
   const byCountry = countryDefaultZone(country);
-  if (byCountry && MULTI_ZONE.has((country ?? "").trim().toUpperCase()) && readable(browserZone)) return browserZone.trim();
+  if (byCountry && MULTI_ZONE.has((country ?? "").trim().toUpperCase()) && isReadableZone(browserZone)) return browserZone.trim();
   if (byCountry) return byCountry;
-  return readable(browserZone) ? browserZone.trim() : null;
+  return isReadableZone(browserZone) ? browserZone.trim() : null;
 }

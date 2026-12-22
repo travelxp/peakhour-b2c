@@ -31,6 +31,22 @@ const base: GeneralFormValues = {
   whatYouSell: "Kerala spices, spice gift boxes", street: "14/220 Panampilly Avenue", street2: "", city: "Kochi", postalCode: "682036", region: "Kerala", country: "IN",
 };
 
+describe("buildGeneralUpdate and the tax number", () => {
+  it("a number that was only SHOWN is never sent: a country change that swaps in another kind's saved number writes no taxNumber", () => {
+    const gb = { ...base, country: "GB", region: "England", taxNumber: "GB123456789", postalCode: "LS1 1BA" };
+    expect(buildGeneralUpdate(gb, base, false)).not.toHaveProperty("taxNumber");
+    expect(buildGeneralUpdate(gb, base, true)).toHaveProperty("taxNumber", "GB123456789");
+    expect(buildGeneralUpdate({ ...base, taxNumber: "" }, base, true)).toHaveProperty("taxNumber", "");
+  });
+  it("the UK region is optional and free text: Greater London needs no list entry, other countries still hold their list", () => {
+    const UKR = { ...GB, regionOptional: true };
+    const uk = { ...base, country: "GB", region: "Greater London", taxNumber: "", postalCode: "LS1 1BA" };
+    expect(checkGeneralForm(uk, [IN, UKR, US]).region).toBeUndefined();
+    expect(checkGeneralForm({ ...uk, region: "" }, [IN, UKR, US]).region).toBeUndefined();
+    expect(checkGeneralForm({ ...uk, region: "Greater London" }, [IN, GB, US]).region).toMatch(/not a nation/);
+  });
+});
+
 describe("checkGeneralForm", () => {
   it("a name-only save is not blocked by a country that is set while no address is saved", () => {
     const saved = initialGeneralValues({ name: "Table Story", location: { country: "IN" }, address: null });

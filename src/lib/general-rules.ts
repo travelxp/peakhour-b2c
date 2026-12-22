@@ -29,6 +29,8 @@ export interface GeneralCountryRule {
   postalPattern: string;
   regionLabel: string;
   regions: GeneralRegion[];
+  /** The UK: the region may be left out and, when given, is any text (a nation, a county or an area); the list is the usual choices. */
+  regionOptional?: boolean;
   taxId: GeneralTaxId | null;
 }
 
@@ -152,8 +154,9 @@ export function checkGeneralForm(v: GeneralFormValues, rules: readonly GeneralCo
     if (!v.country.trim()) e.country = "Choose a country.";
   }
   if (addressTouched && rule && (anyAddress || v.country.trim())) {
-    if (!v.region.trim()) e.region = `Choose a ${rule.regionLabel.toLowerCase()}.`;
-    else if (!regionOf(rule, v.region)) e.region = `That is not a ${rule.regionLabel.toLowerCase()} of ${rule.name}. Choose a region from the list.`;
+    if (!v.region.trim()) {
+      if (!rule.regionOptional) e.region = `Choose a ${rule.regionLabel.toLowerCase()}.`;
+    } else if (!rule.regionOptional && !regionOf(rule, v.region)) e.region = `That is not a ${rule.regionLabel.toLowerCase()} of ${rule.name}. Choose a region from the list.`;
     // an Indian PIN is six digits: "682 036" is read as 682036 (the api stores it without the space)
     const postal = (rule.code === "IN" ? v.postalCode.replace(/\s+/g, "") : v.postalCode.trim()).toUpperCase();
     if (!postal) e.postalCode = `Enter the ${rule.postalLabel}.`;
@@ -200,7 +203,7 @@ export interface GeneralSource {
   address?: { line1: string; line2?: string; city: string; region?: string; postalCode?: string; country: string } | null;
   canEditGeneral?: boolean;
   contact?: { phone: string | null; phoneMasked: string | null; email: string | null };
-  invoiceDetails?: { legalName: string | null; taxNumber: string | null; taxLabel: string | null; billingEmail: string | null };
+  invoiceDetails?: { legalName: string | null; taxNumber: string | null; taxNumbers?: Record<string, string>; taxLabel: string | null; billingEmail: string | null };
 }
 
 /** The values the form opens with. The website is shown without its https:// (the way the design draws it). */
@@ -230,7 +233,7 @@ export function initialGeneralValues(o: GeneralSource): GeneralFormValues {
  * catalogue re-read from refreshing it). `{}` means nothing to save. "What you sell" is compared as the text the box showed, so a sector that contains a comma is never split by
  * a save that did not touch the box.
  */
-export function buildGeneralUpdate(v: GeneralFormValues, init: GeneralFormValues): Record<string, unknown> {
+export function buildGeneralUpdate(v: GeneralFormValues, init: GeneralFormValues, taxEdited = true): Record<string, unknown> {
   const body: Record<string, unknown> = {};
   const t = (s: string) => s.trim();
   if (t(v.name) !== t(init.name)) body.name = t(v.name);
@@ -238,7 +241,8 @@ export function buildGeneralUpdate(v: GeneralFormValues, init: GeneralFormValues
   if (t(v.legalName) !== t(init.legalName)) body.legalName = t(v.legalName);
   const numberNow = normalizeTaxNumber(v.country, v.taxNumber);
   const numberThen = normalizeTaxNumber(init.country, init.taxNumber);
-  if (numberNow !== numberThen) body.taxNumber = numberNow;
+  // ★ONLY WHAT THE PERSON TYPED: a number that was merely shown (the saved one, or the saved one of the kind a country change switched to) is never sent
+  if (taxEdited && numberNow !== numberThen) body.taxNumber = numberNow;
   const contact: Record<string, string> = {};
   if (t(v.phone) !== t(init.phone)) contact.phone = t(v.phone);
   // trimmed and compared exactly: the api stores the address lower-cased, and a person who only changed its case is making a change

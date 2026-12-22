@@ -24,6 +24,7 @@ import { CommandMenu } from "@/components/molecules/command-menu";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
 import { ConsoleHeader } from "@/components/dashboard/console-header";
 import { AskContextProvider } from "@/providers/ask-context-provider";
+import { BusinessZoneProvider } from "@/providers/business-zone-provider";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -185,6 +186,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
+    <BusinessZoneProvider>
     <AskContextProvider>
     {/* `h-svh` is load-bearing, and it is what makes the `overflow-auto`
         further down actually mean something. SidebarProvider ships
@@ -382,5 +384,6 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
     </SidebarProvider>
     </AskContextProvider>
+    </BusinessZoneProvider>
   );
 }

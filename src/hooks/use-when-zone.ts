@@ -5,7 +5,7 @@ import { deskKeys } from "@/hooks/use-desk-settings";
 import { useDashboardOrg } from "@/hooks/use-dashboard-org";
 import { api } from "@/lib/api";
 import type { TeamZoneResponse } from "@/lib/inbox-desk";
-import { resolveBusinessZone } from "@/lib/business-zone";
+import { isReadableZone, resolveBusinessZone } from "@/lib/business-zone";
 import { useAuth } from "@/providers/auth-provider";
 
 /**
@@ -26,5 +26,7 @@ export function useWhenZone(): string | null {
   const browser = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : null;
   // ★NO "TODAY" UNTIL THE ZONE QUERY SETTLES: a guess made while it loads would be a day off for a business on the other side of the date line, and would then jump
   if (business?._id && q.isPending) return null;
+  // ★AND NOT WHILE THE COUNTRY IS STILL UNKNOWN when the business has no readable zone of its own: the country decides the default, and a guess made before it arrives would flip when it does
+  if (!isReadableZone(q.data?.businessTimeZone) && orgQ.isPending) return null;
   return resolveBusinessZone(q.data?.businessTimeZone, country, browser);
 }

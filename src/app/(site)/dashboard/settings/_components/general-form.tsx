@@ -115,10 +115,13 @@ export function GeneralForm({
   const [v, setV] = useState<GeneralFormValues>(fresh);
   const [seenOrg, setSeenOrg] = useState(org);
   const [zoneEdit, setZoneEdit] = useState<string | null>(null);
+  // ★THE TAX NUMBER IS SENT ONLY WHEN THE PERSON TYPED IN ITS FIELD: a number that was shown (the saved one, or the saved one of another kind after a country change) is never a write
+  const [taxEdited, setTaxEdited] = useState(false);
+  const savedNumbers = useMemo(() => org.invoiceDetails?.taxNumbers ?? {}, [org]);
   const [indianEdit, setIndianEdit] = useState<boolean | null>(null);
   if (seenOrg !== org) {
     setSeenOrg(org);
-    const untouched = !hasChanges(v, init) && zoneEdit === null && indianEdit === null;
+    const untouched = !hasChanges(v, init) && zoneEdit === null && indianEdit === null && !taxEdited;
     if (untouched) {
       setInit(fresh);
       setV(fresh);
@@ -141,22 +144,27 @@ export function GeneralForm({
   // a zone only WORKED OUT (nobody chose it) is pinned by choosing it: picking the one shown counts as a change
   const zoneDirty = canEdit && zoneEdit !== null && (zoneEdit !== savedZone || !zoneChosen);
   const prefsDirty = indianEdit !== null && indianEdit !== savedIndian;
-  const update = useMemo(() => buildGeneralUpdate(v, init), [v, init]);
+  const update = useMemo(() => buildGeneralUpdate(v, init, taxEdited), [v, init, taxEdited]);
   const dirty = Object.keys(update).length > 0 || zoneDirty || prefsDirty;
 
   const rule = ruleFor(rules, v.country);
   const id = (f: GeneralField) => `${uid}-${f}`;
   const set = (f: GeneralField, value: string) => {
+    if (f === "taxNumber") setTaxEdited(true);
     setV((x) => ({ ...x, [f]: value }));
     if (errors[f]) setErrors((e) => ({ ...e, [f]: undefined }));
   };
   const changeCountry = (code: string) => {
     const next = ruleFor(rules, code);
-    setV((x) => {
-      const sameKind = ruleFor(rules, x.country)?.taxId?.kind === next?.taxId?.kind;
-      // another country has another list of states and another kind of tax number: neither carries over
-      return { ...x, country: code, region: next && regionOf(next, x.region) ? x.region : "", taxNumber: sameKind ? x.taxNumber : "" };
-    });
+    const sameKind = ruleFor(rules, v.country)?.taxId?.kind === next?.taxId?.kind;
+    // another country has another list of states and another kind of tax number: the typed one does not carry over, and the field shows what THIS business has saved for the new kind
+    if (!sameKind) setTaxEdited(false);
+    setV((x) => ({
+      ...x,
+      country: code,
+      region: next && regionOf(next, x.region) ? x.region : "",
+      taxNumber: sameKind ? x.taxNumber : next?.taxId ? savedNumbers[next.taxId.field] ?? "" : "",
+    }));
     setErrors((e) => ({ ...e, country: undefined, region: undefined, postalCode: undefined, taxNumber: undefined }));
   };
   // a saved country outside the four stays choosable, as what it is
@@ -174,40 +182,55 @@ export function GeneralForm({
       root.current?.querySelector<HTMLElement>(`[id="${id(bad)}"]`)?.focus();
       return;
     }
-    // ★NEVER A FALSE "Saved": the number format is saved with the person's profile, which the api only takes with their name. Without one, say so before anything is written.
-    if (prefsDirty && !user?.name) {
-      setFailure("Add your name under Account first, then save the number format.");
-      return;
-    }
     setSaving(true);
+    // WHICH PART SAVED is told when one does not: the business's own write comes first, and once it has landed the baseline moves (so a second Save sends only what is left) and the shared reads are refreshed
+    let businessSaved = false;
     try {
       const business = canEdit ? { ...update, ...(zoneDirty ? { timeZone: zone } : {}) } : {};
-      if (Object.keys(business).length > 0) await api.put("/v1/dashboard/org", business);
-      if (prefsDirty && user?.name) {
-        await updateProfile({
-          name: user.name,
-          preferences: {
-            ...(user.preferences ?? {}),
-            // ★SWITCHING IT OFF SENDS null: an absent key would be dropped on the wire and the spread above would put the stored en-IN straight back
-            numberFormat: indian ? INDIAN_NUMBER_FORMAT : user.preferences?.numberFormat === INDIAN_NUMBER_FORMAT ? null : user.preferences?.numberFormat,
-          },
-        });
-        await refreshUser();
-        setIndianEdit(null);
+      if (Object.keys(business).length > 0) {
+        await api.put("/v1/dashboard/org", business);
+        businessSaved = true;
+        setInit(v);
+        setTaxEdited(false);
+        if (zoneDirty) {
+          // the business's zone is the team clock: Create and the Inbox read it again
+          await queryClient.invalidateQueries({ queryKey: deskKeys.zone(biz?._id ?? "none") });
+          setZoneEdit(null);
+        }
+        await queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === DASHBOARD_ORG_KEY });
+        await queryClient.invalidateQueries({ queryKey: ["/v1/billing/profile"] });
       }
-      if (zoneDirty) {
-        // the business's zone is the team clock: Create and the Inbox read it again
-        await queryClient.invalidateQueries({ queryKey: deskKeys.zone(biz?._id ?? "none") });
-        setZoneEdit(null);
+      let prefsProblem: string | null = null;
+      if (prefsDirty) {
+        // ★NEVER A FALSE "Saved": the number format is saved with the person's profile, which the api only takes with their name. Without one the business details above are still saved, and ONLY this is reported.
+        if (!user?.name) prefsProblem = "Add your name under Account first, then save the number format.";
+        else {
+          try {
+            await updateProfile({
+              name: user.name,
+              preferences: {
+                ...(user.preferences ?? {}),
+                // ★SWITCHING IT OFF SENDS null: an absent key would be dropped on the wire and the spread above would put the stored en-IN straight back
+                numberFormat: indian ? INDIAN_NUMBER_FORMAT : user.preferences?.numberFormat === INDIAN_NUMBER_FORMAT ? null : user.preferences?.numberFormat,
+              },
+            });
+            await refreshUser();
+            setIndianEdit(null);
+          } catch (err) {
+            prefsProblem = err instanceof ApiError ? err.message : "The number format could not be saved. Try again in a moment.";
+          }
+        }
       }
-      // the shared read (the plan badge, the billing page, this page) is refreshed; the parent remounts the form with what was saved
-      await queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === DASHBOARD_ORG_KEY });
-      await queryClient.invalidateQueries({ queryKey: ["/v1/billing/profile"] });
+      if (prefsProblem) {
+        setFailure(businessSaved ? `Your business details were saved. The number format was not: ${prefsProblem}` : prefsProblem);
+        return;
+      }
       toast.success("Saved");
       onSaved();
     } catch (err) {
-      // what the api said, in its words; what was saved before the failure shows after a reload
-      setFailure(err instanceof ApiError ? err.message : "Could not save. Try again in a moment.");
+      // what the api said, in its words; a part that was saved before the failure is named
+      const said = err instanceof ApiError ? err.message : "Could not save. Try again in a moment.";
+      setFailure(businessSaved ? `Your business details were saved, but the rest was not: ${said}` : said);
     } finally {
       setSaving(false);
     }
@@ -291,7 +314,7 @@ export function GeneralForm({
                 <Field
                   id={id("taxNumber")}
                   label={taxId?.label ?? "Tax number"}
-                  hint={taxId ? `${taxId.hint} Used on invoices for all your businesses.` : "Choose the country below to see which number applies."}
+                  hint={taxId ? `${taxId.hint} Used on invoices for ${businessName}.` : "Choose the country below to see which number applies."}
                   error={errors.taxNumber}
                 >
                   <Input
@@ -347,7 +370,7 @@ export function GeneralForm({
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field id={id("region")} label={rule?.regionLabel ?? "State"} error={errors.region}>
-                {rule ? (
+                {rule && !rule.regionOptional ? (
                   <Select value={regionOf(rule, v.region)?.name ?? ""} onValueChange={(x) => set("region", x)} disabled={ro}>
                     <SelectTrigger id={id("region")} aria-invalid={!!errors.region} aria-describedby={describedBy(id("region"), errors.region)}>
                       <SelectValue placeholder={`Choose a ${rule.regionLabel.toLowerCase()}`} />
@@ -361,7 +384,16 @@ export function GeneralForm({
                     </SelectContent>
                   </Select>
                 ) : (
-                  <Input id={id("region")} value={v.region} disabled={ro || !v.country} maxLength={120} autoComplete="address-level1" onChange={(e) => set("region", e.target.value)} />
+                  <>
+                    <Input id={id("region")} value={v.region} disabled={ro || !v.country} maxLength={120} autoComplete="address-level1" list={rule?.regionOptional ? `${id("region")}-list` : undefined} placeholder={rule?.regionOptional ? "Optional" : undefined} onChange={(e) => set("region", e.target.value)} />
+                    {rule?.regionOptional ? (
+                      <datalist id={`${id("region")}-list`}>
+                        {rule.regions.map((r) => (
+                          <option key={r.code} value={r.name} />
+                        ))}
+                      </datalist>
+                    ) : null}
+                  </>
                 )}
               </Field>
               <Field id={id("country")} label="Country" error={errors.country}>
@@ -417,7 +449,7 @@ export function GeneralForm({
           <Button type="submit" disabled={saving || !dirty || (ro && !prefsDirty)}>
             {saving ? "Saving" : "Save"}
           </Button>
-          <span className="text-xs text-muted-foreground">Legal name and tax number apply to all your businesses; everything else to {businessName} only.</span>
+          <span className="text-xs text-muted-foreground">Legal name applies to all your businesses; everything else to {businessName} only.</span>
         </div>
       </form>
       <ConfirmAction

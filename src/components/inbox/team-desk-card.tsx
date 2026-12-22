@@ -467,7 +467,7 @@ export function TeamDeskCard({ role }: { role: string | null }) {
   const topics = useMemo(() => (insights.data?.items ?? []).map((i) => ({ key: i.key, title: i.title })), [insights.data]);
   const canEdit = canManageDesk(role);
   // ★DEFAULTS TO THE BUSINESS'S zone (Settings > General), then its country's, then the browser's, for team hours that have set none: there is no personal zone
-  const fallbackZone = useWhenZone() ?? "UTC";
+  const zone = useWhenZone();
   const [edited, setEdited] = useState<DeskForm | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tagError, setTagError] = useState<string | null>(null);
@@ -476,9 +476,10 @@ export function TeamDeskCard({ role }: { role: string | null }) {
 
   const data = settings.data;
   if (settings.isError) return <p className="text-sm text-muted-foreground">Couldn&apos;t load the team desk settings. Reload the page to try again.</p>;
-  if (!data) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  // ★NO HOURS FORM UNTIL THE ZONE IS KNOWN, when the team has none saved: the form would open on a guess ("UTC") that a save could then store as the team's
+  if (!data || (zone === null && !data.settings.hours?.timezone)) return <p className="text-sm text-muted-foreground">Loading…</p>;
   // once the teammates are known, a saved name that is no longer one of them is not shown or sent
-  const base = formFromSettings(data.settings, fallbackZone);
+  const base = formFromSettings(data.settings, zone ?? data.settings.hours?.timezone ?? "");
   const form = team.data ? pruneAvailable(edited ?? base, team.data.team) : (edited ?? base);
 
   async function onSave() {
