@@ -27,6 +27,8 @@ export function GoogleRemoveCampaign({ id, name, canSpend, removed }: { id: stri
       setAsking(false);
       // Nothing read before the remove is shown again.
       qc.removeQueries({ queryKey: ["growth-campaign-detail"] });
+      // ★The removal is a logged change (round 14): its Changes list is read again, by name, not only through the "growth" sweep below.
+      void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] });
       void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("growth") });
       router.push(CAMPAIGNS_ROUTE);
     },
@@ -34,6 +36,7 @@ export function GoogleRemoveCampaign({ id, name, canSpend, removed }: { id: stri
       toast.error(googleAdsErrorMessage(err, "Google Ads didn't remove the campaign. Try again in a moment."));
       // It may have landed: read the campaign again.
       void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] });
+      void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] });
     },
   });
   if (removed) return null;

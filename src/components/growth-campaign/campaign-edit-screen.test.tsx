@@ -24,10 +24,12 @@ const h = vi.hoisted(() => ({
   changesFail: false,
   authLoading: false,
   zoneUnknown: false,
+  zoneStatus: "" as string,
   refreshUser: vi.fn(),
+  zoneRetry: vi.fn(),
 }));
 
-vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata", useBusinessZoneOrUnknown: () => (h.zoneUnknown ? undefined : "Asia/Kolkata") }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata", useCampaignZone: () => { const z: string | undefined = (h.zoneUnknown ? undefined : "Asia/Kolkata"); return { zone: z, status: h.zoneStatus || (z ? "ready" : "loading"), retry: h.zoneRetry }; } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
 vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => h.canSpend }));
 vi.mock("./use-can-pause", async (orig) => ({ ...(await orig<typeof import("./use-can-pause")>()), useCanPause: () => true }));
@@ -216,6 +218,24 @@ describe("★CAMPDET round 13: the Changes tab with no business", () => {
     expect(text()).toContain("Loading the changes");
     expect(text()).not.toContain("No business is selected");
   });
+  it("★★a zone read that FAILED is an error with a retry, and no changes are dated", async () => {
+    h.noBiz = false; h.zoneStatus = "failed"; h.zoneRetry.mockReset();
+    h.changes = [{ id: "e1", source: "person", kind: "edit", at: "2026-12-20T10:00:00Z", mine: true, changes: [{ setting: "dailyBudget", label: "Daily budget", from: 100, to: 200 }], relearn: false, partial: false, undone: false, undoable: false }];
+    await mount();
+    expect(text()).toContain("business time zone");
+    expect(text()).not.toContain("Daily budget");
+    const retry = [...document.querySelectorAll("button")].find((b) => /retry|try again/i.test(b.textContent ?? ""));
+    await act(async () => { retry!.click(); });
+    expect(h.zoneRetry).toHaveBeenCalled();
+    h.zoneStatus = ""; h.changes = [];
+  });
+  it("★★a business with NO zone is asked to pick one, and no changes are dated", async () => {
+    h.noBiz = false; h.zoneStatus = "unset";
+    await mount();
+    expect(text()).toContain("Pick your business time zone");
+    expect(document.querySelector("[data-slot=zone-unset] a")?.getAttribute("href")).toBe("/dashboard/settings");
+    h.zoneStatus = "";
+  });
   it("a failed read shows its error even while the zone is unknown", async () => {
     h.noBiz = false; h.changesFail = true;
     await mount();
@@ -223,11 +243,11 @@ describe("★CAMPDET round 13: the Changes tab with no business", () => {
     expect(text()).not.toContain("Loading the changes");
     h.changesFail = false;
   });
-  it("★an edit whose answer never came shows (not confirmed)", async () => {
+  it("★an edit whose answer never came shows Not confirmed", async () => {
     h.zoneUnknown = false; h.noBiz = false;
     h.changes = [{ id: "e1", source: "person", kind: "edit", at: "2026-12-20T10:00:00Z", mine: true, changes: [{ setting: "dailyBudget", label: "Daily budget", from: 100, to: 200, unconfirmed: true }], relearn: false, partial: false, undone: false, undoable: false }];
     await mount();
-    expect(text()).toContain("(not confirmed)");
+    expect(text()).toContain("Not confirmed");
     h.changes = [];
   });
 });

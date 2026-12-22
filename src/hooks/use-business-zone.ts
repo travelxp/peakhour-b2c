@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { onlineManager, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
@@ -35,22 +35,22 @@ export function useBusinessZone(): string {
   return useBusinessZoneState().zone ?? teamTimeZone();
 }
 
+/** One stable subscription for the online flag (a new function each render would resubscribe every time). */
+const subscribeOnline = (cb: () => void) => onlineManager.subscribe(cb);
+const isOnline = () => onlineManager.isOnline();
+
+export type CampaignZone = { zone: string | undefined; status: "loading" | "ready" | "failed" | "unset"; retry: () => void };
+
 /**
- * The business's own zone for a page that DATES a line and must not guess a day from the held zone in the meantime (the campaign page): `undefined` until the answer is final, then the zone,
- * or the held zone when the read finally failed or the business has none (shown as such by the screens). ★No business once sign-in has settled is NOT a wait: the caller (the campaign page)
- * shows an error with a retry for it; only sign-in still loading is unknown.
+ * ★THE CAMPAIGN PAGE DATES A LINE ONLY IN THE BUSINESS'S OWN ZONE (round 14): never the held zone (UTC, India time), never the browser's. `zone` is set only when the api named one (status
+ * "ready"); while the answer is on its way it is "loading"; a read that failed (or cannot be made, offline) is "failed" with a `retry`; a business with no zone is "unset" (the person must pick
+ * one). The caller shows no day in the last three states. No business is not a state here: the page checks sign-in itself.
  */
-export function useBusinessZoneOrUnknown(): string | undefined {
+export function useCampaignZone(): CampaignZone {
   const s = useBusinessZoneState();
-  const { business } = useAuth();
-  const biz = business?._id;
-  // Offline, the read is paused and would never answer: that is final too (the held zone), as before.
-  const online = useSyncExternalStore(onlineManager.subscribe.bind(onlineManager), () => onlineManager.isOnline(), () => true);
-  // ★UNKNOWN ONLY UNTIL THE ANSWER IS FINAL, AND NEVER AGAIN FOR THAT BUSINESS: a page that settled (even offline, on the held zone) must not flip when the device comes back and the read starts.
-  const [settledFor, setSettledFor] = useState<string | null>(null);
-  const final = Boolean(biz) && (s.ready || s.failed || s.unset || !online);
-  const key = biz ?? "none";
-  if (final && settledFor !== key) setSettledFor(key);
-  if (!final && settledFor !== key) return undefined;
-  return s.zone ?? teamTimeZone();
+  const online = useSyncExternalStore(subscribeOnline, isOnline, () => true);
+  if (s.ready) return { zone: s.zone ?? undefined, status: "ready", retry: s.retry };
+  if (s.unset) return { zone: undefined, status: "unset", retry: s.retry };
+  if (s.failed || !online) return { zone: undefined, status: "failed", retry: s.retry };
+  return { zone: undefined, status: "loading", retry: s.retry };
 }

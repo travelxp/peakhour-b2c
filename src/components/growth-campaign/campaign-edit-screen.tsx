@@ -18,7 +18,7 @@ import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { Button } from "@/components/ui/button";
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { useOptionalAuth } from "@/providers/auth-provider";
-import { useBusinessZoneOrUnknown } from "@/hooks/use-business-zone";
+import { useCampaignZone, type CampaignZone } from "@/hooks/use-business-zone";
 import { actionRows, canResume, plusIf, spentLine, statusLine, statusWord, tabCount } from "@/lib/campaign-page-words";
 import { googleAdsApi } from "@/lib/api/google-ads";
 import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
@@ -166,7 +166,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
   const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
   // The business's zone is unknown until it is read: no day is shown from a guessed zone, and the Changes tab's times wait for it.
-  const zone = useBusinessZoneOrUnknown();
+  const zoneRead = useCampaignZone();
+  const zone = zoneRead.zone;
   // ★NO BUSINESS ONCE SIGN-IN HAS SETTLED IS AN ANSWER, NOT A WAIT (round 13): the zone can never arrive, so the Changes tab says so with a retry. Only sign-in still loading is unknown.
   const auth = useOptionalAuth();
   const noBusiness = auth !== null && !auth.isLoading && !auth.business?._id;
@@ -309,7 +310,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
       {shown === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
       {shown === "ads" && detail.channel === "google" && !detail.pauseOnly && <GoogleAdsTab detail={detail} canSpend={canSpend === true} manager={manager.name} managerUrl={manager.url} onChanged={refetch} />}
       {shown === "ads" && detail.channel !== "meta" && detail.channel !== "google" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
-      {shown === "changes" && <ChangesTab detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} plan={fromPlan} zone={zone} noBusiness={noBusiness} onRetryBusiness={() => void auth?.refreshUser?.()} />}
+      {shown === "changes" && <ChangesTab detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} plan={fromPlan} zone={zone} zoneRead={zoneRead} noBusiness={noBusiness} onRetryBusiness={() => void auth?.refreshUser?.()} />}
 
       <ConfirmAction
         open={reviewing}
@@ -640,7 +641,7 @@ function undoKeywordWords(from: unknown, to: unknown): string {
   ].filter(Boolean).join(" ");
 }
 
-function ChangesTab({ detail, money, manager, canUndo, plan, zone, noBusiness, onRetryBusiness }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined; zone: string | undefined; noBusiness?: boolean; onRetryBusiness?: () => void }) {
+function ChangesTab({ detail, money, manager, canUndo, plan, zone, zoneRead, noBusiness, onRetryBusiness }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined; zone: string | undefined; zoneRead?: CampaignZone; noBusiness?: boolean; onRetryBusiness?: () => void }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
   const [undoing, setUndoing] = React.useState<ChangeEntry | null>(null);
@@ -653,6 +654,9 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone, noBusiness, o
   // A failed read comes first: it is never hidden behind the wait for the zone.
   if (q.isError) return <ErrorState what="the changes" reason={q.error instanceof Error ? q.error.message : undefined} onRetry={() => void q.refetch()} />;
   if (zone === undefined && noBusiness) return <ErrorState what="the changes" reason="No business is selected, so their times cannot be dated." onRetry={() => onRetryBusiness?.()} />;
+  // ★NEVER A DAY IN A STAND-IN ZONE (round 14): a zone read that failed is an error with a retry, and a business with no zone is asked to pick one.
+  if (zone === undefined && zoneRead?.status === "failed") return <ErrorState what="the business time zone" reason="The changes are dated in your business time zone, which could not be read." onRetry={() => zoneRead.retry()} />;
+  if (zone === undefined && zoneRead?.status === "unset") return <section className="space-y-2 rounded-lg border bg-card p-4" data-slot="zone-unset"><h2 className="font-display text-base font-semibold">Pick your business time zone</h2><p className="text-sm text-muted-foreground">The changes are dated in your business time zone, and none is set yet. <Link className="underline" href="/dashboard/settings">Pick it in Settings</Link>.</p></section>;
   if (q.isPending || zone === undefined) return <LoadingState shape="list" label="Loading the changes" />;
   const list = q.data.entries;
   // The business's own day and hour, never the browser's.
@@ -676,7 +680,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone, noBusiness, o
               <div className="flex flex-wrap items-center gap-2">
                 <b>{e.kind === "undo" ? `${whoOf(e)} undid a change` : e.kind === "action" ? `${whoOf(e)} ${(e.changes[0]?.label ?? "made a change").replace(/^./, (ch) => ch.toLowerCase())}` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}${e.adSetId ? ` on ad set ${detail.adSets?.find((s) => s.id === e.adSetId)?.name ?? "(not listed here)"}` : ""}`}</b>
                 <span className="text-micro text-muted-foreground">{when(e.at)}</span>
-                {e.changes.some((c) => c.unconfirmed) && <StatusPill tone="med">(not confirmed)</StatusPill>}
+                {e.changes.some((c) => c.unconfirmed) && <StatusPill tone="med">Not confirmed</StatusPill>}
                 {e.relearn && <StatusPill tone="learn">Restarts learning</StatusPill>}
                 {e.partial && <StatusPill tone="med">Only part was saved</StatusPill>}
                 {e.undone && <StatusPill tone="med">Undone</StatusPill>}

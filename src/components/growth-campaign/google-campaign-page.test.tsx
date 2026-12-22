@@ -30,7 +30,7 @@ const h = vi.hoisted(() => ({
   undo: vi.fn(),
 }));
 
-vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata", useBusinessZoneOrUnknown: () => "Asia/Kolkata" }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata", useCampaignZone: () => { const z: string | undefined = "Asia/Kolkata"; return { zone: z, status: z ? "ready" : "loading", retry: () => undefined }; } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (...a: unknown[]) => h.push(...a), replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
 vi.mock("@/providers/auth-provider", () => {
   const v = { business: { _id: "B1" }, org: { _id: "O1" }, orgs: [{ _id: "O1", role: "owner" }] };
@@ -333,12 +333,12 @@ describe("Google campaign page: Changes and remove", () => {
     const row = (id: string, extra: Record<string, unknown>) => ({ id, source: "person", kind: "action", at: "2026-12-14T10:00:00Z", userId: "u", relearn: false, partial: false, undone: false, undoable: false, changes: [{ setting: "keywordStatus", label: "Paused a keyword", to: "PAUSED", ...extra }] });
     h.changes = [row("a1", { unconfirmed: true })];
     await mount();
-    expect(text()).toContain("(not confirmed)");
+    expect(text()).toContain("Not confirmed");
     act(() => root?.unmount());
     document.body.replaceChildren();
     h.changes = [row("a2", {})];
     await mount();
-    expect(text()).not.toContain("(not confirmed)");
+    expect(text()).not.toContain("Not confirmed");
   });
   it("★the live targeting is read only while Settings is open, and the account comes from the campaign, not a list read", async () => {
     h.tab = "ads";
@@ -365,10 +365,14 @@ describe("Google campaign page: Changes and remove", () => {
     await act(async () => { go().click(); });
     await flush();
     expect(h.removeCampaign).not.toHaveBeenCalled();
+    const invalidated = vi.spyOn(QueryClient.prototype, "invalidateQueries");
     await type(input(/type linen to confirm/i)!, "Linen");
     await act(async () => { go().click(); });
     await flush();
     expect(h.removeCampaign).toHaveBeenCalledWith("c1", "Linen");
+    // ★The removal is a logged change: its Changes list is invalidated by name.
+    expect(invalidated.mock.calls.some(([f]) => JSON.stringify((f as { queryKey?: unknown } | undefined)?.queryKey) === JSON.stringify(["growth-campaign-changes"]))).toBe(true);
+    invalidated.mockRestore();
     expect(h.removeCampaign.mock.calls[0]![1]).toBe("Linen");
     expect(h.push).toHaveBeenCalledWith("/dashboard/growth/campaigns");
   });

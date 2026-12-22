@@ -95,10 +95,14 @@ describe("★CAMPDET round 13: LinkedIn spend that was never read is not zero", 
     vi.doMock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: { managedCampaigns: async () => ({ campaigns: [
       { _id: "never", name: "N", status: "active", currency: "INR", budget: { spent: 0 } },
       { _id: "nostamp", name: "S", status: "active", currency: "INR", budget: { spent: 0 }, performance: { spend: 0 } },
+      { _id: "nospend", name: "Z", status: "active", currency: "INR", budget: { spent: 500 }, performance: { lastUpdated: "2026-12-20T00:00:00Z" } },
       { _id: "synced", name: "Y", status: "active", currency: "INR", budget: { spent: 0 }, performance: { spend: 0, lastUpdated: "2026-12-20T00:00:00Z" } },
     ] }) } }));
     const { loadLinkedIn } = await import("./use-campaign-detail");
     for (const id of ["never", "nostamp"]) { const d = await loadLinkedIn(id); expect([id, d!.spendUnread, d!.spent]).toEqual([id, true, undefined]); }
+    // Synced, but it reported no spend: not read, and never the budget's own `spent`.
+    const nospend = await loadLinkedIn("nospend");
+    expect([nospend!.spendUnread, nospend!.spent]).toEqual([true, undefined]);
     const ok = await loadLinkedIn("synced");
     expect([ok!.spendUnread, ok!.spent]).toEqual([undefined, 0]);
   });

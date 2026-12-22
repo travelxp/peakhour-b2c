@@ -29,7 +29,7 @@ vi.mock("@/providers/auth-provider", () => {
   return { useAuth: () => v, useOptionalAuth: () => v };
 });
 vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => true }));
-vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => h.zone ?? "Asia/Kolkata", useBusinessZoneOrUnknown: () => h.zone }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => h.zone ?? "Asia/Kolkata", useCampaignZone: () => { const z: string | undefined = h.zone; return { zone: z, status: z ? "ready" : "loading", retry: () => undefined }; } }));
 vi.mock("./use-can-pause", async (orig) => ({ ...(await orig<typeof import("./use-can-pause")>()), useCanPause: () => true }));
 vi.mock("@/hooks/use-channel-settings-spec", () => ({ useChannelSettingsSpec: () => ({ spec: {}, isPending: false, isError: false, refetch: () => undefined }) }));
 vi.mock("./use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [], ready: true }) }));

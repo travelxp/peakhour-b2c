@@ -33,7 +33,7 @@ export function statusWord(raw: unknown): string | undefined {
   if (["paused", "pause", "disable", "disabled", "campaign_paused", "adset_paused", "ad_paused", "status_disable", "campaign_status_disable", "adgroup_status_disable"].includes(k)) return "Paused";
   if (["removed", "deleted", "archived"].includes(k)) return "Removed";
   if (k === "draft") return "Not started";
-  // A campaign Peakhour sent for review (our own `review` status) is waiting on the channel, like Meta's in_process: it is not offered Resume.
+  // A campaign Peakhour sent for review (our own `review` status) is waiting on the channel, like Meta's in_process. It reads "In review"; Resume is still offered (canResume: every status that is not running, ended or deleted), and the channel refuses what it cannot do.
   if (k === "review") return "In review";
   if (k === "completed") return "Finished";
   // Meta's and LinkedIn's own words for a status that is neither running nor paused.
