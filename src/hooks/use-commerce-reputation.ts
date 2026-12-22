@@ -70,9 +70,9 @@ export function useReviewsSummary() {
 export function useReviewsList(filter: ReviewListFilter = "needs_response") {
   const store = useActiveStore();
   const { isAuthenticated, org } = useAuth();
-  return useQuery<{ items: ReviewListItem[] }>({
+  return useQuery<{ items: ReviewListItem[]; total?: number }>({
     queryKey: [LIST_KEY, org?._id ?? null, filter, store.merchantId ?? null],
-    queryFn: () => api.get<{ items: ReviewListItem[] }>(store.path(`/v1/commerce/reviews/list?filter=${filter}`)),
+    queryFn: () => api.get<{ items: ReviewListItem[]; total?: number }>(store.path(`/v1/commerce/reviews/list?filter=${filter}`)),
     enabled: isAuthenticated && !!org?._id,
     staleTime: 5 * 60_000,
     retry: false,

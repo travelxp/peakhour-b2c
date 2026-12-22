@@ -12,6 +12,8 @@ export const codOrdersPaths = {
   page: (win: number | { from: string; to: string }) => `${BASE}/page?${typeof win === "number" ? `days=${win}` : `from=${encodeURIComponent(win.from)}&to=${encodeURIComponent(win.to)}`}`,
   table: (filter: CodOrdersFilter, cursor?: string | null) => `${BASE}/table?filter=${encodeURIComponent(filter)}&limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
   onHold: `${BASE}/on-hold`,
+  /** One order of this store by id, whatever list it would be on (the Inbox's "Open order" link). 404 = gone or not this store's. */
+  order: (id: string) => `${BASE}/order/${encodeURIComponent(id)}`,
   writes: `${BASE}/writes`,
   releaseHold: (id: string) => `${BASE}/${encodeURIComponent(id)}/release-hold`,
   cancel: (id: string) => `${BASE}/${encodeURIComponent(id)}/cancel`,
