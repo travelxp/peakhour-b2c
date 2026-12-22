@@ -3,11 +3,11 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, newActionKey } from "@/lib/api";
+import { ApiError, api, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
-import { composeFailure } from "@/lib/api/commerce-offers-compose";
+import { alreadyPaid, composeFailure } from "@/lib/api/commerce-offers-compose";
 import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
 import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type IdeaCheck, type OfferReach, type OffersData } from "@/lib/api/commerce-offers";
 
@@ -170,6 +170,11 @@ export function useComposeRefine() {
   });
 }
 
+/** A row exists for the answer's session (so it must not be abandoned). */
+function hasRow(r: ComposeApproved): boolean {
+  return r.start?.approved === true || !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined || alreadyPaid(r);
+}
+
 /** The approve answer for a card that is gone: a toast naming the Peaks and the outcome, decided from `start.liveState` first like the card is. */
 export function toastApproveAnswer(r: ComposeApproved) {
   const peaks = r.charged === true && typeof r.peaks === "number" && r.peaks > 0 ? ` ${r.peaks} Peaks used.` : "";
@@ -177,6 +182,9 @@ export function toastApproveAnswer(r: ComposeApproved) {
   if (ls === "completed") return void toast.success(`This offer has already finished.${peaks}`);
   if (ls === "setting_up") return void toast.success(`Offer approved.${peaks} Setting up in Shopify… Check Offers › Running to see where it stands.`);
   if (ls === "live" || ls === "scheduled") return void toast.success(`Offer approved.${peaks} Check Offers › Running to see where it stands.`);
+  const st = r.start?.status;
+  if (st === "rejected" || st === "expired") return void toast.warning(`Not started. ${r.start?.message ?? ""}${peaks}`.replace(/\s+/g, " ").trim());
+  if (st === "approved") return void toast.warning(`Approved, but not set up. ${r.start?.message ?? "Check Offers › Running to see where it stands."}${peaks}`);
   if (ls === "not_live") {
     if (r.start?.retrying === true) return void toast.warning(`Approved, but not set up. ${r.start.message ?? "Check Offers › Running to see where it stands."}${peaks}`);
     if (r.start?.approved === true) return void toast.warning(`Approved, but Shopify could not set it up. ${r.start.message ?? (r.start.campaignId ? "Check Offers › Ended to see it." : "Nothing more is charged.")}${peaks}`);
@@ -188,10 +196,23 @@ export function toastApproveAnswer(r: ComposeApproved) {
 }
 
 /** Approve: the only charge, under the signed quote the preview carried (`x-peaks-quote`), once per press (`Idempotency-Key`). Refreshes the lists when it has answered. */
+/** The card is gone and the answer is in: the toast, and the session is closed when nothing was saved. */
+export function goneApproveSuccess(r: ComposeApproved, sessionId: string, abandon: (sessionId: string) => void) {
+  toastApproveAnswer(r);
+  if (!hasRow(r)) abandon(sessionId);
+}
+/** The card is gone and the press failed: the sentence, and the session is closed after a definitive refusal (a lost reply, a duplicate or an approved session may be saved, so those are left alone). */
+export function goneApproveError(e: unknown, sessionId: string, abandon: (sessionId: string) => void) {
+  toast.error(composeFailure(e));
+  const refused = e instanceof ApiError && e.status >= 400 && e.status < 500 && !["ALREADY_APPROVED", "APPROVAL_IN_PROGRESS", "DUPLICATE_REQUEST"].includes(e.code ?? "");
+  if (refused) abandon(sessionId);
+}
+
 export function useComposeApprove() {
   const store = useActiveStore();
   const refresh = useRefreshAfterWrite();
   // the card is gone (the store or business was switched mid-press): the answer still reaches the merchant, as a toast naming the Peaks and the outcome
+  const abandon = (sessionId: string) => void api.post(store.path(offerPaths.composeAbandon), { sessionId }).catch(() => undefined);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -202,11 +223,11 @@ export function useComposeApprove() {
   return useMutation<ComposeApproved, Error, { sessionId: string; quoteToken: string | null; seenConflictIds: string[]; /** SO6: a retry reuses its own key so the press is one press */ actionKey?: Record<string, string> }>({
     mutationFn: ({ sessionId, quoteToken, seenConflictIds, actionKey }) =>
       api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...(actionKey ?? newActionKey()), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
-    onSuccess: (r) => {
-      if (!alive.current) toastApproveAnswer(r);
+    onSuccess: (r, v) => {
+      if (!alive.current) goneApproveSuccess(r, v.sessionId, abandon);
     },
-    onError: (e) => {
-      if (!alive.current) toast.error(composeFailure(e));
+    onError: (e, v) => {
+      if (!alive.current) goneApproveError(e, v.sessionId, abandon);
     },
     onSettled: refresh,
   });

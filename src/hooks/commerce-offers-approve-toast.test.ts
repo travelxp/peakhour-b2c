@@ -3,11 +3,15 @@ import { describe, it, expect, vi } from "vitest";
 /** A store or business switch while Approve is in flight unmounts the card; the answer still reaches the merchant as a toast. */
 const h = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast: h }));
-vi.mock("@/lib/api", () => ({ api: { post: vi.fn(), get: vi.fn() }, newActionKey: () => ({}) }));
+vi.mock("@/lib/api", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
+  return { ...actual, api: { post: vi.fn(), get: vi.fn() }, newActionKey: () => ({}) };
+});
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1" }, isAuthenticated: true }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ merchantId: "m1", path: (p: string) => p }) }));
 
-const { toastApproveAnswer } = await import("./use-commerce-offers");
+const { toastApproveAnswer, goneApproveSuccess, goneApproveError } = await import("./use-commerce-offers");
+const { ApiError } = await import("@/lib/api");
 
 describe("approve answer with the card gone", () => {
   it("names the Peaks and says the offer was approved", () => {
@@ -26,5 +30,28 @@ describe("approve answer with the card gone", () => {
     expect(h.warning).toHaveBeenCalledWith(expect.stringContaining("15 Peaks used."));
     toastApproveAnswer({ approved: true, start: { approved: true, liveState: "setting_up" } } as never);
     expect(h.success).toHaveBeenCalledWith(expect.stringContaining("Setting up in Shopify"));
+  });
+  it("rejected or expired is 'Not started.' with no Ideas waiting tail; approved but not set up points to Running", () => {
+    h.warning.mockClear();
+    toastApproveAnswer({ approved: false, start: { approved: false, status: "rejected", message: "This offer was declined." } } as never);
+    expect(h.warning).toHaveBeenLastCalledWith("Not started. This offer was declined.");
+    toastApproveAnswer({ approved: false, start: { approved: false, status: "approved" } } as never);
+    expect(h.warning).toHaveBeenLastCalledWith(expect.stringContaining("Offers › Running"));
+    expect(String(h.warning.mock.calls.at(-1)![0])).not.toContain("Ideas waiting");
+  });
+  it("closes the session when nothing was saved or the press was refused, never when it may be saved", () => {
+    const abandon = vi.fn();
+    goneApproveSuccess({ approved: false, start: { approved: false, liveState: "not_live", message: "No." } } as never, "s1", abandon);
+    expect(abandon).toHaveBeenCalledWith("s1");
+    abandon.mockClear();
+    goneApproveSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true, recommendationId: "r1" } } as never, "s1", abandon);
+    expect(abandon).not.toHaveBeenCalled();
+    goneApproveError(new ApiError("PRICE_UNAVAILABLE", "No price.", 503), "s1", abandon);
+    expect(abandon).not.toHaveBeenCalled();
+    goneApproveError(new ApiError("QUOTE_NOT_HONOURED", "Price moved.", 409), "s1", abandon);
+    expect(abandon).toHaveBeenCalledWith("s1");
+    abandon.mockClear();
+    goneApproveError(new ApiError("ALREADY_APPROVED", "Done.", 409), "s1", abandon);
+    expect(abandon).not.toHaveBeenCalled();
   });
 });

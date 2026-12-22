@@ -360,6 +360,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   }, [phase, watching, setupRun]);
   // a failed or held read is believed only once a fresh read has shown the offer still working (pending), or two fresh reads in a row agree: one old cached "failed" must not end a retry
   const matched = phase === "setup" && watching && polled && matchId !== null ? polled.offers.find((o) => o.campaignId === matchId) : undefined;
+  // the last read that said the offer is being closed: kept after the watch gives up, so the card never goes back to "Setting up"
+  const [closingNote, setClosingNote] = useState<string | null>(null);
+  const seenClosing = matched ? (matched.closing ? (matched.reason ?? "We are closing this offer.") : null) : closingNote;
+  if (seenClosing !== closingNote) setClosingNote(seenClosing);
   const [reads, setReads] = useState<{ at: number; terminal: number; last: string | null; working: boolean }>({ at: 0, terminal: 0, last: null, working: false });
   // the count including this very render's read (state set while rendering is only seen by the next pass, so the decision below uses the value computed here)
   let seenReads = reads;
@@ -515,7 +519,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
             setHeldNote(null);
             setRetrying(false);
             setError(e.message || PRICE_DOWN);
-            onRequote(undefined, true);
+            onRequote((ok) => { if (ok) setError(null); }, true);
             return;
           }
           if (e instanceof ApiError && e.code === "PRICE_UNAVAILABLE") {
@@ -526,7 +530,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
             const dd = e.details as { approvalStatus?: string; liveState?: string; campaignId?: string; recommendationId?: string; charged?: boolean; start?: ComposeApproved["start"] } | undefined;
             // the campaign id may sit at the top level of the details: it joins `start` so the poll can run
-            const start = { ...(dd?.start ?? {}), ...(dd?.start?.campaignId === undefined && dd?.campaignId ? { campaignId: dd.campaignId } : {}), ...(dd?.start?.liveState === undefined && dd?.liveState ? { liveState: dd.liveState as NonNullable<ComposeApproved["start"]>["liveState"] } : {}) };
+            const start = { ...(dd?.start ?? {}), ...(dd?.start?.campaignId === undefined && dd?.campaignId ? { campaignId: dd.campaignId } : {}), ...(dd?.start?.charged === undefined && dd?.charged === true ? { charged: true } : {}), ...(dd?.start?.recommendationId === undefined && dd?.recommendationId ? { recommendationId: dd.recommendationId } : {}), ...(dd?.start?.liveState === undefined && dd?.liveState ? { liveState: dd.liveState as NonNullable<ComposeApproved["start"]>["liveState"] } : {}) };
             const ls = start.liveState;
             if (ls) {
               // every liveState reads as it does on a normal answer
@@ -691,7 +695,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || pending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
         </p>
       )}
-      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">{matched?.closing ? (matched.reason ?? "We are closing this offer.") : <>Setting up in Shopify… {" "}{watching ? "This shows as live once Shopify confirms it." : "Check Offers › Running in a minute."}</>}<Link href="/dashboard/commerce/offers?tab=running" className="underline underline-offset-2">Running</Link><Button size="sm" variant="outline" onClick={onClosed}>Close</Button></p>}
+      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">{closingNote !== null ? <>{closingNote}{!watching && " Check Offers › Running later."}</> : <>Setting up in Shopify… {" "}{watching ? "This shows as live once Shopify confirms it." : "Check Offers › Running in a minute."}</>}<Link href="/dashboard/commerce/offers?tab=running" className="underline underline-offset-2">Running</Link><Button size="sm" variant="outline" onClick={onClosed}>Close</Button></p>}
       {shownPhase === "failed" && (
         <p role="alert" data-slot="composer-setup-failed" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
           <span>{failedNote.text ?? "Shopify could not set this offer up."} Nothing more is charged.{failedNote.ended && <> Open Ended to see it. <Link href="/dashboard/commerce/offers?tab=ended" className="underline underline-offset-2">Ended</Link></>}</span>

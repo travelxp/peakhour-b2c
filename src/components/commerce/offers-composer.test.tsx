@@ -1435,4 +1435,44 @@ describe("OfferComposer", () => {
     await openPreview({ ...preview, terms, lines: { capLine: "I set the cash limit from your budget." }, capSource: "merchant" });
     expect(container.querySelector("[data-slot=composer-preview]")!.textContent).not.toContain("I set the cash limit from your budget.");
   });
+
+  it("SO6 round 29: PRICE_UNAVAILABLE on a retry clears its line once priced; a closing row stays closing after the watch gives up; ALREADY_APPROVED details merge charged and recommendationId", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const pq = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => pq.onError(new ApiError("PRICE_UNAVAILABLE", "We can't price this offer right now. Nothing was charged.", 503)));
+    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onSuccess: (a: unknown) => void };
+    await act(() => rq.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
+    expect(container.querySelector("[role=alert]")).toBeNull();
+    expect(btn("Approve offer")!.disabled).toBe(false);
+    // closing, then the watch gives up
+    act(() => root.unmount());
+    root = createRoot(container);
+    vi.useFakeTimers();
+    try {
+      await openPreview();
+      opts = await approveOnce();
+      await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c6" } }));
+      h.polled = { offers: [{ campaignId: "c6", title: "x", state: "failed", closing: true, reason: "We are closing this offer." }] };
+      await twoReads();
+      await act(() => { vi.advanceTimersByTime(130_000); });
+      const t = container.querySelector("[data-slot=composer-setting-up]")!.textContent!;
+      expect(t).toContain("We are closing this offer.");
+      expect(t).toContain("Check Offers › Running later.");
+      expect(t).not.toContain("Setting up in Shopify");
+    } finally {
+      vi.useRealTimers();
+    }
+    // ALREADY_APPROVED details with charged and a recommendationId: an approved row, so the failed card with no Discard and no Try again
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { recommendationId: "r5", charged: true, liveState: "not_live", start: { approved: false, status: "pending" } })));
+    expect(container.querySelector("[data-slot=composer-setup-failed]")).not.toBeNull();
+    expect(container.querySelector("[data-slot=composer-discard]")).toBeNull();
+    expect(btn("Try again")).toBeUndefined();
+  });
 });
