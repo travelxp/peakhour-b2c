@@ -38,6 +38,7 @@ const scrolled: string[] = [];
 beforeEach(() => {
   scrolled.length = 0;
   h.replace.mockReset();
+  cleared.mockReset();
   h.oneEnabled.length = 0;
   h.search = `order=${A}&window=30`;
   h.held = { isPending: false, isError: false, data: { rows: [], atLeast: false } };
@@ -47,6 +48,8 @@ beforeEach(() => {
 });
 afterEach(() => { if (root) act(() => root!.unmount()); root = null; document.body.innerHTML = ""; });
 
+const cleared = vi.fn();
+let redraw: (() => Promise<void>) | null = null;
 async function mount() {
   const { FocusOrderProvider, LinkedOrder, HeldItemForTest, RecentOrderRowForTest } = await import("./cod-orders-page");
   const heldRows = (h.held.data as { rows: CodOrderRow[] }).rows;
@@ -54,13 +57,15 @@ async function mount() {
   const el = document.createElement("div");
   document.body.appendChild(el);
   root = createRoot(el);
-  await act(async () => root!.render(
+  const draw = () => act(async () => root!.render(
     <FocusOrderProvider id={A}>
-      <LinkedOrder id={A} recent={"cod" as never} showHeld />
+      <LinkedOrder id={A} recent={"cod" as never} showHeld onClear={cleared} />
       <ul>{heldRows.map((r) => <HeldItemForTest key={r.id} row={r} />)}</ul>
       <table><tbody>{recentRows.map((r) => <RecentOrderRowForTest key={r.id} r={r} />)}</tbody></table>
     </FocusOrderProvider>,
   ));
+  redraw = draw;
+  await draw();
   return el;
 }
 
@@ -96,6 +101,19 @@ describe("Orders opens the order its link names (?order=)", () => {
     h.one = { isPending: false, isError: true, isSuccess: false, data: undefined, error: new ApiError("NOT_FOUND", "no", 404), refetch: vi.fn() };
     const el = await mount();
     expect(el.textContent).toContain("This order is gone or not this store's");
+    // a 404 is an answer: `order` leaves the address, and "Back to Orders" clears the page's own mark (the address keeps window=)
+    expect(h.replace).toHaveBeenCalledWith("/dashboard/commerce/orders?window=30", { scroll: false });
+    const back = [...el.querySelectorAll("button")].find((b) => b.textContent === "Back to Orders")!;
+    h.replace.mockReset();
+    await act(async () => back.click());
+    expect(cleared).toHaveBeenCalledTimes(1);
+    expect(h.replace).not.toHaveBeenCalled();
+  });
+  it("drops the link's `store` with `order` once answered", async () => {
+    h.search = `order=${A}&store=${B}&window=30`;
+    h.held.data = { rows: [row(A)], atLeast: false };
+    await mount();
+    expect(h.replace).toHaveBeenCalledWith("/dashboard/commerce/orders?window=30", { scroll: false });
   });
   it("an order that cannot be read says so with a retry, never 'gone'", async () => {
     const refetch = vi.fn();
@@ -106,5 +124,13 @@ describe("Orders opens the order its link names (?order=)", () => {
     expect(retry).toBeTruthy();
     await act(async () => retry!.click());
     expect(refetch).toHaveBeenCalled();
+    // a failed read is not an answer: `order` stays in the address and nothing scrolls ...
+    expect(h.replace).not.toHaveBeenCalled();
+    expect(scrolled).toEqual([]);
+    // ... until a retry succeeds: then it scrolls once and `order` leaves
+    h.one = { isPending: false, isError: false, isSuccess: true, data: { connected: true, row: row(A, "#900 prepaid") }, error: null, refetch };
+    await redraw!();
+    expect(scrolled).toEqual([A]);
+    expect(h.replace).toHaveBeenCalledTimes(1);
   });
 });

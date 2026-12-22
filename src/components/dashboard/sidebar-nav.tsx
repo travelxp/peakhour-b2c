@@ -47,14 +47,15 @@ const StudioShortlistBadgeLazy = dynamic(
  * along in `title` for the pointer and in visually-hidden text for the reader. The exact figure goes in both, because "9+" is
  * a display convenience and should never be the only number anyone can get.
  */
-export function NavCountBadge({ count, description, atLeast = false, label }: { count: number; description: string; atLeast?: boolean; label?: string }) {
+export function NavCountBadge({ count, description, atLeast = false, logo }: { count: number; description: string; atLeast?: boolean; logo?: string }) {
   return (
     <span className="ml-auto flex items-center" title={description}>
       <span
         aria-hidden
-        className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-micro font-semibold text-primary-foreground"
+        className={`flex h-5 min-w-5 items-center justify-center gap-1 rounded-full px-1.5 text-micro font-semibold ${logo ? "border bg-background text-foreground" : "bg-primary text-primary-foreground"}`}
       >
-        {label ? `${label} ` : ""}
+        {/* an app's count carries the app's official logo (never a typed letter); the words for it are in the sr-only description */}
+        {logo ? <ChannelLogo channel={logo} size={11} /> : null}
         {count > 9 ? "9+" : atLeast ? `${count}+` : count}
       </span>
       <span className="sr-only">{description}</span>
@@ -82,8 +83,8 @@ function NeedsBadge({ badge }: { badge: NavBadgeKey }) {
   if (!count) return null;
   const atLeast = navBadgeAtLeast(badge, needs);
   const said = BADGE_DESCRIPTION[badge]?.(count) ?? `${count} waiting`;
-  // ★ The Comments count is X mentions only (owner decision pending on the other channels), so its badge says X: it must not read as every channel's comments.
-  return <NavCountBadge count={count} atLeast={atLeast} label={badge === "content-comments" ? "X" : undefined} description={atLeast ? `At least ${said}` : said} />;
+  // ★ The Comments count is X mentions only (owner decision pending on the other channels), so its badge carries the X logo: it must not read as every channel's comments.
+  return <NavCountBadge count={count} atLeast={atLeast} logo={badge === "content-comments" ? "x" : undefined} description={atLeast ? `At least ${said}` : said} />;
 }
 
 /** GH-home: the Get started count, from the rules the nav already reads. Hidden while unknown and once every step is done. */

@@ -79,6 +79,17 @@ describe("Waiting ideas: ?item= outside the newest page", () => {
     show();
     expect(container.textContent).toContain("could not be read");
     expect(container.textContent).toContain("Try again");
+    // the error sits ABOVE the list, and the list is still there
+    const html = container.innerHTML;
+    expect(html.indexOf("could not be read")).toBeLessThan(html.indexOf('data-testid="waiting"'));
+    expect(container.querySelector("[data-testid=waiting]")!.textContent).toBe("w1");
+  });
+  it("no waiting ideas and a 404: the idea is gone, not the empty state", () => {
+    h.offers = { data: { waiting: [], offers: [], canDecide: true, timezone: "UTC", codeWriting: false, engineSkip: null }, isPending: false, isError: false };
+    h.oneWaiting = { ...idle, isError: true, error: new ApiError("NOT_FOUND", "nope", 404) };
+    show();
+    expect(container.querySelector("[data-slot=item-gone]")).not.toBeNull();
+    expect(container.querySelector("[data-testid=waiting]")).toBeNull();
   });
   it("a 404 falls through to the list, where the queue shows its Gone card", () => {
     h.oneWaiting = { ...idle, isError: true, error: new ApiError("NOT_FOUND", "nope", 404) };
@@ -106,6 +117,26 @@ describe("Campaign ideas: ?item=", () => {
     expect(ids).toEqual(["c9", "c1"]);
     expect(container.querySelector("li[data-idea-id=c9]")!.getAttribute("aria-current")).toBe("true");
     expect(container.querySelector("li[data-idea-id=c1]")!.getAttribute("aria-current")).toBeNull();
+  });
+  it("a by-id answer the list would never show (not a campaign type, or already in Waiting) is Gone", () => {
+    h.search = "tab=campaign&item=c9";
+    h.oneRec = { ...idle, data: { items: [{ ...rec("c9"), type: "rail_change" }] } };
+    show();
+    expect(container.querySelector("[data-slot=item-gone]")).not.toBeNull();
+    expect(container.querySelector("li[data-idea-id=c9]")).toBeNull();
+    act(() => root.render(<div />));
+    h.oneRec = { ...idle, data: { items: [rec("w1")] } };
+    h.search = "tab=campaign&item=w1";
+    show();
+    expect(container.querySelector("li[data-idea-id=w1]")).toBeNull();
+  });
+  it("a failed read shows its error above the list, the list still drawn", () => {
+    h.search = "tab=campaign&item=c9";
+    h.oneRec = { ...idle, isError: true, error: new ApiError("X", "boom", 500) };
+    show();
+    const html = container.innerHTML;
+    expect(html.indexOf("could not be read")).toBeLessThan(html.indexOf("data-idea-id"));
+    expect(container.querySelector("li[data-idea-id=c1]")).not.toBeNull();
   });
   it("an idea that is not there is Gone; a failed read says so with a retry", () => {
     h.search = "tab=campaign&item=c9";

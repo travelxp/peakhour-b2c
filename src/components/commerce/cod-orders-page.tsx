@@ -73,7 +73,7 @@ const LinksContext = createContext<{ links: Record<string, NonNullable<CodWriteA
 function Loaded({ data, win, stale, rangeProblem }: { data: PageData; win: OrdersWindow; stale: (() => void) | null; rangeProblem?: string }) {
   const [links, setLinks] = useState<Record<string, NonNullable<CodWriteAnswer["link"]>>>({});
   const params = useSearchParams();
-  const [wanted] = useState<string | null>(() => params?.get("order") || null);
+  const [wanted, setWanted] = useState<string | null>(() => params?.get("order") || null);
   if (!data.connected) {
     return <EmptyState title="Your store isn't connected" text="Connect a Shopify store to this business to see its cash-on-delivery orders." action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect a store</Link></Button>} />;
   }
@@ -91,7 +91,7 @@ function Loaded({ data, win, stale, rangeProblem }: { data: PageData; win: Order
           />
         )}
         <Tiles report={data.report} win={win} problem={rangeProblem} />
-        {wanted && <LinkedOrder id={wanted} recent={recent} showHeld={data.whatsapp?.state !== "not_connected"} />}
+        {wanted && <LinkedOrder id={wanted} recent={recent} showHeld={data.whatsapp?.state !== "not_connected"} onClear={() => setWanted(null)} />}
         {data.whatsapp?.state !== "not_connected" && <OnHold />}
         {recent && <Recent filter={recent} />}
         <Settings />
@@ -193,7 +193,7 @@ const markedElement = (id: string) => document.querySelector<HTMLElement>(`[data
  * scoped to this store), so the link always lands on the order. While either list is still loading nothing is decided; a read that fails says so with a retry; an order that is gone or not this
  * store's is an ItemGone. ★ONE SCROLL, ONCE THE HELD AND RECENT SECTIONS HAVE BOTH SETTLED (and the one-order read, when it is needed); then `order` leaves the address.
  */
-export function LinkedOrder({ id, recent, showHeld }: { id: string; recent: ReturnType<typeof recentFilter>; showHeld: boolean }) {
+export function LinkedOrder({ id, recent, showHeld, onClear }: { id: string; recent: ReturnType<typeof recentFilter>; showHeld: boolean; onClear: () => void }) {
   const held = useCodOnHold(showHeld);
   const table = useCodOrdersTable(recent);
   const router = useRouter();
@@ -206,7 +206,9 @@ export function LinkedOrder({ id, recent, showHeld }: { id: string; recent: Retu
   const listed = [...heldRows, ...recentRows].some((r) => r.id === id);
   const needOne = settled && !listed;
   const one = useCodOrder(id, needOne);
-  const answered = settled && (listed || one.isSuccess || one.isError);
+  const gone = one.error instanceof ApiError && one.error.status === 404;
+  // ★ANSWERED = the order is listed, or the one-order read succeeded, or it said 404. A read that FAILED is not an answer: `order` stays in the address (a refresh asks again) and nothing scrolls until a retry succeeds.
+  const answered = settled && (listed || one.isSuccess || (one.isError && gone));
   const scrolled = useRef(false);
   useEffect(() => {
     if (!answered || scrolled.current) return;
@@ -215,18 +217,18 @@ export function LinkedOrder({ id, recent, showHeld }: { id: string; recent: Retu
     const next = new URLSearchParams(params?.toString() ?? "");
     if (next.has("order")) {
       next.delete("order");
+      next.delete("store"); // the link's store was kept for this order (the provider leaves it while order is present)
       const qs = next.toString();
       router.replace(qs ? `${pathname}?${qs}` : pathname ?? "", { scroll: false });
     }
   }, [answered, id, params, pathname, router]);
   if (!needOne) return null;
-  const gone = one.error instanceof ApiError && one.error.status === 404;
   return (
     <section aria-label="The order from your link" className="flex flex-col gap-2">
       {one.isPending ? (
         <LoadingState shape="list" label="Loading that order" />
       ) : gone ? (
-        <ItemGone title="This order is gone or not this store's" text="It may have been removed, or it belongs to another store." back={{ href: pathname ?? "", label: "Back to Orders" }} />
+        <ItemGone title="This order is gone or not this store's" text="It may have been removed, or it belongs to another store." onBack={{ label: "Back to Orders", run: onClear }} />
       ) : one.isError ? (
         <ErrorState what="that order" reason="It could not be read just now. Nothing was changed." onRetry={() => void one.refetch()} />
       ) : (

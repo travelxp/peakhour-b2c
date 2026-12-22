@@ -61,8 +61,10 @@ describe("the sidebar", () => {
     expect(inContent).not.toContain("waiting in Content");
     expect(inContent).toContain("3 drafts are waiting for your OK");
     expect(inContent).toContain("5 unread X mentions are waiting for a reply");
-    // the visible badge is labelled X, so it never reads as every channel's comments
-    expect(inContent).toMatch(/>X (<!-- -->)?5</);
+    // the visible badge carries the official X logo (never a typed letter), so it never reads as every channel's comments
+    // (the logo loads after first paint, so the server draw has the count alone in its own badge: never a typed "X")
+    expect(inContent).not.toMatch(/>X (<!-- -->)?5</);
+    expect(inContent).toMatch(/border bg-background text-foreground">5<\/span><span class="sr-only">5 unread X mentions/);
     expect(inContent).toContain("4 conversations are waiting on you");
     const onHome = nav("/dashboard/overview");
     expect(onHome).toContain("8 things waiting in Content");

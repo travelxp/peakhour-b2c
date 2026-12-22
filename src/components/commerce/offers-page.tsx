@@ -169,7 +169,10 @@ function Loaded({ data }: { data: OffersData }) {
   const wantedCampaign = tab === "campaign" ? itemParam : null;
   const missingCampaign = !!wantedCampaign && !recs.isPending && !recs.isError && !campaignIdeas.some((c) => c.id === wantedCampaign);
   const oneCampaign = useRecommendation(wantedCampaign, missingCampaign);
-  const foundCampaign = missingCampaign ? oneCampaign.data?.items.find((r) => r.id === wantedCampaign) : undefined;
+  // ★THE BY-ID ANSWER MEETS THE LIST'S OWN RULES (a campaign type, and not one already in Waiting): an idea the list would never show is not shown because a link names it
+  const foundCampaign = missingCampaign ? oneCampaign.data?.items.find((r) => r.id === wantedCampaign && CAMPAIGN_IDEA_TYPES.has(r.type) && !waitingIds.has(r.id)) : undefined;
+  const waitingGone = missingWaiting && oneWaiting.error instanceof ApiError && oneWaiting.error.status === 404;
+  const waitingFailed = missingWaiting && oneWaiting.isError && !waitingGone;
   const campaignList = foundCampaign ? [foundCampaign, ...campaignIdeas] : campaignIdeas;
   const running = data.offers.filter((o) => !isEndedOffer(o));
   const allEnded = data.offers.filter(isEndedOffer);
@@ -193,10 +196,16 @@ function Loaded({ data }: { data: OffersData }) {
       {tab === "waiting" &&
         (missingWaiting && oneWaiting.isPending ? (
           <LoadingState shape="list" label="Loading that idea" />
-        ) : missingWaiting && oneWaiting.isError && !(oneWaiting.error instanceof ApiError && oneWaiting.error.status === 404) ? (
-          <ErrorState what="that idea" reason="It could not be read just now. Nothing was changed." onRetry={() => void oneWaiting.refetch()} />
         ) : (
-          <WaitingIdeas ideas={waitingIdeas} codeWriting={data.codeWriting} canDecide={canDecide} timezone={data.timezone} />
+          <>
+            {waitingFailed ? <ErrorState what="that idea" reason="It could not be read just now. Nothing was changed." onRetry={() => void oneWaiting.refetch()} /> : null}
+            {/* no waiting ideas at all and the linked one is not there: say so, not the empty state (with ideas, the queue's own ItemGone says it) */}
+            {waitingGone && waitingIdeas.length === 0 ? (
+              <ItemGone what="idea" />
+            ) : (
+              <WaitingIdeas ideas={waitingIdeas} codeWriting={data.codeWriting} canDecide={canDecide} timezone={data.timezone} />
+            )}
+          </>
         ))}
       {tab === "running" && <OfferList offers={running} ended={false} canDecide={canDecide} codeWriting={data.codeWriting} timezone={data.timezone} />}
       {tab === "ended" && (
@@ -218,11 +227,10 @@ function Loaded({ data }: { data: OffersData }) {
           <LoadingState shape="list" label="Loading campaign ideas" />
         ) : missingCampaign && oneCampaign.isPending ? (
           <LoadingState shape="list" label="Loading that idea" />
-        ) : missingCampaign && oneCampaign.isError ? (
-          <ErrorState what="that idea" reason="It could not be read just now. Nothing was changed." onRetry={() => void oneCampaign.refetch()} />
         ) : (
           <>
-            {missingCampaign && !foundCampaign ? <ItemGone what="idea" /> : null}
+            {missingCampaign && oneCampaign.isError ? <ErrorState what="that idea" reason="It could not be read just now. Nothing was changed." onRetry={() => void oneCampaign.refetch()} /> : null}
+            {missingCampaign && !oneCampaign.isError && !foundCampaign ? <ItemGone what="idea" /> : null}
             <CampaignIdeas ideas={campaignList} focusId={foundCampaign || campaignIdeas.some((c) => c.id === wantedCampaign) ? wantedCampaign : null} />
           </>
         ))}
