@@ -9,7 +9,9 @@ describe("the Campaigns tab strip", () => {
   it("counts the tags that need a fix: the site tag always, the LinkedIn tag only once it is set up", () => {
     expect(tagFixes("firing", undefined)).toBe(0);
     expect(tagFixes("never_fired", undefined)).toBe(1);
-    expect(tagFixes("firing", "not_seen_recently")).toBe(1);
+    // a quiet tag is installed, not a fix
+    expect(tagFixes("firing", "not_seen_recently")).toBe(0);
+    expect(tagFixes("not_seen_recently", "never_fired")).toBe(1);
     expect(tagFixes("never_fired", "never_fired")).toBe(2);
     expect(tagFixes(undefined, "firing")).toBe(1);
   });

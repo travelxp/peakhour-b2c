@@ -47,7 +47,11 @@ export function useCampaignTabCounts(campaigns?: number): Partial<Record<Campaig
   };
 }
 
-/** Tags that are not working: the site tag always, the LinkedIn Insight tag when it has been set up. */
+/**
+ * Tags that need a fix: the site tag always, the LinkedIn Insight tag when it has been set up. ★`not_seen_recently` is INSTALLED (a quiet tag, nobody visited), not a fix: the Tracking table's
+ * own "seen" reads it the same way, so the badge and the table cannot disagree.
+ */
+const INSTALLED: ReadonlyArray<SignalState | undefined> = ["firing", "not_seen_recently"];
 export function tagFixes(site: SignalState | undefined, linkedin: SignalState | undefined): number {
-  return (site === "firing" ? 0 : 1) + (linkedin === undefined || linkedin === "firing" ? 0 : 1);
+  return (INSTALLED.includes(site) ? 0 : 1) + (linkedin === undefined || INSTALLED.includes(linkedin) ? 0 : 1);
 }

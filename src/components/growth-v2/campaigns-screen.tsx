@@ -100,7 +100,7 @@ export function CampaignsScreen() {
   // ★A COUNT IS PUBLISHED ONLY WHEN EVERY READ BEHIND THE LIST HAS FINISHED AND NONE FAILED: a list missing Meta's or X's own campaigns would put a short number on the tab.
   const metaDone = !metaConnected || (meta.ready && !meta.failed);
   const xDone = !xConnected || (outside.ready && !outside.failed);
-  const listedCount = data && drafts.ready && !drafts.isError && metaDone && xDone ? rows.length : undefined;
+  const listedCount = data && !q.isError && drafts.ready && !drafts.isError && metaDone && xDone ? rows.length : undefined;
   // ★ONLY ON THE DEFAULT WINDOW: a count over 7 days (rows that spent in it) would stand on the other tabs as "the number of campaigns". It is published under one window-free key.
   const onDefaultWindow = gw.key === CAMPAIGNS_COUNT_WINDOW;
   useEffect(() => {
@@ -154,7 +154,7 @@ export function CampaignsScreen() {
           </>
         }
       />
-      <CampaignsTabs counts={listedCount !== undefined ? { campaigns: listedCount } : anyReadFailed ? { campaigns: null } : undefined} />
+      <CampaignsTabs counts={anyReadFailed ? { campaigns: null } : listedCount !== undefined && onDefaultWindow ? { campaigns: listedCount } : undefined} />
       <AdvertisingDeclarationSection />
       <LinkedInCampaignsNotice />
 
@@ -228,11 +228,11 @@ export function PlanGroups({ groups, data }: { groups: PlanGroup[]; data: Channe
 
 /**
  * Lead rows sort apart from order rows: a lead and an order are different units, never ranked against each other. The column's `group` keeps the lead rows BELOW the order rows in both
- * sort directions (a value offset would put them on top when ascending); `sortApart` orders within a group. A missing figure sorts last of its kind.
+ * sort directions (a value offset would put them on top when ascending); `sortApart` orders within a group. A missing figure is `null`, which `sortRows` puts last in BOTH directions (a -1 would lead the ascending sort).
  */
 export const leadGroup = (c: CampaignRow): number => (c.goal?.key === "leads" ? 1 : 0);
-function sortApart(c: CampaignRow, orderValue: number | undefined, leadValue: number | undefined): number {
-  return (c.goal?.key === "leads" ? leadValue : orderValue) ?? -1;
+function sortApart(c: CampaignRow, orderValue: number | undefined, leadValue: number | undefined): number | null {
+  return (c.goal?.key === "leads" ? leadValue : orderValue) ?? null;
 }
 
 /** What "More filters" holds: status, goal and, with more than one Instagram and Facebook ad account, the account. Each is a plain choice; nothing here changes a campaign. */
@@ -295,7 +295,7 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
       key: "spend",
       header: "Ad spend",
       numeric: true,
-      sortValue: (c) => figureValue(c.spend) ?? -1,
+      sortValue: (c) => figureValue(c.spend) ?? null,
       render: (c) => (
         <span className="inline-flex flex-col items-end">
           {figureText(c.spend, (n) => formatMoney(n, moneyCurrency(c.spend) || planCurrency))}
@@ -303,9 +303,9 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
         </span>
       ),
     },
-    { key: "sales", header: "Sales", numeric: true, sortValue: (c) => figureValue(c.sales) ?? -1, render: (c) => cell(cells(c).sales) },
+    { key: "sales", header: "Sales", numeric: true, sortValue: (c) => figureValue(c.sales) ?? null, render: (c) => cell(cells(c).sales) },
     { key: "orders", header: resultHeader(data), numeric: true, group: leadGroup, sortValue: (c) => sortApart(c, plan && plan.kind !== "sales" ? figureValue(c.outcomes) : figureValue(c.orders), figureValue(c.leads)), render: (c) => cell(cells(c).orders) },
-    { key: "return", header: "Return", numeric: true, sortValue: (c) => figureValue(c.roas) ?? -1, render: (c) => cell(cells(c).ret) },
+    { key: "return", header: "Return", numeric: true, sortValue: (c) => figureValue(c.roas) ?? null, render: (c) => cell(cells(c).ret) },
     { key: "cost", header: "Cost per result", numeric: true, group: leadGroup, sortValue: (c) => sortApart(c, plan && plan.kind !== "sales" ? figureValue(c.efficiency) : figureValue(c.costPerOrder), figureValue(c.costPerLead)), render: (c) => cell(cells(c).cost) },
     {
       key: "manage",

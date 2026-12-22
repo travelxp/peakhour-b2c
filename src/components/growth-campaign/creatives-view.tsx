@@ -34,7 +34,7 @@ import { BestAdsTraits, PlacementPreviews, TiredLine, WriteNewAds } from "./crea
 import { Toolbar } from "@/components/console/toolbar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ApiError } from "@/lib/api";
-import { growthApi, type CreativeInsight, type CreativeReviewItem } from "@/lib/api/growth";
+import { growthApi, type CreativeInsight, type CreativeReviewItem, type CreativeSource } from "@/lib/api/growth";
 import { GUARDRAIL_CHANNELS } from "@/lib/guardrails-copy";
 import { CREATIVES_SUMMARY_KEY } from "@/components/ads/creatives-review-entry";
 import {
@@ -141,7 +141,7 @@ function CreativeReview() {
   return (
     <div className="space-y-4">
       <Toolbar
-        chips={CREATIVE_FILTERS.map((f) => ({ key: f.key, label: f.label, count: f.key === "tired" ? tiredCount : filterCount(summary, f.key) }))}
+        chips={CREATIVE_FILTERS.map((f) => ({ key: f.key, label: f.label, count: f.key === "tired" ? tiredCount : filterCount(summary, f.key, Boolean(platform || source)) }))}
         value={filter.key}
         onChange={(v) => setParam("filter", v)}
         moreFilters={
@@ -197,6 +197,9 @@ function CreativeReview() {
           filterKey={filter.key}
           reading={reading}
           platform={platform}
+          source={source}
+          scanError={filter.key === "tired" && isFetchNextPageError}
+          onRetryScan={() => void fetchNextPage()}
           onChanged={() => queryClient.invalidateQueries({ queryKey: ["growth-creatives"] })}
           more={
             page.hasNextPage ? (
@@ -225,10 +228,18 @@ function CreativeList({
   onChanged,
   more,
   platform,
+  source,
+  scanError,
+  onRetryScan,
   reading,
   unread,
   failed,
 }: {
+  /** The source filter, so an empty list claims nothing about the other sources. */
+  source: CreativeSource | "";
+  /** The Getting tired scan could not read a further page: what it found is partial, and an empty list is "unknown", never "none are tired". */
+  scanError: boolean;
+  onRetryScan: () => void;
   /** Getting tired found none, but the newest N were all that were read. */
   unread: string | null;
   /** The signals could not be read: an empty list says nothing. */
@@ -254,6 +265,18 @@ function CreativeList({
     );
   }
   if (items.length === 0 && failed) return null; // the retry error below says it
+  // ★A FAILED PAGE IN THE TIRED SCAN IS "UNKNOWN", never "none are tired": say what could not be checked and offer the retry.
+  if (items.length === 0 && scanError) {
+    return (
+      <Card>
+        <CardContent className="space-y-2 p-6" role="status" data-slot="tired-scan-error">
+          <h3 className="font-medium">Couldn’t check all of them</h3>
+          <p className="text-sm text-muted-foreground">Some of your creatives could not be read, so we can’t say which are getting tired.</p>
+          <Button variant="outline" onClick={onRetryScan}>Try again</Button>
+        </CardContent>
+      </Card>
+    );
+  }
   if (items.length === 0 && unread) {
     return (
       <Card>
@@ -267,7 +290,7 @@ function CreativeList({
   }
   if (items.length === 0) {
     // The first page always carries the summary; without one, claim nothing more than this view.
-    const e = summary ? emptyState(summary, filterKey, platform || undefined) : { title: "No creatives", body: "No creative is in this view." };
+    const e = summary ? emptyState(summary, filterKey, platform || undefined, source || undefined) : { title: "No creatives", body: "No creative is in this view." };
     return (
       <Card>
         <CardContent className="space-y-2 p-6">
@@ -286,6 +309,12 @@ function CreativeList({
         ))}
       </div>
       {/* ★Whenever the Getting tired scan stopped at its page cap, the list is the newest N only: say so beside what it found, not just when it found nothing. */}
+      {scanError && (
+        <p role="status" data-slot="tired-scan-error" className="text-sm text-muted-foreground">
+          Couldn’t check all of them, so this list may be missing some.{" "}
+          <button type="button" className="underline" onClick={onRetryScan}>Try again</button>
+        </p>
+      )}
       {unread && <p role="status" data-slot="tired-unread" className="text-sm text-muted-foreground">{unread}</p>}
       {more}
     </div>

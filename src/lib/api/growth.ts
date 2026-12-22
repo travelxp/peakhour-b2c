@@ -862,6 +862,8 @@ export interface CreativesSummary {
   total: number;
   /** The creatives in the asked-for view (channel and/or source): the All chip. Absent from an older api, which sent `total` for the view. */
   viewTotal?: number;
+  /** `awaitingReview` over the view only: the "To approve" chip. Absent from an older api, and then that chip shows no number while a filter is on. */
+  viewAwaitingReview?: number;
   /** Approved as they read now, and usable in an ad — what the engine may use. */
   inForce: number;
   /** `inForce` by platform: an approved creative covers ads on its own platform only. */

@@ -220,6 +220,20 @@ describe("The Campaigns table, as drawn", () => {
     expect(JSON.parse(container.querySelector('[data-slot="tabs-strip"]')!.getAttribute("data-counts")!)).toEqual({ campaigns: null });
   });
 
+  it("★a missing figure sorts last in BOTH directions: the one campaign with sales is first whether Sales is ascending or descending", async () => {
+    h.channels = { data: { data: DATA, preview: false }, isError: false, refetch: vi.fn() };
+    await mount();
+    const header = [...container.querySelectorAll("thead th")].find((t) => t.textContent?.trim() === "Sales")!;
+    const first = () => container.querySelector("tbody tr")?.textContent ?? "";
+    const dirs: string[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      await act(async () => { (header.querySelector("button") as HTMLButtonElement).click(); });
+      dirs.push(header.getAttribute("aria-sort") ?? "");
+      expect(first()).toContain("Search · buy cardamom");
+    }
+    expect(new Set(dirs).size).toBe(2);
+  });
+
   it("a business with no Growth plan sees its campaigns with dashes that say why, not a 0", async () => {
     const none = { ...DATA, mandate: "none", totals: { spend: money(8600), outcomes: { absent: "no_growth_plan" }, efficiency: { absent: "no_growth_plan" }, sales: { absent: "no_growth_plan" } }, campaigns: [camp({ id: "g1", name: "Solo", platformCampaignId: "g1", sales: { absent: "no_growth_plan" }, orders: { absent: "no_growth_plan" } })] };
     h.channels = { data: { data: none, preview: false }, isError: false, refetch: vi.fn() };

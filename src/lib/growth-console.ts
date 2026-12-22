@@ -271,6 +271,9 @@ export function windowRangeWords(from: string, to: string): string {
   const a = formatDay(from), b = formatDay(last);
   if (!a || !b) return "";
   if (from.slice(0, 10) === last) return a;
+  // ★A window across two years names both years; the days collapse to "3–30 Nov" only inside one month of one year.
+  const ya = from.slice(0, 4), yb = last.slice(0, 4);
+  if (ya !== yb) return `${a} ${ya} – ${b} ${yb}`;
   const [da, ma] = a.split(" "), [, mb] = b.split(" ");
   return ma === mb ? `${da}–${b}` : `${a} – ${b}`;
 }

@@ -40,7 +40,7 @@ export function useAudienceSets(query: AudienceSetsQuery = {}) {
 /** The audiences Peakhour already worked out for this business and it has not added yet. */
 export function useSuggestedAudiences() {
   const { business } = useAuth();
-  return useQuery({ queryKey: ["audience-sets", business?._id ?? "none", "suggested"], queryFn: () => audienceLibraryApi.listSuggested(), staleTime: 60_000 });
+  return useQuery({ queryKey: ["audience-sets", business?._id ?? "none", "suggested"], queryFn: () => audienceLibraryApi.listSuggested(), staleTime: 60_000, enabled: !!business?._id });
 }
 
 /** Add a suggestion to the library: a copy in the library and nothing on any channel. Refreshes the library and the suggestions. */

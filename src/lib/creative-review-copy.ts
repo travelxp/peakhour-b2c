@@ -29,10 +29,10 @@ export const CREATIVE_FILTERS: ReadonlyArray<{ key: CreativeFilterKey; label: st
 ];
 
 /** The count on a status chip, from the summary (over the view being looked at); none for a chip the summary cannot count (Getting tired, All). */
-export function filterCount(summary: CreativesSummary | null | undefined, key: CreativeFilterKey): number | undefined {
+export function filterCount(summary: CreativesSummary | null | undefined, key: CreativeFilterKey, filtered = false): number | undefined {
   if (!summary) return undefined;
   switch (key) {
-    case "to_review": return summary.awaitingReview;
+    case "to_review": return summary.viewAwaitingReview ?? (filtered ? undefined : summary.awaitingReview);
     case "approved": return summary.approved;
     case "running": return summary.running;
     case "retired": return summary.retired;
@@ -173,6 +173,8 @@ export function emptyState(
   filter: CreativeFilterKey,
   /** The channel filter, when one is set: the summary is business-wide, so claim nothing about other channels (review R3). */
   platform?: string,
+  /** The source filter, when one is set: it claims nothing about the other sources, as the channel branch claims nothing about other channels. */
+  source?: CreativeSource,
 ): { title: string; body: string } {
   if (summary.total === 0) {
     return {
@@ -184,6 +186,14 @@ export function emptyState(
   }
   const n = summary.total;
   const all = `You have ${n} creative${n === 1 ? "" : "s"} in all.`;
+  if (source) {
+    const tab = filterFor(filter).label;
+    const where = platform ? ` on ${platformLabel(platform)}` : "";
+    return {
+      title: `None ${sourceLabel(source).toLowerCase()}${where}`,
+      body: `No creative ${sourceLabel(source).toLowerCase()}${where} is in \u201c${tab}\u201d. ${all} Choose another source to see the others.`,
+    };
+  }
   if (platform) {
     const tab = filterFor(filter).label;
     return {

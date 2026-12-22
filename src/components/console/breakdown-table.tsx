@@ -12,7 +12,7 @@ export interface BreakdownColumn<R> {
   /** Cell content; defaults to `String(row[key])`. */
   render?: (row: R) => React.ReactNode;
   /** Sort value; the column is sortable when this is set (or when `numeric`, which reads `row[key]`). */
-  sortValue?: (row: R) => number | string;
+  sortValue?: (row: R) => number | string | null | undefined;
   /**
    * A group of rows that never mix in this column's sort: groups are kept in this order (lower first) in BOTH directions, and `sortValue` orders rows only inside a group
    * (a lead and an order are different units: a lead row stays below the order rows whether the column is ascending or descending).

@@ -149,6 +149,8 @@ describe("totalCells and the window words", () => {
   it("the window ends the day before the api's exclusive end", () => {
     expect(windowRangeWords("2026-11-03", "2026-12-01")).toBe("3–30 Nov");
     expect(windowRangeWords("2026-10-28", "2026-11-04")).toBe("28 Oct – 3 Nov");
+    // across a year end both years are named
+    expect(windowRangeWords("2025-12-20", "2026-01-06")).toBe("20 Dec 2025 – 5 Jan 2026");
     expect(windowRangeWords("nonsense", "2026-11-04")).toBe("");
     expect(windowRangeWords("2026-11-03", "nonsense")).toBe("");
     expect(windowRangeWords("2026-11-03", "2026-11-04")).toBe("3 Nov");

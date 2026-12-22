@@ -68,6 +68,27 @@ describe("Getting tired scan", () => {
   });
 });
 
+describe("Getting tired scan failing", () => {
+  it("★a page that fails to load mid-scan is 'couldn't check all of them' with a retry, never 'none are tired'", async () => {
+    h.search.value = "filter=tired";
+    let n = 0;
+    h.listCreatives.mockImplementation(async () => {
+      n += 1;
+      if (n >= 2) throw new Error("down");
+      const item = { id: "c1", source: "peakhour", platform: "google_ads", format: null, status: "deployed", angle: null, landingUrl: null, headlines: ["H"], bodyTexts: [], descriptions: [], ctas: [], imageBriefs: [], videoUrl: null, preflight: null, rationale: null, retiredReason: null, approvalState: "not_approved", assetsHash: "x", coverageGap: null, approval: null, canApprove: false, canWithdraw: false, createdAt: null };
+      return { creatives: [item], nextCursor: "n1", summary: { total: 9, viewTotal: 9, inForce: 0, inForceByPlatform: {}, approvedUnusable: 0, approvable: 0, awaitingReview: 0, changedSinceApproved: 0, running: 9, retired: 0, bySource: { studio: 0, post: 0, peakhour: 9 } } };
+    });
+    h.insights.items = {};
+    await mount();
+    const text = container.textContent ?? "";
+    expect(container.querySelector('[data-slot="tired-scan-error"]')).not.toBeNull();
+    expect(text).toContain("Couldn\u2019t check all of them");
+    expect(text).not.toContain("None of those are getting tired");
+    expect(text).not.toContain("None getting tired");
+    h.search.value = "source=studio";
+  });
+});
+
 describe("source chips", () => {
   it("★choosing a source leaves the other chips' counts in place", async () => {
     h.listCreatives.mockResolvedValue({
