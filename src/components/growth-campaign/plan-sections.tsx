@@ -23,7 +23,7 @@ import {
   type CampaignPlan, type ConnectionMap, type PlanAppKey, type PlanCoverAnswer, type PlanFactsAnswer, type PreflightCheck, type ProfitGuardAnswer,
 } from "@/lib/api/campaign-plan";
 import { useCreativeInsights } from "@/hooks/use-creative-insights";
-import { CUT_BACK_LINE, audienceLine, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
+import { CUT_BACK_LINE, audienceLine, coverLine, landingStock, runsPastShipBy, stockTrouble, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
 import { MetaPostRow } from "./meta-post-row";
@@ -163,7 +163,7 @@ function StockRows({ plan, cover }: { plan: CampaignPlan; cover?: CoverRead }) {
   if (cover.isError) return <div className="px-4 py-3"><ErrorState what="your stock" onRetry={cover.refetch} /></div>;
   const line = coverLine(cover.data);
   // ★A WARNING WHEN ANY PRODUCT IS OUT OF STOCK, NOT COUNTED, OR GONE FROM THE CATALOG: a green tick would say the stock is fine when the line says it is not.
-  const trouble = (cover.data?.products ?? []).some((p) => !p.stockKnown || !p.inStock) || (cover.data?.missing.length ?? 0) > 0;
+  const trouble = stockTrouble(cover.data, plan.stockGuardDays);
   return line ? <PlanRow lead={trouble ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={line} /> : null;
 }
 
@@ -171,10 +171,11 @@ function StockRows({ plan, cover }: { plan: CampaignPlan; cover?: CoverRead }) {
 function ShipByRow({ plan, facts }: { plan: CampaignPlan; facts?: FactsRead }) {
   if (!facts || facts.isPending) return null;
   // ★THE ERROR ONLY WHERE A CUT-OFF COULD EXIST: the api reads the shipping policy only for a plan that ends near an occasion, so `shipByFailed` is that read failing; a plan near no occasion shows nothing here, and a whole-answer failure is shown once, under the audience sizes.
-  if (facts.data?.shipByFailed) return <div className="px-4 py-3"><ErrorState what="the delivery cut-off" onRetry={facts.refetch} /></div>;
+  // A WHOLE-ANSWER FAILURE is shown under the audience sizes only when the plan has audiences; with none, this is the only place it could be said.
+  if (facts.data?.shipByFailed || (facts.isError && plan.audienceIds.length === 0)) return <div className="px-4 py-3"><ErrorState what="the delivery cut-off" onRetry={facts.refetch} /></div>;
   const line = shipByLine(facts.data?.shipBy, plan.endDate);
   if (!line) return null;
-  const late = facts.data?.shipBy?.runsPastShipBy === true;
+  const late = runsPastShipBy(facts.data?.shipBy, plan.endDate);
   return <PlanRow lead={late ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={line} />;
 }
 
@@ -341,6 +342,8 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
         {plan.audienceIds.length > 0 && facts && !facts.isPending && (facts.isError || facts.data?.audiencesFailed ? <ErrorState what="the audience sizes" onRetry={facts.refetch} /> : (
           <ul aria-label="How big the chosen audiences are" className="space-y-0.5 text-sm text-muted-foreground">
             {(facts.data?.audiences ?? []).filter((a) => plan.audienceIds.includes(a.id)).map((a) => <li key={a.id}>{audienceLine(a)}</li>)}
+            {/* a set chosen a moment ago has no entry until the plan is saved: its size is said to come, never left out */}
+            {plan.audienceIds.filter((id) => !(facts.data?.audiences ?? []).some((a) => a.id === id)).map((id) => <li key={id}>{nameOf(id)}: size known after save.</li>)}
           </ul>
         ))}
         {moreLine && <p className="text-micro text-muted-foreground">{moreLine}</p>}
@@ -384,7 +387,7 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
               {c.preflight?.decision === "allow" && <span className="block">Passed the policy check.</span>}
               {bad.length > 0 && <span className="block">Does not fit: {bad.slice(0, 2).map((p) => `${p.label}, ${(p.issues[0] ?? "does not fit").toLowerCase()}`).join("; ")}.</span>}
             </>}
-            action={bad.length > 0 ? <StatusPill tone="med">Check</StatusPill> : <StatusPill tone="ok">Approved</StatusPill>}
+            action={c.preflight?.decision === "block" ? <StatusPill tone="crit">Blocked</StatusPill> : c.preflight && c.preflight.decision !== "allow" ? <StatusPill tone="high">Check</StatusPill> : bad.length > 0 ? <StatusPill tone="med">Check</StatusPill> : <StatusPill tone="ok">Approved</StatusPill>}
           />
         );
       })}
