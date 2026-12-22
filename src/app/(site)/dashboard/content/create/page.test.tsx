@@ -4,13 +4,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ApiError } from "@/lib/api";
 
-const h = vi.hoisted(() => ({ forIdea: vi.fn(), replace: vi.fn(), query: "text=Hello&label=Idea", onBatch: undefined as undefined | ((id: string | null, o?: { keepDrafts?: boolean }) => void), seedText: "" as string, link: undefined as undefined | { id: string; onSeed: (s: { text: string; channel: string | null; title: string }) => void; onBatch: (id: string) => void }, step: undefined as undefined | { channel: string | null; item: string | null; onItem: (id: string | null) => void; onNew: () => void }, channel: undefined as string | null | undefined, ideaId: undefined as string | null | undefined }));
+const h = vi.hoisted(() => ({ toastError: vi.fn(), forIdea: vi.fn(), replace: vi.fn(), query: "text=Hello&label=Idea", onBatch: undefined as undefined | ((id: string | null, o?: { keepDrafts?: boolean }) => void), seedText: "" as string, link: undefined as undefined | { id: string; onSeed: (s: { text: string; channel: string | null; title: string }) => void; onBatch: (id: string) => void }, step: undefined as undefined | { channel: string | null; item: string | null; onItem: (id: string | null) => void; onNew: () => void }, channel: undefined as string | null | undefined, ideaId: undefined as string | null | undefined }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(h.query),
   useRouter: () => ({ replace: h.replace }),
   usePathname: () => "/dashboard/content/create",
 }));
+vi.mock("sonner", () => ({ toast: { error: (m: string) => h.toastError(m), info: vi.fn(), success: vi.fn() } }));
 vi.mock("@/lib/api/content-create", () => ({ contentCreate: { forIdea: h.forIdea } }));
 vi.mock("@/components/content/create/create-workspace", () => ({
   CreateWorkspace: ({ onBatch, channel, seedText, ideaId }: { onBatch: (id: string | null, o?: { keepDrafts?: boolean }) => void; channel?: string | null; seedText: string; ideaId?: string | null }) => {
@@ -38,7 +40,7 @@ vi.mock("@/components/dashboard/page-shell", () => ({ PageShell: ({ children }: 
 const { default: Page } = await import("./page");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let qc: QueryClient;
-beforeEach(() => { qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); h.forIdea.mockReset(); h.replace.mockClear(); h.ideaId = undefined; });
+beforeEach(() => { qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); h.forIdea.mockReset(); h.toastError.mockReset(); h.replace.mockClear(); h.ideaId = undefined; });
 
 describe("Create page address", () => {
   it("adds and removes only `batch`, leaving `text` and `label` as they were", async () => {
@@ -147,6 +149,15 @@ describe("Create with ?idea= (Plan's Write it): one open draft per idea", () => 
     const root = await render();
     expect(h.replace).not.toHaveBeenCalled();
     expect(h.ideaId).toBe(IDEA);
+    act(() => root.unmount());
+  });
+  it("★an idea whose open draft is someone else's (409) is told once, in their words; no draft opens", async () => {
+    h.query = `text=Hello&idea=${IDEA}`;
+    h.forIdea.mockRejectedValue(new ApiError("CONFLICT", "Priya Shah is writing this idea.", 409));
+    const root = await render();
+    expect(h.toastError).toHaveBeenCalledTimes(1);
+    expect(h.toastError).toHaveBeenCalledWith("Priya Shah is writing this idea.");
+    expect(h.replace).not.toHaveBeenCalled();
     act(() => root.unmount());
   });
   it("a draft already in the address is not looked up again, and a malformed idea id is ignored", async () => {

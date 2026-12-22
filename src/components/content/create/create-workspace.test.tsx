@@ -241,6 +241,15 @@ describe("A draft written for a Plan idea (?idea=)", () => {
     expect(onBatch).toHaveBeenCalledWith("older");
     expect(h.save).not.toHaveBeenCalled();
   });
+  it("★when the idea's draft is someone else's (409), the api's sentence is the whole answer: shown as it is, nothing opened, the text left alone", async () => {
+    extra = { ideaId: IDEA };
+    h.create.mockRejectedValue(new ApiError("CONFLICT", "Priya Shah is writing this idea.", 409));
+    await mount();
+    await click(button(/^Save draft$/));
+    expect(h.toastError).toHaveBeenCalledWith("Priya Shah is writing this idea.");
+    expect(onBatch).not.toHaveBeenCalled();
+    expect(h.save).not.toHaveBeenCalled();
+  });
   it("a post with no idea sends no idea", async () => {
     await mount();
     await click(button(/^Save draft$/));

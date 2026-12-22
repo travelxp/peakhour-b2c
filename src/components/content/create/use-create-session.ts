@@ -640,7 +640,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       invalidateCreateLists(qc);
       return r.id;
     } catch (e) {
-      toast.error(`${say(e, "Couldn't start the draft")}. Your text is still here.`);
+      // ★"<Name> is writing this idea." (409): the idea's draft is someone else's, so the sentence is the whole answer (nothing was made; the text here is untouched)
+      if (e instanceof ApiError && e.status === 409) toast.error(e.message);
+      else toast.error(`${say(e, "Couldn't start the draft")}. Your text is still here.`);
       return null;
     }
   }

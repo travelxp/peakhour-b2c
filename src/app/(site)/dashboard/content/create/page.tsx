@@ -11,6 +11,8 @@ import { DraftLink } from "@/components/content/create/draft-link";
 import { TikTokStep } from "@/components/content/create/tiktok-step";
 import { CONTENT_HOME, CONTENT_NEEDS_OK } from "@/lib/content-nav";
 import { contentCreate } from "@/lib/api/content-create";
+import { ApiError } from "@/lib/api";
+import { toast } from "sonner";
 
 /**
  * Content > Create: write the post once, repurpose it for other channels (each priced first), and schedule or publish each version at its own time.
@@ -60,6 +62,15 @@ function Create() {
   const existing = useQuery({ queryKey: ["content-create-idea-draft", ideaId], enabled: !!ideaId && !batch && !draftParam, staleTime: 0, retry: false, queryFn: () => contentCreate.forIdea(ideaId!) });
   const existingId = existing.data?.id ?? null;
   const openedFor = useRef<string | null>(null);
+  // ★THE IDEA'S DRAFT IS SOMEONE ELSE'S (409 "<Name> is writing this idea."): the api's own sentence, once, in the page's usual toast. The page stays as it is (no draft is opened, none is made).
+  const told = useRef<string | null>(null);
+  useEffect(() => {
+    const err = existing.error;
+    if (err instanceof ApiError && err.status === 409 && told.current !== ideaId) {
+      told.current = ideaId;
+      toast.error(err.message);
+    }
+  }, [existing.error, ideaId]);
   useEffect(() => {
     // the idea already has an open draft: open it (once per idea), replacing the seed, never a second draft
     if (existingId && !batch && openedFor.current !== existingId) {
