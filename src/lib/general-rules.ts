@@ -123,7 +123,7 @@ export function phoneProblem(raw: string): string | null {
 }
 
 /** Everything the page can check without asking the api, in the api's words. Empty object = fine. */
-export function checkGeneralForm(v: GeneralFormValues, rules: readonly GeneralCountryRule[] | undefined): GeneralErrors {
+export function checkGeneralForm(v: GeneralFormValues, rules: readonly GeneralCountryRule[] | undefined, saved?: GeneralFormValues): GeneralErrors {
   const e: GeneralErrors = {};
   if (!v.name.trim()) e.name = "Enter the business name.";
   const phone = phoneProblem(v.phone);
@@ -147,15 +147,21 @@ export function checkGeneralForm(v: GeneralFormValues, rules: readonly GeneralCo
   }
   if (rule && (anyAddress || v.country.trim())) {
     if (!v.region.trim()) e.region = `Choose a ${rule.regionLabel.toLowerCase()}.`;
-    else if (!regionOf(rule, v.region)) e.region = `That is not a ${rule.regionLabel.toLowerCase()} of ${rule.name}. Choose one from the list.`;
-    const postal = v.postalCode.trim().toUpperCase();
+    else if (!regionOf(rule, v.region)) e.region = `That is not a ${rule.regionLabel.toLowerCase()} of ${rule.name}. Choose a region from the list.`;
+    // an Indian PIN is six digits: "682 036" is read as 682036 (the api stores it without the space)
+    const postal = (rule.code === "IN" ? v.postalCode.replace(/\s+/g, "") : v.postalCode.trim()).toUpperCase();
     if (!postal) e.postalCode = `Enter the ${rule.postalLabel}.`;
     else if (!new RegExp(rule.postalPattern).test(postal)) e.postalCode = `That ${rule.postalLabel} does not look right. It looks like ${rule.postalExample}.`;
   }
   const number = normalizeTaxNumber(v.country, v.taxNumber);
-  if (number) {
+  // ★ONLY WHAT CHANGED, AND ONLY WITH A RULE TO CHECK IT BY: a value that was saved and was not touched never blocks a save (it may sit in a disabled field), the rules may not have loaded, and a
+  //  country with no rule here is the api's to check. Clearing the field is never an error.
+  const taxChanged = !saved || normalizeTaxNumber(saved.country, saved.taxNumber) !== number || saved.country !== v.country || saved.region !== v.region;
+  if (number && taxChanged && rules && rules.length > 0) {
     if (!v.country.trim()) e.taxNumber = "Choose the country first, so the number can be checked.";
-    else if (!rule?.taxId) e.taxNumber = rule ? `${rule.name} has no tax number to enter here. Leave it empty.` : "There is no tax number to enter for that country.";
+    else if (!rule) {
+      // no rule for this country: nothing to check it by here; the api decides
+    } else if (!rule.taxId) e.taxNumber = `${rule.name} has no tax number to enter here. Leave it empty.`;
     else if (!new RegExp(rule.taxId.pattern).test(number)) e.taxNumber = `That ${rule.taxId.label} does not look right. It looks like ${rule.taxId.example}.`;
     else if (rule.code === "IN") {
       const state = regionOf(rule, v.region);
@@ -243,4 +249,9 @@ export function buildGeneralUpdate(v: GeneralFormValues, init: GeneralFormValues
     if (t(v.country).toUpperCase() !== t(init.country).toUpperCase() && t(v.country)) body.countryCode = t(v.country).toUpperCase();
   }
   return body;
+}
+
+/** Has the person changed anything the form holds, against what it opened with? (Tax numbers compare as the api stores them.) */
+export function hasChanges(v: GeneralFormValues, base: GeneralFormValues): boolean {
+  return (Object.keys(v) as GeneralField[]).some((k) => (k === "taxNumber" ? normalizeTaxNumber(v.country, v.taxNumber) !== normalizeTaxNumber(base.country, base.taxNumber) : v[k].trim() !== base[k].trim()));
 }

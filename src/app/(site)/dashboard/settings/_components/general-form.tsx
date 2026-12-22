@@ -13,7 +13,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { TimeZoneCombobox } from "@/components/ui/time-zone-combobox";
 import { api, ApiError } from "@/lib/api";
 import { updateProfile, type UserPreferences } from "@/lib/auth";
-import { browserZone } from "@/lib/time-zones";
 import { INDIAN_NUMBER_FORMAT, isIndianFormat } from "@/lib/settings-general";
 import { useAuth } from "@/providers/auth-provider";
 import { deskKeys } from "@/hooks/use-desk-settings";
@@ -21,6 +20,7 @@ import { DASHBOARD_ORG_KEY, type DashboardOrgPlanSummary } from "@/hooks/use-das
 import {
   buildGeneralUpdate,
   checkGeneralForm,
+  hasChanges,
   firstError,
   initialGeneralValues,
   regionOf,
@@ -88,21 +88,36 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
   const queryClient = useQueryClient();
   const { user, refreshUser, business: biz } = useAuth();
   const canEdit = org.canEditGeneral === true;
-  const init = useMemo(() => initialGeneralValues(org), [org]);
-  const [v, setV] = useState<GeneralFormValues>(init);
+  // ★THE FORM'S BASELINE IS TAKEN ONCE, when it opens, and moves only while nothing has been edited. A refetch (another admin saved, the window refocused) must never switch Save on, and never
+  //  put a value back over a change this person made: only the fields this person changed are sent, each against the baseline they started from.
+  const fresh = useMemo(() => initialGeneralValues(org), [org]);
+  const [init, setInit] = useState<GeneralFormValues>(fresh);
+  const [v, setV] = useState<GeneralFormValues>(fresh);
+  const [seenOrg, setSeenOrg] = useState(org);
+  const [zoneEdit, setZoneEdit] = useState<string | null>(null);
+  const [indianEdit, setIndianEdit] = useState<boolean | null>(null);
+  if (seenOrg !== org) {
+    setSeenOrg(org);
+    const untouched = !hasChanges(v, init) && zoneEdit === null && indianEdit === null;
+    if (untouched) {
+      setInit(fresh);
+      setV(fresh);
+    }
+  }
   const [errors, setErrors] = useState<GeneralErrors>({});
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
 
   // THE BUSINESS'S zone (owner or admin), one value for Posts, reports and quiet hours: never the signed-in person's own
-  const savedZone = org.businessTimeZone?.timeZone || browserZone() || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // ★NEVER THE BROWSER'S ZONE AS THE BUSINESS'S: with no zone in force the picker is empty and says so
+  const savedZone = org.businessTimeZone?.timeZone ?? "";
+  const zoneChosen = org.businessTimeZone?.chosen === true;
   const savedIndian = isIndianFormat(user?.preferences?.numberFormat);
-  const [zoneEdit, setZoneEdit] = useState<string | null>(null);
-  const [indianEdit, setIndianEdit] = useState<boolean | null>(null);
   const zone = zoneEdit ?? savedZone;
   const indian = indianEdit ?? savedIndian;
-  const zoneDirty = canEdit && zoneEdit !== null && zoneEdit !== savedZone;
+  // a zone only WORKED OUT (nobody chose it) is pinned by choosing it: picking the one shown counts as a change
+  const zoneDirty = canEdit && zoneEdit !== null && (zoneEdit !== savedZone || !zoneChosen);
   const prefsDirty = indianEdit !== null && indianEdit !== savedIndian;
   const update = useMemo(() => buildGeneralUpdate(v, init), [v, init]);
   const dirty = Object.keys(update).length > 0 || zoneDirty || prefsDirty;
@@ -128,7 +143,7 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
   async function save() {
     setFailure(null);
     // a reader below admin changes only their own number format: the business fields are read only (and the phone is masked, so it is not checked)
-    const found = canEdit ? checkGeneralForm(v, rules) : {};
+    const found = canEdit ? checkGeneralForm(v, rules, init) : {};
     setErrors(found);
     const bad = firstError(found);
     if (bad) {
@@ -182,7 +197,8 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          if (!ro && dirty && !saving) void save();
+          // a member may save their own number format; the business fields and the zone are an admin's
+          if ((!ro || prefsDirty) && dirty && !saving) void save();
         }}
       >
         <Card>

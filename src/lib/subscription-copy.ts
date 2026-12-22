@@ -76,3 +76,31 @@ export function taxNote(rows: ReadonlyArray<Pick<InvoiceRow, "tax">>): string | 
   if (seen.length === 0) return null;
   return seen.length === 1 ? `Amounts include ${seen[0]}.` : `Amounts include tax at the rate each invoice shows (${seen.join(", ")}).`;
 }
+
+/**
+ * An invoice's status in words and tone, from the invoice's OWN status. "Void" only for a void invoice; an issued invoice is "Paid" when the api says it was paid and "To pay" when it
+ * does not (never "Void": nothing was cancelled); a status we do not know is shown as it is, not guessed.
+ */
+export function invoiceStatus(r: { status: string; paid?: boolean }): { label: string; tone: "ok" | "med" | "crit" } {
+  if (r.status === "void") return { label: "Void", tone: "crit" };
+  if (r.status === "issued") return r.paid === true ? { label: "Paid", tone: "ok" } : { label: "To pay", tone: "med" };
+  return { label: r.status ? r.status.charAt(0).toUpperCase() + r.status.slice(1) : "Unknown", tone: "med" };
+}
+
+/**
+ * Money that never throws: the merchant's number format in the invoice's currency, and when the currency is missing or not one `Intl` knows (a throw in a render takes the whole page down), the
+ * code and the amount ("XYZ 12.50"), and with no amount at all, a dash. A string amount ("1180.00") is read as a number.
+ */
+export function safeMoney(amount: unknown, currency: unknown, format: (n: number, o?: Intl.NumberFormatOptions) => string): string {
+  const n = typeof amount === "number" ? amount : typeof amount === "string" && amount.trim() !== "" ? Number(amount) : NaN;
+  if (!Number.isFinite(n)) return "-";
+  const code = typeof currency === "string" ? currency.trim().toUpperCase() : "";
+  if (/^[A-Z]{3}$/.test(code)) {
+    try {
+      return format(n, { style: "currency", currency: code, minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    } catch {
+      return `${code} ${n}`;
+    }
+  }
+  return code ? `${code} ${n}` : String(n);
+}

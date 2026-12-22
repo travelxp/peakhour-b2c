@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { changeLabel, includesLine, nearest5, priceLine, renewalText, statusPill, taxNote, trialNote } from "./subscription-copy";
+import { changeLabel, includesLine, invoiceStatus, nearest5, priceLine, renewalText, safeMoney, statusPill, taxNote, trialNote } from "./subscription-copy";
 import type { SubscriptionCardView } from "@/lib/api/billing-settings";
 
 type Plan = SubscriptionCardView["plan"];
@@ -84,5 +84,32 @@ describe("the tax note", () => {
   });
   it("lists the rates when they differ", () => {
     expect(taxNote([{ tax: { name: "GST", ratePct: 18 } }, { tax: { name: "VAT", ratePct: 20 } }, { tax: null }])).toMatch(/18% GST, 20% VAT/);
+  });
+});
+
+describe("an invoice's status", () => {
+  it("Void only for a void invoice; an issued one is Paid when paid and To pay when not, never Void", () => {
+    expect(invoiceStatus({ status: "void", paid: false })).toEqual({ label: "Void", tone: "crit" });
+    expect(invoiceStatus({ status: "issued", paid: true })).toEqual({ label: "Paid", tone: "ok" });
+    expect(invoiceStatus({ status: "issued", paid: false })).toEqual({ label: "To pay", tone: "med" });
+    expect(invoiceStatus({ status: "issued" }).label).toBe("To pay");
+  });
+  it("a status it does not know is shown as it is", () => {
+    expect(invoiceStatus({ status: "disputed", paid: false }).label).toBe("Disputed");
+    expect(invoiceStatus({ status: "" }).label).toBe("Unknown");
+  });
+});
+
+describe("money never throws", () => {
+  const fmt = (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-IN", o).format(n);
+  it("formats a real currency", () => {
+    expect(safeMoney("1180.00", "INR", fmt)).toBe("\u20B91,180");
+  });
+  it("falls back to the code and the amount for a currency Intl does not know, and to the bare number with none", () => {
+    expect(safeMoney(12.5, "ZZZ", () => { throw new RangeError("bad currency"); })).toBe("ZZZ 12.5");
+    expect(safeMoney(12.5, null, fmt)).toBe("12.5");
+    expect(safeMoney(12.5, "rupees", fmt)).toBe("RUPEES 12.5");
+    expect(safeMoney(null, "INR", fmt)).toBe("-");
+    expect(safeMoney("n/a", "INR", fmt)).toBe("-");
   });
 });

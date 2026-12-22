@@ -14,7 +14,7 @@ import { ApiError } from "@/lib/api";
 import { roleNote } from "@/lib/role-abilities";
 import { useCancelProduct, type BillingSummary } from "@/hooks/use-billing-summary";
 import type { SubscriptionCardView } from "@/lib/api/billing-settings";
-import { changeLabel, includesLine, priceLine, renewalText, statusPill, trialNote } from "@/lib/subscription-copy";
+import { changeLabel, includesLine, priceLine, renewalText, safeMoney, statusPill, trialNote } from "@/lib/subscription-copy";
 import { lineCostText } from "@/lib/billing-terms";
 
 const DATE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
@@ -41,7 +41,8 @@ export function SubscriptionCard({
 }) {
   const { formatDate, formatNumber } = useLocale();
   const date = (iso: string | null | undefined) => (iso ? formatDate(iso, DATE) : "");
-  const money = (amount: number, currency: string) => formatNumber(amount, { style: "currency", currency, maximumFractionDigits: Number.isInteger(amount) ? 0 : 2 });
+  // never throws on a missing or odd currency: it falls back to "<code> <amount>", or the bare number
+  const money = (amount: number, currency: string) => safeMoney(amount, currency, formatNumber);
   const { plan } = card;
   const pill = statusPill(plan);
   const includes = includesLine(card.includes, (n) => formatNumber(n));
@@ -53,7 +54,9 @@ export function SubscriptionCard({
   const abilities = useRoleAbilities();
   const addOnRoleNote = roleNote(abilities, "manage", "cancel an add-on");
   const [addOn, setAddOn] = useState<{ productKey: string; name: string } | null>(null);
-  const priceByKey = new Map((summary?.products ?? []).map((p) => [p.productKey ?? "", p]));
+  // ★A LINE IS ITS PRODUCT AND ITS END: during a change the ending line and its replacement share a productKey, and keyed by the product alone the ending line shows the replacement's price
+  const lineOf = (p: { productKey: string | null; endsAt?: string | null }) => `${p.productKey ?? ""}|${p.endsAt ?? ""}`;
+  const priceByKey = new Map((summary?.products ?? []).map((p) => [lineOf(p), p]));
 
   const extendTrial = () =>
     extend.mutate(undefined, {
@@ -125,11 +128,11 @@ export function SubscriptionCard({
             <>
               <ul className="grid gap-1.5">
                 {card.addOns.map((a) => {
-                  const priced = priceByKey.get(a.productKey ?? "");
+                  const priced = priceByKey.get(lineOf(a));
                   const cost = lineCostText(priced, (amount) => money(amount, priced?.currency ?? ""));
                   const ending = a.endsAt ? `ends ${date(a.endsAt)}` : null;
                   return (
-                    <li key={a.productKey ?? a.name} className="flex items-center justify-between gap-2 text-sm">
+                    <li key={lineOf(a) + "|" + a.name} className="flex items-center justify-between gap-2 text-sm">
                       <span>
                         {a.name}
                         <span className="block text-xs text-muted-foreground">{[cost, ending].filter(Boolean).join(" · ")}</span>

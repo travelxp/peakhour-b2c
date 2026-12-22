@@ -8,6 +8,7 @@ import { useLocale } from "@/hooks/use-locale";
 import { Button } from "@/components/ui/button";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { ConfirmAction } from "@/components/console/confirm-action";
+import { safeMoney } from "@/lib/subscription-copy";
 import { ErrorState } from "@/components/console/page-states";
 import { UpgradePlanDialog } from "@/components/upgrade/upgrade-plan-dialog";
 import { useDashboardOrg } from "@/hooks/use-dashboard-org";
@@ -120,7 +121,7 @@ export default function BillingPage() {
     normalizeTaxNumber(country ?? "", details.taxNumber) !== normalizeTaxNumber(country ?? "", saved.taxNumber);
 
   const save = () => {
-    const found = checkInvoiceDetails(details, country, rulesQ.data);
+    const found = checkInvoiceDetails(details, country, rulesQ.data, saved);
     setDetailsErrors(found);
     if (Object.keys(found).length > 0) return;
     const body: { legalName?: string; taxNumber?: string; billingEmail?: string } = {};
@@ -163,6 +164,8 @@ export default function BillingPage() {
   }
   const card = cardQ.data;
   const orders = ordersQ.data ?? [];
+  // A failed read is an error with a way to retry, never an empty list or a card that reads as "no add-ons" / "no payment method"
+  const readFailed = (summaryQ.isError && !summaryQ.data) || (ordersQ.isError && !ordersQ.data);
   const noTaxNumber = !!rule && !rule.taxId;
   const cancelNote = card.cancelProductKey && !card.canCancel ? "Only the owner can cancel the subscription." : null;
 
@@ -170,6 +173,15 @@ export default function BillingPage() {
     <PageShell width="narrow">
       {header}
       <div className="grid gap-4 sm:gap-6">
+        {readFailed ? (
+          <ErrorState
+            what={summaryQ.isError && !summaryQ.data ? "your billing summary" : "your orders"}
+            onRetry={() => {
+              if (summaryQ.isError) void summaryQ.refetch();
+              if (ordersQ.isError) void ordersQ.refetch();
+            }}
+          />
+        ) : null}
         <SubscriptionCard card={card} summary={summaryQ.data} selfServeExtensionUsed={orgQ.data?.subscription?.selfServeExtensionUsed === true} onChange={() => setUpgradeOpen(true)} onChanged={refreshBilling} />
         <PaymentMethodCard fallbackGateway={summaryQ.data?.paymentMethod?.gateway ?? null} fallbackStatus={summaryQ.data?.paymentMethod?.status ?? null} shopify={card.billedBy === "shopify"} />
         <InvoiceDetailsCard
@@ -189,7 +201,7 @@ export default function BillingPage() {
 
         {/* The confirmations a purchase produces IMMEDIATELY: a tax invoice legally cannot exist until the first charge (a trial's first charge is weeks out), and without
             these the table above is empty after a purchase that definitely happened. Drawn only when there are some. */}
-        {orders.length > 0 ? (
+        {ordersQ.isError && !ordersQ.data ? null : orders.length > 0 ? (
           <Card>
             <CardHeader>
               <CardTitle>Orders</CardTitle>
@@ -208,7 +220,7 @@ export default function BillingPage() {
                     </div>
                     <span className="text-sm font-medium tabular-nums">
                       {periodTotals(o)
-                        .map((t) => `${formatNumber(t.amount, { style: "currency", currency: o.currency, maximumFractionDigits: Number.isInteger(t.amount) ? 0 : 2 })}${intervalSuffix(t.interval)}`)
+                        .map((t) => `${safeMoney(t.amount, o.currency, formatNumber)}${intervalSuffix(t.interval)}`)
                         .join(" + ")}
                     </span>
                   </li>

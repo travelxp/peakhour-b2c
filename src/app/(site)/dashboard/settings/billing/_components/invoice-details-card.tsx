@@ -23,12 +23,15 @@ export const detailsOf = (p: BillingProfileView | undefined): InvoiceDetailsValu
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 /** What the page can check before asking the api (which checks again, and also matches a GSTIN to the state). */
-export function checkInvoiceDetails(v: InvoiceDetailsValues, country: string | null, rules: readonly GeneralCountryRule[] | undefined): Partial<Record<keyof InvoiceDetailsValues, string>> {
+export function checkInvoiceDetails(v: InvoiceDetailsValues, country: string | null, rules: readonly GeneralCountryRule[] | undefined, saved?: InvoiceDetailsValues): Partial<Record<keyof InvoiceDetailsValues, string>> {
   const e: Partial<Record<keyof InvoiceDetailsValues, string>> = {};
   if (v.billingEmail.trim() && !EMAIL.test(v.billingEmail.trim())) e.billingEmail = "That email does not look right.";
   const number = normalizeTaxNumber(country ?? "", v.taxNumber);
-  const taxId = ruleFor(rules, country)?.taxId;
-  if (number) {
+  const rule = ruleFor(rules, country);
+  const taxId = rule?.taxId;
+  // ★ONLY WHAT CHANGED, AND ONLY WITH A RULE LOADED: an untouched saved number (it may sit in a disabled field) never blocks a save, no rule means the api checks it, and clearing is never an error
+  const changed = !saved || normalizeTaxNumber(country ?? "", saved.taxNumber) !== number;
+  if (number && changed && rule) {
     if (!taxId) e.taxNumber = "There is no tax number to enter for your country.";
     else if (!new RegExp(taxId.pattern).test(number)) e.taxNumber = `That ${taxId.label} does not look right. It looks like ${taxId.example}.`;
   }

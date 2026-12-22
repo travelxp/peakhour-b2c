@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+/**
+ * The General form's STATE: what a refetch does, what a member may save, and what the business zone says when nobody chose one.
+ * WHAT ONLY THESE TESTS CAN GET WRONG: a background refetch switching Save on (or putting a value back over an edit), a member being unable to save their own number format, and the browser's zone
+ * standing in for the business's.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { act } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { DashboardOrgPlanSummary } from "@/hooks/use-dashboard-org";
+import type { GeneralCountryRule } from "@/lib/general-rules";
+
+const h = vi.hoisted(() => ({ put: vi.fn(async () => ({})), updateProfile: vi.fn(async () => ({})) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { name: "Tara", preferences: {} }, refreshUser: vi.fn(async () => undefined), business: { _id: "biz-1" } }) }));
+vi.mock("@/lib/auth", () => ({ updateProfile: h.updateProfile }));
+vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: { put: h.put, get: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// jsdom has no ResizeObserver or pointer capture, which the Radix switch and select use
+(globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+
+const { GeneralForm } = await import("./general-form");
+
+const IN: GeneralCountryRule = {
+  code: "IN", name: "India", postalLabel: "PIN code", postalExample: "682036", postalPattern: "^[1-9][0-9]{5}$", regionLabel: "State", regions: [{ code: "32", name: "Kerala" }],
+  taxId: { kind: "gstin", field: "gstin", label: "GSTIN", example: "32AAKCT4417M1Z6", pattern: "^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$", hint: "" },
+};
+
+const org = (over: Partial<DashboardOrgPlanSummary> = {}): DashboardOrgPlanSummary =>
+  ({
+    name: "Table Story", websiteUrl: null, taxonomy: { sectors: [] }, location: { country: "IN" }, address: { line1: "14 Avenue", city: "Kochi", region: "Kerala", postalCode: "682036", country: "IN" },
+    canEditGeneral: true, contact: { phone: null, phoneMasked: null, email: null }, billing: { legalName: null, taxNumber: null, taxLabel: "GSTIN", billingEmail: null },
+    businessTimeZone: { timeZone: "Asia/Kolkata", chosen: true }, ...over,
+  }) as DashboardOrgPlanSummary;
+
+let root: Root;
+let host: HTMLElement;
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  h.put.mockClear();
+  h.updateProfile.mockClear();
+});
+
+function mount(o: DashboardOrgPlanSummary) {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  const qc = new QueryClient();
+  const draw = (x: DashboardOrgPlanSummary) =>
+    root.render(
+      <QueryClientProvider client={qc}>
+        <GeneralForm org={x} rules={[IN]} currency="INR" businessName="Table Story" onSaved={() => undefined} />
+      </QueryClientProvider>,
+    );
+  act(() => draw(o));
+  return { rerender: (x: DashboardOrgPlanSummary) => act(() => draw(x)) };
+}
+const save = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) as HTMLButtonElement;
+const nameInput = () => host.querySelector('input[id$="-name"]') as HTMLInputElement;
+function type(el: HTMLInputElement, value: string) {
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  act(() => {
+    set.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+describe("a refetch", () => {
+  it("never switches Save on, and shows another admin's change while nothing was edited", () => {
+    const m = mount(org());
+    expect(save().disabled).toBe(true);
+    m.rerender(org({ name: "Table Story Kochi" })); // another admin renamed it
+    expect(save().disabled).toBe(true);
+    expect(nameInput().value).toBe("Table Story Kochi");
+  });
+  it("never puts a value back over an edit, and the edit stays the only thing that would be sent", () => {
+    const m = mount(org());
+    type(nameInput(), "My edit");
+    expect(save().disabled).toBe(false);
+    m.rerender(org({ name: "Someone else", billing: { legalName: "Their Ltd", taxNumber: null, taxLabel: "GSTIN", billingEmail: null } }));
+    expect(nameInput().value).toBe("My edit");
+    expect(save().disabled).toBe(false);
+    act(() => save().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    return Promise.resolve().then(() => {
+      // only the name was changed by this person: the legal name another admin set is not in the request
+      expect(h.put).toHaveBeenCalledWith("/v1/dashboard/org", { name: "My edit" });
+    });
+  });
+});
+
+describe("a member (below admin)", () => {
+  it("can save their own number format: Save is on and the submit runs", async () => {
+    mount(org({ canEditGeneral: false }));
+    expect(save().disabled).toBe(true);
+    const sw = host.querySelector('button[role="switch"]') as HTMLButtonElement;
+    act(() => sw.click());
+    expect(save().disabled).toBe(false);
+    await act(async () => {
+      save().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(h.updateProfile).toHaveBeenCalledTimes(1);
+    expect(h.put).not.toHaveBeenCalled(); // nothing of the business is written by a member
+  });
+});
+
+describe("the business time zone", () => {
+  it("is empty when none can be read, never the browser's zone", () => {
+    mount(org({ businessTimeZone: { timeZone: null, chosen: false } }));
+    const zone = host.querySelector('button[role="combobox"][aria-label="Time zone"]') as HTMLElement;
+    expect(zone.textContent).toContain("Choose a time zone");
+  });
+});

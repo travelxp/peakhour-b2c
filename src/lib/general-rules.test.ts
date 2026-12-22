@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   buildGeneralUpdate,
+  hasChanges,
   checkGeneralForm,
   firstError,
   initialGeneralValues,
@@ -130,5 +131,38 @@ describe("buildGeneralUpdate: only what changed", () => {
   it("a sector that holds a comma is never split by a save that did not touch the box", () => {
     const withComma = initialGeneralValues({ taxonomy: { sectors: ["Tea, coffee and spices"] } });
     expect(buildGeneralUpdate({ ...withComma, name: "N" }, withComma)).toEqual({ name: "N" });
+  });
+});
+
+describe("the tax number is checked only when it changed, and only with a rule loaded", () => {
+  const bad = { ...base, taxNumber: "not a number" };
+  it("an untouched saved value never blocks a save, whatever it looks like", () => {
+    expect(checkGeneralForm(bad, RULES, bad).taxNumber).toBeUndefined();
+    expect(checkGeneralForm(bad, RULES, base).taxNumber).toMatch(/GSTIN/);
+  });
+  it("with the rules not loaded, or a country with none, it is the api's to check", () => {
+    expect(checkGeneralForm(bad, undefined, base).taxNumber).toBeUndefined();
+    expect(checkGeneralForm(bad, [], base).taxNumber).toBeUndefined();
+    expect(checkGeneralForm({ ...base, country: "FR", region: "", street: "", city: "", postalCode: "", taxNumber: "FR123" }, RULES, base).taxNumber).toBeUndefined();
+  });
+  it("a field with no tax number can be cleared", () => {
+    expect(checkGeneralForm({ ...base, taxNumber: "" }, RULES, bad).taxNumber).toBeUndefined();
+  });
+  it("a changed state beside an unchanged GSTIN is still caught", () => {
+    expect(checkGeneralForm({ ...base, region: "Karnataka" }, RULES, base).taxNumber).toMatch(/must match|They must match/);
+  });
+});
+
+describe("an Indian PIN typed with a space", () => {
+  it("is read as the six digits", () => {
+    expect(checkGeneralForm({ ...base, postalCode: "682 036" }, RULES).postalCode).toBeUndefined();
+  });
+});
+
+describe("hasChanges", () => {
+  it("is false for the same values (a tax number in another case is the same) and true for any edit", () => {
+    expect(hasChanges(base, base)).toBe(false);
+    expect(hasChanges({ ...base, taxNumber: "32aakct 4417 m1z6" }, base)).toBe(false);
+    expect(hasChanges({ ...base, city: "Kozhikode" }, base)).toBe(true);
   });
 });

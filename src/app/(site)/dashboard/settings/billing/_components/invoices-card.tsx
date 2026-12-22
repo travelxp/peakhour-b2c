@@ -10,7 +10,7 @@ import { StatusPill } from "@/components/console/status-pill";
 import { useLocale } from "@/hooks/use-locale";
 import { downloadBlob } from "@/lib/download";
 import { fetchInvoicePdf, type InvoiceRow } from "@/lib/api/billing-settings";
-import { taxNote } from "@/lib/subscription-copy";
+import { invoiceStatus, safeMoney, taxNote } from "@/lib/subscription-copy";
 
 const DATE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
 
@@ -19,7 +19,7 @@ export function InvoicesCard({ query }: { query: { data: InvoiceRow[] | undefine
   const { formatDate, formatNumber } = useLocale();
   const [busy, setBusy] = useState<string | null>(null);
   const rows = query.data ?? [];
-  const amount = (r: InvoiceRow) => formatNumber(Number(r.grandTotal), { style: "currency", currency: r.currency, minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const amount = (r: InvoiceRow) => safeMoney(r.grandTotal, r.currency, formatNumber);
 
   async function download(r: InvoiceRow) {
     setBusy(r._id);
@@ -67,7 +67,7 @@ export function InvoicesCard({ query }: { query: { data: InvoiceRow[] | undefine
                     <td className="py-2 pr-3">{r.description || r.invoiceNumber}</td>
                     <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{amount(r)}</td>
                     <td className="py-2 pr-3">
-                      <StatusPill tone={r.paid ? "ok" : "med"}>{r.paid ? "Paid" : "Void"}</StatusPill>
+                      <StatusPill tone={invoiceStatus(r).tone}>{invoiceStatus(r).label}</StatusPill>
                     </td>
                     <td className="py-2 text-right">
                       <Button size="sm" variant="ghost" disabled={busy === r._id} aria-label={`Download invoice ${r.invoiceNumber}`} onClick={() => void download(r)}>
