@@ -117,7 +117,7 @@ export function TrackingView({ window = "28d" }: { window?: TrackingWindow }) {
       <section aria-labelledby="credit-h" className="rounded-lg border bg-card">
         <h2 id="credit-h" className="px-4 pt-3 font-display text-base font-semibold">How orders are credited</h2>
         <ol className="divide-y text-sm">
-          <li className="flex gap-3 px-4 py-3"><span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full bg-muted text-micro font-semibold">1</span><span><b>A paid click in the last 7 days</b><span className="block text-muted-foreground">Growth gets the order. If two channels were clicked, the latest click wins.</span></span></li>
+          <li className="flex gap-3 px-4 py-3"><span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full bg-muted text-micro font-semibold">1</span><span><b>A paid click in the last 30 days</b><span className="block text-muted-foreground">Growth gets the order. If two channels were clicked, the latest click wins.</span></span></li>
           <li className="flex gap-3 px-4 py-3"><span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full bg-muted text-micro font-semibold">2</span><span><b>Otherwise a tagged link from a post or email</b><span className="block text-muted-foreground">Content gets the order.</span></span></li>
           <li className="flex gap-3 px-4 py-3"><span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full bg-muted text-micro font-semibold">3</span><span><b>Otherwise the store</b><span className="block text-muted-foreground">Commerce gets the order.</span></span></li>
         </ol>

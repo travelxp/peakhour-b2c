@@ -1,7 +1,7 @@
-import type { AdPlatform, ChannelsResponse, DecisionView, Figure, HomeResponse, HomeWindowKey, Money, WindowRange } from "@/lib/api/growth-v2";
+import type { AdPlatform, CampaignGoalKey, ChannelsResponse, DecisionView, Figure, HomeResponse, HomeWindowKey, Money, WindowRange } from "@/lib/api/growth-v2";
 import type { ConsoleWindow } from "@/components/console/window";
 import type { TileDelta, TileProps } from "@/components/console/tile";
-import { absentReason, figureValue, formatCount, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
+import { absentReason, figureValue, formatCount, formatDay, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
 
 /**
  * Pure helpers behind the Growth pages of the Console redesign (home, campaigns, decisions). No React, so they are unit tested.
@@ -183,14 +183,121 @@ export const isRunning = (status: string) => statusTone(status) === "ok" || stat
 /** A campaign row. `outside`: an X campaign made outside Peakhour (in X Ads Manager), listed read-only with the ad account it is in; its page opens in that account. */
 export type CampaignRow = ChannelsResponse["campaigns"][number] & { outside?: { account: string; accountName: string } };
 
-/** The campaigns the chip and search leave in. `query` is matched against the name and the platform's words. */
-export function filterCampaigns(rows: readonly CampaignRow[], filter: CampaignFilter, query: string): CampaignRow[] {
+/** The status groups "More filters" offers: a campaign is in exactly one. */
+export type StatusGroup = "running" | "paused" | "ended" | "draft";
+export const STATUS_GROUPS: ReadonlyArray<{ key: StatusGroup; label: string }> = [
+  { key: "running", label: "Running" },
+  { key: "paused", label: "Paused" },
+  { key: "ended", label: "Ended" },
+  { key: "draft", label: "Draft or in review" },
+];
+export function statusGroup(status: string): StatusGroup {
+  const s = status.toLowerCase();
+  if (s.includes("pause")) return "paused";
+  if (s.includes("ended") || s.includes("complete") || s.includes("archiv")) return "ended";
+  if (s.includes("draft") || s === "review" || s.includes("waiting")) return "draft";
+  return "running";
+}
+
+/** The extra filters behind "More filters"; empty means no limit. */
+export interface MoreFilters {
+  status?: StatusGroup;
+  goal?: CampaignGoalKey;
+}
+
+/** The campaigns the chip, search and "More filters" leave in. `query` is matched against the name and the platform's words. */
+export function filterCampaigns(rows: readonly CampaignRow[], filter: CampaignFilter, query: string, more: MoreFilters = {}): CampaignRow[] {
   const q = query.trim().toLowerCase();
   return rows.filter((c) => {
     if (filter === "running" && !isRunning(c.status)) return false;
     if (filter !== "all" && filter !== "running" && c.platform !== filter) return false;
+    if (more.status && statusGroup(c.status) !== more.status) return false;
+    if (more.goal && c.goal?.key !== more.goal) return false;
     return q === "" || c.name.toLowerCase().includes(q) || PLATFORM_APPS[c.platform].label.toLowerCase().includes(q);
   });
+}
+
+/** The goals the listed campaigns have, once each in the order met: what the Goal filter offers. */
+export function goalsIn(rows: readonly CampaignRow[]): Array<{ key: CampaignGoalKey; label: string }> {
+  const seen = new Map<CampaignGoalKey, string>();
+  for (const c of rows) if (c.goal && !seen.has(c.goal.key)) seen.set(c.goal.key, c.goal.label);
+  return [...seen].map(([key, label]) => ({ key, label }));
+}
+
+/** The status as a word: "Ended 30 Nov" for a finished campaign that recorded its end, the status as stored otherwise. */
+export function statusWord(c: Pick<CampaignRow, "status" | "endsOn">): string {
+  // "active" is "Running" and "completed" is "Ended": the words the table draws.
+  const word = c.status.toLowerCase() === "active" ? "Running" : statusGroup(c.status) === "ended" ? "Ended" : c.status.charAt(0).toUpperCase() + c.status.slice(1);
+  return c.endsOn && statusGroup(c.status) === "ended" ? `Ended ${formatDay(c.endsOn)}` : word;
+}
+
+/** "3–30 Nov", or "28 Oct – 30 Nov" over a month end: the window the figures cover (`to` exclusive, as the api sends it). */
+export function windowRangeWords(from: string, to: string): string {
+  const last = new Date(Date.parse(`${to.slice(0, 10)}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
+  const a = formatDay(from), b = formatDay(last);
+  if (!a || !b) return "";
+  const [da, ma] = a.split(" "), [, mb] = b.split(" ");
+  return ma === mb ? `${da}–${b}` : `${a} – ${b}`;
+}
+
+/** A cell of the table: the text, and why when it is a dash. */
+export interface Cell {
+  text: string;
+  /** The reason a figure is not there, for the cell's tooltip; absent when the cell has its figure. */
+  why?: string;
+}
+
+const REASONS: Record<string, string> = {
+  channel_runs_several_campaigns: "Orders are credited to the channel, not to one campaign, and this channel runs several.",
+  credit_is_per_channel: "Orders are credited to the channel, not to one campaign.",
+  goal_is_leads: "This campaign is for leads, so it has no sales or orders.",
+  leads_not_measured: "This channel does not report leads for this campaign.",
+  leads_unreadable: "The leads could not be read just now.",
+  nothing_to_divide_by: "Nothing yet to work it out from.",
+};
+const whyOf = (f: Parameters<typeof absentReason>[0]): string => {
+  const r = f !== undefined && "absent" in f ? f.absent : undefined;
+  return (r !== undefined ? REASONS[r] : undefined) ?? absentReason(f) ?? "Not available yet";
+};
+const dash = (f: Parameters<typeof absentReason>[0]): Cell => ({ text: "–", why: whyOf(f) });
+
+/**
+ * The five result cells of a campaign row, one unit per column: sales in money, orders as a count, return as a multiple, cost per result per order or per lead.
+ * A lead campaign shows leads and cost per lead and says "leads, not sales"; it never shows a made-up return or a 0 in sales.
+ */
+export function campaignCells(c: CampaignRow, planCurrency: string): { sales: Cell; orders: Cell; ret: Cell; cost: Cell } {
+  const money = (m: Money | Figure | undefined) => formatMoney(figureValue(m)!, moneyCurrency(m as Money | undefined) || planCurrency);
+  if (c.goal?.key === "leads") {
+    const leads = figureValue(c.leads);
+    return {
+      sales: { text: "leads, not sales" },
+      orders: leads === undefined ? dash(c.leads) : { text: `${formatCount(leads)} ${leads === 1 ? "lead" : "leads"}` },
+      ret: { text: "n/a" },
+      cost: figureValue(c.costPerLead) === undefined ? dash(c.costPerLead) : { text: `${money(c.costPerLead)} / lead` },
+    };
+  }
+  const orders = figureValue(c.orders);
+  const roas = figureValue(c.roas);
+  return {
+    sales: figureValue(c.sales) === undefined ? dash(c.sales) : { text: money(c.sales) },
+    orders: orders === undefined ? dash(c.orders) : { text: formatCount(orders) },
+    ret: roas === undefined ? dash(c.roas) : { text: `${roas.toFixed(1)}×` },
+    cost: figureValue(c.costPerOrder) === undefined ? dash(c.costPerOrder) : { text: `${money(c.costPerOrder)} / order` },
+  };
+}
+
+/** The Total row: the whole business over the window, from the same figures Home reads (never the sum of the rows, which credit does not split). */
+export function totalCells(c: ChannelsResponse, planCurrency: string): { spend: Cell; sales: Cell; orders: Cell; ret: Cell; cost: Cell } {
+  const t = c.totals;
+  const money = (m: Money | Figure | undefined) => formatMoney(figureValue(m)!, moneyCurrency(m as Money | undefined) || planCurrency);
+  const roas = figureValue(t.roas);
+  return {
+    spend: figureValue(t.spend) === undefined ? dash(t.spend) : { text: money(t.spend) },
+    sales: figureValue(t.sales) === undefined ? dash(t.sales) : { text: money(t.sales) },
+    orders: figureValue(t.orders) === undefined ? dash(t.orders) : { text: formatCount(figureValue(t.orders)!) },
+    ret: roas === undefined ? dash(t.roas) : { text: `${roas.toFixed(1)}×` },
+    cost: figureValue(t.costPerOrder) === undefined ? dash(t.costPerOrder) : { text: `${money(t.costPerOrder)} / order` },
+  };
 }
 
 /**
@@ -203,8 +310,8 @@ export function efficiencyText(metric: ChannelsResponse["efficiency"]["metric"],
 }
 
 /** Ad spend per platform for the "Ad spend by channel" card: the share of the total, only from platforms with a spend figure. */
-export function spendByPlatform(c: ChannelsResponse): Array<{ platform: AdPlatform; spend: number; share: number; efficiency: Figure; currency: string }> {
-  const rows = c.health.filter((h) => "value" in h.spend && h.spend.value > 0).map((h) => ({ platform: h.platform, spend: (h.spend as { value: number }).value, efficiency: h.efficiency, currency: (h.spend as { currency: string }).currency }));
+export function spendByPlatform(c: ChannelsResponse): Array<{ platform: AdPlatform; spend: number; share: number; efficiency: Figure; currency: string; /** Sales over spend for the channel, when the api has both. */ roas?: number }> {
+  const rows = c.health.filter((h) => "value" in h.spend && h.spend.value > 0).map((h) => ({ platform: h.platform, spend: (h.spend as { value: number }).value, efficiency: h.efficiency, currency: (h.spend as { currency: string }).currency, ...(figureValue(h.roas) !== undefined ? { roas: figureValue(h.roas)! } : {}) }));
   // A share is within one currency: without a plan each channel is in its own campaigns' currency, and two currencies are never added.
   const totalOf = (currency: string) => rows.filter((r) => r.currency === currency).reduce((s, r) => s + r.spend, 0);
   return rows.map((r) => ({ ...r, share: totalOf(r.currency) > 0 ? r.spend / totalOf(r.currency) : 0 })).sort((a, b) => b.spend - a.spend);
@@ -249,24 +356,30 @@ export function spendConfirmLabel(c: ReturnType<typeof spendCommitment>): string
 
 const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
-/** The visible campaigns as CSV text (what "Download CSV" saves). An absent figure is empty, never 0. */
-export function campaignsCsv(rows: readonly CampaignRow[], metric: ChannelsResponse["efficiency"]["metric"]): string {
-  const head = ["Campaign", "Channel", "Status", "Daily budget", "Ad spend", "Currency", "Sales", "Results", metric === "roas" ? "Return" : "Cost per result"];
+/** The visible campaigns as CSV text (what "Download CSV" saves): the table's columns, each in its own unit. An absent figure is empty, never 0. */
+export function campaignsCsv(rows: readonly CampaignRow[], planCurrency = ""): string {
+  const head = ["Campaign", "Channel", "Goal", "Status", "Currency", "Ad spend", "Sales", "Orders", "Leads", "Return", "Cost per result", "Cost per result unit"];
   const num = (f: Money | Figure | undefined) => {
     const v = figureValue(f);
     return v === undefined ? "" : String(v);
   };
-  const body = rows.map((c) => [
-    c.name,
-    PLATFORM_APPS[c.platform].label,
-    c.status,
-    num(c.dailyBudget),
-    num(c.spend),
-    moneyCurrency(c.spend),
-    num(c.sales),
-    num(c.outcomes),
-    num(c.efficiency),
-  ]);
+  const body = rows.map((c) => {
+    const lead = c.goal?.key === "leads";
+    return [
+      c.name,
+      PLATFORM_APPS[c.platform].label,
+      c.goal?.label ?? "",
+      statusWord(c),
+      moneyCurrency(c.spend) || planCurrency,
+      num(c.spend),
+      lead ? "" : num(c.sales),
+      lead ? "" : num(c.orders),
+      lead ? num(c.leads) : "",
+      lead ? "" : num(c.roas),
+      lead ? num(c.costPerLead) : num(c.costPerOrder),
+      lead ? "lead" : "order",
+    ];
+  });
   return [head, ...body].map((r) => r.map((x) => csvCell(String(x))).join(",")).join("\n");
 }
 

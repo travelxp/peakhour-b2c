@@ -41,7 +41,7 @@ export function sortRows<R>(rows: R[], col: BreakdownColumn<R> | undefined, dir:
  * Controlled seg: pass `segs`, `seg` and `onSeg` (the page keeps it in the URL if it wants). Click a sortable header to sort; the current sort is announced via `aria-sort`.
  * Example: `<BreakdownTable caption="Sales by channel" columns={cols} rows={rows} rowKey={(r) => r.id} />`
  */
-export function BreakdownTable<R>({ caption, columns, rows, rowKey, segs, seg, onSeg, initialSort, empty }: {
+export function BreakdownTable<R>({ caption, columns, rows, rowKey, segs, seg, onSeg, initialSort, empty, footer }: {
   caption: string;
   columns: BreakdownColumn<R>[];
   rows: R[];
@@ -52,6 +52,8 @@ export function BreakdownTable<R>({ caption, columns, rows, rowKey, segs, seg, o
   initialSort?: { key: string; dir: "asc" | "desc" };
   /** Shown instead of the table when there are no rows. */
   empty?: React.ReactNode;
+  /** A last "Total" row: its cells run left to right over the columns, each taking `span` columns (default 1). Not sorted with the rows. */
+  footer?: Array<{ content: React.ReactNode; span?: number; numeric?: boolean }>;
 }) {
   const [sort, setSort] = React.useState(initialSort);
   const sorted = React.useMemo(() => sortRows(rows, columns.find((c) => c.key === sort?.key), sort?.dir ?? "desc"), [rows, columns, sort]);
@@ -104,6 +106,17 @@ export function BreakdownTable<R>({ caption, columns, rows, rowKey, segs, seg, o
                 </tr>
               ))}
             </tbody>
+            {footer && (
+              <tfoot>
+                <tr className="border-t bg-muted/40 font-semibold" data-slot="breakdown-total">
+                  {footer.map((f, i) => (
+                    <td key={i} colSpan={f.span} className={cn("px-3 py-2 align-middle", f.numeric && "text-right tabular-nums")}>
+                      {f.content}
+                    </td>
+                  ))}
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       )}

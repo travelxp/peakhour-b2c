@@ -13,9 +13,10 @@ import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
+import { useBusinessZone } from "@/hooks/use-business-zone";
 import { useGrowthV2Channels, type ChannelsResponse } from "@/lib/api/growth-v2";
 import { CAMPAIGNS_ROUTE } from "@/lib/growth-v2-nav";
-import { absentReason, figureText, figureValue, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
+import { figureText, figureValue, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
 import {
   PLATFORM_APPS,
   campaignPageHref,
@@ -26,10 +27,18 @@ import {
   moneyCurrency,
   spendByPlatform,
   statusTone,
+  statusWord,
+  STATUS_GROUPS,
+  goalsIn,
+  campaignCells,
+  totalCells,
+  windowRangeWords,
   type CampaignFilter,
-  dailyBudgetText,
   type CampaignRow,
+  type MoreFilters,
+  type StatusGroup,
 } from "@/lib/growth-console";
+import type { CampaignGoalKey } from "@/lib/api/growth-v2";
 import { useStartedPlans } from "@/components/growth-campaign/use-plan-drafts";
 import { groupByPlan, type PlanGroup } from "@/lib/campaign-plan-group";
 import { channelStateWord } from "@/lib/api/campaign-plan";
@@ -51,13 +60,16 @@ import { useMetaLiveCampaigns } from "./use-meta-live-campaigns";
  * starts from New campaign; the ad account is chosen in Connected accounts; conversion tracking is under Tracking.
  */
 export function CampaignsScreen() {
-  const w = useWindow();
+  // The picker's "today" is the business's own day, never the browser's.
+  const zone = useBusinessZone();
+  const w = useWindow(zone);
   const gw = growthWindow(w);
   const q = useGrowthV2Channels(gw.key, gw.range);
   const data = q.data && "data" in q.data ? q.data.data : undefined;
   const refused = q.data && "refusal" in q.data ? q.data.refusal : undefined;
   const [filter, setFilter] = useState<CampaignFilter>("all");
   const [search, setSearch] = useState("");
+  const [more, setMore] = useState<MoreFilters>({});
 
   const base = useMemo(() => data?.campaigns ?? [], [data]);
   // Instagram and Facebook rows made live: Meta's status now, and the campaigns made in Meta Ads Manager as extra rows. One bounded read per ad account, only when Instagram and Facebook are connected.
@@ -68,7 +80,7 @@ export function CampaignsScreen() {
   const outside = useXOutsideCampaigns(xConnected);
   const [account, setAccount] = useState("");
   const rows = useMemo<CampaignRow[]>(() => [...meta.rows, ...outside.rows], [meta.rows, outside.rows]);
-  const filtered = useMemo(() => filterByMetaAccount(filterCampaigns(rows, filter, search), meta.live, account), [rows, filter, search, meta.live, account]);
+  const filtered = useMemo(() => filterByMetaAccount(filterCampaigns(rows, filter, search, more), meta.live, account), [rows, filter, search, more, meta.live, account]);
   const started = useStartedPlans();
   // Campaigns a plan made sit together under the plan; the table keeps every other campaign.
   const { groups, rest: shown } = useMemo(() => groupByPlan(filtered, started.plans), [filtered, started.plans]);
@@ -83,7 +95,7 @@ export function CampaignsScreen() {
 
   const downloadCsv = () => {
     if (!data) return;
-    const blob = new Blob([campaignsCsv(filtered, data.efficiency.metric)], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([campaignsCsv(filtered, moneyCurrency(data.totals.spend, data.pacing.spentThisMonth))], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -97,10 +109,10 @@ export function CampaignsScreen() {
       <OAuthConnectResult />
       <PageHeader
         title="Campaigns"
-        description={`Every paid campaign on your connected channels in one list, over one window: ${gw.words}.`}
+        description={`Every paid campaign on your connected channels in one list. Ad spend in ${data ? moneyCurrency(data.totals.spend, data.pacing.spentThisMonth) || "each campaign's own currency" : "one currency"}, all over the same window: ${gw.words}.`}
         actions={
           <>
-            <WindowPicker />
+            <WindowPicker compare={false} noFuture timeZone={zone} />
             <Button variant="outline" onClick={downloadCsv} disabled={!data || filtered.length === 0}>
               <Download aria-hidden /> Download CSV
             </Button>
@@ -129,7 +141,7 @@ export function CampaignsScreen() {
             value={filter}
             onChange={(k) => setFilter(k as CampaignFilter)}
             search={{ value: search, onChange: setSearch, placeholder: "Search campaigns" }}
-            moreFilters={meta.accounts.length > 1 ? <ChoiceSelect label="Instagram and Facebook ad account" items={[{ value: "all", label: "All ad accounts" }, ...meta.accounts.map((a) => ({ value: a.id, label: a.name || a.id }))]} value={account || "all"} onChange={(v) => setAccount(v === "all" ? "" : v)} /> : undefined}
+            moreFilters={<MoreFiltersPanel rows={rows} more={more} onMore={setMore} accounts={meta.accounts} account={account} onAccount={setAccount} />}
           />
           {meta.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="meta-live-failed">Some Instagram and Facebook ad accounts could not be read just now, so campaigns made in Meta Ads Manager may be missing from this list.</p>}
           {outside.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="x-outside-failed">Some X ad accounts could not be read just now, so campaigns made outside Peakhour may be missing from this list.</p>}
@@ -183,17 +195,30 @@ export function PlanGroups({ groups, data }: { groups: PlanGroup[]; data: Channe
   );
 }
 
+/** What "More filters" holds: status, goal and, with more than one Instagram and Facebook ad account, the account. Each is a plain choice; nothing here changes a campaign. */
+function MoreFiltersPanel({ rows, more, onMore, accounts, account, onAccount }: { rows: readonly CampaignRow[]; more: MoreFilters; onMore: (m: MoreFilters) => void; accounts: ReadonlyArray<{ id: string; name?: string }>; account: string; onAccount: (a: string) => void }) {
+  const goals = goalsIn(rows);
+  return (
+    <div className="flex flex-col gap-3" data-slot="more-filters">
+      <ChoiceSelect label="Status" items={[{ value: "any", label: "Any status" }, ...STATUS_GROUPS.map((g) => ({ value: g.key, label: g.label }))]} value={more.status ?? "any"} onChange={(v) => onMore({ ...more, status: v === "any" ? undefined : (v as StatusGroup) })} />
+      {goals.length > 0 && <ChoiceSelect label="Goal" items={[{ value: "any", label: "Any goal" }, ...goals.map((g) => ({ value: g.key, label: g.label }))]} value={more.goal ?? "any"} onChange={(v) => onMore({ ...more, goal: v === "any" ? undefined : (v as CampaignGoalKey) })} />}
+      {accounts.length > 1 && <ChoiceSelect label="Instagram and Facebook ad account" items={[{ value: "all", label: "All ad accounts" }, ...accounts.map((a) => ({ value: a.id, label: a.name || a.id }))]} value={account || "all"} onChange={(v) => onAccount(v === "all" ? "" : v)} />}
+    </div>
+  );
+}
+
 function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { data: ChannelsResponse; rows: CampaignRow[]; /** Campaigns in the list, including the ones shown under a plan above. */ listed: number; /** What Meta says now about each Instagram and Facebook row. */ live: ReadonlyMap<string, MetaLive>; /** The live read finished without a failure, so a Meta row with nothing from it is in an account the business has not enabled. */ liveReady: boolean; businessId: string }) {
-  const unit = unitFor(data.outcome.kind);
-  const metric = data.efficiency.metric;
   const planCurrency = moneyCurrency(data.totals.spend, data.pacing.spentThisMonth);
-  // No Growth plan: nothing is counted, so the results columns are left out and the table says why. Spend is in each campaign's own currency.
+  // No Growth plan: nothing is counted, so the results are dashes that say why. Spend is in each campaign's own currency.
   const noPlan = data.mandate === "none";
   // A Peakhour-run Instagram and Facebook campaign opens in the ad account Meta says it is in.
   const pageHref = (c: CampaignRow) => {
     const l = live.get(metaLiveKey(c));
     return l && !c.outside ? `${campaignPageHref(c)}&account=${encodeURIComponent(l.account)}` : campaignPageHref(c);
   };
+  /** A cell: its text, with the reason as a tooltip and a note for a screen reader when it is a dash. */
+  const cell = (c: { text: string; why?: string }) => (c.why ? <span className="text-muted-foreground" title={c.why}>{c.text}<span className="sr-only">. {c.why}</span></span> : c.text);
+  const cells = (c: CampaignRow) => campaignCells(c, planCurrency);
   const columns: BreakdownColumn<CampaignRow>[] = [
     {
       key: "name",
@@ -218,23 +243,8 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
         </span>
       ),
     },
-    { key: "status", header: "Status", render: (c) => <StatusPill tone={statusTone(c.status)}>{c.status.charAt(0).toUpperCase() + c.status.slice(1)}</StatusPill> },
-    {
-      key: "dailyBudget",
-      header: "Daily budget",
-      numeric: true,
-      sortValue: (c) => figureValue(c.dailyBudget) ?? -1,
-      render: (c) => {
-        const text = dailyBudgetText(c.dailyBudget);
-        return text === undefined ? (
-          <span className="text-muted-foreground" title={absentReason(c.dailyBudget) ?? "Not available yet"}>
-            –
-          </span>
-        ) : (
-          text
-        );
-      },
-    },
+    { key: "goal", header: "Goal", sortValue: (c) => c.goal?.label ?? "", render: (c) => (c.goal ? c.goal.label : <span className="text-muted-foreground" title="This campaign records no goal">–</span>) },
+    { key: "status", header: "Status", sortValue: (c) => statusWord(c), render: (c) => <StatusPill tone={statusTone(c.status)}>{statusWord(c)}</StatusPill> },
     {
       key: "spend",
       header: "Ad spend",
@@ -247,38 +257,10 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
         </span>
       ),
     },
-    {
-      key: "sales",
-      header: "Sales",
-      numeric: true,
-      sortValue: (c) => figureValue(c.sales) ?? -1,
-      render: (c) =>
-        figureValue(c.sales) === undefined ? (
-          <span className="text-muted-foreground" title={absentReason(c.sales) ?? "Not available yet"}>
-            –
-          </span>
-        ) : (
-          figureText(c.sales, (n) => formatMoney(n, moneyCurrency(c.sales) || planCurrency))
-        ),
-    },
-    ...(noPlan
-      ? []
-      : ([
-          {
-            key: "outcomes",
-            header: `${unit.many.charAt(0).toUpperCase()}${unit.many.slice(1)}`,
-            numeric: true,
-            sortValue: (c) => figureValue(c.outcomes) ?? -1,
-            render: (c) => (figureValue(c.outcomes) === undefined ? <span className="text-muted-foreground">–</span> : figureText(c.outcomes)),
-          },
-          {
-            key: "efficiency",
-            header: metric === "roas" ? "Return" : "Cost per result",
-            numeric: true,
-            sortValue: (c) => figureValue(c.efficiency) ?? -1,
-            render: (c) => efficiencyText(metric, c.efficiency, planCurrency, unit.one),
-          },
-        ] as BreakdownColumn<CampaignRow>[])),
+    { key: "sales", header: "Sales", numeric: true, sortValue: (c) => figureValue(c.sales) ?? -1, render: (c) => cell(cells(c).sales) },
+    { key: "orders", header: "Orders", numeric: true, sortValue: (c) => figureValue(c.orders) ?? figureValue(c.leads) ?? -1, render: (c) => cell(cells(c).orders) },
+    { key: "return", header: "Return", numeric: true, sortValue: (c) => figureValue(c.roas) ?? -1, render: (c) => cell(cells(c).ret) },
+    { key: "cost", header: "Cost per result", numeric: true, sortValue: (c) => figureValue(c.costPerOrder) ?? figureValue(c.costPerLead) ?? -1, render: (c) => cell(cells(c).cost) },
     {
       key: "manage",
       header: "Manage",
@@ -295,7 +277,8 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
       },
     },
   ];
-  const totalOutcomes = figureValue(data.totals.outcomes);
+  const t = totalCells(data, planCurrency);
+  const total = (k: { text: string; why?: string }) => (k.why ? <span title={k.why}>{k.text}<span className="sr-only">. {k.why}</span></span> : k.text);
   return (
     <div className="flex flex-col gap-1.5">
       <BreakdownTable
@@ -305,16 +288,21 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
         rowKey={(c) => `${c.platform}:${c.id}`}
         initialSort={{ key: "spend", dir: "desc" }}
         empty={<p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No campaigns match. Connect a channel or create one below.</p>}
+        footer={[
+          { content: "Total" },
+          { span: 3, content: <span className="font-normal text-muted-foreground">{windowRangeWords(data.window.from, data.window.to)} · {listed} {listed === 1 ? "campaign" : "campaigns"}</span> },
+          { numeric: true, content: total(t.spend) },
+          { numeric: true, content: total(t.sales) },
+          { numeric: true, content: total(t.orders) },
+          { numeric: true, content: total(t.ret) },
+          { numeric: true, content: total(t.cost) },
+          { content: null },
+        ]}
       />
-      <p className="text-sm text-muted-foreground" data-slot="campaigns-total">
-        <strong className="font-semibold text-foreground">Total</strong> · {listed} {listed === 1 ? "campaign" : "campaigns"} listed · whole business: ad spend {figureText(data.totals.spend, (n) => formatMoney(n, planCurrency))}
-        {data.totals.sales !== undefined && figureValue(data.totals.sales) !== undefined ? ` · sales from ads ${figureText(data.totals.sales, (n) => formatMoney(n, moneyCurrency(data.totals.sales) || planCurrency))}` : ""}
-        {noPlan ? "" : `${totalOutcomes !== undefined ? ` · ${figureText(data.totals.outcomes)} ${unit.many}` : ""} · ${efficiencyText(metric, data.totals.efficiency, planCurrency, unit.one)}`}
-      </p>
       <p className="text-micro text-muted-foreground">
         {noPlan
           ? "Results are counted once Growth is set up. Spend is shown in each campaign's own currency."
-          : "Sales credit goes to a channel, not a campaign: a campaign shows sales only when it is the only one with spend on its channel."}
+          : "The total is the whole business. Orders are credited to a channel, not to a campaign, so a campaign shows sales, orders and return only when it is the only one spending on its channel. A lead campaign shows the leads its channel reports."}
       </p>
     </div>
   );
@@ -349,7 +337,7 @@ function SpendByChannel({ data, windowWords }: { data: ChannelsResponse; windowW
               </span>
               <span className="text-muted-foreground">
                 {formatMoney(r.spend, r.currency || currency)}
-                {noPlan ? "" : ` · ${efficiencyText(data.efficiency.metric, r.efficiency, currency, unit.one)}`}
+                {noPlan ? "" : r.roas !== undefined ? ` · ${r.roas.toFixed(1)}×` : ` · ${efficiencyText(data.efficiency.metric, r.efficiency, currency, unit.one)}`}
               </span>
             </li>
           ))}

@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+/**
+ * CAMPLIST: the Campaigns table as drawn: Campaign, Channel, Goal, Status, Ad spend, Sales, Orders, Return, Cost per result, one unit per column, a Total row over
+ * the window, and ad spend by channel with its return. A lead campaign is counted in leads, never a made-up return or a 0 in sales.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { act } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+const h = vi.hoisted(() => ({
+  channels: { data: undefined as unknown, isError: false, refetch: vi.fn() },
+  integrations: vi.fn(),
+  metaAccounts: vi.fn(),
+  metaCampaigns: vi.fn(),
+  googleCampaigns: vi.fn(),
+  linkedinCampaigns: vi.fn(),
+  xAccounts: vi.fn(),
+  xCampaigns: vi.fn(),
+  tiktokCampaigns: vi.fn(),
+}));
+
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz-1" } }), useOptionalAuth: () => ({ business: { _id: "biz-1" } }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/growth/campaigns", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/lib/api/growth-v2", async (orig) => ({ ...(await orig<typeof import("@/lib/api/growth-v2")>()), useGrowthV2Channels: () => h.channels }));
+vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: { get: (url: string) => (url === "/v1/integrations" ? h.integrations() : Promise.reject(new Error(`unexpected ${url}`))) } }));
+vi.mock("@/lib/api/meta-ads", async (orig) => ({ ...(await orig<typeof import("@/lib/api/meta-ads")>()), metaAdsApi: { listAdAccounts: h.metaAccounts, listCampaigns: h.metaCampaigns, insights: vi.fn().mockResolvedValue([]) } }));
+vi.mock("@/lib/api/google-ads", async (orig) => ({ ...(await orig<typeof import("@/lib/api/google-ads")>()), googleAdsApi: { listCampaigns: h.googleCampaigns } }));
+vi.mock("@/lib/api/linkedin-ads", async (orig) => ({ ...(await orig<typeof import("@/lib/api/linkedin-ads")>()), linkedInAdsApi: { managedCampaigns: h.linkedinCampaigns } }));
+vi.mock("@/lib/api/x-ads", async (orig) => ({ ...(await orig<typeof import("@/lib/api/x-ads")>()), xAdsApi: { listAccounts: h.xAccounts, listCampaigns: h.xCampaigns } }));
+vi.mock("@/lib/api/tiktok-ads", async (orig) => ({ ...(await orig<typeof import("@/lib/api/tiktok-ads")>()), tiktokAdsApi: { listCampaigns: h.tiktokCampaigns } }));
+vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
+vi.mock("@/components/ads/advertising-declaration-section", () => ({ AdvertisingDeclarationSection: () => null }));
+vi.mock("@/components/growth-campaign/linkedin-campaign-parts", () => ({ LinkedInCampaignsNotice: () => null }));
+vi.mock("@/components/growth-campaign/use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [] }) }));
+vi.mock("./campaigns-tabs", () => ({ CampaignsTabs: () => null }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
+vi.mock("./lead-form-card", () => ({ LeadFormCard: () => <section data-testid="lead-form-card">LEAD-FORM-CARD</section> }));
+
+const { CampaignsScreen } = await import("./campaigns-screen");
+
+let root: Root;
+let container: HTMLDivElement;
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  h.channels = { data: undefined, isError: false, refetch: vi.fn() };
+  h.integrations.mockReset().mockResolvedValue({ integrations: [] });
+  for (const f of [h.metaAccounts, h.metaCampaigns, h.googleCampaigns, h.linkedinCampaigns, h.xAccounts, h.xCampaigns, h.tiktokCampaigns]) f.mockReset();
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+async function mount() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <CampaignsScreen />
+      </QueryClientProvider>,
+    );
+  });
+  for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+}
+
+
+const money = (value: number) => ({ value, currency: "INR" });
+const camp = (over: Record<string, unknown>) => ({ id: "c", platform: "google_ads", name: "Campaign", status: "active", dailyBudget: money(500), spend: money(1000), outcomes: { absent: "credit_is_per_channel" }, efficiency: { absent: "credit_is_per_channel" }, sales: { absent: "channel_runs_several_campaigns" }, ...over });
+const DATA = {
+  window: { key: "28d", from: "2026-11-03", to: "2026-12-01", days: 28 },
+  outcome: { kind: "sales", label: "orders", optimizeFor: "count" },
+  basis: "b",
+  totals: { spend: money(58000), outcomes: { value: 118 }, efficiency: { value: 492 }, sales: money(192400), orders: { value: 118 }, roas: { value: 3.3 }, costPerOrder: { value: 492 } },
+  efficiency: { metric: "cost_per_outcome", target: { value: 450 } },
+  health: [
+    { platform: "google_ads", state: "healthy", spend: money(14000), outcomes: { value: 36 }, efficiency: { value: 388 }, sales: money(56000), orders: { value: 36 }, roas: { value: 4 } },
+    { platform: "linkedin", state: "healthy", spend: money(8000), outcomes: { value: 10 }, efficiency: { value: 800 }, sales: money(17600), orders: { value: 10 }, roas: { value: 2.2 } },
+  ],
+  bubbles: [],
+  shareByWeek: [],
+  pacing: { spentThisMonth: money(58000), monthlyCeiling: money(100000), daysLeft: 3 },
+  campaignsBasis: "basis",
+  campaigns: [
+    camp({ id: "g1", name: "Search · buy cardamom", platformCampaignId: "g1", goal: { key: "orders", label: "More orders" }, spend: money(8600), sales: money(36900), orders: { value: 22 }, roas: { value: 4.3 }, costPerOrder: { value: 391 } }),
+    camp({ id: "l1", platform: "linkedin", name: "Lead form: Corporate gifting", platformCampaignId: "l1", goal: { key: "leads", label: "More leads" }, spend: money(5500), sales: { absent: "goal_is_leads" }, orders: { absent: "goal_is_leads" }, roas: { absent: "goal_is_leads" }, costPerOrder: { absent: "goal_is_leads" }, leads: { value: 6 }, costPerLead: { value: 917 } }),
+    camp({ id: "l2", platform: "linkedin", name: "Hampers for teams", platformCampaignId: "l2", status: "completed", endsOn: "2026-11-30", goal: { key: "orders", label: "More orders" }, spend: money(2500), sales: { absent: "channel_runs_several_campaigns" }, orders: { absent: "channel_runs_several_campaigns" }, roas: { absent: "channel_runs_several_campaigns" }, costPerOrder: { absent: "channel_runs_several_campaigns" } }),
+  ],
+};
+
+describe("The Campaigns table, as drawn", () => {
+  it("★headers in the drawn order, one unit per column, a lead campaign in leads, an ended campaign with its day", async () => {
+    h.channels = { data: { data: DATA, preview: false }, isError: false, refetch: vi.fn() };
+    await mount();
+    const heads = [...container.querySelectorAll("thead th")].map((t) => t.textContent?.trim());
+    expect(heads.slice(0, 9)).toEqual(["Campaign", "Channel", "Goal", "Status", "Ad spend", "Sales", "Orders", "Return", "Cost per result"]);
+    const rows = [...container.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent?.replace(/\s+/g, " ").trim()));
+    const by = (name: string) => rows.find((r) => r[0]?.includes(name))!;
+    expect(by("Search · buy cardamom").slice(2, 9)).toEqual(["More orders", "Running", "₹8,600", "₹36,900", "22", "4.3×", "₹391 / order"]);
+    expect(by("Lead form").slice(2, 9)).toEqual(["More leads", "Running", "₹5,500", "leads, not sales", "6 leads", "n/a", "₹917 / lead"]);
+    const ended = by("Hampers for teams");
+    expect(ended[3]).toBe("Ended 30 Nov");
+    // A campaign that shares its channel shows dashes, each saying why for a screen reader, never a 0.
+    expect(ended[5]).toContain("–");
+    expect(ended[5]).toContain("credited to the channel");
+    expect(ended[5]).not.toMatch(/₹0|\b0\b/);
+  });
+
+  it("★the Total row is the whole business over the window, in the table", async () => {
+    h.channels = { data: { data: DATA, preview: false }, isError: false, refetch: vi.fn() };
+    await mount();
+    const total = container.querySelector('[data-slot="breakdown-total"]');
+    expect(total).not.toBeNull();
+    const text = total!.textContent!.replace(/\s+/g, " ");
+    expect(text).toContain("Total");
+    expect(text).toContain("3–30 Nov · 3 campaigns");
+    for (const part of ["₹58,000", "₹1,92,400", "118", "3.3×", "₹492 / order"]) expect(text).toContain(part);
+  });
+
+  it("★Ad spend by channel carries each channel's return, and More filters is always there", async () => {
+    h.channels = { data: { data: DATA, preview: false }, isError: false, refetch: vi.fn() };
+    await mount();
+    const card = container.querySelector('[data-slot="spend-by-channel"]')!;
+    expect(card.textContent).toContain("₹14,000 · 4.0×");
+    expect(card.textContent).toContain("₹8,000 · 2.2×");
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent === "More filters")).toBe(true);
+  });
+
+  it("a business with no Growth plan sees its campaigns with dashes that say why, not a 0", async () => {
+    const none = { ...DATA, mandate: "none", totals: { spend: money(8600), outcomes: { absent: "no_growth_plan" }, efficiency: { absent: "no_growth_plan" }, sales: { absent: "no_growth_plan" } }, campaigns: [camp({ id: "g1", name: "Solo", platformCampaignId: "g1", sales: { absent: "no_growth_plan" }, orders: { absent: "no_growth_plan" } })] };
+    h.channels = { data: { data: none, preview: false }, isError: false, refetch: vi.fn() };
+    await mount();
+    const row = [...container.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("Solo"))!;
+    expect(row.textContent).toContain("–");
+    expect(row.textContent).not.toContain("₹0");
+    expect(container.textContent).toContain("Results are counted once Growth is set up");
+  });
+});

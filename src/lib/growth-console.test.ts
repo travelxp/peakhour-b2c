@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HomeResponse } from "@/lib/api/growth-v2";
-import { campaignsCsv, filterCampaigns, growthWindow, homeTiles, moneyCurrency, spendByPlatform, spendCommitment, spendConfirmLabel, spendPace, type CampaignRow } from "./growth-console";
+import { campaignCells, campaignsCsv, filterCampaigns, goalsIn, growthWindow, homeTiles, moneyCurrency, spendByPlatform, spendCommitment, spendConfirmLabel, spendPace, statusWord, totalCells, windowRangeWords, type CampaignRow } from "./growth-console";
 
 const pacing = (spent: number, ceiling: number, daysInMonth = 30, daysLeft = 20) =>
   ({
@@ -71,13 +71,70 @@ describe("spendByPlatform: two currencies are never added", () => {
   });
 });
 
-describe("campaignsCsv carries the campaign's sales", () => {
-  it("writes the Sales column, empty when absent", () => {
-    const c = (sales: unknown) => ({ id: "1", platform: "meta", name: "A", status: "active", dailyBudget: { value: 1, currency: "INR" }, spend: { value: 10, currency: "INR" }, outcomes: { absent: "x" }, efficiency: { absent: "x" }, sales }) as unknown as CampaignRow;
-    const csv = campaignsCsv([c({ value: 500, currency: "INR" }), c({ absent: "channel_runs_several_campaigns" })], "roas").split("\n");
-    expect(csv[0]).toBe("Campaign,Channel,Status,Daily budget,Ad spend,Currency,Sales,Results,Return");
-    expect(csv[1]).toContain(",INR,500,");
-    expect(csv[2]).toContain(",INR,,");
+const camp = (over: Record<string, unknown>) => ({ id: "1", platform: "meta", name: "A", status: "active", dailyBudget: { value: 1, currency: "INR" }, spend: { value: 10, currency: "INR" }, outcomes: { absent: "x" }, efficiency: { absent: "x" }, ...over }) as unknown as CampaignRow;
+
+describe("campaignsCsv writes the table's columns, each in its own unit", () => {
+  it("an order campaign has sales, orders, return and cost per order; a lead campaign has leads and cost per lead and no sales", () => {
+    const csv = campaignsCsv([
+      camp({ goal: { key: "orders", label: "More orders" }, sales: { value: 500, currency: "INR" }, orders: { value: 4 }, roas: { value: 50 }, costPerOrder: { value: 2.5 } }),
+      camp({ name: "Form", goal: { key: "leads", label: "More leads" }, sales: { absent: "goal_is_leads" }, leads: { value: 6 }, costPerLead: { value: 917 } }),
+      camp({ name: "Shared", sales: { absent: "channel_runs_several_campaigns" }, orders: { absent: "channel_runs_several_campaigns" } }),
+    ]).split("\n");
+    expect(csv[0]).toBe("Campaign,Channel,Goal,Status,Currency,Ad spend,Sales,Orders,Leads,Return,Cost per result,Cost per result unit");
+    expect(csv[1]).toBe("A,Instagram and Facebook,More orders,Running,INR,10,500,4,,50,2.5,order");
+    expect(csv[2]).toBe("Form,Instagram and Facebook,More leads,Running,INR,10,,,6,,917,lead");
+    expect(csv[3]).toBe("Shared,Instagram and Facebook,,Running,INR,10,,,,,,order");
+  });
+});
+
+describe("campaignCells: one unit per column, a lead is never a sale", () => {
+  it("an order campaign", () => {
+    const k = campaignCells(camp({ sales: { value: 68400, currency: "INR" }, orders: { value: 41 }, roas: { value: 3.7 }, costPerOrder: { value: 451 } }), "INR");
+    expect([k.sales.text, k.orders.text, k.ret.text, k.cost.text]).toEqual(["₹68,400", "41", "3.7×", "₹451 / order"]);
+  });
+  it("a lead campaign shows leads and cost per lead, never a return or a sales figure", () => {
+    const k = campaignCells(camp({ goal: { key: "leads", label: "More leads" }, sales: { absent: "goal_is_leads" }, leads: { value: 6 }, costPerLead: { value: 917 } }), "INR");
+    expect([k.sales.text, k.orders.text, k.ret.text, k.cost.text]).toEqual(["leads, not sales", "6 leads", "n/a", "₹917 / lead"]);
+    expect(campaignCells(camp({ goal: { key: "leads", label: "More leads" }, leads: { value: 1 }, costPerLead: { value: 5 } }), "INR").orders.text).toBe("1 lead");
+  });
+  it("a figure the api could not give is a dash with its reason, never a 0", () => {
+    const k = campaignCells(camp({ sales: { absent: "channel_runs_several_campaigns" }, orders: { absent: "channel_runs_several_campaigns" }, roas: { absent: "channel_runs_several_campaigns" }, costPerOrder: { absent: "channel_runs_several_campaigns" } }), "INR");
+    expect(k.sales).toEqual({ text: "–", why: "Orders are credited to the channel, not to one campaign, and this channel runs several." });
+    expect([k.orders.text, k.ret.text, k.cost.text]).toEqual(["–", "–", "–"]);
+    const lead = campaignCells(camp({ goal: { key: "leads", label: "More leads" }, leads: { absent: "leads_not_measured" }, costPerLead: { absent: "leads_not_measured" } }), "INR");
+    expect(lead.orders).toEqual({ text: "–", why: "This channel does not report leads for this campaign." });
+  });
+  it("a campaign figure absent without the new fields (an older api) is a dash, not a crash", () => {
+    const k = campaignCells(camp({}), "INR");
+    expect([k.sales.text, k.orders.text, k.ret.text, k.cost.text]).toEqual(["–", "–", "–", "–"]);
+  });
+});
+
+describe("totalCells and the window words", () => {
+  it("the whole business, in the plan's currency", () => {
+    const t = totalCells({ totals: { spend: { value: 58000, currency: "INR" }, sales: { value: 192400, currency: "INR" }, orders: { value: 118 }, roas: { value: 3.3 }, costPerOrder: { value: 492 }, outcomes: { value: 1 }, efficiency: { value: 1 } } } as never, "INR");
+    expect([t.spend.text, t.sales.text, t.orders.text, t.ret.text, t.cost.text]).toEqual(["₹58,000", "₹1,92,400", "118", "3.3×", "₹492 / order"]);
+  });
+  it("the window ends the day before the api's exclusive end", () => {
+    expect(windowRangeWords("2026-11-03", "2026-12-01")).toBe("3–30 Nov");
+    expect(windowRangeWords("2026-10-28", "2026-11-04")).toBe("28 Oct – 3 Nov");
+    expect(windowRangeWords("nonsense", "2026-11-04")).toBe("");
+  });
+});
+
+describe("status words and More filters", () => {
+  it("a finished campaign says the day it ended", () => {
+    expect(statusWord(camp({ status: "completed", endsOn: "2026-11-30" }))).toBe("Ended 30 Nov");
+    expect(statusWord(camp({ status: "completed" }))).toBe("Ended");
+    expect(statusWord(camp({ status: "active", endsOn: "2026-11-30" }))).toBe("Running");
+  });
+  it("status and goal narrow the list together with the chip and the search", () => {
+    const rows = [camp({ id: "1", name: "Run", status: "active", goal: { key: "orders", label: "More orders" } }), camp({ id: "2", name: "Rest", status: "paused", goal: { key: "orders", label: "More orders" } }), camp({ id: "3", name: "Form", status: "active", goal: { key: "leads", label: "More leads" } }), camp({ id: "4", name: "Old", status: "completed" })];
+    expect(filterCampaigns(rows, "all", "", { status: "paused" }).map((r) => r.name)).toEqual(["Rest"]);
+    expect(filterCampaigns(rows, "all", "", { status: "ended" }).map((r) => r.name)).toEqual(["Old"]);
+    expect(filterCampaigns(rows, "all", "", { goal: "leads" }).map((r) => r.name)).toEqual(["Form"]);
+    expect(filterCampaigns(rows, "running", "", { goal: "orders" }).map((r) => r.name)).toEqual(["Run"]);
+    expect(goalsIn(rows).map((g) => g.key)).toEqual(["orders", "leads"]);
   });
 });
 

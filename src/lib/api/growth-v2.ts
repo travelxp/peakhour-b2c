@@ -515,7 +515,17 @@ export interface ChannelsResponse {
   /** What a channel's `outcomes` are: attributed to the channel, not the extra outcomes the ads caused. */
   basis: string;
   /** The same window's whole-business figures, read as Home reads them. */
-  totals: { spend: Money; outcomes: Figure; efficiency: Figure; /** Home's "Sales from ads". */ sales?: Money };
+  totals: {
+    spend: Money;
+    outcomes: Figure;
+    efficiency: Figure;
+    /** Home's "Sales from ads". */
+    sales?: Money;
+    /** The orders credited to the channels that spent, whatever the plan counts; `roas` and `costPerOrder` are over them. */
+    orders?: Figure;
+    roas?: Figure;
+    costPerOrder?: Figure;
+  };
   efficiency: { metric: "cost_per_outcome" | "roas"; target: Figure };
   /** One row per ad platform the business can use. `reason` names the fact the state comes from. */
   health: Array<{
@@ -537,6 +547,9 @@ export interface ChannelsResponse {
     efficiency: Figure;
     /** The value of the orders credited to this channel, read from the orders. */
     sales?: Money;
+    /** The orders behind `sales`, and `sales` over `spend`. */
+    orders?: Figure;
+    roas?: Figure;
   }>;
   /** Spend against outcomes per channel, for the bubble chart. */
   bubbles: Array<{ platform: AdPlatform; spend: Money; outcomes: Figure; efficiency: Figure }>;
@@ -573,8 +586,21 @@ export interface ChannelsResponse {
     efficiency: Figure;
     /** The channel's credited sales, only when this campaign was the channel's one spender; absent (`channel_runs_several_campaigns`) otherwise. */
     sales?: Money;
+    /** What the campaign is for, in the merchant's words. */
+    goal?: { key: CampaignGoalKey; label: string };
+    /** The local day a finished campaign was planned to end. */
+    endsOn?: string;
+    /** Orders, return and cost per order carry the same one-spender limit as `sales`; a lead campaign has none (`goal_is_leads`). */
+    orders?: Figure;
+    roas?: Figure;
+    costPerOrder?: Figure;
+    /** Lead campaigns only: the leads the platform reports, and the cost of one. */
+    leads?: Figure;
+    costPerLead?: Figure;
   }>;
 }
+
+export type CampaignGoalKey = "orders" | "leads" | "visits" | "awareness" | "engagement" | "installs";
 
 // -- Learning (H4) -----------------------------------------------------------------------
 
