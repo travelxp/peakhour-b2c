@@ -18,7 +18,7 @@ function WhereTile({ label, n, text, href, here }: { label: string; n: number; t
 export function WhereTiles({ needsOk, drafts, scheduled }: { needsOk: number; drafts: number; scheduled: number }) {
   return (
     <div aria-label="Where a post lives" className="grid gap-3 sm:grid-cols-3">
-      <WhereTile label="Your drafts · in Create" n={drafts} href={CONTENT_CREATE} text="Saved by you or your team, including posts you asked Peakhour to write. They never need an OK and have no end date." />
+      <WhereTile label="Your drafts · in Create" n={drafts} href={`${CONTENT_CREATE}?drafts=1`} text="Saved in Create by you or your team, including posts you asked Peakhour to write. They never need an OK and have no end date." />
       <WhereTile label="Needs your OK · this page" n={needsOk} here text="Written by Peakhour by itself, or sent to you by a teammate who can’t publish. Nothing goes out until you approve." />
       <WhereTile label="Scheduled · on Calendar" n={scheduled} href={CONTENT_CALENDAR} text="Approved by you or scheduled by your team. They go out on time and never ask again, even if you change the time." />
     </div>
