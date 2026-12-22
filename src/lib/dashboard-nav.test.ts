@@ -409,6 +409,11 @@ describe("which pillar is active, the crumb, and the counts", () => {
     expect(navBadgeCount("presence", through([change()]))).toBe(1); // one change: a plain row with no count
     expect(navBadgeAtLeast("presence", through([change({ count: 1000, atLeast: true })]))).toBe(true);
     expect(navBadgeAtLeast("presence", three)).toBe(false);
+    // holiday hours are their own row (the api splits them as Do next does): the badge adds the two rows
+    const holiday = { ...change({ count: 2 }), id: "presence:holiday-hours" };
+    expect(navBadgeCount("presence-requests", through([change({ count: 3 }), holiday]))).toBe(5);
+    expect(navBadgeCount("presence", through([holiday]))).toBe(2);
+    expect(navBadgeAtLeast("presence", through([change({ count: 3 }), { ...holiday, atLeast: true }]))).toBe(true);
     // the api could not read them (sources.presence false): the badge says so, it is not hidden and not 0
     const unreadable = through([], { summary: true, attention: true, needsOk: true, presence: false });
     expect(navBadgeUnreadable("presence", unreadable)).toBe(true);

@@ -376,15 +376,17 @@ export function navBadgeCount(
     case "presence":
     case "presence-requests": {
       // changes a teammate sent for approval: the api's ONE row (`presence:changes`), whose count is the Requests page's waiting chip. Only an approver is sent it. One change is a plain row (no count): it is 1.
-      const row = presenceChangesRow(needs);
-      return n(row ? (row.count ?? 1) : null);
+      // Holiday hours are their own row (`presence:holiday-hours`, the same split Do next makes): the badge is the two rows added.
+      const rows = presenceChangeRows(needs);
+      return n(rows.length ? rows.reduce((t, r) => t + (r.count ?? 1), 0) : null);
     }
     default:
       return null; // running-jobs, support-waiting, studio-shortlist and growth-setup have their own sources
   }
 }
 
-const presenceChangesRow = (needs: NavBadgeNeeds): { count?: number; atLeast?: boolean } | undefined => (needs.byPillar.presence ?? []).find((r) => (r as { id?: string }).id === "presence:changes") as { count?: number; atLeast?: boolean } | undefined;
+const presenceChangeRows = (needs: NavBadgeNeeds): Array<{ count?: number; atLeast?: boolean }> =>
+  (needs.byPillar.presence ?? []).filter((r) => ["presence:changes", "presence:holiday-hours"].includes((r as { id?: string }).id ?? "")) as Array<{ count?: number; atLeast?: boolean }>;
 
 /** True when the api said the count behind this badge could not be read: the badge then says so (a "?"), it is never hidden or 0. Only the Presence badges have such a flag today. */
 export function navBadgeUnreadable(key: NavBadgeKey, needs: NavBadgeNeeds): boolean {
@@ -404,7 +406,7 @@ export function navBadgeAtLeast(key: NavBadgeKey, needs: NavBadgeNeeds): boolean
       return needs.alsoWaitingAtLeast?.comments === true;
     case "presence":
     case "presence-requests":
-      return presenceChangesRow(needs)?.atLeast === true;
+      return presenceChangeRows(needs).some((r) => r.atLeast === true);
     default:
       return false;
   }
