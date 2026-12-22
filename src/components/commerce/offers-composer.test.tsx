@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   requote: { mutate: vi.fn(), isPending: false },
   polled: undefined as unknown,
   polledAt: undefined as number | undefined,
+  merchant: "m1" as string,
   pollRefetch: undefined as undefined | (() => Promise<unknown>),
   dismiss: { mutate: vi.fn(), isPending: false },
 }));
@@ -23,7 +24,7 @@ vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: numbe
 vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useOffersWhileSettingUp: () => ({ data: h.polled, refetch: h.pollRefetch, dataUpdatedAt: h.polledAt ?? 9e15 }), useDismissOfferIdea: () => h.dismiss }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
-vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p }) }));
+vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p, merchantId: h.merchant }) }));
 vi.mock("next/link", () => ({ default: (p: { href: string; children: unknown; className?: string }) => <a href={p.href} className={p.className}>{p.children as never}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn() } }));
 
@@ -66,6 +67,7 @@ beforeEach(() => {
   h.requote = { mutate: vi.fn(), isPending: false };
   h.polled = undefined;
   h.polledAt = undefined;
+  h.merchant = "m1";
   h.pollRefetch = undefined;
   h.dismiss = { mutate: vi.fn(), isPending: false };
   container = document.createElement("div");
@@ -924,6 +926,47 @@ describe("OfferComposer", () => {
     expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Check Promotions.");
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Approved, but not set up.");
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).not.toContain("Check Promotions.");
+  });
+
+  it("SO6 round 19: no Discard while another press is starting; Try again and Close wait for a discard; completed closes the card; retrying not_live is held; a store switch drops the card", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    expect(container.querySelector("[data-slot=composer-discard]")).not.toBeNull();
+    // another press is still starting it
+    await act(() => btn("Try again")!.click());
+    await act(() => (h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: false, start: { approved: false, status: "pending", starting: true, recommendationId: "r1", message: "Starting." } }));
+    expect(container.querySelector("[data-slot=composer-discard]")).toBeNull();
+    // a discard in flight holds Try again and Close
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    h.dismiss.isPending = true;
+    await show();
+    expect(btn("Try again")!.disabled).toBe(true);
+    expect(btn("Close")!.disabled).toBe(true);
+    h.dismiss.isPending = false;
+    // completed closes the card; a retrying not_live is held with the sweep line
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "completed", recommendationId: "r1" } }));
+    expect(container.querySelector("[data-slot=composer-preview]")).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", retrying: true, recommendationId: "r1", message: "Shopify is slow." } }));
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("We try again every hour by ourselves.");
+    expect(btn("Try again")).toBeUndefined();
+    // a store switch drops the card
+    expect(container.querySelector("[data-slot=composer-preview]")).not.toBeNull();
+    h.merchant = "m2";
+    await show();
+    expect(container.querySelector("[data-slot=composer-preview]")).toBeNull();
   });
 
   it("an editor cannot approve", async () => {

@@ -59,6 +59,7 @@ const savedRow = (r: ComposeApproved): boolean => !!r.start?.recommendationId ||
 
 export function OfferComposer() {
   const blockers = useComposeBlockers();
+  const store = useActiveStore();
   // a disabled query (no business yet) stays pending forever, so loading is shown only while it is really fetching
   if (blockers.isPending && blockers.fetchStatus !== "idle") return <LoadingState shape="list" label="Checking your store" />;
   if (blockers.isError) {
@@ -85,7 +86,8 @@ export function OfferComposer() {
     );
   }
   if (!blockers.data) return null;
-  return <ComposerBody />;
+  // a store switch drops the old card and everything it held
+  return <ComposerBody key={store.merchantId ?? "none"} />;
 }
 
 function ComposerBody() {
@@ -159,6 +161,8 @@ function ComposerBody() {
   const start = () => {
     // a saved (approved) session is never abandoned: the merchant closes its card first
     if (text.trim() === "" || sessionSaved) return;
+    // a fresh offer starts its own list; an answer to a question adds to the open one
+    if (!(answer && answer.kind === "ask")) fedTexts.current = new Set();
     fedTexts.current.add(text.trim());
     // an answer to a question belongs to the open session; a fresh sentence starts a new offer, so the one still open is closed first and its card goes
     if (answer && answer.kind === "ask") {
@@ -278,6 +282,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const dismiss = useDismissOfferIdea();
   // the status the saved row was left in: only a pending row can be declined
   const [rowStatus, setRowStatus] = useState<string | null>(null);
+  // another press is still starting this offer: nothing can be declined meanwhile
+  const [starting, setStarting] = useState(false);
   // data older than the start of the setup (a cached failed/held from before) is ignored
   const [setupAt, setSetupAt] = useState(0);
   // true once a fresh read was made after the setup began: data from a fetch that began earlier (a cached failed/held) is never used
@@ -357,7 +363,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     const status = r.start?.status ?? "pending";
     setPaid((p) => p || alreadyPaid(r));
     setRowId((p) => r.start?.recommendationId ?? p);
+    setStarting(r.start?.starting === true);
     setRowStatus((p) => (r.start?.approved === true ? "approved" : r.start?.status ?? p ?? (r.start?.recommendationId ? "pending" : null)));
+    // the offer has already finished: the card closes (the toast says so), before any held check
+    if (ls === "completed") return null;
     if (started && startedPending(r)) {
       setMatchId(r.start?.campaignId ?? null);
       // the api sends `campaignId` whenever an offer campaign exists; with none there is nothing to match, so nothing is polled ("Check Promotions in a minute.")
@@ -372,7 +381,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     }
     // approved but not live, or a row that was turned down or lapsed: nothing to retry; the api's words and Close
     // a row whose status is "approved" is held whatever liveState or start.approved say (unless the offer actually started); it never gets Try again
-    if ((ls === "not_live" && r.start?.approved === true) || (!started && status === "approved") || (!ls && !started && r.start?.starting === true) || status === "rejected" || status === "expired") {
+    if ((ls === "not_live" && (r.start?.approved === true || r.start?.retrying === true)) || (!started && status === "approved") || (!ls && !started && r.start?.starting === true) || status === "rejected" || status === "expired") {
       setHeldNote(r.start?.message ?? (status === "rejected" ? "This offer was turned down. Nothing was started." : status === "expired" ? "This offer ran out of time. Nothing was started." : fallbackNote));
       setPhase("held");
       setRetrying(r.start?.retrying === true);
@@ -603,7 +612,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={onClosed}>Close</Button>
         </p>
       )}
-      {(shownPhase === "retry" || shownPhase === "held" || shownPhase === "failed") && rowStatus === "pending" && rowId && access.canDecide && (
+      {(shownPhase === "retry" || shownPhase === "held" || shownPhase === "failed") && rowStatus === "pending" && !starting && rowId && access.canDecide && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-slot="composer-discard">
           <Button size="sm" variant="ghost" disabled={dismiss.isPending || pending} onClick={() => setDiscarding(true)}>Discard this offer</Button>
           {paid && <span>Your Peaks for this offer are not returned.</span>}
@@ -623,9 +632,9 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               {needsPrice ? (
                 <span data-slot="composer-needs-price" className="text-sm">This offer needs a fresh price. Open Ideas waiting to approve it there. <Link href="/dashboard/commerce/offers?tab=waiting" className="underline underline-offset-2">Ideas waiting</Link></span>
               ) : (
-                <Button disabled={!access.canDecide || pending || busy} onClick={go}>{pending ? "Trying…" : "Try again"}</Button>
+                <Button disabled={!access.canDecide || pending || busy || dismiss.isPending} onClick={go}>{pending ? "Trying…" : "Try again"}</Button>
               )}
-              <Button variant="outline" onClick={onClosed} disabled={pending}>Close</Button>
+              <Button variant="outline" onClick={onClosed} disabled={pending || dismiss.isPending}>Close</Button>
               {!needsPrice && <span data-slot="composer-paid" className="text-sm text-muted-foreground">{paid ? "No extra Peaks — you already paid for this offer." : "Trying again costs no Peaks."}</span>}
             </>
           ) : (
