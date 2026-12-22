@@ -79,6 +79,9 @@ describe("the started page", () => {
   it("★asks again every few seconds only while Start is running", () => {
     expect(planRefetchMs("starting")).toBe(PLAN_POLL_MS);
     for (const st of ["started", "start_failed", "draft", undefined]) expect(planRefetchMs(st)).toBe(false);
+    // the start record says it is still running while the plan's own status has not caught up
+    expect(planRefetchMs("draft", "in_progress")).toBe(PLAN_POLL_MS);
+    expect(planRefetchMs("started", "all_started")).toBe(false);
   });
   it("shows who started it and the daily amount, and what happens next", () => {
     const html = render({ ...base, status: "started", startedByName: "Asha Rao", start: { at: "x", outcome: "all_started", channels: [{ channel: "meta", state: "started", campaignId: "c1" }] } });

@@ -74,6 +74,7 @@ export function StartedScreen({ id }: { id: string }) {
       </PageShell>
     );
   }
+  const exclusions = exclusionLines(plan);
   const pill = startedPill(plan);
   const planHref = `/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(plan.id)}`;
   const doRetry = (c: PlanChannelResult) => {
@@ -103,9 +104,9 @@ export function StartedScreen({ id }: { id: string }) {
           <div className="px-4 py-3 text-sm"><b className="font-medium">Nothing has been created from this plan</b><p className="text-muted-foreground">Start it from the plan, and what each channel did shows here.</p></div>
         )}
       </PlanCard>
-      {exclusionLines(plan).length > 0 && (
+      {exclusions.length > 0 && (
         <PlanCard title="People who bought recently">
-          <ul aria-label="People who bought recently" className="space-y-1 px-4 py-3 text-sm text-muted-foreground">{exclusionLines(plan).map((w) => <li key={w.channel}>{w.message}</li>)}</ul>
+          <ul aria-label="People who bought recently" className="space-y-1 px-4 py-3 text-sm text-muted-foreground">{exclusions.map((w, i) => <li key={`${w.channel}:${i}`}>{w.message}</li>)}</ul>
         </PlanCard>
       )}
       {nextWords(plan).length > 0 && (

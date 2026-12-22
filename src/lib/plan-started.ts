@@ -149,9 +149,9 @@ export function nextWords(plan: Pick<CampaignPlan, "status" | "endDate" | "stock
 
 /**
  * What Start did about leaving out recent buyers, one line per channel (keyed by the channel), in the api's own words (it already says where a channel cannot take a customer list).
- * Nothing for a plan that opted out, and nothing unless at least one channel started: a rolled-back or nothing-created start says nothing about exclusions.
+ * A plan that opted out shows its "off" line (the api records one on every channel it was asked about). Nothing unless a campaign was made and may be live (started, created paused or a failed rollback): a rolled-back or nothing-created start says nothing about exclusions.
  */
 export function exclusionLines(plan: Pick<CampaignPlan, "start">): Array<{ channel: string; message: string }> {
-  if (!plan.start?.channels.some((c) => c.state === "started")) return [];
+  if (!plan.start?.channels.some((c) => c.state === "started" || c.state === "created_paused" || c.state === "rollback_failed")) return [];
   return (plan.start.exclusions ?? []).filter((e) => e.message.trim() !== "").map((e) => ({ channel: e.channel, message: e.message }));
 }

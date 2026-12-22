@@ -218,15 +218,23 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     // the switch's OWN disabled attribute, not any disabled thing on the card
     const switchLocked = (h: string) => /\sdisabled(=|\s|>)/.test(h.match(/<[^>]*role="switch"[^>]*>/)?.[0] ?? "");
     const started = html({ ...plan, status: "started", start: { at: "x", outcome: "all_started", channels: [{ channel: "meta", state: "started" }] } });
-    expect(started).toContain("Applies at Start; this plan has started.");
+    expect(started).toContain("Start has already run for this plan.");
     expect(switchLocked(started)).toBe(true);
     expect(switchLocked(html({ ...plan, status: "starting" }))).toBe(true);
     const live = html({ ...plan, status: "start_failed", start: { at: "x", outcome: "rolled_back", channels: [{ channel: "meta", state: "rollback_failed" }] } });
     expect(switchLocked(live)).toBe(true);
     const nothing = html({ ...plan, status: "start_failed", start: { at: "x", outcome: "nothing_created", channels: [{ channel: "meta", state: "refused" }] } });
     expect(switchLocked(nothing)).toBe(false);
-    expect(nothing).not.toContain("Applies at Start; this plan has started.");
+    expect(nothing).not.toContain("Start has already run for this plan.");
     expect(switchLocked(html(plan))).toBe(false);
+    // ★a start record that says it is still running locks the switch even when the plan's own status has not caught up
+    expect(switchLocked(html({ ...plan, status: "draft", start: { at: "x", outcome: "in_progress", channels: [] } }))).toBe(true);
+  });
+  it("\u2605only the Instagram and Facebook apps count as able to take a customer list (a Messenger-only plan says nobody is left out)", () => {
+    const html = (p: unknown) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={p as never} update={() => {}} /></QueryClientProvider>);
+    const only = (key: string) => ({ ...plan, excludeRecentBuyers: true, apps: Object.fromEntries(Object.entries(plan.apps).map(([k, v]) => [k, { ...(v as object), on: k === key }])) });
+    expect(html(only("messenger"))).toContain("Nobody is left out");
+    expect(html(only("facebook"))).not.toContain("Nobody is left out");
   });
   it("\u2605a missing excludeRecentBuyers reads as OFF, and with no Instagram or Facebook on the note says nobody is left out", () => {
     const html = (p: unknown) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={p as never} update={() => {}} /></QueryClientProvider>);

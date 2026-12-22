@@ -288,12 +288,12 @@ export function describeSet(set: { description?: string; explanation?: string } 
 /** The most pills Who sees it opens with (a chosen set is never left off, so it can grow past this). */
 const WHO_SHOWN = 12;
 
-/** The channels of the plan, by name, that cannot take a customer list yet (everything but Instagram and Facebook). */
-/** Whether an Instagram or Facebook app is on in the plan: the only apps that can take a customer list today. */
+/** Whether the Instagram or Facebook app is on in the plan: the only apps said to take a customer list today (Messenger, Threads and the like are not named). */
 function metaIsOn(plan: CampaignPlan): boolean {
-  return !plan.apps || activeApps(plan).some((k) => settingsChannelForApp(k) === "meta");
+  return !plan.apps || activeApps(plan).some((k) => k === "instagram" || k === "facebook");
 }
 
+/** The channels of the plan, by name, that cannot take a customer list yet (everything but Instagram and Facebook). */
 function recentBuyerOthers(plan: CampaignPlan): string[] {
   if (!plan.apps) return [];
   return [...new Set(activeApps(plan).map((k) => settingsChannelForApp(k)).filter((c): c is NonNullable<typeof c> => c !== null && c !== "meta").map((c) => channelName(c)))];
@@ -309,7 +309,7 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
   const chosen = new Set(plan.audienceIds);
   // The recent-buyers choice is applied once, at Start: after that the switch only shows what was chosen.
   // Locked while a start is under way or done, or after a failed start that left a campaign that may be live (the api's mayBeLive rule); a start that made nothing can be edited and started again.
-  const startedAlready = plan.status === "starting" || plan.status === "started" || (plan.status === "start_failed" && (plan.start?.channels ?? []).some((c) => c.state === "started" || c.state === "created_paused" || c.state === "rollback_failed"));
+  const startedAlready = plan.status === "starting" || plan.status === "started" || plan.start?.outcome === "in_progress" || (plan.status === "start_failed" && (plan.start?.channels ?? []).some((c) => c.state === "started" || c.state === "created_paused" || c.state === "rollback_failed"));
   const flip = (id: string) => update({ audienceIds: chosen.has(id) ? plan.audienceIds.filter((x) => x !== id) : [...plan.audienceIds, id] });
   const listed = sets.data?.sets ?? [];
   const choosable = listed.filter(isChoosable);
@@ -362,7 +362,7 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
         ))}
         {moreLine && <p className="text-micro text-muted-foreground">{moreLine}</p>}
         <PlanRow title="Leave out people who bought in the last 30 days" note={recentBuyersNote(plan.excludeRecentBuyers === true, recentBuyerOthers(plan), metaIsOn(plan))} action={<SwitchControl label="Leave out recent buyers" checked={plan.excludeRecentBuyers === true} disabled={startedAlready} onChange={(v) => update({ excludeRecentBuyers: v })} />} />
-        {startedAlready && <p className="text-micro text-muted-foreground">Applies at Start; this plan has started.</p>}
+        {startedAlready && <p className="text-micro text-muted-foreground">Start has already run for this plan.</p>}
         <p className="text-sm text-muted-foreground">One description, turned into each channel&rsquo;s own audience. Customer lists are used only for customers who agreed to marketing, and are scrambled before they leave Peakhour.</p>
       </div>
     </PlanCard>
@@ -401,7 +401,7 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
               <span className="block">{app}{places && places.length > 0 ? ` · ${placesWords(places)}` : ""}</span>
               {c.preflight && c.preflight.decision !== "allow" && <span className="block">Policy check: {c.preflight.summary || (c.preflight.decision === "block" ? "This ad cannot run as written." : "Some wording needs a look before this ad runs.")}</span>}
               {c.preflight?.decision === "allow" && <span className="block">Passed the policy check.</span>}
-              {(c.policyChanges ?? []).map((p, i) => <span key={i} className="block">{p.sentence}</span>)}
+              {(c.policyChanges ?? []).map((p) => <span key={`${p.field}:${p.before}:${p.after}`} className="block">{p.sentence}</span>)}
               {bad.length > 0 && <span className="block">Does not fit: {bad.slice(0, 2).map((p) => `${p.label}, ${(p.issues[0] ?? "does not fit").toLowerCase()}`).join("; ")}.</span>}
             </>}
             action={c.preflight?.decision === "block" ? <StatusPill tone="crit">Blocked</StatusPill> : c.preflight && c.preflight.decision !== "allow" ? <StatusPill tone="high">Check</StatusPill> : bad.length > 0 ? <StatusPill tone="med">Check</StatusPill> : insights.isPending ? undefined : <StatusPill tone="ok">Approved</StatusPill>}

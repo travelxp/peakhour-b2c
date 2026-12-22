@@ -139,6 +139,11 @@ describe("exclusionLines", () => {
     expect(exclusionLines({ start: { ...start, exclusions: undefined } })).toEqual([]);
     expect(exclusionLines({ start: undefined })).toEqual([]);
   });
+  it("\u2605a campaign made paused, or one whose rollback failed, may be live: its exclusion line is shown", () => {
+    for (const state of ["created_paused", "rollback_failed"] as const) {
+      expect(exclusionLines({ start: { at: "x", outcome: "partly_started" as never, channels: [ch({ channel: "meta", state })], exclusions: ex } })).toHaveLength(2);
+    }
+  });
   it("\u2605says nothing unless a channel started: a rollback or nothing-created start leaves exclusions out", () => {
     expect(exclusionLines({ start: { at: "x", outcome: "rolled_back" as const, channels: [ch({ channel: "meta", state: "rolled_back" })], exclusions: ex } })).toEqual([]);
     expect(exclusionLines({ start: { at: "x", outcome: "nothing_created" as const, channels: [], exclusions: ex } })).toEqual([]);
