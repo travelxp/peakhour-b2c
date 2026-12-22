@@ -21,6 +21,7 @@ import { sharePct, tileDeltaOf, windowWords, type OwnerPart, type SalesWindow } 
 import { useCommerceActivity } from "@/hooks/use-commerce-activity";
 import { useCommerceCatalog } from "@/hooks/use-commerce-catalog";
 import { useCodOnHold } from "@/hooks/use-commerce-cod-orders";
+import { useNow } from "@/hooks/use-now";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
 import { useOffers } from "@/hooks/use-commerce-offers";
 import { useCommerceRecommendations, useDecideRecommendation, type Recommendation } from "@/hooks/use-commerce-recommendations";
@@ -86,7 +87,8 @@ function NeedsYouCard() {
   // by kind from the api's counts of the WHOLE list, never the one page shown; each read keeps its own state (pending, failed, answered)
   // cash-on-delivery orders on hold: its own read, so its failure never empties the rest (a failed read is said, never shown as none)
   const codQ = useCodOnHold();
-  const codRow = codQ.data?.connected ? codOnHoldRow(codQ.data.rows, codQ.data.atLeast, Date.now()) : null;
+  const now = useNow();
+  const codRow = codQ.data?.connected ? codOnHoldRow(codQ.data.rows, codQ.data.atLeast, now) : null;
   const totals = recs.data?.totalsByKind;
   const head = needsYouHeader(
     recs.isError ? { state: "error" } : recs.isPending ? { state: "pending" } : { state: "ok", total: recs.data?.total ?? 0, ...(totals ? { kinds: totals } : {}) },
