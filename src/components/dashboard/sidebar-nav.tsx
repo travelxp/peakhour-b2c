@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/sidebar";
 import { LockedNavItem } from "@/components/dashboard/locked-nav-item";
 import { activeSubHref } from "@/lib/growth-v2-nav";
-import { isPillarActive, navBadgeAtLeast, navBadgeCount, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
+import { isPillarActive, navBadgeAtLeast, navBadgeCount, navBadgeUnreadable, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
 import { useConnectedProviders } from "@/hooks/use-connected-providers";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import { useSupportSummary } from "@/hooks/use-support-summary";
@@ -47,14 +47,14 @@ const StudioShortlistBadgeLazy = dynamic(
  * along in `title` for the pointer and in visually-hidden text for the reader. The exact figure goes in both, because "9+" is
  * a display convenience and should never be the only number anyone can get.
  */
-export function NavCountBadge({ count, description, atLeast = false }: { count: number; description: string; atLeast?: boolean }) {
+export function NavCountBadge({ count, description, atLeast = false, shown }: { count: number; description: string; atLeast?: boolean; shown?: string }) {
   return (
     <span className="ml-auto flex items-center" title={description}>
       <span
         aria-hidden
         className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-micro font-semibold text-primary-foreground"
       >
-        {count > 9 ? "9+" : atLeast ? `${count}+` : count}
+        {shown ?? (count > 9 ? "9+" : atLeast ? `${count}+` : count)}
       </span>
       <span className="sr-only">{description}</span>
     </span>
@@ -71,6 +71,7 @@ export const BADGE_DESCRIPTION: Partial<Record<NavBadgeKey, (n: number) => strin
   studio: (n) => `${n} ${n === 1 ? "preview is" : "previews are"} waiting in Studio`,
   growth: (n) => `${n} ${n === 1 ? "decision is" : "decisions are"} waiting on you`,
   "growth-decisions": (n) => `${n} ${n === 1 ? "decision is" : "decisions are"} waiting on you`,
+  presence: (n) => `${n} ${n === 1 ? "change to your listing is" : "changes to your listing are"} waiting for your approval`,
   "presence-requests": (n) => `${n} ${n === 1 ? "change to your listing is" : "changes to your listing are"} waiting for your approval`,
   "growth-setup": (n) => `${n} ${n === 1 ? "step is" : "steps are"} left before Growth runs properly`,
 };
@@ -78,6 +79,8 @@ export const BADGE_DESCRIPTION: Partial<Record<NavBadgeKey, (n: number) => strin
 /** A count that comes from the merged Needs you read (inbox, leads, content, studio, growth). */
 function NeedsBadge({ badge }: { badge: NavBadgeKey }) {
   const needs = useNeedsYou();
+  // ★A count the api could not read says so ("?"), it is never hidden and never 0
+  if (navBadgeUnreadable(badge, needs)) return <NavCountBadge count={0} shown="?" description="Waiting changes to your listing could not be read just now" />;
   const count = navBadgeCount(badge, needs);
   if (!count) return null;
   const atLeast = navBadgeAtLeast(badge, needs);

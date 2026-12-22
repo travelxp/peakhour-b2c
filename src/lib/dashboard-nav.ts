@@ -62,6 +62,7 @@ export type NavBadgeKey =
   | "growth"
   | "growth-decisions"
   | "growth-setup"
+  | "presence"
   | "presence-requests";
 
 export interface NavSub {
@@ -239,6 +240,7 @@ export const PILLAR_NAV: NavGroup[] = [
         ],
       }),
       pillar("/dashboard/presence", "Presence", MapPin, {
+        badge: "presence",
         feature: "presence.nav",
         upsellTagline: "Own your Google Business Profile, listings and local reviews from one place.",
         subItems: [
@@ -345,7 +347,7 @@ export function crumbFor(pathname: string, groups: NavGroup[]): string[] {
  * How many a badge counts, from the merged "Needs you" read. `null` means nothing to show (zero or unreadable): a badge is
  * never "0" and never a guess. Pillar counts: Content = drafts and fixes plus comments (queue), Inbox and Leads = their queues.
  */
-export type NavBadgeNeeds = { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; contentWaiting?: number | null; contentWaitingAtLeast?: boolean; alsoWaitingAtLeast?: { inbox?: true; leads?: true; comments?: true }; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null } };
+export type NavBadgeNeeds = { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; contentWaiting?: number | null; contentWaitingAtLeast?: boolean; alsoWaitingAtLeast?: { inbox?: true; leads?: true; comments?: true }; presenceReadable?: boolean; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null } };
 
 export function navBadgeCount(
   key: NavBadgeKey,
@@ -371,14 +373,22 @@ export function navBadgeCount(
     case "growth":
     case "growth-decisions":
       return n(len("growth"));
+    case "presence":
     case "presence-requests": {
-      // changes a teammate sent for approval: the api's ONE row (`presence:changes`) and its count, which is the Requests page's waiting cards. Only an approver is sent it.
-      const row = (needs.byPillar.presence ?? []).find((r) => (r as { id?: string }).id === "presence:changes") as { count?: number } | undefined;
-      return n(row?.count);
+      // changes a teammate sent for approval: the api's ONE row (`presence:changes`), whose count is the Requests page's waiting chip. Only an approver is sent it. One change is a plain row (no count): it is 1.
+      const row = presenceChangesRow(needs);
+      return n(row ? (row.count ?? 1) : null);
     }
     default:
       return null; // running-jobs, support-waiting, studio-shortlist and growth-setup have their own sources
   }
+}
+
+const presenceChangesRow = (needs: NavBadgeNeeds): { count?: number; atLeast?: boolean } | undefined => (needs.byPillar.presence ?? []).find((r) => (r as { id?: string }).id === "presence:changes") as { count?: number; atLeast?: boolean } | undefined;
+
+/** True when the api said the count behind this badge could not be read: the badge then says so (a "?"), it is never hidden or 0. Only the Presence badges have such a flag today. */
+export function navBadgeUnreadable(key: NavBadgeKey, needs: NavBadgeNeeds): boolean {
+  return (key === "presence" || key === "presence-requests") && needs.presenceReadable === false;
 }
 
 /** True when the number `navBadgeCount` gave is a floor (a source stopped at its cap): the badge reads "50+", never the capped number as if exact. */
@@ -392,6 +402,9 @@ export function navBadgeAtLeast(key: NavBadgeKey, needs: NavBadgeNeeds): boolean
       return needs.contentWaitingAtLeast === true || needs.alsoWaitingAtLeast?.comments === true;
     case "content-comments":
       return needs.alsoWaitingAtLeast?.comments === true;
+    case "presence":
+    case "presence-requests":
+      return presenceChangesRow(needs)?.atLeast === true;
     default:
       return false;
   }
