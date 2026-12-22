@@ -14,12 +14,13 @@ const h = vi.hoisted(() => ({
   requote: { mutate: vi.fn(), isPending: false },
   polled: undefined as unknown,
   known: [] as unknown[],
+  refetch: undefined as undefined | (() => Promise<unknown>),
   dismiss: { mutate: vi.fn(), isPending: false },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
-vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: h.known ? { timezone: "Asia/Kolkata", offers: h.known } : undefined }), useOffersWhileSettingUp: () => ({ data: h.polled }), useDismissOfferIdea: () => h.dismiss }));
+vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: h.known ? { timezone: "Asia/Kolkata", offers: h.known } : undefined, refetch: h.refetch }), useOffersWhileSettingUp: () => ({ data: h.polled }), useDismissOfferIdea: () => h.dismiss }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p }) }));
@@ -57,6 +58,7 @@ beforeEach(() => {
   h.requote = { mutate: vi.fn(), isPending: false };
   h.polled = undefined;
   h.known = [];
+  h.refetch = undefined;
   h.dismiss = { mutate: vi.fn(), isPending: false };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -512,6 +514,28 @@ describe("OfferComposer", () => {
     await act(() => o.onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { start: { liveState: "not_live" } })));
     expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
     expect(btn("Try again")).toBeUndefined();
+  });
+
+  it("SO6 round 7: while the list is read before the first press the card shows Approving and sends nothing if the card was closed meanwhile; a row id with no status defaults to pending", async () => {
+    let release: (v: unknown) => void = () => undefined;
+    h.refetch = () => new Promise((res) => { release = res; });
+    await openPreview();
+    await act(() => btn("Approve offer")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => confirm.click());
+    expect(h.approve.mutate).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Approving…");
+    expect(btn("Start again")!.disabled).toBe(true);
+    // the merchant leaves: the session is no longer the open one
+    act(() => root.unmount());
+    await act(async () => { release({ data: { offers: [] } }); });
+    expect(h.approve.mutate).not.toHaveBeenCalled();
+    root = createRoot(container);
+    h.refetch = undefined;
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", recommendationId: "r1", message: "No." } }));
+    expect(container.querySelector("[data-slot=composer-discard]")).not.toBeNull();
   });
 
   it("an editor cannot approve", async () => {

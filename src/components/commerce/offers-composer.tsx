@@ -104,10 +104,13 @@ function ComposerBody() {
   const [error, setError] = useState<string | null>(null);
   // an approved session is never offered "Start again" and is never abandoned
   const [sessionSaved, setSessionSaved] = useState(false);
+  const [cardPending, setCardPending] = useState(false);
 
   // the open session, for the best-effort close when the merchant leaves. Set where it changes (never read in render), so an answer that arrives for a session that is no longer the open one is told apart and dropped.
   const store = useActiveStore();
   const openId = useRef<string | null>(null);
+  // a saved session is no longer "open" (so leaving never abandons it) but its card is still showing
+  const savedId = useRef<string | null>(null);
   const mounted = useRef(true);
   const abandonRef = useRef(abandon.mutate);
   useEffect(() => {
@@ -115,6 +118,7 @@ function ComposerBody() {
   });
   const open = (a: ComposeAnswer | null) => {
     openId.current = a ? a.sessionId : null;
+    savedId.current = null;
     setSessionSaved(false);
     setAnswer(a);
   };
@@ -134,7 +138,7 @@ function ComposerBody() {
   }, [store]);
 
   const engineCard = useOffersEngine().data !== undefined;
-  const busyAny = turn.isPending || refine.isPending || requote.isPending;
+  const busyAny = turn.isPending || refine.isPending || requote.isPending || cardPending;
   const locked = !access.canAct;
   const run = (input: { sessionId?: string; text?: string; pick?: string }) => {
     setError(null);
@@ -234,7 +238,10 @@ function ComposerBody() {
             refine.mutate({ sessionId: sid, ...input }, { onSuccess: (a) => { if (openId.current === sid) open(a); }, onError: (e) => setError(composeFailure(e)) });
           }}
           onChanged={(p, r) => open({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r, ...(answer.notes ? { notes: answer.notes } : {}) })}
+          onPending={setCardPending}
+          isOpen={() => openId.current === answer.sessionId || savedId.current === answer.sessionId}
           onSaved={() => {
+            savedId.current = answer.sessionId;
             openId.current = null;
             setSessionSaved(true);
           }}
@@ -248,7 +255,7 @@ function ComposerBody() {
   );
 }
 
-function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onSaved }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onSaved: () => void }) {
+function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onSaved, onPending, isOpen }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onSaved: () => void; onPending: (b: boolean) => void; isOpen: () => boolean }) {
   const money = useCommerceMoney();
   const access = useCommerceAccess();
   const approve = useComposeApprove();
@@ -329,7 +336,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     const status = r.start?.status ?? "pending";
     setPaid((p) => p || alreadyPaid(r));
     setRowId((p) => r.start?.recommendationId ?? p);
-    setRowStatus((p) => (r.start?.approved === true ? "approved" : r.start?.status ?? p));
+    setRowStatus((p) => (r.start?.approved === true ? "approved" : r.start?.status ?? p ?? (r.start?.recommendationId ? "pending" : null)));
     if (started && startedPending(r)) {
       setMatchId(r.start?.campaignId ?? null);
       // with liveState the id is always there and is the only match; without it only the older flags decide whether to watch
@@ -366,6 +373,19 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // one key per press attempt (the first priced press and every retry): kept until the api has answered, so a resend after a lost reply reuses it; new after a definitive answer
   const pressKey = useRef<Record<string, string> | null>(null);
   const preparing = useRef(false);
+  const [preparingUi, setPreparingUi] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  // a changed offer or a new price is a new press: its key is not reused
+  useEffect(() => {
+    pressKey.current = null;
+  }, [preview, price.token]);
+  const pending = approve.isPending || preparingUi;
   const go = () => {
     if (preparing.current) return;
     setError(null);
@@ -375,6 +395,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     const key = pressKey.current;
     const send = (snapNow: { ids: Set<string>; at: number } | null) => {
     preparing.current = false;
+    setPreparingUi(false);
+    onPending(false);
+    // the card was closed or the session is no longer the open one while the list was read: nothing is sent
+    if (!alive.current || !isOpen()) return;
     approve.mutate(
       { sessionId: preview.sessionId, quoteToken: retrying ? null : price.token, seenConflictIds: seenConflictIds(conflicts), actionKey: key },
       {
@@ -461,8 +485,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       return;
     }
     preparing.current = true;
+    setPreparingUi(true);
+    onPending(true);
     const at = Date.now();
-    const fresh = Promise.race([Promise.resolve(offersQ.refetch?.()).then((q) => q?.data ?? known), new Promise<undefined>((res) => setTimeout(() => res(undefined), 3_000))]).catch(() => known);
+    const fresh = Promise.race([Promise.resolve(offersQ.refetch?.()).then((q) => q?.data ?? known), new Promise<typeof known>((res) => setTimeout(() => res(known), 3_000))]).catch(() => known);
     void fresh.then((list) => {
       const taken = list ? { ids: new Set(list.offers.map((o) => o.campaignId)), at } : null;
       if (taken) setSnap(taken);
@@ -533,13 +559,13 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         </details>
       )}
 
-      <RefineControls refine={refine} preview={preview} busy={busy || approve.isPending || phase !== null} onRefine={(i) => { setError(null); onRefine(i); }} />
+      <RefineControls refine={refine} preview={preview} busy={busy || pending || phase !== null} onRefine={(i) => { setError(null); onRefine(i); }} />
 
       {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
       {lapsed && phase === null && (
         <p role="status" data-slot="composer-lapsed" className="flex flex-wrap items-center gap-2 text-sm">
           <span>The price shown has lapsed. Get a fresh one before you approve. It is free and does not use up a change.</span>
-          <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || approve.isPending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
+          <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || pending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
         </p>
       )}
       {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">Setting up in Shopify… {watching ? "This shows as live once Shopify confirms it." : "Check Promotions in a minute."}<Button size="sm" variant="outline" onClick={onDone}>Close</Button></p>}
@@ -551,7 +577,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       )}
       {shownPhase === "retry" && rowId && rowStatus === "pending" && access.canDecide && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-slot="composer-discard">
-          <Button size="sm" variant="ghost" disabled={dismiss.isPending || approve.isPending} onClick={() => setDiscarding(true)}>Discard this offer</Button>
+          <Button size="sm" variant="ghost" disabled={dismiss.isPending || pending} onClick={() => setDiscarding(true)}>Discard this offer</Button>
           {paid && <span>Your Peaks for this offer are not returned.</span>}
         </p>
       )}
@@ -565,13 +591,13 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         <div className="flex flex-wrap items-center gap-2">
           {shownPhase === "retry" ? (
             <>
-              <Button disabled={!access.canDecide || approve.isPending || busy} onClick={go}>{approve.isPending ? "Trying…" : "Try again"}</Button>
-              <Button variant="outline" onClick={onDone} disabled={approve.isPending}>Close</Button>
+              <Button disabled={!access.canDecide || pending || busy} onClick={go}>{pending ? "Trying…" : "Try again"}</Button>
+              <Button variant="outline" onClick={onDone} disabled={pending}>Close</Button>
               <span data-slot="composer-paid" className="text-sm text-muted-foreground">{paid ? "No extra Peaks — you already paid for this offer." : "Trying again costs no Peaks."}</span>
             </>
           ) : (
-            <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || approve.isPending || busy} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
-              {approve.isPending ? "Approving…" : "Approve offer"}
+            <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || pending || busy} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
+              {pending ? "Approving…" : "Approve offer"}
             </PriceButton>
           )}
           {!access.canDecide && <span className="text-micro text-muted-foreground">{DECIDER_REASON}</span>}
@@ -597,7 +623,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         cost={priced ? price.peaks! : undefined}
         confirmLabel="Approve offer"
         onConfirm={go}
-        pending={approve.isPending}
+        pending={pending}
       />
     </article>
   );
