@@ -9,11 +9,13 @@ const h = vi.hoisted(() => ({
   preview: { data: undefined as unknown, isPending: false, mutate: () => {} },
   refresh: { data: undefined as unknown, isPending: false, mutate: () => {} },
   role: "admin" as string | null,
+  signals: { signals: [] as unknown[] },
+  site: { state: "firing", lastFiredAt: null as string | null },
 }));
 
 vi.mock("@/hooks/use-signals", () => ({
-  useSignals: () => ({ data: { signals: [] }, isPending: false, isError: false, refetch: () => {} }),
-  useSiteTag: () => ({ data: { state: "firing", lastFiredAt: null }, isPending: false, isError: false, refetch: () => {} }),
+  useSignals: () => ({ data: h.signals, isPending: false, isError: false, refetch: () => {} }),
+  useSiteTag: () => ({ data: h.site, isPending: false, isError: false, refetch: () => {} }),
 }));
 vi.mock("@/hooks/use-tracking-summary", () => ({ useTrackingSummary: () => h.summary }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDateTime: (s: string) => s, formatCurrency: (n: number) => String(n) }) }));
@@ -68,6 +70,21 @@ describe("TrackingView", () => {
     expect(html).toContain("Why 10 orders could not be placed");
     expect(html).not.toContain("Orders sent back to each channel");
     expect(html).not.toContain("Not available yet");
+  });
+  it("★the LinkedIn row stays when the summary failed, and says the Insight tag's own state (what the tab badge says); the site tag is 'Installed' only once seen", () => {
+    h.summary.data = undefined;
+    h.summary.isError = true;
+    h.signals = { signals: [{ provider: "linkedin_insight", state: "never_fired", verification: null }] };
+    h.site = { state: "never_fired", lastFiredAt: null };
+    const html = renderToStaticMarkup(<TrackingView />);
+    expect(html).toContain("LinkedIn");
+    expect(html).toContain("Insight tag, not seen yet");
+    expect(html).toContain("Never seen");
+    expect(html).not.toContain("Installed");
+    h.site = { state: "firing", lastFiredAt: null };
+    expect(renderToStaticMarkup(<TrackingView />)).toContain("Installed");
+    h.summary.isError = false;
+    h.signals = { signals: [] };
   });
   it("while it loads or fails, no number is invented", () => {
     h.summary.data = undefined;

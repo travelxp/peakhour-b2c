@@ -81,7 +81,7 @@ describe("Campaigns without a time zone or without a read", () => {
     h.linkedinCampaigns.mockResolvedValue({ campaigns: [{ _id: "l1", platform: "linkedin", name: "Boosted post", status: "active" }] });
     await mount();
     const text = container.textContent ?? "";
-    expect(text).toContain("Set your business time zone in Rules first");
+    expect(text).toContain("Set your business time zone in Settings first");
     // The business time zone is set in Settings, General (one source for every page), so that is where the link goes.
     const set = [...container.querySelectorAll("a")].find((a) => a.textContent === "Set time zone");
     expect(set?.getAttribute("href")).toBe("/dashboard/settings");

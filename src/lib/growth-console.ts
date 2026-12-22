@@ -1,6 +1,6 @@
 import type { AdPlatform, CampaignGoalKey, ChannelsResponse, DecisionView, Figure, HomeResponse, HomeWindowKey, Money, WindowRange } from "@/lib/api/growth-v2";
 import type { CampaignPlan, PlanGoalKey } from "@/lib/api/campaign-plan";
-import { appDef } from "@/lib/api/campaign-plan";
+import { PLAN_APPS } from "@/lib/api/campaign-plan";
 import type { ConsoleWindow } from "@/components/console/window";
 import type { TileDelta, TileProps } from "@/components/console/tile";
 import { absentReason, figureValue, formatCount, formatDay, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
@@ -172,18 +172,23 @@ export function billedBy(ops: ReadonlyArray<{ platform: AdPlatform }>): string {
 export type CampaignFilter = "all" | "running" | AdPlatform;
 
 /** The status groups "More filters" offers: a campaign is in exactly one. */
-export type StatusGroup = "running" | "paused" | "ended" | "draft" | "problem";
+export type StatusGroup = "running" | "paused" | "ended" | "draft" | "problem" | "other";
 export const STATUS_GROUPS: ReadonlyArray<{ key: StatusGroup; label: string }> = [
   { key: "running", label: "Running" },
   { key: "paused", label: "Paused" },
   { key: "ended", label: "Ended" },
   { key: "draft", label: "Draft or in review" },
-  { key: "problem", label: "Stopped or has a problem" },
+  { key: "problem", label: "Has a problem" },
+  { key: "other", label: "Other" },
 ];
 
 /** The words of a status, whole ("with_issues" is "with" and "issues"; "suspended" is never "ended"). */
 const wordsOf = (status: string): string[] => status.toLowerCase().split(/[^a-z]+/).filter(Boolean);
-const PROBLEM = /^(suspend|disabl|reject|fail|disapprov|delet|issue|problem|error|unavailabl|expired)/;
+const PROBLEM = /^(suspend|disabl|reject|fail|disapprov|issue|problem|error|unavailabl|expired)/;
+/** The words of a campaign that is over: ended, removed, cancelled, stopped, deleted (or on its way to it). */
+const ENDED = /^(ended|complete|completed|archived|finished|removed|cancel+ed|stopped|deleted|deletion)$/;
+/** The words of a campaign the platform is serving or could serve. A status with none of these is `other`, never Running. */
+const RUNNING = /^(active|running|enabled|live|serving|delivering|learning|limited|reduc|over)/;
 
 /**
  * The ONE place a status word becomes a group. A problem is checked before an end (so "suspended" and "disabled" are not "ended"), whole words are read (so "unpaused" is not
@@ -193,16 +198,16 @@ export function statusGroup(status: string): StatusGroup {
   const w = wordsOf(status);
   if (w.some((x) => PROBLEM.test(x))) return "problem";
   if (w.some((x) => x === "paused" || x === "pause")) return "paused";
-  if (w.some((x) => x === "ended" || x === "complete" || x === "completed" || x === "archived" || x === "finished")) return "ended";
+  if (w.some((x) => ENDED.test(x))) return "ended";
   if (w.some((x) => x === "draft" || x.startsWith("review") || x === "waiting" || x === "pending")) return "draft";
-  return "running";
+  return w.some((x) => RUNNING.test(x)) ? "running" : "other";
 }
 
 /** What a status word says, as a pill tone and the word itself (colour is never the only signal). */
 export function statusTone(status: string): "ok" | "high" | "med" | "crit" {
   const g = statusGroup(status);
   if (g === "problem") return "crit";
-  if (g === "paused" || g === "ended") return "med";
+  if (g === "paused" || g === "ended" || g === "other") return "med";
   const w = wordsOf(status);
   if (g === "draft") return w.includes("draft") ? "med" : "high";
   return w.some((x) => /^(reduc|learning|limited|over)/.test(x)) ? "high" : "ok";
@@ -228,7 +233,7 @@ export function filterCampaigns(rows: readonly CampaignRow[], filter: CampaignFi
   const q = query.trim().toLowerCase();
   return rows.filter((c) => {
     if (filter === "running" && !isRunning(c.status)) return false;
-    if (filter !== "all" && filter !== "running" && c.platform !== filter) return false;
+    if (filter !== "all" && filter !== "running" && !(c.waiting ? c.waiting.channels.includes(filter) : c.platform === filter)) return false;
     if (more.status && statusGroup(c.status) !== more.status) return false;
     if (more.goal && c.goal?.key !== more.goal) return false;
     return q === "" || c.name.toLowerCase().includes(q) || PLATFORM_APPS[c.platform].label.toLowerCase().includes(q);
@@ -499,8 +504,9 @@ export function planDraftRows(plans: readonly CampaignPlan[], currency: string):
   return plans
     .filter((p) => p.status === "draft" || p.status === "saved_paused")
     .map((p) => {
-      const channels = [...new Set(Object.entries(p.apps).filter(([, a]) => a.on).map(([k]) => SETTINGS_PLATFORM[appDef(k as Parameters<typeof appDef>[0]).channel]).filter((x): x is AdPlatform => x !== undefined))];
-      const key = PLAN_GOAL_KEY[p.brief.goal] ?? "orders";
+      // An app key this build does not know is skipped, and a plan with no brief reads as an orders plan: a draft row must never break the page.
+      const channels = [...new Set(Object.entries(p.apps ?? {}).filter(([, a]) => a?.on).map(([k]) => PLAN_APPS.find((d) => d.key === k)?.channel).map((ch) => (ch ? SETTINGS_PLATFORM[ch] : undefined)).filter((x): x is AdPlatform => x !== undefined))];
+      const key = (p.brief?.goal ? PLAN_GOAL_KEY[p.brief.goal] : undefined) ?? "orders";
       return {
         id: `plan:${p.id}`,
         platform: channels[0] ?? "meta",

@@ -722,7 +722,7 @@ export interface TestOrderCheck {
   test: true;
   createdAnything: false;
   ok: boolean;
-  steps: Array<{ key: string; label: string; ok: boolean; detail: string }>;
+  steps: Array<{ key: string; label: string; ok: boolean; /** Could not be judged yet (a new store with no orders): not ready, but it does not stop the check. */ unsure?: true; detail: string }>;
   message: string;
 }
 

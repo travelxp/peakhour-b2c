@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { Download, Plus } from "lucide-react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
@@ -50,6 +51,8 @@ import { CampaignsNoClock } from "./campaigns-no-clock";
 import { useXOutsideCampaigns } from "./use-x-outside-campaigns";
 import { LinkedInCampaignsNotice } from "@/components/growth-campaign/linkedin-campaign-parts";
 import { CampaignsTabs } from "./campaigns-tabs";
+import { campaignsCountKey } from "./use-campaign-tab-counts";
+import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect } from "@/components/growth-campaign/setting-editors/parts";
 import { filterByMetaAccount, metaLiveKey, type MetaLive } from "@/lib/meta-live-campaigns";
 import { MetaRowManage } from "./meta-row-actions";
@@ -86,6 +89,13 @@ export function CampaignsScreen() {
   const waiting = useMemo(() => planDraftRows(drafts.drafts, planCurrency), [drafts.drafts, planCurrency]);
   const rows = useMemo<CampaignRow[]>(() => [...meta.rows, ...outside.rows, ...waiting], [meta.rows, outside.rows, waiting]);
   const filtered = useMemo(() => filterByMetaAccount(filterCampaigns(rows, filter, search, more), meta.live, account), [rows, filter, search, more, meta.live, account]);
+  // Leave the number of rows listed where the other tabs read it, so the badge is the same on every tab.
+  const queryClient = useQueryClient();
+  const { business } = useAuth();
+  const listedCount = data && drafts.ready ? rows.length : undefined;
+  useEffect(() => {
+    if (listedCount !== undefined) queryClient.setQueryData(campaignsCountKey(business?._id, gw.key, gw.range), listedCount);
+  }, [listedCount, queryClient, business?._id, gw.key, gw.range]);
   const started = useStartedPlans();
   // Campaigns a plan made sit together under the plan; the table keeps every other campaign.
   const { groups, rest: shown } = useMemo(() => groupByPlan(filtered, started.plans), [filtered, started.plans]);

@@ -126,7 +126,10 @@ function TagTable({ site, signals, linkedin, tags, summaryError, loaded, onRetry
 }) {
   const { formatDateTime } = useLocale();
   const siteWord = tagStatus(site.data?.state, !!site.data?.lastFiredAt);
-  const channels = tags?.available ? tags.channels : [];
+  const read = tags?.available ? tags.channels : [];
+  // ★The LinkedIn row is there whatever the tracking summary did, and says what the tab's badge says (both read the Insight tag's own state): a summary that failed or left LinkedIn out does not hide it.
+  const channels = read.some((c) => c.channel === "linkedin") ? read : [...read, { channel: "linkedin" as const, status: "never_seen" as const, lastSentAt: null }];
+  const seen = (st: SignalState | undefined) => st === "firing" || st === "not_seen_recently";
   return (
     <section aria-labelledby="tags-h" className="overflow-x-auto rounded-lg border bg-card">
       <h2 id="tags-h" className="px-4 pt-3 font-display text-base font-semibold">Every tag, every channel</h2>
@@ -144,16 +147,17 @@ function TagTable({ site, signals, linkedin, tags, summaryError, loaded, onRetry
         <tbody className="divide-y">
           <tr>
             <th scope="row" className="px-4 py-2 text-left font-medium">Peakhour site tag</th>
-            <td className="px-4 py-2">{site.isError ? "Could not be read" : site.isPending ? "Loading" : site.data?.state ? "Installed" : "Not installed"}</td>
+            <td className="px-4 py-2">{site.isError ? "Could not be read" : site.isPending ? "Loading" : seen(site.data?.state) ? "Installed" : "Not seen yet"}</td>
             <td className="px-4 py-2">{"\u2013"}</td>
             <td className="px-4 py-2">{site.isError ? "Could not be read" : site.data?.lastFiredAt ? formatDateTime(site.data.lastFiredAt) : site.isPending ? "Loading" : "Not seen yet"}</td>
             <td className="px-4 py-2">{site.isError ? <StatusPill tone="high">Could not check</StatusPill> : site.isPending ? null : <StatusPill tone={siteWord.tone}>{siteWord.word}</StatusPill>}</td>
           </tr>
           {channels.map((c) => {
-            const w = tagWord(c.status);
-            const isLinkedin = c.channel === "linkedin";
+            // LinkedIn's status is the Insight tag's own (the badge's source); the other channels' is how their orders are sent back.
+            const w = isLinkedinRow(c.channel) ? (signals.isError ? { tone: "high" as const, word: "Could not check" } : signals.isPending ? { tone: "med" as const, word: "Loading" } : linkedin ? tagStatus(linkedin.state, !!linkedin.verification) : { tone: "med" as const, word: "Not set up" }) : tagWord(c.status);
+            const isLinkedin = isLinkedinRow(c.channel);
             const onSite = isLinkedin
-              ? signals.isError ? "Could not be read" : signals.isPending ? "Loading" : linkedin ? "Insight tag" : "No tag"
+              ? signals.isError ? "Could not be read" : signals.isPending ? "Loading" : linkedin ? (seen(linkedin.state) ? "Insight tag" : "Insight tag, not seen yet") : "No tag"
               : "Not checked";
             const sent = c.status === "cannot_measure" ? "\u2013" : c.status === "not_connected" ? "Not connected" : c.status === "working" ? "Orders sent" : c.lastSentAt ? "Orders not arriving" : "No orders sent yet";
             const last = isLinkedin && linkedin?.verification?.lastFiredAt && !c.lastSentAt ? formatDateTime(linkedin.verification.lastFiredAt) : c.lastSentAt ? formatDateTime(c.lastSentAt) : "\u2013";
@@ -175,3 +179,5 @@ function TagTable({ site, signals, linkedin, tags, summaryError, loaded, onRetry
     </section>
   );
 }
+
+const isLinkedinRow = (channel: string): boolean => channel === "linkedin";

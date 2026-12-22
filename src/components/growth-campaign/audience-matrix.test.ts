@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { costPerResult, matrixCell, usedIn } from "./audience-matrix";
+import { channelPanel, costPerResult, matrixCell, usedIn } from "./audience-matrix";
 import type { AudienceChannel } from "@/lib/api/audiences";
 
 const ch = (o: Partial<AudienceChannel>): AudienceChannel => ({ platform: "linkedin", stale: false, rematerialisable: true, reachSupported: true, reachValue: 48000, belowFloor: false, droppedAttributes: 0, ...o });
@@ -26,5 +26,20 @@ describe("audience matrix", () => {
     expect(usedIn({ outcome, status: "applied" })).toBe("2 campaigns");
     expect(usedIn({ outcome: undefined, status: "applied" })).toBe("On a campaign");
     expect(usedIn({ outcome: undefined, status: "proposed" })).toBe("Not used");
+  });
+});
+
+describe("the per-audience channel panel", () => {
+  it("says which channels it was worked out for and that nothing is created on a channel until a campaign uses it", () => {
+    const p = channelPanel({ channels: [ch({})], status: "proposed" });
+    const li = p.find((x) => x.key === "linkedin")!;
+    expect(li.built).toBe("Built for this channel · 48,000");
+    expect(li.pushed).toMatch(/^Not created on the channel yet/);
+    const meta = p.find((x) => x.key === "meta")!;
+    expect(meta.built).toBe("Not worked out for this channel yet");
+    expect(meta.pushed).toBe("Not on the channel");
+  });
+  it("an audience on a campaign says so on the channels it was worked out for", () => {
+    expect(channelPanel({ channels: [ch({})], status: "applied" }).find((x) => x.key === "linkedin")!.pushed).toBe("In use on a campaign");
   });
 });

@@ -56,6 +56,8 @@ import {
 } from "@/lib/creative-review-copy";
 
 const ALL_PLATFORMS = "__all__";
+/** The most pages the Getting tired filter fetches by itself (20 creatives a page). */
+const TIRED_MAX_PAGES = 10;
 
 const TONE_CLASS: Record<BadgeTone, string> = {
   approved: "border-success/40 bg-success/10 text-success-on-tint",
@@ -122,7 +124,14 @@ function CreativeReview() {
   const loaded = filter.key === "tired" ? everyone.filter((c) => insights.items[c.id]?.tired.state === "tired") : everyone;
   const summary = page.data?.pages[0]?.summary ?? null;
   // The count is known only when every page is loaded and the insights have read them.
-  const tiredCount = filter.key === "tired" && page.data && !page.hasNextPage && !insights.isPending ? loaded.length : undefined;
+  const tiredCount = filter.key === "tired" && page.data && !page.hasNextPage && !insights.isPending && !insights.isError ? loaded.length : undefined;
+  // ★Getting tired reads EVERY creative's signal, so this filter fetches every page by itself (up to a cap) rather than leaving the rest behind "Show more".
+  const pagesLoaded = page.data?.pages.length ?? 0;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = page;
+  useEffect(() => {
+    if (filter.key === "tired" && hasNextPage && !isFetchingNextPage && pagesLoaded < TIRED_MAX_PAGES) void fetchNextPage();
+  }, [filter.key, hasNextPage, isFetchingNextPage, pagesLoaded, fetchNextPage]);
+  const reading = filter.key === "tired" && (insights.isPending || isFetchingNextPage || (hasNextPage === true && pagesLoaded < TIRED_MAX_PAGES));
 
   return (
     <div className="space-y-4">
@@ -160,7 +169,7 @@ function CreativeReview() {
             className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-sm ${source === c.key ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}
           >
             {c.label}
-            {summary && <span className="ml-1 opacity-70">{summary.bySource[c.key]}</span>}
+            {summary?.bySource?.[c.key] !== undefined && <span className="ml-1 opacity-70">{summary.bySource[c.key]}</span>}
           </button>
         ))}
       </div>
@@ -179,6 +188,7 @@ function CreativeReview() {
           insights={insights.items}
           summary={summary}
           filterKey={filter.key}
+          reading={reading}
           platform={platform}
           onChanged={() => queryClient.invalidateQueries({ queryKey: ["growth-creatives"] })}
           more={
@@ -207,15 +217,28 @@ function CreativeList({
   onChanged,
   more,
   platform,
+  reading,
 }: {
   items: CreativeReviewItem[];
   insights: Record<string, CreativeInsight>;
   summary: Parameters<typeof emptyState>[0] | null;
   filterKey: Parameters<typeof emptyState>[1];
   platform: string;
+  /** The Getting tired filter is still reading every creative's signal: say so rather than claim there are none. */
+  reading: boolean;
   onChanged: () => Promise<unknown>;
   more: React.ReactNode;
 }) {
+  if (items.length === 0 && reading) {
+    return (
+      <Card>
+        <CardContent className="space-y-2 p-6" role="status">
+          <h3 className="font-medium">Reading how your ads are holding up</h3>
+          <p className="text-sm text-muted-foreground">Checking each creative for a fall in clicks. This takes a moment.</p>
+        </CardContent>
+      </Card>
+    );
+  }
   if (items.length === 0) {
     // The first page always carries the summary; without one, claim nothing more than this view.
     const e = summary ? emptyState(summary, filterKey, platform || undefined) : { title: "No creatives", body: "No creative is in this view." };
@@ -224,6 +247,7 @@ function CreativeList({
         <CardContent className="space-y-2 p-6">
           <h3 className="font-medium">{e.title}</h3>
           <p className="text-sm text-muted-foreground">{e.body}</p>
+          {more}
         </CardContent>
       </Card>
     );
@@ -275,7 +299,7 @@ function CreativeCard({ item, insight, onChanged }: { item: CreativeReviewItem; 
             {badge.label}
           </Badge>
           <span className="text-sm font-medium">{platformLabel(item.platform)}</span>
-          <span className="text-sm text-muted-foreground">· {sourceLabel(item.source)}</span>
+          {item.source && <span className="text-sm text-muted-foreground">· {sourceLabel(item.source)}</span>}
           {fmt && <span className="text-sm text-muted-foreground">· {fmt}</span>}
           {item.angle && <span className="text-sm text-muted-foreground">· {angleLabel(item.angle)}</span>}
         </div>

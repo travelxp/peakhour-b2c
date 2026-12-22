@@ -131,12 +131,19 @@ describe("totalCells and the window words", () => {
 describe("status groups: whole words, one source for the tone, the Running chip and More filters", () => {
   const g = (x: string) => statusGroup(x);
   it("a problem is never an end or a run: suspended and disabled are not ended, and nothing review is running", () => {
-    for (const x of ["suspended", "SUSPENDED", "disabled", "rejected", "failed", "disapproved", "deleted", "with_issues", "has problem"]) expect(g(x), x).toBe("problem");
+    for (const x of ["suspended", "SUSPENDED", "disabled", "rejected", "failed", "disapproved", "with_issues", "has problem"]) expect(g(x), x).toBe("problem");
     for (const x of ["in_review", "pending_review", "under review", "draft", "Waiting on you"]) expect(g(x), x).toBe("draft");
     expect(g("paused")).toBe("paused");
     expect(g("completed")).toBe("ended");
     expect(g("archived")).toBe("ended");
     for (const x of ["active", "learning", "limited", "over target", "reduced"]) expect(g(x), x).toBe("running");
+  });
+  it("removed, cancelled, stopped and deleted are ended; an unknown status is Other, never Running", () => {
+    for (const x of ["removed", "REMOVED", "canceled", "cancelled", "pending_deletion", "deleted", "stopped"]) expect(g(x), x).toBe("ended");
+    for (const x of ["in_process", "something_new", ""]) expect(g(x), x).toBe("other");
+    expect(isRunning("in_process")).toBe(false);
+    expect(filterCampaigns([camp({ id: "9", name: "Odd", status: "in_process" })], "running", "")).toEqual([]);
+    expect(filterCampaigns([camp({ id: "9", name: "Odd", status: "in_process" })], "all", "", { status: "other" }).map((r) => r.name)).toEqual(["Odd"]);
   });
   it("the Running chip and the Running group are the same set, and a problem has a red tone", () => {
     for (const x of ["active", "learning", "limited", "over target", "paused", "completed", "suspended", "disabled", "in_review", "draft", "rejected", "with_issues", "waiting on you"]) {
@@ -152,6 +159,16 @@ describe("status groups: whole words, one source for the tone, the Running chip 
 
 describe("plans waiting for Start are rows", () => {
   const plan = (over: Record<string, unknown>) => ({ id: "p1", name: "Boost: How we source", status: "draft", brief: { goal: "boost_post", text: "" }, apps: { linkedin: { on: true }, instagram: { on: false }, facebook: { on: false } }, ...over }) as never;
+  it("an app key this build does not know is skipped, and a plan with no brief still makes a row", () => {
+    const rows = planDraftRows([plan({ apps: { linkedin: { on: true }, brand_new_app: { on: true } } }), plan({ id: "p9", brief: undefined })], "INR");
+    expect(rows[0]!.waiting!.channels).toEqual(["linkedin"]);
+    expect(rows[1]).toMatchObject({ id: "plan:p9", goal: { key: "orders" } });
+  });
+  it("the channel chip matches a plan by the apps it would run on, and an account filter leaves it in", () => {
+    const rows = planDraftRows([plan({})], "INR");
+    expect(filterCampaigns(rows, "linkedin", "").length).toBe(1);
+    expect(filterCampaigns(rows, "meta", "").length).toBe(0);
+  });
   it("a draft or saved-paused plan is a row with no spend and nothing started; a started plan is not (its campaigns are the rows)", () => {
     const rows = planDraftRows([plan({}), plan({ id: "p2", status: "saved_paused" }), plan({ id: "p3", status: "started" }), plan({ id: "p4", status: "start_failed" })], "INR");
     expect(rows.map((r) => r.id)).toEqual(["plan:p1", "plan:p2"]);

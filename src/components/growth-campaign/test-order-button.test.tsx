@@ -15,11 +15,12 @@ describe("TestOrderButton", () => {
     expect(html).not.toContain("Test order result");
   });
   it("shows each step with its word, so a stopped step is not only a colour", () => {
-    h.test.data = { test: true, createdAnything: false, ok: false, message: "A test order would be stopped at the steps marked below. Nothing was created, sent or charged.", steps: [{ key: "a", label: "Your site is sending events", ok: true, detail: "Events arrived." }, { key: "b", label: "Google Ads would be told about the order", ok: false, detail: "It has never accepted an order from your store." }] };
+    h.test.data = { test: true, createdAnything: false, ok: false, message: "A test order would be stopped at the steps marked below. Nothing was created, sent or charged.", steps: [{ key: "a", label: "Your site is sending events", ok: true, detail: "Events arrived." }, { key: "b", label: "Google Ads would be told about the order", ok: false, detail: "It has never accepted an order from your store." }, { key: "c", label: "Ad clicks are saved with an order", ok: false, unsure: true, detail: "Could not tell yet: your store has no recent orders to look at." }] };
     const html = renderToStaticMarkup(<TestOrderButton />);
     expect(html).toContain("Nothing was created, sent or charged.");
     expect(html).toContain("Ready");
     expect(html).toContain("Stopped");
+    expect(html).toContain("Not yet known");
   });
   it("a failed run says so and invents no result", () => {
     h.test.data = undefined;

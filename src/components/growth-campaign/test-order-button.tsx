@@ -29,7 +29,7 @@ export function TestOrderButton() {
           <ul className="mt-2 divide-y">
             {result.steps.map((s) => (
               <li key={s.key} className="flex flex-wrap items-center gap-2 py-1.5">
-                <StatusPill tone={s.ok ? "ok" : "high"}>{s.ok ? "Ready" : "Stopped"}</StatusPill>
+                <StatusPill tone={s.ok ? "ok" : s.unsure ? "med" : "high"}>{s.ok ? "Ready" : s.unsure ? "Not yet known" : "Stopped"}</StatusPill>
                 <span className="font-medium">{s.label}</span>
                 <span className="text-muted-foreground">{s.detail}</span>
               </li>
