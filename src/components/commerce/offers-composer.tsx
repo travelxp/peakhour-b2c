@@ -153,12 +153,13 @@ function ComposerBody() {
       },
     );
   };
-  // the sentence that opened the offer on screen: closing clears the box only while it still holds that sentence, never a new one typed since
-  const openedText = useRef<string | null>(null);
-  const clearIfSame = () => setText((t) => (t.trim() === openedText.current ? "" : t));
+  // every sentence (and answer to a question) that fed the offer on screen: closing clears the box only while it still holds one of them, never a new one typed since
+  const fedTexts = useRef<Set<string>>(new Set());
+  const clearIfSame = () => setText((t) => (fedTexts.current.has(t.trim()) ? "" : t));
   const start = () => {
     // a saved (approved) session is never abandoned: the merchant closes its card first
     if (text.trim() === "" || sessionSaved) return;
+    fedTexts.current.add(text.trim());
     // an answer to a question belongs to the open session; a fresh sentence starts a new offer, so the one still open is closed first and its card goes
     if (answer && answer.kind === "ask") {
       run({ sessionId: answer.sessionId, text: text.trim() });
@@ -168,7 +169,6 @@ function ComposerBody() {
       abandon.mutate({ sessionId: answer.sessionId });
       open(null);
     }
-    openedText.current = text.trim();
     run({ text: text.trim() });
   };
   const reset = () => {
@@ -436,7 +436,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           }
           const placed = place(r);
           // a retry that stays on retry shows its message inline only, with no second toast
-          if (!(retrying && placed === "retry")) announceApproval(r, retrying ? null : price.peaks, retrying, !(placed === "retry" && !!r.start?.message));
+          if (!(retrying && placed === "retry")) announceApproval(r, retrying ? null : price.peaks, retrying, !((placed === "retry" || placed === "held") && !!r.start?.message));
           if (placed !== null) return;
           onDone();
         },
@@ -599,11 +599,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">Setting up in Shopify… {watching ? "This shows as live once Shopify confirms it." : "Check Promotions in a minute."}<Button size="sm" variant="outline" onClick={onClosed}>Close</Button></p>}
       {shownPhase === "failed" && (
         <p role="alert" data-slot="composer-setup-failed" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
-          <span>Shopify could not set this offer up. Nothing more is charged. Open Ideas waiting to see it. <Link href="/dashboard/commerce/offers?tab=waiting" className="underline underline-offset-2">Ideas waiting</Link></span>
+          <span>Shopify could not set this offer up. Nothing more is charged. Open Ended to see it. <Link href="/dashboard/commerce/offers?tab=ended" className="underline underline-offset-2">Ended</Link></span>
           <Button size="sm" variant="outline" onClick={onClosed}>Close</Button>
         </p>
       )}
-      {((shownPhase === "retry" && rowStatus === "pending") || shownPhase === "failed") && rowId && access.canDecide && (
+      {(shownPhase === "retry" || shownPhase === "held" || shownPhase === "failed") && rowStatus === "pending" && rowId && access.canDecide && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-slot="composer-discard">
           <Button size="sm" variant="ghost" disabled={dismiss.isPending || pending} onClick={() => setDiscarding(true)}>Discard this offer</Button>
           {paid && <span>Your Peaks for this offer are not returned.</span>}
