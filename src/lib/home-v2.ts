@@ -304,14 +304,12 @@ export function ideaPrice(peaks: number | null): string | null {
 
 /**
  * "Peakhour is checking holidays and shopping days in India, your best sellers and stock, and questions customers ask."
- * Phrases come from the api capitalised; every one after the first starts in lower case, unless it begins with a proper name or acronym
- * (the first word starts with two capitals, like "UK"). Null when there is nothing to say.
+ * The api sends each phrase already cased for the middle of a sentence, so case is never changed here: trim, drop a trailing full stop, join.
+ * Anything that is not a non-empty string is skipped. Null when there is nothing to say.
  */
-export function checkingLine(watching: string[]): string | null {
-  const phrases = watching.map((w) => w.trim().replace(/[.\s]+$/, "")).filter(Boolean);
-  if (phrases.length === 0) return null;
-  const lower = (w: string) => (/^[A-Z]{2}/.test(w.split(" ")[0] ?? "") ? w : w.charAt(0).toLowerCase() + w.slice(1));
-  const parts = phrases.map(lower);
+export function checkingLine(watching: unknown): string | null {
+  const parts = (Array.isArray(watching) ? watching : []).filter((w): w is string => typeof w === "string").map((w) => w.trim().replace(/[.\s]+$/, "")).filter(Boolean);
+  if (parts.length === 0) return null;
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")}${parts.length > 2 ? "," : ""} and ${parts[parts.length - 1]}`;
   return `Peakhour is checking ${list}.`;
 }

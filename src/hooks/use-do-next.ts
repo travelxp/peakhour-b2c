@@ -68,5 +68,5 @@ export function useHomeIdeas() {
   const act = useMutation({
     mutationFn: (v: { key: string; action: "ignore" | "open" | "clear" | "later"; reason?: IdeaReason }) => setIdeaState(v.key, v.action, v.reason),
   });
-  return { ideas: ideas ?? [], watching: q.data?.watching ?? [], unlock: q.data?.unlock ?? [], status: (q.data ? "ok" : q.isError ? "error" : "loading") as "ok" | "error" | "loading", refetch: () => void q.refetch(), drop, restore, send: act.mutateAsync };
+  return { ideas: ideas ?? [], watching: Array.isArray(q.data?.watching) ? q.data.watching : [], unlock: (Array.isArray(q.data?.unlock) ? q.data.unlock : []).filter((u) => typeof u?.title === "string" && typeof u?.href === "string" && typeof u?.verb === "string"), status: (q.data ? "ok" : q.isError ? "error" : "loading") as "ok" | "error" | "loading", refetch: () => void q.refetch(), drop, restore, send: act.mutateAsync };
 }
