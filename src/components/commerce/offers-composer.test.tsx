@@ -1385,4 +1385,13 @@ describe("OfferComposer", () => {
     await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", recommendationId: "r1", campaignId: "c4" } }));
     expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
   });
+
+  it("SO6 round 27b: the cap line stays in the header when current.capSource is derived or none, and goes when the terms say it", async () => {
+    await openPreview({ ...preview, terms, lines: { capLine: "I set the cash limit from your budget." }, current: { capSource: "derived" } });
+    expect(container.querySelector("[data-slot=composer-preview]")!.textContent).toContain("I set the cash limit from your budget.");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview({ ...preview, terms, lines: { capLine: "I set the cash limit from your budget." }, current: { capSource: "merchant" } });
+    expect(container.querySelector("[data-slot=composer-preview]")!.textContent).not.toContain("I set the cash limit from your budget.");
+  });
 });

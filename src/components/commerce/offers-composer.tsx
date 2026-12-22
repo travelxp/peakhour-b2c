@@ -613,7 +613,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         <p className="text-sm" data-slot="composer-what">{said.what}</p>
         {/* the window and the cap are said once: in the terms block when there is one */}
         {!termsRows(preview) && said.window && <p className="text-sm text-muted-foreground">{said.window}</p>}
-        {(!termsRows(preview) || !preview.terms?.discount?.capSentence || preview.terms.discount.capSource === "derived" || preview.terms.discount.capSource === "none") && said.cap && <p className="text-sm text-muted-foreground">{said.cap}</p>}
+        {(!termsRows(preview) || !preview.terms?.discount?.capSentence || preview.current?.capSource === "derived" || preview.current?.capSource === "none") && said.cap && <p className="text-sm text-muted-foreground">{said.cap}</p>}
       </header>
 
       <OfferCovers preview={preview} />
