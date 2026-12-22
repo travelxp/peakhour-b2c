@@ -14,7 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ChannelIconCompact } from "@/components/brand/channel-icon";
 import { homeSummaryKey } from "@/hooks/use-home-summary";
 import { needsOkApi, needsOkKeys, type NeedsOkChannel } from "@/hooks/use-needs-ok";
-import { approvedMessage, errorCode, errorWords, inputValue, maxInput, minInput, undoWindowOpen, whenLabel } from "@/lib/content-needs-ok";
+import { approvedMessage, calendarPostHref, errorCode, errorWords, inputValue, maxInput, minInput, undoWindowOpen, whenLabel } from "@/lib/content-needs-ok";
 import { CONTENT_CALENDAR } from "@/lib/content-nav";
 import { PressBox } from "../../_components/press-box";
 import type { NewsStory } from "../_lib/news-api";
@@ -71,7 +71,11 @@ function Body({ story, zone, onClose, onDone }: { story: NewsStory; zone: string
         return;
       }
       const undo = undoWindowOpen(done.undoUntil);
-      toast.success(approvedMessage(n, done.notScheduled), undo ? { action: { label: "Undo", onClick: () => void needsOkApi.undoApprove(row).then(refreshAll).catch((e) => toast.error(errorWords(e, zone))) } } : undefined);
+      const calendar = calendarPostHref(done.scheduled, zone);
+      toast.success(approvedMessage(n, done.notScheduled), {
+        ...(undo ? { action: { label: "Undo", onClick: () => void needsOkApi.undoApprove(row).then(refreshAll).catch((e) => toast.error(errorWords(e, zone))) } } : {}),
+        ...(calendar ? { cancel: { label: "Open on Calendar", onClick: () => window.location.assign(calendar) } } : {}),
+      });
       onDone({});
     },
     onError: (e) => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { InfiniteData } from "@tanstack/react-query";
 import type { NeedsOkQueue } from "@/hooks/use-needs-ok";
-import { approvedMessage, approveBlock, autoWriteSummary, channelChips, dropRow, editInCreate, effectiveAt, errorWords, goesOutLine, patchChannel, patchRow, queueRows, rowsForChannel, timeProblem, undoWindowOpen, whenLabel } from "./content-needs-ok";
+import { approvedMessage, calendarPostHref, approveBlock, autoWriteSummary, channelChips, dropRow, editInCreate, effectiveAt, errorWords, goesOutLine, patchChannel, patchRow, queueRows, rowsForChannel, timeProblem, undoWindowOpen, whenLabel } from "./content-needs-ok";
 import { channel, queue, row } from "./content-needs-ok.fixtures";
 
 const ZONE = "Asia/Kolkata";
@@ -169,5 +169,18 @@ describe("what an approve says", () => {
     expect(approvedMessage(1, undefined)).toBe("1 post scheduled. It is on Calendar now.");
     expect(approvedMessage(2, [])).toBe("2 posts scheduled. They are on Calendar now.");
     expect(approvedMessage(1, [{ channel: "x", reason: "X is not connected, so it will not be published." }])).toBe("1 post scheduled. It is on Calendar now. Not scheduled: X is not connected, so it will not be published.");
+  });
+});
+
+describe("calendarPostHref (the approve toast's link)", () => {
+  const at = "2026-12-20T20:00:00.000Z"; // the 21st in Mumbai, the 20th in New York
+  it("names the post and its day in the BUSINESS's zone, never the browser's", () => {
+    expect(calendarPostHref([{ itemId: "i1", at }], "Asia/Kolkata")).toBe("/dashboard/calendar?post=i1&date=2026-12-21");
+    expect(calendarPostHref([{ itemId: "i1", at }], "America/New_York")).toBe("/dashboard/calendar?post=i1&date=2026-12-20");
+  });
+  it("skips the newsletter's LinkedIn job (not a Calendar item) and makes no link when nothing is on the Calendar", () => {
+    expect(calendarPostHref([{ itemId: "batch", at, onCalendar: false }, { itemId: "i2", at }], "UTC")).toBe("/dashboard/calendar?post=i2&date=2026-12-20");
+    expect(calendarPostHref([{ itemId: "batch", at, onCalendar: false }], "UTC")).toBeNull();
+    expect(calendarPostHref([], "UTC")).toBeNull();
   });
 });

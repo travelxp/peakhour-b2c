@@ -4,7 +4,7 @@ import { useCallback, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { needsOkApi, needsOkKeys, type NeedsOkChannel, type NeedsOkRow, type RemoveReason } from "@/hooks/use-needs-ok";
 import { homeSummaryKey } from "@/hooks/use-home-summary";
-import { approvedMessage, dropRow, errorCode, errorWords, goesOutLine, patchChannel, patchRow, restoreChannel, rowKey, undoWindowOpen, whenLabel, type QueuePages } from "@/lib/content-needs-ok";
+import { approvedMessage, calendarPostHref, dropRow, errorCode, errorWords, goesOutLine, patchChannel, patchRow, restoreChannel, rowKey, undoWindowOpen, whenLabel, type QueuePages } from "@/lib/content-needs-ok";
 
 /** A message at the foot of the page. `undo` runs when the person presses Undo; it answers with words when it could not. */
 export interface PageToast {
@@ -116,13 +116,14 @@ export function useNeedsOkActions(zone: string, notify: (t: PageToast) => void) 
       // Undo only while the api still holds a window: a newsletter approve answers undoUntil = now, so it has none
       const canUndo = undoWindowOpen(done.undoUntil);
       // a channel the api could not schedule is named in its own words (the rest still went to Calendar)
-      notify(newToast({ message: approvedMessage(n, done.notScheduled), undo: canUndo ? undoWith(() => needsOkApi.undoApprove(row)) : undefined }));
+      const calendar = calendarPostHref(done.scheduled, zone);
+      notify(newToast({ message: approvedMessage(n, done.notScheduled), ...(calendar ? { link: { label: "Open on Calendar", href: calendar } } : {}), undo: canUndo ? undoWith(() => needsOkApi.undoApprove(row)) : undefined }));
       settle();
       return null;
     } catch (e) {
       return fail(e);
     }
-  }, [read, write, notify, undoWith, settle, fail]);
+  }, [read, write, notify, undoWith, settle, fail, zone]);
 
   const snooze = useCallback(async (row: NeedsOkRow): Promise<string | null> => {
     try {

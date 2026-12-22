@@ -63,7 +63,7 @@ vi.mock("@/lib/scheduler/client", () => ({
 }));
 vi.mock("@/components/scheduler", () => ({ CalendarView: () => <div data-view="grid" />, TimezoneBanner: () => null }));
 vi.mock("@/components/brand/channel-icon", () => ({ ChannelIconCompact: () => null }));
-vi.mock("./_components/calendar-item-drawer", () => ({ CalendarItemDrawer: () => null }));
+vi.mock("./_components/calendar-item-drawer", () => ({ CalendarItemDrawer: ({ item }: { item: { _id: string } }) => <div data-drawer={item._id} /> }));
 vi.mock("@/components/compose/compose-new-sheet", () => ({
   ComposeNewSheet: (props: { open: boolean; channel?: string | null }) => {
     h.sheet(props);
@@ -130,6 +130,34 @@ describe("calendar ?compose=", () => {
     expect(sheetEl()).toBeNull();
     await act(async () => button("New post")!.click());
     expect(sheetEl()?.getAttribute("data-channel")).toBe("");
+  });
+});
+
+describe("calendar ?post=&date= (a link to one scheduled post)", () => {
+  const item = (id: string) => ({ _id: id, channel: "linkedin", status: "queued", scheduledAtUtc: "2026-12-21T09:00:00.000Z", audienceTimezone: "UTC", payload: { text: "hi" } });
+  const drawer = () => document.body.querySelector("[data-drawer]")?.getAttribute("data-drawer") ?? null;
+  it("moves to the day's window and opens that post's drawer, then drops the params", async () => {
+    h.items = [item("i1"), item("i2")];
+    await mount("?post=i2&date=2026-12-21");
+    const from = h.listItems.mock.calls.at(-1)![0].from as Date;
+    const to = h.listItems.mock.calls.at(-1)![0].to as Date;
+    const day = new Date("2026-12-21T12:00:00Z").getTime();
+    expect(from.getTime()).toBeLessThanOrEqual(day);
+    expect(to.getTime()).toBeGreaterThan(day);
+    expect(drawer()).toBe("i2"); // the one named, never the first
+    expect(window.location.search).toBe("");
+  });
+  it("an id the window does not hold opens nothing and says so", async () => {
+    h.items = [item("i1")];
+    await mount("?post=zz&date=2026-12-21");
+    expect(drawer()).toBeNull();
+    expect(host.textContent).toContain("This post is gone or not yours");
+  });
+  it("with no link the page opens on today and no drawer", async () => {
+    h.items = [item("i1")];
+    await mount("");
+    expect(drawer()).toBeNull();
+    expect(host.textContent).not.toContain("gone or not yours");
   });
 });
 

@@ -66,6 +66,8 @@ import { ComposeSheetProvider, useComposeSheet } from "@/components/compose/comp
 import { NewPostButton } from "@/components/compose/new-post-button";
 import { WeekCards } from "./_components/week-cards";
 import { localDay } from "@/lib/calendar-cards";
+import { anchorFromDateParam } from "@/lib/calendar-link";
+import { ItemGone } from "@/components/console/item-gone";
 import { CALENDAR_IDEAS_MOVED_TO, CALENDAR_TAB_LABELS, CALENDAR_TABS, parseCalendarTab } from "@/lib/calendar-tabs";
 
 // Opened on demand (item click / compose button), so neither ships in the first load.
@@ -197,8 +199,11 @@ function CalendarPageBody() {
   const [tz, setTz] = useState("UTC");
   const [anchor, setAnchor] = useState<Date | null>(null);
   useEffect(() => {
-    setTz(detectTimezone());
-    setAnchor(new Date());
+    const zone = detectTimezone();
+    setTz(zone);
+    // a link's `date` is a day in the BUSINESS's zone; mid-day of that day in this zone lands in the same week or month window
+    const linked = typeof window !== "undefined" ? anchorFromDateParam(new URL(window.location.href).searchParams.get("date"), zone, localMidnightUtc) : null;
+    setAnchor(linked ?? new Date());
     /**
      * ?compose=1 opens the composer on arrival; ?compose=<channel> opens it on that channel (parseComposeParam).
      *
@@ -224,8 +229,12 @@ function CalendarPageBody() {
       if (request.open) {
         composeSheet.open(request.channel);
       }
-      if (url.searchParams.has("compose")) {
+      // the link's `post` and `date` are read once (above) and then dropped from the address, as `compose` is
+      const hadLink = url.searchParams.has("post") || url.searchParams.has("date");
+      if (url.searchParams.has("compose") || hadLink) {
         url.searchParams.delete("compose");
+        url.searchParams.delete("post");
+        url.searchParams.delete("date");
         window.history.replaceState(null, "", url.pathname + url.search + url.hash);
       }
     }
@@ -266,6 +275,13 @@ function CalendarPageBody() {
    * and without touching all eleven window/filter mutators.
    */
   const [drawerWindow, setDrawerWindow] = useState<string | null>(null);
+  /**
+   * `?post=<item id>&date=<yyyy-mm-dd>` (a link from an approval toast, Plan or Posted): the page opens on that day's window and opens that post's drawer. Read once, on arrival.
+   * `linkedWindow` pins the window the post was found in (as `drawerWindow` does), so arrow-keying away and back never re-opens a drawer the person left.
+   * ★An id the window does not hold (cancelled, replaced by a reschedule, another business's) opens NOTHING: the notice says so, and no other post is opened in its place.
+   */
+  const [linkedPost, setLinkedPost] = useState<string | null>(() => (searchParams.get("post") ?? "").trim() || null);
+  const [linkedWindow, setLinkedWindow] = useState<string | null>(null);
 
   const { rangeStart, rangeEnd } = useMemo(() => {
     if (!anchor) {
@@ -327,13 +343,20 @@ function CalendarPageBody() {
    * it editing something that no longer exists.
    */
   const windowKey = queryKey.join("|");
+  const linkedItem = linkedPost && data ? (data.items.find((i) => i._id === linkedPost) ?? null) : null;
+  // the window the linked post was found in is pinned during render (own state, set once)
+  if (linkedItem && linkedWindow === null) setLinkedWindow(windowKey);
   const drawerItem = useMemo(
     () =>
       drawerWindow === windowKey
         ? ((data?.items ?? []).find((i) => i._id === drawerItemId) ?? null)
-        : null,
-    [data, drawerItemId, drawerWindow, windowKey],
+        : linkedWindow === windowKey && linkedPost
+          ? ((data?.items ?? []).find((i) => i._id === linkedPost) ?? null)
+          : null,
+    [data, drawerItemId, drawerWindow, windowKey, linkedWindow, linkedPost],
   );
+  // loaded, and the post is not in the window the link named: say so (never open another post)
+  const linkedGone = Boolean(linkedPost && data && linkedWindow === null && !isFetching);
 
   // Channel chip palette — derived from items so we don't show chips
   // for channels the business has never scheduled to. Stable order:
@@ -725,6 +748,14 @@ function CalendarPageBody() {
           </div>
         </div>
       ) : (
+        <>
+        {linkedGone ? (
+          <ItemGone
+            title="This post is gone or not yours"
+            text="It may have been cancelled, moved to another time, or it belongs to another business. Nothing else was opened in its place."
+            back={{ label: "Dismiss", onClick: () => setLinkedPost(null) }}
+          />
+        ) : null}
         <CalendarView
           items={data?.items ?? []}
           rangeStart={rangeStart}
@@ -737,6 +768,7 @@ function CalendarPageBody() {
           }}
           onItemMove={onItemMove}
         />
+        </>
       )}
 
       {/* This week and Gaps: read from the week on screen, so they are shown only for an unfiltered week */}
@@ -761,6 +793,7 @@ function CalendarPageBody() {
           if (!open) {
             setDrawerItemId(null);
             setDrawerWindow(null);
+            setLinkedPost(null);
           }
         }}
       >
@@ -783,6 +816,7 @@ function CalendarPageBody() {
               onCancelled={() => {
                 setDrawerItemId(null);
                 setDrawerWindow(null);
+                setLinkedPost(null);
               }}
             />
           )}
