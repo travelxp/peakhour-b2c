@@ -40,6 +40,14 @@ describe("the inbox alert switches", () => {
     expect(canSeeAssignedAlert("viewer")).toBe(false);
     expect(INBOX_ALERTS.find((a) => a.key === "assigned")!.label).toBe("A conversation is assigned to me");
   });
+  it("an editor in Support also gets needs-a-person and bad-review; in Sales, new lead; in Content nothing extra", () => {
+    const keys = (areas: string[]) => alertsForRole("editor", areas).map((x) => x.key).sort();
+    expect(keys(["support"])).toEqual(["assigned", "badReview", "needsHuman"]);
+    expect(keys(["sales"])).toEqual(["assigned", "newLead"]);
+    expect(keys(["content"])).toEqual(["assigned"]);
+    expect(keys(["support", "sales"])).toEqual(["assigned", "badReview", "needsHuman", "newLead"]);
+    expect(alertsForRole("viewer", ["support"])).toEqual([]);
+  });
   it("the copy names no retired product and promises nothing it cannot keep", () => {
     const text = JSON.stringify(INBOX_ALERTS);
     expect(text).not.toMatch(/Peaks|Lens|Growth Council|always|never/i);

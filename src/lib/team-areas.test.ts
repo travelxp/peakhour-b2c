@@ -1,0 +1,44 @@
+import { describe, it, expect } from "vitest";
+import { AREA_CHOICES, AREAS_FALLBACK_LINE, ROLE_CHOICES, ROLE_LINE, TIME_CHOICES, areaLabel, areasOf, clockWords, peopleWords, personName, roleLabel, tellingWords } from "@/lib/team-areas";
+
+describe("Team words", () => {
+  it("a stored editor is shown as Member; viewer keeps its name; unknown stays as is", () => {
+    expect(roleLabel("editor")).toBe("Member");
+    expect(roleLabel("owner")).toBe("Owner");
+    expect(roleLabel("viewer")).toBe("Viewer");
+    expect(roleLabel("zzz")).toBe("zzz");
+    expect(ROLE_CHOICES.map((c) => c.value)).toEqual(["admin", "editor", "viewer"]);
+  });
+  it("the role line and the fallback line are the drawn words", () => {
+    expect(ROLE_LINE).toBe("Owner and Admin can change settings, connect accounts and spend. Members work their queues and approve drafts.");
+    expect(AREAS_FALLBACK_LINE).toBe("If nobody is in an area, its queue goes to the owner.");
+  });
+  it("clock and telling words match the drawing", () => {
+    expect(clockWords("09:00")).toBe("9:00");
+    expect(clockWords("18:30")).toBe("18:30");
+    expect(tellingWords({ mode: "now" })).toBe("Told at once");
+    expect(tellingWords({ mode: "daily", at: "09:00" })).toBe("Daily summary at 9:00");
+  });
+  it("offers every half hour, 48 of them, and only those", () => {
+    expect(TIME_CHOICES).toHaveLength(48);
+    expect(TIME_CHOICES[0]).toEqual({ value: "00:00", label: "0:00" });
+    expect(TIME_CHOICES[47].value).toBe("23:30");
+    expect(TIME_CHOICES.every((t) => /^(?:[01]\d|2[0-3]):(?:00|30)$/.test(t.value))).toBe(true);
+  });
+  it("names an area's people, or who covers an empty area", () => {
+    expect(peopleWords({ people: [{ userId: "a", name: "Anjali" }, { userId: "b", name: "Joseph" }], coveredByOwner: false } as never, "Asha")).toBe("Anjali, Joseph");
+    expect(peopleWords({ people: [], coveredByOwner: true }, "Asha")).toBe("Nobody yet. Goes to Asha");
+    expect(peopleWords({ people: [], coveredByOwner: true }, null)).toBe("Nobody yet. Goes to the owner");
+    expect(peopleWords({ people: [], coveredByOwner: false }, "Asha")).toBe("Nobody yet");
+  });
+  it("areasOf keeps list order and drops unknowns", () => {
+    expect(areasOf({ areas: ["content", "bogus", "support"] } as never)).toEqual(["support", "content"]);
+    expect(areasOf({ areas: undefined })).toEqual([]);
+    expect(areaLabel("sales")).toBe("Sales");
+    expect(AREA_CHOICES.map((c) => c.value)).toEqual(["support", "sales", "content", "owner"]);
+  });
+  it("a person with no name shows their email", () => {
+    expect(personName({ name: " ", email: "a@b.co" })).toBe("a@b.co");
+    expect(personName({ name: "Asha", email: "a@b.co" })).toBe("Asha");
+  });
+});

@@ -73,6 +73,7 @@ export interface NeedsYou {
   alsoWaitingReasons: Partial<Record<keyof AlsoWaiting, string>>;
   /** A queue count that stopped at a cap: show "at least". */
   alsoWaitingAtLeast: Partial<Record<keyof AlsoWaiting, true>>;
+  alsoWaitingHidden: Array<keyof AlsoWaiting>;
   status: "ok" | "error" | "loading";
   refetch: () => void;
 }
@@ -119,6 +120,7 @@ export function mapNeedsYou(answer: NeedsYouWire | undefined, failed: boolean, n
     alsoWaiting: answer?.alsoWaiting ?? { inbox: null, leads: null, comments: null, googleReviews: null },
     alsoWaitingReasons: answer?.alsoWaitingReasons ?? {},
     alsoWaitingAtLeast: answer?.alsoWaitingAtLeast ?? {},
+    alsoWaitingHidden: answer?.alsoWaitingHidden ?? [],
     status: unreadable ? "error" : answer ? "ok" : "loading",
   };
 }

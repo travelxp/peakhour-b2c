@@ -65,8 +65,8 @@ const ALSO_HREF: Record<keyof AlsoWaiting, { label: string; href: string }> = {
  * The uncounted "Also waiting" line: queues that keep their own badges (rule E8). A `null` count reads "?" (unreadable), never 0.
  * Example: `<AlsoWaitingLine alsoWaiting={needs.alsoWaiting} />`
  */
-export function AlsoWaitingLine({ alsoWaiting, only, reasons, atLeast }: { alsoWaiting: AlsoWaiting; only?: (keyof AlsoWaiting)[]; reasons?: Partial<Record<keyof AlsoWaiting, string>>; atLeast?: Partial<Record<keyof AlsoWaiting, true>> }) {
-  const keys = (Object.keys(ALSO_HREF) as (keyof AlsoWaiting)[]).filter((k) => !only || only.includes(k));
+export function AlsoWaitingLine({ alsoWaiting, only, reasons, atLeast, hidden }: { alsoWaiting: AlsoWaiting; only?: (keyof AlsoWaiting)[]; reasons?: Partial<Record<keyof AlsoWaiting, string>>; atLeast?: Partial<Record<keyof AlsoWaiting, true>>; hidden?: (keyof AlsoWaiting)[] }) {
+  const keys = (Object.keys(ALSO_HREF) as (keyof AlsoWaiting)[]).filter((k) => (!only || only.includes(k)) && !hidden?.includes(k));
   return (
     <p className="text-sm text-muted-foreground" data-slot="also-waiting">
       Also waiting (not counted above):{" "}
@@ -88,7 +88,7 @@ export function AlsoWaitingLine({ alsoWaiting, only, reasons, atLeast }: { alsoW
  * `summary` is the right-hand text in the header ("3 to approve · 5 comments"). Pass `alsoWaiting` to add the uncounted line.
  * Example: `<NeedsYouList items={needs.byPillar.content} status={needs.status} onRetry={needs.refetch} alsoWaiting={needs.alsoWaiting} />`
  */
-export function NeedsYouList({ items, status = "ok", onRetry, title = "Needs you", summary, alsoWaiting, alsoReasons, alsoAtLeast, alsoOnly, emptyText = "Nothing is waiting on you.", className }: {
+export function NeedsYouList({ items, status = "ok", onRetry, title = "Needs you", summary, alsoWaiting, alsoReasons, alsoAtLeast, alsoHidden, alsoOnly, emptyText = "Nothing is waiting on you.", className }: {
   items: NeedsYouRow[];
   status?: "ok" | "error" | "loading";
   onRetry?: () => void;
@@ -99,6 +99,8 @@ export function NeedsYouList({ items, status = "ok", onRetry, title = "Needs you
   alsoReasons?: Partial<Record<keyof AlsoWaiting, string>>;
   /** Counts that stopped at a cap, from `useNeedsYou().alsoWaitingAtLeast`. */
   alsoAtLeast?: Partial<Record<keyof AlsoWaiting, true>>;
+  /** Queues this person does not look after, from `useNeedsYou().alsoWaitingHidden`. */
+  alsoHidden?: (keyof AlsoWaiting)[];
   alsoOnly?: (keyof AlsoWaiting)[];
   emptyText?: string;
   className?: string;
@@ -147,7 +149,7 @@ export function NeedsYouList({ items, status = "ok", onRetry, title = "Needs you
           ))}
         </ul>
       )}
-      {alsoWaiting && status === "ok" ? <AlsoWaitingLine alsoWaiting={alsoWaiting} only={alsoOnly} reasons={alsoReasons} atLeast={alsoAtLeast} /> : null}
+      {alsoWaiting && status === "ok" ? <AlsoWaitingLine alsoWaiting={alsoWaiting} only={alsoOnly} reasons={alsoReasons} atLeast={alsoAtLeast} hidden={alsoHidden} /> : null}
     </section>
   );
 }

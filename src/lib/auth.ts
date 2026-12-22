@@ -324,9 +324,34 @@ export const MEMBER_AREAS: ReadonlyArray<{ value: MemberArea; label: string; hin
 export interface PendingInvite {
   email: string;
   role: string;
+  /** The areas the person joins with (Settings > Team). Absent on an invite sent before areas. */
+  areas?: MemberArea[];
   invitedBy: string;
   createdAt: string;
   expiresAt: string;
+}
+
+/** How an area is told about its queue: at once, or one summary a day at `at` ("09:00", "18:30") in the business time zone. */
+export type AreaTell = { mode: "now" } | { mode: "daily"; at: string };
+
+export interface TeamAreaRow {
+  area: MemberArea;
+  label: string;
+  /** What the area covers in the merchant's words (empty for Content, whose queues are named in `queues`). */
+  covers: string;
+  queues: Array<{ label: string; href: string }>;
+  people: Array<{ userId: string; name: string }>;
+  /** Nobody holds the area, so its queue goes to the org owner. */
+  coveredByOwner: boolean;
+  tell: AreaTell;
+}
+
+export interface TeamAreasAnswer {
+  areas: TeamAreaRow[];
+  owner: { userId: string; name: string } | null;
+  /** The business time zone a daily summary keeps; null when the business has none (India time then). */
+  timeZone: string | null;
+  defaultDailyAt: string;
 }
 
 export async function getTeamMembers(): Promise<{ members: TeamMember[] }> {
@@ -335,9 +360,18 @@ export async function getTeamMembers(): Promise<{ members: TeamMember[] }> {
 
 export async function inviteTeamMember(
   email: string,
-  role: string
-): Promise<{ message: string; email: string; role: string }> {
-  return api.post("/v1/auth/team/invite", { email, role });
+  role: string,
+  areas: MemberArea[] = []
+): Promise<{ message: string; email: string; role: string; areas: MemberArea[] }> {
+  return api.post("/v1/auth/team/invite", { email, role, ...(areas.length > 0 ? { areas } : {}) });
+}
+
+export async function getTeamAreas(): Promise<TeamAreasAnswer> {
+  return api.get<TeamAreasAnswer>("/v1/auth/team/areas");
+}
+
+export async function updateAreaTelling(area: MemberArea, tell: AreaTell): Promise<{ area: MemberArea; tell: AreaTell }> {
+  return api.put<{ area: MemberArea; tell: AreaTell }>(`/v1/auth/team/areas/${area}/telling`, tell);
 }
 
 export async function getPendingInvites(): Promise<{ invites: PendingInvite[] }> {

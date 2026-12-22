@@ -1,0 +1,123 @@
+"use client";
+
+import { useState } from "react";
+import { Clock, Mail, RefreshCw, X } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ConfirmDialog } from "@/components/molecules/confirm-dialog";
+import type { MemberArea, PendingInvite } from "@/lib/auth";
+import { AREA_CHOICES, ROLE_CHOICES, areaLabel, roleLabel } from "@/lib/team-areas";
+import { ChoiceSelect } from "./choice-select";
+
+export interface InviteCardProps {
+  invites: PendingInvite[];
+  /** Pending invites could not be read: said, never an empty list. */
+  invitesFailed: boolean;
+  /** Sends the invite; resolves true when it went (the form clears). */
+  onInvite: (email: string, role: string, areas: MemberArea[]) => Promise<boolean>;
+  onResend: (email: string) => void;
+  onRevoke: (email: string) => void;
+  resending: string | null;
+  formatDate: (d: string) => string;
+  /** The e-mail field's id, so the page's Invite button can focus it. */
+  emailId: string;
+}
+
+/** Settings > Team, Invite someone: email, role (Member to start), area or areas (more than one allowed); pending invites with Send again. */
+export function InviteCard({ invites, invitesFailed, onInvite, onResend, onRevoke, resending, formatDate, emailId }: InviteCardProps) {
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("editor");
+  const [areas, setAreas] = useState<MemberArea[]>([]);
+  const [sending, setSending] = useState(false);
+
+  const submit = async () => {
+    if (!email.trim() || sending) return;
+    setSending(true);
+    try {
+      if (await onInvite(email.trim(), role, areas)) {
+        setEmail("");
+        setAreas([]);
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">Invite someone</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <div className="grid gap-1">
+            <label htmlFor={emailId} className="text-sm font-medium">Email</label>
+            <Input id={emailId} type="email" autoComplete="off" placeholder="name@yourbusiness.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-1">
+              <span className="text-sm font-medium" aria-hidden="true">Role</span>
+              <ChoiceSelect label="Role" items={ROLE_CHOICES} value={role} onChange={setRole} />
+            </div>
+            <div className="grid gap-1">
+              <span className="text-sm font-medium" aria-hidden="true">Area</span>
+              <ChoiceSelect label="Area" multiple items={AREA_CHOICES} value={areas} placeholder="No area yet" onChange={(v) => setAreas(v as MemberArea[])} />
+              <span className="text-xs text-muted-foreground">You can pick more than one.</span>
+            </div>
+          </div>
+          <Button type="submit" disabled={sending || !email.trim()}>
+            {sending ? "Sending..." : <>Invite<span className="font-normal opacity-75"> · free</span></>}
+          </Button>
+        </form>
+
+        {invitesFailed ? (
+          <p role="alert" className="text-sm text-destructive-on-tint">The pending invitations could not be read. Reload the page to try again.</p>
+        ) : invites.length > 0 ? (
+          <ul className="divide-y rounded-md border" aria-label="Pending invitations">
+            {invites.map((inv) => {
+              const where = (inv.areas ?? []).map(areaLabel);
+              return (
+                <li key={inv.email} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+                  <Mail aria-hidden="true" className="size-4 shrink-0 text-warning" />
+                  <div className="min-w-48 flex-1">
+                    <div className="truncate text-sm font-medium">
+                      <span className="sr-only">Pending: </span>
+                      {inv.email}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                      <span>{roleLabel(inv.role)}</span>
+                      {where.length > 0 ? <span>· {where.join(", ")}</span> : null}
+                      <span className="inline-flex items-center gap-1">
+                        <Clock aria-hidden="true" className="size-3" />
+                        invited {formatDate(inv.createdAt)}
+                      </span>
+                    </div>
+                  </div>
+                  <Button variant="ghost" size="sm" disabled={resending === inv.email} onClick={() => onResend(inv.email)}>
+                    <RefreshCw aria-hidden="true" className={`size-3.5 ${resending === inv.email ? "animate-spin" : ""}`} />
+                    {resending === inv.email ? "Sending…" : "Send again"}
+                  </Button>
+                  <ConfirmDialog
+                    trigger={<Button variant="ghost" size="icon" aria-label={`Revoke the invitation for ${inv.email}`}><X aria-hidden="true" className="size-4" /></Button>}
+                    title="Revoke invitation"
+                    description={`Are you sure you want to revoke the invitation for ${inv.email}?`}
+                    confirmLabel="Revoke"
+                    variant="destructive"
+                    onConfirm={() => onRevoke(inv.email)}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}

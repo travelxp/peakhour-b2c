@@ -9,17 +9,20 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/providers/auth-provider";
 import { updateProfile } from "@/lib/auth";
-import { INBOX_ALERTS_EDITOR_NOTE, INBOX_ALERTS_NOTE, alertSwitches, alertsForRole, alertsPatch, canSeeInboxAlerts, type InboxAlertKey } from "@/lib/inbox-alerts";
+import { useOrgMembers } from "@/hooks/use-control-plane";
+import { INBOX_ALERTS_AREA_NOTE, INBOX_ALERTS_EDITOR_NOTE, INBOX_ALERTS_NOTE, alertSwitches, alertsForRole, alertsPatch, canSeeInboxAlerts, type InboxAlertKey } from "@/lib/inbox-alerts";
 
 /**
  * Settings > Preferences: which inbox alert emails you get (Inbox phase 1). Personal, like the rest of that page: the switches are
- * saved on YOUR profile, so a teammate's choice never changes yours. Owners and admins see all four switches; an editor sees only "A conversation is assigned to me", the one email that
- * reaches them. A viewer sees none. Each switch saves at once and reverts if the save fails.
+ * saved on YOUR profile, so a teammate's choice never changes yours. Owners and admins see all four switches; an editor sees "A conversation is assigned to me" and the alerts of the areas they hold (Settings > Team). A viewer sees none. Each switch saves at once and reverts if the save fails.
  */
 export function InboxAlertsCard({ role }: { role: string | null }) {
   const { user, refreshUser } = useAuth();
   const [saving, setSaving] = useState<InboxAlertKey | null>(null);
-  const visible = alertsForRole(role);
+  // Settings > Team: an editor is also emailed about the queues of the areas they hold, so those switches are theirs too. Read only for an editor; owners and admins already see all four.
+  const members = useOrgMembers({ enabled: role === "editor" });
+  const myAreas = (members.data ?? []).find((m) => m.userId === user?._id)?.areas ?? [];
+  const visible = alertsForRole(role, myAreas);
   if (visible.length === 0) return null;
   const on = alertSwitches(user?.preferences?.inboxAlerts);
 
@@ -64,7 +67,7 @@ export function InboxAlertsCard({ role }: { role: string | null }) {
             </div>
           </div>
         ))}
-        <p className="text-xs text-muted-foreground">{canSeeInboxAlerts(role) ? INBOX_ALERTS_NOTE : INBOX_ALERTS_EDITOR_NOTE}</p>
+        <p className="text-xs text-muted-foreground">{canSeeInboxAlerts(role) ? INBOX_ALERTS_NOTE : visible.length > 1 ? INBOX_ALERTS_AREA_NOTE : INBOX_ALERTS_EDITOR_NOTE}</p>
       </CardContent>
     </Card>
   );

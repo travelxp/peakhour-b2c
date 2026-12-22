@@ -1,0 +1,66 @@
+import type { AreaTell, MemberArea, TeamAreaRow, TeamMember } from "@/lib/auth";
+
+/**
+ * Settings > Team words and rules, free of React so they are tested on their own. The api (services/team/areas.ts) owns who is told about a queue; this file only says it.
+ * A stored role "editor" is shown as "Member" (the prototype's three roles are Owner, Admin and Member); a read-only "viewer" keeps its own name.
+ */
+
+export const ROLE_LABEL: Record<string, string> = { owner: "Owner", admin: "Admin", editor: "Member", viewer: "Viewer" };
+export const roleLabel = (role: string): string => ROLE_LABEL[role] ?? role;
+
+/** What an owner or admin may give someone, in the order the page lists them. */
+export const ROLE_CHOICES: ReadonlyArray<{ value: "admin" | "editor" | "viewer"; label: string; note: string }> = [
+  { value: "admin", label: "Admin", note: "Changes settings, connects accounts and spends" },
+  { value: "editor", label: "Member", note: "Works their queues and approves drafts" },
+  { value: "viewer", label: "Viewer", note: "Looks, changes nothing" },
+];
+
+export const ROLE_LINE = "Owner and Admin can change settings, connect accounts and spend. Members work their queues and approve drafts.";
+export const AREAS_FALLBACK_LINE = "If nobody is in an area, its queue goes to the owner.";
+
+export const AREA_CHOICES: ReadonlyArray<{ value: MemberArea; label: string; note: string }> = [
+  { value: "support", label: "Support", note: "The Inbox: customer messages" },
+  { value: "sales", label: "Sales", note: "Leads" },
+  { value: "content", label: "Content", note: "Comments and Needs your OK" },
+  { value: "owner", label: "Owner", note: "Every queue, plus spending and Emergency stop" },
+];
+export const areaLabel = (a: MemberArea): string => AREA_CHOICES.find((c) => c.value === a)?.label ?? a;
+
+/** "09:00" as "9:00", "18:30" as "18:30" (the prototype writes the hour without a leading zero). */
+export function clockWords(at: string): string {
+  const m = /^(\d{2}):(\d{2})$/.exec(at);
+  return m ? `${Number(m[1])}:${m[2]}` : at;
+}
+
+/** "Told at once" or "Daily summary at 9:00". */
+export function tellingWords(tell: AreaTell): string {
+  return tell.mode === "daily" ? `Daily summary at ${clockWords(tell.at)}` : "Told at once";
+}
+
+/** Every half hour of a day, as the api's sweep allows ("00:00" .. "23:30"). */
+export const TIME_CHOICES: ReadonlyArray<{ value: string; label: string }> = Array.from({ length: 48 }, (_, i) => {
+  const value = `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 === 0 ? "00" : "30"}`;
+  return { value, label: clockWords(value) };
+});
+
+/** The names of an area's people, "Anjali Menon, Joseph Kurian"; an empty area names who covers it. */
+export function peopleWords(row: Pick<TeamAreaRow, "people" | "coveredByOwner">, ownerName: string | null): string {
+  if (row.people.length > 0) return row.people.map((p) => p.name).join(", ");
+  return row.coveredByOwner ? `Nobody yet. Goes to ${ownerName ?? "the owner"}` : "Nobody yet";
+}
+
+/** A member's areas, in the order the page lists areas, with anything unknown dropped. */
+export function areasOf(m: Pick<TeamMember, "areas">): MemberArea[] {
+  const have = new Set(m.areas ?? []);
+  return AREA_CHOICES.map((c) => c.value).filter((v) => have.has(v));
+}
+
+export const personName = (m: Pick<TeamMember, "name" | "email">): string => (m.name && m.name.trim()) || m.email;
+
+/** The tone of an area's pill. */
+export const AREA_TONE: Record<MemberArea, string> = {
+  support: "bg-state-info/15 text-state-info-on-tint",
+  sales: "bg-success/15 text-success-on-tint",
+  content: "bg-warning/15 text-warning-on-tint",
+  owner: "bg-warning/15 text-warning-on-tint",
+};

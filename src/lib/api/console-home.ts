@@ -56,6 +56,8 @@ export interface NeedsYouWire {
   needsOkCount?: number;
   alsoWaitingReasons: Partial<Record<keyof AlsoWaitingWire, string>>;
   alsoWaitingAtLeast: Partial<Record<keyof AlsoWaitingWire, true>>;
+  /** Queues this person does not look after (their count is null on purpose, not unreadable). */
+  alsoWaitingHidden?: Array<keyof AlsoWaitingWire>;
   sources: { summary: boolean; attention: boolean; needsOk: boolean };
   generatedAt: string;
 }

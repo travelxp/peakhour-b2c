@@ -1,0 +1,62 @@
+import { describe, it, expect, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { TeamAreasAnswer, TeamMember } from "@/lib/auth";
+import { AreasCard } from "./areas-card";
+import { MembersCard } from "./members-card";
+
+const members: TeamMember[] = [
+  { userId: "o", email: "asha@x.co", name: "Asha", role: "owner", lastLoginAt: null, isOwner: true },
+  { userId: "m", email: "joe@x.co", name: "Joseph", role: "editor", lastLoginAt: null, isOwner: false, areas: ["support"] },
+];
+const noop = vi.fn();
+const props = { members, currentRole: "owner", currentUserId: "o", busyUserId: null, onRole: noop, onAreas: noop, onRemove: noop };
+
+const answer = (over: Partial<TeamAreasAnswer["areas"][number]> = {}): TeamAreasAnswer => ({
+  areas: [{ area: "support", label: "Support", covers: "customer messages on WhatsApp, Instagram and Facebook", queues: [{ label: "Inbox", href: "/dashboard/inbox" }], people: [], coveredByOwner: true, tell: { mode: "daily", at: "09:00" }, ...over } as never],
+  owner: { userId: "o", name: "Asha" },
+  timeZone: "Asia/Kolkata",
+  defaultDailyAt: "09:00",
+} as never);
+
+describe("MembersCard", () => {
+  it("shows the count, the Owner pill, Member for an editor and a Remove only on others", () => {
+    const html = renderToStaticMarkup(<MembersCard {...props} />);
+    expect(html).toContain("2 people");
+    expect(html).toContain("Owner · all queues");
+    expect(html).toContain("Role of Joseph");
+    expect(html).not.toContain("Role of Asha");
+    expect(html).toContain("Joseph");
+  });
+  it("a Member reads the table and changes nothing", () => {
+    const html = renderToStaticMarkup(<MembersCard {...props} currentRole="editor" currentUserId="m" />);
+    expect(html).not.toContain("Role of Joseph");
+    expect(html).not.toContain("Areas of Joseph");
+    expect(html).toContain("Support");
+    expect(html).toContain("Member");
+  });
+});
+
+describe("AreasCard", () => {
+  it("a failed read says so and never shows an empty list", () => {
+    const html = renderToStaticMarkup(<AreasCard areas={null} failed onRetry={noop} canEdit busyArea={null} onTell={noop} />);
+    expect(html).toMatch(/Couldn.{1,6}t load the areas/);
+    expect(html).not.toContain("Nobody yet");
+  });
+  it("while loading it shows a loading state, not the list", () => {
+    const html = renderToStaticMarkup(<AreasCard areas={null} failed={false} onRetry={noop} canEdit busyArea={null} onTell={noop} />);
+    expect(html).toContain("Loading the areas");
+  });
+  it("an empty area names the owner, the footer line and the time zone show", () => {
+    const html = renderToStaticMarkup(<AreasCard areas={answer()} failed={false} onRetry={noop} canEdit={false} busyArea={null} onTell={noop} />);
+    expect(html).toContain("Nobody yet. Goes to Asha");
+    expect(html).toContain("Daily summary at 9:00");
+    expect(html).toContain("If nobody is in an area, its queue goes to the owner.");
+    expect(html).toContain("Asia/Kolkata");
+    expect(html).toContain("Inbox");
+  });
+  it("a member who cannot edit gets no select", () => {
+    const html = renderToStaticMarkup(<AreasCard areas={answer({ tell: { mode: "now" } })} failed={false} onRetry={noop} canEdit={false} busyArea={null} onTell={noop} />);
+    expect(html).toContain("Told at once");
+    expect(html).not.toContain("How Support is told");
+  });
+});
