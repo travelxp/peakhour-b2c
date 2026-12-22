@@ -115,7 +115,7 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
       ) : (
         <>
           {conn === "needs_reconnect" ? <ReconnectBanner name={view.name} href={reconnectHref(`/dashboard/content/${channel}`, provider)} /> : null}
-          {conn === "needs_page" || conn === "needs_instagram" || conn === "needs_login_choice" ? <SetupBanner name={view.name} words={CONNECTION_WORDS[conn]} /> : null}
+          {conn === "needs_page" || conn === "needs_instagram" || conn === "needs_login_choice" || conn === "needs_pages_login" ? <SetupBanner name={view.name} words={CONNECTION_WORDS[conn]} /> : null}
           {read.isError ? (
             <ErrorState what={`${view.name} numbers`} reason="Peakhour could not read them just now. Nothing has changed." onRetry={() => void read.refetch()} />
           ) : !data ? (
