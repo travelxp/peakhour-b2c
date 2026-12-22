@@ -314,13 +314,6 @@ export interface TeamMember {
 
 export type MemberArea = "support" | "sales" | "content" | "owner";
 
-export const MEMBER_AREAS: ReadonlyArray<{ value: MemberArea; label: string; hint: string }> = [
-  { value: "support", label: "Support", hint: "Inbox conversations waiting on a person" },
-  { value: "sales", label: "Sales", hint: "New and unanswered leads" },
-  { value: "content", label: "Content", hint: "Comments and drafts waiting for an OK" },
-  { value: "owner", label: "Owner", hint: "Account, billing and approvals" },
-];
-
 export interface PendingInvite {
   email: string;
   role: string;

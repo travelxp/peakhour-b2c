@@ -23,6 +23,7 @@ const defer = <T,>(): Deferred<T> => {
 
 const getTeamMembers = vi.fn();
 const getTeamAreas = vi.fn();
+const inviteTeamMember = vi.fn();
 const updateMemberAreas = vi.fn<(...a: unknown[]) => Promise<unknown>>(async () => ({}));
 vi.mock("@/lib/auth", async (orig) => ({
   ...(await orig<typeof import("@/lib/auth")>()),
@@ -33,15 +34,16 @@ vi.mock("@/lib/auth", async (orig) => ({
   updateMemberRole: async () => ({}),
   removeMember: async () => ({}),
   updateAreaTelling: async () => ({}),
-  inviteTeamMember: async () => ({ message: "ok" }),
+  inviteTeamMember: (...a: unknown[]) => inviteTeamMember(...a),
   resendInvite: async () => ({}),
   revokeInvite: async () => ({}),
 }));
-const session = vi.hoisted(() => ({ orgId: "org1" }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: session.orgId }, orgs: [{ _id: session.orgId, role: "owner" }], user: { _id: "o" } }) }));
+const session = vi.hoisted(() => ({ orgId: "org1" as string | null, loading: false }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: session.orgId ? { _id: session.orgId } : null, orgs: session.orgId ? [{ _id: session.orgId, role: "owner" }] : [], user: { _id: "o" }, isLoading: session.loading }) }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: async () => undefined }) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
 const { default: Page } = await import("./page");
@@ -59,6 +61,9 @@ beforeEach(async () => {
   updateMemberAreas.mockClear();
   updateMemberAreas.mockImplementation(async () => ({}));
   session.orgId = "org1";
+  session.loading = false;
+  toast.success.mockClear();
+  inviteTeamMember.mockReset();
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -140,6 +145,69 @@ describe("Settings > Team page", () => {
     await flush();
     expect(chip("Areas of Joseph", "Sales").getAttribute("aria-pressed")).toBe("false");
     expect(chip("Areas of Joseph", "Support").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("★AN OLDER READ STILL IN FLIGHT CANNOT LAND OVER A CHOICE JUST MADE: while Joseph's read is out, Priya's chip is pressed and stays pressed when that read lands with Priya empty", async () => {
+    const joseph = member("m1", "Joseph", ["support"]);
+    const priya = member("m2", "Priya", []);
+    const older = defer<{ members: TeamMember[] }>();
+    const priyaSave = defer<unknown>();
+    getTeamMembers.mockResolvedValueOnce({ members: [asha, joseph, priya] }).mockReturnValueOnce(older.promise).mockResolvedValue({ members: [asha, member("m1", "Joseph", ["support", "sales"]), member("m2", "Priya", ["support"])] });
+    await act(async () => root.render(<Page />));
+    await flush();
+    await act(async () => chip("Areas of Joseph", "Sales").click()); // Joseph's save is answered; his read is the slow one
+    updateMemberAreas.mockImplementationOnce(() => priyaSave.promise);
+    await act(async () => chip("Areas of Priya", "Support").click()); // Priya's save is still being answered
+    expect(chip("Areas of Priya", "Support").getAttribute("aria-pressed")).toBe("true");
+    // the older read lands with Priya empty: it is superseded and must not undo her choice
+    await act(async () => older.resolve({ members: [asha, member("m1", "Joseph", ["support", "sales"]), member("m2", "Priya", [])] }));
+    await flush();
+    expect(chip("Areas of Priya", "Support").getAttribute("aria-pressed")).toBe("true");
+    await act(async () => priyaSave.resolve({}));
+    await flush();
+    expect(chip("Areas of Priya", "Support").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("★WITH NO ORGANIZATION THE PAGE SAYS SO, not a skeleton that never ends; while the session is still loading it is the skeleton", async () => {
+    session.orgId = null;
+    await act(async () => root.render(<Page />));
+    await flush();
+    expect(host.textContent).toContain("No organization yet");
+    expect(host.querySelector('[aria-label="Loading your team"]')).toBeNull();
+    expect(getTeamMembers).not.toHaveBeenCalled();
+    session.loading = true;
+    await act(async () => root.render(<Page />));
+    await flush();
+    expect(host.textContent).not.toContain("No organization yet");
+  });
+
+  it("★SWITCHING ORGANIZATION CLEARS THE BUSY STATE: a person whose save was still out in the first org is not stuck 'busy' in the second", async () => {
+    const stuckSave = defer<unknown>();
+    getTeamMembers.mockResolvedValue({ members: [asha, member("m1", "Joseph", [])] });
+    await act(async () => root.render(<Page />));
+    await flush();
+    updateMemberAreas.mockImplementationOnce(() => stuckSave.promise);
+    await act(async () => chip("Areas of Joseph", "Sales").click());
+    expect(chip("Areas of Joseph", "Sales").disabled).toBe(true);
+    session.orgId = "org2";
+    await act(async () => root.render(<Page />));
+    await flush();
+    expect(chip("Areas of Joseph", "Sales").disabled).toBe(false);
+  });
+
+  it("★THE INVITE TOAST IS WRITTEN HERE from the api's expiresAt, not from the api's message", async () => {
+    getTeamMembers.mockResolvedValue({ members: [asha] });
+    inviteTeamMember.mockResolvedValue({ message: "SOMETHING THE API SAID", expiresAt: new Date(Date.now() + 3 * 86_400_000 + 3_600_000).toISOString() });
+    await act(async () => root.render(<Page />));
+    await flush();
+    const input = host.querySelector<HTMLInputElement>('input[type="email"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "new@x.co");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await flush();
+    expect(toast.success).toHaveBeenCalledWith("Invitation sent to new@x.co, with a link that works for 3 days.");
   });
 
   it("★ANOTHER ORGANIZATION STARTS CLEAN AND IS READ AGAIN: the first org's people never show under the second", async () => {

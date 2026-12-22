@@ -52,7 +52,7 @@ export function timeChoicesWith(at: string): ReadonlyArray<{ value: string; labe
 export function peopleWords(row: { people: Array<{ userId: string; name?: string | null; email?: string | null }>; coveredByOwner: boolean }, ownerName: string | null): string {
   const names = row.people.map((p) => p.name?.trim() || p.email?.trim() || "").filter(Boolean);
   if (names.length > 0) return names.join(", ");
-  return row.coveredByOwner ? `Nobody yet. Goes to ${ownerName ?? "the owner"}` : "Nobody yet";
+  return row.coveredByOwner ? `Nobody yet. Goes to ${ownerName?.trim() || "the owner"}` : "Nobody yet";
 }
 
 /** A member's areas, in the order the page lists areas, with anything unknown dropped. */

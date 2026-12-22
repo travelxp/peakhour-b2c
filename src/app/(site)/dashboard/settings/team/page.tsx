@@ -25,7 +25,7 @@ import {
 } from "@/lib/auth";
 import { CONTROL_PLANE_MEMBERS_KEY } from "@/hooks/use-control-plane";
 import { useLocale } from "@/hooks/use-locale";
-import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { linkWords } from "@/lib/team-areas";
@@ -40,11 +40,12 @@ const failure = (err: unknown, fallback: string) => (err instanceof Error && err
  * Every change saves the moment it is made, like Settings > Preferences: there is no Save button to forget. The api owns the rules (peakhour-api services/team/areas.ts).
  */
 export default function TeamPage() {
-  const { org, orgs, user } = useAuth();
+  const { org, orgs, user, isLoading: sessionLoading } = useAuth();
   const { formatDate } = useLocale();
   const qc = useQueryClient();
   const emailId = useId();
   const orgId = org?._id ?? null;
+  const noOrg = !orgId && !sessionLoading;
   const currentRole = orgs.find((o) => o._id === orgId)?.role || "viewer";
   const isAdmin = currentRole === "admin" || currentRole === "owner";
 
@@ -99,6 +100,10 @@ export default function TeamPage() {
     setMembers(null);
     setAreas(null);
     setInvites([]);
+    // a save or a resend of the organization just left must not leave a person, an area or an invite "busy" in the next one
+    setBusyUsers(new Set());
+    setBusyAreas(new Set());
+    setResending(null);
     setMembersFailed(false);
     setAreasFailed(false);
     setInvitesFailed(false);
@@ -132,6 +137,8 @@ export default function TeamPage() {
   // ★SHOWN AT ONCE: the chosen areas are put on the person before the save is answered, and put back if it fails, so a read that is discarded or late cannot show the old ones
   const onAreas = (userId: string, next: MemberArea[]) => {
     const before = members?.find((m) => m.userId === userId)?.areas;
+    // an older read still in flight must not land over what was just chosen: it is superseded now (the save's own read follows)
+    loadSeq.current++;
     setMembers((cur) => cur?.map((m) => (m.userId === userId ? { ...m, areas: next } : m)) ?? cur);
     return run(userId, "change the areas", () => updateMemberAreas(userId, next), undefined, () => setMembers((cur) => cur?.map((m) => (m.userId === userId ? { ...m, areas: before } : m)) ?? cur));
   };
@@ -142,6 +149,7 @@ export default function TeamPage() {
     // shown at once, put back if the save fails (the same rule as the areas of a person)
     const before = areas?.areas.find((r) => r.area === area)?.tell;
     const put = (t: AreaTell | undefined) => t && setAreas((cur) => (cur ? { ...cur, areas: cur.areas.map((r) => (r.area === area ? { ...r, tell: t } : r)) } : cur));
+    loadSeq.current++; // an older read still in flight must not land over what was just chosen
     put(tell);
     try {
       await updateAreaTelling(area, tell);
@@ -162,7 +170,7 @@ export default function TeamPage() {
   const onInvite = async (email: string, role: string, picked: MemberArea[]) => {
     try {
       const res = await inviteTeamMember(email, role, picked);
-      toast.success(`${res.message}. ${email} has an email with ${linkWords(res.expiresAt)}.`);
+      toast.success(`Invitation sent to ${email}, with ${linkWords(res.expiresAt)}.`);
       await load();
       return true;
     } catch (err) {
@@ -220,7 +228,10 @@ export default function TeamPage() {
         }
       />
 
-      {membersFailed && !members ? (
+      {noOrg ? (
+        // no organization on the session: say so, rather than a skeleton that never ends
+        <EmptyState title="No organization yet" text="Choose or create an organization to see its team." />
+      ) : membersFailed && !members ? (
         <ErrorState what="your team" onRetry={() => void load()} />
       ) : !members ? (
         <LoadingState shape="table" label="Loading your team" />
@@ -236,9 +247,13 @@ export default function TeamPage() {
         </>
       )}
 
-      <AreasCard areas={areas} failed={areasFailed} onRetry={() => void load()} canEdit={isAdmin} busyAreas={busyAreas} onTell={onTell} />
+      {noOrg ? null : (
+        <>
+          <AreasCard areas={areas} failed={areasFailed} onRetry={() => void load()} canEdit={isAdmin} busyAreas={busyAreas} onTell={onTell} />
 
-      {isAdmin ? <InviteCard invites={invites} invitesFailed={invitesFailed} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={resending} formatDate={formatDate} emailId={emailId} /> : null}
+          {isAdmin ? <InviteCard invites={invites} invitesFailed={invitesFailed} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={resending} formatDate={formatDate} emailId={emailId} /> : null}
+        </>
+      )}
     </PageShell>
   );
 }

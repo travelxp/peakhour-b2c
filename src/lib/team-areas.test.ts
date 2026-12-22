@@ -61,5 +61,8 @@ describe("peopleWords names", () => {
   it("falls back to the email when there is no name, and leaves out a person with neither", () => {
     expect(peopleWords({ people: [{ userId: "a", name: "  ", email: "a@x.co" }, { userId: "b", name: "" }, { userId: "c", name: "Joseph" }], coveredByOwner: false }, null)).toBe("a@x.co, Joseph");
     expect(peopleWords({ people: [{ userId: "b", name: " " }], coveredByOwner: false }, null)).toBe("Nobody yet");
+    // a blank owner name reads "the owner", never "Goes to  "
+    expect(peopleWords({ people: [], coveredByOwner: true }, "  ")).toBe("Nobody yet. Goes to the owner");
+    expect(peopleWords({ people: [], coveredByOwner: true }, "")).toBe("Nobody yet. Goes to the owner");
   });
 });
