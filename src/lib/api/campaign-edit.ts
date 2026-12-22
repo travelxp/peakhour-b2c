@@ -70,7 +70,7 @@ export const campaignEditApi = {
   writable: (channel: SettingsChannelKey) => api.get<{ channel: string; settings: string[]; editable: boolean }>(`${BASE}/${encodeURIComponent(channel)}/settings`),
   save: (channel: SettingsChannelKey, id: string, input: SaveInput) => api.post<EditSaved>(path(channel, id, "/edit"), input),
   /** The newest changes; `more` is true when older ones exist than the api sends (so the tab says "50+" only then, from the api's own limit). */
-  changes: (channel: SettingsChannelKey, id: string): Promise<ChangeList> => api.get<{ changes: ChangeEntry[]; more?: boolean }>(path(channel, id, "/changes")).then((r) => Object.assign(r.changes, { more: r.more === true })),
+  changes: (channel: SettingsChannelKey, id: string): Promise<ChangeList> => api.get<{ changes: ChangeEntry[]; more?: boolean }>(path(channel, id, "/changes")).then((r) => Object.assign(r.changes ?? [], { more: r.more === true })),
   undo: (channel: SettingsChannelKey, id: string, changeId: string) => api.post<EditSaved>(path(channel, id, `/changes/${encodeURIComponent(changeId)}/undo`), {}),
 };
 

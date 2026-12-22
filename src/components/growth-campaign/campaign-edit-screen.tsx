@@ -165,7 +165,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
   const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
   const zone = useBusinessZone();
-  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, startMoment: detail.current.startMoment, log: changesLog.data, zone });
+  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, startMoment: detail.current.startMoment, log: changesLog.data, more: changesLog.data?.more, zone });
   const spentText = spentLine(detail.spent, detail.current.lifetimeBudget, money);
   const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data), [fromPlan, changesLog.data]);
   const targetingEdits = Object.fromEntries(Object.entries(extras).filter(([k]) => k.startsWith(TARGETING_PREFIX)).map(([k, e]) => [k.slice(TARGETING_PREFIX.length), e.to]));
@@ -272,8 +272,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
           description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{statusText ? ` · ${statusText}` : ""}{spentText ? ` · ${spentText}` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>
-              {detail.outside || detail.notCreated || detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : detail.pauseOnly ? null : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
+              <StatusPill tone={active ? "ok" : "med"}>{statusWord(detail.status) ?? detail.status}</StatusPill>
+              {detail.outside || detail.notCreated || detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : detail.pauseOnly || statusWord(detail.status) !== "Paused" ? null : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
               {detail.channel === "linkedin" && <LinkedInStatusActions id={detail.id} name={detail.name} canSpend={canSpend} />}
               {detail.channel === "google" && !detail.pauseOnly && <GoogleRemoveCampaign id={detail.id} name={detail.current.name} canSpend={canSpend === true} removed={detail.status === "archived"} />}
               <Button asChild variant="ghost" size="sm"><a href={manager.url} target="_blank" rel="noreferrer noopener">Open in {manager.name} <ExternalLink className="size-3.5" aria-hidden /></a></Button>
@@ -420,7 +420,7 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
       if (detail.channel === "google") await googleAdsApi.setAdStatus(detail.id, v.id, v.to === "active" ? "ENABLED" : "PAUSED");
       if (detail.channel === "tiktok") await tiktokAdsApi.setAdStatus(detail.id, v.id, v.to === "active" ? "ACTIVE" : "PAUSED");
     },
-    onSuccess: (_d, v) => { toast.success(v.to === "paused" ? "Ad paused." : "Ad resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); refetch(); },
+    onSuccess: (_d, v) => { toast.success(v.to === "paused" ? "Ad paused." : "Ad resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "The ad did not change."),
   });
   // A channel this page did not ask for its ads says so, in place of "reported no ads".
@@ -649,7 +649,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone }: { detail: C
   // The business's own day and hour, never the browser's.
   const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone });
   // An ad the channel listed with no name comes back as the placeholder "Ad": that is not a name.
-  const adName = (id: string) => { const n = detail.ads.find((a) => a.id === id)?.name; return n && n !== "Ad" ? n : undefined; };
+  const adName = (id: string) => { const a = detail.ads.find((x) => x.id === id); return a && !a.unnamed ? a.name : undefined; };
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
       <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Changes</h2><span className="text-micro text-muted-foreground">who changed what, newest first · a change you made can be undone for 24 hours</span></header>

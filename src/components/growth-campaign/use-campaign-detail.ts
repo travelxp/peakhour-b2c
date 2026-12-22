@@ -65,7 +65,7 @@ export interface CampaignDetail {
   adSetsMore?: boolean;
   /** The ad account's time zone (Meta reads dates in it). */
   timezone?: string;
-  ads: Array<{ id: string; name: string; status: string; effectiveStatus?: string; outside?: true; reviewFeedback?: string[]; /** The channel reported no status for this ad (never the campaign's own status in its place). */ statusUnknown?: true }>;
+  ads: Array<{ id: string; name: string; /** The channel gave this ad no name (`name` is a stand-in): never shown as the ad's name. */ unnamed?: true; status: string; effectiveStatus?: string; outside?: true; reviewFeedback?: string[]; /** The channel reported no status for this ad (never the campaign's own status in its place). */ statusUnknown?: true }>;
   /** False when this page did not ask the channel for its ads: an empty list then means "not listed here", never "no ads". */
   adsListed?: boolean;
   /** The channel has more ads than this page lists (TikTok lists the first 100). */
@@ -165,7 +165,7 @@ export async function loadLinkedIn(id: string): Promise<CampaignDetail | null> {
       ...(bidMode ? { bidding: { mode: bidMode, ...(c.linkedinBuild?.bidAmount !== undefined ? { amount: c.linkedinBuild.bidAmount } : {}) } } : {}),
     },
     // LinkedIn's list of ads is the creative ids the campaign holds; it reports no status of each one, and the campaign's own status is not an ad's.
-    spent: c.budget?.spent, ads: (c.linkedCreativeUrns ?? []).map((u) => ({ id: u, name: "Ad", status: "unknown", statusUnknown: true as const })),
+    spent: c.budget?.spent, ads: (c.linkedCreativeUrns ?? []).map((u) => ({ id: u, name: "Ad", unnamed: true as const, status: "unknown", statusUnknown: true as const })),
   };
 }
 
@@ -212,7 +212,7 @@ export async function loadTikTok(id: string): Promise<CampaignDetail | null> {
     // The campaign's lifetime figure is shown only when the campaign has one; a daily-only campaign edits its daily budget.
     current: { name: c.name, dailyBudget: c.budget.daily, lifetimeBudget: c.budget.total, startDate: day(c.schedule.startsAt), ...momentOf(c.schedule.startsAt), endDate: day(c.schedule.endsAt) ?? null },
     spent: c.budget.spent,
-    ads: (listed ?? []).map((a) => (a.status ? { id: a.id, name: a.name, status: a.status === "enable" ? "active" : a.status === "disable" ? "paused" : a.status } : { id: a.id, name: a.name, status: "unknown", statusUnknown: true as const })),
+    ads: (listed ?? []).map((a) => (a.status ? { id: a.id, name: a.name, ...(a.named === false ? { unnamed: true as const } : {}), status: a.status === "enable" ? "active" : a.status === "disable" ? "paused" : a.status } : { id: a.id, name: a.name, ...(a.named === false ? { unnamed: true as const } : {}), status: "unknown", statusUnknown: true as const })),
     adsListed: listed !== null,
     adsMore: listedRes?.more === true ? true : undefined,
     stats: c.stats,

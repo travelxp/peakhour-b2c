@@ -28,6 +28,9 @@ describe("campaignEditApi", () => {
     expect(list.more).toBe(false);
     vi.spyOn(api, "get").mockResolvedValue({ changes: [{ id: "c1" }], more: true });
     expect((await campaignEditApi.changes("google", "77")).more).toBe(true);
+    // An answer with no list is an empty list, never a crash.
+    vi.spyOn(api, "get").mockResolvedValue({});
+    expect([...(await campaignEditApi.changes("google", "77"))]).toEqual([]);
     const post = vi.spyOn(api, "post").mockResolvedValue({});
     await campaignEditApi.undo("google", "77", "c1");
     expect(post.mock.calls[0]![0]).toBe("/v1/growth/campaign-edit/google/77/changes/c1/undo");

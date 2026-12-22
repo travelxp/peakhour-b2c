@@ -116,3 +116,18 @@ describe("CAMPDET round 2: the header day", () => {
     expect(["IN_PROCESS", "WITH_ISSUES", "pending_review", "some_new_state"].map(statusWord)).toEqual(["In review", "Has issues", "In review", "Some new state"]);
   });
 });
+
+describe("CAMPDET round 3: a day only when the log is complete and its newest change is the one that matters", () => {
+  const act = (to: string, at: string) => entry({ at, changes: [{ setting: "campaignStatus", label: "x", to }] });
+  const NOW = new Date("2026-12-22T10:00:00Z");
+  it("★a resume the manager made (nobody logged it) after a logged pause shows no day, and no start date in its place", () => {
+    expect(statusLine({ status: "active", startDate: "2026-11-20", log: [act("paused", "2026-12-03T10:00:00Z")], zone: "UTC", now: NOW })).toBe("running");
+  });
+  it("★a log cut short (more) shows the word alone, even when its newest entry matches", () => {
+    expect(statusLine({ status: "paused", log: [act("paused", "2026-12-03T10:00:00Z")], more: true, zone: "UTC", now: NOW })).toBe("paused");
+    expect(statusLine({ status: "active", startDate: "2026-11-20", log: [], more: true, zone: "UTC", now: NOW })).toBe("running");
+  });
+  it("a complete log whose newest change is the current status still names the day", () => {
+    expect(statusLine({ status: "paused", log: [act("active", "2026-12-01T10:00:00Z"), act("paused", "2026-12-03T10:00:00Z")], more: false, zone: "UTC", now: NOW })).toBe("paused 3 Dec");
+  });
+});

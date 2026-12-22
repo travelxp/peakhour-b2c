@@ -32,22 +32,27 @@ export function statusWord(raw: unknown): string | undefined {
   return plain ? plain.charAt(0).toUpperCase() + plain.slice(1) : undefined;
 }
 
+/** The newest logged status change of the campaign itself (not an ad's, not an edit, not an undone one): when it happened and the status it left the campaign in. */
+function newestCampaignStatusEntry(log: readonly ChangeEntry[] | undefined): { at: string; to: unknown } | undefined {
+  let best: { at: string; to: unknown } | undefined;
+  for (const e of log ?? []) {
+    // A person's action, or an undo that put the status back (its `to` is the status it restored), is a change into that status at its own time.
+    if ((e.kind !== "action" && e.kind !== "undo") || e.undone) continue;
+    for (const c of e.changes) {
+      if (c.setting === "campaignStatus" && (best === undefined || e.at > best.at)) best = { at: e.at, to: c.to };
+    }
+  }
+  return best;
+}
+
 /**
- * The day of the newest logged status change of the campaign itself (not an ad's, not an edit, not an undone one) whose new status is the one the campaign has NOW, compared
- * in the merchant's words (so "enable", "ENABLED" and "active" are one). A status the log never put it in (archived after a pause, paused on the channel after a logged
- * resume) has no day.
+ * The day of the newest logged status change into the status the campaign has NOW, in the merchant's words (so "enable", "ENABLED" and "active" are one). Only when the NEWEST
+ * logged change of the campaign's status is that one: a later change nobody logged (the manager's own pause or resume, an archive) makes any older entry the wrong day.
  */
 export function lastStatusChangeAt(log: readonly ChangeEntry[] | undefined, status: unknown): string | undefined {
   const want = statusWord(status);
-  if (!want) return undefined;
-  let best: string | undefined;
-  for (const e of log ?? []) {
-    // A person's action, or an undo that put the status back (its `to` is the status it restored), counts as a change into that status at its own time.
-    if ((e.kind !== "action" && e.kind !== "undo") || e.undone) continue;
-    if (!e.changes.some((c) => c.setting === "campaignStatus" && statusWord(c.to) === want)) continue;
-    if (best === undefined || e.at > best) best = e.at;
-  }
-  return best;
+  const newest = newestCampaignStatusEntry(log);
+  return want && newest && statusWord(newest.to) === want ? newest.at : undefined;
 }
 
 /** Today as a calendar day in the business's zone ("2026-12-22"), to tell a start date still ahead from one already passed. */
@@ -60,23 +65,28 @@ function todayIn(zone: string, now: Date): string | undefined {
 }
 
 /**
- * The status line of the header: "paused 3 Dec" or "running since 20 Nov". The words come from `statusWord` of the campaign's own status, whatever the channel calls it. The day
- * is that of the newest logged change INTO the status it has now; with none, a running campaign says "running since <its start date>" when the channel gave one that is not in
- * the future, and any other status says just its word (never a guessed day). A logged resume wins over the first start date: it is when it last began running.
+ * The status line of the header: "paused 3 Dec" or "running since 20 Nov". The words come from `statusWord` of the campaign's own status, whatever the channel calls it. A day is
+ * shown only when the log is COMPLETE (`more` false) and its newest status change is the one into the status the campaign has now; a log that has a pause or resume but a newer
+ * unlogged change, or one cut short, gives just the word (never a guessed day, and no start date in its place). With no status change logged at all, a running campaign says
+ * "running since <its start>" when the channel gave one that is not in the future.
  */
-export function statusLine(args: { status: string; startDate?: string; /** A start that is a moment (X, TikTok, LinkedIn): kept whole and put on the business's day, never cut to a UTC date. */ startMoment?: string; log?: readonly ChangeEntry[]; zone: string; now?: Date }): string {
+export function statusLine(args: { status: string; startDate?: string; /** A start that is a moment (X, TikTok, LinkedIn): kept whole and put on the business's day, never cut to a UTC date. */ startMoment?: string; log?: readonly ChangeEntry[]; /** The api holds older changes than it sent. */ more?: boolean; zone: string; now?: Date }): string {
   const word = statusWord(args.status) ?? "";
   const text = word.toLowerCase();
+  if (args.more) return text;
+  const newest = newestCampaignStatusEntry(args.log);
   const logged = dayWords(lastStatusChangeAt(args.log, args.status), args.zone);
   if (word !== "Running") return logged ? `${text} ${logged}` : text;
   if (logged) return `running since ${logged}`;
-  // The channel's start date is a calendar day with no zone: it is read as that day, never shifted by one, and a day still ahead is not "since".
+  // A pause or resume is logged but it is not the latest thing that happened: the day is unknown.
+  if (newest) return text;
   const now = args.now ?? new Date();
   if (args.startMoment) {
     const at = new Date(args.startMoment);
     const shown = !Number.isNaN(at.getTime()) && at.getTime() <= now.getTime() ? dayWords(args.startMoment, args.zone) : undefined;
     return shown ? `running since ${shown}` : "running";
   }
+  // The channel's start date is a calendar day with no zone: it is read as that day, never shifted by one, and a day still ahead is not "since".
   const start = args.startDate?.slice(0, 10);
   const today = todayIn(args.zone, now);
   const day = start && (today === undefined || start <= today) ? dayWords(`${start}T12:00:00Z`, "UTC") : undefined;
