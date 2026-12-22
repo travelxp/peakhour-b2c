@@ -146,13 +146,13 @@ describe("OfferComposer", () => {
     // wording by status, the charge said once
     vi.mocked(toast.warning).mockClear();
     opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, status: "pending", message: "Moved." } });
-    expect(toast.warning).toHaveBeenLastCalledWith("Saved, but not started. 15 Peaks for writing it. Finishing it later costs nothing more.");
+    expect(toast.warning).toHaveBeenLastCalledWith("Saved, but not started. Open Ideas waiting to finish it. 15 Peaks for writing it. Finishing it later costs nothing more.");
     opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, status: "approved", message: "Check Offers › Running." } });
     expect(toast.warning).toHaveBeenLastCalledWith(expect.stringContaining("Approved, but not set up."));
     opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, status: "rejected", message: "Declined." } });
     expect(toast.warning).toHaveBeenLastCalledWith(expect.stringMatching(/^Not started\. 15 Peaks for writing it\.$/));
     opts.onSuccess({ approved: false, alreadySaved: true, start: { approved: false, status: "pending", message: "Moved." } });
-    expect(toast.warning).toHaveBeenLastCalledWith("Saved, but not started. This offer was saved earlier; nothing more was charged.");
+    expect(toast.warning).toHaveBeenLastCalledWith("Saved, but not started. Open Ideas waiting to finish it. This offer was saved earlier; nothing more was charged.");
     opts.onSuccess({ approved: true, alreadySaved: true, start: { approved: true, codesPending: true } });
     expect(toast.success).toHaveBeenLastCalledWith("Offer approved. This offer was saved earlier; nothing more was charged. Setting up in Shopify…");
   });
@@ -1465,7 +1465,7 @@ describe("OfferComposer", () => {
       await act(() => { vi.advanceTimersByTime(130_000); });
       const t = container.querySelector("[data-slot=composer-setting-up]")!.textContent!;
       expect(t).toContain("We are closing this offer.");
-      expect(t).toContain("Check Offers › Running later.");
+      expect(t).toContain("Check Offers › Ended later.");
       expect(t).not.toContain("Setting up in Shopify");
     } finally {
       vi.useRealTimers();
@@ -1699,16 +1699,15 @@ describe("OfferComposer", () => {
     } finally {
       vi.useRealTimers();
     }
-    // a requote answered SESSION_CLOSED: the card is its saved (retry) state
+    // a requote answered SESSION_CLOSED with no earlier press (an abandoned session): an ordinary closable preview, no free retry
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview({ ...preview, price: { ...preview.price, expiresAt: Date.now() - 1000 } });
     await act(() => btn("Get a fresh price")!.click());
     const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
-    await act(() => rq.onError(new ApiError("SESSION_CLOSED", "This offer was already approved.", 409)));
-    expect(btn("Try again")).toBeDefined();
-    expect(btn("Approve offer")).toBeUndefined();
-    expect(btn("Show me the offer")!.disabled).toBe(true);
+    await act(() => rq.onError(new ApiError("SESSION_CLOSED", "This offer was closed.", 409)));
+    expect(btn("Try again")).toBeUndefined();
+    expect(btn("Start again")).toBeDefined();
   });
 
   it("SO6 round 36b: the not-set-up toast drops 'Nothing more is charged' when this press charged", async () => {
@@ -1719,5 +1718,53 @@ describe("OfferComposer", () => {
     const w = vi.mocked(toast.warning).mock.calls[0]![0] as string;
     expect(w).toContain("15 Peaks");
     expect(w).not.toContain("Nothing more is charged");
+  });
+
+  it("SO6 round 37: SESSION_CLOSED on an abandoned session stays a closable preview; on a possibly saved one the card goes to retry every time; a closing row links to Ended; the held toast keeps its pointer", async () => {
+    // abandoned (no earlier press): a refine answered SESSION_CLOSED
+    await openPreview();
+    await act(() => btn("30%")!.click());
+    const r0 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => r0.onError(new ApiError("SESSION_CLOSED", "This offer was closed.", 409)));
+    expect(btn("Try again")).toBeUndefined();
+    expect(btn("Start again")).toBeDefined();
+    expect(btn("Approve offer")).toBeDefined();
+    // a lost press, then SESSION_CLOSED, then a quote error and another SESSION_CLOSED
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const o1 = await approveOnce();
+    await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
+    await act(() => btn("30%")!.click());
+    const r1 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
+    expect(btn("Try again")).toBeDefined();
+    expect(btn("Approve offer")).toBeUndefined();
+    await act(() => btn("Try again")!.click());
+    const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
+    expect(btn("Approve offer")).toBeDefined();
+    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => rq.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
+    expect(btn("Try again")).toBeDefined();
+    expect(btn("Approve offer")).toBeUndefined();
+    // the closing row points to Ended
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const o2 = await approveOnce();
+    await act(() => o2.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c8" } }));
+    h.polled = { offers: [{ campaignId: "c8", title: "x", state: "failed", closing: true }] };
+    await twoReads();
+    expect(container.querySelector("[data-slot=composer-setting-up] a")!.getAttribute("href")).toBe("/dashboard/commerce/offers?tab=ended");
+    // a held answer's toast keeps the Console's pointer though the card shows the message
+    h.polled = undefined;
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const o3 = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => o3.onSuccess({ approved: false, start: { approved: false, status: "approved", message: "Shopify is still working on it." } }));
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Offers › Running");
   });
 });

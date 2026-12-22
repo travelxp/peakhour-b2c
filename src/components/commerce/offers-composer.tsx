@@ -55,7 +55,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
   // the default reason agrees with the card: pending rows finish in Ideas waiting, approved rows are looked up in Offers › Running, rejected and expired rows have nothing to finish
   const defaultWhy = r.start?.approved === true && r.start?.retrying !== true && ls === "not_live" ? (r.start?.campaignId ? "Check Offers › Ended to see it." : thisPress || resumed ? "" : "Nothing more is charged.") : status === "approved" || r.start?.approved === true ? "Check Offers › Running to see where this offer stands." : status === "rejected" || status === "expired" ? "" : "Open Ideas waiting to finish it.";
   // the api's sentence only when it names no Shopify-only place; the Console's own pointer is always there
-  const why = withMessage ? [consoleSentence(r.start?.message), defaultWhy].filter(Boolean).join(" ") : "";
+  const why = [withMessage ? consoleSentence(r.start?.message) : null, defaultWhy].filter(Boolean).join(" ");
   const head = status === "approved" || r.start?.approved === true ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
   const later = thisPress && status === "pending" && r.start?.approved !== true ? " Finishing it later costs nothing more." : "";
   toast.warning([head, why, paid ? `${paid}${later}` : ""].filter(Boolean).join(" "));
@@ -116,14 +116,7 @@ function ComposerBody({ business }: { business: string | null }) {
   // an approved session is never offered "Start again" and is never abandoned
   const [sessionSaved, setSessionSaved] = useState(false);
   // a requote or a refine was answered SESSION_CLOSED: the lost press had approved the session, so the card moves to its saved state
-  const [closedId, setClosedId] = useState<string | null>(null);
-  const sessionClosedFor = (sid: string, e: unknown): boolean => {
-    if (!(e instanceof ApiError) || e.code !== "SESSION_CLOSED") return false;
-    setSavedState();
-    setClosedId(sid);
-    setError(null);
-    return true;
-  };
+  const [closed, setClosed] = useState<{ sid: string; n: number }>({ sid: "", n: 0 });
   const [cardPending, setCardPending] = useState(false);
 
   // the open session, for the best-effort close when the merchant leaves. Set where it changes (never read in render), so an answer that arrives for a session that is no longer the open one is told apart and dropped.
@@ -136,6 +129,8 @@ function ComposerBody({ business }: { business: string | null }) {
   // an approve in flight, or one that was not answered for sure (a lost reply, "still starting"): the session may be saved, so Start again, a new sentence, a store switch and pagehide never abandon it until a definitive answer comes back
   const pendingRef = useRef(false);
   const maybeSavedRef = useRef(false);
+  // set once a SESSION_CLOSED has shown the session was approved: later closed answers on it are the same saved offer
+  const knownSavedRef = useRef(false);
   const holdsSession = () => pendingRef.current || maybeSavedRef.current;
   const onPending = useCallback((p: boolean) => {
     pendingRef.current = p;
@@ -158,12 +153,24 @@ function ComposerBody({ business }: { business: string | null }) {
   };
   const open = (a: ComposeAnswer | null) => {
     // a refine or a fresh price on the same session keeps the "possibly saved" mark; another session starts clean
-    if (!a || openId.current !== a.sessionId) maybeSavedRef.current = false;
+    if (!a || openId.current !== a.sessionId) {
+      maybeSavedRef.current = false;
+      knownSavedRef.current = false;
+    }
     openId.current = a ? a.sessionId : null;
     pendingRef.current = false;
     setCardPending(false);
     setSessionSaved(false);
     setAnswer(a);
+  };
+  const sessionClosedFor = (sid: string, e: unknown): boolean => {
+    // the api answers SESSION_CLOSED for an abandoned session too: only when an earlier press may have approved it is it a saved offer
+    if (!(e instanceof ApiError) || e.code !== "SESSION_CLOSED" || !(maybeSavedRef.current || knownSavedRef.current)) return false;
+    knownSavedRef.current = true;
+    setSavedState();
+    setClosed((c) => ({ sid, n: c.n + 1 }));
+    setError(null);
+    return true;
   };
   useEffect(() => {
     mounted.current = true;
@@ -298,7 +305,7 @@ function ComposerBody({ business }: { business: string | null }) {
           onChanged={(p, r) => open({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r, ...(answer.notes ? { notes: answer.notes } : {}) })}
           onPending={onPending}
           onMaybeSaved={onMaybeSaved}
-          sessionClosed={closedId === answer.sessionId}
+          sessionClosed={closed.sid === answer.sessionId ? closed.n : 0}
           onSaved={setSavedState}
           onClosed={() => {
             open(null);
@@ -315,7 +322,7 @@ function ComposerBody({ business }: { business: string | null }) {
   );
 }
 
-function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onClosed, onSaved, onPending, onMaybeSaved, sessionClosed }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void, reopen?: boolean) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void; onMaybeSaved: (m: boolean) => void; sessionClosed: boolean }) {
+function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onClosed, onSaved, onPending, onMaybeSaved, sessionClosed }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void, reopen?: boolean) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void; onMaybeSaved: (m: boolean) => void; sessionClosed: number }) {
   const money = useCommerceMoney();
   const access = useCommerceAccess();
   const approve = useComposeApprove();
@@ -607,7 +614,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
                 return;
               }
               // already approved: a not_live answer here is held (never a retry), with the api's sentence
-              const placed = place({ approved: true, start: { ...start, approved: true } }, e.message || "This offer was already approved. Check Offers › Running to see where it stands.");
+              const placed = place({ approved: true, start: { ...start, approved: true } }, consoleSentence(e.message) ?? "This offer was already approved. Check Offers › Running to see where it stands.");
               if (placed !== null) {
                 if (placed === "setup") toast.success("Offer approved. Setting up in Shopify…");
                 return;
@@ -619,7 +626,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
             } else if (dd?.approvalStatus === "approved") {
               // approved but nothing says it was set up: the same as a normal answer with that status (held, no poll)
               toast.warning("Approved, but not set up. Check Offers › Running to see where it stands.");
-              place({ approved: false, start: { approved: false, status: "approved" } }, e.message || "This offer was already approved. Check Offers › Running to see where it stands.");
+              place({ approved: false, start: { approved: false, status: "approved" } }, consoleSentence(e.message) ?? "This offer was already approved. Check Offers › Running to see where it stands.");
               return;
             } else if (["executing", "completed"].includes(dd?.approvalStatus ?? "")) {
               // the recommendation's own status means the offer was CREATED, not that it finished: setting up, not confirmed
@@ -760,7 +767,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || pending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
         </p>
       )}
-      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">{closingNote !== null ? <>{closingNote}{!watching && " Check Offers › Running later."}</> : <>Setting up in Shopify… {" "}{watching ? "This shows as live once Shopify confirms it." : "Check Offers › Running in a minute."}</>}<Link href="/dashboard/commerce/offers?tab=running" className="underline underline-offset-2">Running</Link><Button size="sm" variant="outline" onClick={onClosed}>Close</Button></p>}
+      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">{closingNote !== null ? <>{closingNote}{!watching && " Check Offers › Ended later."}</> : <>Setting up in Shopify… {" "}{watching ? "This shows as live once Shopify confirms it." : "Check Offers › Running in a minute."}</>}<Link href={`/dashboard/commerce/offers?tab=${closingNote !== null ? "ended" : "running"}`} className="underline underline-offset-2">{closingNote !== null ? "Ended" : "Running"}</Link><Button size="sm" variant="outline" onClick={onClosed}>Close</Button></p>}
       {shownPhase === "failed" && (
         <p role="alert" data-slot="composer-setup-failed" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
           <span>{failedNote.text ?? "Shopify could not set this offer up."} Nothing more is charged.{failedNote.ended && <> Open Ended to see it. <Link href="/dashboard/commerce/offers?tab=ended" className="underline underline-offset-2">Ended</Link></>}</span>
