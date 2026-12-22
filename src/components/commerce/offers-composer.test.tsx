@@ -19,7 +19,7 @@ const h = vi.hoisted(() => ({
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
-vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: h.known } }), useOffersWhileSettingUp: () => ({ data: h.polled }), useDismissOfferIdea: () => h.dismiss }));
+vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: h.known ? { timezone: "Asia/Kolkata", offers: h.known } : undefined }), useOffersWhileSettingUp: () => ({ data: h.polled }), useDismissOfferIdea: () => h.dismiss }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p }) }));
@@ -366,7 +366,7 @@ describe("OfferComposer", () => {
     const opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: true, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
     expect(btn("Show me the offer")!.disabled).toBe(true);
-    // (the test's store mock is a new object every render, which re-runs the cleanup; only calls after the press count)
+    // (the mocked store is a new object on every render, so the page-leave cleanup also runs on re-renders in this test; only calls after the press are checked)
     h.abandon.mutate.mockClear();
     await show();
     expect(h.abandon.mutate).not.toHaveBeenCalled();
@@ -430,6 +430,37 @@ describe("OfferComposer", () => {
     h.polled = { offers: [{ campaignId: "old1", title: "20% off winter coats", state: "live" }, { campaignId: "new2", title: "20% off winter coats", state: "live" }] };
     await show();
     expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
+  });
+
+  it("SO6 round 4: no snapshot means no title watching; held and ended are final; an unplaced ALREADY_APPROVED is held, never priced", async () => {
+    // the list was not loaded at the press: nothing to tell old from new, so no title watching
+    h.known = undefined as unknown as unknown[];
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, shipPending: true } }));
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
+    // held for a matched campaign: the card says why
+    h.known = [];
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c3" } }));
+    h.polled = { offers: [{ campaignId: "c3", title: "x", state: "held", holdReason: "Waiting for the store." }] };
+    await show();
+    expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
+    expect(container.textContent).toContain("Waiting for the store.");
+    // ALREADY_APPROVED nothing placed: held with a sentence
+    h.polled = undefined;
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    const o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => o.onError(new ApiError("ALREADY_APPROVED", "", 409, undefined, undefined)));
+    expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
+    expect(container.textContent).toContain("already approved");
+    expect(btn("Approve offer")).toBeUndefined();
   });
 
   it("an editor cannot approve", async () => {

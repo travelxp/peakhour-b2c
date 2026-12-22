@@ -291,14 +291,20 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     }, 5_000);
     return () => clearInterval(t);
   }, [phase, watching, setupRun]);
-  const mine = phase === "setup" && watching && polled ? polled.offers.find((o) => (campaignId.current ? o.campaignId === campaignId.current : o.title === preview.title && !before.current?.has(o.campaignId)) && ["live", "scheduled", "failed"].includes(o.state)) : undefined;
+  const mine = phase === "setup" && watching && polled ? polled.offers.find((o) => (campaignId.current ? o.campaignId === campaignId.current : before.current !== null && o.title === preview.title && !before.current.has(o.campaignId)) && ["live", "scheduled", "failed", "held", "stopped", "ended"].includes(o.state)) : undefined;
   // a failed offer is sticky: moved to its own phase while rendering (stops polling; the two-minute timer cannot revert it)
   if (mine?.state === "failed" && phase === "setup") setPhase("failed");
+  // held is final for this offer: the card says why, with Close
+  if (mine?.state === "held" && phase === "setup") {
+    setError(mine.holdReason ?? "Shopify is holding this offer for now. Check Promotions to see where it stands.");
+    setRetrying(false);
+    setPhase("held");
+  }
   const shownPhase = phase;
-  const settledState = mine && mine.state !== "failed" ? mine.state : null;
+  const settledState = mine && mine.state !== "failed" && mine.state !== "held" ? mine.state : null;
   useEffect(() => {
     if (!settledState) return;
-    toast.success(settledState === "live" ? "Your offer is live in Shopify." : "Your offer is set up in Shopify and starts at its time.");
+    toast.success(settledState === "live" ? "Your offer is live in Shopify." : settledState === "scheduled" ? "Your offer is set up in Shopify and starts at its time." : "This offer has already finished.");
     onDone();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settledState]);
@@ -314,8 +320,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     if (started && startedPending(r)) {
       campaignId.current = r.start?.campaignId ?? null;
       // with liveState the id is always there and is the only match; without it only the older flags decide whether to watch
-      // without an id the title fallback needs the offers list that was loaded before the first press (to tell the new offer from older ones)
-      setWatching(ls ? !!r.start?.campaignId : !!r.start?.campaignId || (known !== undefined && !(r.start?.settingUp === true && !r.start?.shipPending && !r.start?.codesPending)));
+      // without an id the title fallback needs the snapshot of every offer already listed at the press (to tell the new offer from older ones); with none, nothing is matched
+      setWatching(ls ? !!r.start?.campaignId : !!r.start?.campaignId || (before.current !== null && !(r.start?.settingUp === true && !r.start?.shipPending && !r.start?.codesPending)));
       setSetupRun((n) => n + 1);
       setPhase("setup");
       onSaved();
@@ -350,13 +356,15 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     const retrying = phase === "retry";
     if (retrying && !retryKey.current) retryKey.current = newActionKey();
     // the same-title offers already in the list, noted at the FIRST press so a later answer cannot count the new offer as an old one
-    if (!before.current) before.current = new Set((known?.offers ?? []).filter((o) => o.title === preview.title).map((o) => o.campaignId));
+    // every campaign already listed (no title filter), only from a loaded list; retaken on each press until the row is saved, and taken at the next press if the list was not loaded yet
+    if (known && (phase === null || before.current === null)) before.current = new Set(known.offers.map((o) => o.campaignId));
     approve.mutate(
       { sessionId: preview.sessionId, quoteToken: retrying ? null : price.token, seenConflictIds: seenConflictIds(conflicts), ...(retrying && retryKey.current ? { actionKey: retryKey.current } : {}) },
       {
         onSuccess: (r) => {
           retryKey.current = null;
-          announceApproval(r, price.peaks);
+          // a retry resumes a saved row: no Peaks wording on it
+          announceApproval(r, retrying ? null : price.peaks);
           setConfirming(false);
           if (!place(r)) onDone();
         },
@@ -386,6 +394,14 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               if (!(dd?.start?.campaignId ?? dd?.campaignId)) setWatching(false);
               return;
             }
+          }
+          // already approved and nothing above placed it: never leave a priced Approve for an approved session
+          if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
+            setError(e.message || "This offer was already approved. Check Promotions to see where it stands.");
+            setRetrying(false);
+            setPhase("held");
+            onSaved();
+            return;
           }
           // a retry stays on the free retry card: no new quote, no priced preview; its error is shown
           if (retrying) {
