@@ -376,6 +376,32 @@ describe("SMALLS: Drive's Make variations starts the plan with that photo as its
   });
 });
 
+describe("A5-18: a plan's Make 2 more versions", () => {
+  const PLAN = "a1b2c3d4e5f60718293a4b5c";
+  it("the first save carries the plan, a later edit never sends it (the patch body is closed), and the way back is offered", async () => {
+    searchStr = `plan=${PLAN}`;
+    patch.mockResolvedValue({ brief: {}, warnings: [] });
+    await render({ free: false });
+    expect(host.querySelector(`a[href="/dashboard/growth/campaigns/${PLAN}"]`)?.textContent).toBe("Back to the plan");
+    await type("A tea garden at sunrise");
+    await settle();
+    expect(create.mock.calls[0]![0]).toMatchObject({ planId: PLAN });
+    searchStr = `plan=${PLAN}&c=c1`;
+    await render({ free: false });
+    await type("A tea garden at dusk");
+    await settle();
+    for (const call of patch.mock.calls) expect(call[0].planId).toBeUndefined();
+  });
+  it("a plan id that is not an id is neither sent nor linked", async () => {
+    searchStr = "plan=not-an-id";
+    await render({ free: false });
+    expect(host.querySelector("a")).toBeNull();
+    await type("A tea garden at sunrise");
+    await settle();
+    expect(create.mock.calls[0]?.[0].planId).toBeUndefined();
+  });
+});
+
 describe("MAKE3: Also using", () => {
   it("the lines Studio learned and the Brand Kit's rules are handed to the view; unread or none stay out", async () => {
     memoryData = { pages: [{ totalLines: 6, rules: [] }] };

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Camera } from "lucide-react";
@@ -129,6 +130,8 @@ export function BriefScreen({
   /** `?count=2` (the plan's "Make 2 more versions"): how many previews the plan starts with. Anything but 2, 4 or 6 is the usual 4. */
   const countParam = embedded ? null : params.get("count");
   const savedId = embedded ? null : params.get("c");
+  /** `?plan=<id>` (a Growth plan's "Make 2 more versions"): the plan this is made for, stored on the brief when it is created, and the way back. */
+  const planParam = embedded ? null : params.get("plan");
 
   const availability = useStudioAvailability();
   const { proTools } = useStudioPrefs();
@@ -311,6 +314,7 @@ export function BriefScreen({
   const saysSomething = form.productIds.length > 0 || (words ? form.line.trim() : form.scene.trim()) !== "";
   const body: BriefBody = {
     kind: form.kind,
+    ...(planParam && /^[a-f0-9]{24}$/i.test(planParam) ? { planId: planParam } : {}),
     ...(planIdea ? { ideaId: planIdea.id, ideaKind: PLAN_IDEA_KIND } : idea ? { ideaId: idea.id, ideaKind: idea.kind } : {}),
     productIds: form.productIds,
     line: form.line.trim(),
@@ -392,9 +396,10 @@ export function BriefScreen({
               router.replace(`${pathname}?${next.toString()}`);
             }
           } else {
-            const { kind: _kind, platform: _platform, ...rest } = body;
+            const { kind: _kind, platform: _platform, planId: _planId, ...rest } = body;
             void _kind;
             void _platform;
+            void _planId;
             const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...scratchPatch, ...platformPatch } as BriefPatch);
             setWarnings(r.warnings);
             setServerNoAi(r.brief.noAiPeople);
@@ -450,9 +455,10 @@ export function BriefScreen({
     setSaveFailed(false);
     try {
       if (creativeId) {
-        const { kind: _kind, platform: _platform, ...rest } = body;
+        const { kind: _kind, platform: _platform, planId: _planId, ...rest } = body;
         void _kind;
         void _platform;
+        void _planId; // the plan is linked when the brief is created; a patch never sends it
         const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...scratchPatch, ...platformPatch } as BriefPatch);
         setServerPlatform(r.brief.platform ?? null);
       } else {
@@ -555,6 +561,9 @@ export function BriefScreen({
   return (
     <>
       <div ref={rootRef}>
+      {planParam && /^[a-f0-9]{24}$/i.test(planParam) ? (
+        <p className="mb-2 text-sm"><Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(planParam)}`}>Back to the plan</Link></p>
+      ) : null}
       <BriefView
         status={status}
         ideaGone={ideaGone}

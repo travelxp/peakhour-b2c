@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const auth = vi.hoisted(() => ({ features: [] as string[] }));
+const auth = vi.hoisted(() => ({ features: [] as string[], made: { data: undefined as unknown, isError: false, refetch: () => undefined } }));
+vi.mock("@/hooks/use-plan-creatives", () => ({ usePlanCreatives: () => auth.made }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ entitlements: { features: auth.features } }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
@@ -18,6 +19,21 @@ describe("Make 2 more versions", () => {
     expect(html).toContain("Make 2 more versions");
     expect(html).toContain("in Peaks");
     expect(html).not.toMatch(/[₹$£]/);
+  });
+  it("the link carries the plan, so Studio stores it and offers the way back", () => {
+    expect(moreVersionsHref({ id: "p1", productIds: ["a"] })).toBe("/dashboard/studio/new?kind=image&count=2&plan=p1&products=a");
+  });
+  it("lists what Studio made for the plan, each opening in Studio with the plan kept; nothing when there is none; a failed read says so", () => {
+    auth.features = [STUDIO_FEATURE];
+    auth.made = { data: { items: [{ id: "c9", headline: "Linen look", status: "previews_ready", previewsReady: 2 }] }, isError: false, refetch: () => undefined };
+    const html = renderToStaticMarkup(<MoreVersionsRow plan={{ id: "p1", productIds: ["a"] }} />);
+    expect(html).toContain("Made in Studio for this plan");
+    expect(html).toContain('href="/dashboard/studio/new?c=c9&amp;plan=p1"');
+    expect(html).toContain("2 previews ready");
+    auth.made = { data: { items: [] }, isError: false, refetch: () => undefined };
+    expect(renderToStaticMarkup(<MoreVersionsRow plan={{ id: "p1", productIds: ["a"] }} />)).not.toContain("Made in Studio");
+    auth.made = { data: undefined, isError: true, refetch: () => undefined };
+    expect(renderToStaticMarkup(<MoreVersionsRow plan={{ id: "p1", productIds: ["a"] }} />)).toContain("could not be read");
   });
   it("is hidden without the Studio entitlement", () => {
     auth.features = [];
