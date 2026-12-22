@@ -4,6 +4,7 @@ import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/console/page-states";
+import { CONNECTION_WORDS } from "@/lib/channel-connection";
 
 /** "Sync now" with its "synced ..." words: in the header of every Website page. */
 export function SyncNow({ onSync, pending, syncedText }: { onSync: () => void; pending: boolean; syncedText?: string }) {
@@ -22,8 +23,8 @@ export function SyncNow({ onSync, pending, syncedText }: { onSync: () => void; p
 export function NotConnected({ what, expired }: { what: string; expired: boolean }) {
   return (
     <EmptyState
-      title={expired ? "Connection expired" : "Not connected"}
-      text={expired ? `Your ${what} connection expired. Reconnect to resume syncing.` : `Connect ${what} to see these numbers.`}
+      title={expired ? CONNECTION_WORDS.needs_reconnect : CONNECTION_WORDS.not_connected}
+      text={expired ? `Your ${what} login stopped working. Reconnect to resume syncing.` : `Connect ${what} to see these numbers.`}
       action={
         <Button asChild size="sm">
           <Link href="/dashboard/integrations">{expired ? "Reconnect" : "Go to Connected accounts"}</Link>

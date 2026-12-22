@@ -16,6 +16,7 @@ import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { ExplainCard } from "@/components/dashboard/explain-card";
 import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
 import { WhatCountsAsAWinDialog } from "@/components/growth/what-counts-as-a-win-dialog";
+import { statusNeedsReconnect } from "@/lib/channel-connection";
 import { ListCard, NotConnected, SyncNow } from "@/components/website/website-parts";
 import { useAnalyticsInsights, ANALYTICS_INSIGHTS_KEY, type Ga4Channel } from "@/hooks/use-analytics-insights";
 import { useLocale } from "@/hooks/use-locale";
@@ -27,7 +28,7 @@ import { useSetAskEntityIds } from "@/providers/ask-context-provider";
 
 interface ConnectionStatus {
   provider: string;
-  status?: "active" | "disconnected" | "expired" | "error";
+  status?: "active" | "disconnected" | "expired" | "error" | "needs_reauth";
   lastSyncAt?: string;
   lastError?: string;
   account?: { externalId: string; name: string };
@@ -112,7 +113,7 @@ export function TrafficView() {
       <PageShell width="wide">
         <OAuthConnectResult />
         {header}
-        <NotConnected what="Google Analytics 4" expired={status?.status === "expired"} />
+        <NotConnected what="Google Analytics 4" expired={statusNeedsReconnect(status?.status)} />
       </PageShell>
     );
   }

@@ -10,7 +10,7 @@ import { outsideCampaignRows, type XAccountRead } from "@/lib/x-outside-campaign
  * The api answers each read for the session's own business only, and an account the business did not enable answers only campaigns it has on record, so nothing of another
  * business is listed. Cached for a minute; off unless X is connected. A failed read lists nothing and says so (`failed`): the table is never blocked by it.
  */
-export function useXOutsideCampaigns(connected: boolean): { rows: CampaignRow[]; failed: boolean } {
+export function useXOutsideCampaigns(connected: boolean): { rows: CampaignRow[]; failed: boolean; ready: boolean } {
   const q = useQuery({
     queryKey: ["growth-x-outside-campaigns"],
     enabled: connected,
@@ -32,5 +32,5 @@ export function useXOutsideCampaigns(connected: boolean): { rows: CampaignRow[];
       return { rows: outsideCampaignRows(reads.filter((r): r is XAccountRead => r !== "failed")), failed: reads.includes("failed") };
     },
   });
-  return { rows: q.data?.rows ?? [], failed: q.isError || q.data?.failed === true };
+  return { rows: q.data?.rows ?? [], failed: q.isError || q.data?.failed === true, ready: !connected || q.isSuccess };
 }
