@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Sparkles, Users } from "lucide-react";
 import { ApiError } from "@/lib/api";
@@ -155,10 +156,14 @@ export function AudiencesView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button variant="outline" className="shrink-0" asChild>
+          <Link href="/dashboard/growth/campaigns/audiences/business">Your business</Link>
+        </Button>
+        {/* The price is quoted inside the dialog before anything is asked (it is a charged task). */}
         <Button className="shrink-0" onClick={() => setDiscoverOpen(true)}>
           <Sparkles className="mr-1.5 size-4" aria-hidden="true" />
-          Find audiences
+          Suggest audiences
         </Button>
       </div>
 
@@ -276,7 +281,7 @@ export function AudiencesView() {
             ? { action: { label: "Back to the start", onClick: () => setOffset(0) } }
             : filtered
               ? { action: { label: "Clear filters", onClick: clearFilters } }
-              : { action: { label: "Find audiences", onClick: () => setDiscoverOpen(true) } })}
+              : { action: { label: "Suggest audiences", onClick: () => setDiscoverOpen(true) } })}
         />
       ) : (
         <>
@@ -296,6 +301,9 @@ export function AudiencesView() {
             )}
           </p>
           <AudienceMatrix sets={rows} muted={stale} />
+          <p className="text-xs text-muted-foreground">
+            Customer emails and phone numbers are scrambled before they leave Peakhour, and only customers who agreed to marketing are sent.
+          </p>
           {total > PAGE_SIZE && (
             <div className="flex items-center justify-between">
               <Button

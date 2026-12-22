@@ -31,6 +31,7 @@ import {
   STATUS_GROUPS,
   goalsIn,
   campaignCells,
+  planDraftRows,
   totalCells,
   windowRangeWords,
   type CampaignFilter,
@@ -39,7 +40,7 @@ import {
   type StatusGroup,
 } from "@/lib/growth-console";
 import type { CampaignGoalKey } from "@/lib/api/growth-v2";
-import { useStartedPlans } from "@/components/growth-campaign/use-plan-drafts";
+import { usePlanDrafts, useStartedPlans } from "@/components/growth-campaign/use-plan-drafts";
 import { groupByPlan, type PlanGroup } from "@/lib/campaign-plan-group";
 import { channelStateWord } from "@/lib/api/campaign-plan";
 import { startedPill } from "@/components/growth-campaign/started-screen";
@@ -79,7 +80,11 @@ export function CampaignsScreen() {
   const xConnected = !!data?.health.some((h) => h.platform === "x" && h.state !== "not_connected");
   const outside = useXOutsideCampaigns(xConnected);
   const [account, setAccount] = useState("");
-  const rows = useMemo<CampaignRow[]>(() => [...meta.rows, ...outside.rows], [meta.rows, outside.rows]);
+  // Plans drafted and waiting for Start are rows too (no spend, nothing started): read from the plans engine's own list, which the started plans share.
+  const drafts = usePlanDrafts();
+  const planCurrency = data ? moneyCurrency(data.totals.spend, data.pacing.spentThisMonth) : "";
+  const waiting = useMemo(() => planDraftRows(drafts.drafts, planCurrency), [drafts.drafts, planCurrency]);
+  const rows = useMemo<CampaignRow[]>(() => [...meta.rows, ...outside.rows, ...waiting], [meta.rows, outside.rows, waiting]);
   const filtered = useMemo(() => filterByMetaAccount(filterCampaigns(rows, filter, search, more), meta.live, account), [rows, filter, search, more, meta.live, account]);
   const started = useStartedPlans();
   // Campaigns a plan made sit together under the plan; the table keeps every other campaign.
@@ -195,6 +200,12 @@ export function PlanGroups({ groups, data }: { groups: PlanGroup[]; data: Channe
   );
 }
 
+/** Lead rows sort apart from order rows (below them, in leads order): a lead and an order are different units, never ranked against each other. A missing figure sorts last of its kind. */
+function sortApart(c: CampaignRow, orderValue: number | undefined, leadValue: number | undefined): number {
+  if (c.goal?.key === "leads") return -1e9 + (leadValue ?? -1);
+  return orderValue ?? -1;
+}
+
 /** What "More filters" holds: status, goal and, with more than one Instagram and Facebook ad account, the account. Each is a plain choice; nothing here changes a campaign. */
 function MoreFiltersPanel({ rows, more, onMore, accounts, account, onAccount }: { rows: readonly CampaignRow[]; more: MoreFilters; onMore: (m: MoreFilters) => void; accounts: ReadonlyArray<{ id: string; name?: string }>; account: string; onAccount: (a: string) => void }) {
   const goals = goalsIn(rows);
@@ -213,6 +224,7 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
   const noPlan = data.mandate === "none";
   // A Peakhour-run Instagram and Facebook campaign opens in the ad account Meta says it is in.
   const pageHref = (c: CampaignRow) => {
+    if (c.waiting) return c.waiting.href;
     const l = live.get(metaLiveKey(c));
     return l && !c.outside ? `${campaignPageHref(c)}&account=${encodeURIComponent(l.account)}` : campaignPageHref(c);
   };
@@ -236,15 +248,18 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
     {
       key: "channel",
       header: "Channel",
-      render: (c) => (
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <ChannelLogoStack channels={PLATFORM_APPS[c.platform].logos} size={13} />
-          {PLATFORM_APPS[c.platform].label}
-        </span>
-      ),
+      render: (c) => {
+        const platforms = c.waiting && c.waiting.channels.length > 0 ? c.waiting.channels : [c.platform];
+        return (
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            <ChannelLogoStack channels={[...new Set(platforms.flatMap((p) => PLATFORM_APPS[p].logos))]} size={13} />
+            {platforms.map((p) => PLATFORM_APPS[p].label).join(", ")}
+          </span>
+        );
+      },
     },
     { key: "goal", header: "Goal", sortValue: (c) => c.goal?.label ?? "", render: (c) => (c.goal ? c.goal.label : <span className="text-muted-foreground" title="This campaign records no goal">–</span>) },
-    { key: "status", header: "Status", sortValue: (c) => statusWord(c), render: (c) => <StatusPill tone={statusTone(c.status)}>{statusWord(c)}</StatusPill> },
+    { key: "status", header: "Status", sortValue: (c) => statusWord(c), render: (c) => (c.waiting ? <Link href={c.waiting.href} className="no-underline"><StatusPill tone="high">{statusWord(c)}</StatusPill></Link> : <StatusPill tone={statusTone(c.status)}>{statusWord(c)}</StatusPill>) },
     {
       key: "spend",
       header: "Ad spend",
@@ -258,9 +273,9 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
       ),
     },
     { key: "sales", header: "Sales", numeric: true, sortValue: (c) => figureValue(c.sales) ?? -1, render: (c) => cell(cells(c).sales) },
-    { key: "orders", header: "Orders", numeric: true, sortValue: (c) => figureValue(c.orders) ?? figureValue(c.leads) ?? -1, render: (c) => cell(cells(c).orders) },
+    { key: "orders", header: "Orders", numeric: true, sortValue: (c) => sortApart(c, figureValue(c.orders), figureValue(c.leads)), render: (c) => cell(cells(c).orders) },
     { key: "return", header: "Return", numeric: true, sortValue: (c) => figureValue(c.roas) ?? -1, render: (c) => cell(cells(c).ret) },
-    { key: "cost", header: "Cost per result", numeric: true, sortValue: (c) => figureValue(c.costPerOrder) ?? figureValue(c.costPerLead) ?? -1, render: (c) => cell(cells(c).cost) },
+    { key: "cost", header: "Cost per result", numeric: true, sortValue: (c) => sortApart(c, figureValue(c.costPerOrder), figureValue(c.costPerLead)), render: (c) => cell(cells(c).cost) },
     {
       key: "manage",
       header: "Manage",
@@ -269,9 +284,9 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
         return (
           <span className="inline-flex flex-wrap items-center gap-2">
             <Link href={pageHref(c)} className="text-state-info-on-tint hover:underline">
-              {c.outside ? "View" : "Start, pause or edit"}
+              {c.waiting ? "Open the plan" : c.outside ? "View" : "Start, pause or edit"}
             </Link>
-            {c.platform === "meta" && <MetaRowManage row={c} live={l} liveReady={liveReady} businessId={businessId} />}
+            {c.platform === "meta" && !c.waiting && <MetaRowManage row={c} live={l} liveReady={liveReady} businessId={businessId} />}
           </span>
         );
       },
@@ -287,10 +302,9 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
         rows={rows}
         rowKey={(c) => `${c.platform}:${c.id}`}
         initialSort={{ key: "spend", dir: "desc" }}
-        empty={<p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No campaigns match. Connect a channel or create one below.</p>}
+        empty={<p className="p-6 text-center text-sm text-muted-foreground">No campaigns match. Connect a channel or create one below.</p>}
         footer={[
-          { content: "Total" },
-          { span: 3, content: <span className="font-normal text-muted-foreground">{windowRangeWords(data.window.from, data.window.to)} · {listed} {listed === 1 ? "campaign" : "campaigns"}</span> },
+          { span: 4, content: <span>Whole business <span className="font-normal text-muted-foreground">· {windowRangeWords(data.window.from, data.window.to)} · {listed} {listed === 1 ? "campaign" : "campaigns"} listed</span></span> },
           { numeric: true, content: total(t.spend) },
           { numeric: true, content: total(t.sales) },
           { numeric: true, content: total(t.orders) },

@@ -39,6 +39,10 @@ import { GUARDRAIL_CHANNELS } from "@/lib/guardrails-copy";
 import { CREATIVES_SUMMARY_KEY } from "@/components/ads/creatives-review-entry";
 import {
   CREATIVE_FILTERS,
+  CREATIVE_SOURCE_CHIPS,
+  filterCount,
+  sourceLabel,
+  sourceParam,
   angleLabel,
   approvalBadge,
   approvalDetail,
@@ -71,6 +75,7 @@ function CreativeReview() {
   const params = useSearchParams();
   const filter = filterFor(params.get("filter"));
   const platform = platformParam(params.get("platform"));
+  const source = sourceParam(params.get("source"));
   const queryClient = useQueryClient();
 
   const setParam = (key: string, value: string | null) => {
@@ -81,11 +86,12 @@ function CreativeReview() {
   };
 
   const page = useInfiniteQuery({
-    queryKey: ["growth-creatives", "list", filter.key, platform],
+    queryKey: ["growth-creatives", "list", filter.key, platform, source],
     queryFn: ({ pageParam }) =>
       growthApi.listCreatives({
         status: filter.statuses,
         ...(platform ? { platform } : {}),
+        ...(source ? { source } : {}),
         ...(pageParam ? { before: pageParam } : {}),
       }),
     initialPageParam: "" as string,
@@ -109,13 +115,19 @@ function CreativeReview() {
     if (fetchedAt > held) queryClient.setQueryData(CREATIVES_SUMMARY_KEY, firstSummary, { updatedAt: fetchedAt });
   }, [firstSummary, fetchedAt, queryClient]);
 
-  const loaded = page.data?.pages.flatMap((p) => p.creatives) ?? [];
-  const insights = useCreativeInsights(loaded.map((c) => c.id));
+  const everyone = page.data?.pages.flatMap((p) => p.creatives) ?? [];
+  const insights = useCreativeInsights(everyone.map((c) => c.id));
+  // ★"Getting tired" is a signal from the insights, not a status: it narrows the
+  //  list of every status to the creatives the signal calls tired.
+  const loaded = filter.key === "tired" ? everyone.filter((c) => insights.items[c.id]?.tired.state === "tired") : everyone;
+  const summary = page.data?.pages[0]?.summary ?? null;
+  // The count is known only when every page is loaded and the insights have read them.
+  const tiredCount = filter.key === "tired" && page.data && !page.hasNextPage && !insights.isPending ? loaded.length : undefined;
 
   return (
     <div className="space-y-4">
       <Toolbar
-        chips={CREATIVE_FILTERS.map((f) => ({ key: f.key, label: f.label }))}
+        chips={CREATIVE_FILTERS.map((f) => ({ key: f.key, label: f.label, count: f.key === "tired" ? tiredCount : filterCount(summary, f.key) }))}
         value={filter.key}
         onChange={(v) => setParam("filter", v)}
         moreFilters={
@@ -138,6 +150,21 @@ function CreativeReview() {
         }
       />
 
+      <div role="group" aria-label="Where it came from" className="flex flex-wrap items-center gap-1.5">
+        {CREATIVE_SOURCE_CHIPS.map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            aria-pressed={source === c.key}
+            onClick={() => setParam("source", source === c.key ? null : c.key)}
+            className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-sm ${source === c.key ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}
+          >
+            {c.label}
+            {summary && <span className="ml-1 opacity-70">{summary.bySource[c.key]}</span>}
+          </button>
+        ))}
+      </div>
+
       {/* ★NO DATA covers a query paused offline too (pending, not loading):
           rendering the empty state then would claim "no creatives" from nothing. */}
       {!page.data ? (
@@ -150,7 +177,7 @@ function CreativeReview() {
         <CreativeList
           items={loaded}
           insights={insights.items}
-          summary={page.data.pages[0]!.summary}
+          summary={summary}
           filterKey={filter.key}
           platform={platform}
           onChanged={() => queryClient.invalidateQueries({ queryKey: ["growth-creatives"] })}
@@ -248,6 +275,7 @@ function CreativeCard({ item, insight, onChanged }: { item: CreativeReviewItem; 
             {badge.label}
           </Badge>
           <span className="text-sm font-medium">{platformLabel(item.platform)}</span>
+          <span className="text-sm text-muted-foreground">· {sourceLabel(item.source)}</span>
           {fmt && <span className="text-sm text-muted-foreground">· {fmt}</span>}
           {item.angle && <span className="text-sm text-muted-foreground">· {angleLabel(item.angle)}</span>}
         </div>

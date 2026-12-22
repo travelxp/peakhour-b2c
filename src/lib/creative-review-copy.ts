@@ -9,22 +9,53 @@
  * cannot call a creative approved that the engine would refuse, nor offer a
  * button the api refuses.
  */
-import type { CreativeReviewItem, CreativeStatus, CreativesSummary } from "@/lib/api/growth";
+import type { CreativeReviewItem, CreativeSource, CreativeStatus, CreativesSummary } from "@/lib/api/growth";
 import { GUARDRAIL_CHANNELS } from "@/lib/guardrails-copy";
 
 /** Where the screen lives (not under /dashboard/ads: the hub is one surface). */
 export const CREATIVE_REVIEW_PATH = "/dashboard/growth/campaigns/creatives";
 
-export type CreativeFilterKey = "to_review" | "approved" | "running" | "retired" | "all";
+export type CreativeFilterKey = "to_review" | "approved" | "running" | "tired" | "retired" | "all";
 
 /** The screen's tabs, in order. `statuses: []` = every status. */
 export const CREATIVE_FILTERS: ReadonlyArray<{ key: CreativeFilterKey; label: string; statuses: readonly CreativeStatus[] }> = [
   { key: "to_review", label: "To approve", statuses: ["draft", "review"] },
   { key: "approved", label: "Approved", statuses: ["approved"] },
   { key: "running", label: "Running", statuses: ["deployed", "paused"] },
+  // ★"Getting tired" is a signal, not a status (insights): its list is every status, narrowed on the page.
+  { key: "tired", label: "Getting tired", statuses: [] },
   { key: "retired", label: "Retired", statuses: ["retired"] },
   { key: "all", label: "All", statuses: [] },
 ];
+
+/** The count on a status chip, from the business summary; none for a chip the summary cannot count (Getting tired, All). */
+export function filterCount(summary: CreativesSummary | null | undefined, key: CreativeFilterKey): number | undefined {
+  if (!summary) return undefined;
+  switch (key) {
+    case "to_review": return summary.awaitingReview;
+    case "approved": return summary.inForce + summary.approvedUnusable;
+    case "running": return summary.running;
+    case "retired": return summary.retired;
+    case "all": return summary.total;
+    default: return undefined;
+  }
+}
+
+/** The source chips, as drawn. */
+export const CREATIVE_SOURCE_CHIPS: ReadonlyArray<{ key: CreativeSource; label: string }> = [
+  { key: "studio", label: "From Studio" },
+  { key: "post", label: "From your posts" },
+  { key: "peakhour", label: "Written by Peakhour" },
+];
+
+/** `?source=` as the api will read it: a known source, else none. */
+export function sourceParam(raw: string | null | undefined): CreativeSource | "" {
+  return CREATIVE_SOURCE_CHIPS.find((c) => c.key === raw)?.key ?? "";
+}
+
+export function sourceLabel(source: CreativeSource): string {
+  return CREATIVE_SOURCE_CHIPS.find((c) => c.key === source)?.label ?? source;
+}
 
 export function filterFor(key: string | null | undefined) {
   return CREATIVE_FILTERS.find((f) => f.key === key) ?? CREATIVE_FILTERS[0]!;
@@ -175,6 +206,8 @@ export function emptyState(
       return { title: "None approved", body: `No creative is approved and waiting to run. ${all}` };
     case "running":
       return { title: "None running", body: `No creative is running or has run. ${all}` };
+    case "tired":
+      return { title: "None getting tired", body: `No creative shows a fall in clicks. ${all}` };
     case "retired":
       return { title: "None retired", body: `No creative has been retired. ${all}` };
     default:

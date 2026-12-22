@@ -70,7 +70,7 @@ export function BreakdownTable<R>({ caption, columns, rows, rowKey, segs, seg, o
           ))}
         </div>
       )}
-      {rows.length === 0 && empty ? (
+      {rows.length === 0 && empty && !footer ? (
         empty
       ) : (
         <div className="overflow-x-auto rounded-lg border bg-card">
@@ -96,6 +96,11 @@ export function BreakdownTable<R>({ caption, columns, rows, rowKey, segs, seg, o
               </tr>
             </thead>
             <tbody>
+              {rows.length === 0 && empty && (
+                <tr>
+                  <td colSpan={columns.length}>{empty}</td>
+                </tr>
+              )}
               {sorted.map((row) => (
                 <tr key={rowKey(row)} className="border-b last:border-b-0">
                   {columns.map((c) => (

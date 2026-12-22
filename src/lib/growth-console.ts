@@ -1,4 +1,6 @@
 import type { AdPlatform, CampaignGoalKey, ChannelsResponse, DecisionView, Figure, HomeResponse, HomeWindowKey, Money, WindowRange } from "@/lib/api/growth-v2";
+import type { CampaignPlan, PlanGoalKey } from "@/lib/api/campaign-plan";
+import { appDef } from "@/lib/api/campaign-plan";
 import type { ConsoleWindow } from "@/components/console/window";
 import type { TileDelta, TileProps } from "@/components/console/tile";
 import { absentReason, figureValue, formatCount, formatDay, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
@@ -169,35 +171,51 @@ export function billedBy(ops: ReadonlyArray<{ platform: AdPlatform }>): string {
 
 export type CampaignFilter = "all" | "running" | AdPlatform;
 
-/** What a status word says, as a pill tone and the word itself (colour is never the only signal). */
-export function statusTone(status: string): "ok" | "high" | "med" | "crit" {
-  const s = status.toLowerCase();
-  if (s.includes("reject") || s.includes("problem") || s.includes("fail")) return "crit";
-  if (s.includes("pause") || s.includes("ended") || s.includes("draft") || s.includes("complete") || s.includes("archiv")) return "med";
-  if (s.includes("reduc") || s.includes("learning") || s.includes("limited") || s.includes("review") || s.includes("over")) return "high";
-  return "ok";
-}
-
-export const isRunning = (status: string) => statusTone(status) === "ok" || status.toLowerCase().includes("learning");
-
-/** A campaign row. `outside`: an X campaign made outside Peakhour (in X Ads Manager), listed read-only with the ad account it is in; its page opens in that account. */
-export type CampaignRow = ChannelsResponse["campaigns"][number] & { outside?: { account: string; accountName: string } };
-
 /** The status groups "More filters" offers: a campaign is in exactly one. */
-export type StatusGroup = "running" | "paused" | "ended" | "draft";
+export type StatusGroup = "running" | "paused" | "ended" | "draft" | "problem";
 export const STATUS_GROUPS: ReadonlyArray<{ key: StatusGroup; label: string }> = [
   { key: "running", label: "Running" },
   { key: "paused", label: "Paused" },
   { key: "ended", label: "Ended" },
   { key: "draft", label: "Draft or in review" },
+  { key: "problem", label: "Stopped or has a problem" },
 ];
+
+/** The words of a status, whole ("with_issues" is "with" and "issues"; "suspended" is never "ended"). */
+const wordsOf = (status: string): string[] => status.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+const PROBLEM = /^(suspend|disabl|reject|fail|disapprov|delet|issue|problem|error|unavailabl|expired)/;
+
+/**
+ * The ONE place a status word becomes a group. A problem is checked before an end (so "suspended" and "disabled" are not "ended"), whole words are read (so "unpaused" is not
+ * "paused"), every review status is draft or in review, and what is left runs. The tone, the Running chip and More filters all read this, so they cannot disagree.
+ */
 export function statusGroup(status: string): StatusGroup {
-  const s = status.toLowerCase();
-  if (s.includes("pause")) return "paused";
-  if (s.includes("ended") || s.includes("complete") || s.includes("archiv")) return "ended";
-  if (s.includes("draft") || s === "review" || s.includes("waiting")) return "draft";
+  const w = wordsOf(status);
+  if (w.some((x) => PROBLEM.test(x))) return "problem";
+  if (w.some((x) => x === "paused" || x === "pause")) return "paused";
+  if (w.some((x) => x === "ended" || x === "complete" || x === "completed" || x === "archived" || x === "finished")) return "ended";
+  if (w.some((x) => x === "draft" || x.startsWith("review") || x === "waiting" || x === "pending")) return "draft";
   return "running";
 }
+
+/** What a status word says, as a pill tone and the word itself (colour is never the only signal). */
+export function statusTone(status: string): "ok" | "high" | "med" | "crit" {
+  const g = statusGroup(status);
+  if (g === "problem") return "crit";
+  if (g === "paused" || g === "ended") return "med";
+  const w = wordsOf(status);
+  if (g === "draft") return w.includes("draft") ? "med" : "high";
+  return w.some((x) => /^(reduc|learning|limited|over)/.test(x)) ? "high" : "ok";
+}
+
+export const isRunning = (status: string) => statusGroup(status) === "running";
+
+/** A campaign row. `outside`: an X campaign made outside Peakhour (in X Ads Manager), listed read-only with the ad account it is in; its page opens in that account. */
+export type CampaignRow = ChannelsResponse["campaigns"][number] & {
+  outside?: { account: string; accountName: string };
+  /** A drafted plan waiting for Start: it has no campaign on any channel yet, so it spends nothing and has no results. `href` opens the plan; `channels` are the apps it would run on. */
+  waiting?: { href: string; channels: AdPlatform[] };
+};
 
 /** The extra filters behind "More filters"; empty means no limit. */
 export interface MoreFilters {
@@ -225,17 +243,21 @@ export function goalsIn(rows: readonly CampaignRow[]): Array<{ key: CampaignGoal
 }
 
 /** The status as a word: "Ended 30 Nov" for a finished campaign that recorded its end, the status as stored otherwise. */
-export function statusWord(c: Pick<CampaignRow, "status" | "endsOn">): string {
+export function statusWord(c: Pick<CampaignRow, "status" | "endsOn" | "waiting">): string {
+  if (c.waiting) return "Waiting on you";
   // "active" is "Running" and "completed" is "Ended": the words the table draws.
   const word = c.status.toLowerCase() === "active" ? "Running" : statusGroup(c.status) === "ended" ? "Ended" : c.status.charAt(0).toUpperCase() + c.status.slice(1);
   return c.endsOn && statusGroup(c.status) === "ended" ? `Ended ${formatDay(c.endsOn)}` : word;
 }
 
-/** "3–30 Nov", or "28 Oct – 30 Nov" over a month end: the window the figures cover (`to` exclusive, as the api sends it). */
+/** "3–30 Nov", "28 Oct – 3 Nov", or one date for a one-day window: the days the figures cover (`to` exclusive, as the api sends it). "" when either end is not a date. */
 export function windowRangeWords(from: string, to: string): string {
-  const last = new Date(Date.parse(`${to.slice(0, 10)}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
+  const end = Date.parse(`${to.slice(0, 10)}T00:00:00.000Z`);
+  if (Number.isNaN(end) || Number.isNaN(Date.parse(`${from.slice(0, 10)}T00:00:00.000Z`))) return "";
+  const last = new Date(end - 86_400_000).toISOString().slice(0, 10);
   const a = formatDay(from), b = formatDay(last);
   if (!a || !b) return "";
+  if (from.slice(0, 10) === last) return a;
   const [da, ma] = a.split(" "), [, mb] = b.split(" ");
   return ma === mb ? `${da}–${b}` : `${a} – ${b}`;
 }
@@ -266,7 +288,9 @@ const dash = (f: Parameters<typeof absentReason>[0]): Cell => ({ text: "–", wh
  * A lead campaign shows leads and cost per lead and says "leads, not sales"; it never shows a made-up return or a 0 in sales.
  */
 export function campaignCells(c: CampaignRow, planCurrency: string): { sales: Cell; orders: Cell; ret: Cell; cost: Cell } {
-  const money = (m: Money | Figure | undefined) => formatMoney(figureValue(m)!, moneyCurrency(m as Money | undefined) || planCurrency);
+  // A cost is in the currency the campaign's own spend is in, then the plan's.
+  const money = (m: Money | Figure | undefined) => formatMoney(figureValue(m)!, moneyCurrency(m as Money | undefined) || moneyCurrency(c.spend) || planCurrency);
+  if (c.waiting) return { sales: { text: "not started" }, orders: { text: "–", why: "Not started yet: nothing has run." }, ret: { text: "–", why: "Not started yet: nothing has run." }, cost: { text: "–", why: "Not started yet: nothing has run." } };
   if (c.goal?.key === "leads") {
     const leads = figureValue(c.leads);
     return {
@@ -458,4 +482,37 @@ export function whatChangedLines(home: HomeResponse, openDecisions: number | und
   }
   if (openDecisions !== undefined && openDecisions > 0) out.push(`${openDecisions} ${openDecisions === 1 ? "decision is" : "decisions are"} waiting on you.`);
   return out;
+}
+
+// -- Plans waiting for Start ---------------------------------------------------------------------------
+
+/** The goal words the api uses for a campaign's objective (api `goalOfObjective`), so a plan's row and a campaign's row say the same thing. */
+const GOAL_WORDS: Record<CampaignGoalKey, string> = { orders: "More orders", leads: "More leads", visits: "More visits to my site", awareness: "More people know us", engagement: "More engagement", installs: "More app installs" };
+const PLAN_GOAL_KEY: Record<PlanGoalKey, CampaignGoalKey> = { orders: "orders", win_back: "orders", leads: "leads", visits: "visits", awareness: "awareness", boost_post: "engagement" };
+const SETTINGS_PLATFORM: Record<string, AdPlatform> = { meta: "meta", google: "google_ads", linkedin: "linkedin", x: "x", tiktok: "tiktok" };
+
+/**
+ * A drafted plan (or one saved paused) that nobody has started is a row: "Waiting on you", no spend, nothing started. It is read from the plans engine's own list (the one read
+ * the started plans use), never made up from campaigns; a plan that was started has its campaigns, which are the rows. Its channels are the apps it would run on.
+ */
+export function planDraftRows(plans: readonly CampaignPlan[], currency: string): CampaignRow[] {
+  return plans
+    .filter((p) => p.status === "draft" || p.status === "saved_paused")
+    .map((p) => {
+      const channels = [...new Set(Object.entries(p.apps).filter(([, a]) => a.on).map(([k]) => SETTINGS_PLATFORM[appDef(k as Parameters<typeof appDef>[0]).channel]).filter((x): x is AdPlatform => x !== undefined))];
+      const key = PLAN_GOAL_KEY[p.brief.goal] ?? "orders";
+      return {
+        id: `plan:${p.id}`,
+        platform: channels[0] ?? "meta",
+        name: p.name,
+        status: "waiting on you",
+        dailyBudget: { absent: "not_started" },
+        spend: { value: 0, currency },
+        outcomes: { absent: "not_started" },
+        efficiency: { absent: "not_started" },
+        sales: { absent: "not_started" },
+        goal: { key, label: GOAL_WORDS[key] },
+        waiting: { href: `/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(p.id)}`, channels },
+      } satisfies CampaignRow;
+    });
 }

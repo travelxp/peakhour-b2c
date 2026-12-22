@@ -11,7 +11,9 @@ import {
   approvedByChannelLine,
   creativeActionError,
   emptyState,
+  filterCount,
   filterFor,
+  sourceParam,
   formatLabel,
   platformLabel,
   platformParam,
@@ -21,6 +23,9 @@ import {
 const S = (over: Partial<CreativesSummary> = {}): CreativesSummary => ({
   total: 0,
   inForce: 0,
+  running: 0,
+  retired: 0,
+  bySource: { studio: 0, post: 0, peakhour: 0 },
   inForceByPlatform: {},
   approvedUnusable: 0,
   approvable: 0,
@@ -257,5 +262,25 @@ describe("filters and labels", () => {
     expect(formatLabel("lead_gen_form")).toBe("Lead form");
     expect(formatLabel("new_thing")).toBe("new thing");
     expect(formatLabel(null)).toBeNull();
+  });
+});
+
+describe("the chips' counts and sources", () => {
+  it("each status chip counts from the business summary; Getting tired has no count", () => {
+    const s = S({ total: 30, awaitingReview: 3, running: 9, retired: 14, inForce: 2, approvedUnusable: 1 });
+    expect(filterCount(s, "to_review")).toBe(3);
+    expect(filterCount(s, "running")).toBe(9);
+    expect(filterCount(s, "retired")).toBe(14);
+    expect(filterCount(s, "approved")).toBe(3);
+    expect(filterCount(s, "all")).toBe(30);
+    expect(filterCount(s, "tired")).toBeUndefined();
+    expect(filterCount(null, "running")).toBeUndefined();
+  });
+
+  it("an unknown ?source= is none, a known one is kept", () => {
+    expect(sourceParam("studio")).toBe("studio");
+    expect(sourceParam("post")).toBe("post");
+    expect(sourceParam("whatever")).toBe("");
+    expect(sourceParam(null)).toBe("");
   });
 });

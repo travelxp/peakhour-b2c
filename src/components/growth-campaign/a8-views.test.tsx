@@ -18,6 +18,7 @@ vi.mock("@/hooks/use-signals", () => ({
 vi.mock("@/hooks/use-tracking-summary", () => ({ useTrackingSummary: () => h.summary }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDateTime: (s: string) => s, formatCurrency: (n: number) => String(n) }) }));
 vi.mock("@/components/growth/measurement-health-panel", () => ({ MeasurementHealthPanel: () => null }));
+vi.mock("./test-order-button", () => ({ TestOrderButton: () => "TEST-ORDER-STUB" }));
 vi.mock("./signals-panel", () => ({ SignalsPanel: () => null }));
 vi.mock("./conversion-setup", () => ({ ConversionSetup: () => "CONVERSION-SETUP-STUB" }));
 vi.mock("@/hooks/use-autonomy-page", () => ({ useOrgRole: () => h.role }));
@@ -59,7 +60,13 @@ describe("TrackingView", () => {
     expect(html).toContain("Events could not be counted");
     expect(html).toContain("The order came with no ad click saved");
     expect(html).toContain("None of 12 orders");
-    expect(html).toContain("Cannot be checked");
+    expect(html).toContain("Cannot measure X yet");
+    // ★One table, the drawn columns, every channel a row.
+    for (const col of ["Channel", "On your site", "Sent from your store", "Last event", "Status"]) expect(html).toContain(`>${col}</th>`);
+    expect(html).toContain("Peakhour site tag");
+    expect(html).toContain("TEST-ORDER-STUB");
+    expect(html).toContain("Why 10 orders could not be placed");
+    expect(html).not.toContain("Orders sent back to each channel");
     expect(html).not.toContain("Not available yet");
   });
   it("while it loads or fails, no number is invented", () => {

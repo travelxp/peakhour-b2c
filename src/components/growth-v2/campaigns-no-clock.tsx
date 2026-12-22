@@ -28,7 +28,7 @@ export function CampaignsNoClock({ reason }: { reason: "NO_BUSINESS_CLOCK" | "NO
   return (
     <div className="flex flex-col gap-2" data-slot="campaigns-no-clock">
       <NotAvailableYet
-        action={<Link href={reason === "NO_BUSINESS_CLOCK" ? "/dashboard/settings/autonomy" : `${GROWTH_HOME}/start`} className="w-fit text-state-info-on-tint hover:underline">{reason === "NO_BUSINESS_CLOCK" ? "Set time zone" : "Set up Growth"}</Link>}
+        action={<Link href={reason === "NO_BUSINESS_CLOCK" ? "/dashboard/settings" : `${GROWTH_HOME}/start`} className="w-fit text-state-info-on-tint hover:underline">{reason === "NO_BUSINESS_CLOCK" ? "Set time zone" : "Set up Growth"}</Link>}
         what={reason === "NO_BUSINESS_CLOCK" ? "the figures table. Set your business time zone in Rules first. Your campaigns are listed below so you can still open and pause them." : "the figures table, until Growth is set up. Your campaigns are listed below."} />
       {loading ? (
         <LoadingState shape="table" label="Loading your campaigns" />

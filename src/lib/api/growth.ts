@@ -672,10 +672,11 @@ export const growthApi = {
 
   /** One page of the business's ad creatives, newest first, with a summary
    *  of the whole business (whatever the filter). */
-  listCreatives: (q: { status?: readonly CreativeStatus[]; platform?: string; before?: string; limit?: number } = {}) => {
+  listCreatives: (q: { status?: readonly CreativeStatus[]; platform?: string; source?: CreativeSource; before?: string; limit?: number } = {}) => {
     const p = new URLSearchParams();
     if (q.status?.length) p.set("status", q.status.join(","));
     if (q.platform) p.set("platform", q.platform);
+    if (q.source) p.set("source", q.source);
     if (q.before) p.set("before", q.before);
     if (q.limit) p.set("limit", String(q.limit));
     const qs = p.toString();
@@ -696,6 +697,9 @@ export const growthApi = {
   /** Order attribution, Shopify click capture and each channel's tag, for the session's business. Free. */
   trackingSummary: (window: TrackingWindow = "28d") => api.get<TrackingSummary>(`/v1/growth/tracking?window=${window}`),
 
+  /** "Send a test order": a free rehearsal that creates no order, event or conversion and charges nothing; says where a real order would be stopped. */
+  testOrder: () => api.post<TestOrderCheck>("/v1/growth/tracking/test-order"),
+
   /** Per creative: how its copy shows in each place it can run, and whether it is getting tired. Free. At most 50 ids. */
   creativeInsights: (ids: readonly string[]) => api.get<CreativeInsights>(`/v1/growth/creatives/insights?ids=${ids.join(",")}`),
 
@@ -713,6 +717,14 @@ export const growthApi = {
 export type AdsReviewResult =
   | { created: false; reason: "already_ran" | "already_running" | "optimizer_disabled" | "no_data" }
   | { created: true; runId: string; proposalCount: number; deferredCount: number; councilUnavailable: number };
+
+export interface TestOrderCheck {
+  test: true;
+  createdAnything: false;
+  ok: boolean;
+  steps: Array<{ key: string; label: string; ok: boolean; detail: string }>;
+  message: string;
+}
 
 export type TrackingWindow = "7d" | "28d" | "90d";
 export type Unavailable = { available: false; reason: string };
@@ -808,8 +820,12 @@ export type CreativeStatus = "generating" | "draft" | "review" | "approved" | "d
  */
 export type CreativeApprovalState = "approved" | "changed_since_approved" | "not_approved";
 
+/** Where a creative came from: Studio, one of the business's own posts, or written by Peakhour. */
+export type CreativeSource = "studio" | "post" | "peakhour";
+
 export interface CreativeReviewItem {
   id: string;
+  source: CreativeSource;
   platform: string;
   format: string | null;
   status: CreativeStatus;
@@ -851,6 +867,12 @@ export interface CreativesSummary {
   /** Every never-approved creative (draft or review), usable or not: the "To review" tab. */
   awaitingReview: number;
   changedSinceApproved: number;
+  /** Deployed or paused: the Running chip. */
+  running: number;
+  /** Retired: the Retired chip. */
+  retired: number;
+  /** Every creative by where it came from. */
+  bySource: Record<CreativeSource, number>;
 }
 
 export interface CreativesPage {

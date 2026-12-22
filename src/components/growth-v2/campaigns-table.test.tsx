@@ -9,6 +9,7 @@ import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const h = vi.hoisted(() => ({
+  drafts: [] as unknown[],
   channels: { data: undefined as unknown, isError: false, refetch: vi.fn() },
   integrations: vi.fn(),
   metaAccounts: vi.fn(),
@@ -32,7 +33,7 @@ vi.mock("@/lib/api/tiktok-ads", async (orig) => ({ ...(await orig<typeof import(
 vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
 vi.mock("@/components/ads/advertising-declaration-section", () => ({ AdvertisingDeclarationSection: () => null }));
 vi.mock("@/components/growth-campaign/linkedin-campaign-parts", () => ({ LinkedInCampaignsNotice: () => null }));
-vi.mock("@/components/growth-campaign/use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [] }) }));
+vi.mock("@/components/growth-campaign/use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [] }), usePlanDrafts: () => ({ drafts: h.drafts, ready: true, isError: false, refetch: vi.fn() }) }));
 vi.mock("./campaigns-tabs", () => ({ CampaignsTabs: () => null }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("./lead-form-card", () => ({ LeadFormCard: () => <section data-testid="lead-form-card">LEAD-FORM-CARD</section> }));
@@ -46,6 +47,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
+  h.drafts = [];
   h.channels = { data: undefined, isError: false, refetch: vi.fn() };
   h.integrations.mockReset().mockResolvedValue({ integrations: [] });
   for (const f of [h.metaAccounts, h.metaCampaigns, h.googleCampaigns, h.linkedinCampaigns, h.xAccounts, h.xCampaigns, h.tiktokCampaigns]) f.mockReset();
@@ -115,8 +117,8 @@ describe("The Campaigns table, as drawn", () => {
     const total = container.querySelector('[data-slot="breakdown-total"]');
     expect(total).not.toBeNull();
     const text = total!.textContent!.replace(/\s+/g, " ");
-    expect(text).toContain("Total");
-    expect(text).toContain("3–30 Nov · 3 campaigns");
+    expect(text).toContain("Whole business");
+    expect(text).toContain("3–30 Nov · 3 campaigns listed");
     for (const part of ["₹58,000", "₹1,92,400", "118", "3.3×", "₹492 / order"]) expect(text).toContain(part);
   });
 
@@ -137,5 +139,24 @@ describe("The Campaigns table, as drawn", () => {
     expect(row.textContent).toContain("–");
     expect(row.textContent).not.toContain("₹0");
     expect(container.textContent).toContain("Results are counted once Growth is set up");
+  });
+
+  it("★a plan waiting for Start is a row (Waiting on you, ₹0, not started); the Total stays when the filters leave no row", async () => {
+    h.drafts = [{ id: "p1", name: "Boost: How we source our cardamom", status: "draft", brief: { goal: "boost_post", text: "" }, apps: { linkedin: { on: true } } }];
+    h.channels = { data: { data: DATA, preview: false }, isError: false, refetch: vi.fn() };
+    await mount();
+    const row = [...container.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("Boost: How we source"))!;
+    const cellsText = [...row.querySelectorAll("td")].map((c) => c.textContent?.replace(/\s+/g, " ").trim());
+    expect(cellsText[1]).toContain("LinkedIn");
+    expect(cellsText.slice(2, 9)).toEqual(["More engagement", "Waiting on you", "₹0", "not started", "–. Not started yet: nothing has run.", "–. Not started yet: nothing has run.", "–. Not started yet: nothing has run."]);
+    expect(row.querySelector('a[href="/dashboard/growth/campaigns/new/plan?draft=p1"]')).not.toBeNull();
+    const search = container.querySelector('input[type="search"]') as HTMLInputElement;
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      set.call(search, "zzzz-no-such");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("No campaigns match");
+    expect(container.querySelector('[data-slot="breakdown-total"]')?.textContent).toContain("Whole business");
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HomeResponse } from "@/lib/api/growth-v2";
-import { campaignCells, campaignsCsv, filterCampaigns, goalsIn, growthWindow, homeTiles, moneyCurrency, spendByPlatform, spendCommitment, spendConfirmLabel, spendPace, statusWord, totalCells, windowRangeWords, type CampaignRow } from "./growth-console";
+import { campaignCells, campaignsCsv, filterCampaigns, goalsIn, isRunning, planDraftRows, statusGroup, statusTone, growthWindow, homeTiles, moneyCurrency, spendByPlatform, spendCommitment, spendConfirmLabel, spendPace, statusWord, totalCells, windowRangeWords, type CampaignRow } from "./growth-console";
 
 const pacing = (spent: number, ceiling: number, daysInMonth = 30, daysLeft = 20) =>
   ({
@@ -104,6 +104,10 @@ describe("campaignCells: one unit per column, a lead is never a sale", () => {
     const lead = campaignCells(camp({ goal: { key: "leads", label: "More leads" }, leads: { absent: "leads_not_measured" }, costPerLead: { absent: "leads_not_measured" } }), "INR");
     expect(lead.orders).toEqual({ text: "–", why: "This channel does not report leads for this campaign." });
   });
+  it("a cost is in the campaign's own spend currency before the plan's", () => {
+    const k = campaignCells(camp({ spend: { value: 10, currency: "USD" }, orders: { value: 1 }, costPerOrder: { value: 10 } }), "INR");
+    expect(k.cost.text).toBe("$10 / order");
+  });
   it("a campaign figure absent without the new fields (an older api) is a dash, not a crash", () => {
     const k = campaignCells(camp({}), "INR");
     expect([k.sales.text, k.orders.text, k.ret.text, k.cost.text]).toEqual(["–", "–", "–", "–"]);
@@ -119,6 +123,42 @@ describe("totalCells and the window words", () => {
     expect(windowRangeWords("2026-11-03", "2026-12-01")).toBe("3–30 Nov");
     expect(windowRangeWords("2026-10-28", "2026-11-04")).toBe("28 Oct – 3 Nov");
     expect(windowRangeWords("nonsense", "2026-11-04")).toBe("");
+    expect(windowRangeWords("2026-11-03", "nonsense")).toBe("");
+    expect(windowRangeWords("2026-11-03", "2026-11-04")).toBe("3 Nov");
+  });
+});
+
+describe("status groups: whole words, one source for the tone, the Running chip and More filters", () => {
+  const g = (x: string) => statusGroup(x);
+  it("a problem is never an end or a run: suspended and disabled are not ended, and nothing review is running", () => {
+    for (const x of ["suspended", "SUSPENDED", "disabled", "rejected", "failed", "disapproved", "deleted", "with_issues", "has problem"]) expect(g(x), x).toBe("problem");
+    for (const x of ["in_review", "pending_review", "under review", "draft", "Waiting on you"]) expect(g(x), x).toBe("draft");
+    expect(g("paused")).toBe("paused");
+    expect(g("completed")).toBe("ended");
+    expect(g("archived")).toBe("ended");
+    for (const x of ["active", "learning", "limited", "over target", "reduced"]) expect(g(x), x).toBe("running");
+  });
+  it("the Running chip and the Running group are the same set, and a problem has a red tone", () => {
+    for (const x of ["active", "learning", "limited", "over target", "paused", "completed", "suspended", "disabled", "in_review", "draft", "rejected", "with_issues", "waiting on you"]) {
+      expect(isRunning(x), x).toBe(statusGroup(x) === "running");
+    }
+    expect(statusTone("suspended")).toBe("crit");
+    expect(statusTone("disabled")).toBe("crit");
+    expect(statusTone("paused")).toBe("med");
+    expect(statusTone("in_review")).toBe("high");
+    expect(statusTone("active")).toBe("ok");
+  });
+});
+
+describe("plans waiting for Start are rows", () => {
+  const plan = (over: Record<string, unknown>) => ({ id: "p1", name: "Boost: How we source", status: "draft", brief: { goal: "boost_post", text: "" }, apps: { linkedin: { on: true }, instagram: { on: false }, facebook: { on: false } }, ...over }) as never;
+  it("a draft or saved-paused plan is a row with no spend and nothing started; a started plan is not (its campaigns are the rows)", () => {
+    const rows = planDraftRows([plan({}), plan({ id: "p2", status: "saved_paused" }), plan({ id: "p3", status: "started" }), plan({ id: "p4", status: "start_failed" })], "INR");
+    expect(rows.map((r) => r.id)).toEqual(["plan:p1", "plan:p2"]);
+    expect(rows[0]).toMatchObject({ platform: "linkedin", status: "waiting on you", spend: { value: 0, currency: "INR" }, goal: { key: "engagement" }, waiting: { href: "/dashboard/growth/campaigns/new/plan?draft=p1", channels: ["linkedin"] } });
+    expect(statusWord(rows[0]!)).toBe("Waiting on you");
+    const k = campaignCells(rows[0]!, "INR");
+    expect([k.sales.text, k.orders.text, k.ret.text, k.cost.text]).toEqual(["not started", "–", "–", "–"]);
   });
 });
 

@@ -12,6 +12,7 @@ import { attributionReasonLabel, clickCaptureLine, tagWord, trackingChannelLabel
 import { useLocale } from "@/hooks/use-locale";
 import type { SignalState } from "@/lib/api/signals";
 import type { TrackingWindow } from "@/lib/api/growth";
+import { TestOrderButton } from "./test-order-button";
 import { SignalsPanel } from "./signals-panel";
 import { ConversionSetup } from "./conversion-setup";
 
@@ -25,7 +26,7 @@ export function tagStatus(state: SignalState | undefined, fired: boolean): { ton
 
 /** Tracking: can Peakhour see what your ads sell? Order attribution, click capture, each channel's tag, the site tags, the measurement checks and the setup cards. */
 export function TrackingView({ window = "28d" }: { window?: TrackingWindow }) {
-  const { formatDateTime, formatNumber } = useLocale();
+  const { formatNumber } = useLocale();
   const signals = useSignals();
   const site = useSiteTag();
   const summary = useTrackingSummary(window);
@@ -40,6 +41,7 @@ export function TrackingView({ window = "28d" }: { window?: TrackingWindow }) {
 
   return (
     <div className="space-y-4">
+      <TestOrderButton />
       <TileGrid>
         <Tile label="Orders Peakhour could place" {...(att ? { value: formatNumber(att.decided), source: `of ${formatNumber(att.total)} in the last ${att.windowDays} days` } : { na: attNa! })} />
         <Tile label="Credited to a campaign" {...(att ? { value: formatNumber(att.credited), source: att.creditedByChannel.map((c) => `${trackingChannelLabel(c.channel)} ${formatNumber(c.count)}`).join(" · ") || undefined } : { na: attNa! })} />
@@ -49,7 +51,7 @@ export function TrackingView({ window = "28d" }: { window?: TrackingWindow }) {
 
       {att && att.reasons.length > 0 && (
         <section aria-labelledby="why-h" className="rounded-lg border bg-card">
-          <h2 id="why-h" className="px-4 pt-3 font-display text-base font-semibold">Why some orders could not be placed</h2>
+          <h2 id="why-h" className="px-4 pt-3 font-display text-base font-semibold">Why {formatNumber(att.notPlaced)} order{att.notPlaced === 1 ? "" : "s"} could not be placed<span className="ml-2 text-sm font-normal text-muted-foreground">last {att.windowDays} days</span></h2>
           <ul className="divide-y text-sm">
             {att.reasons.map((r) => (
               <li key={r.reason} className="flex items-center justify-between gap-3 px-4 py-2"><span>{attributionReasonLabel(r.reason)}</span><span className="tabular-nums">{formatNumber(r.count)}</span></li>
@@ -68,51 +70,15 @@ export function TrackingView({ window = "28d" }: { window?: TrackingWindow }) {
         <p className="text-sm text-muted-foreground">Shopify ad clicks: {s.clickCapture.reason}</p>
       )}
 
-      <section aria-labelledby="tags-h" className="overflow-x-auto rounded-lg border bg-card">
-        <h2 id="tags-h" className="px-4 pt-3 font-display text-base font-semibold">Tags on your site</h2>
-        <table className="w-full text-sm">
-          <caption className="sr-only">Tracking tags and when each was last seen</caption>
-          <thead><tr className="text-left text-muted-foreground"><th scope="col" className="px-4 py-2 font-medium">Channel</th><th scope="col" className="px-4 py-2 font-medium">Last event</th><th scope="col" className="px-4 py-2 font-medium">Status</th></tr></thead>
-          <tbody className="divide-y">
-            <tr>
-              <th scope="row" className="px-4 py-2 text-left font-medium">Peakhour site tag</th>
-              <td className="px-4 py-2">{site.isError ? "Could not be read" : site.data?.lastFiredAt ? formatDateTime(site.data.lastFiredAt) : site.isPending ? "Loading" : "Not seen yet"}</td>
-              <td className="px-4 py-2">{site.isError ? <StatusPill tone="high">Could not check</StatusPill> : site.isPending ? null : <StatusPill tone={tagStatus(site.data?.state, !!site.data?.lastFiredAt).tone}>{tagStatus(site.data?.state, !!site.data?.lastFiredAt).word}</StatusPill>}</td>
-            </tr>
-            <tr>
-              <th scope="row" className="px-4 py-2 text-left font-medium"><span className="inline-flex items-center gap-1.5"><ChannelLogo channel="linkedin" size={14} />LinkedIn Insight tag</span></th>
-              <td className="px-4 py-2">{signals.isError ? "Could not be read" : linkedin?.verification?.lastFiredAt ? formatDateTime(linkedin.verification.lastFiredAt) : signals.isPending ? "Loading" : linkedin ? "Not seen yet" : "Not set up"}</td>
-              <td className="px-4 py-2">{signals.isError ? <StatusPill tone="high">Could not check</StatusPill> : signals.isPending ? null : linkedin ? <StatusPill tone={tagStatus(linkedin.state, !!linkedin.verification).tone}>{tagStatus(linkedin.state, !!linkedin.verification).word}</StatusPill> : <StatusPill tone="med">Not set up</StatusPill>}</td>
-            </tr>
-          </tbody>
-        </table>
-        {(site.isError || signals.isError) && <div className="p-3"><ErrorState what="the tag check" onRetry={() => { void site.refetch(); void signals.refetch(); }} /></div>}
-      </section>
-
-      <section aria-labelledby="sent-h" className="overflow-x-auto rounded-lg border bg-card">
-        <h2 id="sent-h" className="px-4 pt-3 font-display text-base font-semibold">Orders sent back to each channel</h2>
-        {s?.tags.available ? (
-          <table className="w-full text-sm">
-            <caption className="sr-only">Each channel and when it last accepted an order from your store</caption>
-            <thead><tr className="text-left text-muted-foreground"><th scope="col" className="px-4 py-2 font-medium">Channel</th><th scope="col" className="px-4 py-2 font-medium">Last order sent</th><th scope="col" className="px-4 py-2 font-medium">Status</th></tr></thead>
-            <tbody className="divide-y">
-              {s.tags.channels.map((c) => {
-                const w = tagWord(c.status);
-                return (
-                  <tr key={c.channel}>
-                    <th scope="row" className="px-4 py-2 text-left font-medium"><span className="inline-flex items-center gap-1.5"><ChannelLogo channel={c.channel === "meta" ? "instagram" : c.channel} size={14} />{trackingChannelLabel(c.channel)}</span></th>
-                    <td className="px-4 py-2">{c.lastSentAt ? formatDateTime(c.lastSentAt) : "Not seen yet"}</td>
-                    <td className="px-4 py-2"><StatusPill tone={w.tone}>{w.word}</StatusPill></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        ) : (
-          <p className="px-4 py-3 text-sm text-muted-foreground">{summary.isError ? "Could not be read" : s ? (s.tags.available ? "" : s.tags.reason) : "Loading"}</p>
-        )}
-        {summary.isError && <div className="p-3"><ErrorState what="the tracking summary" onRetry={() => void summary.refetch()} /></div>}
-      </section>
+      <TagTable
+        site={{ isError: site.isError, isPending: site.isPending, data: site.data }}
+        signals={{ isError: signals.isError, isPending: signals.isPending }}
+        linkedin={linkedin}
+        tags={s?.tags}
+        summaryError={summary.isError}
+        loaded={!!s}
+        onRetry={() => { void site.refetch(); void signals.refetch(); void summary.refetch(); }}
+      />
 
       <section aria-labelledby="credit-h" className="rounded-lg border bg-card">
         <h2 id="credit-h" className="px-4 pt-3 font-display text-base font-semibold">How orders are credited</h2>
@@ -139,5 +105,73 @@ export function TrackingView({ window = "28d" }: { window?: TrackingWindow }) {
         <ConversionSetup />
       </section>
     </div>
+  );
+}
+
+type TagsPart = NonNullable<ReturnType<typeof useTrackingSummary>["data"]>["tags"];
+
+/**
+ * ONE table for every tag (the drawing): what is on your site, what your store sends back, when it last did, and whether it works.
+ * ★A cell that no read covers says "Not checked", never a guess: today the site tag and LinkedIn's Insight tag are the only
+ * on-site tags Peakhour reads; the other channels' on-site pixels are not.
+ */
+function TagTable({ site, signals, linkedin, tags, summaryError, loaded, onRetry }: {
+  site: { isError: boolean; isPending: boolean; data: { state?: SignalState; lastFiredAt?: string | null } | undefined };
+  signals: { isError: boolean; isPending: boolean };
+  linkedin: { state: SignalState; verification?: { lastFiredAt?: string | null } | null } | undefined;
+  tags: TagsPart | undefined;
+  summaryError: boolean;
+  loaded: boolean;
+  onRetry: () => void;
+}) {
+  const { formatDateTime } = useLocale();
+  const siteWord = tagStatus(site.data?.state, !!site.data?.lastFiredAt);
+  const channels = tags?.available ? tags.channels : [];
+  return (
+    <section aria-labelledby="tags-h" className="overflow-x-auto rounded-lg border bg-card">
+      <h2 id="tags-h" className="px-4 pt-3 font-display text-base font-semibold">Every tag, every channel</h2>
+      <table className="w-full text-sm">
+        <caption className="sr-only">Each channel: its tag on your site, what your store sends back, when it last did, and its status</caption>
+        <thead>
+          <tr className="text-left text-muted-foreground">
+            <th scope="col" className="px-4 py-2 font-medium">Channel</th>
+            <th scope="col" className="px-4 py-2 font-medium">On your site</th>
+            <th scope="col" className="px-4 py-2 font-medium">Sent from your store</th>
+            <th scope="col" className="px-4 py-2 font-medium">Last event</th>
+            <th scope="col" className="px-4 py-2 font-medium">Status</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          <tr>
+            <th scope="row" className="px-4 py-2 text-left font-medium">Peakhour site tag</th>
+            <td className="px-4 py-2">{site.isError ? "Could not be read" : site.isPending ? "Loading" : site.data?.state ? "Installed" : "Not installed"}</td>
+            <td className="px-4 py-2">{"\u2013"}</td>
+            <td className="px-4 py-2">{site.isError ? "Could not be read" : site.data?.lastFiredAt ? formatDateTime(site.data.lastFiredAt) : site.isPending ? "Loading" : "Not seen yet"}</td>
+            <td className="px-4 py-2">{site.isError ? <StatusPill tone="high">Could not check</StatusPill> : site.isPending ? null : <StatusPill tone={siteWord.tone}>{siteWord.word}</StatusPill>}</td>
+          </tr>
+          {channels.map((c) => {
+            const w = tagWord(c.status);
+            const isLinkedin = c.channel === "linkedin";
+            const onSite = isLinkedin
+              ? signals.isError ? "Could not be read" : signals.isPending ? "Loading" : linkedin ? "Insight tag" : "No tag"
+              : "Not checked";
+            const sent = c.status === "cannot_measure" ? "\u2013" : c.status === "not_connected" ? "Not connected" : c.status === "working" ? "Orders sent" : c.lastSentAt ? "Orders not arriving" : "No orders sent yet";
+            const last = isLinkedin && linkedin?.verification?.lastFiredAt && !c.lastSentAt ? formatDateTime(linkedin.verification.lastFiredAt) : c.lastSentAt ? formatDateTime(c.lastSentAt) : "\u2013";
+            return (
+              <tr key={c.channel}>
+                <th scope="row" className="px-4 py-2 text-left font-medium"><span className="inline-flex items-center gap-1.5"><ChannelLogo channel={c.channel === "meta" ? "instagram" : c.channel} size={14} />{trackingChannelLabel(c.channel)}</span></th>
+                <td className="px-4 py-2">{onSite}</td>
+                <td className="px-4 py-2">{sent}</td>
+                <td className="px-4 py-2">{last}</td>
+                <td className="px-4 py-2"><StatusPill tone={w.tone}>{c.status === "cannot_measure" ? `Cannot measure ${trackingChannelLabel(c.channel)} yet` : w.word}</StatusPill></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {!loaded && !summaryError && <p className="px-4 py-3 text-sm text-muted-foreground">Loading</p>}
+      {tags && !tags.available && <p className="px-4 py-3 text-sm text-muted-foreground">{tags.reason}</p>}
+      {(site.isError || signals.isError || summaryError) && <div className="p-3"><ErrorState what="the tag check" onRetry={onRetry} /></div>}
+    </section>
   );
 }
