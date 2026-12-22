@@ -130,3 +130,21 @@ describe("ChannelPreview folds long words like the app does", () => {
     expect(el.textContent).toContain("Two.");
   });
 });
+
+describe("ChannelPreview folds at the line limit too", () => {
+  it("short lines are folded by the app's line limit before its length limit; whichever comes first wins", () => {
+    const lines = ["One.", "Two.", "Three.", "Four.", "Five."].join("\n");
+    const li = show({ channel: "linkedin", text: lines, media: [], fold: true });
+    expect(li.textContent).toContain("Three.");
+    expect(li.textContent).not.toContain("Four.");
+    expect([...li.querySelectorAll("button")].some((b) => b.textContent === "see more")).toBe(true);
+    act(() => root.render(null));
+    const ig = show({ channel: "instagram", text: lines, media: [], fold: true });
+    expect(ig.textContent).toContain("Two.");
+    expect(ig.textContent).not.toContain("Three.");
+  });
+  it("a Hindi tag already in the words is not drawn again", () => {
+    const el = show({ channel: "instagram", text: "शुभ #दिवाली", hashtags: ["दिवाली", "Gifts"], media: [] });
+    expect(el.textContent!.match(/#दिवाली/g)).toHaveLength(1);
+  });
+});

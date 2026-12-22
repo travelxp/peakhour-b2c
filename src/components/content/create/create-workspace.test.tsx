@@ -1227,3 +1227,48 @@ describe("★what the preview shows is what goes out: tags, thread parts, no inv
     expect(document.body.textContent).toMatch(/\d+ \/ 280/);
   });
 });
+
+describe("★a business switch while a press is running", () => {
+  it("a charged write that finishes after the switch shows nothing on the other business's page, and no draft is read under it", async () => {
+    let finish!: (v: unknown) => void;
+    h.repurpose.mockImplementation(() => new Promise((r) => { finish = r; }));
+    h.get.mockResolvedValue(batch([]));
+    await mount("b1");
+    await click(button(/^Repurpose$/));
+    await click(all('[role="checkbox"]').find((c) => c.id === "rp-x"));
+    await click(button(/Write 1 version/));
+    expect(h.repurpose).toHaveBeenCalledTimes(1);
+    // the merchant switches business while the write runs
+    await act(async () => clock.set({ ready: false, businessKey: "biz2" }));
+    await act(async () => clock.set({ ready: true }));
+    await settle();
+    h.get.mockClear();
+    h.toastSuccess.mockClear();
+    await act(async () => finish({ socialPostId: "b1", adaptations: [{ platform: "x" }], blogDrafts: [], failedPlatforms: [] }));
+    await settle();
+    expect(h.get).not.toHaveBeenCalled();
+    expect(h.toastSuccess).not.toHaveBeenCalled();
+    expect(tab(/^X/)).toBeUndefined();
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')?.value ?? "").toBe("");
+  });
+});
+
+describe("★a link to another draft is read, not ignored", () => {
+  it("?batch=A then ?batch=B shows B, and a B that cannot be read is an error", async () => {
+    const base = batch([version("x")]);
+    const other = { ...base, id: "b2", create: { ...base.create, originalText: "The second draft.", versions: base.create.versions.map((v: Record<string, unknown>) => (v.original ? { ...v, text: "The second draft." } : v)) } };
+    h.get.mockImplementation(async (id: string) => (id === "b2" ? other : batch([version("x")])));
+    qcCurrent = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const page = (id: string) => <QueryClientProvider client={qcCurrent}><CreateWorkspace seedText="" batchParam={id} onBatch={onBatch} channel={null} /></QueryClientProvider>;
+    await act(async () => root.render(page("b1")));
+    await settle();
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!.value).toBe(TEXT);
+    await act(async () => root.render(page("b2")));
+    await settle();
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!.value).toBe("The second draft.");
+    h.get.mockRejectedValue(new Error("That draft could not be opened"));
+    await act(async () => root.render(page("b3")));
+    await settle();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("could not be opened");
+  });
+});

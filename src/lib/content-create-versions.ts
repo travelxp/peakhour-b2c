@@ -96,19 +96,24 @@ export function versionProblems(channel: ComposeChannel, v: Pick<PageVersion, "t
   if (channel === "x" && v.thread) {
     const max = PLATFORM_LIMITS.x.maxChars;
     const last = lastFilled(v.thread);
+    // the tags the WHOLE thread does not hold yet go on its last part
+    const add = missingHashtags([v.text, ...v.thread].join("\n"), v.hashtags ?? []);
     v.thread.forEach((part, i) => {
-      const n = (i === last ? withHashtags(part.trim(), v.hashtags ?? []) : part).trim().length;
+      const n = (i === last ? appendTags(part.trim(), add) : part).trim().length;
       if (n > max) out.push(`Thread part ${i + 1} is ${n.toLocaleString("en-US")} characters. X allows ${max.toLocaleString("en-US")}.`);
     });
   }
   return out;
 }
 
-const tagOf = (h: string) => (h.startsWith("#") ? h : `#${h}`);
+/** A tag as it is written in a post: one word with its "#", spaces taken out of it ("Christmas Hampers" is #ChristmasHampers). */
+const tagOf = (h: string) => `#${h.replace(/\s+/g, "").replace(/^#+/, "")}`;
+/** Letters, marks (the vowel signs of Hindi and other scripts are marks), numbers and "_". */
+const TAGS = /#[\p{L}\p{M}\p{N}_]+/gu;
 
-/** The tags of a version that are not already in its words (the same whole tag, case aside), each once, as "#tag". */
+/** The tags of a version that are not already in its words (the same whole tag, case aside; for a thread, the words of ALL its parts), each once, as "#tag". */
 export function missingHashtags(text: string, hashtags: readonly string[]): string[] {
-  const have = new Set((text.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.toLowerCase()));
+  const have = new Set((text.match(TAGS) ?? []).map((t) => t.toLowerCase()));
   const out: string[] = [];
   for (const h of hashtags) {
     const t = tagOf(h.trim());
@@ -122,9 +127,9 @@ export function missingHashtags(text: string, hashtags: readonly string[]): stri
 
 /** The words with the version's tags on the end, as the apps take them (the publishers never add a tag list themselves): nothing is added that the words already hold. */
 export function withHashtags(text: string, hashtags: readonly string[]): string {
-  const add = missingHashtags(text, hashtags);
-  return add.length === 0 ? text : `${text.trimEnd()}\n\n${add.join(" ")}`;
+  return appendTags(text, missingHashtags(text, hashtags));
 }
+const appendTags = (text: string, add: readonly string[]): string => (add.length === 0 ? text : `${text.trimEnd()}\n\n${add.join(" ")}`);
 
 const lastFilled = (parts: readonly string[]): number => parts.reduce((at, p, i) => (p.trim() ? i : at), -1);
 
@@ -137,7 +142,8 @@ export function versionWords(channel: string, v: { text: string; thread?: readon
   const rest = channel === "x" && v.thread ? v.thread.map((t) => t.trim()).filter(Boolean) : [];
   if (rest.length === 0) return { text: withHashtags(v.text, tags), parts: null };
   const parts = [v.text.trim(), ...rest];
-  parts[parts.length - 1] = withHashtags(parts[parts.length - 1]!, tags);
+  // the tags a part already holds are not added again: they are looked for in ALL the parts, and added once, on the last
+  parts[parts.length - 1] = appendTags(parts[parts.length - 1]!, missingHashtags(parts.join("\n"), tags));
   return { text: parts[0]!, parts };
 }
 
@@ -151,7 +157,7 @@ export function mimeOfUrl(url: string): string {
 
 /**
  * The scheduler channel entry for one version. X's version with a thread goes out as the post followed by the thread parts (the publisher posts `threadParts` in order,
- * the first as the root). The suggested first comment travels when the writer made one. Text is used exactly as written: nothing is added.
+ * the first as the root). The suggested first comment travels when the writer made one. The words go out as written plus the version's tags that they do not hold yet (`versionWords`).
  */
 export function versionChannel(channel: ComposeChannel, v: Pick<PageVersion, "text" | "thread" | "mediaUrls" | "firstComment"> & { hashtags?: readonly string[] }, linkedin: LinkedInAuthorChoice | null): CommitPlanRequest["channels"] {
   const media: MediaItem[] = v.mediaUrls.map((url) => ({ url, mime: mimeOfUrl(url) }));

@@ -36,7 +36,7 @@ export interface ChannelPreviewProps {
   className?: string;
 }
 
-const TAG = /(#[\p{L}\p{N}_]+)/u;
+const TAG = /(#[\p{L}\p{M}\p{N}_]+)/u;
 
 /** Text with its hashtags marked (a link colour when the app draws them as links) and line breaks kept. */
 function Words({ text, tagLinks }: { text: string; tagLinks: boolean }) {
@@ -70,9 +70,13 @@ export function splitThread(text: string, max: number): string[] {
 }
 
 /** The words up to `max` characters, cut at a space, as an app folds a long post behind "…see more". The whole text when it fits. */
-export function foldAt(text: string, max: number): { shown: string; cut: boolean } {
-  if (text.length <= max) return { shown: text, cut: false };
-  const slice = text.slice(0, max);
+export function foldAt(text: string, max: number, maxLines: number | null = null): { shown: string; cut: boolean } {
+  // the app's line limit and its length limit: whichever comes first wins
+  const lines = text.split("\n");
+  const byLines = maxLines !== null && lines.length > maxLines;
+  const head = byLines ? lines.slice(0, maxLines).join("\n").trimEnd() : text;
+  if (head.length <= max) return { shown: head, cut: byLines };
+  const slice = head.slice(0, max);
   const at = Math.max(slice.lastIndexOf(" "), slice.lastIndexOf("\n"));
   return { shown: (at > max * 0.6 ? slice.slice(0, at) : slice).trimEnd(), cut: true };
 }
@@ -112,10 +116,10 @@ export function ChannelPreview(p: ChannelPreviewProps) {
   const [openedFor, setOpenedFor] = useState<string | null>(null);
   const whole = p.parts && p.parts.length > 0 ? [...p.parts] : style.splitAt ? splitThread(body, style.splitAt) : [body];
   // an app that folds long words shows the first part cut with "…see more"; the merchant can open it, as on the app
-  const fold = p.fold && style.seeMoreAt && openedFor !== whole[0] ? foldAt(whole[0]!, style.seeMoreAt) : { shown: whole[0]!, cut: false };
+  const fold = p.fold && style.seeMoreAt && openedFor !== whole[0] ? foldAt(whole[0]!, style.seeMoreAt, style.seeMoreLines) : { shown: whole[0]!, cut: false };
   const parts = fold.cut ? [fold.shown] : whole;
   // a tag is already in the words only when the same whole tag is (case aside): #Christmas is not covered by #ChristmasHamper
-  const inText = new Set((p.text.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.toLowerCase()));
+  const inText = new Set((p.text.match(/#[\p{L}\p{M}\p{N}_]+/gu) ?? []).map((t) => t.toLowerCase()));
   const tags = (p.hashtags ?? []).filter((h) => !inText.has((h.startsWith("#") ? h : `#${h}`).toLowerCase()));
   const sub = subLine(style, p, reel);
 

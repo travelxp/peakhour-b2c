@@ -203,3 +203,22 @@ describe("hashtags go out with the words, once", () => {
     expect((c!.payload as { text: string }).text).toBe("Hampers\n\n#Gifts");
   });
 });
+
+describe("tags are judged against ALL the words, in every script", () => {
+  it("an X thread: a tag any part holds is not added to the last", async () => {
+    const { versionWords, versionProblems } = await import("./content-create-versions");
+    const w = versionWords("x", { text: "First #Gifts", thread: ["Second.", "Third."], hashtags: ["Gifts", "Fresh"] });
+    expect(w.parts).toEqual(["First #Gifts", "Second.", "Third.\n\n#Fresh"]);
+    // the limit is judged on the same words: only #Fresh is counted on the last part
+    const last = "y".repeat(274);
+    expect(versionProblems("x", { text: "First #Gifts", thread: ["Second.", last], mediaUrls: [], hashtags: ["Gifts", "Fresh"] }, true).join(" ")).toContain("Thread part 2");
+    expect(versionProblems("x", { text: "First #Gifts", thread: ["Second.", last], mediaUrls: [], hashtags: ["Gifts"] }, true)).toEqual([]);
+  });
+  it("a Hindi tag (letters and vowel signs) is whole, and a spaced tag is one word", async () => {
+    const { withHashtags } = await import("./content-create-versions");
+    expect(withHashtags("शुभ #दिवाली", ["दिवाली"])).toBe("शुभ #दिवाली");
+    expect(withHashtags("शुभ", ["दिवाली"])).toBe("शुभ\n\n#दिवाली");
+    expect(withHashtags("Hampers", ["Christmas Hampers"])).toBe("Hampers\n\n#ChristmasHampers");
+    expect(withHashtags("Hampers #ChristmasHampers", ["Christmas Hampers"])).toBe("Hampers #ChristmasHampers");
+  });
+});

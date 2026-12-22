@@ -63,7 +63,8 @@ export function useRepurposeQuote(platforms: string[], enabled: boolean): Repurp
   // Sorted so the same ticks in another order are one price, not two requests.
   const business = useOptionalAuth()?.business?._id ?? null;
   const key = [...platforms].sort();
-  const live = enabled && key.length > 0;
+  // no business, no price: a price asked with no business picked is the wrong business's
+  const live = enabled && key.length > 0 && business !== null;
   const query = useQuery({
     queryKey: ["repurpose-quote", business, key],
     queryFn: () => repurposeQuote(key),
