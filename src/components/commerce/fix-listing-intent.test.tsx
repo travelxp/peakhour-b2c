@@ -42,4 +42,15 @@ describe("Fix listing landed on from an Ask button (?fix=)", () => {
     expect(h.quote).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Fix listing");
   });
+  it("tells the page once that the intent was used, and fires again for a fresh intent", () => {
+    const used = vi.fn();
+    act(() => root.render(<FixListing productId="src1" intent="details" onIntentUsed={used} />));
+    expect(used).toHaveBeenCalledTimes(1);
+    act(() => root.render(<FixListing productId="src1" intent="details" onIntentUsed={used} />));
+    expect(h.quote).toHaveBeenCalledTimes(1);
+    act(() => root.render(<FixListing productId="src1" intent={null} onIntentUsed={used} />));
+    act(() => root.render(<FixListing productId="src1" intent="details" onIntentUsed={used} />));
+    expect(h.quote).toHaveBeenCalledTimes(2);
+    expect(used).toHaveBeenCalledTimes(2);
+  });
 });

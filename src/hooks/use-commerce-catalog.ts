@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { ASK_ITEM_ID } from "@/lib/ask-action-links";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 
@@ -69,10 +70,10 @@ export function useCommerceCatalog(page = 1, limit = 100) {
 export function useCommerceProduct(productId: string, enabled: boolean) {
   const store = useActiveStore();
   const { isAuthenticated, org } = useAuth();
-  const id = /^[A-Za-z0-9_-]{1,64}$/.test(productId) ? productId : "";
+  const id = ASK_ITEM_ID.test(productId) ? productId : "";
   return useQuery<CatalogPage>({
     queryKey: [CATALOG_KEY, "one", org?._id ?? null, id, store.merchantId ?? null],
-    queryFn: () => api.get<CatalogPage>(store.path(`/v1/commerce/catalog?page=1&limit=1&productId=${id}`)),
+    queryFn: () => api.get<CatalogPage>(store.path(`/v1/commerce/catalog?page=1&limit=1&productId=${encodeURIComponent(id)}`)),
     enabled: enabled && !!id && isAuthenticated && !!org?._id,
     staleTime: 5 * 60_000,
     retry: false,

@@ -28,7 +28,7 @@ export type FixIntent = keyof typeof FIX_HEADING;
  * `intent` (from `?fix=details|seo`, the link an Ask answer's button opens): the panel asks for the price at once and scrolls into view, so the person lands on
  * the price and a "Write it" button. It reads a price and nothing else: writing, and the Peaks it costs, wait for the person's own press, as always.
  */
-export function FixListing({ productId, intent }: { productId: string; intent?: FixIntent | null }) {
+export function FixListing({ productId, intent, onIntentUsed }: { productId: string; intent?: FixIntent | null; onIntentUsed?: () => void }) {
   const uid = useId();
   const root = useRef<HTMLDivElement>(null);
   const asked = useRef(false);
@@ -41,11 +41,17 @@ export function FixListing({ productId, intent }: { productId: string; intent?: 
   const [batchId, setBatchId] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
+  // Once per landing: the address's `?fix=` is consumed (the page clears it), so a later click on the same button lands again.
   useEffect(() => {
-    if (!intent || asked.current) return;
+    if (!intent) {
+      asked.current = false;
+      return;
+    }
+    if (asked.current) return;
     asked.current = true;
     quote.mutate(productId);
     root.current?.scrollIntoView?.({ block: "nearest" });
+    onIntentUsed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per landing
   }, [intent, productId]);
 

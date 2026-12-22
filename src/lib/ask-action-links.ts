@@ -19,7 +19,7 @@ const ID = "[A-Za-z0-9_-]{1,64}";
 /** The Console routes an action may open. Same list as the api's `ASK_ACTION_ROUTES`. */
 export const ASK_ACTION_ROUTES: readonly RegExp[] = [
   /^\/dashboard$/,
-  /^\/dashboard\/commerce(?:\/(?:products|stock|pricing|carts|autopilot|promos|assistant|reviews))?$/,
+  /^\/dashboard\/commerce(?:\/(?:products|catalog|stock|pricing|carts|autopilot|promos|assistant|reviews))?$/,
   new RegExp(`^/dashboard/content/(?:needs-ok|news|create|plan|results|linkedin|x|beehiiv|tiktok|threads|facebook|instagram|whatsapp|repurposed(?:/${ID})?)$`),
   /^\/dashboard\/studio\/(?:shortlist|library)$/,
   new RegExp(`^/dashboard/pages(?:/${ID})?$`),
@@ -31,9 +31,12 @@ export const ASK_ACTION_ROUTES: readonly RegExp[] = [
   /^\/dashboard\/integrations$/,
 ];
 
+/** One id rule for a record in an address (`?item=`): the allowlist's own, and the Products page's one-product read, so they cannot drift. */
+export const ASK_ITEM_ID = /^[A-Za-z0-9_.:~-]{1,250}$/;
+
 /** The query keys an action may carry, and the values each takes: an id or a short word, never free text. */
 export const ASK_ACTION_QUERY: Readonly<Record<string, RegExp>> = {
-  item: /^[A-Za-z0-9_.:~-]{1,250}$/,
+  item: ASK_ITEM_ID,
   post: /^[A-Za-z0-9_-]{1,64}$/,
   batch: /^[A-Za-z0-9_-]{1,64}$/,
   draft: /^[A-Za-z0-9_-]{1,64}$/,
@@ -56,13 +59,20 @@ export function askActionAllowed(href: unknown): href is string {
   if (!ASK_ACTION_ROUTES.some((r) => r.test(path))) return false;
   if (query === undefined) return true;
   const params = query.split("&");
-  if (params.length > MAX_QUERY_KEYS) return false;
+  if (params.length === 0 || params.length > MAX_QUERY_KEYS) return false;
   const seen = new Set<string>();
   for (const p of params) {
     const [k, v, ...more] = p.split("=");
     if (!k || v === undefined || more.length > 0 || seen.has(k) || !Object.prototype.hasOwnProperty.call(ASK_ACTION_QUERY, k)) return false;
     seen.add(k);
-    if (!ASK_ACTION_QUERY[k]!.test(v)) return false;
+    // Exactly as the api checks it: a value that changes when decoded (an encoded slash, space or dot) is refused.
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(v);
+    } catch {
+      return false;
+    }
+    if (decoded !== v || !ASK_ACTION_QUERY[k]!.test(v)) return false;
     // A WhatsApp thread id carries the shopper's number: never a link.
     if (k === "item" && /^whatsapp:/i.test(v)) return false;
   }

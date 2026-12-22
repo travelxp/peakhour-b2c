@@ -60,3 +60,26 @@ describe("Ask action allowlist (ASKACT)", () => {
     expect(p.type === "answer" && p.actions).toHaveLength(1);
   });
 });
+
+describe("Ask action allowlist mirror (review)", () => {
+  it("refuses an empty query or an empty value", () => {
+    for (const bad of ["/dashboard/commerce/products?", "/dashboard/commerce/products?item=", "/dashboard/commerce/products?item=&fix=seo", "/dashboard/commerce/products?item"]) expect(askActionAllowed(bad), bad).toBe(false);
+  });
+  it("refuses a value that changes when decoded", () => {
+    for (const bad of ["/dashboard/commerce/products?item=a%41", "/dashboard/commerce/products?item=a%2Fb", "/dashboard/commerce/products?item=%E0%A4%A"]) expect(askActionAllowed(bad), bad).toBe(false);
+  });
+  it("refuses a repeated key", () => {
+    expect(askActionAllowed("/dashboard/commerce/products?item=a&item=b")).toBe(false);
+  });
+  it("never links a WhatsApp thread id, in any letter case", () => {
+    for (const bad of ["/dashboard/inbox?item=whatsapp:1:2", "/dashboard/inbox?item=WhatsApp:1:2"]) expect(askActionAllowed(bad), bad).toBe(false);
+  });
+  it("allows the catalog route and rejects an unknown commerce route", () => {
+    expect(askActionAllowed("/dashboard/commerce/catalog")).toBe(true);
+    expect(askActionAllowed("/dashboard/commerce/secrets")).toBe(false);
+  });
+  it("shares one id rule with the one-product read", async () => {
+    const { ASK_ITEM_ID, ASK_ACTION_QUERY } = await import("./ask-action-links");
+    expect(ASK_ACTION_QUERY.item).toBe(ASK_ITEM_ID);
+  });
+});

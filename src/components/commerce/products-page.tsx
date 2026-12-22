@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { PackageSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -131,10 +132,12 @@ function ProductsBody() {
   const costWorked = costRead === "worked";
   const costFormat = useCostFormat();
   const [, setApiPage] = useUrlParam("page", "1");
+  const router = useRouter();
+  const pathname = usePathname() ?? "";
+  const params = useSearchParams();
   const [item, setItem] = useUrlParam("item", "");
   // `?fix=details|seo` with `?item=`: an Ask answer's "Fix description with AI" button lands on that product's fix, price shown.
   const [fixRaw] = useUrlParam("fix", "");
-  const [landedOn] = useState(item);
   const fix: FixIntent | null = fixRaw === "details" || fixRaw === "seo" ? fixRaw : null;
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(1);
@@ -173,6 +176,13 @@ function ProductsBody() {
   // A link to a product that is not on the page loaded (an Ask answer's button): read that one product by id, in the same scope, and open it.
   const inPage = items.some((i) => i.productId === item);
   const single = useCommerceProduct(item, !!item && !!query.data && !inPage);
+  // `?fix=` is used once: the fix panel asks for its price and the intent leaves the address, so reopening the product does not fire it again.
+  const clearFix = useCallback(() => {
+    const p = new URLSearchParams(params?.toString() ?? "");
+    p.delete("fix");
+    const q = p.toString();
+    router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
+  }, [params, router, pathname]);
   const counts = useMemo(() => productCounts(items), [items]);
   const missing = useMemo(() => missingCostItems(items, costRead), [items, costRead]);
   const rows = useMemo(() => {
@@ -326,7 +336,12 @@ function ProductsBody() {
         </div>
 
         {selected ? (
-          <ListingCard item={selected} visibility={ready ? byProduct.get(selected.productId) : undefined} price={money(selected.priceMinor, selected.currency)} costRead={costRead} fix={selected.productId === landedOn ? fix : null} onClose={() => setItem("")} />
+          <ListingCard item={selected} visibility={ready ? byProduct.get(selected.productId) : undefined} price={money(selected.priceMinor, selected.currency)} costRead={costRead} fix={fix} onFixUsed={clearFix} onClose={() => setItem("")} />
+        ) : item && !inPage && (single.isError || (single.isSuccess && !single.data?.items.some((i) => i.productId === item))) ? (
+          <div role="alert" data-slot="product-not-opened" className="flex flex-col items-start gap-2 rounded-lg border p-4 text-sm">
+            <span>We couldn&apos;t open that product.</span>
+            <Button size="sm" variant="outline" onClick={() => void single.refetch()}>Retry</Button>
+          </div>
         ) : (
           <div className="hidden rounded-lg border border-dashed p-4 text-sm text-muted-foreground lg:block">Pick a product to see what to fix on its listing.</div>
         )}
@@ -405,7 +420,7 @@ function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility
   );
 }
 
-function ListingCard({ item, visibility, price, costRead, fix, onClose }: { item: CatalogItem; visibility: ProductRow | undefined; price: string; costRead: CostRead; fix?: FixIntent | null; onClose: () => void }) {
+function ListingCard({ item, visibility, price, costRead, fix, onFixUsed, onClose }: { item: CatalogItem; visibility: ProductRow | undefined; price: string; costRead: CostRead; fix?: FixIntent | null; onFixUsed?: () => void; onClose: () => void }) {
   const pct = listingPct(item.health.qualityScore);
   const v = visibility ? stateLabel(String(visibility.state ?? "")) : null;
   return (
@@ -438,7 +453,7 @@ function ListingCard({ item, visibility, price, costRead, fix, onClose }: { item
           ))}
         </ul>
       )}
-      {item.sourceProductId ? <FixListing key={item.productId} productId={item.sourceProductId} intent={fix ?? null} /> : null}
+      {item.sourceProductId ? <FixListing key={item.productId} productId={item.sourceProductId} intent={fix ?? null} {...(onFixUsed ? { onIntentUsed: onFixUsed } : {})} /> : null}
       <div className="flex flex-wrap gap-1.5">
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/stock">Stock</Link></Button>
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/pricing">Pricing</Link></Button>

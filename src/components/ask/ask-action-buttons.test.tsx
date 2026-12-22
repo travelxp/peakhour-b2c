@@ -65,4 +65,37 @@ describe("Ask markdown safety net", () => {
     expect(hrefs).toContain("/dashboard/commerce/catalog");
     expect(hrefs.filter((h) => h === "/dashboard/inbox")).toHaveLength(1);
   });
+  const hrefsOf = async (md: string) => {
+    m = await mount(<MessageView {...base} message={msg([text(md)])} />);
+    await new Promise((r) => setTimeout(r, 50));
+    const root = m.container.querySelector('[data-slot="ask-markdown"]')!;
+    return { root, hrefs: [...root.querySelectorAll("a")].map((a) => a.getAttribute("href")) };
+  };
+  it("leaves paths inside link text, link destinations, inline code and fences alone", async () => {
+    const md = [
+      "[go to /dashboard/inbox](/dashboard/leads)",
+      "",
+      "`/dashboard/inbox`",
+      "",
+      "~~~",
+      "/dashboard/inbox",
+      "~~~",
+      "",
+      "    /dashboard/leads",
+      "",
+      "```",
+      "/dashboard/calendar",
+    ].join("\n");
+    const { root, hrefs } = await hrefsOf(md);
+    expect(hrefs).toEqual(["/dashboard/leads"]);
+    expect(root.querySelectorAll("code").length).toBeGreaterThanOrEqual(3);
+  });
+  it("stops the link before trailing . : ~ and links only allowlisted paths", async () => {
+    const { hrefs } = await hrefsOf("Open /dashboard/inbox. Then /dashboard/leads: and /dashboard/calendar~ but not /dashboard/settings/team or /dashboard/billing.");
+    expect(hrefs).toEqual(["/dashboard/inbox", "/dashboard/leads", "/dashboard/calendar"]);
+  });
+  it("does not link a path with a disallowed query (phone-number-like item)", async () => {
+    const { hrefs } = await hrefsOf("See /dashboard/inbox?item=whatsapp:1055:919876543210 now.");
+    expect(hrefs).toEqual([]);
+  });
 });
