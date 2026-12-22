@@ -54,9 +54,10 @@ const SUMMARY_KEY = "commerce-summary";
 
 export function useCommerceRecommendations() {
   const store = useActiveStore();
-  const { isAuthenticated, org } = useAuth();
+  const { isAuthenticated, org, business } = useAuth();
   return useQuery<RecommendationPage>({
-    queryKey: [RECS_KEY, org?._id ?? null, store.merchantId ?? null],
+    // ★the business is in the key: a switch of business must never show the last one's ideas
+    queryKey: [RECS_KEY, org?._id ?? null, business?._id ?? null, store.merchantId ?? null],
     queryFn: () =>
       api.get<RecommendationPage>(store.path("/v1/commerce/recommendations?status=pending")),
     enabled: isAuthenticated && !!org?._id,
@@ -66,13 +67,26 @@ export function useCommerceRecommendations() {
   });
 }
 
+/** The ONE pending recommendation a link names (`?item=`), by id, so one beyond the first page of Campaign ideas still opens. An empty answer is "not pending / not this store's", not a failure. */
+export function useRecommendation(id: string | null, enabled: boolean) {
+  const store = useActiveStore();
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<RecommendationPage>({
+    queryKey: [RECS_KEY, org?._id ?? null, business?._id ?? null, store.merchantId ?? null, "one", id],
+    queryFn: () => api.get<RecommendationPage>(store.path(`/v1/commerce/recommendations?status=pending&id=${encodeURIComponent(id as string)}`)),
+    enabled: enabled && !!id && isAuthenticated && !!org?._id && !!business?._id,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
 export type RecommendationDecision = "approve" | "reject";
 
 export function useDecideRecommendation() {
   const store = useActiveStore();
   const qc = useQueryClient();
-  const { org } = useAuth();
-  const recsKey = [RECS_KEY, org?._id ?? null, store.merchantId ?? null];
+  const { org, business } = useAuth();
+  const recsKey = [RECS_KEY, org?._id ?? null, business?._id ?? null, store.merchantId ?? null];
 
   return useMutation({
     mutationFn: ({
