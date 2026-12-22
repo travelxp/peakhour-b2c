@@ -8,7 +8,6 @@ import { toast } from "sonner";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { PriceButton } from "@/components/console/price-button";
-import { StatusPill } from "@/components/console/status-pill";
 import { TabsStrip, type TabItem } from "@/components/console/tabs-strip";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
@@ -23,9 +22,10 @@ import { useCommerceRecommendations } from "@/hooks/use-commerce-recommendations
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import { CAMPAIGN_IDEA_TYPES, IDEAS_NOT_AVAILABLE, ideasAnswerNotice, ideasFailureNotice, isEndedOffer, parseTab, skipHeadline, skipNotice, type IdeasNotice, type OffersData } from "@/lib/api/commerce-offers";
+import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
+import { CAMPAIGN_IDEA_TYPES, IDEAS_NOT_AVAILABLE, endedWithin, ideasAnswerNotice, ideasFailureNotice, isEndedOffer, parseTab, skipHeadline, skipNotice, type IdeasNotice, type OffersData } from "@/lib/api/commerce-offers";
 
-/** The header: the Offers Engine switch lives on this page (moved from Pricing), so its button says the state and jumps to it; then "Get campaign ideas", priced on the button. */
+/** The header: "Describe your own offer" (opens the composer) and "Get campaign ideas", priced on the button. The Offers Engine switch is its own card on the page. */
 export function OffersHeaderActions() {
   const { business } = useAuth();
   const store = useActiveStore();
@@ -34,19 +34,12 @@ export function OffersHeaderActions() {
 }
 
 function HeaderInner() {
-  const engine = useOffersEngine();
-  const on = engine.data ? engine.data.offersEngine === "on" : null;
   return (
     <div className="flex flex-col items-end gap-1.5 max-sm:items-start">
       <div className="flex flex-wrap items-center gap-2">
-        {engine.data && (
-          <Button asChild variant="outline">
-            <Link href="#offers-engine">
-              Offers Engine
-              {on !== null && <StatusPill tone={on ? "ok" : "med"}>{on ? "On" : "Off"}</StatusPill>}
-            </Link>
-          </Button>
-        )}
+        <Button asChild variant="outline">
+          <Link href="?tab=describe" scroll={false}>Describe your own offer</Link>
+        </Button>
         <GetCampaignIdeas />
       </div>
     </div>
@@ -154,6 +147,7 @@ function OffersContent() {
 function Loaded({ data }: { data: OffersData }) {
   const params = useSearchParams();
   const tab = parseTab(params?.get("tab"));
+  const [showAllEnded, setShowAllEnded] = useState(false);
   const recs = useCommerceRecommendations();
   const access = useCommerceAccess();
   const canDecide = data.canDecide && access.canDecide;
@@ -164,14 +158,17 @@ function Loaded({ data }: { data: OffersData }) {
     [recs.data, waitingIds],
   );
   const running = data.offers.filter((o) => !isEndedOffer(o));
-  const ended = data.offers.filter(isEndedOffer);
+  const allEnded = data.offers.filter(isEndedOffer);
+  // Ended starts with the last 30 days; the rest is one press away, never hidden
+  const recentEnded = endedWithin(allEnded, COMMERCE_WINDOW_DAYS);
+  const ended = showAllEnded ? allEnded : recentEnded;
 
   const tabs: TabItem[] = [
     { key: "waiting", label: "Ideas waiting", count: data.waiting.length },
     { key: "running", label: "Running", count: running.length },
     // a failed read of the ideas is "?", never 0
     { key: "campaign", label: "Campaign ideas", count: recs.isError ? "?" : recs.isPending ? "…" : campaignIdeas.length },
-    { key: "ended", label: "Ended", count: ended.length },
+    { key: "ended", label: showAllEnded ? "Ended" : `Ended, last ${COMMERCE_WINDOW_DAYS} days`, count: ended.length },
     { key: "describe", label: "Describe your own" },
   ];
 
@@ -179,9 +176,19 @@ function Loaded({ data }: { data: OffersData }) {
     <div className="flex flex-col gap-4">
       <SkipBanner skip={data.engineSkip} timezone={data.timezone} />
       <TabsStrip tabs={tabs} pinnedTitle="Offers" label="Offers sections" />
-      {tab === "waiting" && <WaitingIdeas ideas={data.waiting} codeWriting={data.codeWriting} canDecide={canDecide} />}
+      {tab === "waiting" && <WaitingIdeas ideas={data.waiting} codeWriting={data.codeWriting} canDecide={canDecide} timezone={data.timezone} />}
       {tab === "running" && <OfferList offers={running} ended={false} canDecide={canDecide} codeWriting={data.codeWriting} timezone={data.timezone} />}
-      {tab === "ended" && <OfferList offers={ended} ended canDecide={canDecide} codeWriting={data.codeWriting} timezone={data.timezone} />}
+      {tab === "ended" && (
+        <>
+          <p className="text-micro text-muted-foreground" data-slot="ended-window">
+            {showAllEnded ? "Showing every offer that has ended." : `Showing offers that ended in the last ${COMMERCE_WINDOW_DAYS} days.`}
+            {allEnded.length > recentEnded.length && (
+              <> <button type="button" className="underline underline-offset-2" onClick={() => setShowAllEnded((v) => !v)}>{showAllEnded ? `Show the last ${COMMERCE_WINDOW_DAYS} days` : `Show all ${allEnded.length}`}</button></>
+            )}
+          </p>
+          <OfferList offers={ended} ended canDecide={canDecide} codeWriting={data.codeWriting} timezone={data.timezone} />
+        </>
+      )}
       {tab === "describe" && <OfferComposer />}
       {tab === "campaign" &&
         (recs.isError ? (

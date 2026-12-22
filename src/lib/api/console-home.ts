@@ -62,7 +62,7 @@ export interface NeedsYouWire {
 
 export const getNeedsYou = () => api.get<NeedsYouWire>("/v1/needs-you");
 
-export type WorkLogKindWire = "job" | "ledger" | "published" | "drafted" | "lead" | "resolved" | "review_reply" | "action" | "scheduled";
+export type WorkLogKindWire = "job" | "ledger" | "published" | "drafted" | "lead" | "resolved" | "review_reply" | "action" | "scheduled" | "review_ask" | "plan_change" | "presence_change";
 
 export interface WorkLogEntryWire {
   id: string;
@@ -76,6 +76,8 @@ export interface WorkLogEntryWire {
   outcome: "done" | "failed";
   /** A collapsed row ("Checked your sources · 12 times today"): the runs it stands for. */
   count?: number;
+  /** True only where an AI draft was actually charged for this item (a post Peakhour wrote by itself). Absent for a hand-written post. */
+  writingCharged?: boolean;
 }
 
 export interface WorkLogSummaryRowWire {
@@ -118,6 +120,53 @@ export function getWorkLog(args: { pillar?: WirePillar; days?: number; limit?: n
   if (args.cursor) params.cursor = args.cursor;
   return api.get<WorkLogPageWire>("/v1/work-log", params);
 }
+
+// ── Activity (view=activity) ────────────────────────────────────────────────────────────────────
+
+export type ActivityStatusWire = "done" | "failed" | "cancelled";
+export type ActivityByWire = "peakhour" | "person";
+export type JobFailureCauseWire = "peaks" | "busy" | "connection" | "timeout" | "notfound" | "invalid" | "ours";
+
+export interface ActivityFailureWire {
+  what: string;
+  cause: JobFailureCauseWire;
+  fix: { kind: "reconnect" | "add_peaks" | "open" | "none"; href: string | null };
+  retry: { state: "available" | "running" | "finished" | "unavailable"; jobId?: string; startedAt?: string };
+}
+
+export interface ActivityEntryWire extends Omit<WorkLogEntryWire, "outcome"> {
+  outcome: ActivityStatusWire;
+  by?: ActivityByWire;
+  byName?: string;
+  stoppedByName?: string;
+  /** Peaks actually charged (nearest 5). 0 = free or not charged. Absent = not known. */
+  peaks?: number;
+  jobId?: string;
+  failure?: ActivityFailureWire;
+}
+
+export interface ActivityPageWire {
+  entries: ActivityEntryWire[];
+  nextCursor: string | null;
+  days: number;
+  failedSources: WorkLogKindWire[];
+  generatedAt: string;
+}
+
+export interface UpkeepSummaryWire {
+  total: number;
+  rows: Array<{ kind: string; title: string; meta: string; count: number; href: string | null }>;
+  days: number;
+  generatedAt: string;
+}
+
+export interface ActivityQuery {
+  pillar?: WirePillar;
+  status?: ActivityStatusWire;
+  by?: ActivityByWire;
+  days?: number;
+}
+
 
 export interface SalesFigureWire {
   valueMinor: number;

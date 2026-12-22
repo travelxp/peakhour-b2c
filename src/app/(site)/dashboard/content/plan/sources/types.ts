@@ -26,6 +26,9 @@ export type SourceStatus = "active" | "suggested" | "rejected" | "inactive";
 
 export type SourceOrigin = "user_suggested" | "ai_suggested";
 
+/** What a source is used for: "news" feeds the News tab's group, "own" is the merchant's own words and the people they follow (mig 3140; the api fills it in for older rows). */
+export type SourceRole = "news" | "own";
+
 export type FetchFrequency = "hourly" | "daily" | "weekly" | "manual";
 
 export type FetchIssueKind =
@@ -84,6 +87,10 @@ export interface TrustedSource {
   updatedAt?: string;
   acceptedAt?: string;
   rejectedAt?: string;
+  /** Who turned it down: "user" (the merchant) or "ops" (a Peakhour takedown). Absent on a source that was never turned down. */
+  rejectedBy?: "user" | "ops" | null;
+  /** The api's answer to "may the merchant bring this back?" (set on a turned-down source, and on a paused one that still carries a turn-down). The page offers no button the api would refuse. */
+  canBringBack?: boolean;
   inactivatedAt?: string | null;
   /** "fetch_failing" = we paused it because we could not reach it. */
   inactiveReason?: "fetch_failing" | "user" | null;
@@ -95,6 +102,10 @@ export interface TrustedSource {
   rejectionReason?: string;
   suggestedReason?: string;
   metadata?: TrustedSourceMetadata;
+  /** The group it sits in (the api names it for every row, from sourceRole or the type). */
+  role?: SourceRole;
+  /** False when Peakhour has no reader for this kind of source yet (Instagram, YouTube, newsletters, podcasts, files): it is saved, not read. Absent from an older api: read as true. */
+  readable?: boolean;
 }
 
 export interface ListResponse {
@@ -108,6 +119,7 @@ export interface CreateSourceInput {
   displayName: string;
   fetchFrequency?: FetchFrequency;
   metadata?: TrustedSourceMetadata;
+  sourceRole?: SourceRole;
   /**
    * Lifecycle the row should land in. Defaults to "active" — the
    * Manual / Bulk / OPML tabs omit this entirely so they continue to
@@ -155,28 +167,6 @@ export interface PatchSourceInput {
   rejectionReason?: string;
   displayName?: string;
   fetchFrequency?: FetchFrequency;
+  sourceRole?: SourceRole;
   metadata?: TrustedSourceMetadata;
 }
-
-/**
- * UI labels for source types. Kept here (not in the API helper) so
- * copy lives next to the components that render it. Map keyed by the
- * exact schema-enum string to make bad keys a TS error.
- */
-export const SOURCE_TYPE_LABEL: Record<SourceType, string> = {
-  website: "Website",
-  rss: "RSS feed",
-  x_handle: "X handle",
-  instagram_handle: "Instagram handle",
-  youtube_channel: "YouTube channel",
-  newsletter: "Newsletter",
-  podcast: "Podcast",
-  uploaded_doc: "Uploaded document",
-};
-
-export const FETCH_FREQUENCY_LABEL: Record<FetchFrequency, string> = {
-  hourly: "Hourly",
-  daily: "Daily",
-  weekly: "Weekly",
-  manual: "Manual",
-};

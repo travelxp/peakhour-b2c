@@ -194,3 +194,53 @@ export function windowText(w: { from: string; to: string }): string {
 }
 
 export const countText = (n: number): string => n.toLocaleString("en-IN");
+
+
+/** `GET /v1/meta/whatsapp/number-health`: Meta's view of the business's own number, read at most every 6 hours and kept on the connection. */
+export interface NumberHealth {
+  connected: true;
+  state: "ok" | "checking";
+  quality: "GREEN" | "YELLOW" | "RED" | null;
+  tier: string | null;
+  /** Customers the number may start a chat with in 24 hours; null when Meta does not say, or there is no limit. */
+  dailyLimit: number | null;
+  unlimited: boolean;
+  nameStatus: string | null;
+  /** Meta flagged the number and has not lifted it. */
+  flagged: boolean;
+  checkedAt: string | null;
+  /** Peakhour could not ask Meta just now, so this is the last answer. */
+  refreshFailed: boolean;
+}
+
+const QUALITY_WORD = { GREEN: "High", YELLOW: "Medium", RED: "Low" } as const;
+const QUALITY_MEANING = {
+  GREEN: "Customers are not blocking or reporting your messages.",
+  YELLOW: "Some customers are blocking or reporting your messages. Send fewer promos until it recovers.",
+  RED: "Many customers are blocking or reporting your messages. Meta may cut your limit or stop the number.",
+} as const;
+const NAME_WORD: Record<string, string> = { APPROVED: "Name approved by Meta", PENDING_REVIEW: "Name is with Meta for review", DECLINED: "Meta declined the name", EXPIRED: "Name approval expired" };
+
+/** The "Health of your number" tile in plain words. Pure. */
+export function healthText(h: NumberHealth, now: Date = new Date()): { value: string; source: string } {
+  const value = h.quality ? QUALITY_WORD[h.quality] : "Not rated yet";
+  const limit = h.unlimited ? "No daily limit" : h.dailyLimit !== null ? `Up to ${new Intl.NumberFormat("en-IN").format(h.dailyLimit)} customers a day` : "Meta does not show the daily limit";
+  const parts = [
+    h.flagged ? "Meta has flagged this number." : null,
+    h.quality ? QUALITY_MEANING[h.quality] : "Meta rates a number once it has sent enough messages.",
+    `${limit}.`,
+    h.nameStatus && NAME_WORD[h.nameStatus] ? `${NAME_WORD[h.nameStatus]}.` : null,
+    h.refreshFailed && h.checkedAt ? `Meta could not be asked just now. Last checked ${checkedWhen(h.checkedAt, now)}.` : null,
+  ];
+  return { value, source: parts.filter(Boolean).join(" ") };
+}
+
+function checkedWhen(iso: string, now: Date): string {
+  const hours = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 3_600_000));
+  return hours < 1 ? "less than an hour ago" : hours < 48 ? `${hours} ${hours === 1 ? "hour" : "hours"} ago` : `${Math.round(hours / 24)} days ago`;
+}
+
+/** The store rows of Connection settings: storefronts only (a marketplace shop has no domain), "Shopify" or "WooCommerce" by name. */
+export function storeRows(stores: ReadonlyArray<{ merchantId: string; platform: string; shopDomain: string | null }>): Array<{ id: string; domain: string; platformName: string }> {
+  return stores.filter((s) => !!s.shopDomain).map((s) => ({ id: s.merchantId, domain: s.shopDomain!, platformName: s.platform === "woocommerce" ? "WooCommerce" : "Shopify" }));
+}

@@ -35,8 +35,26 @@ export interface Job {
   failureReason?: string;
   /** A failed job only: the Peaks it was charged after any refund (0 = nothing kept). */
   chargedPeaks?: number;
-  /** A failed job only: true when it can be run again from here (the api starts it as a new task). */
+  /** A failed job only: true when it can be run again from here (the api starts it as a new task). False once it was tried again. */
   retryable?: boolean;
+  /** A failed job only: why, as a code, and the fix that matches it (Reconnect, Add Peaks, Open the page). */
+  failureCause?: "peaks" | "busy" | "connection" | "timeout" | "notfound" | "invalid" | "ours";
+  fix?: { kind: "reconnect" | "add_peaks" | "open" | "none"; href: string | null };
+  /** A failed job only: the job its one Try again started. */
+  retriedJobId?: string;
+  /** Which pillar the job belongs to (the Activity filter). */
+  pillar?: string;
+  /** Routine upkeep: Activity counts it under "Behind the scenes", never as work that is running. */
+  routine?: boolean;
+  /** Who started it: a person, or Peakhour (a schedule or a plan). `byName` is the person's name when it could be read. */
+  by?: "peakhour" | "person";
+  byName?: string;
+  /** The job's price in Peaks (nearest 5), when a Peaks hold carries it. A stopped job is still charged this. */
+  peaks?: number;
+  /** What pressing Stop charges now (nearest 5): the full price once the job has started, 0 while it has not. Only for queued and running jobs. */
+  stopCharges?: number;
+  /** A running job that cannot stop part-way (one atom of work): Stop does not interrupt it, it finishes and is charged. */
+  stopFinishes?: boolean;
 }
 
 export interface JobChild {
@@ -152,9 +170,10 @@ export function useEnqueueJob() {
 export function useRetryJob() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.post<{ jobId: string }>(`/v1/jobs/${id}/retry`, {}),
+    mutationFn: (id: string) => api.post<{ jobId: string; alreadyStarted?: boolean }>(`/v1/jobs/${id}/retry`, {}),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: jobsKeys.all });
+      queryClient.invalidateQueries({ queryKey: ["activity"] });
     },
   });
 }
@@ -213,6 +232,7 @@ export function useCancelJob() {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: jobsKeys.all });
+      queryClient.invalidateQueries({ queryKey: ["activity"] });
     },
   });
 }

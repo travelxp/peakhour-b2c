@@ -36,13 +36,14 @@ export function activeTabKey(tabs: TabItem[], pathname: string, tabParam: string
  * the left and a shadow. Sub-pages of a pillar belong in the sidebar, not here (rule E7).
  * Example: `<TabsStrip pinnedTitle="Campaigns" tabs={[{key:"list",label:"Campaigns"},{key:"audiences",label:"Audiences"}]} />`
  */
-export function TabsStrip({ tabs, pinnedTitle, label = "Page sections", className }: { tabs: TabItem[]; pinnedTitle?: string; label?: string; className?: string }) {
+export function TabsStrip({ tabs, pinnedTitle, label = "Page sections", className, activeKey }: { tabs: TabItem[]; pinnedTitle?: string; label?: string; className?: string; activeKey?: string }) {
   const pathname = usePathname() ?? "";
   const params = useSearchParams();
   const router = useRouter();
   const sentinel = React.useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = React.useState(false);
-  const active = activeTabKey(tabs, pathname, params?.get("tab") ?? null);
+  // a page that resolves an older `?tab=` name itself passes the answer, so the strip never draws the old name's tab for a frame
+  const active = activeKey && tabs.some((t) => t.key === activeKey) ? activeKey : activeTabKey(tabs, pathname, params?.get("tab") ?? null);
 
   React.useEffect(() => {
     const el = sentinel.current;

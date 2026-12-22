@@ -19,7 +19,7 @@ export default function Page() {
         actions={
           <WhenStore>
             <Button asChild>
-              <Link href="/dashboard/commerce/promos?new=1">New promo</Link>
+              <Link href="/dashboard/commerce/promos?item=new">Write my own</Link>
             </Button>
           </WhenStore>
         }

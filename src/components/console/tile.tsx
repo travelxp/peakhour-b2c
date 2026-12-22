@@ -9,6 +9,8 @@ export interface TileDelta {
   tone: DeltaTone;
   /** Words after it, usually the window's `compareLabel` ("vs prior 28 days"). */
   vs?: string;
+  /** Overrides the arrow, which follows the tone (good up, bad down). A number that fell and is better says "▼" with a good tone. */
+  arrow?: "▲" | "▼" | "–";
   /** What a screen reader hears after the delta; defaults from the tone ("better", "worse", "no change"). Pass "" when the delta is not a change (a "5,000 left" line). */
   srWord?: string;
 }
@@ -52,7 +54,7 @@ export function Tile({ label, value, unit, delta, source, href, na, className }:
       )}
       {delta && !na && (
         <span className={cn("text-micro", TONE_CLASS[delta.tone])} data-tone={delta.tone}>
-          <span aria-hidden>{ARROW[delta.tone]} </span>
+          <span aria-hidden>{delta.arrow ?? ARROW[delta.tone]} </span>
           {delta.value}
           {delta.vs ? ` ${delta.vs}` : ""}
           {(delta.srWord ?? TONE_WORD[delta.tone]) ? <span className="sr-only"> ({delta.srWord ?? TONE_WORD[delta.tone]})</span> : null}

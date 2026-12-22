@@ -13,6 +13,9 @@ import {
   productCounts,
   productsCsv,
   promoCounts,
+  promoItems,
+  promoKey,
+  sentInWindow,
   rateOf,
   reviewCounts,
   starsWords,
@@ -128,10 +131,31 @@ describe("reviews", () => {
 });
 
 describe("promos", () => {
-  const items = [promo("d", "scheduled"), promo("s", "sent"), promo("x", "sending"), promo("c", "cancelled")];
-  it("holds scheduled apart and keeps the rest as sent", () => {
-    expect(promoCounts(items)).toEqual({ all: 4, scheduled: 1, sent: 3 });
-    expect(filterPromos(items, "scheduled", "").map((b) => b.id)).toEqual(["d"]);
+  const draft = (id: string, updatedAt: string, kind = "all_opted_in") => ({ id, name: `Draft ${id}`, templateName: "t", language: "en", bodyParams: [], audience: { kind }, scheduledFor: null, createdAt: updatedAt, updatedAt });
+  const rows = [promo("d", "scheduled"), promo("s", "sent"), promo("x", "sending"), promo("c", "cancelled")];
+  const items = promoItems([draft("old", "2026-12-01T00:00:00Z"), draft("new", "2026-12-05T00:00:00Z", "cod_buyers")], rows);
+  it("lists drafts first, newest save first, then the promos", () => {
+    expect(items.map((i) => i.key)).toEqual(["draft:new", "draft:old", "promo:d", "promo:s", "promo:x", "promo:c"]);
+    expect(promoKey("promo", "s")).toBe("promo:s");
+  });
+  it("counts All, Drafts, Scheduled and Sent; sending and cancelled stay under Sent", () => {
+    expect(promoCounts(items)).toEqual({ all: 6, drafts: 2, scheduled: 1, sent: 3 });
+    expect(filterPromos(items, "scheduled", "").map((i) => i.key)).toEqual(["promo:d"]);
+    expect(filterPromos(items, "drafts", "").map((i) => i.key)).toEqual(["draft:new", "draft:old"]);
+  });
+  it("searches by name and narrows by audience in More filters", () => {
+    expect(filterPromos(items, "all", "draft o").map((i) => i.key)).toEqual(["draft:old"]);
+    expect(filterPromos(items, "all", "", "cod_buyers").map((i) => i.key)).toEqual(["draft:new"]);
+    expect(filterPromos(items, "sent", "", "cod_buyers")).toEqual([]);
+  });
+  it("puts a promo in the results table only while it falls inside the last 30 days", () => {
+    const now = new Date("2026-12-21T00:00:00Z");
+    expect(sentInWindow({ status: "sent", startedAt: "2026-12-01T00:00:00Z" }, now)).toBe(true);
+    expect(sentInWindow({ status: "sending", startedAt: "2026-11-22T00:00:00Z" }, now)).toBe(true);
+    expect(sentInWindow({ status: "sent", startedAt: "2026-11-20T00:00:00Z" }, now)).toBe(false);
+    expect(sentInWindow({ status: "scheduled", startedAt: null }, now)).toBe(false);
+    expect(sentInWindow({ status: "cancelled", startedAt: "2026-12-10T00:00:00Z" }, now)).toBe(false);
+    expect(sentInWindow({ status: "sent", startedAt: null }, now)).toBe(false);
   });
   it("never prints 0% for nothing sent", () => {
     expect(rateOf(0, 0)).toBe("?");

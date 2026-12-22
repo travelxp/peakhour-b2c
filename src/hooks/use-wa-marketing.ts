@@ -85,6 +85,12 @@ export interface BroadcastDraft {
   bodyParams: string[];
   audience: Audience;
   scheduledFor: string | null;
+  /** PROMOAI: what produced the promo (a suggestion's kind and angle, and the hour it goes), so the learning card can compare. */
+  promo?: { suggestionId?: string; kind: string; angle: string; sendHour: number };
+  /** PROMOAI: also send, later, to shoppers the limit or a cart reminder leaves out now. */
+  sendLater?: boolean;
+  /** PROMOAI: the offer a promo is about; the create checks that it is live. */
+  offerCampaignId?: string;
 }
 
 export function useSaveWaSettings() {
@@ -105,9 +111,14 @@ export function useCreateBroadcast() {
   const qc = useQueryClient();
   const { store } = useScope();
   return useMutation({
-    mutationFn: (args: { draft: BroadcastDraft; expectedAudienceSize: number }) =>
-      api.post<{ id: string; audienceSize: number; duplicate: boolean }>(store.path(`${BASE}/broadcasts`), { ...args.draft, confirm: true, expectedAudienceSize: args.expectedAudienceSize }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: [WA_KEY] }),
+    // `draftId`: the saved draft this promo was written from. The api removes it in the same call, so a second sendable copy never stays behind.
+    mutationFn: (args: { draft: BroadcastDraft; expectedAudienceSize: number; draftId?: string }) =>
+      api.post<{ id: string; audienceSize: number; duplicate: boolean; draftRemoved?: boolean }>(store.path(`${BASE}/broadcasts`), { ...args.draft, confirm: true, expectedAudienceSize: args.expectedAudienceSize, ...(args.draftId ? { draftId: args.draftId } : {}) }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: [WA_KEY] });
+      // the drafts list lives under the Commerce console's key (use-commerce-console CONSOLE_KEY)
+      void qc.invalidateQueries({ queryKey: ["commerce-console", "drafts"] });
+    },
   });
 }
 

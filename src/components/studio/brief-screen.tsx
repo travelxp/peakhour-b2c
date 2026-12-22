@@ -12,7 +12,7 @@ import { usePeaksLeft } from "@/components/studio/studio-quote";
 import { BRAND_KIT_QUERY_KEY, getBrandKit } from "@/lib/api/brand-kit";
 import { ApiError } from "@/lib/api";
 import type { PlanIdea, PostFormat, PostIdea } from "@/lib/api/creative";
-import type { BriefBody, BriefPatch, BriefWarning, PreviewCount } from "@/lib/api/creative-studio";
+import type { BriefBody, BriefPatch, BriefUse, BriefWarning, PreviewCount } from "@/lib/api/creative-studio";
 import {
   useCreateBrief,
   useConnectedChannels,
@@ -24,6 +24,7 @@ import {
   useStudioAbilities,
 } from "@/hooks/use-studio-flow";
 import { usePostIdeas, useStudioAvailability, useStudioPrefs } from "@/hooks/use-studio";
+import { useMemory } from "@/hooks/use-studio-memory";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_CHANNELS } from "@/lib/studio-publish";
 import {
@@ -63,9 +64,20 @@ interface Form {
   noAiPeople: boolean | undefined;
   /** Words only: the platform the words are written for; null while none is chosen. */
   platform: string | null;
+  /** Picture only: where it will be used; null until chosen. */
+  use: BriefUse | null;
+  /** Picture with no product only: the Drive photo it takes its look from. */
+  reference: { mediaId: string; name?: string; url?: string } | null;
 }
 
-const emptyForm = (kind: Form["kind"] = "image"): Form => ({ kind, productIds: [], titles: {}, photos: {}, line: "", scene: "", language: "en", format: "feed", count: 4, noAiPeople: undefined, platform: null });
+/** The api refused the reference in plain words (404 gone, 422 not a photo or too big, 409 not offered yet): the words are the merchant's to read, the rest of the plan stands. */
+export function refusedReference(e: unknown, hasReference: boolean): boolean {
+  if (!hasReference || !(e instanceof ApiError)) return false;
+  if ((e.details as { reason?: string } | undefined)?.reason === "REFERENCE_COMING_SOON") return true;
+  return (e.status === 404 || e.status === 422) && /reference/i.test(e.message);
+}
+
+const emptyForm = (kind: Form["kind"] = "image"): Form => ({ kind, productIds: [], titles: {}, photos: {}, line: "", scene: "", language: "en", format: "feed", count: 4, noAiPeople: undefined, platform: null, use: null, reference: null });
 
 /**
  * The plan screen (UX spec S3). Where the plan comes from: `?idea=` (an idea of today), `?products=a,b` (a catalog row) or nothing (from
@@ -79,6 +91,8 @@ export function BriefScreen({
   embeddedIdeaId,
   planIdea,
   free,
+  scratchFields,
+  scratchGone,
   pendingAction = null,
   onActionDone,
   onProductsChange,
@@ -87,6 +101,10 @@ export function BriefScreen({
   planIdea?: PlanIdea;
   /** Make's "A product" and "Start from scratch": one blank plan the merchant fills in (products optional); switching between the two keeps it. */
   free?: boolean;
+  /** Make's "Start from scratch": offer "Where will you use it?" and "Add a reference" while the plan has no product. */
+  scratchFields?: boolean;
+  /** The page has really moved to Make's "A product" start: the plan lets its use and reference go (once, in that same update). Viewing "An idea" or the other kind is NOT this. */
+  scratchGone?: boolean;
   /**
    * One thing the page asked of this brief by a real press (never by a restored pick): "openPicker" opens the product picker when the plan has no product,
    * "changeProducts" opens it always, "focusScene" focuses the description box. Done once the plan is on screen, then `onActionDone` clears it.
@@ -116,6 +134,10 @@ export function BriefScreen({
   const images = useProductImages();
   const left = usePeaksLeft();
   const brandKit = useQuery({ queryKey: BRAND_KIT_QUERY_KEY, queryFn: getBrandKit, staleTime: 5 * 60 * 1000, retry: false });
+  // What already shapes the pictures (free reads Studio already makes elsewhere): a failed read leaves the chips out, never a "0".
+  const memory = useMemory();
+  const memoryFirst = memory.data?.pages[0];
+  const alsoUsing = { taste: memoryFirst ? (memoryFirst.totalLines ?? null) : null, rules: brandKit.data ? (brandKit.data.effective.rules?.length ?? 0) : null };
   const brandEmpty = !!brandKit.data && brandKit.data.effective.colors.length === 0 && brandKit.data.effective.logos.length === 0;
 
   const idea: PostIdea | undefined = ideaId ? ideas.data?.ideas.find((i) => i.id === ideaId) : undefined;
@@ -128,6 +150,7 @@ export function BriefScreen({
   /** A saved plan was just read into the form: what the api holds is that form, so it is adopted as saved before anything is sent. */
   const [hydrated, setHydrated] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [referenceNote, setReferenceNote] = useState<string | null>(null);
   /** The plan a save failed for: not sent again on a loop, and the price and the button wait until a save works. */
   const [failedSnapshot, setFailedSnapshot] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -176,9 +199,17 @@ export function BriefScreen({
         count: v.brief.count >= 2 && v.brief.count <= 6 ? (v.brief.count as PreviewCount) : 4,
         noAiPeople: undefined,
         platform: v.brief.platform ?? null,
+        use: v.brief.use ?? null,
+        // a reference whose file has left the Drive is not shown as chosen: the plan says so and the merchant picks another
+        reference: v.brief.referenceMediaId && !v.reference?.gone ? { mediaId: v.brief.referenceMediaId, ...(v.reference?.name ? { name: v.reference.name } : {}), ...(v.reference?.thumbUrl ? { url: v.reference.thumbUrl } : {}) } : null,
       });
       setServerNoAi(v.brief.noAiPeople);
       setServerPlatform(v.brief.platform ?? null);
+      if (v.reference?.gone) {
+        setReferenceNote(STUDIO_COPY.brief.scratch.referenceGone);
+        setGoneReference(true);
+      }
+      setScratchSeen(!!(v.brief.use || v.brief.referenceMediaId));
       setWarnings(v.warnings);
       setHydrated(true);
       setInitialised(true);
@@ -241,6 +272,24 @@ export function BriefScreen({
   const photoOf = (id: string) => form.photos[id]?.mediaId ?? libraryPhoto.get(id)?.photo?.mediaId;
   const hasPhoto = (id: string) => !!photoOf(id);
   const words = form.kind === "words";
+  // The scratch fields (where it will be used, a reference) exist only on Make's "Start from scratch": nothing of them is sent from any other start.
+  // A plan opened on its own page (`?c=`) that holds a use or a reference shows them too: a saved reference is never invisible.
+  const [scratchSeen, setScratchSeen] = useState(false);
+  const [goneReference, setGoneReference] = useState(false);
+  const scratchOn = !words && (!!scratchFields || (!embedded && scratchSeen));
+  const [scratchCleared, setScratchCleared] = useState(false);
+  // Only a real move to the product start lets the use and the reference go, in the SAME update (a state change made while rendering is applied before anything is drawn or
+  // saved), and the cleared fields are part of the autosave snapshot so the nulls really are sent. Looking at "An idea" or the other kind keeps them, and so does going back.
+  if (!words && scratchGone && !scratchFields && (form.use !== null || form.reference !== null)) {
+    setForm((f) => ({ ...f, use: null, reference: null }));
+    setReferenceNote(null);
+    setScratchCleared(true);
+  } else if (scratchOn && scratchCleared) setScratchCleared(false);
+  // A product on the plan takes the reference away (the api refuses both): the plan is told with null.
+  if (form.productIds.length > 0 && form.reference) {
+    setForm((f) => ({ ...f, reference: null }));
+    setReferenceNote(null);
+  }
   // The plan must say something: a picture needs a product or a scene, words a product or a line. Words only never needs a photo. While the Library's photos are
   // still being found, a plan with products waits (no block yet), as before.
   const block =
@@ -263,12 +312,32 @@ export function BriefScreen({
     photoMediaIds: words ? [] : photoMediaIdsFor(form.productIds, photoOf),
     count: form.count,
     ...(words && form.platform ? { platform: form.platform } : {}),
+    // Picture only: where it will be used, and (with no product) the photo it takes its look from.
+    // (only while the scratch fields are on screen: a plan that switched to a product start sends neither)
+    ...(scratchOn && form.use ? { use: form.use } : {}),
+    ...(scratchOn && form.reference && form.productIds.length === 0 ? { referenceMediaId: form.reference.mediaId } : {}),
   };
-  const snapshot = JSON.stringify(body);
+  const snapshot = JSON.stringify(scratchCleared ? { ...body, clearScratch: true } : body);
   // The platform goes to a saved plan only when it differs from what the api holds (so an unrelated edit never re-sends it); taking it back to "Not sure yet" is sent as
   // null. A new plan carries it in the body, or leaves it off.
   const scenePatch = words ? {} : { scene: form.scene.trim() };
   const platformPatch = words && form.platform !== serverPlatform ? { platform: form.platform } : {};
+  // A saved plan is told what it holds now: `use` and the reference are taken away with null (a product on the plan takes the reference away, as the api requires).
+  // Only while the scratch fields are on: after the switch to a product start the plan is told once to let both go (the api refuses a product beside a reference); before it, nothing is sent.
+  const scratchPatch: Pick<BriefPatch, "use" | "referenceMediaId"> = words
+    ? {}
+    : scratchOn
+      ? { use: form.use, referenceMediaId: form.reference && form.productIds.length === 0 ? form.reference.mediaId : null }
+      : scratchCleared
+        ? { use: null, referenceMediaId: null }
+        : {};
+  // A reference whose file has left the Drive: the plan says so (the note) and the api's copy is cleared ONCE, so a refused or stale id is never sent again.
+  const goneSent = useRef(false);
+  useEffect(() => {
+    if (!goneReference || !creativeId || goneSent.current) return;
+    goneSent.current = true;
+    void patch.mutateAsync({ referenceMediaId: null } as BriefPatch).catch(() => undefined);
+  }, [goneReference, creativeId, patch]);
   // The platforms the words can be written for: the channels the business has connected.
   const connected = useConnectedChannels(words);
   const platforms = {
@@ -316,7 +385,7 @@ export function BriefScreen({
             const { kind: _kind, platform: _platform, ...rest } = body;
             void _kind;
             void _platform;
-            const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...platformPatch } as BriefPatch);
+            const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...scratchPatch, ...platformPatch } as BriefPatch);
             setWarnings(r.warnings);
             setServerNoAi(r.brief.noAiPeople);
             setServerPlatform(r.brief.platform ?? null);
@@ -325,7 +394,13 @@ export function BriefScreen({
           setSaveFailed(false);
           setFailedSnapshot(null);
         } catch (e) {
-          if (e instanceof ApiError && (e.code === "BRIEF_LOCKED" || e.code === "STATE_CONFLICT") && creativeId) {
+          if (refusedReference(e, scratchOn && form.productIds.length === 0 && !!form.reference)) {
+            // The api's own plain words about the reference (not a photo, too big, gone, or not offered yet): the plan goes on without it and says so.
+            setReferenceNote((e as ApiError).message);
+            setForm((f) => ({ ...f, reference: null }));
+            setSaveFailed(false);
+            setFailedSnapshot(null);
+          } else if (e instanceof ApiError && (e.code === "BRIEF_LOCKED" || e.code === "STATE_CONFLICT") && creativeId) {
             router.replace(STUDIO_PATHS.creative(creativeId));
           } else if (isNotReleased(e)) {
             if (!words && form.productIds.length === 0) {
@@ -368,7 +443,7 @@ export function BriefScreen({
         const { kind: _kind, platform: _platform, ...rest } = body;
         void _kind;
         void _platform;
-        const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...platformPatch } as BriefPatch);
+        const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...scratchPatch, ...platformPatch } as BriefPatch);
         setServerPlatform(r.brief.platform ?? null);
       } else {
         const r = await create.mutateAsync(body);
@@ -376,8 +451,12 @@ export function BriefScreen({
         setServerPlatform(r.brief.platform ?? null);
       }
       setPlanSaved(true);
-    } catch {
-      setSaveFailed(true);
+    } catch (e) {
+      if (refusedReference(e, scratchOn && form.productIds.length === 0 && !!form.reference)) {
+        // the same plain words as the autosave: the reference is left off and the merchant saves again
+        setReferenceNote((e as ApiError).message);
+        setForm((f) => ({ ...f, reference: null }));
+      } else setSaveFailed(true);
     } finally {
       setSaving(false);
     }
@@ -506,7 +585,45 @@ export function BriefScreen({
         refusal={refusal}
         makeInstead={makeInstead}
         brandNudge={brandEmpty}
+        alsoUsing={alsoUsing}
         embedded={embedded}
+        scratch={
+          scratchOn
+            ? {
+                use: form.use,
+                onUse: (use) => setForm((f) => ({ ...f, use })),
+                reference: form.reference,
+                onClearReference: () => {
+                  setReferenceNote(null);
+                  setForm((f) => ({ ...f, reference: null }));
+                },
+                referenceNote,
+                referenceState: availability.loading ? "unknown" : availability.capabilities.reference === "on" ? "on" : "coming_soon",
+                pickReference: (label) => (
+                  <DrivePicker
+                    destination={{ kind: "page", use: "photo" }}
+                    tabs={["drive", "upload"]}
+                    requirePublicUrl={false}
+                    single
+                    addLabel={label}
+                    trigger={
+                      <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8">
+                        <Camera aria-hidden="true" className="size-4" />
+                        {label}
+                      </Button>
+                    }
+                    onSelect={(assets) => {
+                      const a = assets[0];
+                      if (a) {
+                        setReferenceNote(null);
+                        setForm((f) => ({ ...f, reference: { mediaId: a.id, name: a.name || undefined, url: a.url || undefined } }));
+                      }
+                    }}
+                  />
+                ),
+              }
+            : undefined
+        }
         onLine={(line) => setForm((f) => ({ ...f, line }))}
         onScene={(scene) => setForm((f) => ({ ...f, scene }))}
         onLanguage={(language) => setForm((f) => ({ ...f, language }))}

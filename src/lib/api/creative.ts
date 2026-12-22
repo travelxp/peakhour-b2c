@@ -59,7 +59,7 @@ export interface PlanIdea {
   channels: string[];
   /** The day the idea is for (ISO), or null. */
   targetDate: string | null;
-  made: { plans: number; keptPreviews: number; hasFinal: boolean };
+  made: { plans: number; keptPreviews: number; hasFinal: boolean; /** The newest plan of this idea that made previews, or null. Absent from an api that predates it. */ latestCreativeId?: string | null };
 }
 
 export interface PlanIdeasResponse {
@@ -81,7 +81,7 @@ export interface UndismissResponse {
 
 // ── Availability (NEW, read defensively) ─────────────────────
 
-export const STUDIO_CAPABILITIES = ["previews", "final", "extend", "wordOptions", "aiIdeas", "video", "textAds"] as const;
+export const STUDIO_CAPABILITIES = ["previews", "final", "extend", "wordOptions", "aiIdeas", "video", "textAds", "reference"] as const;
 export type StudioCapability = (typeof STUDIO_CAPABILITIES)[number];
 export type CapabilityState = "on" | "coming_soon";
 
@@ -277,8 +277,12 @@ export interface MemoryTrends {
   /** At least 10 approved posts in all. */
   enough: boolean;
   needs: number;
+  /** What `now` is compared with: the window before the one asked for (`from` and `to` sent), or the business's first month (neither sent). */
+  basis?: "window" | "first_month";
   /** Each stretch (the first month, and now) has posts of its own, so the two can be compared. */
   comparable: boolean;
+  /** The window of the same length just before `now`; only for `basis: "window"`. */
+  prior?: { from: string; to: string; posts: number } | null;
   firstMonth: { from: string; to: string; posts: number } | null;
   now: { from: string; to: string; posts: number } | null;
   lines: TrendLine[];
@@ -376,7 +380,8 @@ export const creativeApi = {
   linkProductPhoto: (productId: string, mediaId: string) => api.post<{ productId: string; mediaId: string; linked: boolean }>("/v1/creative/product-photos", { productId, mediaId }),
   setMainProductPhoto: (productId: string, mediaId: string) => api.put<{ productId: string; mediaId: string; isMain: true }>(`/v1/creative/product-photos/${encodeURIComponent(productId)}/main`, { mediaId }),
 
-  memory: (q: { after?: string; limit?: number } = {}) => api.get<MemoryRead>("/v1/creative/memory", { ...(q.after ? { after: q.after } : {}), ...(q.limit ? { limit: String(q.limit) } : {}) }),
+  memory: (q: { after?: string; limit?: number; from?: string; to?: string } = {}) =>
+    api.get<MemoryRead>("/v1/creative/memory", { ...(q.after ? { after: q.after } : {}), ...(q.limit ? { limit: String(q.limit) } : {}), ...(q.from && q.to ? { from: q.from, to: q.to } : {}) }),
   /** The next page of "Your taste", by the `next` of the page before. */
   memoryLines: (after: string, limit?: number) => api.get<MemoryLinesPage>("/v1/creative/memory/lines", { after, ...(limit ? { limit: String(limit) } : {}) }),
   /** Stop using a line. Free. */

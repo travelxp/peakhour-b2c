@@ -6,7 +6,7 @@
  * Content > Create). Every number here is the api's (`GET /v1/content/auto-write`, which reads the rate card): none is typed. Peaks only, never money.
  */
 import type { ContentHubIntegration } from "@/lib/nav-queries";
-import { metaComposeTargets } from "@/lib/meta-compose";
+import { postableChannels, type MetaPublishAnswer } from "@/lib/channel-connection";
 import type { AutoWriteStatus } from "@/lib/auto-write";
 import { peaksWord } from "@/lib/wordpress-ai-images";
 import type { RecurringRuleInput } from "@/components/scheduler/recurring-schedule-editor";
@@ -26,11 +26,10 @@ const LABEL: Record<FreshChannel, string> = { linkedin: "LinkedIn", x: "X", face
  * same reading the New post sheet uses (`metaComposeTargets`). Instagram is never offered: it needs a picture, and these posts are words. While the list is loading (or
  * failed) none is offered, rather than one that may be refused.
  */
-export function freshChannelOptions(integrations: readonly ContentHubIntegration[] | undefined): FreshChannelOption[] {
-  const rows = integrations ?? [];
-  const has = (provider: string) => rows.some((i) => i.provider === provider && i.connected === true);
-  const meta = new Set<string>(metaComposeTargets(rows).map((t) => t.channel));
-  const on: Record<FreshChannel, boolean> = { linkedin: has("linkedin_content"), x: has("x"), facebook: meta.has("facebook"), threads: meta.has("threads") };
+export function freshChannelOptions(integrations: readonly ContentHubIntegration[] | undefined, metaPublish?: MetaPublishAnswer): FreshChannelOption[] {
+  // the shared rule (`lib/channel-connection.ts`): a channel is offered when a post can be sent to it, exactly as on Create
+  const ok = new Set<string>(postableChannels({ ...(integrations ? { integrations: [...integrations] } : {}), ...(metaPublish ? { metaPublish } : {}) }));
+  const on: Record<FreshChannel, boolean> = { linkedin: ok.has("linkedin"), x: ok.has("x"), facebook: ok.has("facebook"), threads: ok.has("threads") };
   return FRESH_CHANNELS.filter((c) => on[c]).map((value) => ({ value, label: LABEL[value] }));
 }
 

@@ -136,13 +136,6 @@ export function searchWindow(trend: readonly SearchDay[] | undefined, n: number,
   return { current, prior, days, covered: days.length };
 }
 
-/** The small line under a page in the Published pages and Sent back lists. Empty when there is nothing true to say. */
-export function webPageHistoryLine(kind: "published" | "sent-back", row: { visits: number | null; sourceMetadata?: { rejectedReason?: string } }, formatNumber: (n: number) => string): string {
-  if (kind === "published") return row.visits === null ? "Visits are not counted yet" : `${formatNumber(row.visits)} ${row.visits === 1 ? "visit" : "visits"}`;
-  const why = row.sourceMetadata?.rejectedReason?.trim();
-  return why ? `Why: ${why}` : "";
-}
-
 /**
  * The PUT body for choosing a Search Console site: the chosen one is the default, every other property already chosen and still verified is kept (with its channel) and is not.
  * A kept property that is no longer verified is dropped: the api refuses the whole body for one unverified site.
@@ -153,4 +146,97 @@ export function chooseGscSiteBody(current: ReadonlyArray<{ siteUrl?: string; cha
     .filter((p): p is { siteUrl: string; channel?: string } => !!p.siteUrl && p.siteUrl !== siteUrl && ok.has(p.siteUrl))
     .map((p) => ({ siteUrl: p.siteUrl, ...(p.channel ? { channel: p.channel } : {}), isDefault: false }));
   return { properties: [{ siteUrl, isDefault: true }, ...kept] };
+}
+
+// ── Web pages: tabs, row state, expected gain (WEBPAGES) ───────────────────────────────
+
+export type WebPagesTabKey = "needs-you" | "published" | "sent-back" | "all";
+export const WEB_PAGES_TABS: ReadonlyArray<{ key: WebPagesTabKey; label: string }> = [
+  { key: "needs-you", label: "Needs you" },
+  { key: "published", label: "Published" },
+  { key: "sent-back", label: "Sent back" },
+  { key: "all", label: "All" },
+];
+
+/** The tab from `?tab=`; anything unknown is the first tab (what the page opens on). */
+export function parseWebPagesTab(raw: string | null | undefined): WebPagesTabKey {
+  return WEB_PAGES_TABS.some((t) => t.key === raw) ? (raw as WebPagesTabKey) : "needs-you";
+}
+
+/** The "Checked before review" filter from `?check=`; anything else is no filter. */
+export function parseWebPagesCheck(raw: string | null | undefined): "passed" | "needs_look" | "" {
+  return raw === "passed" || raw === "needs_look" ? raw : "";
+}
+
+/** A row's own state: the api names it on the "all" list; on the other lists the tab is the state. */
+export function webPageRowState(row: { state?: WebPagesTabKey | null }, tab: WebPagesTabKey): Exclude<WebPagesTabKey, "all"> | null {
+  if (row.state) return row.state as Exclude<WebPagesTabKey, "all">;
+  return tab === "all" ? null : tab;
+}
+
+/**
+ * "about +200 clicks a month" when the api has a number; otherwise the plain "not enough data" line. The api sends null until a real source exists
+ * (Search Console data for the page, or a stated rule), so no number is ever made up here.
+ */
+export function expectedGainLine(clicks: number | null | undefined, formatNumber: (n: number) => string): string {
+  if (typeof clicks === "number" && Number.isFinite(clicks) && clicks > 0) return `about +${formatNumber(Math.round(clicks))} clicks a month`;
+  return "Expected gain: not enough data yet";
+}
+
+/** What the tab's list says when it is empty, with no search or filter on. Sent back reads as the design says. */
+export function webPagesEmptyCopy(tab: WebPagesTabKey): { title: string; text: string } {
+  if (tab === "sent-back") return { title: "Nothing sent back", text: "When you send a page back with a note, Peakhour rewrites it for free and it returns to Needs you." };
+  if (tab === "published") return { title: "No page is published yet", text: "Approve a page waiting on you and it goes live on pages.peakhour.ai." };
+  if (tab === "all") return { title: "No pages yet", text: "Pick a template below and your first page lands in Needs you for review." };
+  return { title: "Nothing is waiting on you", text: "Pick a template below and your first page lands here for review." };
+}
+
+/** The line under a read-only page: visits for a published one (never a zero it cannot know), the reason for a sent-back one. Empty when there is nothing true to say. */
+export function webPageDetailLine(state: "published" | "sent-back" | null, row: { visits?: number | null; sourceMetadata?: { rejectedReason?: string; freeRewrite?: { status?: string; reason?: string } } }, formatNumber: (n: number) => string): string {
+  if (state === "published") return row.visits == null ? "Visits are not counted yet." : `${formatNumber(row.visits)} ${row.visits === 1 ? "visit" : "visits"}`;
+  if (state === "sent-back") {
+    const why = row.sourceMetadata?.rejectedReason?.trim();
+    return [why ? `Why: ${why}` : "", freeRewriteLine(row.sourceMetadata?.freeRewrite)].filter(Boolean).join(" ");
+  }
+  return "";
+}
+
+/** Where the free rewrite of a sent-back page stands. A failure always says why; nothing fails silently. Empty when no rewrite was asked for. */
+export function freeRewriteLine(fr: { status?: string; reason?: string } | undefined): string {
+  if (!fr?.status) return "";
+  if (fr.status === "failed") return `We couldn't rewrite it: ${fr.reason?.trim() || "the writer did not finish."}`;
+  if (fr.status === "queued") return "Peakhour is rewriting it for free. The new version lands in Needs you.";
+  if (fr.status === "done") return "Rewritten for free. The new version is in Needs you.";
+  return "";
+}
+
+/** What the toast says after Send back, from the api's `rewrite` answer: the free rewrite is only promised when it was queued. */
+export function sendBackMessage(rewrite: string | undefined): string {
+  if (rewrite === "queued") return "Sent back. Peakhour is rewriting it for free; the new version lands in Needs you in a few minutes.";
+  if (rewrite === "limit_reached") return "Sent back. This page has already been rewritten twice for free, so it won't be rewritten again.";
+  if (rewrite === "error") return "Sent back. We could not start the free rewrite; it will not be rewritten.";
+  if (rewrite === "no_note") return "Sent back. Add a note next time and Peakhour rewrites it for free.";
+  return "Sent back. This page won't be published.";
+}
+
+/** Rows of every loaded page, in order, each page once (a row that moved between pages is not drawn twice). */
+export function flattenPages<T extends { _id: string }>(pages: ReadonlyArray<{ rows: T[] }> | undefined): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const p of pages ?? []) for (const r of p.rows) if (!seen.has(r._id)) { seen.add(r._id); out.push(r); }
+  return out;
+}
+
+/** Longest search text, the api's own cap. */
+export const WEB_PAGES_SEARCH_MAX = 100;
+/** Shortest search text the api runs (MIN_SEARCH_CHARS); shorter is no search at all, here and there. */
+export const WEB_PAGES_SEARCH_MIN = 2;
+/** The text as typed, cut to the cap. */
+export function clampSearch(raw: string): string {
+  return raw.slice(0, WEB_PAGES_SEARCH_MAX);
+}
+/** The search text that is sent and that counts as a filter: trimmed, and empty when shorter than the api's minimum. */
+export function effectiveSearch(raw: string): string {
+  const t = clampSearch(raw).trim();
+  return t.length >= WEB_PAGES_SEARCH_MIN ? t : "";
 }

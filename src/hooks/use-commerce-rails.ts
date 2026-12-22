@@ -18,13 +18,14 @@ function useKey(part: string) {
   return [RAILS_KEY, part, org?._id ?? null, business?._id ?? null, store.merchantId ?? null] as const;
 }
 
-export function useRails() {
+/** `enabled`: false sends no read (the header button waits for the same Commerce check the page's gate makes). */
+export function useRails(enabled = true) {
   const store = useActiveStore();
   const { isAuthenticated, org, business } = useAuth();
   return useQuery<RailsData>({
     queryKey: useKey("list"),
     queryFn: () => api.get<RailsData>(store.path(railPaths.list)),
-    enabled: isAuthenticated && !!org?._id && !!business?._id,
+    enabled: enabled && isAuthenticated && !!org?._id && !!business?._id,
     staleTime: 30_000,
     retry: false,
   });

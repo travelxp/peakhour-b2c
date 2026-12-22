@@ -15,6 +15,7 @@ import {
   storeChatBadge,
   storeChatLine,
   whatsappBadge,
+  whatsappNumberLine,
   type AssistantWhere,
   type Badge,
 } from "@/lib/assistant-where";
@@ -61,6 +62,7 @@ export function AssistantWhereView({
   const membersKnown = s !== null && typeof where.assistantMembersOnly === "boolean";
   const editor = where.themeEditorAddBlockUrl ?? where.themeEditorUrl ?? null;
   const activate = where.assistantActivateUrl ?? null;
+  const numberLine = whatsappNumberLine(where.whatsappNumber);
   return (
     <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5" data-testid="assistant-where">
       <h2 className="font-display text-[0.9375rem] font-semibold">Where it&apos;s on</h2>
@@ -127,9 +129,22 @@ export function AssistantWhereView({
             </Link>
           )}
         </div>
+        {numberLine ? <p className="text-xs text-muted-foreground" data-testid="where-whatsapp-number">{numberLine}</p> : null}
       </div>
       {children}
-      <p className="text-xs text-muted-foreground">Instagram and Facebook messages are not answered by the assistant yet.</p>
+      {/* drawn only when an Instagram account is connected: an unread or absent connection draws no row (never "not connected") */}
+      {where.instagramConnected === true ? (
+        <div className="flex flex-col gap-1 border-t pt-3" data-testid="where-instagram">
+          <div className="flex flex-wrap items-center gap-2">
+            <b className="text-sm font-semibold">Instagram messages</b>
+            <BadgePill badge={{ text: "Your team answers these", tone: "neutral" }} />
+            <Link href="/dashboard/inbox" className="ml-auto text-sm underline-offset-2 hover:underline">
+              Open conversations
+            </Link>
+          </div>
+          <p className="text-xs text-muted-foreground">Your team answers these today. The assistant does not reply on Instagram or Facebook yet.</p>
+        </div>
+      ) : null}
     </section>
   );
 }

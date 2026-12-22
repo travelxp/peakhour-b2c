@@ -11,17 +11,9 @@ import type { PostFormat, StudioSettings } from "@/lib/api/creative";
 
 export type CreativeStatus = "brief" | "making_previews" | "previews_ready" | "previews_failed" | "has_final" | "archived";
 
-export type PreviewState =
-  | "rendering"
-  | "ready"
-  | "dropped"
-  | "failed"
-  | "skipped"
-  | "shortlisted"
-  | "finalizing"
-  | "final_ready"
-  | "final_blocked"
-  | "final_failed";
+/** Every state a preview can be in, in one list (a test pins which of them the creative page numbers, so a new state fails it until it is placed). */
+export const PREVIEW_STATES = ["rendering", "ready", "dropped", "failed", "skipped", "shortlisted", "finalizing", "final_ready", "final_blocked", "final_failed"] as const;
+export type PreviewState = (typeof PREVIEW_STATES)[number];
 
 export type FinalState = "queued" | "making" | "checking" | "ready" | "blocked" | "failed";
 export type LapseReason = "text" | "colour" | "product" | "restored";
@@ -45,7 +37,14 @@ export interface StudioBrief {
   count: number;
   /** Words only: the channel the words are written for. Absent: no platform chosen (the writer's default, Facebook and Instagram). */
   platform?: string;
+  /** Picture only: where it will be used (Make, start from scratch). Absent: not said. */
+  use?: BriefUse;
+  /** Picture with no product only: a Drive photo it takes its look from. Absent: none. */
+  referenceMediaId?: string;
 }
+
+/** "Just save to Drive", "A new post", "An ad". */
+export type BriefUse = "drive" | "post" | "ad";
 
 export interface BriefWarning {
   code: "NO_PHOTO" | "SMALL_PHOTO";
@@ -69,10 +68,14 @@ export interface BriefBody {
   count?: PreviewCount;
   /** Words only. Left off when none is chosen. */
   platform?: string;
+  /** Picture only. */
+  use?: BriefUse;
+  /** Picture with no product only. */
+  referenceMediaId?: string;
 }
 
-/** `platform: null` puts the choice back to none chosen. */
-export type BriefPatch = Partial<Omit<BriefBody, "kind" | "platform">> & { platform?: string | null };
+/** `platform: null` puts the choice back to none chosen; `use: null` and `referenceMediaId: null` take theirs away. */
+export type BriefPatch = Partial<Omit<BriefBody, "kind" | "platform" | "use" | "referenceMediaId">> & { platform?: string | null; use?: BriefUse | null; referenceMediaId?: string | null };
 
 export interface CreatedBrief {
   creativeId: string;
@@ -191,6 +194,8 @@ export interface CreativeView {
   kind: "image" | "words";
   status: CreativeStatus;
   brief: StudioBrief;
+  /** The reference photo a saved plan takes its look from: its name and a small picture, or `gone` when the file has left the Drive. Absent when the plan has none (or an api that predates it). */
+  reference?: { mediaId: string; name: string | null; thumbUrl: string | null; gone: boolean };
   /** The language(s) the wording is written in. */
   languages: string[];
   /** The colours the colour tweak accepts, by key. Absent only from an api that predates it: the page then falls back to the brand kit's. */
@@ -300,6 +305,27 @@ export interface ShortlistItem {
   kind?: "image" | "words";
   /** Words only: where the option went once it was used (null while nowhere). */
   sent?: WordsSent | null;
+  /** The post this preview is for; null = for none yet ("Not for a post yet"). Absent from an api that predates it. */
+  post?: ShortlistPost | null;
+  /** Where the merchant said the picture will be used (Make, start from scratch). */
+  use?: BriefUse | null;
+  /** "Preview 2 of 4": its place among the previews of its plan that made a picture, and how many there are. Absent from an api that predates it. */
+  position?: number | null;
+  total?: number | null;
+  /** The shape the plan asked for. */
+  format?: PostFormat;
+  /** The line under the name (the preview's own offer line), or null. */
+  note?: string | null;
+}
+
+export interface ShortlistPost {
+  title: string;
+  /** Channel keys of the Content Plan idea (empty when no idea holds the post). */
+  channels: string[];
+  /** The idea's day (ISO), or null. */
+  day: string | null;
+  /** A Content Plan idea holds the post. */
+  planned: boolean;
 }
 
 export interface ShortlistResponse {
@@ -619,6 +645,9 @@ export const studioApi = {
   approvalLinks: (creativeId: string) => api.get<{ links: ApprovalLink[] }>(`/v1/creative/${creativeId}/approval-links`),
   revokeApprovalLink: (creativeId: string, linkId: string) =>
     api.delete<{ ok: true }>(`/v1/creative/${creativeId}/approval-links/${linkId}`),
+
+  /** How many products the store has (Make's first step). Free. */
+  storeProducts: () => api.get<{ count: number }>("/v1/creative/studio/store-products"),
 
   /** The business's product photos with the product each belongs to. Pages by `next`. */
   productImages: (q: { productId?: string; after?: string; limit?: number } = {}) => {
