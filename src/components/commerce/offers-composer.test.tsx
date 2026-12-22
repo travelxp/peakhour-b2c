@@ -24,6 +24,7 @@ vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.bloc
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p }) }));
+vi.mock("next/link", () => ({ default: (p: { href: string; children: unknown; className?: string }) => <a href={p.href} className={p.className}>{p.children as never}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn() } }));
 
 const { OfferComposer } = await import("./offers-composer");
@@ -359,7 +360,8 @@ describe("OfferComposer", () => {
     const o = h.approve.mutate.mock.calls[1]![1] as { onError: (e: unknown) => void };
     vi.mocked(toast.success).mockClear();
     await act(() => o.onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { approvalStatus: "completed" })));
-    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith("Offer approved. Setting up in Shopify…");
+    expect(toast.success).not.toHaveBeenCalledWith("This offer has already finished.");
     expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
   });
 
@@ -663,12 +665,20 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => q.onError(new ApiError("QUOTE_NOT_HONOURED", "A price is needed.", 409, undefined, { reason: "expired" })));
-    expect(btn("Try again")).toBeDefined();
+    // nothing to try again: the merchant is sent to Waiting for your OK, with Close and Discard kept, and no price
+    expect(btn("Try again")).toBeUndefined();
+    expect(container.querySelector("[data-slot=composer-needs-price]")!.textContent).toContain("This offer needs a fresh price. Open Waiting for your OK to approve it there.");
+    expect(container.querySelector("[data-slot=composer-needs-price] a")).not.toBeNull();
     expect(btn("Close")).toBeDefined();
-    expect(container.textContent).toContain("A price is needed.");
+    expect(btn("Discard this offer")).toBeDefined();
     expect(container.textContent).not.toContain("· 15 Peaks");
     expect(h.requote.mutate).not.toHaveBeenCalled();
     // a 408 keeps the key
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const op2 = await approveOnce();
+    await act(() => op2.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
     await act(() => btn("Try again")!.click());
     const k1 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].actionKey;
     await act(() => (h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void }).onError(new ApiError("TIMEOUT", "slow", 408)));
@@ -703,6 +713,39 @@ describe("OfferComposer", () => {
     expect(btn("Start again")).toBeDefined();
     expect(container.querySelector("[data-slot=composer-held]")).toBeNull();
     expect(container.textContent).toContain("No discount was created.");
+  });
+
+  it("SO6 round 14: ALREADY_APPROVED with a top-level campaignId polls; a charge with no Peaks figure is not 'saved earlier'; terminal ALREADY_APPROVED clears the sentence", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const c = h.approve.mutate.mock.calls;
+    await act(() => (c[1]![1] as { onError: (e: unknown) => void }).onError(new ApiError("ALREADY_APPROVED", "Already.", 409, undefined, { liveState: "setting_up", campaignId: "c8" })));
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).not.toContain("Check Promotions");
+    h.polled = { offers: [{ campaignId: "c8", title: "x", state: "live" }] };
+    await show();
+    expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
+    h.polled = undefined;
+    // a retry that charged, no peaks figure
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    vi.mocked(toast.success).mockClear();
+    await act(() => (h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: true, charged: true, start: { approved: true, liveState: "setting_up", campaignId: "c1" } }));
+    expect(vi.mocked(toast.success).mock.calls[0]![0]).not.toContain("nothing more was charged");
+    // terminal ALREADY_APPROVED clears what was typed
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    await act(() => (h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void }).onError(new ApiError("ALREADY_APPROVED", "Already.", 409, undefined, { start: { liveState: "completed" } })));
+    expect((container.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
   });
 
   it("an editor cannot approve", async () => {

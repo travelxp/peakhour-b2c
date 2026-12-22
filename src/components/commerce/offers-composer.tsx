@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,8 +31,8 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
   const peaks = r.peaks ?? quotedPeaks;
   // top-level `charged` means THIS press charged; a resume (alreadySaved, or paid earlier per `start.charged`) never says "N Peaks"
   const thisPress = r.charged === true && !r.alreadySaved && (r.peaks ?? quotedPeaks ?? 0) > 0;
-  // a resume is a saved row answered again: the api says so (alreadySaved), or a Try again on a row that is already paid; a Try again that charged says the Peaks, and one with neither has no charge wording
-  const resumed = r.alreadySaved === true || (retrying && alreadyPaid(r) && !thisPress);
+  // a resume is a saved row answered again: the api says so (alreadySaved), or a Try again on a row that is already paid; an answer that says THIS press charged is never a resume, even with no Peaks figure
+  const resumed = r.charged !== true && (r.alreadySaved === true || (retrying && alreadyPaid(r)));
   const paid = resumed ? "This offer was saved earlier; nothing more was charged." : thisPress ? `${peaks} Peaks for writing it.` : "";
   const ls = r.start?.liveState;
   if (ls === "completed") {
@@ -258,6 +259,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // the held card's reason: a status line, not an error
   const [heldNote, setHeldNote] = useState<string | null>(null);
   const [paid, setPaid] = useState(false);
+  // a retry the api refused for want of a price: nothing to try again here; the merchant is sent to Waiting for your OK
+  const [needsPrice, setNeedsPrice] = useState(false);
   const [matchId, setMatchId] = useState<string | null>(null);
   // an answer with no way to match the offer: no polling; the merchant is told where to look
   const [watching, setWatching] = useState(true);
@@ -422,18 +425,19 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           if (definitive && !unanswered) pressKey.current = null;
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
             const dd = e.details as { approvalStatus?: string; liveState?: string; campaignId?: string; start?: ComposeApproved["start"] } | undefined;
-            const start = { ...(dd?.start ?? {}), ...(dd?.start?.liveState === undefined && dd?.liveState ? { liveState: dd.liveState as NonNullable<ComposeApproved["start"]>["liveState"] } : {}) };
+            // the campaign id may sit at the top level of the details: it joins `start` so the poll can run
+            const start = { ...(dd?.start ?? {}), ...(dd?.start?.campaignId === undefined && dd?.campaignId ? { campaignId: dd.campaignId } : {}), ...(dd?.start?.liveState === undefined && dd?.liveState ? { liveState: dd.liveState as NonNullable<ComposeApproved["start"]>["liveState"] } : {}) };
             const ls = start.liveState;
             if (ls) {
               // every liveState reads as it does on a normal answer
               if (ls === "completed") {
                 toast.success("This offer has already finished.");
-                onClosed();
+                onDone();
                 return;
               }
               if (ls === "live" || ls === "scheduled") {
                 toast.success(ls === "live" ? "Your offer is live in Shopify." : "Your offer is set up in Shopify and starts at its time.");
-                onClosed();
+                onDone();
                 return;
               }
               // already approved: a not_live answer here is held (never a retry), with the api's sentence
@@ -444,6 +448,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               }
             } else if (["approved", "executing", "completed"].includes(dd?.approvalStatus ?? "")) {
               // the recommendation's own status means the offer was approved or CREATED, not that it finished: setting up, not confirmed
+              toast.success("Offer approved. Setting up in Shopify…");
               place({ approved: true, start: { approved: true, liveState: "setting_up", ...(dd?.start?.campaignId ?? dd?.campaignId ? { campaignId: (dd?.start?.campaignId ?? dd?.campaignId)! } : {}) } });
               if (!(dd?.start?.campaignId ?? dd?.campaignId)) setWatching(false);
               return;
@@ -459,6 +464,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           }
           // a retry stays on the free retry card: no new quote, no priced preview; its error is shown
           if (retrying) {
+            if (quoteNotHonoured(e) || ["QUOTE_REQUIRED", "QUOTE_EXPIRED"].includes(e instanceof ApiError ? e.code : "")) {
+              setNeedsPrice(true);
+              setError(null);
+              return;
+            }
             // the clashes or numbers moved: the card takes the current preview (so the next Try again sends the current ids) and stays on retry
             const moved = previewFromError(e);
             if (moved && moved.preview.sessionId === preview.sessionId) {
@@ -580,9 +590,13 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         <div className="flex flex-wrap items-center gap-2">
           {shownPhase === "retry" || paid ? (
             <>
-              <Button disabled={!access.canDecide || pending || busy} onClick={go}>{pending ? "Trying…" : "Try again"}</Button>
+              {needsPrice ? (
+                <span data-slot="composer-needs-price" className="text-sm">This offer needs a fresh price. Open Waiting for your OK to approve it there. <Link href="/dashboard/commerce/offers" className="underline underline-offset-2">Waiting for your OK</Link></span>
+              ) : (
+                <Button disabled={!access.canDecide || pending || busy} onClick={go}>{pending ? "Trying…" : "Try again"}</Button>
+              )}
               <Button variant="outline" onClick={onClosed} disabled={pending}>Close</Button>
-              <span data-slot="composer-paid" className="text-sm text-muted-foreground">{paid ? "No extra Peaks — you already paid for this offer." : "Trying again costs no Peaks."}</span>
+              {!needsPrice && <span data-slot="composer-paid" className="text-sm text-muted-foreground">{paid ? "No extra Peaks — you already paid for this offer." : "Trying again costs no Peaks."}</span>}
             </>
           ) : (
             <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || pending || busy} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
