@@ -117,6 +117,8 @@ export interface OfferCodes {
 
 export interface RunningOffer {
   campaignId: string;
+  /** When the offer row was made (ISO), when the api sends it. */
+  createdAt?: string | null;
   actionId: string;
   title: string;
   archetype: string;

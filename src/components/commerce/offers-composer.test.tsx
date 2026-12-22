@@ -102,7 +102,7 @@ describe("OfferComposer", () => {
     await act(() => btn("Approve offer")!.click());
     const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
-    expect(h.approve.mutate).toHaveBeenCalledWith({ sessionId: "s1", quoteToken: "tok", seenConflictIds: ["d1"] }, expect.anything());
+    expect(h.approve.mutate).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "s1", quoteToken: "tok", seenConflictIds: ["d1"], actionKey: expect.anything() }), expect.anything());
   });
 
   it("SO1: only an approve the api says STARTED is 'Offer approved'; a written offer that did not start is a warning with the api's words", async () => {
@@ -213,7 +213,7 @@ describe("OfferComposer", () => {
     expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
   });
 
-  it("SO6: liveState decides: setting_up polls by campaignId only, not_live keeps the card with the api's words, free start allows a priced retry", async () => {
+  it("SO6: liveState decides: setting_up polls by campaignId only, not_live keeps the card with the api's words, a saved row's retry is never priced", async () => {
     await openPreview();
     let opts = await approveOnce();
     // a same-title offer that is not this one never closes the card
@@ -252,11 +252,11 @@ describe("OfferComposer", () => {
     expect(h.dismiss.mutate).toHaveBeenCalledWith({ id: "r1" }, expect.anything());
   });
 
-  it("SO6: a resume (start.charged, top-level charged false, peaks 0) never says N Peaks were charged", async () => {
+  it("SO6: a resume (alreadySaved, top-level charged false, peaks 0) never says N Peaks were charged", async () => {
     await openPreview();
     const opts = await approveOnce();
     vi.mocked(toast.warning).mockClear();
-    await act(() => opts.onSuccess({ approved: false, charged: false, peaks: 0, start: { approved: false, charged: true, liveState: "not_live", message: "Moved." } }));
+    await act(() => opts.onSuccess({ approved: false, charged: false, peaks: 0, alreadySaved: true, start: { approved: false, charged: true, liveState: "not_live", message: "Moved." } }));
     const said = vi.mocked(toast.warning).mock.calls[0]![0] as string;
     expect(said).toContain("nothing more was charged");
     expect(said).not.toMatch(/\d+ Peaks/);
@@ -427,7 +427,11 @@ describe("OfferComposer", () => {
     h.polled = { offers: [{ campaignId: "old1", title: "20% off winter coats", state: "live" }] };
     await show();
     expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+    // a new id with no usable date cannot be proven to be this offer
     h.polled = { offers: [{ campaignId: "old1", title: "20% off winter coats", state: "live" }, { campaignId: "new2", title: "20% off winter coats", state: "live" }] };
+    await show();
+    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+    h.polled = { offers: [{ campaignId: "old1", title: "20% off winter coats", state: "live" }, { campaignId: "new2", title: "20% off winter coats", state: "live", createdAt: new Date().toISOString() }] };
     await show();
     expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
   });
@@ -490,6 +494,24 @@ describe("OfferComposer", () => {
     const ok = [...document.querySelectorAll("button")].find((b) => b.textContent === "Discard offer") as HTMLButtonElement;
     await act(() => ok.click());
     expect(container.textContent).toContain("This offer could not be discarded, and nothing was changed.");
+  });
+
+  it("SO6 round 6: a first-press not_live with nothing saved or paid stays a preview with the api's words and no 'Saved' toast; ALREADY_APPROVED not_live is held, never a retry; a saved card shows why the box is off", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => opts.onSuccess({ approved: false, charged: false, start: { approved: false, charged: false, liveState: "not_live", message: "No discount was created." } }));
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-slot=composer-preview]")).not.toBeNull();
+    expect(container.textContent).toContain("No discount was created.");
+    expect(btn("Approve offer")).toBeDefined();
+    await act(() => opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "Moved." } }));
+    expect(container.textContent).toContain("Close the offer above to describe a new one.");
+    await act(() => btn("Try again")!.click());
+    const o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => o.onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { start: { liveState: "not_live" } })));
+    expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
+    expect(btn("Try again")).toBeUndefined();
   });
 
   it("an editor cannot approve", async () => {
