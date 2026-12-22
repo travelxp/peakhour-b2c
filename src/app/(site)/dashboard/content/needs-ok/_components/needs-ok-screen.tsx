@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ChannelLogoStack } from "@/components/console/channel-logo";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { ItemGone } from "@/components/console/item-gone";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
@@ -106,6 +107,11 @@ export function NeedsOkScreen() {
               items={shown}
               itemKey={rowKey}
               listLabel="Waiting for your OK"
+              strict
+              renderUnlisted={(key) => {
+                const hidden = rows.some((r) => rowKey(r) === key);
+                return <ItemGone what="post" extra={hidden && active !== "all" ? <Button type="button" size="sm" onClick={() => setChannel("all")}>Show all channels</Button> : undefined} />;
+              }}
               renderItem={(r) => <ListRow row={r} zone={zone} now={now} />}
               renderDetail={(r) => <NeedsOkDetail key={rowKey(r)} row={r} zone={zone} now={now} actions={actions} accountName={auth?.business?.name ?? "Your business"} />}
               listFooter={

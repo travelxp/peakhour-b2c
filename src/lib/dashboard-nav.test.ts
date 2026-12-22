@@ -373,7 +373,7 @@ describe("which pillar is active, the crumb, and the counts", () => {
     const needs = { byPillar: { content: [1, 2, 3] }, alsoWaiting: { inbox: null, leads: null, comments: null } };
     expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: 7 })).toBe(7);
     expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: 0 })).toBeNull(); // the page lists none: no badge, even though fixes still count in the header
-    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null })).toBe(3);
+    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null })).toBeNull(); // no list count: no badge, never a row count under a drafts sentence
   });
 
   it("counts: never a 0 and never a guess", () => {
@@ -381,8 +381,9 @@ describe("which pillar is active, the crumb, and the counts", () => {
       byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [1], commerce: [1] },
       alsoWaiting: { inbox: 4, leads: null, comments: 5 },
     };
-    expect(navBadgeCount("content", needs)).toBe(8); // 3 drafts + 5 comments, as the prototype's Content (8)
-    expect(navBadgeCount("content-needs-ok", needs)).toBe(3);
+    const withList = { ...needs, needsOkCount: 20, byPillar: { ...needs.byPillar, content: [{ kind: "decision" }, { kind: "fix" }] } };
+    expect(navBadgeCount("content", withList)).toBe(26); // 20 drafts (the list's own count, not 1 grouped row) + 1 fix + 5 comments
+    expect(navBadgeCount("content-needs-ok", withList)).toBe(20);
     expect(navBadgeCount("content-comments", needs)).toBe(5);
     expect(navBadgeCount("growth", needs)).toBe(2);
     expect(navBadgeCount("growth-decisions", needs)).toBe(2);

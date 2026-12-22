@@ -10,6 +10,7 @@ import { MediaImage } from "@/components/shared/media-image";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { PriceButton } from "@/components/console/price-button";
+import { ItemGone } from "@/components/console/item-gone";
 import { QueueSplit } from "@/components/console/queue-split";
 import { Toolbar } from "@/components/console/toolbar";
 import { ConfirmAction } from "@/components/console/confirm-action";
@@ -388,7 +389,9 @@ function ShortlistBody() {
         <QueueSplit
           items={rows}
           itemKey={(r) => r.item.previewId}
-          listLabel="Shortlisted previews, grouped by post"
+          strict
+ renderUnlisted={() => <ItemGone what="preview" />}
+ listLabel="Shortlisted previews, grouped by post"
           groupHeading={(r) => (r.first ? <PostHeading item={r.item} kept={r.siblings} /> : null)}
           renderItem={(r) => (
             <span className="flex min-w-0 flex-1 items-center gap-2.5">

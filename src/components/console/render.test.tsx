@@ -90,6 +90,17 @@ describe("small parts", () => {
     expect(renderToStaticMarkup(<NotAvailableYet what="the weekly series" />)).toContain("Not available yet: the weekly series.");
     expect(renderToStaticMarkup(<StatusPill tone="ok">Published</StatusPill>)).toContain("Published");
   });
+  it("QueueSplit strict: a link to a row that is not in the list selects nothing and never falls back to row 1", () => {
+    const items = [{ id: "1" }, { id: "2" }];
+    const strict = renderToStaticMarkup(<QueueSplit strict selectedKey="9" items={items} itemKey={(i) => i.id} renderItem={(i) => <b>row {i.id}</b>} renderDetail={(i) => <p>detail {i.id}</p>} renderUnlisted={(k) => <p>gone {k}</p>} />);
+    expect(strict).toContain("gone 9");
+    expect(strict).not.toContain("detail 1");
+    expect(strict).not.toContain('aria-current="true"');
+    // not strict keeps the old behaviour for pages that want it
+    expect(renderToStaticMarkup(<QueueSplit selectedKey="9" items={items} itemKey={(i) => i.id} renderItem={(i) => <b>row {i.id}</b>} renderDetail={(i) => <p>detail {i.id}</p>} />)).toContain("detail 1");
+    // a listed row is still selected
+    expect(renderToStaticMarkup(<QueueSplit strict selectedKey="2" items={items} itemKey={(i) => i.id} renderItem={(i) => <b>row {i.id}</b>} renderDetail={(i) => <p>detail {i.id}</p>} />)).toContain("detail 2");
+  });
   it("TabsStrip marks the active tab; QueueSplit marks the first item; Toolbar and BreakdownTable render", () => {
     expect(renderToStaticMarkup(<TabsStrip tabs={[{ key: "a", label: "A" }, { key: "b", label: "B" }]} />)).toContain('aria-current="page"');
     const split = renderToStaticMarkup(<QueueSplit items={[{ id: "1" }, { id: "2" }]} itemKey={(i) => i.id} renderItem={(i) => <b>row {i.id}</b>} renderDetail={(i) => <p>detail {i.id}</p>} />);

@@ -12,7 +12,8 @@ import { RoleFence } from "@/components/role-fence";
 import { needsOkApi, needsOkKeys } from "@/hooks/use-needs-ok";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { errorWords } from "@/lib/content-needs-ok";
-import { CONTENT_CALENDAR, CONTENT_NEEDS_OK } from "@/lib/content-nav";
+import { CONTENT_CALENDAR } from "@/lib/content-nav";
+import { needsOkLink } from "@/lib/needs-ok-link";
 import type { NewsStory } from "../_lib/news-api";
 import { RELIABILITY_WORDS, ROLE_WORDS, agreeLabel, expiryLabel, paragraphs, sourceLine, shortDate } from "../_lib/news-view";
 import { ApproveBox } from "./approve-box";
@@ -68,7 +69,7 @@ export function NewsCard({ story, zone, disconnected }: { story: NewsStory; zone
           {channels.map((c) => <StatusPill key={c.channel} tone="info"><ChannelIconCompact channel={c.channel} /> {c.name}</StatusPill>)}
           {agree ? <StatusPill tone="ok">{agree}</StatusPill> : null}
           <span className="text-micro text-muted-foreground">
-            Written by Peakhour{row.writtenAt ? ` on ${shortDate(row.writtenAt, zone)}` : ""} · the same post as in <Link className="underline" href={`${CONTENT_NEEDS_OK}?filter=news`}>Needs your OK</Link>
+            Written by Peakhour{row.writtenAt ? ` on ${shortDate(row.writtenAt, zone)}` : ""} · the same post as in <Link className="underline" href={needsOkLink("news", row.id)}>Needs your OK</Link>
           </span>
         </div>
 
@@ -121,7 +122,7 @@ export function NewsCard({ story, zone, disconnected }: { story: NewsStory; zone
         <RoleFence needs="edit" what="approve this draft" hideNote>
           <div className="flex flex-wrap items-center gap-2">
             <Button ref={approveRef} type="button" aria-expanded={open} disabled={!row.canDecide || !row.actions.includes("approve")} title={row.cannotDecideWhy ?? undefined} onClick={() => setOpen((v) => !v)}>Approve and schedule</Button>
-            <Button asChild variant="outline"><Link href={`${CONTENT_NEEDS_OK}?filter=news`}>Edit</Link></Button>
+            <Button asChild variant="outline"><Link href={needsOkLink("news", row.id)}>Edit</Link></Button>
             <Button type="button" variant="ghost" disabled={notNow.isPending || !row.actions.includes("remove")} onClick={() => notNow.mutate()}>Not now</Button>
           </div>
         </RoleFence>

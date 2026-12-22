@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { CommentLink } from "@/components/comments/comment-link";
 import { useAuth } from "@/providers/auth-provider";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { ItemGone } from "@/components/console/item-gone";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
@@ -112,6 +113,11 @@ export function LeadsView() {
           listLabel="Leads"
           renderItem={(r) => <LeadItem row={r} now={now} />}
           renderDetail={(r) => <LeadDetail row={r} />}
+          strict
+          renderUnlisted={(id) => {
+            const held = leads.rows.find((r) => r.id === id);
+            return held ? <LeadDetail row={held} /> : <ItemGone what="lead" />;
+          }}
         />
       )}
       <section className="rounded-lg border bg-card" aria-label="Sources">

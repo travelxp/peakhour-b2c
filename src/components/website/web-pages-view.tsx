@@ -8,6 +8,7 @@ import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { ItemGone } from "@/components/console/item-gone";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
@@ -333,7 +334,9 @@ export function WebPagesView() {
       ) : (
         <>
           <QueueSplit
-            listLabel="Pages"
+            strict
+ renderUnlisted={() => <ItemGone what="page" />}
+ listLabel="Pages"
             items={rows}
             itemKey={(d) => d._id}
             renderItem={(d) => {

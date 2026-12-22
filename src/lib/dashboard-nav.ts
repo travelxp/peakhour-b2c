@@ -356,10 +356,11 @@ export function navBadgeCount(
     case "leads":
       return n(needs.alsoWaiting.leads);
     case "content":
-      return n(len("content") + (needs.alsoWaiting.comments ?? 0));
+      // ONE unit: drafts waiting for an OK (the Needs your OK list's own count) + fixes + comments. Never grouped rows beside drafts.
+      return n((needs.needsOkCount ?? 0) + (needs.byPillar.content ?? []).filter((i) => (i as { kind?: string }).kind === "fix").length + (needs.alsoWaiting.comments ?? 0));
     case "content-needs-ok":
-      // the page's own list length when the api sends it (one count, read from one list); else the content slice as before
-      return n(needs.needsOkCount ?? len("content"));
+      // the page's own list length (one count, read from one list). Without it there is no honest count of drafts: no badge, never a row count.
+      return n(needs.needsOkCount);
     case "content-comments":
       return n(needs.alsoWaiting.comments);
     case "studio":

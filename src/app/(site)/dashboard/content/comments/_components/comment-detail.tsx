@@ -136,7 +136,7 @@ export function CommentDetail(p: DetailProps) {
         <b className="font-semibold">{HANDOFF_WORD[ho.kind]} · {STATUS_WORD[ho.status] ?? ho.status}</b>
         <span className="block text-xs text-muted-foreground">{ho.open ? `${HANDOFF_WORD[ho.kind]} stays open until that team closes it.` : "That team has closed it."}</span>
       </span>
-      <Button asChild size="sm" variant="outline"><Link href={ho.kind === "lead" ? "/dashboard/leads" : "/dashboard/inbox"}>{ho.kind === "lead" ? "Open in Leads" : "Open in Inbox"}</Link></Button>
+      <Button asChild size="sm" variant="outline"><Link href={`${ho.kind === "lead" ? "/dashboard/leads" : "/dashboard/inbox"}?item=${encodeURIComponent(ho.inboxId)}`}>{ho.kind === "lead" ? "Open in Leads" : "Open in Inbox"}</Link></Button>
     </div>
   ) : answered || row.hidden || !p.canAct ? null : row.category === "buying" ? (
     <div className="flex flex-wrap items-center gap-2.5 rounded-lg border px-2.5 py-2 text-sm">
