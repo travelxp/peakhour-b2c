@@ -49,8 +49,8 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
     return;
   }
   const status = r.start?.status ?? "pending";
-  // the default reason agrees with the card: pending rows finish in Ideas waiting, approved rows are looked up in Promotions, rejected and expired rows have nothing to finish
-  const defaultWhy = status === "approved" || r.start?.approved === true ? "Check Promotions to see where this offer stands." : status === "rejected" || status === "expired" ? "" : "Open Ideas waiting to finish it.";
+  // the default reason agrees with the card: pending rows finish in Ideas waiting, approved rows are looked up in Offers › Running, rejected and expired rows have nothing to finish
+  const defaultWhy = status === "approved" || r.start?.approved === true ? "Check Offers › Running to see where this offer stands." : status === "rejected" || status === "expired" ? "" : "Open Ideas waiting to finish it.";
   const why = withMessage ? (r.start?.message ?? defaultWhy) : "";
   const head = status === "approved" || r.start?.approved === true ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
   const later = thisPress && status === "pending" ? " Finishing it later costs nothing more." : "";
@@ -275,6 +275,13 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // the held card's reason: a status line, not an error
   const [heldNote, setHeldNote] = useState<string | null>(null);
   const [paid, setPaid] = useState(false);
+  // a short wait after "still starting from your earlier press": Approve stays off for a few seconds
+  const [cool, setCool] = useState(false);
+  useEffect(() => {
+    if (!cool) return;
+    const t = setTimeout(() => setCool(false), 5_000);
+    return () => clearTimeout(t);
+  }, [cool]);
   // a retry the api refused for want of a price: nothing to try again here; the merchant is sent to Ideas waiting
   const [needsPrice, setNeedsPrice] = useState(false);
   const [matchId, setMatchId] = useState<string | null>(null);
@@ -347,9 +354,9 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   if (mine?.state === "failed" && phase === "setup") setPhase("failed");
   // held is final for this offer: the card says why, with Close
   if (mine?.state === "held" && phase === "setup") {
-    setHeldNote(mine.holdReason ?? "Shopify is holding this offer for now. Check Promotions to see where it stands.");
-    // a held offer is retried by the hourly sweep, like a start answer that says so; the line is added only when the api gave no reason of its own
-    setRetrying(!mine.holdReason);
+    setHeldNote(mine.holdReason ?? "Shopify is holding this offer for now. Check Offers › Running to see where it stands.");
+    // the hourly line shows only when the offer row says the sweep retries it, and the api gave no reason of its own
+    setRetrying(mine.retrying === true && !mine.holdReason);
     setPhase("held");
   }
   const shownPhase = phase;
@@ -374,7 +381,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     if (ls === "completed") return null;
     if (started && startedPending(r)) {
       setMatchId(r.start?.campaignId ?? null);
-      // the api sends `campaignId` whenever an offer campaign exists; with none there is nothing to match, so nothing is polled ("Check Promotions in a minute.")
+      // the api sends `campaignId` whenever an offer campaign exists; with none there is nothing to match, so nothing is polled ("Check Offers › Running in a minute.")
       setWatching(!!r.start?.campaignId);
       setSetupRun((n) => n + 1);
       setSetupAt(Date.now());
@@ -386,7 +393,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     }
     // approved but not live, or a row that was turned down or lapsed: nothing to retry; the api's words and Close
     // a row whose status is "approved" is held whatever liveState or start.approved say (unless the offer actually started); it never gets Try again
-    if ((ls === "not_live" && (r.start?.approved === true || r.start?.retrying === true)) || (!started && status === "approved") || (!ls && !started && r.start?.starting === true) || status === "rejected" || status === "expired") {
+    if ((ls === "not_live" && (r.start?.approved === true || r.start?.retrying === true)) || (!started && status === "approved") || status === "rejected" || status === "expired") {
       setHeldNote(r.start?.message ?? (status === "rejected" ? "This offer was turned down. Nothing was started." : status === "expired" ? "This offer ran out of time. Nothing was started." : fallbackNote));
       setPhase("held");
       setRetrying(r.start?.retrying === true && !r.start?.message);
@@ -400,10 +407,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     }
     // a saved row is never charged again: not live and saved, the card stays with a free "Try again". Not saved (no row, nothing created) it stays a normal preview with the api's words.
     const saved = savedRow(r);
-    if (ls === "not_live" || (!ls && !started && (alreadyPaid(r) || saved) && status === "pending")) {
+    if (ls === "not_live" || (!ls && !started && saved && status === "pending")) {
       if (r.start?.message) setError(r.start.message);
       // a card already on retry stays on retry whatever this answer carries
-      if (saved || alreadyPaid(r) || phase === "retry") {
+      if (saved || phase === "retry") {
         setPhase("retry");
         onSaved();
         return "retry";
@@ -413,7 +420,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     return null;
   };
 
-  // one key per press attempt (the first priced press and every retry): kept until the api has answered, so a resend after a lost reply reuses it; new after a definitive answer
+  // one key per press attempt (the first priced press and every retry): the api honours it (the charge is idempotent), so a resend after a lost, still-running or throttled reply reuses it and cannot charge twice; a definitive answer, or a changed offer or price, starts a new one
   const pressKey = useRef<Record<string, string> | null>(null);
   // a changed offer or a new price is a new press: its key is not reused
   useEffect(() => {
@@ -432,7 +439,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     inFlight.current = true;
     setError(null);
     // a saved row's retry is resumed by the api WITHOUT runChargedTask (api#2691): it can never charge (top-level charged:false, peaks:0), so it sends no price token and ignores `lapsed`
-    const retrying = phase === "retry" || paid;
+    const retrying = phase === "retry";
     if (!pressKey.current) pressKey.current = newActionKey();
     const key = pressKey.current;
     approve.mutate(
@@ -444,7 +451,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           const ls0 = r.start?.liveState;
           // not started by the answer's own flags (no liveState): a start that is not approved, or an older api's top-level flag
           const notStarted = ls0 ? ls0 === "not_live" : r.start ? r.start.approved !== true : r.approved === false;
-          const unsaved = notStarted && !savedRow(r) && !alreadyPaid(r) && phase !== "retry";
+          const unsaved = notStarted && !savedRow(r) && phase !== "retry";
           setConfirming(false);
           // nothing saved and nothing paid: the session stays open and closable, the preview stays with the api's words; no toast, no onSaved
           if (unsaved) {
@@ -483,7 +490,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
                 return;
               }
               // already approved: a not_live answer here is held (never a retry), with the api's sentence
-              const placed = place({ approved: true, start: { ...start, approved: true } }, e.message || "This offer was already approved. Check Promotions to see where it stands.");
+              const placed = place({ approved: true, start: { ...start, approved: true } }, e.message || "This offer was already approved. Check Offers › Running to see where it stands.");
               if (placed !== null) {
                 if (placed === "setup") toast.success("Offer approved. Setting up in Shopify…");
                 return;
@@ -494,8 +501,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               return;
             } else if (dd?.approvalStatus === "approved") {
               // approved but nothing says it was set up: the same as a normal answer with that status (held, no poll)
-              toast.warning("Approved, but not set up. Check Promotions to see where it stands.");
-              place({ approved: false, start: { approved: false, status: "approved" } }, e.message || "This offer was already approved. Check Promotions to see where it stands.");
+              toast.warning("Approved, but not set up. Check Offers › Running to see where it stands.");
+              place({ approved: false, start: { approved: false, status: "approved" } }, e.message || "This offer was already approved. Check Offers › Running to see where it stands.");
               return;
             } else if (["executing", "completed"].includes(dd?.approvalStatus ?? "")) {
               // the recommendation's own status means the offer was CREATED, not that it finished: setting up, not confirmed
@@ -504,16 +511,15 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               return;
             }
           }
-          // another press of this session is still starting it: the card is a saved row now, on the free retry (no price token, no priced Approve)
+          // another press of this session is still starting it: the card stays priced with its quote token and key; wait a moment, then press again (the api resumes free if the row exists, or charges the price shown if not)
           if (e instanceof ApiError && e.code === "APPROVAL_IN_PROGRESS" && !retrying) {
-            setError("Still starting from your earlier press. Nothing more is charged.");
-            setPhase("retry");
-            onSaved();
+            setError("Still starting from your earlier press. Wait a moment, then press again; nothing more is charged if it was saved.");
+            setCool(true);
             return;
           }
           // already approved and nothing above placed it: never leave a priced Approve for an approved session
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
-            setHeldNote(e.message || "This offer was already approved. Check Promotions to see where it stands.");
+            setHeldNote(e.message || "This offer was already approved. Check Offers › Running to see where it stands.");
             setRetrying(false);
             setPhase("held");
             onSaved();
@@ -623,7 +629,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || pending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
         </p>
       )}
-      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">Setting up in Shopify… {watching ? "This shows as live once Shopify confirms it." : "Check Promotions in a minute."}<Button size="sm" variant="outline" onClick={onClosed}>Close</Button></p>}
+      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">Setting up in Shopify… {watching ? "This shows as live once Shopify confirms it." : "Check Offers › Running in a minute."}<Link href="/dashboard/commerce/offers?tab=running" className="underline underline-offset-2">Running</Link><Button size="sm" variant="outline" onClick={onClosed}>Close</Button></p>}
       {shownPhase === "failed" && (
         <p role="alert" data-slot="composer-setup-failed" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
           <span>Shopify could not set this offer up. Nothing more is charged. Open Ended to see it. <Link href="/dashboard/commerce/offers?tab=ended" className="underline underline-offset-2">Ended</Link></span>
@@ -638,14 +644,14 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       )}
       {shownPhase === "held" && (
         <p data-slot="composer-held" role="status" className="flex flex-wrap items-center gap-2 text-sm">
-          <span>{heldNote ?? "Check Promotions to see where this offer stands."}</span>
+          <span>{heldNote ?? "Check Offers › Running to see where this offer stands."} <Link href="/dashboard/commerce/offers?tab=running" className="underline underline-offset-2">Running</Link></span>
           {retryingByApi && <span>We try again every hour by ourselves.</span>}
           <Button size="sm" variant="outline" onClick={onClosed}>Close</Button>
         </p>
       )}
       {shownPhase !== "setup" && shownPhase !== "failed" && shownPhase !== "held" && (
         <div className="flex flex-wrap items-center gap-2">
-          {shownPhase === "retry" || paid ? (
+          {shownPhase === "retry" ? (
             <>
               {needsPrice ? (
                 <span data-slot="composer-needs-price" className="text-sm">This offer needs a fresh price. Open Ideas waiting to approve it there. <Link href="/dashboard/commerce/offers?tab=waiting" className="underline underline-offset-2">Ideas waiting</Link></span>
@@ -656,7 +662,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               {!needsPrice && <span data-slot="composer-paid" className="text-sm text-muted-foreground">{paid ? "No extra Peaks — you already paid for this offer." : "Trying again costs no Peaks."}</span>}
             </>
           ) : (
-            <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || pending || busy} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
+            <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || pending || busy || cool} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
               {pending ? "Approving…" : "Approve offer"}
             </PriceButton>
           )}

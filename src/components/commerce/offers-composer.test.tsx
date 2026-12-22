@@ -132,7 +132,7 @@ describe("OfferComposer", () => {
     await act(() => confirm.click());
     const opts = h.approve.mutate.mock.calls[0]![1] as { onSuccess: (r: unknown) => void };
     vi.mocked(toast.success).mockClear();
-    await act(() => opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: false, message: "The profit check moved. The offer is saved under Waiting for your OK." } }));
+    await act(() => opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: false, recommendationId: "r1", message: "The profit check moved. The offer is saved under Waiting for your OK." } }));
     expect(toast.success).not.toHaveBeenCalled();
     // the card stays open on its free retry and carries the api's words inline, so the toast does not repeat them
     expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("Saved, but not started."));
@@ -144,7 +144,7 @@ describe("OfferComposer", () => {
     vi.mocked(toast.warning).mockClear();
     opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, status: "pending", message: "Moved." } });
     expect(toast.warning).toHaveBeenLastCalledWith("Saved, but not started. 15 Peaks for writing it. Finishing it later costs nothing more.");
-    opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, status: "approved", message: "Check Promotions." } });
+    opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, status: "approved", message: "Check Offers › Running." } });
     expect(toast.warning).toHaveBeenLastCalledWith(expect.stringContaining("Approved, but not set up."));
     opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, status: "rejected", message: "Declined." } });
     expect(toast.warning).toHaveBeenLastCalledWith(expect.stringMatching(/^Not started\. 15 Peaks for writing it\.$/));
@@ -221,11 +221,11 @@ describe("OfferComposer", () => {
     expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
   });
 
-  it("SO6: settingUp with no campaignId says Check Promotions in a minute and never goes live by itself", async () => {
+  it("SO6: settingUp with no campaignId says Check Offers › Running in a minute and never goes live by itself", async () => {
     await openPreview();
     const opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, settingUp: true } }));
-    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Offers › Running in a minute.");
     h.polled = { offers: [{ campaignId: "c9", title: "20% off winter coats", state: "live" }] };
     await show();
     expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
@@ -311,15 +311,15 @@ describe("OfferComposer", () => {
     expect(toast.success).toHaveBeenLastCalledWith("This offer has already finished.");
   });
 
-  it("SO6: polling stops after two minutes and says to check Promotions", async () => {
+  it("SO6: polling stops after two minutes and says to check Offers › Running", async () => {
     vi.useFakeTimers();
     try {
       await openPreview();
       const opts = await approveOnce();
       await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c5" } }));
-      expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).not.toContain("Check Promotions");
+      expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).not.toContain("Check Offers › Running");
       await act(() => { vi.advanceTimersByTime(121_000); });
-      expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
+      expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Offers › Running in a minute.");
     } finally {
       vi.useRealTimers();
     }
@@ -363,7 +363,7 @@ describe("OfferComposer", () => {
     expect(container.textContent).toContain("No extra Peaks");
     // a later setting-up answer with no campaignId: nothing to poll, so it says where to look and offers Close
     await act(() => o2.onSuccess({ approved: true, start: { approved: true, liveState: "setting_up" } }));
-    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Offers › Running in a minute.");
     expect(btn("Close")).toBeDefined();
   });
 
@@ -377,7 +377,7 @@ describe("OfferComposer", () => {
     await act(() => o.onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { approvalStatus: "completed" })));
     expect(toast.success).toHaveBeenCalledWith("Offer approved. Setting up in Shopify…");
     expect(toast.success).not.toHaveBeenCalledWith("This offer has already finished.");
-    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Offers › Running in a minute.");
   });
 
   it("SO6 round 2: a saved card blocks a new offer (no abandon); an approved row has no Discard; approved but not live has no Try again", async () => {
@@ -410,7 +410,7 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     const o = h.approve.mutate.mock.calls[1]![1] as { onError: (e: unknown) => void };
     await act(() => o.onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { approvalStatus: "executing", start: { campaignId: "c7" } })));
-    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).not.toContain("Check Promotions");
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).not.toContain("Check Offers › Running");
     h.polled = { offers: [{ campaignId: "c7", title: "x", state: "live" }] };
     await show();
     expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
@@ -419,7 +419,7 @@ describe("OfferComposer", () => {
   it("SO6 round 3: retry always has Close; a rejected row is held with the api's words; a charge this press makes the row paid; ALREADY_APPROVED maps liveState like an answer", async () => {
     await openPreview();
     let opts = await approveOnce();
-    await act(() => opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, liveState: "not_live", message: "Moved." } }));
+    await act(() => opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, liveState: "not_live", recommendationId: "r1", message: "Moved." } }));
     expect(btn("Try again")).toBeDefined();
     expect(btn("Close")).toBeDefined();
     expect(container.textContent).toContain("No extra Peaks");
@@ -442,7 +442,7 @@ describe("OfferComposer", () => {
     await openPreview();
     let opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, shipPending: true } }));
-    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Offers › Running in a minute.");
     // held for a matched campaign: the card says why
     act(() => root.unmount());
     root = createRoot(container);
@@ -521,7 +521,7 @@ describe("OfferComposer", () => {
     h.polled = { offers: [{ campaignId: "new2", title: "20% off winter coats", state: "live" }] };
     await show();
     expect(toast.success).not.toHaveBeenLastCalledWith("Your offer is live in Shopify.");
-    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Offers › Running in a minute.");
     expect(btn("Close")).toBeDefined();
     // approved, no liveState: held, no Try again, and the toast says approved
     h.polled = undefined;
@@ -530,7 +530,7 @@ describe("OfferComposer", () => {
     await openPreview();
     opts = await approveOnce();
     vi.mocked(toast.warning).mockClear();
-    await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "approved", message: "Check Promotions.", recommendationId: "r1" } }));
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "approved", message: "Check Offers › Running.", recommendationId: "r1" } }));
     expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
     expect(btn("Try again")).toBeUndefined();
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Approved, but not set up.");
@@ -630,7 +630,7 @@ describe("OfferComposer", () => {
     await openPreview();
     opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", recommendationId: "r9" } }));
-    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Check Promotions to see where this offer stands.");
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Check Offers › Running to see where this offer stands.");
     // a poll-driven close ends the offer: the typed sentence is cleared
     act(() => root.unmount());
     root = createRoot(container);
@@ -737,7 +737,7 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     const c = h.approve.mutate.mock.calls;
     await act(() => (c[1]![1] as { onError: (e: unknown) => void }).onError(new ApiError("ALREADY_APPROVED", "Already.", 409, undefined, { liveState: "setting_up", campaignId: "c8" })));
-    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).not.toContain("Check Promotions");
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).not.toContain("Check Offers › Running");
     h.polled = { offers: [{ campaignId: "c8", title: "x", state: "live" }] };
     await show();
     expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
@@ -925,10 +925,10 @@ describe("OfferComposer", () => {
     await openPreview();
     opts = await approveOnce();
     vi.mocked(toast.warning).mockClear();
-    await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "approved", message: "Check Promotions." } }));
-    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Check Promotions.");
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "approved", message: "Check Offers › Running." } }));
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Check Offers › Running.");
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Approved, but not set up.");
-    expect(vi.mocked(toast.warning).mock.calls[0]![0]).not.toContain("Check Promotions.");
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).not.toContain("Check Offers › Running.");
   });
 
   it("SO6 round 19: no Discard while another press is starting; Try again and Close wait for a discard; completed closes the card; retrying not_live is held; a store switch drops the card", async () => {
@@ -985,7 +985,7 @@ describe("OfferComposer", () => {
     opts = await approveOnce();
     vi.mocked(toast.warning).mockClear();
     await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "approved" } }));
-    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Check Promotions to see where this offer stands.");
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Check Offers › Running to see where this offer stands.");
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview();
@@ -1022,21 +1022,21 @@ describe("OfferComposer", () => {
     await act(() => opts.onSuccess({ approved: false, alreadySaved: true, start: { approved: false, status: "pending", recommendationId: "r1", message: "No." } }));
     expect(container.textContent).toContain("Trying again costs no Peaks.");
     expect(container.querySelector("[data-slot=composer-discard]")!.textContent).not.toContain("Peaks");
-    // APPROVAL_IN_PROGRESS on a first press: a saved row, free retry, no priced Approve
+    // APPROVAL_IN_PROGRESS on a first press: the card stays priced, inline wait line, Approve off for a moment, no onSaved
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview();
     await act(() => btn("Approve offer")!.click());
     const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
-    o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    const n0 = h.approve.mutate.mock.calls.length;
+    o = h.approve.mutate.mock.calls[n0 - 1]![1] as { onError: (e: unknown) => void };
     await act(() => o.onError(new ApiError("APPROVAL_IN_PROGRESS", "This offer is being approved.", 409, undefined, { sessionId: "s1" })));
-    expect(container.textContent).toContain("Still starting from your earlier press. Nothing more is charged.");
-    expect(btn("Try again")).toBeDefined();
-    expect(btn("Approve offer")).toBeUndefined();
-    expect(btn("Show me the offer")!.disabled).toBe(true);
-    await act(() => btn("Try again")!.click());
-    expect(h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].quoteToken).toBeNull();
+    expect(container.textContent).toContain("Still starting from your earlier press. Wait a moment, then press again; nothing more is charged if it was saved.");
+    expect(btn("Try again")).toBeUndefined();
+    expect(btn("Show me the offer")!.disabled).toBe(false);
+    const first = h.approve.mutate.mock.calls[n0 - 1]![0];
+    expect(first.quoteToken).not.toBeNull();
     // the hourly line only when the api gave no message
     act(() => root.unmount());
     root = createRoot(container);
@@ -1201,5 +1201,23 @@ describe("OfferComposer", () => {
     const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     expect(container.textContent).toContain("had lapsed");
+  });
+
+  it("SO6 round 22: starting with a known row shows the free Try again; ALREADY_APPROVED liveState and campaignId come from details", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, alreadySaved: true, start: { approved: false, starting: true, status: "pending", recommendationId: "r1" } }));
+    expect(btn("Try again")).toBeDefined();
+    expect(btn("Close")).toBeDefined();
+    expect(container.textContent).not.toContain("Promotions");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { recommendationId: "r1", approvalStatus: "executing", liveState: "setting_up", campaignId: "c9" })));
+    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+    h.polled = { offers: [{ campaignId: "c9", title: "x", state: "live" }] };
+    await show();
+    expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
   });
 });

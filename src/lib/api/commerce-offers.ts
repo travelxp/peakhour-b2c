@@ -126,6 +126,8 @@ export interface RunningOffer {
   depthPercent: number | null;
   reason?: string;
   holdReason?: string;
+  /** The hourly sweep retries this held offer by itself. */
+  retrying?: boolean;
   can: { ship: boolean; stop: boolean };
   codes: OfferCodes;
   /** Orders the offer brought and the discount it gave (minor units of `currency`). Null = not known, never zero. */
