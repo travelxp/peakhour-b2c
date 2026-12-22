@@ -23,7 +23,7 @@ import {
   type CampaignPlan, type ConnectionMap, type PlanAppKey, type PlanCoverAnswer, type PlanFactsAnswer, type PreflightCheck, type ProfitGuardAnswer,
 } from "@/lib/api/campaign-plan";
 import { useCreativeInsights } from "@/hooks/use-creative-insights";
-import { CUT_BACK_LINE, audienceLine, coverLine, landingStock, runsPastShipBy, stockTrouble, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
+import { CUT_BACK_LINE, audienceLine, coverLine, landingStock, placementIsActive, runsPastShipBy, stockTrouble, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
 import { MetaPostRow } from "./meta-post-row";
@@ -175,18 +175,18 @@ function StockRows({ plan, cover }: { plan: CampaignPlan; cover?: CoverRead }) {
 }
 
 /** The occasion line under the dates: the day orders must be in by, or what is missing to say it. Nothing when the plan is near no occasion. */
-function ShipByRow({ plan, facts }: { plan: CampaignPlan; facts?: FactsRead }) {
+function ShipByRow({ plan, facts, stale = false }: { plan: CampaignPlan; facts?: FactsRead; /** The end day has an edit that is not saved: the cut-off was read for the SAVED plan. */ stale?: boolean }) {
   if (!facts || facts.isPending) return null;
   // ANY FAILED READ says the cut-off could not be read: a whole-answer failure hides the occasion too, so a plan near one must not look clear. (With audiences it is also said under their sizes.)
   if (facts.data?.shipByFailed || facts.isError) return <div className="px-4 py-3"><ErrorState what="the delivery cut-off" onRetry={facts.refetch} /></div>;
   const line = shipByLine(facts.data?.shipBy, plan.endDate);
   if (!line) return null;
   const late = runsPastShipBy(facts.data?.shipBy, plan.endDate);
-  return <PlanRow lead={late ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={line} />;
+  return <div className={cn(stale && "opacity-60")} data-stale={stale ? "" : undefined}><PlanRow lead={late ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={stale ? `${line} (after save)` : line} /></div>;
 }
 
 /** 2. Budget and dates. */
-export function BudgetCard({ plan, update, money, cover, facts }: SectionProps & { cover?: CoverRead; facts?: FactsRead }) {
+export function BudgetCard({ plan, update, money, cover, facts, shipByStale = false }: SectionProps & { cover?: CoverRead; facts?: FactsRead; shipByStale?: boolean }) {
   const days = planDays(plan.startDate, plan.endDate);
   const daily = dailySpend(plan.budget, plan.startDate, plan.endDate);
   return (
@@ -206,7 +206,7 @@ export function BudgetCard({ plan, update, money, cover, facts }: SectionProps &
         action={<SwitchControl label="Pause it if products run low on stock" checked={plan.stockGuard} onChange={(v) => update({ stockGuard: v })} />}
       />
       <StockRows plan={plan} cover={cover} />
-      <ShipByRow plan={plan} facts={facts} />
+      <ShipByRow plan={plan} facts={facts} stale={shipByStale} />
       {plan.stockGuard && (
         <div className="px-4 py-2">
           <AmountField label="Pause at this many days of stock" value={plan.stockGuardDays ?? 5} min={1} max={60} step={1} onChange={(v) => update({ stockGuardDays: v === null ? undefined : Math.min(60, Math.max(1, Math.round(v))) })} />
@@ -222,6 +222,8 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
   const parts = splitBudget(plan.budget, on, plan.channelShares);
   const pct = sharePercents(plan.budget, on, plan.channelShares);
   const mix = on.map((k) => `${appName(k)} ${pct[k] ?? 0} percent`).join(", ");
+  // ★EVERY ACTIVE META APP shares the one Meta budget (Instagram, Facebook, Messenger, Threads, WhatsApp Status), not only the first two.
+  const metaApps = on.filter((k) => settingsChannelForApp(k) === "meta");
   const set = (k: PlanAppKey, v: boolean) => update({ apps: toggleApp(plan, k, v).apps });
   const main = PLAN_APPS.filter((a) => !a.minor && !a.unavailable);
   const minor = PLAN_APPS.filter((a) => a.minor);
@@ -275,8 +277,8 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
           }}
         />
       )}
-      {plan.apps.instagram?.on && plan.apps.facebook?.on && (
-        <PlanRow note={`Instagram and Facebook share one ${money((parts.instagram ?? 0) + (parts.facebook ?? 0))} budget in your Meta ad account. Meta moves it between the two each day, so the split is an estimate; turn either one off to run on just the other.`} />
+      {metaApps.length >= 2 && (
+        <PlanRow note={`${listWords(metaApps.map((k) => appName(k)))} share one ${money(metaApps.reduce((sum, k) => sum + (parts[k] ?? 0), 0))} budget in your Meta ad account. Meta moves it between them each day, so the split is an estimate; turn any of them off to run on fewer.`} />
       )}
       <PlanRow title="Move money between channels each week, toward the cheapest results" note="Saved with the plan, within your limits. Raises are at most 20% a step; cuts happen at once." action={<SwitchControl label="Move money between channels each week" checked={plan.rebalance} onChange={(v) => update({ rebalance: v })} />} />
       <PlanRow note={`Turning a channel off moves its share to the others; turning one on takes a share from them. The total stays ${money(plan.budget)}.`} />
@@ -347,7 +349,7 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
         )}
         {plan.audienceIds.length > 0 && facts && !facts.isPending && (facts.isError || facts.data?.audiencesFailed ? <ErrorState what="the audience sizes" onRetry={facts.refetch} /> : (
           <ul aria-label="How big the chosen audiences are" className="space-y-0.5 text-sm text-muted-foreground">
-            {(facts.data?.audiences ?? []).filter((a) => plan.audienceIds.includes(a.id)).map((a) => <li key={a.id}>{a.state === "not_found" ? `${a.name || nameOf(a.id)}: no longer in your library.` : audienceLine(a)}</li>)}
+            {(facts.data?.audiences ?? []).filter((a) => plan.audienceIds.includes(a.id)).map((a) => <li key={a.id}>{a.state === "not_found" ? `${listed.some((x) => x.id === a.id) ? nameOf(a.id) : a.name} is no longer in your audiences.` : audienceLine(a)}</li>)}
             {/* a set chosen a moment ago has no entry until the plan is saved and read again: while that read runs it says so ("reading"), after it, its size is said to come, never left out */}
             {plan.audienceIds.filter((id) => !(facts.data?.audiences ?? []).some((a) => a.id === id)).map((id) => <li key={id}>{nameOf(id)}: {facts.isFetching || facts.isPlaceholderData ? "reading its size." : "size known after save."}</li>)}
           </ul>
@@ -375,12 +377,14 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
   const channels = new Set(PLAN_APPS.filter((a) => plan.apps[a.key]?.on).map((a) => settingsChannelForApp(a.key)));
   const shown = (q.data?.creatives ?? []).filter((c) => c.approvalState === "approved" && channels.has(c.platform === "google_ads" ? "google" : (c.platform as never))).slice(0, 5);
   const insights = useCreativeInsights(shown.map((c) => c.id));
+  const onKeys = PLAN_APPS.filter((a) => plan.apps[a.key]?.on).map((a) => a.key as string);
   return (
     <PlanCard id="plan-ads" num={5} title="The ads" right={<Link className="underline" href="/dashboard/growth/campaigns/creatives">Ad creatives</Link>}>
       {q.isError ? <div className="px-4 py-3"><ErrorState what="your ads" onRetry={() => void q.refetch()} /></div> : !q.data ? <PlanRow note="Loading your ads" /> : shown.length === 0 ? (
         <PlanRow title="No approved ad for these channels yet" note="Approve one in Ad creatives, or make one in Studio. A plan can be drafted without them, but it cannot start." action={<Button asChild size="sm" variant="outline"><Link href="/dashboard/growth/campaigns/creatives">Review ads</Link></Button>} />
       ) : shown.map((c) => {
-        const places = insights.items[c.id]?.placements;
+        // ★ONLY THE PLACES OF THE APPS THAT ARE ON (the api's sizes check says the same): a Facebook-only plan is not told an ad does not fit Instagram Stories.
+        const places = insights.items[c.id]?.placements?.filter((p) => placementIsActive(p.placement, onKeys));
         const bad = (places ?? []).filter((p) => !p.fits);
         const app = c.platform === "meta" ? "Instagram and Facebook" : c.platform === "google_ads" ? "Google" : c.platform === "linkedin" ? "LinkedIn" : "X";
         return (

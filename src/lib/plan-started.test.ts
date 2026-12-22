@@ -118,7 +118,7 @@ describe("nextWords", () => {
     expect(nextWords(plan(run, { holdout: false })).at(-1)).toBe("When it ends, how it did shows here and on each campaign's Overview.");
     expect(nextWords(plan(run, { holdout: true, holdoutRegion: { label: "Kerala" } as never })).at(-1)).toBe("When it ends, how it did shows here and on each campaign's Overview, with the region you held back as the comparison, so you see the orders the ads caused.");
     // a paused-only plan says nothing about figures: nothing is spending
-    expect(nextWords(plan([ch({ channel: "tiktok", state: "created_paused" })]))).not.toContain("The first spend");
+    expect(nextWords(plan([ch({ channel: "tiktok", state: "created_paused" })])).join(" ")).not.toContain("The first spend");
   });
 });
 

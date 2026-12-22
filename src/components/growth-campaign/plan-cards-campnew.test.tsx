@@ -42,7 +42,9 @@ describe("Goal card: the aim, the most, and the products", () => {
   it("★a payment fee the merchant set is taken off and named; one not set says it is not taken off", () => {
     const withFee = guard({ limitPerOrder: 500, aimPerOrder: 375, currency: "INR", basis: { windowDays: 30, orders: 20, revenue: 43600, margin: 10000, uncostedShare: 0, averageOrder: 2180, costPerOrder: 1568, paymentFeePct: 2 } });
     const h = renderToStaticMarkup(<GoalCard plan={plan} update={() => {}} guard={withFee} money={money} />);
-    expect(h).toContain("and the 2% your payment processor keeps");
+    // ★the fee is named ONCE (in the note), not also in the limit sentence
+    expect(h).not.toContain("your payment processor keeps");
+    expect(h.match(/2% payment fee/g) ?? []).toHaveLength(1);
     expect(h).toContain("The 2% payment fee is taken off.");
   });
   it("names the plan's products in the goal line, and falls back to the sentence without them", () => {
@@ -71,14 +73,18 @@ describe("Budget card: stock today", () => {
     const gone = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={{ ...(cover([p("A")]) as object), data: { thresholdDays: 5, guardOn: true, products: [p("A")], missing: ["x"] } } as never} />);
     const warns = (h: string) => (h.match(/text-warning/g) ?? []).length;
     expect(warns(out)).toBeGreaterThan(warns(clean));
-    expect(warns(unknown)).toBeGreaterThan(warns(clean));
+    // ★stock the store does not count is not trouble (the api's atRisk skips it), so it is no warning
+    expect(warns(unknown)).toBe(warns(clean));
     expect(warns(gone)).toBeGreaterThan(warns(clean));
   });
   it("★a product at or under the days the guard pauses at is trouble (a warning), by the plan's own number else the api's", () => {
     const warns = (h: string) => (h.match(/text-warning/g) ?? []).length;
     const clean = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 20 })])} />);
-    const atLimit = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 5 })])} />);
+    const atLimit = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 4 })])} />);
     expect(warns(atLimit)).toBeGreaterThan(warns(clean));
+    // ★exactly at the limit is not trouble (the api's atRisk is <)
+    const exactly = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 5 })])} />);
+    expect(warns(exactly)).toBe(warns(clean));
     const ownDays = renderToStaticMarkup(<BudgetCard plan={{ ...plan, stockGuardDays: 30 }} update={upd} money={money} cover={cover([p("A", { daysOfCover: 20 })])} />);
     expect(warns(ownDays)).toBeGreaterThan(warns(clean));
   });
@@ -134,6 +140,14 @@ describe("Where it runs: the shared Meta budget", () => {
     const on = { ...plan, apps: { ...plan.apps, instagram: { ...plan.apps.instagram, on: true }, facebook: { ...plan.apps.facebook, on: true } } };
     expect(where(on)).toMatch(/Instagram and Facebook share one Rs \d+ budget in your Meta ad account/);
   });
+  it("★round 7: the line sums EVERY active Meta app (a third one on is in the sum and the name), and shows from two", () => {
+    const three = { ...plan, apps: { ...plan.apps, instagram: { ...plan.apps.instagram, on: true }, facebook: { ...plan.apps.facebook, on: true }, messenger: { ...plan.apps.messenger, on: true } } };
+    const h = where(three);
+    expect(h).toMatch(/Instagram, Facebook and Messenger share one Rs \d+ budget/);
+    const two = where({ ...three, apps: { ...three.apps, messenger: { ...three.apps.messenger, on: false } } });
+    const sum = (s: string) => Number(/share one Rs (\d+) budget/.exec(s)![1]);
+    expect(sum(h)).toBeGreaterThan(sum(two));
+  });
   it("★with only one of them on, nothing is shared and the line is not shown", () => {
     const one = { ...plan, apps: { ...plan.apps, instagram: { ...plan.apps.instagram, on: true }, facebook: { ...plan.apps.facebook, on: false } } };
     expect(where(one)).not.toContain("share one");
@@ -157,6 +171,15 @@ describe("small words", () => {
 describe("Ship-by, audience sizes, policy check and tagged links", () => {
   const facts = (data: unknown, over = {}) => ({ data, isPending: false, isError: false, refetch: () => {}, ...over }) as never;
   const xmasPlan = { ...plan, startDate: "2026-12-10", endDate: "2026-12-24" };
+  it("★round 7: the ship-by row is dimmed and marked '(after save)' while the end day has an unsaved edit", () => {
+    const shipBy = { occasion: { key: "christmas", name: "Christmas", date: "2026-12-25" }, shipBy: "2026-12-19", dispatchDays: 1, deliveryDays: 5, runsPastShipBy: true };
+    const f = facts({ shipBy, shipByFailed: false, audiences: [], audiencesFailed: false });
+    const fresh = renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={f} />);
+    const stale = renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={f} shipByStale />);
+    expect(fresh).not.toContain("data-stale");
+    expect(stale).toContain("data-stale");
+    expect(stale).toContain("(after save)");
+  });
   it("says when orders must be in for the occasion, and warns when the plan runs past it", () => {
     const shipBy = { occasion: { key: "christmas", name: "Christmas", date: "2026-12-25" }, shipBy: "2026-12-19", dispatchDays: 1, deliveryDays: 5, runsPastShipBy: true };
     const h = renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={facts({ shipBy, shipByFailed: false, audiences: [], audiencesFailed: false })} />);
@@ -180,7 +203,7 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     const withAud = { ...plan, audienceIds: ["a1"] };
     const audiences = [{ id: "a1", name: "Old buyers", state: "not_found", reads: [] }];
     const h = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={withAud} update={() => {}} facts={facts({ shipBy: null, shipByFailed: false, audiences, audiencesFailed: false })} /></QueryClientProvider>);
-    expect(h).toContain("no longer in your library");
+    expect(h).toContain("Old buyers is no longer in your audiences");
     expect(h).not.toContain("size known after save");
   });
   it("★'runs past ship-by' is worked out from the plan's own end day, not the api's stored flag", () => {
