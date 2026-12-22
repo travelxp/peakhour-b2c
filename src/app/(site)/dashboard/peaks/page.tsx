@@ -74,7 +74,7 @@ function fmtPrice(amount: string, currency: string): string {
   const n = Number(amount);
   if (!Number.isFinite(n)) return `${currency} ${amount}`;
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(n);
+    return fmtNum(n, { style: "currency", currency });
   } catch {
     return `${currency} ${amount}`;
   }

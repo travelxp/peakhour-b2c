@@ -60,7 +60,7 @@ function formatMs(ms: number): string {
 export default function AiUsagePage() {
   const [days, setDays] = useState("30");
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["cms-ai-usage", days],
     queryFn: () => api.get<UsageSummary>(`/v1/cms/ai-usage/summary?days=${days}`),
   });
@@ -97,9 +97,14 @@ export default function AiUsagePage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
         </div>
+      ) : isError || !totals ? (
+        <div className="flex items-center gap-3 rounded-xl border p-4 text-sm text-muted-foreground" role="alert">
+          <span>We couldn&apos;t read the usage figures just now.</span>
+          <button type="button" className="underline" onClick={() => void refetch()}>Try again</button>
+        </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <KpiCard icon={Zap} label="Total Calls" value={fmtNum(totals?.totalCalls ?? 0)} />
+          <KpiCard icon={Zap} label="Total Calls" value={totals ? fmtNum(totals.totalCalls) : "—"} />
           <KpiCard icon={Brain} label="Total Tokens" value={formatTokens(totals?.totalTokens || 0)} sub={`${formatTokens(totals?.totalInputTokens || 0)} in / ${formatTokens(totals?.totalOutputTokens || 0)} out`} />
           <KpiCard icon={Clock} label="Avg Duration" value={formatMs(totals?.avgDuration || 0)} />
           <KpiCard icon={AlertTriangle} label="Error Rate" value={`${errorRate}%`} sub={`${totals?.errorCount || 0} errors`} variant={Number(errorRate) > 5 ? "destructive" : "default"} />

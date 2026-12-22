@@ -92,7 +92,7 @@ export function money(m: { amount: string; currency: string } | null | undefined
   const n = Number(m.amount);
   if (!Number.isFinite(n)) return `${m.amount} ${m.currency}`.trim();
   try {
-    return new Intl.NumberFormat(LOCALE, { style: "currency", currency: m.currency || "USD" }).format(n);
+    return fmtNum(n, { style: "currency", currency: m.currency || "USD" });
   } catch {
     return `${m.amount} ${m.currency}`.trim();
   }

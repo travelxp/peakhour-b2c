@@ -19,9 +19,12 @@ export function setNumberLocale(locale: string | null | undefined): void {
   current = locale || undefined;
 }
 
-export function numberLocale(): string | undefined {
-  return current;
+/** The resolved locale (person, else business country, else en-US): the one every number and money formatter uses, never the browser's. */
+export function numberLocale(): string {
+  return current ?? DEFAULT_LOCALE;
 }
+
+export const DEFAULT_NUMBER_LOCALE = DEFAULT_LOCALE;
 
 /** Format a number with the person's (or the business's) separators. */
 export function fmtNum(value: number, options?: Intl.NumberFormatOptions): string {

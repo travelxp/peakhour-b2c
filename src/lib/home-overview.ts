@@ -9,7 +9,7 @@ import { capabilitySwitchedOff, flattenMetaIntegration, META_VIRTUAL_CARDS, isMe
 import { minorToMajor } from "@/lib/money";
 import { waitingFor, type NeedsYouGroup, type NeedsYouItem, type Pillar } from "@/hooks/use-needs-you";
 import type { NeedsYouRow } from "@/components/console/needs-you-list";
-import { fmtNum } from "@/lib/number-format";
+import { fmtNum, numberLocale } from "@/lib/number-format";
 
 // ── Connected accounts ─────────────────────────────────────
 
@@ -120,7 +120,7 @@ export function needsYouSummary(total: number | null, byPillar: Record<Pillar, N
 export function formatStoreMoney(minor: number, currency: string, locale?: string): string {
   const major = minorToMajor(minor, currency);
   try {
-    return new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: major % 1 === 0 ? 0 : 2 }).format(major);
+    return new Intl.NumberFormat(locale ?? numberLocale(), { style: "currency", currency, maximumFractionDigits: major % 1 === 0 ? 0 : 2 }).format(major);
   } catch {
     return `${fmtNum(major)} ${currency}`;
   }

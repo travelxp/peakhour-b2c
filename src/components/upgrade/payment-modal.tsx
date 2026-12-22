@@ -117,7 +117,7 @@ function loadScript(src: string, id: string): Promise<void> {
 /** Locale currency formatting, with a raw fallback for an unknown code. */
 function fmtAmount(amount: number, currency: string): string {
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount);
+    return fmtNum(amount, { style: "currency", currency });
   } catch {
     return `${currency} ${amount}`;
   }

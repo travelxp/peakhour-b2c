@@ -133,9 +133,9 @@ export function formatCurrency(
 ): string {
   const s = getSettings(prefs);
   const currency = s.currency || businessCurrency;
-  if (!currency) return new Intl.NumberFormat(s.numberLocale ?? defaultLocale, { maximumFractionDigits: 2 }).format(amount);
+  if (!currency) return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? "en-US", { maximumFractionDigits: 2 }).format(amount);
 
-  return new Intl.NumberFormat(s.numberLocale ?? defaultLocale, {
+  return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? "en-US", {
     style: "currency",
     currency,
     minimumFractionDigits: 0,
@@ -151,7 +151,7 @@ export function formatNumber(
   defaultLocale?: string,
 ): string {
   const s = getSettings(prefs);
-  return new Intl.NumberFormat(s.numberLocale ?? defaultLocale, options).format(value);
+  return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? "en-US", options).format(value);
 }
 
 /** Format relative time (e.g. "2 hours ago", "in 3 days") */

@@ -61,7 +61,7 @@ describe("goalTiles: the four tiles follow the goal kind", () => {
 
   it("awareness shows cost per 1,000 when the api does give a figure (a channel that reports reach)", () => {
     const t = goalTiles(homeOf("awareness", { count: 250_000, spend: 5000, eff: 20 }), "", "w");
-    expect(t[0]).toMatchObject({ label: "People reached", value: "2,50,000" });
+    expect(t[0]).toMatchObject({ label: "People reached", value: "250,000" });
     expect(t[2]).toMatchObject({ label: "Cost per 1,000 reached" });
     expect(String(t[2]!.value)).toContain("20");
   });

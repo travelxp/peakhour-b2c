@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 import Link from "next/link";
 import { ChannelLogo, ChannelLogoStack } from "@/components/console/channel-logo";
 import { StatusPill } from "@/components/console/status-pill";
@@ -26,7 +27,7 @@ export function costPerResult(set: Pick<AudienceSet, "outcome">): string | null 
   const o = set.outcome;
   if (!o || typeof o.spend !== "number" || !o.currency || !o.conversions || o.conversions <= 0) return null;
   try {
-    return `${new Intl.NumberFormat(undefined, { style: "currency", currency: o.currency, maximumFractionDigits: 2 }).format(o.spend / o.conversions)} / result`;
+    return `${fmtNum(o.spend / o.conversions, { style: "currency", currency: o.currency, maximumFractionDigits: 2 })} / result`;
   } catch {
     return null;
   }

@@ -179,7 +179,7 @@ export function nothingBlockedText(list: MessageList): string {
 /** "₹3,970" from minor units, in the currency Meta bills in. */
 export function feeText(minor: number, currency: string): string {
   try {
-    return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: minor % 100 === 0 ? 0 : 2 }).format(minor / 100);
+    return fmtNum(minor / 100, { style: "currency", currency, maximumFractionDigits: minor % 100 === 0 ? 0 : 2 });
   } catch {
     return `${(minor / 100).toFixed(2)} ${currency}`;
   }
@@ -225,7 +225,7 @@ const NAME_WORD: Record<string, string> = { APPROVED: "Name approved by Meta", P
 /** The "Health of your number" tile in plain words. Pure. */
 export function healthText(h: NumberHealth, now: Date = new Date()): { value: string; source: string } {
   const value = h.quality ? QUALITY_WORD[h.quality] : "Not rated yet";
-  const limit = h.unlimited ? "No daily limit" : h.dailyLimit !== null ? `Up to ${new Intl.NumberFormat("en-IN").format(h.dailyLimit)} customers a day` : "Meta does not show the daily limit";
+  const limit = h.unlimited ? "No daily limit" : h.dailyLimit !== null ? `Up to ${fmtNum(h.dailyLimit)} customers a day` : "Meta does not show the daily limit";
   const parts = [
     h.flagged ? "Meta has flagged this number." : null,
     h.quality ? QUALITY_MEANING[h.quality] : "Meta rates a number once it has sent enough messages.",

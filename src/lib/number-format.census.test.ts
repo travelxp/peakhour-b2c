@@ -1,4 +1,5 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { fmtNum, setNumberLocale } from "./number-format";
@@ -29,6 +30,8 @@ export function bareNumberCalls(root: string): string[] {
     if (ALLOW[rel]) continue;
     const lines = readFileSync(file, "utf8").split("\n");
     lines.forEach((line, i) => {
+      // review round 1: a pinned `new Intl.NumberFormat("<literal>", ...)` is the same bypass; every such call on a line counts
+      if (!/^\s*(\*|\/\/|\/\*)/.test(line)) for (const _m of line.matchAll(/new Intl\.NumberFormat\(\s*["'`]/g)) hits.push(`${rel}:${i + 1}`);
       if (!/\.toLocaleString\(/.test(line)) return;
       if (/^\s*(\*|\/\/|\/\*)/.test(line) || /`toLocaleString\(\)`/.test(line)) return; // a comment naming it
       const rest = lines.slice(i, i + 8).join(" ");
@@ -49,11 +52,10 @@ describe("one dashboard number formatter", () => {
   }, 60_000);
 
   it("the census catches a bare call (so it cannot pass vacuously)", () => {
-    const dir = join(__dirname, "__census_probe__");
-    mkdirSync(dir, { recursive: true });
+    const dir = mkdtempSync(join(tmpdir(), "census-probe-"));
     try {
-      writeFileSync(join(dir, "probe.ts"), "export const a = (1234).toLocaleString();\nexport const b = new Date().toLocaleString();\n");
-      expect(bareNumberCalls(__dirname).filter((h) => h.includes("__census_probe__"))).toEqual(["__census_probe__/probe.ts:1"]);
+      writeFileSync(join(dir, "probe.ts"), "export const a = (1234).toLocaleString();\nexport const b = new Date().toLocaleString();\nexport const c = [new Intl.NumberFormat(\"en-US\").format(1), new Intl.NumberFormat('en').format(2)];\n");
+      expect(bareNumberCalls(dir)).toEqual(["probe.ts:1", "probe.ts:3", "probe.ts:3"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

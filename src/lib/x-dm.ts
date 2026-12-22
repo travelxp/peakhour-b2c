@@ -64,7 +64,8 @@ export function parseCap(raw: string): number | null {
   return n >= X_DM_CAP_MIN && n <= X_DM_CAP_MAX ? n : null;
 }
 
-export const CAP_RANGE_ERROR = `Enter a whole number from ${X_DM_CAP_MIN} to ${fmtNum(X_DM_CAP_MAX)}.`;
+/** A function, not a constant: the number format is the signed-in person's and is only known at render, never at import. */
+export const capRangeError = () => `Enter a whole number from ${X_DM_CAP_MIN} to ${fmtNum(X_DM_CAP_MAX)}.`;
 
 export const REFRESH_FAILED = "Your change was saved, but this page could not refresh. Reload it to see the current state.";
 export const LOAD_FAILED = "X messages could not be loaded.";

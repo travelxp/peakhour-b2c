@@ -67,3 +67,24 @@ describe("cross-tab scope change", () => {
     expect(seen).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("what a tab does when ANOTHER tab switched (review round 1)", () => {
+  it("cancels, drops and RESETS scoped queries (mounted observers refetch), re-reads /me, and leaves the me query alone", async () => {
+    const { applyForeignScopeChange } = await import("./auth-session");
+    const calls: string[] = [];
+    const qc = {
+      cancelQueries: vi.fn(async () => void calls.push("cancel")),
+      removeQueries: vi.fn(() => void calls.push("remove")),
+      resetQueries: vi.fn(async () => void calls.push("reset")),
+    };
+    const refetchMe = vi.fn(async () => void calls.push("me"));
+    await applyForeignScopeChange(qc as never, refetchMe);
+    expect(calls).toEqual(["cancel", "remove", "me", "reset"]);
+    // the predicate of each call keeps the me query out
+    for (const fn of [qc.cancelQueries, qc.removeQueries, qc.resetQueries]) {
+      const { predicate } = (fn.mock.calls as unknown as [{ predicate: (q: { queryKey: unknown[] }) => boolean }][])[0]![0];
+      expect(predicate({ queryKey: ["jobs"] })).toBe(true);
+      expect(predicate({ queryKey: ["me"] })).toBe(false);
+    }
+  });
+});

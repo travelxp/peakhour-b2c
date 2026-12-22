@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import type { MetaTargetingItem, MetaTargetingKind } from "@/lib/api/meta-ads";
 import type { LocationEntry } from "@/lib/channel-settings-spec";
 
@@ -58,6 +59,6 @@ export function locationEntry(item: MetaTargetingItem): LocationEntry | null {
 /** "1.2M to 3M people": Meta's range, in short form. Null when Meta gave none. */
 export function audienceText(size: MetaTargetingItem["audienceSize"]): string | null {
   if (!size) return null;
-  const f = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+  const f = { format: (n: number) => fmtNum(n, { notation: "compact", maximumFractionDigits: 1 }) };
   return `${f.format(size.lower)} to ${f.format(size.upper)} people`;
 }

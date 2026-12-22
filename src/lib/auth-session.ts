@@ -1,4 +1,5 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
+import { beginScopeChange, clearAllPlanStashes } from "./plan-stash";
 import { ApiError } from "./api";
 import { getMe, type MeResponse } from "./auth";
 
@@ -109,6 +110,26 @@ export function cancelScopedQueries(qc: QueryClient): Promise<void> {
 
 export function removeScopedQueries(qc: QueryClient): void {
   qc.removeQueries({ predicate: notMe });
+}
+
+/** Reset every scoped query to its initial state AND refetch the ones a mounted component observes (a plain remove leaves a mounted observer showing the old business). */
+export function resetScopedQueries(qc: QueryClient): Promise<void> {
+  return qc.resetQueries({ predicate: notMe });
+}
+
+/**
+ * What a tab does when ANOTHER tab switched org/business (review round 1): the same flow as its own switch (beginScopeChange so open plan pages stop sending/stashing,
+ * cancel in-flight, drop and refetch scoped queries so mounted observers show the new business, clear stashes, re-read /me, clear stashes again). Never re-broadcasts.
+ */
+export async function applyForeignScopeChange(qc: QueryClient, refetchMe: () => Promise<unknown>): Promise<void> {
+  beginScopeChange();
+  await cancelScopedQueries(qc);
+  removeScopedQueries(qc);
+  clearAllPlanStashes();
+  await refetchMe().catch(() => undefined);
+  clearAllPlanStashes();
+  // mounted observers refetch under the new scope (removing a query a component still observes would leave it on the old data)
+  await resetScopedQueries(qc);
 }
 
 // ── Cross-tab scope change (A1-21) ─────────────────────────────────────────

@@ -57,7 +57,7 @@ import { fmtNum } from "@/lib/number-format";
 
 function moneyIn(currency: string | undefined) {
   // Unknown currency: the number alone, never a guessed symbol.
-  return (n: number) => new Intl.NumberFormat(undefined, currency ? { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 }).format(n);
+  return (n: number) => fmtNum(n, currency ? { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 });
 }
 
 /** LinkedIn's audience is many spec rows and ONE `targeting` setting: each edited row is held under `targeting:<row key>` and the save sends them as one change. */

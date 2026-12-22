@@ -1,4 +1,5 @@
 "use client";
+import { fmtNum } from "@/lib/number-format";
 
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useState } from "react";
@@ -87,11 +88,11 @@ interface PlansResponse {
 
 function formatPrice(amount: number, currency: string): string {
   try {
-    return new Intl.NumberFormat(undefined, {
+    return fmtNum(amount, {
       style: "currency",
       currency,
       maximumFractionDigits: 0,
-    }).format(amount);
+    });
   } catch {
     return `${currency} ${amount}`;
   }

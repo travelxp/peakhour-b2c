@@ -33,6 +33,7 @@ import {
   meShouldRetry,
   primeMe,
   removeScopedQueries,
+  applyForeignScopeChange,
   broadcastScopeChange,
   listenScopeChange,
 } from "@/lib/auth-session";
@@ -131,8 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(
     () =>
       listenScopeChange(() => {
-        removeScopedQueries(queryClient);
-        void refetch();
+        void applyForeignScopeChange(queryClient, refetch);
       }),
     [queryClient, refetch],
   );
@@ -175,6 +175,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await cancelScopedQueries(queryClient);
         if (cancelled) return;
         await apiSwitchBusiness(state.businesses[0]._id);
+        broadcastScopeChange(); // another tab holding the old (no-business) scope must follow
         if (cancelled) return;
         removeScopedQueries(queryClient);
         await refreshUser();
@@ -201,6 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Best-effort — clear local state regardless
     }
+    broadcastScopeChange(); // the other tabs are signed out too (the cookie is shared)
     // Drop the scoped caches and answer "signed out" in the me query itself --
     // clear() would also drop the me query its observer is still holding.
     await queryClient.cancelQueries({ queryKey: ME_KEY });
@@ -253,6 +255,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         await cancelScopedQueries(queryClient);
         await apiSwitchOrg(orgId);
+        broadcastScopeChange(); // right after the server switched: other tabs must not keep acting on the old scope while this one refetches
       } catch (e) {
         abortScopeChange(token); // nothing changed: the person is still where they were
         throw e;
@@ -264,7 +267,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       autoResolveAttempted.current = false;
       await refreshUser();
       clearAllPlanStashes(); // again, after the page that was open has unmounted
-      broadcastScopeChange();
       if (opts?.announce) announceWorkspace({ orgId });
     },
     [refreshUser, queryClient, announceWorkspace]
@@ -276,6 +278,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         await cancelScopedQueries(queryClient);
         await apiSwitchBusiness(businessId);
+        broadcastScopeChange();
       } catch (e) {
         abortScopeChange(token);
         throw e;
@@ -288,7 +291,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       autoResolveAttempted.current = false;
       await refreshUser();
       clearAllPlanStashes();
-      broadcastScopeChange();
       if (opts?.announce) announceWorkspace({ businessId });
     },
     [refreshUser, queryClient, announceWorkspace]

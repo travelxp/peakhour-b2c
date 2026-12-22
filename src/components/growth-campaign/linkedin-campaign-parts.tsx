@@ -44,7 +44,7 @@ export function useLinkedInManaged() {
 export function moneyText(value: number | undefined, currency?: string): string {
   if (typeof value !== "number") return "—";
   if (currency) {
-    try { return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(value); } catch { /* unknown ISO code: plain number below */ }
+    try { return fmtNum(value, { style: "currency", currency, maximumFractionDigits: 2 }); } catch { /* unknown ISO code: plain number below */ }
   }
   const rounded = Math.round(value * 100) / 100;
   return currency ? `${currency} ${rounded}` : String(rounded);

@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import type {
   AudienceChannel,
   AudienceChannelGap,
@@ -232,7 +233,7 @@ export function audienceShape(
  * has, so the same number renders differently on the server and in the browser
  * and React reports a hydration mismatch.
  */
-export const REACH_FORMAT = new Intl.NumberFormat("en-US");
+export const REACH_FORMAT = { format: (n: number) => fmtNum(n) };
 
 /** How big this audience is on a channel — or WHY there is no number. */
 export type ReachReading =
