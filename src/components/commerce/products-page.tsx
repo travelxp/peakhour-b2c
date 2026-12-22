@@ -14,7 +14,7 @@ import { Toolbar } from "@/components/console/toolbar";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { StudioNoPlanProvider } from "@/components/studio/studio-quote";
 import { useUrlParam } from "@/components/commerce/use-url-param";
-import { FixListing } from "@/components/commerce/fix-listing";
+import { FixListing, type FixIntent } from "@/components/commerce/fix-listing";
 import { useResync, useSyncStatus } from "@/hooks/use-commerce-console";
 import { refusalSentence } from "@/lib/api/commerce-console";
 import { useCommerceCatalog, LISTING_ISSUE_LABEL, type CatalogItem } from "@/hooks/use-commerce-catalog";
@@ -132,6 +132,10 @@ function ProductsBody() {
   const costFormat = useCostFormat();
   const [, setApiPage] = useUrlParam("page", "1");
   const [item, setItem] = useUrlParam("item", "");
+  // `?fix=details|seo` with `?item=`: an Ask answer's "Fix description with AI" button lands on that product's fix, price shown.
+  const [fixRaw] = useUrlParam("fix", "");
+  const [landedOn] = useState(item);
+  const fix: FixIntent | null = fixRaw === "details" || fixRaw === "seo" ? fixRaw : null;
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(1);
   const [sortHealth, setSortHealth] = useState<"asc" | "desc" | null>(null);
@@ -319,7 +323,7 @@ function ProductsBody() {
         </div>
 
         {selected ? (
-          <ListingCard item={selected} visibility={ready ? byProduct.get(selected.productId) : undefined} price={money(selected.priceMinor, selected.currency)} costRead={costRead} onClose={() => setItem("")} />
+          <ListingCard item={selected} visibility={ready ? byProduct.get(selected.productId) : undefined} price={money(selected.priceMinor, selected.currency)} costRead={costRead} fix={selected.productId === landedOn ? fix : null} onClose={() => setItem("")} />
         ) : (
           <div className="hidden rounded-lg border border-dashed p-4 text-sm text-muted-foreground lg:block">Pick a product to see what to fix on its listing.</div>
         )}
@@ -398,7 +402,7 @@ function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility
   );
 }
 
-function ListingCard({ item, visibility, price, costRead, onClose }: { item: CatalogItem; visibility: ProductRow | undefined; price: string; costRead: CostRead; onClose: () => void }) {
+function ListingCard({ item, visibility, price, costRead, fix, onClose }: { item: CatalogItem; visibility: ProductRow | undefined; price: string; costRead: CostRead; fix?: FixIntent | null; onClose: () => void }) {
   const pct = listingPct(item.health.qualityScore);
   const v = visibility ? stateLabel(String(visibility.state ?? "")) : null;
   return (
@@ -431,7 +435,7 @@ function ListingCard({ item, visibility, price, costRead, onClose }: { item: Cat
           ))}
         </ul>
       )}
-      {item.sourceProductId ? <FixListing key={item.productId} productId={item.sourceProductId} /> : null}
+      {item.sourceProductId ? <FixListing key={item.productId} productId={item.sourceProductId} intent={fix ?? null} /> : null}
       <div className="flex flex-wrap gap-1.5">
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/stock">Stock</Link></Button>
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/pricing">Pricing</Link></Button>

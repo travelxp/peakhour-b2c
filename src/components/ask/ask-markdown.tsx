@@ -3,6 +3,7 @@
 import { memo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { isSameSitePath } from "@/lib/same-site-path";
 
@@ -20,9 +21,26 @@ export function safeUrl(url: string): string {
   return /^(https?:|mailto:)/i.test(u) ? u : "";
 }
 
+/**
+ * SAFETY NET: a Console path the model printed as plain words ("open /dashboard/commerce/catalog") becomes a link, so it is never a path to type. The prompt tells the model to
+ * point at the answer's buttons instead; this catches the slip. Paths already inside a link, a link's text or inline code are left alone.
+ */
+const BARE_DASHBOARD_PATH = /(?<![\w\]\[`/.-]|\]\()(\/dashboard(?:\/[A-Za-z0-9_-]+)*(?:\?[A-Za-z0-9_=&.:~-]+)?)(?![\w/-])/g;
+export function linkDashboardPaths(text: string): string {
+  // Fenced code is left as written.
+  return text
+    .split(/(```[\s\S]*?```)/g)
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(BARE_DASHBOARD_PATH, (m) => `[${m}](${m})`)))
+    .join("");
+}
+
 const components: Components = {
   a: ({ href, children }) =>
-    href ? (
+    href && href.startsWith("/") ? (
+      <Link href={href} className="font-medium text-primary underline underline-offset-2">
+        {children}
+      </Link>
+    ) : href ? (
       <a href={href} target={href.startsWith("/") || href.startsWith("#") ? undefined : "_blank"} rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2">
         {children}
       </a>
@@ -50,7 +68,7 @@ function AskMarkdownImpl({ text, className }: { text: string; className?: string
   return (
     <div data-slot="ask-markdown" className={cn("min-w-0 break-words", className)}>
       <Markdown remarkPlugins={[remarkGfm]} skipHtml disallowedElements={["img"]} unwrapDisallowed urlTransform={safeUrl} components={components}>
-        {text}
+        {linkDashboardPaths(text)}
       </Markdown>
     </div>
   );

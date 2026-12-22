@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useListingApply, useListingDraft, useListingQuote, useListingUndo, type ListingDraftItem } from "@/hooks/use-commerce-console";
@@ -20,8 +20,18 @@ const FIELD_LABEL: Record<ListingDraftItem["field"], string> = {
   category: "Category",
 };
 
-export function FixListing({ productId }: { productId: string }) {
+/** What the `?fix=` address names, in the heading the person lands on. */
+const FIX_HEADING = { details: "Fix description with AI", seo: "Fix search description with AI" } as const;
+export type FixIntent = keyof typeof FIX_HEADING;
+
+/**
+ * `intent` (from `?fix=details|seo`, the link an Ask answer's button opens): the panel asks for the price at once and scrolls into view, so the person lands on
+ * the price and a "Write it" button. It reads a price and nothing else: writing, and the Peaks it costs, wait for the person's own press, as always.
+ */
+export function FixListing({ productId, intent }: { productId: string; intent?: FixIntent | null }) {
   const uid = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const asked = useRef(false);
   const quote = useListingQuote();
   const draft = useListingDraft();
   const apply = useListingApply();
@@ -30,6 +40,14 @@ export function FixListing({ productId }: { productId: string }) {
   const [items, setItems] = useState<ListingDraftItem[] | null>(null);
   const [batchId, setBatchId] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!intent || asked.current) return;
+    asked.current = true;
+    quote.mutate(productId);
+    root.current?.scrollIntoView?.({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per landing
+  }, [intent, productId]);
 
   const reset = () => {
     setItems(null);
@@ -114,8 +132,8 @@ export function FixListing({ productId }: { productId: string }) {
 
   const peaks = quote.data?.peaks;
   return (
-    <div className="flex flex-col gap-2 rounded-md border p-3 text-sm">
-      <p className="font-medium">Fix listing</p>
+    <div ref={root} data-intent={intent ?? undefined} className="flex flex-col gap-2 rounded-md border p-3 text-sm">
+      <p className="font-medium">{intent ? FIX_HEADING[intent] : "Fix listing"}</p>
       <p className="text-micro text-muted-foreground">Peakhour writes a new title, description and photo text for you to read and approve. Nothing changes on your store until you apply it.</p>
       {quote.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(quote.error, "We could not price this just now.")}</p>}
       {draft.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(draft.error, "We could not write the new text just now. You were not charged.")}</p>}
