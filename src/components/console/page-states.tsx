@@ -114,11 +114,12 @@ export function EmptyState({ title, text, action, className }: { title: string; 
  * A block whose data no endpoint gives yet. Says what is missing, never shows a 0 (rule E2).
  * `what` completes the sentence "Not available yet: <what>". Example: `<NotAvailableYet what="the weekly sales series" />`
  */
-export function NotAvailableYet({ what, title, className }: { what: string; title?: string; className?: string }) {
+export function NotAvailableYet({ what, title, className, action }: { what: string; title?: string; className?: string; /** A link or button that fixes it, at the end of the line. */ action?: React.ReactNode }) {
   return (
     <div role="status" data-slot="not-available-yet" className={cn("flex flex-col gap-1 rounded-lg border border-dashed p-4 text-sm", className)}>
       {title ? <strong className="font-display text-base font-semibold">{title}</strong> : null}
       <p className="text-muted-foreground">Not available yet: {what}.</p>
+      {action}
     </div>
   );
 }

@@ -77,5 +77,6 @@ export function mergeMetaLive(base: readonly CampaignRow[], reads: readonly Meta
 /** The rows an account filter leaves in: another channel's rows always; a Meta row only when it is in that account (a Meta row Meta did not list is in no account). */
 export function filterByMetaAccount(rows: readonly CampaignRow[], live: ReadonlyMap<string, MetaLive>, account: string): CampaignRow[] {
   if (!account) return [...rows];
-  return rows.filter((r) => r.platform !== "meta" || live.get(metaLiveKey(r))?.account === account);
+  // A drafted plan waiting on you has no campaign on any channel yet, so it is in no account and no account filter leaves it out.
+  return rows.filter((r) => r.waiting !== undefined || r.platform !== "meta" || live.get(metaLiveKey(r))?.account === account);
 }

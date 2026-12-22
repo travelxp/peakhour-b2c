@@ -22,6 +22,7 @@ export default function PlanNewsPage() {
   // which channels are connected: a draft for a channel that is not shows the Connect line. Unreadable means unknown, never "not connected".
   const connections = useAutoWriteChannels().data?.channels;
   const disconnected = (connections ?? []).filter((c) => !c.connected && !c.connectionUnknown).map((c) => c.channel);
+  const reconnect = (connections ?? []).filter((c) => !c.connected && c.needsReconnect && !c.connectionUnknown).map((c) => c.channel);
   const data = news.data;
 
   return (
@@ -44,7 +45,7 @@ export default function PlanNewsPage() {
         <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-3.5">
             {data.ready.length > 0 ? (
-              data.ready.map((s) => <NewsCard key={s.row.id} story={s} zone={data.zone} disconnected={disconnected} />)
+              data.ready.map((s) => <NewsCard key={s.row.id} story={s} zone={data.zone} disconnected={disconnected} reconnect={reconnect} />)
             ) : data.sourceCount === 0 ? (
               <EmptyState title="Add a news source to start" text="Pick two or more news sites you trust. Peakhour compares them and writes a post when they agree." action={<Button asChild><Link href={SOURCES}>Add your first source</Link></Button>} />
             ) : !data.writeNewsForMe ? (

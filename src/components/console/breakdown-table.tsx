@@ -12,7 +12,12 @@ export interface BreakdownColumn<R> {
   /** Cell content; defaults to `String(row[key])`. */
   render?: (row: R) => React.ReactNode;
   /** Sort value; the column is sortable when this is set (or when `numeric`, which reads `row[key]`). */
-  sortValue?: (row: R) => number | string;
+  sortValue?: (row: R) => number | string | null | undefined;
+  /**
+   * A group of rows that never mix in this column's sort: groups are kept in this order (lower first) in BOTH directions, and `sortValue` orders rows only inside a group
+   * (a lead and an order are different units: a lead row stays below the order rows whether the column is ascending or descending).
+   */
+  group?: (row: R) => number;
 }
 
 export interface BreakdownSeg {
@@ -26,8 +31,9 @@ export function sortRows<R>(rows: R[], col: BreakdownColumn<R> | undefined, dir:
   const get = col.sortValue ?? ((r: R) => (r as Record<string, unknown>)[col.key] as number | string);
   const sign = dir === "asc" ? 1 : -1;
   return rows
-    .map((r, i) => ({ r, i, v: get(r) as number | string | null | undefined }))
+    .map((r, i) => ({ r, i, v: get(r) as number | string | null | undefined, g: col.group ? col.group(r) : 0 }))
     .sort((a, b) => {
+      if (a.g !== b.g) return a.g - b.g;
       const an = a.v == null, bn = b.v == null;
       if (an || bn) return an === bn ? a.i - b.i : an ? 1 : -1;
       if (a.v === b.v) return a.i - b.i;
@@ -41,7 +47,7 @@ export function sortRows<R>(rows: R[], col: BreakdownColumn<R> | undefined, dir:
  * Controlled seg: pass `segs`, `seg` and `onSeg` (the page keeps it in the URL if it wants). Click a sortable header to sort; the current sort is announced via `aria-sort`.
  * Example: `<BreakdownTable caption="Sales by channel" columns={cols} rows={rows} rowKey={(r) => r.id} />`
  */
-export function BreakdownTable<R>({ caption, columns, rows, rowKey, segs, seg, onSeg, initialSort, empty }: {
+export function BreakdownTable<R>({ caption, columns, rows, rowKey, segs, seg, onSeg, initialSort, empty, footer }: {
   caption: string;
   columns: BreakdownColumn<R>[];
   rows: R[];
@@ -52,6 +58,8 @@ export function BreakdownTable<R>({ caption, columns, rows, rowKey, segs, seg, o
   initialSort?: { key: string; dir: "asc" | "desc" };
   /** Shown instead of the table when there are no rows. */
   empty?: React.ReactNode;
+  /** A last "Total" row: its cells run left to right over the columns, each taking `span` columns (default 1). Not sorted with the rows. */
+  footer?: Array<{ content: React.ReactNode; span?: number; numeric?: boolean }>;
 }) {
   const [sort, setSort] = React.useState(initialSort);
   const sorted = React.useMemo(() => sortRows(rows, columns.find((c) => c.key === sort?.key), sort?.dir ?? "desc"), [rows, columns, sort]);
@@ -68,7 +76,7 @@ export function BreakdownTable<R>({ caption, columns, rows, rowKey, segs, seg, o
           ))}
         </div>
       )}
-      {rows.length === 0 && empty ? (
+      {rows.length === 0 && empty && !footer ? (
         empty
       ) : (
         <div className="overflow-x-auto rounded-lg border bg-card">
@@ -94,6 +102,11 @@ export function BreakdownTable<R>({ caption, columns, rows, rowKey, segs, seg, o
               </tr>
             </thead>
             <tbody>
+              {rows.length === 0 && empty && (
+                <tr>
+                  <td colSpan={columns.length}>{empty}</td>
+                </tr>
+              )}
               {sorted.map((row) => (
                 <tr key={rowKey(row)} className="border-b last:border-b-0">
                   {columns.map((c) => (
@@ -104,6 +117,17 @@ export function BreakdownTable<R>({ caption, columns, rows, rowKey, segs, seg, o
                 </tr>
               ))}
             </tbody>
+            {footer && (
+              <tfoot>
+                <tr className="border-t bg-muted/40 font-semibold" data-slot="breakdown-total">
+                  {footer.map((f, i) => (
+                    <td key={i} colSpan={f.span} className={cn("px-3 py-2 align-middle", f.numeric && "text-right tabular-nums")}>
+                      {f.content}
+                    </td>
+                  ))}
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       )}
