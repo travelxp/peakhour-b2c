@@ -316,7 +316,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const checks = React.useMemo(() => preflight(pre.data), [pre.data]);
   const savedPaused = plan.status === "saved_paused";
   // The plan's products by name with their days of stock. Read from the SAVED plan's products (the page has no editor for them), so it is asked once per product list.
-  const coverQ = usePlanCover(plan.id, plan.productIds ?? []);
+  const coverQ = usePlanCover(plan.id, plan.productIds ?? [], true, savedStamp);
   const factsQ = usePlanFacts(plan.id, savedStamp);
   const facts: FactsRead = { data: factsQ.data, isPending: factsQ.isPending, isError: factsQ.isError, refetch: () => void factsQ.refetch() };
   const cover: CoverRead = { data: coverQ.data, isPending: coverQ.isPending && (plan.productIds?.length ?? 0) > 0, isError: coverQ.isError, hasProducts: (plan.productIds?.length ?? 0) > 0, refetch: () => void coverQ.refetch() };

@@ -116,15 +116,16 @@ export function usePlanForecast(id: string | undefined, fingerprint: string, ena
  * The plan's products by name with days of stock left (free, reads only). The key carries the product list, so picking another product asks again; a failed read is `isError`,
  * and the page then says so instead of showing no stock line as if the stock were fine.
  */
-export function usePlanCover(id: string | undefined, productIds: readonly string[], enabled = true) {
+export function usePlanCover(id: string | undefined, productIds: readonly string[], enabled = true, savedStamp = 0) {
   const businessId = useBusinessKey();
-  return useQuery({ queryKey: [PLANS_KEY, businessId, "cover", id, [...productIds].sort().join(",")], queryFn: () => planApi.cover(id!), enabled: enabled && !!businessId && !!id && productIds.length > 0, staleTime: 60_000, retry: false });
+  // the api reads the SAVED plan's products, so a save (`savedStamp`) is part of the key: after a save the stock is asked again, never read from before it
+  return useQuery({ queryKey: [PLANS_KEY, businessId, "cover", id, [...productIds].sort().join(","), savedStamp], queryFn: () => planApi.cover(id!), enabled: enabled && !!businessId && !!id && productIds.length > 0, staleTime: 60_000, retry: false });
 }
 
 /** The occasion's ship-by day and each chosen audience's size, from the api (two reads that fail on their own: the answer says which). */
 export function usePlanFacts(id: string | undefined, savedStamp: number, enabled = true) {
   const businessId = useBusinessKey();
-  return useQuery({ queryKey: [PLANS_KEY, businessId, "facts", id, savedStamp], queryFn: () => planApi.facts(id!), enabled: enabled && !!businessId && !!id, staleTime: 60_000, retry: false });
+  return useQuery({ queryKey: [PLANS_KEY, businessId, "facts", id, savedStamp], queryFn: () => planApi.facts(id!), placeholderData: keepPreviousData, enabled: enabled && !!businessId && !!id, staleTime: 60_000, retry: false });
 }
 
 /** What Start would find, from the api. It reads the SAVED plan, so `savedStamp` (a count that moves with every save) is part of the key: a save asks again. */

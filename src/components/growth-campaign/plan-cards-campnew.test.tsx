@@ -160,11 +160,18 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     expect(h).toContain("Your shipping policy has no delivery days for this country yet.");
     expect(h).not.toContain("Orders placed after");
   });
-  it("★a whole-answer failure is said once: under the audience sizes when the plan has audiences, and on the ship-by row when it has none (so it is never said nowhere)", () => {
+  it("★a whole-answer failure always says the delivery cut-off could not be read, with or without audiences", () => {
     const none = renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={facts(undefined, { isError: true })} />);
     expect(none).toContain("the delivery cut-off");
     const withAud = renderToStaticMarkup(<BudgetCard plan={{ ...xmasPlan, audienceIds: ["a1"] }} update={() => {}} money={money} facts={facts(undefined, { isError: true })} />);
-    expect(withAud).not.toContain("the delivery cut-off");
+    expect(withAud).toContain("the delivery cut-off");
+  });
+  it("★a deleted audience is 'no longer in your library', not 'size known after save'", () => {
+    const withAud = { ...plan, audienceIds: ["a1"] };
+    const audiences = [{ id: "a1", name: "Old buyers", state: "not_found", reads: [] }];
+    const h = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={withAud} update={() => {}} facts={facts({ shipBy: null, shipByFailed: false, audiences, audiencesFailed: false })} /></QueryClientProvider>);
+    expect(h).toContain("no longer in your library");
+    expect(h).not.toContain("size known after save");
   });
   it("★'runs past ship-by' is worked out from the plan's own end day, not the api's stored flag", () => {
     const shipBy = { occasion: { key: "christmas", name: "Christmas", date: "2026-12-25" }, shipBy: "2026-12-19", dispatchDays: 1, deliveryDays: 5, runsPastShipBy: true };
@@ -211,6 +218,10 @@ describe("Ad card pill follows the policy check", () => {
     qc.setQueryData(["growth-creatives", "approved-by-channel"], { creatives });
     return renderToStaticMarkup(<QueryClientProvider client={qc}><AdsCard plan={plan} /></QueryClientProvider>);
   };
+  it("\u2605a warn with no summary still says why", () => {
+    const h = render([{ ...ad("w", "warn"), preflight: { decision: "warn", summary: null } }]);
+    expect(h).toContain("Some wording needs a look before this ad runs.");
+  });
   it("★a warn reads 'Check' and a block reads 'Blocked' in red; only an allow reads 'Approved'", () => {
     const h = render([ad("w", "warn"), ad("b", "block"), ad("a", "allow")]);
     expect(h).toMatch(/data-tone="high"[^>]*>Check</);
