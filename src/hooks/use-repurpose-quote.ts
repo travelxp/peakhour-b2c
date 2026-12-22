@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { repurposeQuote, type RepurposeQuote, type RepurposeQuoteTokens } from "@/lib/api/repurpose";
 import { QUOTE_CLOCK_SKEW_MS } from "@/hooks/use-peaks-quote";
+import { useOptionalAuth } from "@/providers/auth-provider";
 
 /**
  * The price of writing for the channels ticked in the Repurpose sheet, asked for as the merchant ticks them and before they press Generate.
@@ -60,10 +61,12 @@ export function deriveRepurposeQuote(input: {
 
 export function useRepurposeQuote(platforms: string[], enabled: boolean): RepurposeQuoteState {
   // Sorted so the same ticks in another order are one price, not two requests.
+  const business = useOptionalAuth()?.business?._id ?? null;
   const key = [...platforms].sort();
-  const live = enabled && key.length > 0;
+  // no business, no price: a price asked with no business picked is the wrong business's
+  const live = enabled && key.length > 0 && business !== null;
   const query = useQuery({
-    queryKey: ["repurpose-quote", key],
+    queryKey: ["repurpose-quote", business, key],
     queryFn: () => repurposeQuote(key),
     enabled: live,
     retry: false,

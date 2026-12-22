@@ -5,7 +5,7 @@ import { AREA_EXAMPLES, AREA_READS, askAreaOf } from "../ask-examples";
 describe("readOutput", () => {
   it("reads an answer envelope with its source, window and date", () => {
     expect(readOutput({ label: "Read sales", data: {}, source: { label: "Results", href: "/dashboard/content/results" }, asOf: "2026-12-01", window: "1-30 Nov" })).toEqual({
-      type: "answer", label: "Read sales", source: { label: "Results", href: "/dashboard/content/results" }, asOf: "2026-12-01", window: "1-30 Nov", cards: [],
+      type: "answer", label: "Read sales", source: { label: "Results", href: "/dashboard/content/results" }, asOf: "2026-12-01", window: "1-30 Nov", cards: [], actions: [],
     });
   });
   it("names the source after the label when the source has none, and drops an unsafe href", () => {
