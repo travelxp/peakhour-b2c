@@ -23,7 +23,7 @@ import {
   type CampaignPlan, type ConnectionMap, type PlanAppKey, type PlanCoverAnswer, type PlanFactsAnswer, type PreflightCheck, type ProfitGuardAnswer,
 } from "@/lib/api/campaign-plan";
 import { useCreativeInsights } from "@/hooks/use-creative-insights";
-import { CUT_BACK_LINE, audienceLine, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
+import { CUT_BACK_LINE, audienceLine, recentBuyersNote, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
 import { MetaPostRow } from "./meta-post-row";
@@ -287,6 +287,12 @@ export function describeSet(set: { description?: string; explanation?: string } 
 /** The most pills Who sees it opens with (a chosen set is never left off, so it can grow past this). */
 const WHO_SHOWN = 12;
 
+/** The channels of the plan, by name, that cannot take a customer list yet (everything but Instagram and Facebook). */
+function recentBuyerOthers(plan: CampaignPlan): string[] {
+  if (!plan.apps) return [];
+  return [...new Set(activeApps(plan).map((k) => settingsChannelForApp(k)).filter((c): c is NonNullable<typeof c> => c !== null && c !== "meta").map((c) => channelName(c)))];
+}
+
 /**
  * 4. Who sees it: the audience sets the library already holds. The ones already on the plan are always shown as chosen, wherever they sit in the library.
  * The pills a person sees when the card opens stay (in that order) until it closes, so un-choosing one never makes it vanish.
@@ -344,6 +350,7 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
           </ul>
         ))}
         {moreLine && <p className="text-micro text-muted-foreground">{moreLine}</p>}
+        <PlanRow title="Leave out people who bought in the last 30 days" note={recentBuyersNote(plan.excludeRecentBuyers !== false, recentBuyerOthers(plan))} action={<SwitchControl label="Leave out recent buyers" checked={plan.excludeRecentBuyers !== false} onChange={(v) => update({ excludeRecentBuyers: v })} />} />
         <p className="text-sm text-muted-foreground">One description, turned into each channel&rsquo;s own audience. Customer lists are used only for customers who agreed to marketing, and are scrambled before they leave Peakhour.</p>
       </div>
     </PlanCard>
@@ -382,6 +389,7 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
               <span className="block">{app}{places && places.length > 0 ? ` · ${placesWords(places)}` : ""}</span>
               {c.preflight && c.preflight.decision !== "allow" && c.preflight.summary && <span className="block">Policy check: {c.preflight.summary}</span>}
               {c.preflight?.decision === "allow" && <span className="block">Passed the policy check.</span>}
+              {(c.policyChanges ?? []).map((p) => <span key={`${p.field}:${p.before}`} className="block">{p.sentence}</span>)}
               {bad.length > 0 && <span className="block">Does not fit: {bad.slice(0, 2).map((p) => `${p.label}, ${(p.issues[0] ?? "does not fit").toLowerCase()}`).join("; ")}.</span>}
             </>}
             action={bad.length > 0 ? <StatusPill tone="med">Check</StatusPill> : <StatusPill tone="ok">Approved</StatusPill>}

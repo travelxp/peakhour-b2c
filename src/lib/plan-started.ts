@@ -146,3 +146,8 @@ export function nextWords(plan: Pick<CampaignPlan, "status" | "endDate" | "stock
   if (running) out.push(`When it ends, how it did shows here and on each campaign's Overview${plan.holdout && plan.holdoutRegion ? ", with the region you held back as the comparison, so you see the orders the ads caused" : ""}.`);
   return out;
 }
+
+/** What Start did about leaving out recent buyers, one line per channel, in the api's own words (it already says where a channel cannot take a customer list). Nothing for a plan that opted out. */
+export function exclusionLines(plan: Pick<CampaignPlan, "start">): string[] {
+  return (plan.start?.exclusions ?? []).filter((e) => e.message.trim() !== "").map((e) => e.message);
+}

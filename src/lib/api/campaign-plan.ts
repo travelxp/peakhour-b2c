@@ -123,6 +123,8 @@ export interface CampaignPlan {
   startedByName?: string;
   /** Hold out a region to measure what the ads caused. */
   holdout: boolean;
+  /** Leave out people who bought in the last 30 days. Absent reads as on (the api's default for a new campaign). Applied by Start only, for shoppers who agreed to marketing. */
+  excludeRecentBuyers?: boolean;
   overlap: OverlapChoice;
   /** Typed per-channel settings the merchant set, `channelSettings[channel][rowKey]`; the shape of a value is the row's `type` (channel-settings-spec.ts). */
   channelSettings: ChannelSettingsValues;
@@ -250,10 +252,20 @@ export interface PlanEvent {
   undone: boolean;
 }
 
+/** What Start did about leaving out recent buyers on one channel. A count of people, never an address. */
+export interface PlanExclusion {
+  channel: SettingsChannelKey;
+  state: "applied" | "not_built" | "no_buyers" | "not_possible" | "failed" | "off";
+  message: string;
+  people?: number;
+}
+
 export interface PlanStart {
   at: string;
   outcome: "all_started" | "rolled_back" | "nothing_created";
   channels: PlanChannelResult[];
+  /** The recent-buyers exclusion, per channel; absent when the plan opted out or Start did not get that far. */
+  exclusions?: PlanExclusion[];
 }
 
 const MS_DAY = 86_400_000;
@@ -433,6 +445,7 @@ export function draftPlan(brief: PlanBrief, o: DraftOptions): CampaignPlan {
     rebalance: true,
     stockGuard: true,
     holdout: false,
+    excludeRecentBuyers: true,
     overlap: "pause_old",
     channelSettings: {},
     productIds: [],
@@ -706,6 +719,7 @@ export function planToBody(plan: CampaignPlan): PlanBody {
     stockGuard: plan.stockGuard,
     ...(plan.stockGuardDays !== undefined ? { stockGuardDays: plan.stockGuardDays } : {}),
     holdout: plan.holdout,
+    excludeRecentBuyers: plan.excludeRecentBuyers !== false,
     overlap: plan.overlap,
     channelSettings: plan.channelSettings,
     productIds: plan.productIds,

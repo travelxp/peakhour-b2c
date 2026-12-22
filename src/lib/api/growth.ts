@@ -822,6 +822,8 @@ export interface CreativeReviewItem {
   imageBriefs: Array<{ prompt: string | null; imageUrl: string | null }>;
   videoUrl: string | null;
   preflight: { decision: "allow" | "warn" | "block"; summary: string | null } | null;
+  /** What the one copy-policy check changed in this ad, before -> after, each with the sentence to say. Absent or empty when it changed nothing. */
+  policyChanges?: Array<{ field: string; before: string; after: string; sentence: string }>;
   rationale: string | null;
   retiredReason: string | null;
   approvalState: CreativeApprovalState;

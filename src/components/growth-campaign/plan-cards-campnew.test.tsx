@@ -170,6 +170,14 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     const h = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={withAud} update={() => {}} facts={facts({ shipBy: null, shipByFailed: false, audiences: [], audiencesFailed: true })} /></QueryClientProvider>);
     expect(h).toContain("the audience sizes");
   });
+  it("★the recent-buyers switch is on by default, names the channels that cannot take a list, and says what turning it off means", () => {
+    const withGoogle = { ...plan, apps: { ...plan.apps, google_search: { ...plan.apps.google_search, on: true } } } as never;
+    const on = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={withGoogle} update={() => {}} /></QueryClientProvider>);
+    expect(on).toContain("Leave out people who bought in the last 30 days");
+    expect(on).toContain("cannot take a customer list yet");
+    const off = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={{ ...plan, excludeRecentBuyers: false }} update={() => {}} /></QueryClientProvider>);
+    expect(off).toContain("People who bought recently will see these ads too.");
+  });
   it("says every ad link is tagged on the landing card", () => {
     const h = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} />);
     expect(h).toContain("Every ad link is tagged");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, reviewWords, startedHeadline } from "./plan-started";
 import type { PlanChannelResult } from "@/lib/api/campaign-plan";
-import { nextWords } from "./plan-started";
+import { exclusionLines, nextWords } from "./plan-started";
 
 const money = (n: number) => `Rs ${n}`;
 const ch = (o: Partial<PlanChannelResult> & Pick<PlanChannelResult, "channel" | "state">): PlanChannelResult => o;
@@ -127,5 +127,14 @@ describe("fixHref for a connection", () => {
     const href = fixHref("p1", ch({ channel: "meta", state: "needs", fix: { target: "connect" } }));
     expect(href).toBe("/dashboard/integrations");
     expect(href).not.toContain("manage-campaigns");
+  });
+});
+
+describe("exclusionLines", () => {
+  it("★says each channel's answer in the api's words, and nothing for a plan with none", () => {
+    const start = { at: "x", outcome: "all_started" as const, channels: [], exclusions: [{ channel: "meta" as const, state: "applied" as const, message: "2 people who bought in the last 30 days are left out of the ads." }, { channel: "google" as const, state: "not_built" as const, message: "Customer lists for Google are not built yet. People who bought recently are not left out on Google." }] };
+    expect(exclusionLines({ start })).toEqual([start.exclusions[0]!.message, start.exclusions[1]!.message]);
+    expect(exclusionLines({ start: { ...start, exclusions: undefined } })).toEqual([]);
+    expect(exclusionLines({ start: undefined })).toEqual([]);
   });
 });

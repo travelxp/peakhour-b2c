@@ -16,7 +16,7 @@ import { useCanSpend } from "@/hooks/use-can-spend";
 import { ApiError } from "@/lib/api";
 import { CHANNEL_WORDS, channelStateWord, dailySpend, type CampaignPlan, type PlanChannelResult, type PlanEvent, type PlanResult } from "@/lib/api/campaign-plan";
 import { PLATFORM_APPS } from "@/lib/growth-console";
-import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, nextWords, reviewOfAds, reviewWords, startedHeadline } from "@/lib/plan-started";
+import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, nextWords, exclusionLines, reviewOfAds, reviewWords, startedHeadline } from "@/lib/plan-started";
 import { AGENT_CHANNEL, SMALL_BTN_CLS } from "./setting-editors/parts";
 import { BackLink, PlanCard, Steps } from "./ui-bits";
 import { usePlanContext } from "./use-plan-context";
@@ -102,6 +102,11 @@ export function StartedScreen({ id }: { id: string }) {
           <div className="px-4 py-3 text-sm"><b className="font-medium">Nothing has been created from this plan</b><p className="text-muted-foreground">Start it from the plan, and what each channel did shows here.</p></div>
         )}
       </PlanCard>
+      {exclusionLines(plan).length > 0 && (
+        <PlanCard title="People who bought recently">
+          <ul aria-label="People who bought recently" className="space-y-1 px-4 py-3 text-sm text-muted-foreground">{exclusionLines(plan).map((w) => <li key={w}>{w}</li>)}</ul>
+        </PlanCard>
+      )}
       {nextWords(plan).length > 0 && (
         <PlanCard title="What happens next">
           <ul className="space-y-1 px-4 py-3 text-sm text-muted-foreground">{nextWords(plan).map((w) => <li key={w}>{w}</li>)}</ul>

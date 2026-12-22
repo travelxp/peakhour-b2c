@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlanCoverAnswer, ProfitGuardAnswer } from "@/lib/api/campaign-plan";
-import { audienceLine, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, reachWords, shipByLine } from "./plan-facts";
+import { recentBuyersNote, audienceLine, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, reachWords, shipByLine } from "./plan-facts";
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const p = (title: string, over: Partial<PlanCoverAnswer["products"][number]> = {}) => ({ id: title, title, daysOfCover: 10, inStock: true, stockKnown: true, unitsSold: 30, ...over });
@@ -105,5 +105,15 @@ describe("CAMPNEW facts: fee notes, ship-by and audience size", () => {
     expect(reachWords({ kind: "unsupported" })).toBe("size known after start");
     expect(reachWords({ kind: "below_floor" })).toBe("too small for the channel to count");
     expect(audienceLine({ id: "a", name: "A", reads: [] })).toBe("A: size known after start.");
+  });
+});
+
+describe("recentBuyersNote", () => {
+  it("says what Start does, and names each channel that cannot take a customer list, up front", () => {
+    expect(recentBuyersNote(true, [])).toBe("At Start, people who bought in the last 30 days and agreed to marketing are left out. Their addresses are scrambled before they leave Peakhour.");
+    expect(recentBuyersNote(true, ["Google", "LinkedIn"])).toContain("Google and LinkedIn cannot take a customer list yet, so nobody is left out there.");
+  });
+  it("★off says they will see the ads, and names no channel", () => {
+    expect(recentBuyersNote(false, ["Google"])).toBe("People who bought recently will see these ads too.");
   });
 });
