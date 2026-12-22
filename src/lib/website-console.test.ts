@@ -209,5 +209,7 @@ describe("the What to do next header line", () => {
     expect(actionsSummary([{ estMonthlyClicks: 400 }, { estMonthlyClicks: 240 }, { estMonthlyClicks: 0 }])).toBe("3 to do · about +640 clicks a month in all");
     expect(actionsSummary([{ estMonthlyClicks: 0 }])).toBe("1 to do");
     expect(actionsSummary([])).toBeNull();
+    // the api cut the list (more sit behind the subscription): "Top N" and "in these", never "in all"
+    expect(actionsSummary([{ estMonthlyClicks: 400 }, { estMonthlyClicks: 240 }], String, 5)).toBe("Top 2 to do · about +640 clicks a month in these");
   });
 });

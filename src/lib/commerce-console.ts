@@ -212,32 +212,34 @@ export function productsCsv(rows: readonly CatalogItem[], money: (minor: number 
   return [head, ...body].join("\n");
 }
 
-/** One read the Needs you header depends on. */
-export type NeedsRead = { state: "pending" } | { state: "error" } | { state: "ok"; count: number };
+/** One read the Needs you header depends on. `atLeast` marks a count the api could not give in full (shown as "N+"). */
+export type NeedsRead = { state: "pending" } | { state: "error" } | { state: "ok"; count: number; atLeast?: boolean };
+
+/** The recommendations read: the api's counts of the WHOLE list by kind when it sends them, else only the total (an older api). */
+export type NeedsRecs =
+  | { state: "pending" }
+  | { state: "error" }
+  | { state: "ok"; total: number; kinds?: { price: number; offer: number; other: number } };
 
 /**
- * The Needs you header on Commerce, by kind ("2 price tests · 1 stock or listing job · 4 reviews"), from the api's COUNTS of the whole list (`totalsByKind`),
- * never from the one page of items shown. States are never flattened: while any read is pending it is "…"; a failed recommendations read is "?";
- * a failed reviews read says "couldn't read reviews" (a retry is offered by the caller) instead of dropping them or saying "Nothing waiting";
- * and offer ideas are split out of "stock or listing" only once the offers read answered (if it failed they stay in that count and the line says so,
- * they are never counted as price tests).
+ * The Needs you header on Commerce, by kind ("2 price tests · 3 stock or listing jobs · 1 offer idea · 4 reviews"), from the api's COUNTS of the whole list
+ * (`totalsByKind`, each recommendation in one bucket), never from the one page of items shown. With an older api that sends only the total it says "N to decide".
+ * States are never flattened: while recommendations or reviews are pending it is "…"; a failed recommendations read is "?" (a worked read is never "?");
+ * a failed reviews read says "couldn't read reviews" (the caller offers a retry) instead of dropping them or saying "Nothing waiting"; a failed offers read adds
+ * "couldn't read offers" (the Offers row below is missing then; the offer count itself comes from the recommendations read).
  */
-export function needsYouHeader(
-  recs: { state: "pending" } | { state: "error" } | { state: "ok"; price: number; other: number },
-  reviews: NeedsRead,
-  offers: NeedsRead,
-): { text: string; reviewsFailed: boolean; offersFailed: boolean } {
+export function needsYouHeader(recs: NeedsRecs, reviews: NeedsRead, offers: NeedsRead): { text: string; reviewsFailed: boolean; offersFailed: boolean } {
   const reviewsFailed = reviews.state === "error";
   const offersFailed = offers.state === "error";
   if (recs.state === "error") return { text: "?", reviewsFailed, offersFailed };
-  if (recs.state === "pending" || reviews.state === "pending" || offers.state === "pending") return { text: "…", reviewsFailed: false, offersFailed: false };
+  if (recs.state === "pending" || reviews.state === "pending") return { text: "…", reviewsFailed: false, offersFailed: false };
   const part = (n: number, one: string, many: string) => (n > 0 ? `${n} ${n === 1 ? one : many}` : null);
-  const other = Math.max(0, recs.other - (offers.state === "ok" ? offers.count : 0));
+  const kinds = recs.kinds;
   const parts: Array<string | null> = [
-    part(recs.price, "price test", "price tests"),
-    part(other, offersFailed ? "stock, listing or offer job" : "stock or listing job", offersFailed ? "stock, listing or offer jobs" : "stock or listing jobs"),
-    part(offers.state === "ok" ? offers.count : 0, "offer idea", "offer ideas"),
-    reviews.state === "ok" ? part(reviews.count, "review", "reviews") : "couldn't read reviews",
+    ...(kinds
+      ? [part(kinds.price, "price test", "price tests"), part(kinds.other, "stock or listing job", "stock or listing jobs"), part(kinds.offer, "offer idea", "offer ideas")]
+      : [part(recs.total, "to decide", "to decide")]),
+    reviews.state === "ok" ? (reviews.count > 0 ? `${reviews.count}${reviews.atLeast ? "+" : ""} ${reviews.count === 1 && !reviews.atLeast ? "review" : "reviews"}` : null) : "couldn't read reviews",
     offersFailed ? "couldn't read offers" : null,
   ];
   const text = parts.filter((x): x is string => x !== null).join(" · ");

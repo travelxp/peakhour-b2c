@@ -269,7 +269,7 @@ export function SearchView() {
           )}
         </ListCard>
 
-        <ListCard title="What to do next" aside={[actionsSummary(data.actions, formatNumber), data.siteUrl].filter(Boolean).join(" · ") || undefined}>
+        <ListCard title="What to do next" aside={[actionsSummary(data.actions, formatNumber, data.locked), data.siteUrl].filter(Boolean).join(" · ") || undefined}>
           {data.actions.length === 0 ? (
             <p className="text-sm text-muted-foreground">No actions right now. Once your pages gather enough search impressions, the highest-impact things to do appear here.</p>
           ) : (

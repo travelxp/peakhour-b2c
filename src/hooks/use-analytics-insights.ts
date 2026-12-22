@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import type { OrdersMatched } from "@/lib/website-console";
@@ -111,6 +111,8 @@ export function useAnalyticsInsights(propertyId?: string, enabled = true, opts: 
     queryFn: () => api.get<AnalyticsInsightsResponse>(`/v1/content/analytics-insights${analyticsQuery(propertyId, windowDays, compare)}`),
     enabled: enabled && Boolean(business?._id),
     refetchOnWindowFocus: false,
+    // the compare-keyed query is a new key: keep the figures on screen while it loads so toggling the comparison does not blank the tile
+    placeholderData: keepPreviousData,
   });
 }
 

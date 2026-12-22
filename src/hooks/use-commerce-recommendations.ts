@@ -43,7 +43,7 @@ export interface RecommendationPage {
   items: Recommendation[];
   total: number;
   /** The whole pending list (not this page) split into price tests and the rest. Absent on an api that predates it. */
-  totalsByKind?: { price: number; other: number };
+  totalsByKind?: { price: number; offer: number; other: number };
   page: number;
   limit: number;
   pages: number;

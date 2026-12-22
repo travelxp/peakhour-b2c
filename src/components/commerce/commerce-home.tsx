@@ -77,13 +77,16 @@ function NeedsYouCard() {
   const offerIds = new Set((offers.data?.waiting ?? []).map((w) => w.id));
   const offerCount = offerIds.size;
   const items = (recs.data?.items ?? []).filter((r) => !offerIds.has(r.id));
-  const waiting = reviews.data?.items.length ?? 0;
+  // ★the api's own total of reviews waiting for a reply (the list is capped); an older api sends none, so the page count is shown as "N+" when it may be capped
+  const pageWaiting = reviews.data?.items.length ?? 0;
+  const waiting = reviews.data?.total ?? pageWaiting;
+  const reviewsCapped = reviews.data?.total === undefined && pageWaiting >= 20;
 
   // by kind from the api's counts of the WHOLE list, never the one page shown; each read keeps its own state (pending, failed, answered)
   const totals = recs.data?.totalsByKind;
   const head = needsYouHeader(
-    recs.isError ? { state: "error" } : recs.isPending ? { state: "pending" } : totals ? { state: "ok", ...totals } : { state: "error" },
-    reviews.isError ? { state: "error" } : reviews.isLoading ? { state: "pending" } : { state: "ok", count: waiting },
+    recs.isError ? { state: "error" } : recs.isPending ? { state: "pending" } : { state: "ok", total: recs.data?.total ?? 0, ...(totals ? { kinds: totals } : {}) },
+    reviews.isError ? { state: "error" } : reviews.isLoading ? { state: "pending" } : { state: "ok", count: waiting, ...(reviewsCapped ? { atLeast: true } : {}) },
     offers.isError ? { state: "error" } : offers.isLoading ? { state: "pending" } : { state: "ok", count: offerCount },
   );
   const summary = head.text;
@@ -95,6 +98,7 @@ function NeedsYouCard() {
         <span className="ml-auto text-sm text-muted-foreground">
           {summary}
           {head.reviewsFailed && <> <Button size="xs" variant="outline" onClick={() => void reviews.refetch()}>Try again</Button></>}
+          {head.offersFailed && <> <Button size="xs" variant="outline" onClick={() => void offers.refetch()}>Try again</Button></>}
           {" · "}<Link href={items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
         </span>
       </div>
@@ -138,7 +142,6 @@ function NeedsYouCard() {
           )}
         </ul>
       )}
-      {reviews.isError && !recs.isError && <ErrorState what="product reviews waiting for a reply" onRetry={() => void reviews.refetch()} />}
     </section>
   );
 }
