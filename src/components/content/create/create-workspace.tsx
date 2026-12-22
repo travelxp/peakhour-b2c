@@ -34,8 +34,8 @@ export function continueWords(title: string | null | undefined): string {
   return words.length > 6 ? `${words.slice(0, 6).join(" ")}…` : words.join(" ");
 }
 
-export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel, draftsOpen = false, onDrafts }: { seedText: string; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null; /** The Drafts list is open (`?drafts=1`: the Needs your OK tile links there). */ draftsOpen?: boolean; onDrafts?: (open: boolean) => void }) {
-  const s = useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel });
+export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel, ideaId, draftsOpen = false, onDrafts }: { seedText: string; /** `?idea=`: the Plan idea this post is written for. */ ideaId?: string | null; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null; /** The Drafts list is open (`?drafts=1`: the Needs your OK tile links there). */ draftsOpen?: boolean; onDrafts?: (open: boolean) => void }) {
+  const s = useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel, ideaId });
   // the count on the Drafts button is the list's own first page (Everyone), the same number Needs your OK's tile shows
   const draftList = useCreateDrafts(false);
   const [active, setActive] = useState<string>("original");

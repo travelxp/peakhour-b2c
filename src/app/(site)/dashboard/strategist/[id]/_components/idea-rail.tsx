@@ -100,7 +100,7 @@ export function VoiceCard() {
 export function ElsewhereCard({ idea }: { idea: IdeaDetail }) {
   const others = (idea.channels ?? []).filter((c) => !["newsletter", "beehiiv", "email"].includes(c.toLowerCase()));
   if (others.length === 0) return null;
-  const href = `${CONTENT_CREATE}?text=${encodeURIComponent(idea.title)}&label=${encodeURIComponent(idea.title)}`;
+  const href = `${CONTENT_CREATE}?text=${encodeURIComponent(idea.title)}&label=${encodeURIComponent(idea.title)}&idea=${encodeURIComponent(idea._id)}`;
   return (
     <RailCard id="idea-else" title="Use it elsewhere">
       <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">

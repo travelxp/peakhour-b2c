@@ -1,17 +1,20 @@
 // @vitest-environment jsdom
 /** The Create page keeps the address's other parameters when the draft's id is added or taken off. */
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ replace: vi.fn(), query: "text=Hello&label=Idea", onBatch: undefined as undefined | ((id: string | null, o?: { keepDrafts?: boolean }) => void), seedText: "" as string, link: undefined as undefined | { id: string; onSeed: (s: { text: string; channel: string | null; title: string }) => void; onBatch: (id: string) => void }, step: undefined as undefined | { channel: string | null; item: string | null; onItem: (id: string | null) => void; onNew: () => void }, channel: undefined as string | null | undefined }));
+const h = vi.hoisted(() => ({ forIdea: vi.fn(), replace: vi.fn(), query: "text=Hello&label=Idea", onBatch: undefined as undefined | ((id: string | null, o?: { keepDrafts?: boolean }) => void), seedText: "" as string, link: undefined as undefined | { id: string; onSeed: (s: { text: string; channel: string | null; title: string }) => void; onBatch: (id: string) => void }, step: undefined as undefined | { channel: string | null; item: string | null; onItem: (id: string | null) => void; onNew: () => void }, channel: undefined as string | null | undefined, ideaId: undefined as string | null | undefined }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(h.query),
   useRouter: () => ({ replace: h.replace }),
   usePathname: () => "/dashboard/content/create",
 }));
+vi.mock("@/lib/api/content-create", () => ({ contentCreate: { forIdea: h.forIdea } }));
 vi.mock("@/components/content/create/create-workspace", () => ({
-  CreateWorkspace: ({ onBatch, channel, seedText }: { onBatch: (id: string | null, o?: { keepDrafts?: boolean }) => void; channel?: string | null; seedText: string }) => {
+  CreateWorkspace: ({ onBatch, channel, seedText, ideaId }: { onBatch: (id: string | null, o?: { keepDrafts?: boolean }) => void; channel?: string | null; seedText: string; ideaId?: string | null }) => {
+    h.ideaId = ideaId;
     h.onBatch = onBatch;
     h.seedText = seedText;
     h.channel = channel;
@@ -34,17 +37,19 @@ vi.mock("@/components/dashboard/page-shell", () => ({ PageShell: ({ children }: 
 
 const { default: Page } = await import("./page");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let qc: QueryClient;
+beforeEach(() => { qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); h.forIdea.mockReset(); h.replace.mockClear(); h.ideaId = undefined; });
 
 describe("Create page address", () => {
   it("adds and removes only `batch`, leaving `text` and `label` as they were", async () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);
-    await act(async () => root.render(<Page />));
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
     h.onBatch!("abc123");
     expect(h.replace).toHaveBeenLastCalledWith("/dashboard/content/create?text=Hello&label=Idea&batch=abc123", { scroll: false });
     h.query = "text=Hello&batch=abc123";
-    await act(async () => root.render(<Page />));
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
     h.onBatch!(null);
     expect(h.replace).toHaveBeenLastCalledWith("/dashboard/content/create?text=Hello", { scroll: false });
     act(() => root.unmount());
@@ -55,7 +60,7 @@ describe("Create page address", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);
-    await act(async () => root.render(<Page />));
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
     h.replace.mockClear();
     h.onBatch!("B");
     expect(h.replace).toHaveBeenCalledTimes(1);
@@ -76,26 +81,26 @@ describe("Create page address", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);
-    await act(async () => root.render(<Page />));
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
     await act(async () => h.link!.onSeed({ text: "Words of A", channel: null, title: "A" }));
     h.query = "";
-    await act(async () => root.render(<Page />));
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
     expect(h.seedText).toBe("Words of A");
     // a batch opens: the seed is gone, and stays gone when the batch is left again
     h.query = "batch=B";
-    await act(async () => root.render(<Page />));
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
     expect(h.seedText).toBe("");
     h.query = "";
-    await act(async () => root.render(<Page />));
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
     expect(h.seedText).toBe("");
     // another draft arrives while an old seed was still held: it is not shown for C
     await act(async () => h.link === undefined);
     h.query = "draft=C";
-    await act(async () => root.render(<Page />));
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
     expect(h.link!.id).toBe("C");
     await act(async () => h.link!.onSeed({ text: "Words of C", channel: null, title: "C" }));
     h.query = "";
-    await act(async () => root.render(<Page />));
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
     expect(h.seedText).toBe("Words of C");
     act(() => root.unmount());
   });
@@ -105,7 +110,7 @@ describe("Create page address", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);
-    await act(async () => root.render(<Page />));
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
     expect(h.channel).toBe("tiktok");
     expect(h.step).toMatchObject({ channel: "tiktok", item: null });
     h.step!.onItem("saved9");
@@ -114,6 +119,45 @@ describe("Create page address", () => {
     expect(h.replace).toHaveBeenLastCalledWith("/dashboard/content/create?text=Hello", { scroll: false });
     h.step!.onNew();
     expect(h.replace).toHaveBeenLastCalledWith("/dashboard/content/create?text=Hello&channel=tiktok", { scroll: false });
+    act(() => root.unmount());
+  });
+});
+
+describe("Create with ?idea= (Plan's Write it): one open draft per idea", () => {
+  const IDEA = "a1b2c3d4e5f60718293a4b5c";
+  async function render() {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    return root;
+  }
+  it("an idea with an open draft opens that draft (batch added, the seed words kept in the address)", async () => {
+    h.query = `text=Hello&label=Idea&idea=${IDEA}`;
+    h.forIdea.mockResolvedValue({ id: "bbbbbbbbbbbbbbbbbbbbbbbb" });
+    const root = await render();
+    expect(h.forIdea).toHaveBeenCalledWith(IDEA);
+    expect(h.replace).toHaveBeenCalledWith(`/dashboard/content/create?text=Hello&label=Idea&idea=${IDEA}&batch=bbbbbbbbbbbbbbbbbbbbbbbb`, { scroll: false });
+    act(() => root.unmount());
+  });
+  it("an idea with no draft starts the page as usual and hands the idea to the workspace", async () => {
+    h.query = `text=Hello&idea=${IDEA}`;
+    h.forIdea.mockResolvedValue({ id: null });
+    const root = await render();
+    expect(h.replace).not.toHaveBeenCalled();
+    expect(h.ideaId).toBe(IDEA);
+    act(() => root.unmount());
+  });
+  it("a draft already in the address is not looked up again, and a malformed idea id is ignored", async () => {
+    h.query = `batch=A&idea=${IDEA}`;
+    let root = await render();
+    expect(h.forIdea).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    h.query = "idea=not-an-id";
+    root = await render();
+    expect(h.forIdea).not.toHaveBeenCalled();
+    expect(h.ideaId).toBeNull();
     act(() => root.unmount());
   });
 });

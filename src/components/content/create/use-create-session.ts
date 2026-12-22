@@ -176,7 +176,7 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date, zon
   };
 }
 
-export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel }: { seedText: string; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; /** Rewrites the address in ONE step: `keepDrafts` leaves `?drafts=1` on it (a delete from the list leaves the batch but not the list). */ onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null }): Session {
+export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel, ideaId }: { seedText: string; /** The Plan idea this post is written for (`?idea=`): the draft is tied to it, and an idea with a draft opens that draft. */ ideaId?: string | null; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; /** Rewrites the address in ONE step: `keepDrafts` leaves `?drafts=1` on it (a delete from the list leaves the batch but not the list). */ onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
   // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
   const { zone, ready: zoneReady, state: zoneState, retry: retryZone, businessKey: bizKey } = useTeamClock();
@@ -555,9 +555,17 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     if (!o || !t.trim()) return null;
     const ep = epoch.current;
     try {
-      const r = await contentCreate.create({ originalChannel: o.platform, originalText: t.trim(), originalHash: originalHash(t), ...(o.mediaUrls.length > 0 ? { originalMediaUrls: o.mediaUrls } : {}) });
+      const r = await contentCreate.create({ originalChannel: o.platform, originalText: t.trim(), originalHash: originalHash(t), ...(o.mediaUrls.length > 0 ? { originalMediaUrls: o.mediaUrls } : {}), ...(ideaId ? { ideaId } : {}) });
       // the page was left while the draft was being made (a business switch): the draft belongs to where it was made, and is not taken in here
       if (epoch.current !== ep) return null;
+      // ★ONE OPEN DRAFT PER IDEA: another press (another tab, a double click) made it first. Take THAT draft, never a second; what was typed here is not written into it.
+      if (r.existing) {
+        toast.info("This idea already has a draft. Opening it.");
+        batchRef.current = r.id;
+        setLeft(null);
+        onBatch(r.id);
+        return null;
+      }
       loadedAt.current = r.updatedAt;
       adoptBatch(r.id, address);
       invalidateCreateLists(qc);

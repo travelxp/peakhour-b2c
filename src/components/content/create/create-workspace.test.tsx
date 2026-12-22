@@ -161,11 +161,11 @@ const batch = (versions: Array<Record<string, unknown>> = [version("x")]) => ({
 
 let qcCurrent: QueryClient;
 /** Extra props for the workspace in one test (the Drafts list open, the seed text). */
-let extra: { draftsOpen?: boolean; onDrafts?: (open: boolean) => void; seedText?: string } = {};
+let extra: { draftsOpen?: boolean; onDrafts?: (open: boolean) => void; seedText?: string; ideaId?: string } = {};
 function render(batchParam: string | null, channel: string | null = null, seedPhoto: string | null = null) {
   root.render(
     <QueryClientProvider client={qcCurrent}>
-      <CreateWorkspace seedText={extra.seedText ?? (batchParam ? "" : TEXT)} seedPhoto={seedPhoto} batchParam={batchParam} onBatch={onBatch} channel={channel} {...(extra.draftsOpen !== undefined ? { draftsOpen: extra.draftsOpen } : {})} {...(extra.onDrafts ? { onDrafts: extra.onDrafts } : {})} />
+      <CreateWorkspace seedText={extra.seedText ?? (batchParam ? "" : TEXT)} seedPhoto={seedPhoto} batchParam={batchParam} onBatch={onBatch} channel={channel} {...(extra.ideaId ? { ideaId: extra.ideaId } : {})} {...(extra.draftsOpen !== undefined ? { draftsOpen: extra.draftsOpen } : {})} {...(extra.onDrafts ? { onDrafts: extra.onDrafts } : {})} />
     </QueryClientProvider>,
   );
 }
@@ -218,6 +218,30 @@ describe("Drive's Use in a post", () => {
   it("without a file the post starts with no photo", async () => {
     await mount();
     expect(document.querySelector('img[alt$="photo 1"]')).toBeNull();
+  });
+});
+
+describe("A draft written for a Plan idea (?idea=)", () => {
+  const IDEA = "a1b2c3d4e5f60718293a4b5c";
+  it("the saved draft is tied to the idea: the idea's id goes with the create", async () => {
+    extra = { ideaId: IDEA };
+    h.get.mockResolvedValue(batch());
+    await mount();
+    await click(button(/^Save draft$/));
+    expect(h.create).toHaveBeenCalledWith({ originalChannel: "facebook", originalText: TEXT, originalHash: originalHash(TEXT), ideaId: IDEA });
+  });
+  it("★when the api says the idea already had a draft (another press got there first), THAT draft is opened and nothing is written into it", async () => {
+    extra = { ideaId: IDEA };
+    h.create.mockResolvedValue({ id: "older", updatedAt: T0, existing: true });
+    await mount();
+    await click(button(/^Save draft$/));
+    expect(onBatch).toHaveBeenCalledWith("older");
+    expect(h.save).not.toHaveBeenCalled();
+  });
+  it("a post with no idea sends no idea", async () => {
+    await mount();
+    await click(button(/^Save draft$/));
+    expect(h.create.mock.calls[0]![0]).not.toHaveProperty("ideaId");
   });
 });
 

@@ -197,7 +197,7 @@ function Card({ id, title, aside, children }: { id: string; title: string; aside
 }
 
 function IdeaRow({ idea, busy, onSetAside }: { idea: ListIdea; busy: boolean; onSetAside: () => void }) {
-  const createHref = idea.studio ? `${CONTENT_CREATE}?text=${encodeURIComponent(idea.studio.seed)}&label=${encodeURIComponent(idea.title)}` : "";
+  const createHref = idea.studio ? `${CONTENT_CREATE}?text=${encodeURIComponent(idea.studio.seed)}&label=${encodeURIComponent(idea.title)}&idea=${encodeURIComponent(idea._id)}` : "";
   return (
     <article className="flex flex-col gap-1.5 rounded-lg border bg-card px-4 py-3" aria-label={idea.title}>
       <div className="flex items-center gap-2">

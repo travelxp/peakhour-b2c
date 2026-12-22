@@ -179,6 +179,8 @@ describe("Content > Plan > Ideas", () => {
     await mount();
     const studio = [...container.querySelectorAll("article")].find((a) => a.textContent?.includes("Studio"));
     expect(studio?.textContent).toContain("Write it");
+    // Write it carries the idea's id, so the draft is tied to the idea (one open draft per idea)
+    expect(studio?.querySelector('a[href*="/dashboard/content/create"]')?.getAttribute("href")).toMatch(/[?&]idea=[^&]+/);
     expect(studio?.textContent).toContain("Make previews");
   });
 

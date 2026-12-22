@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -9,10 +10,12 @@ import { CreateWorkspace } from "@/components/content/create/create-workspace";
 import { DraftLink } from "@/components/content/create/draft-link";
 import { TikTokStep } from "@/components/content/create/tiktok-step";
 import { CONTENT_HOME, CONTENT_NEEDS_OK } from "@/lib/content-nav";
+import { contentCreate } from "@/lib/api/content-create";
 
 /**
  * Content > Create: write the post once, repurpose it for other channels (each priced first), and schedule or publish each version at its own time.
  * `?text=` seeds the box (a Plan idea or a Studio idea passes its words), `?label=` names where it came from, `?photo=` is a Drive file's public link to attach (Drive's "Use in a post"), `?batch=` opens a saved draft, `?draft=` a draft that has no Create batch (see `DraftLink`), `?drafts=1` the Drafts list.
+ * `?idea=<id>` (Plan's Write it) ties the draft to that idea: one open draft per idea, so an idea that has one opens it.
  * `?channel=<key>` (a channel page's New post or Reuse) starts with that channel as the original's channel. TikTok has its own step, which opens over Create: `?channel=tiktok`
  * for a new post, `?item=<id>` for the choices of a saved one (see `TikTokStep`).
  */
@@ -41,6 +44,9 @@ function Create() {
   const photoParam = params?.get("photo") ?? null;
   const photo = photoParam && /^https:\/\//i.test(photoParam) ? photoParam : null;
   const channel = params?.get("channel") ?? null;
+  // `?idea=<id>`: the Plan idea this post is written for. An idea with a draft opens THAT draft (one open draft per idea); with none, the page starts as usual and the draft, once saved, is tied to the idea.
+  const ideaParam = params?.get("idea") ?? null;
+  const ideaId = ideaParam && /^[0-9a-f]{24}$/i.test(ideaParam) ? ideaParam : null;
   // `?drafts=1` opens the Drafts list (the Needs your OK "Your drafts" tile links there)
   const draftsOpen = params?.get("drafts") === "1";
   const setDrafts = (open: boolean) => {
@@ -51,6 +57,18 @@ function Create() {
     router.replace(query ? `${path}?${query}` : path, { scroll: false });
   };
   const item = params?.get("item") ?? null;
+  const existing = useQuery({ queryKey: ["content-create-idea-draft", ideaId], enabled: !!ideaId && !batch && !draftParam, staleTime: 0, retry: false, queryFn: () => contentCreate.forIdea(ideaId!) });
+  const existingId = existing.data?.id ?? null;
+  const openedFor = useRef<string | null>(null);
+  useEffect(() => {
+    // the idea already has an open draft: open it (once per idea), replacing the seed, never a second draft
+    if (existingId && !batch && openedFor.current !== existingId) {
+      openedFor.current = existingId;
+      const next = new URLSearchParams(params?.toString() ?? "");
+      next.set("batch", existingId);
+      router.replace(`${path}?${next.toString()}`, { scroll: false });
+    }
+  }, [existingId, batch, params, path, router]);
   // the draft's id lives in the address so a reload or a shared link comes back to it; the page keeps its own state, so this replaces without a navigation
   // the other parameters (`text`, `label`, a campaign's own) stay as they were: only `batch` is added or taken off
   const onBatch = (id: string | null, opts?: { keepDrafts?: boolean }) => {
@@ -88,7 +106,7 @@ function Create() {
           onGo={(href) => router.replace(href)}
         />
       ) : (
-        <CreateWorkspace seedText={text} seedPhoto={photo} seedLabel={label} batchParam={batch} onBatch={onBatch} channel={channel} draftsOpen={draftsOpen} onDrafts={setDrafts} />
+        <CreateWorkspace seedText={text} seedPhoto={photo} seedLabel={label} batchParam={batch} onBatch={onBatch} channel={channel} ideaId={ideaId} draftsOpen={draftsOpen} onDrafts={setDrafts} />
       )}
       <TikTokStep channel={channel} item={item} onItem={(id) => setTikTok(id ? { item: id } : {})} onNew={() => setTikTok({ channel: "tiktok" })} />
       <p className="text-sm text-muted-foreground">
