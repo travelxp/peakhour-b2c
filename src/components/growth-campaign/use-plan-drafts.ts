@@ -119,7 +119,7 @@ export function usePlanForecast(id: string | undefined, fingerprint: string, ena
 export function usePlanCover(id: string | undefined, productIds: readonly string[], enabled = true, savedStamp = 0) {
   const businessId = useBusinessKey();
   // the api reads the SAVED plan's products, so a save (`savedStamp`) is part of the key: after a save the stock is asked again, never read from before it
-  return useQuery({ queryKey: [PLANS_KEY, businessId, "cover", id, [...productIds].sort().join(","), savedStamp], queryFn: () => planApi.cover(id!), enabled: enabled && !!businessId && !!id && productIds.length > 0, staleTime: 60_000, retry: false });
+  return useQuery({ queryKey: [PLANS_KEY, businessId, "cover", id, [...productIds].sort().join(","), savedStamp], queryFn: () => planApi.cover(id!), placeholderData: keepPreviousData, enabled: enabled && !!businessId && !!id && productIds.length > 0, staleTime: 60_000, retry: false });
 }
 
 /** The occasion's ship-by day and each chosen audience's size, from the api (two reads that fail on their own: the answer says which). */
