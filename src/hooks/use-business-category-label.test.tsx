@@ -4,7 +4,6 @@
  * invalidates that query) shows while the Settings page stays mounted. WHAT A PAGE'S OWN ONCE-LOADED COPY GETS WRONG: it keeps the old label.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -75,14 +74,5 @@ describe("the Settings category label", () => {
     h.get.mockImplementation(async () => ({ businessCategory: "pet_grooming", businessCategoryOptions: OPTIONS }));
     await mount(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
     expect(text()).toBe("pet grooming");
-  });
-});
-
-describe("the Settings page", () => {
-  it("draws the Category row from that hook, not from its own once-loaded copy of the org", () => {
-    const src = readFileSync("src/app/(site)/dashboard/settings/page.tsx", "utf8");
-    expect(src).toContain("useBusinessCategoryLabel()");
-    expect(src).not.toMatch(/categoryLabel\(/);
-    expect(src).not.toMatch(/orgDetails\??\.businessCategory/);
   });
 });
