@@ -409,8 +409,9 @@ describe("full screen", () => {
   });
 });
 
-describe("times are India time", () => {
-  it("a message sent at 12:14 UTC reads 5:44 pm, whatever the machine's zone", async () => {
+describe("times are on the held zone", () => {
+  it("a message sent at 12:14 UTC reads 5:44 pm when the business is on India time, whatever the machine's zone", async () => {
+    deskHours = { enabled: true, timezone: "Asia/Kolkata", days: [] };
     await open(wa());
     expect(host.textContent).toContain("5:44 pm");
   });

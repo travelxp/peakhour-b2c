@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_TEAM_TIME_ZONE } from "@/lib/team-time-zone";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -54,7 +55,7 @@ export function NeedsOkScreen() {
   const now = useNow();
   const auth = useOptionalAuth();
   const first = query.data?.pages[0];
-  const zone = first?.zone ?? "Asia/Kolkata";
+  const zone = first?.zone ?? DEFAULT_TEAM_TIME_ZONE;
   const actions = useNeedsOkActions(zone, notify);
 
   const rows = useMemo(() => (query.data ? queueRows(query.data.pages) : []), [query.data]);

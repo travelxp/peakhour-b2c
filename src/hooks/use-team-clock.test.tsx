@@ -42,10 +42,10 @@ beforeEach(() => {
 afterEach(() => act(() => root.unmount()));
 
 describe("the team clock", () => {
-  it("team hours zone first, then the business's own zone, then India time", async () => {
+  it("the business's own zone first (the team hours sit on it), then the hours' zone, then UTC", async () => {
     answer({ hoursTimeZone: "Europe/London", businessTimeZone: "America/New_York" });
     await render();
-    expect(box.seen).toMatchObject({ zone: "Europe/London", ready: true, state: "ready" });
+    expect(box.seen).toMatchObject({ zone: "America/New_York", ready: true, state: "ready" });
     qc.clear();
     h.biz = { _id: "b2" };
     answer({ businessTimeZone: "America/New_York" });
@@ -56,6 +56,16 @@ describe("the team clock", () => {
     answer({ businessTimeZone: null });
     await render();
     expect(box.seen).toMatchObject({ zone: DEFAULT_TEAM_TIME_ZONE, ready: true });
+  });
+
+  it("`unset` is true only when the api answered and no zone is known (Create must not schedule on UTC)", async () => {
+    answer({ businessTimeZone: null, hoursTimeZone: null });
+    await render();
+    expect((box.seen as { unset?: boolean }).unset).toBe(true);
+    qc.clear();
+    answer({ businessTimeZone: "Europe/London" });
+    await render();
+    expect((box.seen as { unset?: boolean }).unset).toBe(false);
   });
 
   it("an unreadable zone name is skipped, not trusted", async () => {
