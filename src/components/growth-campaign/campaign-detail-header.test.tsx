@@ -128,7 +128,8 @@ describe("the Changes tab names what an action was", () => {
     expect(text()).toContain("You paused an ad");
     expect(text()).toContain("Ad: Alleppey green cardamom");
     expect(text()).toContain("Status: Running to Paused");
-    expect(text()).toContain("4 Dec");
+    // the business zone (India) puts 20:00 UTC on 3 Dec on the 4th
+    expect(text()).toMatch(/4 Dec|Dec 4/);
   });
   it("an action with no ad name known shows its status only", async () => {
     h.tab = "changes";

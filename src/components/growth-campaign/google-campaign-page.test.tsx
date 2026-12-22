@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
   undo: vi.fn(),
 }));
 
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (...a: unknown[]) => h.push(...a), replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
 vi.mock("@/providers/auth-provider", () => {
   const v = { business: { _id: "B1" }, org: { _id: "O1" }, orgs: [{ _id: "O1", role: "owner" }] };
