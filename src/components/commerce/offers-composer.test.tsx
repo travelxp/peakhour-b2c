@@ -12,11 +12,12 @@ const h = vi.hoisted(() => ({
   approve: { mutate: vi.fn(), isPending: false },
   abandon: { mutate: vi.fn() },
   requote: { mutate: vi.fn(), isPending: false },
+  polled: undefined as unknown,
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
-vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata" } }) }));
+vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useOffersWhileSettingUp: () => ({ data: h.polled }) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p }) }));
@@ -52,6 +53,7 @@ beforeEach(() => {
   h.approve = { mutate: vi.fn(), isPending: false };
   h.abandon = { mutate: vi.fn() };
   h.requote = { mutate: vi.fn(), isPending: false };
+  h.polled = undefined;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -127,7 +129,70 @@ describe("OfferComposer", () => {
     opts.onSuccess({ approved: false, alreadySaved: true, start: { approved: false, status: "pending", message: "Moved." } });
     expect(toast.warning).toHaveBeenLastCalledWith("Saved, but not started. Moved. This offer was saved earlier; nothing more was charged.");
     opts.onSuccess({ approved: true, alreadySaved: true, start: { approved: true, codesPending: true } });
-    expect(toast.success).toHaveBeenLastCalledWith("Offer approved. This offer was saved earlier; nothing more was charged. The discount codes are still being created.");
+    expect(toast.success).toHaveBeenLastCalledWith("Offer approved. This offer was saved earlier; nothing more was charged. Setting up in Shopify…");
+  });
+
+  const terms = {
+    products: { scope: "some", count: 3, names: ["A", "B", "C"], sentence: "3 products: A, B and C" },
+    customers: { sentence: "Every shopper" },
+    method: "automatic",
+    methodSentence: "Applies at checkout by itself — no code needed.",
+    startsAt: null,
+    endsAt: "2026-12-29T18:29:00Z",
+    whenSentence: "Starts as soon as you press Start, ends 29 Dec at 23:59 (store time).",
+    discount: { sentence: "20% off", perOrderCapMinor: 297967, budgetMinor: 297967, currency: "GBP", capSentence: "The most a shopper saves on one order is £2,979.67. On a £22,099.00 order that is 13.48%, not 20%.", budgetSentence: "The offer stops by itself when £2,979.67 of discounts have been given." },
+  };
+  const openPreview = async (p: unknown = preview) => {
+    h.turn.mutateAsync = vi.fn(async () => ({ kind: "preview", sessionId: "s1", preview: p, refine }));
+    await show();
+    const box = container.querySelector("textarea") as HTMLTextAreaElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(() => { set.call(box, "x"); box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => btn("Show me the offer")!.click());
+  };
+  const approveOnce = async () => {
+    await act(() => btn("Approve offer")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => confirm.click());
+    return h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onSuccess: (r: unknown) => void };
+  };
+
+  it("SO6: shows the five rows of what the offer covers, verbatim from the api, and nothing without terms", async () => {
+    await openPreview({ ...preview, terms });
+    const t = container.querySelector("[data-slot=composer-covers]")!.textContent!;
+    for (const x of ["3 products: A, B and C", "Every shopper", "Applies at checkout by itself — no code needed.", "ends 29 Dec at 23:59 (store time)", "20% off", "13.48%, not 20%", "stops by itself when £2,979.67"]) expect(t).toContain(x);
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    expect(container.querySelector("[data-slot=composer-covers]")).toBeNull();
+  });
+
+  it("SO6: after a paid but failed start the button is Try again with no Peaks price, and a retry sends the same session", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, charged: true, status: "pending", message: "Moved." } }));
+    expect(btn("Try again")).toBeDefined();
+    expect(container.textContent).toContain("No extra Peaks — you already paid for this offer.");
+    expect(container.textContent).not.toContain("15 Peaks");
+    expect(btn("Approve offer")).toBeUndefined();
+    await act(() => btn("Try again")!.click());
+    expect(h.approve.mutate).toHaveBeenCalledTimes(2);
+    expect(h.approve.mutate.mock.calls[1]![0]).toMatchObject({ sessionId: "s1" });
+  });
+
+  it("SO6: a start still being set up says Setting up in Shopify and is Live only when the offer state is live", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true, charged: true, codesPending: true } }));
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Setting up in Shopify…");
+    expect(container.textContent).not.toMatch(/\bLive\b/);
+    expect(toast.success).not.toHaveBeenLastCalledWith(expect.stringContaining("live"));
+    h.polled = { offers: [{ campaignId: "c1", title: "20% off winter coats", state: "pending" }] };
+    await show();
+    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+    h.polled = { offers: [{ campaignId: "c1", title: "20% off winter coats", state: "live" }] };
+    await show();
+    expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
   });
 
   it("an editor cannot approve", async () => {

@@ -38,6 +38,20 @@ export function useOffers() {
   });
 }
 
+/** SO6: the offers list re-read every few seconds while an offer is still being set up in Shopify (the Live rule). Same cache entry as `useOffers`. */
+export function useOffersWhileSettingUp(enabled: boolean) {
+  const store = useActiveStore();
+  const { isAuthenticated, org, business } = useAuth();
+  const key = useOffersKey();
+  return useQuery<OffersData>({
+    queryKey: key,
+    queryFn: () => api.get<OffersData>(store.path(offerPaths.list)),
+    enabled: enabled && isAuthenticated && !!org?._id && !!business?._id,
+    refetchInterval: enabled ? 4_000 : false,
+    retry: false,
+  });
+}
+
 /**
  * A waiting idea's check: the money at a depth and the store's other discounts. A read, free; `depth` is the one being tried (undefined: the idea's own). The key names the org, the business and the store, so
  * a switch never shows another business's answer; every write refreshes it (it sits under the offers key).

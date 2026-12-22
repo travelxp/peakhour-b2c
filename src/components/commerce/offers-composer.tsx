@@ -9,14 +9,14 @@ import { PriceButton } from "@/components/console/price-button";
 import { LoadingState } from "@/components/console/page-states";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
-import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeRefine, useComposeRequote, useComposeTurn, useOffers } from "@/hooks/use-commerce-offers";
+import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeRefine, useComposeRequote, useComposeTurn, useOffers, useOffersWhileSettingUp } from "@/hooks/use-commerce-offers";
 import { useOfferDate } from "@/components/commerce/offers-running";
 import { useOffersEngine } from "@/hooks/use-offers-engine";
 import { api, whileKeepalive } from "@/lib/api";
 import { offerPaths } from "@/lib/api/commerce-offers";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
-import { blockersFailure, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
+import { alreadyPaid, blockersFailure, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, startedPending, termsRows, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
 
 export const COMPOSER_INTRO = "Say what to discount, by how much and for how long. For example: 20% off winter coats this weekend, keep a 25% margin.";
 export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only when you approve it, and the price is shown first.";
@@ -31,7 +31,8 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null): void 
   const paid = r.alreadySaved ? "This offer was saved earlier; nothing more was charged." : r.charged ? `${peaks} Peaks for writing it.` : "";
   const started = r.start ? r.start.approved === true : r.approved !== false;
   if (started) {
-    const note = [r.start?.message, r.start?.codesPending ? "The discount codes are still being created." : ""].filter(Boolean).join(" ");
+    // SO6: never "live" until the offer state says so: a discount still being created is "setting up"
+    const note = [r.start?.message, startedPending(r) ? "Setting up in Shopify…" : ""].filter(Boolean).join(" ");
     const used = r.alreadySaved ? paid : r.charged ? `${peaks} Peaks used.` : "";
     toast.success(["Offer approved.", used, note].filter(Boolean).join(" "));
     return;
@@ -226,6 +227,12 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const approve = useComposeApprove();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // SO6: where the one press left the offer. `retry`: paid, not started (no price again). `setup`: started, Shopify still creating it. `failed`: Shopify could not set it up.
+  const [phase, setPhase] = useState<null | "retry" | "setup" | "failed">(null);
+  const [paid, setPaid] = useState(false);
+  const before = useRef<Set<string> | null>(null);
+  const known = useOffers().data;
+  const polled = useOffersWhileSettingUp(phase === "setup").data;
   const price = preview.price;
   const priced = typeof price.peaks === "number";
   const floor = preview.limits?.lowestMarginPct;
@@ -246,6 +253,16 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   }, [expiresAt]);
   const lapsed = quoteLapsed(price, now);
 
+  const mine = phase === "setup" && polled ? polled.offers.find((o) => o.title === preview.title && !before.current?.has(o.campaignId) && ["live", "scheduled", "failed"].includes(o.state)) : undefined;
+  const shownPhase = mine?.state === "failed" ? "failed" : phase;
+  const settledState = mine && mine.state !== "failed" ? mine.state : null;
+  useEffect(() => {
+    if (!settledState) return;
+    toast.success(settledState === "live" ? "Your offer is live in Shopify." : "Your offer is set up in Shopify and starts at its time.");
+    onDone();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settledState]);
+
   const go = () => {
     setError(null);
     approve.mutate(
@@ -254,6 +271,19 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         onSuccess: (r) => {
           announceApproval(r, price.peaks);
           setConfirming(false);
+          const started = r.start ? r.start.approved === true : r.approved !== false;
+          const status = r.start?.status ?? "pending";
+          if (alreadyPaid(r)) setPaid(true);
+          if (started && startedPending(r)) {
+            before.current = new Set((known?.offers ?? []).filter((o) => o.title === preview.title).map((o) => o.campaignId));
+            setPhase("setup");
+            return;
+          }
+          // paid but not started, and still startable: the card stays with a free "Try again"
+          if (!started && alreadyPaid(r) && (status === "pending" || status === "approved")) {
+            setPhase("retry");
+            return;
+          }
           onDone();
         },
         onError: (e) => {
@@ -283,6 +313,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         {said.window && <p className="text-sm text-muted-foreground">{said.window}</p>}
         {said.cap && <p className="text-sm text-muted-foreground">{said.cap}</p>}
       </header>
+
+      <OfferCovers preview={preview} />
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm" data-slot="composer-margins">
@@ -344,12 +376,28 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || approve.isPending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || approve.isPending || busy} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
-          {approve.isPending ? "Approving…" : "Approve offer"}
-        </PriceButton>
-        {!access.canDecide && <span className="text-micro text-muted-foreground">{DECIDER_REASON}</span>}
-      </div>
+      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="text-sm">Setting up in Shopify… This shows as live once Shopify confirms it.</p>}
+      {shownPhase === "failed" && (
+        <p role="alert" data-slot="composer-setup-failed" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
+          <span>Shopify could not set this offer up. Nothing more is charged.</span>
+          <Button size="sm" variant="outline" onClick={onDone}>Close</Button>
+        </p>
+      )}
+      {shownPhase !== "setup" && shownPhase !== "failed" && (
+        <div className="flex flex-wrap items-center gap-2">
+          {paid ? (
+            <>
+              <Button disabled={!access.canDecide || approve.isPending || busy} onClick={go}>{approve.isPending ? "Trying…" : "Try again"}</Button>
+              <span data-slot="composer-paid" className="text-sm text-muted-foreground">No extra Peaks — you already paid for this offer.</span>
+            </>
+          ) : (
+            <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || approve.isPending || busy} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
+              {approve.isPending ? "Approving…" : "Approve offer"}
+            </PriceButton>
+          )}
+          {!access.canDecide && <span className="text-micro text-muted-foreground">{DECIDER_REASON}</span>}
+        </div>
+      )}
       <ConfirmAction
         open={confirming}
         onOpenChange={setConfirming}
@@ -367,6 +415,25 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
 }
 
 /** Free edits: the discount, the length, and which products are in. Each is a fresh check, never a charge. */
+/** SO6: "What this offer covers": products, customers, how it applies, when, and what it costs you, in the api's own sentences. Nothing when the api sent no terms. */
+function OfferCovers({ preview }: { preview: ComposePreview }) {
+  const rows = termsRows(preview);
+  if (!rows) return null;
+  return (
+    <section data-slot="composer-covers" aria-label="What this offer covers" className="rounded-md bg-muted/40 px-3 py-2 text-sm">
+      <b>What this offer covers</b>
+      <dl className="mt-1 grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
+        {rows.map((r) => (
+          <div key={r.key} className="contents">
+            <dt className="text-muted-foreground">{r.label}</dt>
+            <dd>{r.lines.map((l) => <p key={l}>{l}</p>)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 function RefineControls({ refine, preview, busy, onRefine }: { refine: ComposeRefine; preview: ComposePreview; busy: boolean; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void }) {
   const left = refine.editsLeft;
   return (

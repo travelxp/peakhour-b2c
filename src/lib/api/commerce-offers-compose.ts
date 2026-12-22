@@ -30,6 +30,23 @@ export interface ComposePrice {
   token: string | null;
   expiresAt: number | null;
 }
+export interface OfferTerms {
+  currency?: string;
+  spendThresholdMinor?: number | null;
+  buyQuantity?: number | null;
+  volumeQuantity?: number | null;
+  capMinor?: number | null;
+  gift?: { title: string; quantity: number } | null;
+  products?: { scope: "all" | "some"; count: number; names: string[]; sentence: string };
+  customers?: { sentence: string };
+  method?: "automatic" | "code" | "both";
+  methodSentence?: string;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  whenSentence?: string;
+  discount?: { sentence: string; perOrderCapMinor: number | null; budgetMinor: number | null; currency: string; capSentence: string | null; budgetSentence: string | null };
+}
+
 export interface ComposePreview {
   type: "offer_preview";
   sessionId: string;
@@ -42,7 +59,8 @@ export interface ComposePreview {
   lines?: Record<string, string | string[] | null | undefined>;
   /** `percent_off` (a plain percentage), `volume_tier`, `bundle`, `order_goal` or `bogo`. */
   offerKind?: string;
-  terms?: { currency?: string; spendThresholdMinor?: number | null; buyQuantity?: number | null; volumeQuantity?: number | null; capMinor?: number | null; gift?: { title: string; quantity: number } | null };
+  /** SO6: what the offer covers, in the api's own sentences (built once so every channel says the same). Older fields stay optional; render nothing when `products` etc. are absent. */
+  terms?: OfferTerms;
   whereShown?: { label: string | null; lines: string[] };
   conditions?: string[];
   limits?: { deepestDiscountPct: number; lowestMarginPct: number };
@@ -77,7 +95,7 @@ export interface ComposeApproved {
    * stands (`pending`: waiting for your OK; `approved`: approved but not set up, see Promotions; `rejected`, `expired`). `starting`: another press is starting it right now.
    * `codesPending`: the discount is still being created, so its codes are not known yet. Absent on an older api.
    */
-  start?: { approved?: boolean; message?: string; status?: "pending" | "approved" | "rejected" | "expired"; starting?: boolean; codesPending?: boolean };
+  start?: { approved?: boolean; message?: string; status?: "pending" | "approved" | "rejected" | "expired"; starting?: boolean; codesPending?: boolean; /** SO6: the session's charge was taken (first press, and every resume). Never a price on the retry once true. */ charged?: boolean; shipPending?: boolean };
   /** A retry that finished an offer written earlier: nothing was charged by this press. */
   alreadySaved?: boolean;
 }
@@ -88,6 +106,29 @@ export interface ComposeRefineInput {
   durationHours?: number;
   excludeProductIds?: string[];
   restoreProductIds?: string[];
+}
+
+/** SO6: the five rows of "What this offer covers", from the api's sentences. Null when the api sent no terms (older api): nothing is shown. */
+export function termsRows(p: ComposePreview): Array<{ key: string; label: string; lines: string[] }> | null {
+  const t = p.terms;
+  if (!t || !t.products || !t.customers || !t.methodSentence || !t.whenSentence || !t.discount) return null;
+  return [
+    { key: "products", label: "Products", lines: [t.products.sentence] },
+    { key: "customers", label: "Customers", lines: [t.customers.sentence] },
+    { key: "method", label: "How it applies", lines: [t.methodSentence] },
+    { key: "when", label: "When", lines: [t.whenSentence] },
+    { key: "cost", label: "What it costs you", lines: [t.discount.sentence, t.discount.capSentence, t.discount.budgetSentence].filter((x): x is string => typeof x === "string" && x !== "") },
+  ];
+}
+
+/** SO6: the retry rule. Once the session's charge was taken (or the offer was saved earlier) a second press costs nothing, so no Peaks price is shown on it. */
+export function alreadyPaid(r: Pick<ComposeApproved, "charged" | "alreadySaved" | "start">): boolean {
+  return r.start?.charged === true || r.charged === true || r.alreadySaved === true;
+}
+
+/** SO6: the Live rule. An offer is only Live when the offer state says so; a start whose discount is still being created is "setting up". */
+export function startedPending(r: Pick<ComposeApproved, "start">): boolean {
+  return r.start?.codesPending === true || r.start?.shipPending === true;
 }
 
 /** The ids of every store discount shown beside the preview: sent back at approval so a NEW overlap is caught. */
