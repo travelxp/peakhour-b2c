@@ -17,7 +17,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { resolveProvider, isMetaVirtual, metaDisconnectCopy, metaAdsCardServed } from "@/lib/integrations-meta";
 import { isRecoverableStatus } from "@/lib/integration-card-state";
 import type { MetaPublishAnswer } from "@/lib/channel-connection";
-import { needsPageChoice, rowAction, rowDetail, rowName, rowStatus } from "@/lib/integrations-row";
+import { useBusinessZone } from "@/hooks/use-business-zone";
+import { formatSyncedInZone, needsPageChoice, rowAction, rowDetail, rowName, rowStatus } from "@/lib/integrations-row";
 import { Integration, PROVIDER_ICONS, PROVIDER_TILES } from "./shared";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { StatusPill } from "@/components/console/status-pill";
@@ -78,7 +79,8 @@ export function IntegrationRow({
   /** The api's answer to "can a post be sent" for Facebook and Instagram, served beside the list: the pill says why a working login still cannot post. */
   metaPublish?: MetaPublishAnswer;
 }) {
-  const { formatDate, formatDateTime } = useLocale();
+  const { formatDateTime } = useLocale();
+  const businessZone = useBusinessZone();
   // FX-ROLES (S2-03): the api asks an owner or admin to disconnect; the button says so instead of failing after the press.
   const disconnectRoleNote = roleNote(useRoleAbilities(), "manage", "disconnect an app");
   const queryClient = useQueryClient();
@@ -108,8 +110,8 @@ export function IntegrationRow({
   // provider issue a NEW token and invalidate the current one, so it sits behind a confirm (the LinkedIn reconnect loop).
   const isRecoverable = isRecoverableStatus(integration.status);
   const status = rowStatus(integration, metaPublish);
-  const action = rowAction(integration);
-  const detail = rowDetail(integration, (iso) => formatDate(iso, { month: "short", day: "numeric" }));
+  const action = rowAction(integration, metaPublish);
+  const detail = rowDetail(integration, (iso) => formatSyncedInZone(iso, businessZone));
   const isShopify = resolveProvider(integration.provider) === "shopify";
   // Manage holds what a working connection has; a broken row also gets it when it carries cards of its own (TikTok's pixel and feed, paused).
   const hasManage = integration.connected || (isRecoverable && !!manageExtras);
