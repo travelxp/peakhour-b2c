@@ -670,6 +670,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone }: { detail: C
               <div className="flex flex-wrap items-center gap-2">
                 <b>{e.kind === "undo" ? `${whoOf(e)} undid a change` : e.kind === "action" ? `${whoOf(e)} ${(e.changes[0]?.label ?? "made a change").replace(/^./, (ch) => ch.toLowerCase())}` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}${e.adSetId ? ` on ad set ${detail.adSets?.find((s) => s.id === e.adSetId)?.name ?? "(not listed here)"}` : ""}`}</b>
                 <span className="text-micro text-muted-foreground">{when(e.at)}</span>
+                {e.kind === "action" && e.changes.some((c) => c.unconfirmed) && <StatusPill tone="med">(not confirmed)</StatusPill>}
                 {e.relearn && <StatusPill tone="learn">Restarts learning</StatusPill>}
                 {e.partial && <StatusPill tone="med">Only part was saved</StatusPill>}
                 {e.undone && <StatusPill tone="med">Undone</StatusPill>}

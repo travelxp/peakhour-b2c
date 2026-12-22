@@ -47,20 +47,55 @@ describe("useBusinessZoneOrUnknown", () => {
     expect(seen.at(-1)).toBe("Asia/Tokyo");
     root.unmount();
   });
-  it("★a read that fails does not keep the page waiting: after its first failed try the held zone is used, with the shared retry left alone", async () => {
+  it("★a failed first try that will be retried is still unknown (no guess, then flip); the held zone only once the failure is final", async () => {
     h.get.mockReset();
-    h.get.mockImplementation(async () => {
-      throw new Error("503");
-    });
+    h.get.mockImplementation(async () => { throw new Error("503"); });
     const { seen, root } = await mount();
-    expect(seen[0]).toBeUndefined();
-    await settle(400);
+    await settle(30);
+    expect(h.get.mock.calls.length).toBeGreaterThan(0);
+    expect(seen.every((z) => z === undefined)).toBe(true);
+    await settle(600);
     expect(typeof seen.at(-1)).toBe("string");
-    // From the first failed try on, never unknown again while it retries.
+    // Unknown, then the held zone: never the other way round.
     expect(seen.slice(seen.findIndex((z) => typeof z === "string")).every((z) => typeof z === "string")).toBe(true);
     // The client's own retry (3) is still the query's: the hook did not shorten it.
-    expect(h.get.mock.calls.length).toBeGreaterThan(2);
+    expect(h.get.mock.calls.length).toBe(4);
     root.unmount();
+  });
+  it("★once settled, a refetch never puts the page back to unknown", async () => {
+    h.get.mockReset();
+    h.get.mockResolvedValue({ hoursTimeZone: "Asia/Tokyo", businessTimeZone: "Asia/Tokyo" });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 20 } } });
+    const seen: Array<string | undefined> = [];
+    function Probe() { seen.push(useBusinessZoneOrUnknown()); return null; }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => { root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>); });
+    await settle(60);
+    const first = seen.findIndex((z) => typeof z === "string");
+    expect(first).toBeGreaterThan(-1);
+    h.get.mockImplementation(async () => { await new Promise((r) => setTimeout(r, 30)); throw new Error("503"); });
+    await act(async () => { await client.invalidateQueries(); });
+    await settle(300);
+    expect(seen.slice(first).every((z) => typeof z === "string")).toBe(true);
+    root.unmount();
+  });
+  it("★a page that settled offline (held zone) never goes back to unknown when the device comes back and the read starts", async () => {
+    h.get.mockReset();
+    h.get.mockImplementation(async () => { await new Promise((r) => setTimeout(r, 30)); return { hoursTimeZone: "Asia/Tokyo", businessTimeZone: "Asia/Tokyo" }; });
+    onlineManager.setOnline(false);
+    try {
+      const { seen, root } = await mount();
+      await settle(30);
+      expect(typeof seen.at(-1)).toBe("string");
+      const n = seen.length;
+      await act(async () => { onlineManager.setOnline(true); });
+      await settle(150);
+      expect(seen.slice(n - 1).every((z) => typeof z === "string")).toBe(true);
+      expect(seen.at(-1)).toBe("Asia/Tokyo");
+      root.unmount();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
   it("★offline (the read is paused, no try running) the held zone is used at once, not unknown for ever", async () => {
     h.get.mockReset();

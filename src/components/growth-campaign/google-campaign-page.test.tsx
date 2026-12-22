@@ -322,6 +322,18 @@ describe("Google campaign page: Changes and remove", () => {
     expect(button(/^undo$/i)).toBeUndefined();
     expect(text()).not.toContain("Not set to Not set");
   });
+  it("★an action whose outcome was never confirmed says so; a confirmed one does not", async () => {
+    h.tab = "changes";
+    const row = (id: string, extra: Record<string, unknown>) => ({ id, source: "person", kind: "action", at: "2026-12-14T10:00:00Z", userId: "u", relearn: false, partial: false, undone: false, undoable: false, changes: [{ setting: "keywordStatus", label: "Paused a keyword", to: "PAUSED", ...extra }] });
+    h.changes = [row("a1", { unconfirmed: true })];
+    await mount();
+    expect(text()).toContain("(not confirmed)");
+    act(() => root?.unmount());
+    document.body.replaceChildren();
+    h.changes = [row("a2", {})];
+    await mount();
+    expect(text()).not.toContain("(not confirmed)");
+  });
   it("★the live targeting is read only while Settings is open, and the account comes from the campaign, not a list read", async () => {
     h.tab = "ads";
     await mount();

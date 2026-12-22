@@ -40,6 +40,8 @@ export interface ChangeEntryValue {
   from?: unknown;
   to?: unknown;
   /** An action row: the ad, campaign or keyword it was about (its name when the api knew it). */
+  /** An action whose outcome the channel never confirmed: it may or may not have gone through. */
+  unconfirmed?: boolean;
   subject?: { kind: "ad" | "ad_set" | "line_item" | "campaign" | "keyword"; id: string; name?: string };
 }
 /** The Changes list the api sent: the newest entries, and whether older changes exist than it sent. */

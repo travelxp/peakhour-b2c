@@ -19,6 +19,12 @@ beforeEach(() => {
 });
 
 describe("loadMeta", () => {
+  it("★'running since' is the campaign's own start, else the EARLIEST ad set's, never the first ad set's", async () => {
+    h.listAdSets.mockResolvedValue({ adSets: [set("1", { startTime: "2026-12-10T00:00:00+0530" }), set("2", { startTime: "2026-12-03T00:00:00+0530" })], truncated: false });
+    expect((await loadMeta("C1", undefined))!.current.startDate).toBe("2026-12-03");
+    h.listCampaigns.mockResolvedValue({ campaigns: [{ id: "C1", name: "Hampers", status: "ACTIVE", objective: "OUTCOME_SALES", createdTime: "", updatedTime: "", startTime: "2026-12-01T00:00:00+0530" }], truncated: false });
+    expect((await loadMeta("C1", undefined))!.current.startDate).toBe("2026-12-01");
+  });
   it("★reads every ad set with its own budget, schedule and audience, and no ads yet (they are read when an ad set is opened)", async () => {
     h.listAdSets.mockResolvedValue({ adSets: [set("1"), set("2", { dailyBudget: undefined, lifetimeBudget: "900000", status: "PAUSED", targeting: { geo_locations: { cities: [{ key: "1" }] }, age_min: 18 } })], truncated: false });
     const d = await loadMeta("C1", undefined);

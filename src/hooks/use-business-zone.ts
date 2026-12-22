@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
@@ -8,8 +9,8 @@ import { teamTimeZone, teamZoneFrom } from "@/lib/team-time-zone";
 import type { TeamZoneResponse } from "@/lib/inbox-desk";
 
 /**
- * The business's own time zone, or `undefined` while the answer is still on its way: for a page that dates a line and must not guess a day from the held zone in the meantime
- * (the campaign page). If the read fails (or its first try has), the held zone (India time by default) is used, as in `useBusinessZone`.
+ * The business's own time zone, or `undefined` until the answer is final (data, a final error, offline): for a page that dates a line and must not guess a day from the held zone in the meantime
+ * (the campaign page). If the read finally fails, the held zone (India time by default) is used, as in `useBusinessZone`.
  */
 export function useBusinessZoneOrUnknown(): string | undefined {
   const { business } = useAuth();
@@ -21,9 +22,13 @@ export function useBusinessZoneOrUnknown(): string | undefined {
     enabled,
     staleTime: 30_000,
   });
-  // ★UNKNOWN ONLY WHILE A FIRST TRY IS ACTUALLY RUNNING. The query's own settings are shared (Inbox and Create keep their retries), so this page decides locally: after a failed try
-  // (the retry may still bring the real zone), or while the read is paused (the device is offline), or when there is no business, the held zone is used.
-  if (enabled && q.isPending && q.fetchStatus === "fetching" && q.failureCount === 0) return undefined;
+  // ★UNKNOWN ONLY UNTIL THE ANSWER IS FINAL, AND NEVER AGAIN. The page must not guess a day and then flip it: while the first read is still being tried (a failed try that will be
+  // retried counts as still being tried) the zone is unknown. It is settled once there is data, or the failure is final (isError), or the read is paused (the device is offline), or
+  // there is no business. A settled page never goes back to unknown (a refetch keeps the zone it had), so the ref remembers it.
+  const settled = useRef(false);
+  const final = !enabled || q.data !== undefined || q.isError || (q.isPending && q.fetchStatus === "paused");
+  if (final) settled.current = true;
+  if (!final && !settled.current) return undefined;
   return (q.data ? teamZoneFrom(q.data.hoursTimeZone, q.data.businessTimeZone) : null) ?? teamTimeZone();
 }
 

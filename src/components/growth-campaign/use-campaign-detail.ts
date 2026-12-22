@@ -100,6 +100,12 @@ const positive = (v: string | undefined) => (typeof v === "string" && /^\d+$/.te
 export const metaAdRows = (ads: Awaited<ReturnType<typeof metaAdsApi.listAds>>["ads"]): CampaignDetail["ads"] =>
   ads.map((a) => ({ id: a.id, name: a.name?.trim() ? a.name : "Ad", ...(a.name?.trim() ? {} : { unnamed: true as const }), status: a.status.toLowerCase(), ...(a.effectiveStatus ? { effectiveStatus: a.effectiveStatus } : {}), ...(a.reviewFeedback?.length ? { reviewFeedback: a.reviewFeedback } : {}), ...(a.onRecord === false ? { outside: true as const } : {}) }));
 
+/** The earliest start among the ad sets (the campaign's own start when Meta sends none): the page never takes the first ad set's start for the campaign's. */
+function earliestStart(sets: Array<{ startTime?: string }>): string | undefined {
+  const at = sets.map((s) => ({ raw: s.startTime, ms: Date.parse(metaTimeIso(s.startTime) ?? "") })).filter((t): t is { raw: string; ms: number } => Boolean(t.raw) && !Number.isNaN(t.ms)).sort((a, b) => a.ms - b.ms);
+  return at[0]?.raw;
+}
+
 export async function loadMeta(id: string, account: string | undefined): Promise<CampaignDetail | null> {
   const accounts = await metaAdsApi.listAdAccounts();
   const acct = account ?? accounts.defaultId ?? accounts.enabledIds[0] ?? accounts.accounts[0]?.id;
@@ -131,7 +137,7 @@ export async function loadMeta(id: string, account: string | undefined): Promise
   return {
     channel: "meta", id, account: acct, adSetId: adSet?.id, adSets: adSetRows, ...(budgetOnAdSets ? { budgetOnAdSets: true as const } : {}), ...(adSetsTruncated ? { adSetsMore: true } : {}), ...(adAccount?.timezone ? { timezone: adAccount.timezone } : {}), name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency, ...(metaTimeIso(c.updatedTime) ? { modifiedAt: metaTimeIso(c.updatedTime) } : {}),
     current: {
-      name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(adSet?.startTime ?? c.startTime), endDate: day(adSet?.endTime ?? c.stopTime) ?? null,
+      name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(c.startTime ?? earliestStart(adSets)), endDate: day(adSet?.endTime ?? c.stopTime) ?? null,
       countries: geo, ageMin: adSet?.targeting?.age_min as number | undefined, ageMax: adSet?.targeting?.age_max as number | undefined,
     },
     ads: [],
