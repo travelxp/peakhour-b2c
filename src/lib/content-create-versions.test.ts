@@ -193,3 +193,13 @@ describe("an article is a version", () => {
     expect(blogProblems({ ...article, text: " " })).toEqual(["The article has no words."]);
   });
 });
+
+describe("hashtags go out with the words, once", () => {
+  it("adds only the tags the words do not hold, as written there, each once", async () => {
+    const { withHashtags, versionChannel: vc } = await import("./content-create-versions");
+    expect(withHashtags("Hampers #Gifts", ["gifts", "Christmas", "#Christmas"])).toBe("Hampers #Gifts\n\n#Christmas");
+    expect(withHashtags("Hampers", [])).toBe("Hampers");
+    const [c] = vc("x", { text: "Hampers", thread: null, mediaUrls: [], firstComment: null, hashtags: ["Gifts"] }, null);
+    expect((c!.payload as { text: string }).text).toBe("Hampers\n\n#Gifts");
+  });
+});

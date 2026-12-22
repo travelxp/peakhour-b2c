@@ -8,7 +8,7 @@ import { StatusPill } from "@/components/console/status-pill";
 import { PriceButton } from "@/components/console/price-button";
 import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
-import { hasOwnEdits, isLocked, isStale, type PageVersion, versionName } from "@/lib/content-create-versions";
+import { hasOwnEdits, isLocked, isStale, type PageVersion, versionName, versionWords } from "@/lib/content-create-versions";
 import { OneVersionConfirm, RetryButton } from "./confirm-box";
 import { PhotosRow } from "./photos-row";
 import { PostCheckCard } from "./post-check-card";
@@ -117,7 +117,7 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
   const quote = useRepurposeQuote([v.platform], !v.original && !locked);
   const peaks = quote.quote?.channels.find((c) => c.channel === v.platform)?.peaks;
   const limit = limitOf(v.platform);
-  const count = v.text.trim().length;
+  const count = versionWords(v.platform, v).text.trim().length;
   const busy = s.busy !== "idle" || s.viewerNote !== null;
   // The non-empty parts of an X thread (the first post is `v.text`).
   const threadParts = v.platform === "x" && !v.original && v.thread ? v.thread.filter((t) => t.trim()) : [];
@@ -215,12 +215,10 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
       )}
 
       {/* Preview shows the pictures inside the post as the channel draws them; the box to add or remove them is Edit's */}
-      {(mode === "edit" || locked) && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <PhotosRow channel={v.platform} name={name} urls={v.mediaUrls} locked={locked} onChange={(urls) => s.setVersionMedia(v.platform, urls)} />
-          {limit && <span className={`text-xs ${count > limit ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{count.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}</span>}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {mode === "edit" || locked ? <PhotosRow channel={v.platform} name={name} urls={v.mediaUrls} locked={locked} onChange={(urls) => s.setVersionMedia(v.platform, urls)} /> : <span />}
+        {limit && <span className={`text-xs ${count > limit ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{count.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}</span>}
+      </div>
 
       {!locked && problems.length > 0 && count > 0 && <p role="alert" className="text-sm text-destructive-on-tint">{problems.join(" ")}</p>}
 

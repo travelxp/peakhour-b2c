@@ -31,6 +31,8 @@ export interface ChannelPreviewProps {
   media: readonly PreviewMedia[];
   /** The post as parts already (an X thread the merchant wrote part by part): shown as is, numbered, never re-cut. */
   parts?: readonly string[];
+  /** Fold long words behind "…see more" where the app does (Create's preview). Off by default: an approver must see every word and tag that goes out. */
+  fold?: boolean;
   className?: string;
 }
 
@@ -106,10 +108,11 @@ export function ChannelPreview(p: ChannelPreviewProps) {
   const reel = style.reelAspect && first?.kind === "video";
   const aspect = ASPECT[reel ? "portrait" : style.aspect];
   const body = [p.hook && !p.text.startsWith(p.hook) ? p.hook : "", p.text].filter(Boolean).join("\n\n");
-  const [open, setOpen] = useState(false);
+  // the words that were opened: a different post is folded again
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
   const whole = p.parts && p.parts.length > 0 ? [...p.parts] : style.splitAt ? splitThread(body, style.splitAt) : [body];
   // an app that folds long words shows the first part cut with "…see more"; the merchant can open it, as on the app
-  const fold = style.seeMoreAt && !open ? foldAt(whole[0]!, style.seeMoreAt) : { shown: whole[0]!, cut: false };
+  const fold = p.fold && style.seeMoreAt && openedFor !== whole[0] ? foldAt(whole[0]!, style.seeMoreAt) : { shown: whole[0]!, cut: false };
   const parts = fold.cut ? [fold.shown] : whole;
   // a tag is already in the words only when the same whole tag is (case aside): #Christmas is not covered by #ChristmasHamper
   const inText = new Set((p.text.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.toLowerCase()));
@@ -144,7 +147,7 @@ export function ChannelPreview(p: ChannelPreviewProps) {
           {style.splitAt && parts.length > 1 ? <span className="mr-1 text-muted-foreground">{i + 1}/{parts.length}</span> : null}
           {style.captionName && i === 0 ? <b className="mr-1">{p.accountName}</b> : null}
           <Words text={part} tagLinks={style.hashtagLinks} />
-          {fold.cut ? <>{"… "}<button type="button" onClick={() => setOpen(true)} className="font-medium text-muted-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring">see more</button></> : null}
+          {fold.cut ? <>{"… "}<button type="button" onClick={() => setOpenedFor(whole[0]!)} className="font-medium text-muted-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring">see more</button></> : null}
         </p>
       ))}
       {tags.length > 0 && !fold.cut ? <p><Words text={tags.map((h) => (h.startsWith("#") ? h : `#${h}`)).join(" ")} tagLinks={style.hashtagLinks} /></p> : null}

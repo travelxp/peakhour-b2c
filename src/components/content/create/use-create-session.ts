@@ -227,8 +227,13 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   );
 
   // ── an existing draft ──
+  // ★The draft belongs to the business it was opened under. Its read is keyed by THAT business, held in a ref: a business that drops out for a moment (null) never changes the key, so a draft
+  // already on screen is never turned into a loading or an error state. A REAL switch (a different business id) leaves the draft on purpose (below), and it is never read under the other business.
+  const draftBiz = useRef<string | null>(null);
+  if (draftBiz.current === null && bizKey) draftBiz.current = bizKey;
+  const batchBiz = draftBiz.current;
   const batchQuery = useQuery({
-    queryKey: ["content-create-batch", bizKey, batchParam],
+    queryKey: ["content-create-batch", batchBiz, batchParam],
     enabled: zoneReady && !!batchParam && madeHere !== batchParam && left !== batchParam,
     staleTime: 0,
     gcTime: 0,
@@ -520,7 +525,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
    */
   async function refetchBatch(id: string, replace: Set<string>) {
     const dto = await contentCreate.get(id);
-    qc.setQueryData(["content-create-batch", bizKey, id], dto);
+    qc.setQueryData(["content-create-batch", batchBiz, id], dto);
     if (!dto.create) return dto;
     loadedAt.current = dto.create.updatedAt;
     const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions], zoneRef.current);
@@ -943,7 +948,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     const leaving = batchRef.current ?? batchParam;
     if (leaving) {
       setLeft(leaving);
-      qc.removeQueries({ queryKey: ["content-create-batch", bizKey, leaving] });
+      qc.removeQueries({ queryKey: ["content-create-batch", batchBiz, leaving] });
     }
     hydrated.current = false;
     loadedAt.current = null;
@@ -967,11 +972,19 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setTextState("");
   }
 
-  const loadingNow = zoneState === "loading" || (!!batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isPending);
+  // a REAL business switch: leave the draft and start empty (it is the other business's; reading it here could only fail)
+  useEffect(() => {
+    if (!bizKey || draftBiz.current === null || draftBiz.current === bizKey) return;
+    draftBiz.current = bizKey;
+    if (batchRef.current ?? batchParam) startNew();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the business change only; startNew reads refs and the latest state through its closure
+  }, [bizKey]);
+
+  const loadingNow = zoneState === "loading" || (!!batchParam && madeHere !== batchParam && left !== batchParam && !hydrated.current && batchQuery.isPending);
   // the actions read this ref (their closures are older than the render that finished loading)
   loadingRef.current = loadingNow;
   const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, versions: latest.data.draft.versions } : null;
-  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : null;
+  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && !hydrated.current && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : null;
 
   return {
     text,

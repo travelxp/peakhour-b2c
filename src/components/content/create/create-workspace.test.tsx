@@ -390,7 +390,7 @@ describe("Schedule", () => {
     expect(h.commitPlan.mock.calls.every((c) => c[0].timezone === "Europe/London")).toBe(true);
   });
 
-  it("★a business that is briefly missing and comes back is the SAME business: a scheduled version keeps its time and typed times survive; a different business resets only unscheduled ones", async () => {
+  it("★a business that is briefly missing and comes back is the SAME business: a scheduled version keeps its time and typed times survive; a different business LEAVES the draft (never read under the other business)", async () => {
     const box: { s: Session | null } = { s: null };
     function Probe() {
       const s = useCreateSession({ seedText: "", batchParam: "b1", onBatch, channel: null });
@@ -411,13 +411,14 @@ describe("Schedule", () => {
     await settle();
     expect(timeOf("x")).toBe("2026-12-25T09:30");
     expect(timeOf("instagram")).toBe("2026-12-30T08:15");
-    // a DIFFERENT business: the scheduled version still keeps what was committed, the typed draft time goes back to the new business's first time
+    // a DIFFERENT business: the draft is the other business's, so it is left on purpose and never read again under this one
+    h.get.mockClear();
     await act(async () => clock.set({ ready: false, businessKey: "biz2" }));
     await act(async () => clock.set({ zone: "Asia/Kolkata", ready: true }));
     await settle();
-    expect(timeOf("x")).toBe("2026-12-25T09:30");
-    expect(timeOf("instagram")).not.toBe("2026-12-30T08:15");
-    expect(timeOf("instagram")).toMatch(/T(09|10):\d0$/);
+    expect(box.s!.all).toHaveLength(0);
+    expect(onBatch).toHaveBeenLastCalledWith(null);
+    expect(h.get).not.toHaveBeenCalled();
   });
 
   it("★a team zone that cannot be read is an error with Retry, and nothing can be scheduled or published on a guess", async () => {
@@ -1139,5 +1140,90 @@ describe("★every Create read is keyed by the business", () => {
     await settle();
     await click(all("button").find((b) => /Continue your draft/.test(b.textContent ?? "")));
     expect(onBatch).toHaveBeenLastCalledWith("dB");
+  });
+});
+
+describe("★a draft on screen survives the business dropping out for a moment", () => {
+  it("no loading state and no error: the words stay", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    expect(host.querySelector('textarea[aria-label="Your post"]')).toBeTruthy();
+    h.get.mockClear();
+    await act(async () => clock.set({ state: "no-business", businessKey: null }));
+    await act(async () => clock.set({ state: "ready", ready: true, businessKey: "biz1" }));
+    await settle();
+    expect(host.querySelector('textarea[aria-label="Your post"]')).toBeTruthy();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.textContent).not.toContain("Loading Create");
+  });
+  it("a real switch to another business leaves the draft and starts empty, with no Retry that can only fail", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    h.get.mockClear();
+    h.get.mockRejectedValue(new Error("not yours"));
+    await act(async () => clock.set({ ready: false, businessKey: "biz2" }));
+    await act(async () => clock.set({ ready: true }));
+    await settle();
+    expect(onBatch).toHaveBeenLastCalledWith(null);
+    expect(h.get).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(button(/^Try again$/)).toBeUndefined();
+  });
+});
+
+describe("★what the preview shows is what goes out: tags, thread parts, no invented link card", () => {
+  const preview = () => document.querySelector<HTMLElement>('[data-slot="channel-preview"]');
+  const okPlan = () => h.commitPlan.mockImplementation(async (body: { channels: Array<{ channel: string }> }) => ({ planId: "p", scheduledItemIds: [`item-${body.channels[0]!.channel}`], requestId: "r", resolvedTimes: [] }));
+  it("the commit carries the version's tags in its words, once, and the preview shows the same words", async () => {
+    okPlan();
+    h.get.mockResolvedValue(batch([version("x", { text: "Hampers are in #Gifts", hashtags: ["gifts", "Christmas"] })]));
+    await mount("b1");
+    await click(tab(/^X/));
+    await click(button(/^Preview$/));
+    expect(preview()!.textContent).toContain("Hampers are in #Gifts");
+    expect(preview()!.textContent).toContain("#Christmas");
+    expect(preview()!.textContent!.match(/#Gifts/gi)).toHaveLength(1);
+    await viaConfirm(/Schedule only this/, "Schedule");
+    const sent = h.commitPlan.mock.calls.map((c) => c[0].channels[0]).find((c: { channel: string }) => c.channel === "x");
+    expect(sent.payload.text).toBe("Hampers are in #Gifts\n\n#Christmas");
+  });
+  it("the original's tab sends its tags too", async () => {
+    okPlan();
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    await click(button(/^Schedule 2$/));
+    await click(all("button").filter((b) => b.textContent === "Schedule 2").pop());
+    const fb = h.commitPlan.mock.calls.map((c) => c[0].channels[0]).find((c: { channel: string }) => c.channel === "facebook");
+    expect(fb).toBeTruthy(); // the original has no tags of its own: its words go out as typed
+    expect(JSON.stringify(fb.payload)).not.toContain("undefined");
+  });
+  it("an X thread goes out as the parts written, tags on the last, and the preview never re-cuts a long single post", async () => {
+    okPlan();
+    h.get.mockResolvedValue(batch([version("x", { text: "First.", thread: ["Second.", "Third."], hashtags: ["Gifts"] })]));
+    await mount("b1");
+    await click(tab(/^X/));
+    await click(button(/^Preview$/));
+    expect(preview()!.textContent).toContain("1/3");
+    expect(preview()!.textContent).toContain("Third.");
+    expect(preview()!.textContent).toContain("#Gifts");
+    await viaConfirm(/Schedule only this/, "Schedule");
+    const x = h.commitPlan.mock.calls.map((c) => c[0].channels[0]).find((c: { channel: string }) => c.channel === "x");
+    expect(x.payload.threadParts).toEqual(["First.", "Second.", "Third.\n\n#Gifts"]);
+  });
+  it("a single X post over the limit is ONE post plus the problem line, never numbered parts", async () => {
+    h.get.mockResolvedValue(batch([version("x", { text: Array.from({ length: 80 }, (_, i) => `word${i}`).join(" "), thread: null })]));
+    await mount("b1");
+    await click(tab(/^X/));
+    await click(button(/^Preview$/));
+    expect(preview()!.textContent).not.toContain("1/2");
+    expect(document.body.textContent).toContain("X (Twitter) allows");
+  });
+  it("no link card from an address in the words (the payload carries none), and the counter stays in Preview", async () => {
+    h.get.mockResolvedValue(batch([version("x", { text: "Read https://tablestory.in/joseph." })]));
+    await mount("b1");
+    await click(tab(/^X/));
+    await click(button(/^Preview$/));
+    expect(preview()!.querySelector(".rounded-lg.border")).toBeNull();
+    expect(document.body.textContent).toMatch(/\d+ \/ 280/);
   });
 });
