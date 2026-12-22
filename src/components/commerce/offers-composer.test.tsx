@@ -14,12 +14,13 @@ const h = vi.hoisted(() => ({
   requote: { mutate: vi.fn(), isPending: false },
   polled: undefined as unknown,
   polledAt: undefined as number | undefined,
+  pollRefetch: undefined as undefined | (() => Promise<unknown>),
   dismiss: { mutate: vi.fn(), isPending: false },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
-vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useOffersWhileSettingUp: () => ({ data: h.polled, dataUpdatedAt: h.polledAt ?? Date.now() + 60_000 }), useDismissOfferIdea: () => h.dismiss }));
+vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useOffersWhileSettingUp: () => ({ data: h.polled, refetch: h.pollRefetch, dataUpdatedAt: h.polledAt ?? Date.now() + 60_000 }), useDismissOfferIdea: () => h.dismiss }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p }) }));
@@ -57,6 +58,7 @@ beforeEach(() => {
   h.requote = { mutate: vi.fn(), isPending: false };
   h.polled = undefined;
   h.polledAt = undefined;
+  h.pollRefetch = undefined;
   h.dismiss = { mutate: vi.fn(), isPending: false };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -634,6 +636,44 @@ describe("OfferComposer", () => {
     await act(() => o.onError(new ApiError("PREVIEW_CHANGED", "Moved.", 409, undefined, { preview: { ...preview, sessionId: "other" }, refine })));
     expect(btn("Try again")).toBeDefined();
     expect(container.textContent).toContain("Moved.");
+  });
+
+  it("SO6 round 12: a retry says the Peaks only when it charged; a retry that needs a price goes back to the priced preview; a rejected row has a default sentence; the poll waits for its own fresh read", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const c = h.approve.mutate.mock.calls;
+    vi.mocked(toast.warning).mockClear();
+    await act(() => (c[1]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, status: "pending", message: "Moved." } }));
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("15 Peaks for writing it.");
+    await act(() => btn("Try again")!.click());
+    vi.mocked(toast.warning).mockClear();
+    await act(() => (c[2]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: false, start: { approved: false, status: "pending", message: "Moved." } }));
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).not.toMatch(/charged|Peaks/);
+    await act(() => btn("Try again")!.click());
+    await act(() => (c[3]![1] as { onError: (e: unknown) => void }).onError(new ApiError("QUOTE_NOT_HONOURED", "A price is needed.", 409, undefined, { reason: "expired" })));
+    expect(btn("Try again")).toBeUndefined();
+    // a rejected row with no message
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "rejected" } }));
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("This offer was turned down. Nothing was started.");
+    // the poll's data is ignored until its own fresh read has finished
+    act(() => root.unmount());
+    root = createRoot(container);
+    let done: (v?: unknown) => void = () => undefined;
+    h.pollRefetch = () => new Promise((res) => { done = res; });
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c9" } }));
+    h.polled = { offers: [{ campaignId: "c9", title: "x", state: "failed" }] };
+    await show();
+    expect(container.querySelector("[data-slot=composer-setup-failed]")).toBeNull();
+    await act(async () => { done(); });
+    expect(container.querySelector("[data-slot=composer-setup-failed]")).not.toBeNull();
   });
 
   it("an editor cannot approve", async () => {
