@@ -149,6 +149,11 @@ describe("posts made outside Peakhour (lane NP)", () => {
     const p = new URL(`https://x.test${reuseHref("x", { text: "", title: "My title", origin: "peakhour" }, "X")}`);
     expect(p.searchParams.get("text")).toBe("My title");
   });
+  it("WL: Reuse of a Peakhour post without words (a picture only) sends no text, never the label; one with a title still falls back to it", () => {
+    const u = new URL(`https://x.test${reuseHref("instagram", { text: "", title: "Post without text", origin: "peakhour" }, "Instagram")}`);
+    expect(u.searchParams.has("text")).toBe(false);
+    expect(u.searchParams.get("label")).toBe("A Instagram post you can reuse");
+  });
   it("a failed read is a failure line naming the app, never an empty state", () => {
     expect(outsideFailure("Instagram", { state: "ok", reason: null, lastOkAt: null })).toBeNull();
     expect(outsideFailure("Instagram", null)).toBeNull();
