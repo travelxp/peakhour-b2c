@@ -344,9 +344,11 @@ export function crumbFor(pathname: string, groups: NavGroup[]): string[] {
  * How many a badge counts, from the merged "Needs you" read. `null` means nothing to show (zero or unreadable): a badge is
  * never "0" and never a guess. Pillar counts: Content = drafts and fixes plus comments (queue), Inbox and Leads = their queues.
  */
+export type NavBadgeNeeds = { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; contentWaiting?: number | null; contentWaitingAtLeast?: boolean; alsoWaitingAtLeast?: { inbox?: true; leads?: true; comments?: true }; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null } };
+
 export function navBadgeCount(
   key: NavBadgeKey,
-  needs: { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; contentWaiting?: number | null; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null } },
+  needs: NavBadgeNeeds,
 ): number | null {
   const n = (v: number | null | undefined) => (v && v > 0 ? v : null);
   const len = (p: string) => needs.byPillar[p]?.length ?? 0;
@@ -370,5 +372,21 @@ export function navBadgeCount(
       return n(len("growth"));
     default:
       return null; // running-jobs, support-waiting, studio-shortlist and growth-setup have their own sources
+  }
+}
+
+/** True when the number `navBadgeCount` gave is a floor (a source stopped at its cap): the badge reads "50+", never the capped number as if exact. */
+export function navBadgeAtLeast(key: NavBadgeKey, needs: NavBadgeNeeds): boolean {
+  switch (key) {
+    case "inbox":
+      return needs.alsoWaitingAtLeast?.inbox === true;
+    case "leads":
+      return needs.alsoWaitingAtLeast?.leads === true;
+    case "content":
+      return needs.contentWaitingAtLeast === true || needs.alsoWaitingAtLeast?.comments === true;
+    case "content-comments":
+      return needs.alsoWaitingAtLeast?.comments === true;
+    default:
+      return false;
   }
 }

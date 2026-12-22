@@ -71,6 +71,8 @@ export interface NeedsYou {
   needsOkCount?: number | null;
   /** ONE count of what waits on the merchant in Content (the queue plus fixes and other decisions outside it), the Content badge's number. Absent or null when it could not be read. */
   contentWaiting?: number | null;
+  /** `contentWaiting` stopped at a cap: show "at least". */
+  contentWaitingAtLeast?: boolean;
   /** Why a null `alsoWaiting` count could not be read (not connected, failed), in the merchant's words. */
   alsoWaitingReasons: Partial<Record<keyof AlsoWaiting, string>>;
   /** A queue count that stopped at a cap: show "at least". */
@@ -119,6 +121,7 @@ export function mapNeedsYou(answer: NeedsYouWire | undefined, failed: boolean, n
     groups: answer?.groups ? answer.groups.map((g) => ({ pillar: g.pillar, count: g.count, titles: g.titles, more: g.more, href: g.href, verb: g.verb, ...(g.since ? { since: g.since } : {}), ...(g.atLeast ? { atLeast: true } : {}) })) : null,
     needsOkCount: answer?.needsOkCount,
     contentWaiting: answer?.contentWaiting,
+    contentWaitingAtLeast: answer?.contentWaitingAtLeast === true,
     alsoWaiting: answer?.alsoWaiting ?? { inbox: null, leads: null, comments: null, googleReviews: null },
     alsoWaitingReasons: answer?.alsoWaitingReasons ?? {},
     alsoWaitingAtLeast: answer?.alsoWaitingAtLeast ?? {},

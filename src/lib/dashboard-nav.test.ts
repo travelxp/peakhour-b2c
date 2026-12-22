@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  navBadgeAtLeast,
   PILLAR_NAV,
   STUDIO_FEATURE,
   activePillar,
@@ -385,6 +386,11 @@ describe("which pillar is active, the crumb, and the counts", () => {
     expect(navBadgeCount("content", withList)).toBe(27); // the api's ONE content count (22: the 20-row queue + 2 fixes outside it) + 5 comments
     expect(navBadgeCount("content", { ...needs, needsOkCount: 20, contentWaiting: null })).toBeNull(); // unreadable: no number, never the part we have
     expect(navBadgeCount("content-needs-ok", withList)).toBe(20);
+    // a capped source: the badge says "at least", never the capped number as exact
+    expect(navBadgeAtLeast("content", withList)).toBe(false);
+    expect(navBadgeAtLeast("content", { ...withList, contentWaitingAtLeast: true })).toBe(true);
+    expect(navBadgeAtLeast("inbox", { ...needs, alsoWaitingAtLeast: { inbox: true } })).toBe(true);
+    expect(navBadgeAtLeast("growth", { ...needs, contentWaitingAtLeast: true })).toBe(false);
     expect(navBadgeCount("content-comments", needs)).toBe(5);
     expect(navBadgeCount("growth", needs)).toBe(2);
     expect(navBadgeCount("growth-decisions", needs)).toBe(2);
