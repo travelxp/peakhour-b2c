@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   canSpend: true as boolean | undefined,
   canPause: true as boolean | undefined,
   searchChannel: "SEARCH" as string,
+  statusText: "active" as string,
   getTargeting: vi.fn(),
   setTargeting: vi.fn(),
   setKeywordStatus: vi.fn(),
@@ -41,7 +42,7 @@ vi.mock("@/hooks/use-channel-settings-spec", () => ({ useChannelSettingsSpec: ()
 vi.mock("./use-campaign-detail", () => ({
   useCampaignDetail: () => ({
     kind: "ready", refetch: () => undefined,
-    detail: { channel: "google", id: "c1", adAccountId: "123", name: "Linen", status: "active", objective: h.searchChannel, currency: "INR", current: { name: "Linen", dailyBudget: 500, bidding: { strategy: "TARGET_CPA", form: "standard", target: 100 } }, ads: [] },
+    detail: { channel: "google", id: "c1", adAccountId: "123", name: "Linen", status: h.statusText, objective: h.searchChannel, currency: "INR", current: { name: "Linen", dailyBudget: 500, bidding: { strategy: "TARGET_CPA", form: "standard", target: 100 } }, ads: [] },
   }),
 }));
 vi.mock("./use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [], ready: true }) }));
@@ -117,7 +118,7 @@ const targeting = {
 
 beforeAll(() => { HTMLElement.prototype.showPopover ??= function () {}; HTMLElement.prototype.hidePopover ??= function () {}; Element.prototype.getAnimations ??= () => []; });
 beforeEach(() => {
-  h.tab = "settings"; h.canSpend = true; h.canPause = true; h.searchChannel = "SEARCH";
+  h.tab = "settings"; h.canSpend = true; h.canPause = true; h.searchChannel = "SEARCH"; h.statusText = "active";
   h.getTargeting.mockReset().mockResolvedValue(targeting);
   h.setTargeting.mockReset().mockResolvedValue({ managedCampaignId: "c1", appliedAt: "x" });
   h.setKeywordStatus.mockReset().mockResolvedValue({});
@@ -321,6 +322,11 @@ describe("Google campaign page: Changes and remove", () => {
     expect(text()).toContain('A teammate paused the keyword "linen" (broad match)');
     expect(button(/^undo$/i)).toBeUndefined();
     expect(text()).not.toContain("Not set to Not set");
+  });
+  it("★a campaign whose status the channel left empty says Unknown, not nothing", async () => {
+    h.statusText = "";
+    await mount();
+    expect(text()).toContain("Unknown");
   });
   it("★an action whose outcome was never confirmed says so; a confirmed one does not", async () => {
     h.tab = "changes";

@@ -22,13 +22,14 @@ export function useBusinessZoneOrUnknown(): string | undefined {
     enabled,
     staleTime: 30_000,
   });
-  // ★UNKNOWN ONLY UNTIL THE ANSWER IS FINAL, AND NEVER AGAIN. The page must not guess a day and then flip it: while the first read is still being tried (a failed try that will be
-  // retried counts as still being tried) the zone is unknown. It is settled once there is data, or the failure is final (isError), or the read is paused (the device is offline), or
-  // there is no business. A settled page never goes back to unknown (a refetch keeps the zone it had), so state remembers it.
-  const [settled, setSettled] = useState(false);
-  const final = !enabled || q.data !== undefined || q.isError || (q.isPending && q.fetchStatus === "paused");
-  if (final && !settled) setSettled(true);
-  if (!final && !settled) return undefined;
+  // ★UNKNOWN ONLY UNTIL THE ANSWER IS FINAL, AND NEVER AGAIN FOR THAT BUSINESS. The page must not guess a day and then flip it: while the first read is still being tried (a failed try that will
+  // be retried counts as still being tried) the zone is unknown. It is final once there is data, or the failure is final (isError), or the read is paused (the device is offline). ★NO BUSINESS YET
+  // IS NOT FINAL: the held zone (India time) is a guess, and the business loading would flip it. A final answer is remembered FOR THE BUSINESS IT WAS FOR (a refetch keeps the zone it had;
+  // a switch to another business with no remount asks again).
+  const [settledFor, setSettledFor] = useState<string | null>(null);
+  const final = enabled && (q.data !== undefined || q.isError || (q.isPending && q.fetchStatus === "paused"));
+  if (final && settledFor !== biz) setSettledFor(biz);
+  if (!final && settledFor !== biz) return undefined;
   return (q.data ? teamZoneFrom(q.data.hoursTimeZone, q.data.businessTimeZone) : null) ?? teamTimeZone();
 }
 

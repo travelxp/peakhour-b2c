@@ -106,6 +106,13 @@ function earliestStart(sets: Array<{ startTime?: string }>): string | undefined 
   return at[0]?.raw;
 }
 
+/** The campaign's end when it has none of its own: the latest ad set end, but only when EVERY ad set ends (one with no end runs on, so the campaign has none). */
+function latestEnd(sets: Array<{ endTime?: string }>): string | undefined {
+  if (sets.length === 0 || sets.some((s) => !s.endTime)) return undefined;
+  const at = sets.map((s) => ({ raw: s.endTime as string, ms: Date.parse(metaTimeIso(s.endTime) ?? "") })).filter((t) => !Number.isNaN(t.ms)).sort((a, b) => b.ms - a.ms);
+  return at[0]?.raw;
+}
+
 export async function loadMeta(id: string, account: string | undefined): Promise<CampaignDetail | null> {
   const accounts = await metaAdsApi.listAdAccounts();
   const acct = account ?? accounts.defaultId ?? accounts.enabledIds[0] ?? accounts.accounts[0]?.id;
@@ -137,7 +144,7 @@ export async function loadMeta(id: string, account: string | undefined): Promise
   return {
     channel: "meta", id, account: acct, adSetId: adSet?.id, adSets: adSetRows, ...(budgetOnAdSets ? { budgetOnAdSets: true as const } : {}), ...(adSetsTruncated ? { adSetsMore: true } : {}), ...(adAccount?.timezone ? { timezone: adAccount.timezone } : {}), name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency, ...(metaTimeIso(c.updatedTime) ? { modifiedAt: metaTimeIso(c.updatedTime) } : {}),
     current: {
-      name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(c.startTime ?? earliestStart(adSets)), endDate: day(adSet?.endTime ?? c.stopTime) ?? null,
+      name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(c.startTime || earliestStart(adSets)), endDate: day(c.stopTime || latestEnd(adSets)) ?? null,
       countries: geo, ageMin: adSet?.targeting?.age_min as number | undefined, ageMax: adSet?.targeting?.age_max as number | undefined,
     },
     ads: [],

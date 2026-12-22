@@ -7,9 +7,9 @@ import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const h = vi.hoisted(() => ({ get: vi.fn() }));
+const h = vi.hoisted(() => ({ get: vi.fn(), biz: "b1" as string | undefined }));
 vi.mock("@/lib/api", () => ({ api: { get: (...a: unknown[]) => h.get(...a) }, ApiError: class extends Error {} }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" } }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.biz ? { _id: h.biz } : undefined }) }));
 
 const { useBusinessZoneOrUnknown } = await import("./use-business-zone");
 
@@ -35,6 +35,47 @@ async function mount() {
 const settle = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 
 describe("useBusinessZoneOrUnknown", () => {
+  it("★no business yet is NOT final: unknown (never India time), then the business's own zone when it loads - no flip", async () => {
+    h.get.mockReset();
+    h.get.mockImplementation(async () => ({ hoursTimeZone: "Asia/Tokyo", businessTimeZone: "Asia/Tokyo" }));
+    h.biz = undefined;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: 0 } } });
+    const seen: Array<string | undefined> = [];
+    function Probe() { seen.push(useBusinessZoneOrUnknown()); return null; }
+    const root = createRoot(document.createElement("div"));
+    const view = () => <QueryClientProvider client={client}><Probe /></QueryClientProvider>;
+    await act(async () => { root.render(view()); });
+    await settle(30);
+    expect(seen.every((z) => z === undefined)).toBe(true);
+    h.biz = "b1";
+    await act(async () => { root.render(view()); });
+    await settle(60);
+    expect(seen.at(-1)).toBe("Asia/Tokyo");
+    expect(seen.filter((z) => typeof z === "string").every((z) => z === "Asia/Tokyo")).toBe(true);
+    root.unmount();
+  });
+  it("★switching business with no remount asks again: unknown until the other business's zone is in, never the first one's", async () => {
+    h.get.mockReset();
+    h.get.mockImplementation(async () => { await new Promise((r) => setTimeout(r, 30)); return h.biz === "b2" ? { hoursTimeZone: "Europe/London", businessTimeZone: "Europe/London" } : { hoursTimeZone: "Asia/Tokyo", businessTimeZone: "Asia/Tokyo" }; });
+    h.biz = "b1";
+    const client = new QueryClient({ defaultOptions: { queries: { retry: 0 } } });
+    const seen: Array<string | undefined> = [];
+    function Probe() { seen.push(useBusinessZoneOrUnknown()); return null; }
+    const root = createRoot(document.createElement("div"));
+    const view = () => <QueryClientProvider client={client}><Probe /></QueryClientProvider>;
+    await act(async () => { root.render(view()); });
+    await settle(80);
+    expect(seen.at(-1)).toBe("Asia/Tokyo");
+    const n = seen.length;
+    h.biz = "b2";
+    await act(async () => { root.render(view()); });
+    expect(seen.at(-1)).toBeUndefined();
+    await settle(80);
+    expect(seen.at(-1)).toBe("Europe/London");
+    expect(seen.slice(n).includes("Asia/Tokyo")).toBe(false);
+    root.unmount();
+    h.biz = "b1";
+  });
   it("★is unknown while the first try is on its way, then the zone", async () => {
     h.get.mockReset();
     h.get.mockImplementation(async () => {
