@@ -1,0 +1,333 @@
+"use client";
+
+import { useId, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { TimeZoneCombobox } from "@/components/ui/time-zone-combobox";
+import { api, ApiError } from "@/lib/api";
+import { updateProfile, type UserPreferences } from "@/lib/auth";
+import { browserZone } from "@/lib/time-zones";
+import { INDIAN_NUMBER_FORMAT, isIndianFormat } from "@/lib/settings-general";
+import { useAuth } from "@/providers/auth-provider";
+import { deskKeys } from "@/hooks/use-desk-settings";
+import { DASHBOARD_ORG_KEY, type DashboardOrgPlanSummary } from "@/hooks/use-dashboard-org";
+import {
+  buildGeneralUpdate,
+  checkGeneralForm,
+  firstError,
+  initialGeneralValues,
+  regionOf,
+  ruleFor,
+  type GeneralCountryRule,
+  type GeneralErrors,
+  type GeneralField,
+  type GeneralFormValues,
+} from "@/lib/general-rules";
+
+/** "Indian rupee (₹ INR)": the store's currency in words, the symbol and the code. */
+export function currencyLine(code: string): string {
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "currency" }).of(code) ?? code;
+    const words = name.split(" ").map((w, i) => (i === 0 || w === w.toUpperCase() ? w : w.toLowerCase())).join(" ");
+    const symbol = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")?.value;
+    return symbol && symbol !== code ? `${words} (${symbol} ${code})` : `${words} (${code})`;
+  } catch {
+    return code;
+  }
+}
+
+/** "Show ₹6,42,000 instead of ₹642,000": the example in the store's own currency symbol. */
+export function numberFormatHint(code: string | null): string {
+  let symbol = "";
+  if (code) {
+    try {
+      symbol = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")?.value ?? "";
+    } catch {
+      symbol = "";
+    }
+  }
+  return `Show ${symbol}6,42,000 instead of ${symbol}642,000`;
+}
+
+function Field({ id, label, hint, error, children }: { id: string; label: string; hint?: string; error?: string; children: React.ReactNode }) {
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+      {error ? (
+        <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+const describedBy = (id: string, error?: string, hint?: string) => (error ? `${id}-error` : hint ? `${id}-hint` : undefined);
+
+/**
+ * Settings > General (template T5): the business's details, address, time and money, with ONE Save.
+ *
+ * The page keeps no second copy of what the api holds: it opens with the saved values, sends only what changed (`buildGeneralUpdate`), and remounts with the fresh
+ * values after a save (`onSaved`: the parent keys it). A reader below admin sees the same page read only, with the phone masked by the api, and no Save.
+ * The time zone and the number format are the signed-in person's preferences (the same ones Preferences points here for), saved by the same button.
+ */
+export function GeneralForm({ org, rules, currency, businessName, onSaved }: { org: DashboardOrgPlanSummary; rules: readonly GeneralCountryRule[]; currency: string | null; businessName: string; onSaved: () => void }) {
+  const uid = useId();
+  const queryClient = useQueryClient();
+  const { user, refreshUser, business } = useAuth();
+  const canEdit = org.canEditGeneral === true;
+  const init = useMemo(() => initialGeneralValues(org), [org]);
+  const [v, setV] = useState<GeneralFormValues>(init);
+  const [errors, setErrors] = useState<GeneralErrors>({});
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+
+  const savedZone = user?.preferences?.timezone || browserZone() || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const savedIndian = isIndianFormat(user?.preferences?.numberFormat);
+  const [zoneEdit, setZoneEdit] = useState<string | null>(null);
+  const [indianEdit, setIndianEdit] = useState<boolean | null>(null);
+  const zone = zoneEdit ?? savedZone;
+  const indian = indianEdit ?? savedIndian;
+  const prefsDirty = (zoneEdit !== null && zoneEdit !== savedZone) || (indianEdit !== null && indianEdit !== savedIndian);
+  const update = useMemo(() => buildGeneralUpdate(v, init), [v, init]);
+  const dirty = Object.keys(update).length > 0 || prefsDirty;
+
+  const rule = ruleFor(rules, v.country);
+  const id = (f: GeneralField) => `${uid}-${f}`;
+  const set = (f: GeneralField, value: string) => {
+    setV((x) => ({ ...x, [f]: value }));
+    if (errors[f]) setErrors((e) => ({ ...e, [f]: undefined }));
+  };
+  const changeCountry = (code: string) => {
+    const next = ruleFor(rules, code);
+    setV((x) => {
+      const sameKind = ruleFor(rules, x.country)?.taxId?.kind === next?.taxId?.kind;
+      // another country has another list of states and another kind of tax number: neither carries over
+      return { ...x, country: code, region: next && regionOf(next, x.region) ? x.region : "", taxNumber: sameKind ? x.taxNumber : "" };
+    });
+    setErrors((e) => ({ ...e, country: undefined, region: undefined, postalCode: undefined, taxNumber: undefined }));
+  };
+  // a saved country outside the four stays choosable, as what it is
+  const countryOptions = [...rules.map((r) => ({ code: r.code, name: r.name })), ...(v.country && !rule ? [{ code: v.country, name: v.country }] : [])];
+
+  async function save() {
+    setFailure(null);
+    // a reader below admin changes only their own time zone and number format: the business fields are read only (and the phone is masked, so it is not checked)
+    const found = canEdit ? checkGeneralForm(v, rules) : {};
+    setErrors(found);
+    const bad = firstError(found);
+    if (bad) {
+      root.current?.querySelector<HTMLElement>(`[id="${id(bad)}"]`)?.focus();
+      return;
+    }
+    setSaving(true);
+    try {
+      if (canEdit && Object.keys(update).length > 0) await api.put("/v1/dashboard/org", update);
+      if (prefsDirty && user?.name) {
+        await updateProfile({
+          name: user.name,
+          preferences: {
+            ...(user.preferences ?? {}),
+            timezone: zone || undefined,
+            numberFormat: indian ? (INDIAN_NUMBER_FORMAT as UserPreferences["numberFormat"]) : user.preferences?.numberFormat === INDIAN_NUMBER_FORMAT ? undefined : user.preferences?.numberFormat,
+          },
+        });
+        await refreshUser();
+        // the person's zone is the last fallback of the team clock: Create and the Inbox read it again
+        await queryClient.invalidateQueries({ queryKey: deskKeys.zone(business?._id ?? "none") });
+        setZoneEdit(null);
+        setIndianEdit(null);
+      }
+      // the shared read (the plan badge, the billing page, this page) is refreshed; the parent remounts the form with what was saved
+      await queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === DASHBOARD_ORG_KEY });
+      await queryClient.invalidateQueries({ queryKey: ["/v1/billing/profile"] });
+      toast.success("Saved");
+      onSaved();
+    } catch (err) {
+      // what the api said, in its words; what was saved before the failure shows after a reload
+      setFailure(err instanceof ApiError ? err.message : "Could not save. Try again in a moment.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const ro = !canEdit;
+  const taxId = rule?.taxId ?? null;
+  return (
+    <div ref={root} className="grid gap-4 sm:gap-6">
+      {ro ? (
+        <p role="note" className="rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
+          Only an owner or an admin can change these details. Ask one of them, or read them here.
+        </p>
+      ) : null}
+      <form
+        className="grid gap-4 sm:gap-6"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!ro && dirty && !saving) void save();
+        }}
+      >
+        <Card>
+          <CardHeader>
+            <CardTitle>Business details</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <Field id={id("name")} label="Business name" hint="Shown in posts, replies and on Google." error={errors.name}>
+              <Input id={id("name")} value={v.name} disabled={ro} maxLength={256} aria-invalid={!!errors.name} aria-describedby={describedBy(id("name"), errors.name, "x")} onChange={(e) => set("name", e.target.value)} />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id={id("legalName")} label="Legal name" hint="Printed on your invoices." error={errors.legalName}>
+                <Input id={id("legalName")} value={v.legalName} disabled={ro} maxLength={256} aria-describedby={describedBy(id("legalName"), errors.legalName, "x")} onChange={(e) => set("legalName", e.target.value)} />
+              </Field>
+              {rule && !taxId ? null : (
+                <Field
+                  id={id("taxNumber")}
+                  label={taxId?.label ?? "Tax number"}
+                  hint={taxId ? `${taxId.hint} It is the one on your invoices, for the whole account.` : "Choose the country below to see which number applies."}
+                  error={errors.taxNumber}
+                >
+                  <Input
+                    id={id("taxNumber")}
+                    value={v.taxNumber}
+                    disabled={ro || !rule}
+                    maxLength={40}
+                    placeholder={taxId?.example}
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    aria-invalid={!!errors.taxNumber}
+                    aria-describedby={describedBy(id("taxNumber"), errors.taxNumber, "x")}
+                    onChange={(e) => set("taxNumber", e.target.value)}
+                  />
+                </Field>
+              )}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id={id("phone")} label="Phone" error={errors.phone} hint={ro ? "Shown partly hidden." : undefined}>
+                <Input id={id("phone")} type="tel" inputMode="tel" value={v.phone} disabled={ro} maxLength={40} aria-invalid={!!errors.phone} aria-describedby={describedBy(id("phone"), errors.phone, ro ? "x" : undefined)} onChange={(e) => set("phone", e.target.value)} />
+              </Field>
+              <Field id={id("email")} label="Email for customers" error={errors.email}>
+                <Input id={id("email")} type="email" value={v.email} disabled={ro} maxLength={320} aria-invalid={!!errors.email} aria-describedby={describedBy(id("email"), errors.email)} onChange={(e) => set("email", e.target.value)} />
+              </Field>
+            </div>
+            <Field id={id("website")} label="Website" error={errors.website}>
+              <Input id={id("website")} inputMode="url" value={v.website} disabled={ro} placeholder="yourshop.com" aria-invalid={!!errors.website} aria-describedby={describedBy(id("website"), errors.website)} onChange={(e) => set("website", e.target.value)} />
+            </Field>
+            <Field id={id("whatYouSell")} label="What you sell" hint="Separate with commas. Peakhour uses this to write in your voice and to pick holidays." error={errors.whatYouSell}>
+              <Textarea id={id("whatYouSell")} rows={2} value={v.whatYouSell} disabled={ro} aria-describedby={describedBy(id("whatYouSell"), errors.whatYouSell, "x")} onChange={(e) => set("whatYouSell", e.target.value)} />
+            </Field>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Address</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <Field id={id("street")} label="Street" error={errors.street}>
+              <Input id={id("street")} value={v.street} disabled={ro} maxLength={200} autoComplete="address-line1" aria-invalid={!!errors.street} aria-describedby={describedBy(id("street"), errors.street)} onChange={(e) => set("street", e.target.value)} />
+            </Field>
+            {v.street2 || init.street2 ? (
+              <Field id={id("street2")} label="Street, second line" error={errors.street2}>
+                <Input id={id("street2")} value={v.street2} disabled={ro} maxLength={200} autoComplete="address-line2" onChange={(e) => set("street2", e.target.value)} />
+              </Field>
+            ) : null}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id={id("city")} label="City" error={errors.city}>
+                <Input id={id("city")} value={v.city} disabled={ro} maxLength={120} autoComplete="address-level2" aria-invalid={!!errors.city} aria-describedby={describedBy(id("city"), errors.city)} onChange={(e) => set("city", e.target.value)} />
+              </Field>
+              <Field id={id("postalCode")} label={rule?.postalLabel ?? "Postal code"} error={errors.postalCode} hint={rule ? `It looks like ${rule.postalExample}.` : undefined}>
+                <Input id={id("postalCode")} value={v.postalCode} disabled={ro} maxLength={20} autoComplete="postal-code" aria-invalid={!!errors.postalCode} aria-describedby={describedBy(id("postalCode"), errors.postalCode, rule ? "x" : undefined)} onChange={(e) => set("postalCode", e.target.value)} />
+              </Field>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id={id("region")} label={rule?.regionLabel ?? "State"} error={errors.region}>
+                {rule ? (
+                  <Select value={regionOf(rule, v.region)?.name ?? ""} onValueChange={(x) => set("region", x)} disabled={ro}>
+                    <SelectTrigger id={id("region")} aria-invalid={!!errors.region} aria-describedby={describedBy(id("region"), errors.region)}>
+                      <SelectValue placeholder={`Choose a ${rule.regionLabel.toLowerCase()}`} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {rule.regions.map((r) => (
+                        <SelectItem key={r.code} value={r.name}>
+                          {r.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input id={id("region")} value={v.region} disabled={ro || !v.country} maxLength={120} autoComplete="address-level1" onChange={(e) => set("region", e.target.value)} />
+                )}
+              </Field>
+              <Field id={id("country")} label="Country" error={errors.country}>
+                <Select value={v.country} onValueChange={changeCountry} disabled={ro}>
+                  <SelectTrigger id={id("country")} aria-invalid={!!errors.country} aria-describedby={describedBy(id("country"), errors.country)}>
+                    <SelectValue placeholder="Choose a country" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {countryOptions.map((c) => (
+                      <SelectItem key={c.code} value={c.code}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Time and money</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${uid}-zone`}>Time zone</Label>
+              <TimeZoneCombobox id={`${uid}-zone`} ariaLabel="Time zone" value={zone} onChange={(z) => setZoneEdit(z)} />
+              <p className="text-xs text-muted-foreground">Search by city or country. Posts, reports and quiet hours follow this time.</p>
+            </div>
+            <div className="grid gap-1.5">
+              <p className="text-sm font-medium">Store currency</p>
+              {currency ? <p className="text-sm">{currencyLine(currency)}</p> : <p className="text-sm text-muted-foreground">Not known yet. Connect your store and it is read from there.</p>}
+              <p className="text-xs text-muted-foreground">Read from your store. Sales and ad spend are shown in this currency. Peaks are never shown in a currency.</p>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <Label htmlFor={`${uid}-indian`}>Indian number format</Label>
+                <p className="text-xs text-muted-foreground">{numberFormatHint(currency)}</p>
+              </div>
+              <Switch id={`${uid}-indian`} checked={indian} aria-label="Indian number format" onCheckedChange={(x) => setIndianEdit(x)} />
+            </div>
+          </CardContent>
+        </Card>
+
+        {failure ? (
+          <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+            {failure}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {/* the time zone and number format are the person's own, so a reader below admin may still change them and save */}
+          <Button type="submit" disabled={saving || !dirty || (ro && !prefsDirty)}>
+            {saving ? "Saving" : "Save"}
+          </Button>
+          <span className="text-xs text-muted-foreground">Changes apply to {businessName} only.</span>
+        </div>
+      </form>
+    </div>
+  );
+}

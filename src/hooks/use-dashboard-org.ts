@@ -68,6 +68,15 @@ export interface DashboardOrgPlanSummary {
     trialEndsAt?: string | null;
   }>;
   createdAt?: string;
+  /** Settings > General: what the page reads beside the plan. `canEditGeneral` is the api's own answer (owner or admin); a reader below it gets the phone masked. */
+  websiteUrl?: string | null;
+  taxonomy?: { sectors?: string[] } | null;
+  location?: { country?: string } | null;
+  address?: { line1: string; line2?: string; city: string; region?: string; postalCode?: string; country: string } | null;
+  canEditGeneral?: boolean;
+  contact?: { phone: string | null; phoneMasked: string | null; email: string | null };
+  /** The buyer's billing profile as General shows it: the legal name and the ONE tax number for the address country, with its label. */
+  billing?: { legalName: string | null; taxNumber: string | null; taxLabel: string | null; billingEmail: string | null };
 }
 
 export interface TrialExtendResponse {

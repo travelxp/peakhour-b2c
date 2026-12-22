@@ -1,0 +1,246 @@
+/**
+ * Settings > General and Settings > Billing: the per-country rules (India, UK, USA, Canada) and the pure checks the forms run before they ask the api.
+ *
+ * The rules themselves are the api's (`GET /v1/dashboard/general-rules`): the labels, the state lists and the patterns come from there, so this page and the
+ * api that saves cannot drift apart. The messages here say the same thing the api's say; the api still checks every save.
+ */
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+
+export interface GeneralRegion {
+  code: string;
+  name: string;
+}
+
+export interface GeneralTaxId {
+  kind: "gstin" | "vat" | "gst_hst";
+  field: "gstin" | "vatId" | "gstHstNumber";
+  label: string;
+  example: string;
+  pattern: string;
+  hint: string;
+}
+
+export interface GeneralCountryRule {
+  code: string;
+  name: string;
+  postalLabel: string;
+  postalExample: string;
+  postalPattern: string;
+  regionLabel: string;
+  regions: GeneralRegion[];
+  taxId: GeneralTaxId | null;
+}
+
+export const GENERAL_RULES_KEY = "/v1/dashboard/general-rules";
+
+/** The four countries' rules. Static on the api, so it is read once per visit. */
+export function useGeneralRules() {
+  return useQuery({
+    queryKey: [GENERAL_RULES_KEY],
+    queryFn: async () => (await api.get<{ countries: GeneralCountryRule[] }>(GENERAL_RULES_KEY)).countries,
+    staleTime: Infinity,
+    retry: 1,
+  });
+}
+
+export function ruleFor(rules: readonly GeneralCountryRule[] | undefined, country: string | null | undefined): GeneralCountryRule | null {
+  const code = (country ?? "").trim().toUpperCase();
+  return rules?.find((r) => r.code === code) ?? null;
+}
+
+/** The region of a country by its stored name or code, case-insensitive. */
+export function regionOf(rule: GeneralCountryRule | null, value: string | null | undefined): GeneralRegion | null {
+  const v = (value ?? "").trim().toLowerCase();
+  if (!rule || !v) return null;
+  return rule.regions.find((r) => r.name.toLowerCase() === v || r.code.toLowerCase() === v) ?? null;
+}
+
+/** A tax number as written, reduced to what is stored (the api's rule): no spaces or dashes, upper case, a UK VAT number with its GB prefix. */
+export function normalizeTaxNumber(country: string, raw: string): string {
+  const cleaned = raw.replace(/[\s-]+/g, "").toUpperCase();
+  if (!cleaned) return "";
+  if (country.toUpperCase() === "GB" && /^(?:[0-9]{9}|[0-9]{12})$/.test(cleaned)) return `GB${cleaned}`;
+  return cleaned;
+}
+
+export interface GeneralFormValues {
+  name: string;
+  legalName: string;
+  taxNumber: string;
+  phone: string;
+  email: string;
+  website: string;
+  whatYouSell: string;
+  street: string;
+  street2: string;
+  city: string;
+  postalCode: string;
+  region: string;
+  country: string;
+}
+
+export type GeneralField = keyof GeneralFormValues;
+export type GeneralErrors = Partial<Record<GeneralField, string>>;
+
+/** The order the fields are drawn in, so the first error gets the focus. */
+export const GENERAL_FIELD_ORDER: GeneralField[] = ["name", "legalName", "taxNumber", "phone", "email", "website", "whatYouSell", "street", "street2", "city", "postalCode", "region", "country"];
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/** A website as the person typed it ("tablestory.in") made into the address the api stores ("https://tablestory.in"). Empty stays empty. */
+export function websiteAddress(raw: string): string {
+  const t = raw.trim();
+  if (!t) return "";
+  return /^https?:\/\//i.test(t) ? t : `https://${t}`;
+}
+
+/** The list of what the business sells, as the one text box shows it. */
+export function whatYouSellText(sectors: readonly string[] | null | undefined): string {
+  return (sectors ?? []).join(", ");
+}
+
+/** The text box back into a list: commas, semicolons and new lines separate, each trimmed, empty and repeated ones dropped. */
+export function parseWhatYouSell(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of text.split(/[,;\n]/)) {
+    const t = part.trim().replace(/\s+/g, " ");
+    if (!t || seen.has(t.toLowerCase())) continue;
+    seen.add(t.toLowerCase());
+    out.push(t);
+  }
+  return out;
+}
+
+/** Phone: 7 to 15 digits, with an optional leading +, spaces, dots, dashes and brackets. Empty is fine. */
+export function phoneProblem(raw: string): string | null {
+  const t = raw.trim();
+  if (!t) return null;
+  if (!/^\+?[0-9 ().-]+$/.test(t)) return "That phone number does not look right. Use digits, with a + and the country code if you like.";
+  const digits = t.replace(/\D/g, "").length;
+  return digits >= 7 && digits <= 15 ? null : "That phone number does not look right. Use digits, with a + and the country code if you like.";
+}
+
+/** Everything the page can check without asking the api, in the api's words. Empty object = fine. */
+export function checkGeneralForm(v: GeneralFormValues, rules: readonly GeneralCountryRule[] | undefined): GeneralErrors {
+  const e: GeneralErrors = {};
+  if (!v.name.trim()) e.name = "Enter the business name.";
+  const phone = phoneProblem(v.phone);
+  if (phone) e.phone = phone;
+  if (v.email.trim() && !EMAIL.test(v.email.trim())) e.email = "That email does not look right.";
+  const site = v.website.trim();
+  if (site) {
+    try {
+      const u = new URL(websiteAddress(site));
+      if (!u.hostname.includes(".")) throw new Error("host");
+    } catch {
+      e.website = "That website address does not look right. It looks like tablestory.in.";
+    }
+  }
+  const anyAddress = [v.street, v.street2, v.city, v.postalCode, v.region].some((x) => x.trim());
+  const rule = ruleFor(rules, v.country);
+  if (anyAddress || v.country.trim()) {
+    if (!v.street.trim()) e.street = "Enter the street.";
+    if (!v.city.trim()) e.city = "Enter the city.";
+    if (!v.country.trim()) e.country = "Choose a country.";
+  }
+  if (rule && (anyAddress || v.country.trim())) {
+    if (!v.region.trim()) e.region = `Choose a ${rule.regionLabel.toLowerCase()}.`;
+    else if (!regionOf(rule, v.region)) e.region = `That is not a ${rule.regionLabel.toLowerCase()} of ${rule.name}. Choose one from the list.`;
+    const postal = v.postalCode.trim().toUpperCase();
+    if (!postal) e.postalCode = `Enter the ${rule.postalLabel}.`;
+    else if (!new RegExp(rule.postalPattern).test(postal)) e.postalCode = `That ${rule.postalLabel} does not look right. It looks like ${rule.postalExample}.`;
+  }
+  const number = normalizeTaxNumber(v.country, v.taxNumber);
+  if (number) {
+    if (!v.country.trim()) e.taxNumber = "Choose the country first, so the number can be checked.";
+    else if (!rule?.taxId) e.taxNumber = rule ? `${rule.name} has no tax number to enter here. Leave it empty.` : "There is no tax number to enter for that country.";
+    else if (!new RegExp(rule.taxId.pattern).test(number)) e.taxNumber = `That ${rule.taxId.label} does not look right. It looks like ${rule.taxId.example}.`;
+    else if (rule.code === "IN") {
+      const state = regionOf(rule, v.region);
+      if (state && number.slice(0, 2) !== state.code) {
+        const other = rule.regions.find((r) => r.code === number.slice(0, 2))?.name;
+        e.taxNumber = `The GSTIN starts with ${number.slice(0, 2)}${other ? ` (${other})` : ""}, but the state is ${state.name} (${state.code}). They must match.`;
+      }
+    }
+  }
+  return e;
+}
+
+/** The first field with an error, in drawn order. */
+export function firstError(e: GeneralErrors): GeneralField | null {
+  return GENERAL_FIELD_ORDER.find((k) => e[k]) ?? null;
+}
+
+// ── the save ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/** What `GET /v1/dashboard/org` gives the form (the fields it reads). */
+export interface GeneralSource {
+  name?: string | null;
+  websiteUrl?: string | null;
+  taxonomy?: { sectors?: string[] } | null;
+  location?: { country?: string } | null;
+  address?: { line1: string; line2?: string; city: string; region?: string; postalCode?: string; country: string } | null;
+  canEditGeneral?: boolean;
+  contact?: { phone: string | null; phoneMasked: string | null; email: string | null };
+  billing?: { legalName: string | null; taxNumber: string | null; taxLabel: string | null; billingEmail: string | null };
+}
+
+/** The values the form opens with. The website is shown without its https:// (the way the design draws it). */
+export function initialGeneralValues(o: GeneralSource): GeneralFormValues {
+  return {
+    name: o.name ?? "",
+    legalName: o.billing?.legalName ?? "",
+    taxNumber: o.billing?.taxNumber ?? "",
+    phone: o.contact?.phone ?? "",
+    email: o.contact?.email ?? "",
+    website: (o.websiteUrl ?? "").replace(/^https?:\/\//i, "").replace(/\/$/, ""),
+    whatYouSell: whatYouSellText(o.taxonomy?.sectors),
+    street: o.address?.line1 ?? "",
+    street2: o.address?.line2 ?? "",
+    city: o.address?.city ?? "",
+    postalCode: o.address?.postalCode ?? "",
+    region: o.address?.region ?? "",
+    country: (o.address?.country ?? o.location?.country ?? "").toUpperCase(),
+  };
+}
+
+const ADDRESS_FIELDS: GeneralField[] = ["street", "street2", "city", "postalCode", "region", "country"];
+
+/**
+ * What to send for an edited form: ONLY what changed, so an untouched field is never rewritten (a name sent again would mark the profile as the person's own and stop the
+ * catalogue re-read from refreshing it). `{}` means nothing to save. "What you sell" is compared as the text the box showed, so a sector that contains a comma is never split by
+ * a save that did not touch the box.
+ */
+export function buildGeneralUpdate(v: GeneralFormValues, init: GeneralFormValues): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  const t = (s: string) => s.trim();
+  if (t(v.name) !== t(init.name)) body.name = t(v.name);
+  if (t(v.legalName) !== t(init.legalName)) body.legalName = t(v.legalName);
+  const numberNow = normalizeTaxNumber(v.country, v.taxNumber);
+  const numberThen = normalizeTaxNumber(init.country, init.taxNumber);
+  if (numberNow !== numberThen) body.taxNumber = numberNow;
+  const contact: Record<string, string> = {};
+  if (t(v.phone) !== t(init.phone)) contact.phone = t(v.phone);
+  if (t(v.email).toLowerCase() !== t(init.email).toLowerCase()) contact.email = t(v.email);
+  if (Object.keys(contact).length > 0) body.contact = contact;
+  if (t(v.website) !== t(init.website)) body.websiteUrl = websiteAddress(v.website);
+  if (t(v.whatYouSell) !== t(init.whatYouSell)) body.taxonomy = { sectors: parseWhatYouSell(v.whatYouSell) };
+  if (ADDRESS_FIELDS.some((k) => t(v[k]) !== t(init[k]))) {
+    const blank = ADDRESS_FIELDS.every((k) => !t(v[k]));
+    if (blank) body.address = null;
+    else {
+      body.address = {
+        line1: t(v.street),
+        ...(t(v.street2) ? { line2: t(v.street2) } : {}),
+        city: t(v.city),
+        ...(t(v.region) ? { region: t(v.region) } : {}),
+        ...(t(v.postalCode) ? { postalCode: t(v.postalCode) } : {}),
+        country: t(v.country).toUpperCase(),
+      };
+    }
+    if (t(v.country).toUpperCase() !== t(init.country).toUpperCase() && t(v.country)) body.countryCode = t(v.country).toUpperCase();
+  }
+  return body;
+}
