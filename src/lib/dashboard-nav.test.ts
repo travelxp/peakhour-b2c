@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  navBadgeAtLeast,
   PILLAR_NAV,
   STUDIO_FEATURE,
   activePillar,
@@ -373,7 +374,7 @@ describe("which pillar is active, the crumb, and the counts", () => {
     const needs = { byPillar: { content: [1, 2, 3] }, alsoWaiting: { inbox: null, leads: null, comments: null } };
     expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: 7 })).toBe(7);
     expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: 0 })).toBeNull(); // the page lists none: no badge, even though fixes still count in the header
-    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null })).toBe(3);
+    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null })).toBeNull(); // no list count: no badge, never a row count under a drafts sentence
   });
 
   it("counts: never a 0 and never a guess", () => {
@@ -381,8 +382,15 @@ describe("which pillar is active, the crumb, and the counts", () => {
       byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [1], commerce: [1] },
       alsoWaiting: { inbox: 4, leads: null, comments: 5 },
     };
-    expect(navBadgeCount("content", needs)).toBe(8); // 3 drafts + 5 comments, as the prototype's Content (8)
-    expect(navBadgeCount("content-needs-ok", needs)).toBe(3);
+    const withList = { ...needs, needsOkCount: 20, contentWaiting: 22 };
+    expect(navBadgeCount("content", withList)).toBe(27); // the api's ONE content count (22: the 20-row queue + 2 fixes outside it) + 5 comments
+    expect(navBadgeCount("content", { ...needs, needsOkCount: 20, contentWaiting: null })).toBeNull(); // unreadable: no number, never the part we have
+    expect(navBadgeCount("content-needs-ok", withList)).toBe(20);
+    // a capped source: the badge says "at least", never the capped number as exact
+    expect(navBadgeAtLeast("content", withList)).toBe(false);
+    expect(navBadgeAtLeast("content", { ...withList, contentWaitingAtLeast: true })).toBe(true);
+    expect(navBadgeAtLeast("inbox", { ...needs, alsoWaitingAtLeast: { inbox: true } })).toBe(true);
+    expect(navBadgeAtLeast("growth", { ...needs, contentWaitingAtLeast: true })).toBe(false);
     expect(navBadgeCount("content-comments", needs)).toBe(5);
     expect(navBadgeCount("growth", needs)).toBe(2);
     expect(navBadgeCount("growth-decisions", needs)).toBe(2);

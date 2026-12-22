@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const idle = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false, isError: false, error: null, reset: vi.fn() };
+const zone = vi.hoisted(() => ({ v: { zone: "Asia/Kolkata" as string | null, ready: true, failed: false, unset: false, retry: () => {} } }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => zone.v, useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("@/hooks/use-promo-ai", () => ({
   usePromoPreview: () => ({ ...idle, mutate: (_a: unknown, o: { onSuccess?: (a: unknown) => void }) => h.insights.push(o) }),
   usePromoCollections: () => ({ isPending: false, isError: false, data: { collections: [], synced: false } }),
@@ -64,6 +66,7 @@ const saved = (over: Partial<PromoDraft> = {}): PromoDraft => ({ id: "d1", name:
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  zone.v = { zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: () => {} };
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -223,5 +226,28 @@ describe("round 2 (items 1, 3, 5, 7)", () => {
     await show(saved({ bodyParams: ["Table Story", "17 Dec", "extra"] }), null);
     expect(document.querySelector("[data-slot-note]")?.textContent).toContain('"extra"');
     await show(saved({ bodyParams: ["Table Story", "17 Dec"] }), null);
+  });
+});
+
+describe("the send time and the send hour are on the business zone (TZONE review)", () => {
+  it("a typed send time is read on the business zone, not the browser's", async () => {
+    zone.v = { zone: "Asia/Dubai", ready: true, failed: false, unset: false, retry: () => {} };
+    await show(saved({ scheduledFor: "2999-12-11T06:00:00.000Z" }), null);
+    // the saved instant is shown as Dubai's wall clock (06:00Z is 10:00 in Dubai)
+    expect((document.querySelector('input[aria-label="Send at"]') as HTMLInputElement).value).toBe("2999-12-11T10:00");
+    await act(() => {
+      const box = document.querySelector('input[aria-label="Send at"]') as HTMLInputElement;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, "2999-12-12T09:30");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await send();
+    expect(h.previews[0]!.scheduledFor).toBe("2999-12-12T05:30:00.000Z");
+  });
+  it("with no zone known the promo is sent WITHOUT a send-hour tag (and not with a guessed one)", async () => {
+    zone.v = { zone: null, ready: false, failed: true, unset: false, retry: () => {} };
+    await show(saved(), null);
+    await send();
+    expect(h.previews[0]).toBeDefined();
+    expect("promo" in h.previews[0]!).toBe(false);
   });
 });

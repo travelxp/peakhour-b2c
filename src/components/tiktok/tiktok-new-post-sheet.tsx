@@ -1,5 +1,7 @@
 "use client";
 
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { ZoneGateNote } from "@/components/shared/zone-gate-note";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -11,7 +13,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { PostMedia, dropOutline, usePostMedia } from "@/components/composer/post-media";
 import { ApiError } from "@/lib/api";
 import { scheduler } from "@/lib/scheduler/client";
-import { detectTimezone } from "@/lib/scheduler/format";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { needsOkKeys } from "@/hooks/use-needs-ok";
 import { TIKTOK_CHANNEL, mediaRefusal, mediaTypeOf } from "@/lib/tiktok-content-view";
@@ -52,17 +53,20 @@ function Composer({ onDone, onSaved }: { onDone: () => void; onSaved?: ((itemId:
   if (refusal) problems.push(refusal);
   if (text.length > TIKTOK_CAPTION_LIMIT) problems.push(`The caption is ${text.length} characters. TikTok takes up to ${TIKTOK_CAPTION_LIMIT}.`);
 
+  const zoneState = useBusinessZoneState(); // TZONE: the plan is on the business zone, never the browser's nor a held UTC: saving waits until it is known
   const save = useMutation({
-    mutationFn: ({ urls, kinds }: { urls: string[]; kinds: string[] }) =>
-      scheduler.commitPlan({
+    mutationFn: ({ urls, kinds }: { urls: string[]; kinds: string[] }) => {
+      if (!zoneState.zone) return Promise.reject(new Error("Your business time zone is not known yet."));
+      return scheduler.commitPlan({
         title: text.trim().slice(0, 60) || "TikTok post",
         source: { sourceType: "ad_hoc", sourceTextHash: sourceTextHash(text.trim()) },
         // No privacy here: the merchant chooses it on the post sheet, and the api checks it when the post is sent.
         channels: [{ channel: TIKTOK_CHANNEL, payload: { text: text.trim(), mediaUrls: urls, channelOptions: { mediaType: mediaTypeOf(kinds) } } }],
         staggerStrategy: "synchronized",
         canonicalScheduledAtUtc: new Date(Date.now() + SAVE_AHEAD_MS).toISOString(),
-        timezone: detectTimezone(),
-      }),
+        timezone: zoneState.zone,
+      });
+    },
     onSuccess: (res) => {
       // ["scheduler:items"] covers the TikTok list under it and the calendar; "Needs your OK" lists the new post too
       void queryClient.invalidateQueries({ queryKey: ["scheduler:items"] });
@@ -108,6 +112,7 @@ function Composer({ onDone, onSaved }: { onDone: () => void; onSaved?: ((itemId:
           ))}
         </ul>
       ) : null}
+      <ZoneGateNote zone={zoneState} />
       {error ? (
         <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           {error}
@@ -115,7 +120,7 @@ function Composer({ onDone, onSaved }: { onDone: () => void; onSaved?: ((itemId:
       ) : null}
 
       <div className="flex items-center gap-3 border-t pt-4">
-        <Button type="button" onClick={() => save.mutate({ urls, kinds: mimes })} disabled={problems.length > 0 || adding || save.isPending} aria-busy={save.isPending}>
+        <Button type="button" onClick={() => save.mutate({ urls, kinds: mimes })} disabled={problems.length > 0 || adding || save.isPending || !zoneState.ready} aria-busy={save.isPending}>
           {save.isPending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
           {save.isPending ? "Saving..." : "Approve and save"}
         </Button>

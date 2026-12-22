@@ -52,6 +52,7 @@ export interface Integration {
   }>;
   connectedAt?: string;
   lastSyncAt?: string;
+  syncState?: { lastOkAt?: string; lastFailedAt?: string; lastError?: string; ordersOkAt?: string; ordersFailedAt?: string; ordersError?: string };
   lastError?: string;
   /** Per-connection webhook health (cron-written; beehiiv-only today).
    *  Absent when integration doesn't use webhooks OR cron hasn't run

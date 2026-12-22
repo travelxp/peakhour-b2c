@@ -107,6 +107,8 @@ export interface RecurringScheduleEditorProps {
   className?: string;
   /** The cadences offered, in order. Left out: all four. (A custom cron schedule is not accepted by the api yet, so a form that creates rules leaves it out.) */
   freqs?: readonly RecurringFreq[];
+  /** Hide the zone name beside "Time-of-day": the zone is not known yet, and the value's placeholder must not be read as the business's. */
+  zoneHidden?: boolean;
 }
 
 const FREQ_LABEL: Record<RecurringFreq, string> = { daily: "Daily", weekly: "Weekly", monthly: "Monthly", custom_cron: "Custom cron" };
@@ -116,6 +118,7 @@ export function RecurringScheduleEditor({
   onChange,
   className,
   freqs = ["daily", "weekly", "monthly", "custom_cron"],
+  zoneHidden = false,
 }: RecurringScheduleEditorProps) {
   const id = useId();
   const toggleWeekday = (idx: number) => {
@@ -169,7 +172,7 @@ export function RecurringScheduleEditor({
         </div>
         <div>
           <Label htmlFor={`${id}-time`} className="mb-1 block text-xs">
-            Time-of-day ({value.timezone})
+            Time-of-day{zoneHidden ? "" : ` (${value.timezone})`}
           </Label>
           <Input
             id={`${id}-time`}

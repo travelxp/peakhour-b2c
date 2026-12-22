@@ -57,7 +57,7 @@ export function ChannelModesView(p: ChannelModesViewProps) {
             </ToggleGroup>
             <p className="text-micro text-muted-foreground">{channelMeaning(c.mode)}</p>
             {!p.canChange || !c.canSelf ? <p className="text-micro text-muted-foreground">{CHANNEL_COPY.ownersOnly}</p> : null}
-            {c.connectionUnknown ? <p className="text-micro text-muted-foreground">{CHANNEL_COPY.connectionUnknown}</p> : !c.connected ? <p className="text-micro text-muted-foreground">{CHANNEL_COPY.notConnected}</p> : null}
+            {c.connectionUnknown ? <p className="text-micro text-muted-foreground">{CHANNEL_COPY.connectionUnknown}</p> : c.needsReconnect ? <p className="text-micro text-muted-foreground">{CHANNEL_COPY.needsReconnect}</p> : !c.connected ? <p className="text-micro text-muted-foreground">{CHANNEL_COPY.notConnected}</p> : null}
           </li>
         ))}
       </ul>

@@ -71,6 +71,7 @@ const loaders: Array<{ route: string; load: () => Promise<PageModule>; params?: 
   { route: "/dashboard/content/whatsapp/templates", load: () => import("./whatsapp/templates/page") },
   { route: "/dashboard/calendar", load: () => import("../calendar/page") },
   { route: "/dashboard/strategist/[id]", load: () => import("../strategist/[id]/page"), params: { id: "i1" }, loadingHasNoH1: true },
+  { route: "/dashboard/content/repurposed/[id]", load: () => import("./repurposed/[id]/page"), params: { id: "r1" } },
 ];
 const redirects: Array<{ route: string; load: () => Promise<PageModule>; props: unknown; to: string }> = [
   { route: "/dashboard/content/ledger", load: () => import("./ledger/page"), props: { searchParams: Promise.resolve({}) }, to: "/dashboard/content/results" },
@@ -79,7 +80,6 @@ const redirects: Array<{ route: string; load: () => Promise<PageModule>; props: 
   { route: "/dashboard/content/sources", load: () => import("./sources/page"), props: { searchParams: Promise.resolve({}) }, to: "/dashboard/content/plan/sources" },
   { route: "/dashboard/content/facebook/comments", load: () => import("./facebook/comments/page"), props: {}, to: "/dashboard/content/comments?channel=facebook" },
   { route: "/dashboard/content/instagram/comments", load: () => import("./instagram/comments/page"), props: {}, to: "/dashboard/content/comments?channel=instagram" },
-  { route: "/dashboard/content/repurposed/[id]", load: () => import("./repurposed/[id]/page"), props: { params: Promise.resolve({ id: "r1" }) }, to: "/dashboard/content/needs-ok?item=repurposed%3Ar1" },
   { route: "/dashboard/strategist", load: () => import("../strategist/page"), props: { searchParams: Promise.resolve({}) }, to: "/dashboard/content/plan" },
 ];
 

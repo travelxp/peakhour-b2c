@@ -15,6 +15,7 @@ import { presenceSetupApi, type DraftEdit } from "@/lib/api/presence-setup";
 import { addressOf, methodWords, reminderNote, sentLine, setupPhase, WEB_PAGES_HREF, type CreateAnswer, type SetupDraftView, type SetupView, type VerificationRead } from "@/lib/presence-setup";
 import { useRefreshSetup, useSetupVerification, useSetupView } from "@/hooks/use-presence-setup";
 import type { PresenceScope } from "@/hooks/use-presence-scope";
+import { presenceConnectionWords } from "@/lib/presence-panels";
 
 /**
  * The not-on-the-network-yet screens (prototype situations "No profile yet" and "Verifying"). NO NETWORK IS NAMED: its words come from `view.label`, a step it
@@ -487,7 +488,7 @@ function CreateCard({ view, network, refresh }: { view: SetupView; network: stri
         <>
           <p className="text-sm text-muted-foreground">
             {c.state === "needs_reconnect"
-              ? `${view.label} stopped accepting Peakhour's access. Reconnect it to go on.`
+              ? `${view.label}: ${presenceConnectionWords("needs_reconnect")}. Reconnect it to go on.`
               : `Connect your ${view.label} account. If it already manages a place that matches, we use that instead of making a second one.`}
           </p>
           {c.connectHref ? (
