@@ -123,8 +123,8 @@ export function termsRows(p: ComposePreview): Array<{ key: string; label: string
 
 /** SO6: has this session already been paid for? True when the api says so (`start.charged`), when THIS press charged (top-level `charged`; `start.charged` can read false for a moment while the usage row lands), or when the row was saved earlier. It words the retry line and the Discard text; it never decides a price, because a saved row's retry never charges. */
 export function alreadyPaid(r: Pick<ComposeApproved, "charged" | "alreadySaved" | "start">): boolean {
-  // paid when the session says so (`start.charged`), or THIS press charged (top-level `charged`; `start.charged` can read false for a moment while the usage row lands), or the row was saved earlier
-  return r.start?.charged === true || r.charged === true || r.alreadySaved === true;
+  // an explicit `start.charged: false` outranks `alreadySaved` (a saved row that was never charged is free, not paid)
+  return r.start?.charged === true || r.charged === true || (r.alreadySaved === true && r.start?.charged !== false);
 }
 
 /** SO6: the Live rule. An offer is only Live when the offer state says so; a start whose discount is still being created is "setting up". */

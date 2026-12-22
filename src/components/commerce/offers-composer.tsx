@@ -235,6 +235,7 @@ function ComposerBody() {
             openId.current = null;
             setSessionSaved(true);
           }}
+          onClosed={() => open(null)}
           onDone={() => {
             open(null);
             setText("");
@@ -245,7 +246,7 @@ function ComposerBody() {
   );
 }
 
-function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onSaved, onPending }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onSaved: () => void; onPending: (b: boolean) => void }) {
+function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onClosed, onSaved, onPending }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void }) {
   const money = useCommerceMoney();
   const access = useCommerceAccess();
   const approve = useComposeApprove();
@@ -316,7 +317,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   useEffect(() => {
     if (!settledState) return;
     toast.success(settledState === "live" ? "Your offer is live in Shopify." : settledState === "scheduled" ? "Your offer is set up in Shopify and starts at its time." : settledState === "stopped" ? "This offer was stopped." : "This offer has already finished.");
-    onDone();
+    onClosed();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settledState]);
 
@@ -338,11 +339,6 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       onSaved();
       return "setup";
     }
-    // a card on retry whose answer did not start the offer (and did not approve it) stays on retry, whatever else the answer carries, with its message
-    if (phase === "retry" && !started && r.start?.approved !== true) {
-      if (r.start?.message) setError(r.start.message);
-      return "retry";
-    }
     // approved but not live, or a row that was turned down or lapsed: nothing to retry; the api's words and Close
     if ((ls === "not_live" && r.start?.approved === true) || (!ls && !started && (status === "approved" || r.start?.starting === true)) || status === "rejected" || status === "expired") {
       if (r.start?.message) setHeldNote(r.start.message);
@@ -350,6 +346,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       setRetrying(r.start?.retrying === true);
       onSaved();
       return "held";
+    }
+    // a card on retry whose answer did not start the offer stays on retry with its message, but only for a pending (or missing) status: rejected, expired, approved and completed were handled above
+    if (phase === "retry" && !started && ls !== "completed" && (status === "pending") && r.start?.approved !== true) {
+      if (r.start?.message) setError(r.start.message);
+      return "retry";
     }
     // a saved row is never charged again: not live and saved, the card stays with a free "Try again". Not saved (no row, nothing created) it stays a normal preview with the api's words.
     const saved = savedRow(r);
@@ -415,12 +416,12 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               // every liveState reads as it does on a normal answer
               if (ls === "completed") {
                 toast.success("This offer has already finished.");
-                onDone();
+                onClosed();
                 return;
               }
               if (ls === "live" || ls === "scheduled") {
                 toast.success(ls === "live" ? "Your offer is live in Shopify." : "Your offer is set up in Shopify and starts at its time.");
-                onDone();
+                onClosed();
                 return;
               }
               // already approved: a not_live answer here is held (never a retry), with the api's sentence
@@ -448,7 +449,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           if (retrying) {
             // the clashes or numbers moved: the card takes the current preview (so the next Try again sends the current ids) and stays on retry
             const moved = previewFromError(e);
-            if (moved) {
+            if (moved && moved.preview.sessionId === preview.sessionId) {
               onChanged(moved.preview, moved.refine);
               onSaved();
             }
@@ -558,7 +559,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       )}
       {shownPhase === "held" && (
         <p data-slot="composer-held" role="status" className="flex flex-wrap items-center gap-2 text-sm">
-          {heldNote && <span>{heldNote}</span>}
+          <span>{heldNote ?? "Check Promotions to see where this offer stands."}</span>
           {retryingByApi && <span>We try again every hour by ourselves.</span>}
           <Button size="sm" variant="outline" onClick={onDone}>Close</Button>
         </p>

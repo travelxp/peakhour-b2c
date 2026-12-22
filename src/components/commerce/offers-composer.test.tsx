@@ -597,6 +597,45 @@ describe("OfferComposer", () => {
     expect(container.querySelector("[role=alert]")).toBeNull();
   });
 
+  it("SO6 round 11: a retry answer for a rejected row is held; a poll-driven close keeps the typed sentence; held with no message has a default line; a moved preview for another session is not taken", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const c = h.approve.mutate.mock.calls;
+    await act(() => (c[1]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: false, start: { approved: false, status: "rejected", message: "Turned down." } }));
+    expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
+    expect(btn("Try again")).toBeUndefined();
+    // held with no message
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live" } }));
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Check Promotions to see where this offer stands.");
+    // a poll-driven close keeps what was typed
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c6" } }));
+    h.polled = { offers: [{ campaignId: "c6", title: "x", state: "live" }] };
+    await show();
+    expect((container.querySelector("textarea") as HTMLTextAreaElement).value).toBe("x");
+    // a moved preview that belongs to another session is not taken
+    h.polled = undefined;
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => o.onError(new ApiError("PREVIEW_CHANGED", "Moved.", 409, undefined, { preview: { ...preview, sessionId: "other" }, refine })));
+    expect(btn("Try again")).toBeDefined();
+    expect(container.textContent).toContain("Moved.");
+  });
+
   it("an editor cannot approve", async () => {
     h.access = { known: true, canDecide: false, canAct: true };
     h.turn.mutateAsync = vi.fn(async () => ({ kind: "preview", sessionId: "s1", preview, refine }));
