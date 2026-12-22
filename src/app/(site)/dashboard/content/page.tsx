@@ -53,7 +53,7 @@ function ContentHome() {
   const locale = user?.preferences?.numberFormat || undefined;
   // visits from posts: Google Analytics' Organic Social channel, asked for the page's window when it is one GA offers
   const gaDays = [7, 28, 90].includes(w.days) ? w.days : undefined;
-  const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: gaDays !== undefined });
+  const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: gaDays !== undefined && w.compare });
 
   const widgets = useMemo(() => {
     const m = new Map<ContentChannelKey, { health: ChannelHealth; needsApproval: number }>();
@@ -110,7 +110,7 @@ function ContentHome() {
         ) : (
           <Tile label="Leads" na={results.data ? naFromApi(results.data.leadsReason) : results.isError ? "Couldn't read leads from posts" : "…"} source="LinkedIn forms and buying comments" />
         )}
-        <VisitsTile ga={ga.data} loading={ga.isPending} failed={ga.isError} locale={locale} vs={gaDays ? `prior ${gaDays} days` : undefined} />
+        <VisitsTile ga={ga.data} loading={ga.isPending} failed={ga.isError} locale={locale} vs={gaDays && w.compare ? w.compareLabel : undefined} />
         {stillLoading ? (
           <Tile label="Views" value="…" source="channels that report views" />
         ) : views.now === null ? (

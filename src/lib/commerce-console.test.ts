@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   consolePriceOf,
-  needsYouBreakdown,
+  needsYouHeader,
   coverWords,
   filterProducts,
   filterPromos,
@@ -165,10 +165,26 @@ describe("promos", () => {
 });
 
 describe("the Commerce Needs you header", () => {
-  const price = new Set(["margin_protect"]);
-  it("counts by kind, leaves out a kind with none, and says so when nothing waits", () => {
-    expect(needsYouBreakdown([{ type: "margin_protect" }, { type: "margin_protect" }, { type: "restock" }], price, 4)).toBe("2 price tests · 1 stock or listing job · 4 reviews");
-    expect(needsYouBreakdown([], price, 1)).toBe("1 review");
-    expect(needsYouBreakdown([], price, 0)).toBe("Nothing waiting");
+  const ok = (count: number) => ({ state: "ok" as const, count });
+  const recs = { state: "ok" as const, price: 2, other: 4 };
+  it("counts by kind from the server totals, leaves out a kind with none, and says so when nothing waits", () => {
+    expect(needsYouHeader(recs, ok(4), ok(1)).text).toBe("2 price tests · 3 stock or listing jobs · 1 offer idea · 4 reviews");
+    expect(needsYouHeader({ state: "ok", price: 0, other: 0 }, ok(1), ok(0)).text).toBe("1 review");
+    expect(needsYouHeader({ state: "ok", price: 0, other: 0 }, ok(0), ok(0)).text).toBe("Nothing waiting");
+  });
+  it("is an ellipsis while any read is pending, and a question mark when the recommendations failed", () => {
+    expect(needsYouHeader({ state: "pending" }, ok(1), ok(1)).text).toBe("…");
+    expect(needsYouHeader(recs, { state: "pending" }, ok(1)).text).toBe("…");
+    expect(needsYouHeader(recs, ok(1), { state: "pending" }).text).toBe("…");
+    expect(needsYouHeader({ state: "error" }, ok(1), ok(1)).text).toBe("?");
+  });
+  it("a failed reviews read says so and flags a retry; it is never dropped or read as nothing", () => {
+    const h = needsYouHeader({ state: "ok", price: 0, other: 0 }, { state: "error" }, ok(0));
+    expect(h).toEqual({ text: "couldn't read reviews", reviewsFailed: true, offersFailed: false });
+  });
+  it("a failed offers read keeps offer ideas out of the price count, and says so", () => {
+    const h = needsYouHeader(recs, ok(0), { state: "error" });
+    expect(h.text).toBe("2 price tests · 4 stock, listing or offer jobs · couldn't read offers");
+    expect(h.offersFailed).toBe(true);
   });
 });

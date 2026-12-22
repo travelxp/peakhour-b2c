@@ -248,12 +248,14 @@ const organicSocialSessions = (channels: ReadonlyArray<{ channel: string; sessio
 
 /**
  * Organic Social sessions in the window BEFORE the one shown, for the Site visits tile's change figure.
- * null (so no figure, never a zero) when the comparison was not asked for, is not available, or an older api did not send its channels.
+ * null (so no figure, never a zero) when the comparison was not asked for or is not available, when the api did not say it has earlier channel rows
+ * (`channelsAvailable` true), or when Organic Social is not among them: a channel missing from the earlier list is "no earlier figure", not 0.
  */
-export function postVisitsPrior(ga: { compare?: { available: boolean; channels?: Array<{ channel: string; sessions: number }> } } | undefined): number | null {
+export function postVisitsPrior(ga: { compare?: { available: boolean; channelsAvailable?: boolean; channels?: Array<{ channel: string; sessions: number }> } } | undefined): number | null {
   const c = ga?.compare;
-  if (!c || !c.available || !c.channels) return null;
-  return organicSocialSessions(c.channels);
+  if (!c || !c.available || c.channelsAvailable !== true || !c.channels) return null;
+  const rows = c.channels.filter((x) => /organic social/i.test(x.channel));
+  return rows.length === 0 ? null : rows.reduce((t, x) => t + x.sessions, 0);
 }
 
 export const SETUP_COPY: Record<HomeSetupWire["steps"][number]["key"], { title: string; text: string; button: string; href: string }> = {

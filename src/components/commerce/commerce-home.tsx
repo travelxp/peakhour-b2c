@@ -27,7 +27,7 @@ import { useReviewsList } from "@/hooks/use-commerce-reputation";
 import { useWaOverview } from "@/hooks/use-wa-marketing";
 import { agentLabel } from "@/lib/commerce-agents";
 import { statusMeta } from "@/lib/commerce-action-status";
-import { listingBand, needsYouBreakdown } from "@/lib/commerce-console";
+import { listingBand, needsYouHeader } from "@/lib/commerce-console";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 
@@ -79,15 +79,23 @@ function NeedsYouCard() {
   const items = (recs.data?.items ?? []).filter((r) => !offerIds.has(r.id));
   const waiting = reviews.data?.items.length ?? 0;
 
-  // by kind, as drawn; offer ideas are one line below and not counted here
-  const summary = recs.isError ? "?" : needsYouBreakdown(items, PRICE_TYPES, waiting);
+  // by kind from the api's counts of the WHOLE list, never the one page shown; each read keeps its own state (pending, failed, answered)
+  const totals = recs.data?.totalsByKind;
+  const head = needsYouHeader(
+    recs.isError ? { state: "error" } : recs.isPending ? { state: "pending" } : totals ? { state: "ok", ...totals } : { state: "error" },
+    reviews.isError ? { state: "error" } : reviews.isLoading ? { state: "pending" } : { state: "ok", count: waiting },
+    offers.isError ? { state: "error" } : offers.isLoading ? { state: "pending" } : { state: "ok", count: offerCount },
+  );
+  const summary = head.text;
 
   return (
     <section data-slot="needs-you-list" className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">
       <div className="flex flex-wrap items-baseline gap-2">
         <h2 className="font-display text-[0.9375rem] font-semibold">Needs you</h2>
         <span className="ml-auto text-sm text-muted-foreground">
-          {summary} · <Link href={items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
+          {summary}
+          {head.reviewsFailed && <> <Button size="xs" variant="outline" onClick={() => void reviews.refetch()}>Try again</Button></>}
+          {" · "}<Link href={items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
         </span>
       </div>
       {recs.isPending ? (

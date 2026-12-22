@@ -212,14 +212,34 @@ export function productsCsv(rows: readonly CatalogItem[], money: (minor: number 
   return [head, ...body].join("\n");
 }
 
+/** One read the Needs you header depends on. */
+export type NeedsRead = { state: "pending" } | { state: "error" } | { state: "ok"; count: number };
+
 /**
- * The Needs you header on Commerce: what is waiting, by kind ("2 price tests · 3 stock or listing jobs · 4 reviews"), each kind only when there is one.
- * The api's recommendation types only separate price work from the rest, so the rest is said as "stock or listing", not guessed into restocks.
+ * The Needs you header on Commerce, by kind ("2 price tests · 1 stock or listing job · 4 reviews"), from the api's COUNTS of the whole list (`totalsByKind`),
+ * never from the one page of items shown. States are never flattened: while any read is pending it is "…"; a failed recommendations read is "?";
+ * a failed reviews read says "couldn't read reviews" (a retry is offered by the caller) instead of dropping them or saying "Nothing waiting";
+ * and offer ideas are split out of "stock or listing" only once the offers read answered (if it failed they stay in that count and the line says so,
+ * they are never counted as price tests).
  */
-export function needsYouBreakdown(items: ReadonlyArray<{ type: string }>, priceTypes: ReadonlySet<string>, reviews: number): string {
-  const price = items.filter((r) => priceTypes.has(r.type)).length;
-  const other = items.length - price;
+export function needsYouHeader(
+  recs: { state: "pending" } | { state: "error" } | { state: "ok"; price: number; other: number },
+  reviews: NeedsRead,
+  offers: NeedsRead,
+): { text: string; reviewsFailed: boolean; offersFailed: boolean } {
+  const reviewsFailed = reviews.state === "error";
+  const offersFailed = offers.state === "error";
+  if (recs.state === "error") return { text: "?", reviewsFailed, offersFailed };
+  if (recs.state === "pending" || reviews.state === "pending" || offers.state === "pending") return { text: "…", reviewsFailed: false, offersFailed: false };
   const part = (n: number, one: string, many: string) => (n > 0 ? `${n} ${n === 1 ? one : many}` : null);
-  const parts = [part(price, "price test", "price tests"), part(other, "stock or listing job", "stock or listing jobs"), part(reviews, "review", "reviews")].filter((x): x is string => x !== null);
-  return parts.length ? parts.join(" · ") : "Nothing waiting";
+  const other = Math.max(0, recs.other - (offers.state === "ok" ? offers.count : 0));
+  const parts: Array<string | null> = [
+    part(recs.price, "price test", "price tests"),
+    part(other, offersFailed ? "stock, listing or offer job" : "stock or listing job", offersFailed ? "stock, listing or offer jobs" : "stock or listing jobs"),
+    part(offers.state === "ok" ? offers.count : 0, "offer idea", "offer ideas"),
+    reviews.state === "ok" ? part(reviews.count, "review", "reviews") : "couldn't read reviews",
+    offersFailed ? "couldn't read offers" : null,
+  ];
+  const text = parts.filter((x): x is string => x !== null).join(" · ");
+  return { text: text || "Nothing waiting", reviewsFailed, offersFailed };
 }
