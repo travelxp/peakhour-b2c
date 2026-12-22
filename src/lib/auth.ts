@@ -340,7 +340,7 @@ export interface TeamAreaRow {
   /** What the area covers in the merchant's words (empty for Content, whose queues are named in `queues`). */
   covers: string;
   queues: Array<{ label: string; href: string }>;
-  people: Array<{ userId: string; name: string }>;
+  people: Array<{ userId: string; name: string; email?: string }>;
   /** Nobody holds the area, so its queue goes to the org owner. */
   coveredByOwner: boolean;
   tell: AreaTell;
@@ -362,7 +362,7 @@ export async function inviteTeamMember(
   email: string,
   role: string,
   areas: MemberArea[] = []
-): Promise<{ message: string; email: string; role: string; areas: MemberArea[] }> {
+): Promise<{ message: string; email: string; role: string; areas: MemberArea[]; expiresAt?: string }> {
   return api.post("/v1/auth/team/invite", { email, role, ...(areas.length > 0 ? { areas } : {}) });
 }
 
@@ -384,8 +384,8 @@ export async function revokeInvite(email: string): Promise<{ message: string }> 
   );
 }
 
-export async function resendInvite(email: string): Promise<{ message: string; email: string }> {
-  return api.post<{ message: string; email: string }>(
+export async function resendInvite(email: string): Promise<{ message: string; email: string; expiresAt?: string }> {
+  return api.post<{ message: string; email: string; expiresAt?: string }>(
     `/v1/auth/team/invite/${encodeURIComponent(email)}/resend`,
     {}
   );

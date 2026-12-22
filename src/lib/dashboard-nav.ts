@@ -355,8 +355,12 @@ export function navBadgeCount(
       return n(needs.alsoWaiting.inbox);
     case "leads":
       return n(needs.alsoWaiting.leads);
-    case "content":
-      return n(len("content") + (needs.alsoWaiting.comments ?? 0));
+    case "content": {
+      // a person outside Content has its decisions (Needs your OK) hidden: only the FIXES in the slice (a broken connection, a failed publish) are theirs, so a stale or older answer that still lists decisions cannot add them to this count
+      const slice = needs.byPillar.content ?? [];
+      const mine = needs.needsOkHidden ? slice.filter((r) => (r as { kind?: string } | null)?.kind === "fix").length : slice.length;
+      return n(mine + (needs.alsoWaiting.comments ?? 0));
+    }
     case "content-needs-ok":
       // the page's own list length when the api sends it (one count, read from one list); else the content slice as before
       return needs.needsOkHidden ? null : n(needs.needsOkCount ?? len("content"));

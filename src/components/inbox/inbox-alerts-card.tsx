@@ -25,7 +25,7 @@ export function InboxAlertsCard({ role }: { role: string | null }) {
   const visible = alertsForRole(role, myAreas);
   // an editor's area switches depend on the member list: say so while it loads, and when it cannot be read, instead of showing a shorter list as if it were the whole one
   const areasPending = role === "editor" && members.isLoading;
-  const areasFailed = role === "editor" && members.isError;
+  const areasFailed = role === "editor" && members.isError && !members.data;
   if (visible.length === 0 && !areasPending && !areasFailed) return null;
   const on = alertSwitches(user?.preferences?.inboxAlerts);
 

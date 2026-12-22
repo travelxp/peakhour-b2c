@@ -28,6 +28,7 @@ import { useLocale } from "@/hooks/use-locale";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { linkWords } from "@/lib/team-areas";
 import { AreasCard } from "./_components/areas-card";
 import { InviteCard } from "./_components/invite-card";
 import { MembersCard } from "./_components/members-card";
@@ -43,7 +44,8 @@ export default function TeamPage() {
   const { formatDate } = useLocale();
   const qc = useQueryClient();
   const emailId = useId();
-  const currentRole = orgs.find((o) => o._id === org?._id)?.role || "viewer";
+  const orgId = org?._id ?? null;
+  const currentRole = orgs.find((o) => o._id === orgId)?.role || "viewer";
   const isAdmin = currentRole === "admin" || currentRole === "owner";
 
   const [members, setMembers] = useState<TeamMember[] | null>(null);
@@ -54,40 +56,69 @@ export default function TeamPage() {
   const [invitesFailed, setInvitesFailed] = useState(false);
   // people with a save in flight (a Set, so two quick saves on different people do not clear each other) and a counter so a slow older read never overwrites a newer one
   const [busyUsers, setBusyUsers] = useState<ReadonlySet<string>>(new Set());
-  const [refreshFailed, setRefreshFailed] = useState(false);
   const loadSeq = useRef(0);
+  // the newest read, so a save whose own read was superseded can wait for the one that replaced it
+  const latestLoad = useRef<Promise<boolean> | null>(null);
   const [busyAreas, setBusyAreas] = useState<ReadonlySet<MemberArea>>(new Set());
   const [resending, setResending] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  /** Reads the page. Resolves true when its answer was shown, false when a newer read replaced it (that one shows instead). */
+  const read = useCallback(async (): Promise<boolean> => {
+    // no organization yet (the session is still loading): nothing to read, and nothing to claim
+    if (!orgId) return true;
     const seq = ++loadSeq.current;
     const [m, a, i] = await Promise.allSettled([getTeamMembers(), getTeamAreas(), isAdmin ? getPendingInvites() : Promise.resolve({ invites: [] as PendingInvite[] })]);
-    if (seq !== loadSeq.current) return; // a newer read started meanwhile: its answer is the one to show
-    setRefreshFailed(m.status === "rejected");
+    if (seq !== loadSeq.current) return false; // a newer read started meanwhile: its answer is the one to show
     if (m.status === "fulfilled") setMembers(m.value.members);
     setMembersFailed(m.status === "rejected");
     if (a.status === "fulfilled") setAreas(a.value);
     setAreasFailed(a.status === "rejected");
     if (i.status === "fulfilled") setInvites(i.value.invites);
     setInvitesFailed(i.status === "rejected");
-  }, [isAdmin]);
+    return true;
+  }, [isAdmin, orgId]);
 
+  const load = useCallback(() => {
+    const p = read();
+    latestLoad.current = p;
+    return p;
+  }, [read]);
+
+  /** Wait until a read has really been shown: this one, or the newer one that replaced it. */
+  const shown = async (first: Promise<boolean>) => {
+    let cur = first;
+    while (!(await cur)) {
+      const next = latestLoad.current;
+      if (!next || next === cur) break;
+      cur = next;
+    }
+  };
+
+  // another organization (the switcher) starts clean: the old org's people must never show under the new one's name
   useEffect(() => {
+    setMembers(null);
+    setAreas(null);
+    setInvites([]);
+    setMembersFailed(false);
+    setAreasFailed(false);
+    setInvitesFailed(false);
     void load();
   }, [load]);
 
   // other screens (Comments' "Assigned to") read the same member list from the query cache
   const refreshShared = () => qc.invalidateQueries({ queryKey: [CONTROL_PLANE_MEMBERS_KEY] });
 
-  const run = async (userId: string, what: string, act: () => Promise<unknown>, done?: string) => {
+  const run = async (userId: string, what: string, act: () => Promise<unknown>, done?: string, undo?: () => void) => {
     setBusyUsers((cur) => new Set(cur).add(userId));
     try {
       await act();
       if (done) toast.success(done);
     } catch (err) {
+      undo?.();
       toast.error(failure(err, `Could not ${what}. Try again in a moment.`));
     } finally {
-      await load();
+      // busy until the save's OWN read (or a newer one) has been shown, so a discarded read can never leave the old answer on screen
+      await shown(load());
       void refreshShared();
       setBusyUsers((cur) => {
         const next = new Set(cur);
@@ -98,18 +129,28 @@ export default function TeamPage() {
   };
 
   const onRole = (userId: string, role: string) => run(userId, "change the role", () => updateMemberRole(userId, role), "Role updated");
-  const onAreas = (userId: string, next: MemberArea[]) => run(userId, "change the areas", () => updateMemberAreas(userId, next));
+  // ★SHOWN AT ONCE: the chosen areas are put on the person before the save is answered, and put back if it fails, so a read that is discarded or late cannot show the old ones
+  const onAreas = (userId: string, next: MemberArea[]) => {
+    const before = members?.find((m) => m.userId === userId)?.areas;
+    setMembers((cur) => cur?.map((m) => (m.userId === userId ? { ...m, areas: next } : m)) ?? cur);
+    return run(userId, "change the areas", () => updateMemberAreas(userId, next), undefined, () => setMembers((cur) => cur?.map((m) => (m.userId === userId ? { ...m, areas: before } : m)) ?? cur));
+  };
   const onRemove = (userId: string) => run(userId, "remove that person", () => removeMember(userId), "Member removed");
 
   const onTell = async (area: MemberArea, tell: AreaTell) => {
     setBusyAreas((cur) => new Set(cur).add(area));
+    // shown at once, put back if the save fails (the same rule as the areas of a person)
+    const before = areas?.areas.find((r) => r.area === area)?.tell;
+    const put = (t: AreaTell | undefined) => t && setAreas((cur) => (cur ? { ...cur, areas: cur.areas.map((r) => (r.area === area ? { ...r, tell: t } : r)) } : cur));
+    put(tell);
     try {
       await updateAreaTelling(area, tell);
       toast.success("Saved");
     } catch (err) {
+      put(before);
       toast.error(failure(err, "Could not save that. Try again in a moment."));
     } finally {
-      await load();
+      await shown(load());
       setBusyAreas((cur) => {
         const next = new Set(cur);
         next.delete(area);
@@ -121,7 +162,7 @@ export default function TeamPage() {
   const onInvite = async (email: string, role: string, picked: MemberArea[]) => {
     try {
       const res = await inviteTeamMember(email, role, picked);
-      toast.success(`${res.message}. ${email} has an email with a link that works for 7 days.`);
+      toast.success(`${res.message}. ${email} has an email with ${linkWords(res.expiresAt)}.`);
       await load();
       return true;
     } catch (err) {
@@ -133,8 +174,8 @@ export default function TeamPage() {
   const onResend = async (email: string) => {
     setResending(email);
     try {
-      await resendInvite(email);
-      toast.success(`Invitation sent again to ${email}`);
+      const res = await resendInvite(email);
+      toast.success(`Invitation sent again to ${email}, with ${linkWords(res.expiresAt)}.`);
       await load();
     } catch (err) {
       toast.error(failure(err, "Could not send the invitation again."));
@@ -185,7 +226,12 @@ export default function TeamPage() {
         <LoadingState shape="table" label="Loading your team" />
       ) : (
         <>
-          {refreshFailed ? <p className="text-xs text-muted-foreground" role="status">Could not refresh the list, so what you see may be out of date. Reload to try again.</p> : null}
+          {membersFailed ? (
+            <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+              Could not refresh the list, so what you see may be out of date.
+              <Button type="button" size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
+            </p>
+          ) : null}
           <MembersCard members={members} currentRole={currentRole} currentUserId={user?._id ?? null} busyUserIds={busyUsers} onRole={onRole} onAreas={onAreas} onRemove={onRemove} />
         </>
       )}

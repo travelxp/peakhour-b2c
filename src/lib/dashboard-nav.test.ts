@@ -381,6 +381,13 @@ describe("which pillar is active, the crumb, and the counts", () => {
     expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null, needsOkHidden: true })).toBeNull();
   });
 
+  it("★A PERSON OUTSIDE CONTENT COUNTS ONLY THE FIXES in the Content slice (their decisions are hidden), plus the comments they can see", () => {
+    const rows = [{ kind: "decision" }, { kind: "decision" }, { kind: "fix" }];
+    const needs = { byPillar: { content: rows }, alsoWaiting: { inbox: null, leads: null, comments: null } };
+    expect(navBadgeCount("content", { ...needs, needsOkHidden: true })).toBe(1);
+    expect(navBadgeCount("content", needs)).toBe(3); // a person who holds Content counts them all
+  });
+
   it("counts: never a 0 and never a guess", () => {
     const needs = {
       byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [1], commerce: [1] },

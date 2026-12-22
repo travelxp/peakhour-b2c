@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AREA_CHOICES, AREAS_FALLBACK_LINE, ROLE_CHOICES, ROLE_LINE, TIME_CHOICES, areaLabel, areasOf, clockWords, peopleWords, personName, roleLabel, tellingWords } from "@/lib/team-areas";
+import { AREA_CHOICES, AREAS_FALLBACK_LINE, ROLE_CHOICES, ROLE_LINE, TIME_CHOICES, areaLabel, areasOf, clockWords, linkWords, peopleWords, personName, roleLabel, tellingWords } from "@/lib/team-areas";
 
 describe("Team words", () => {
   it("a stored editor is shown as Member; viewer keeps its name; unknown stays as is", () => {
@@ -40,5 +40,26 @@ describe("Team words", () => {
   it("a person with no name shows their email", () => {
     expect(personName({ name: " ", email: "a@b.co" })).toBe("a@b.co");
     expect(personName({ name: "Asha", email: "a@b.co" })).toBe("Asha");
+  });
+});
+
+describe("linkWords", () => {
+  const now = Date.parse("2026-12-22T10:00:00Z");
+  it("says the days the api's expiresAt leaves, never a fixed 7", () => {
+    expect(linkWords("2026-12-29T10:00:00Z", now)).toBe("a link that works for 7 days");
+    expect(linkWords("2026-12-25T10:00:00Z", now)).toBe("a link that works for 3 days");
+    expect(linkWords("2026-12-22T20:00:00Z", now)).toBe("a link that works for 1 day");
+  });
+  it("promises no number without a usable time", () => {
+    expect(linkWords(undefined, now)).toBe("a link to join");
+    expect(linkWords("not a date", now)).toBe("a link to join");
+    expect(linkWords("2026-12-20T10:00:00Z", now)).toBe("a link to join");
+  });
+});
+
+describe("peopleWords names", () => {
+  it("falls back to the email when there is no name, and leaves out a person with neither", () => {
+    expect(peopleWords({ people: [{ userId: "a", name: "  ", email: "a@x.co" }, { userId: "b", name: "" }, { userId: "c", name: "Joseph" }], coveredByOwner: false }, null)).toBe("a@x.co, Joseph");
+    expect(peopleWords({ people: [{ userId: "b", name: " " }], coveredByOwner: false }, null)).toBe("Nobody yet");
   });
 });

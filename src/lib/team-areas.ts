@@ -1,4 +1,4 @@
-import type { AreaTell, MemberArea, TeamAreaRow, TeamMember } from "@/lib/auth";
+import type { AreaTell, MemberArea, TeamMember } from "@/lib/auth";
 
 /**
  * Settings > Team words and rules, free of React so they are tested on their own. The api (services/team/areas.ts) owns who is told about a queue; this file only says it.
@@ -48,9 +48,10 @@ export function timeChoicesWith(at: string): ReadonlyArray<{ value: string; labe
   return TIME_CHOICES.some((t) => t.value === at) ? TIME_CHOICES : [...TIME_CHOICES, { value: at, label: clockWords(at) }];
 }
 
-/** The names of an area's people, "Anjali Menon, Joseph Kurian"; an empty area names who covers it. */
-export function peopleWords(row: Pick<TeamAreaRow, "people" | "coveredByOwner">, ownerName: string | null): string {
-  if (row.people.length > 0) return row.people.map((p) => p.name).join(", ");
+/** The names of an area's people, "Anjali Menon, Joseph Kurian"; a person with no name is shown by email and one with neither is left out; an empty area names who covers it. */
+export function peopleWords(row: { people: Array<{ userId: string; name?: string | null; email?: string | null }>; coveredByOwner: boolean }, ownerName: string | null): string {
+  const names = row.people.map((p) => p.name?.trim() || p.email?.trim() || "").filter(Boolean);
+  if (names.length > 0) return names.join(", ");
   return row.coveredByOwner ? `Nobody yet. Goes to ${ownerName ?? "the owner"}` : "Nobody yet";
 }
 
@@ -74,3 +75,11 @@ export const AREA_TONE: Record<MemberArea, string> = {
   content: "bg-warning/15 text-warning-on-tint",
   owner: "bg-warning/15 text-warning-on-tint",
 };
+
+/** "a link that works for 7 days", from when the api says the link stops working; without a usable time no number is promised. */
+export function linkWords(expiresAt: string | undefined, now: number = Date.now()): string {
+  const ms = expiresAt ? new Date(expiresAt).getTime() - now : Number.NaN;
+  if (!Number.isFinite(ms) || ms <= 0) return "a link to join";
+  const days = Math.max(1, Math.round(ms / 86_400_000));
+  return `a link that works for ${days} ${days === 1 ? "day" : "days"}`;
+}

@@ -10,7 +10,8 @@ vi.mock("@/providers/auth-provider", () => ({
   useAuth: () => ({ user: { _id: "u1", name: "Ada", preferences: { inboxAlerts: { newLead: false } } }, refreshUser: async () => {}, org: { _id: "o1" }, orgs: [{ _id: "o1", role: "owner" }], business: { _id: "b1" } }),
 }));
 vi.mock("@/hooks/use-wa-conversations", () => ({}));
-vi.mock("@/hooks/use-control-plane", () => ({ useOrgMembers: () => ({}) }));
+const membersRead = vi.hoisted(() => ({ value: {} as { data?: unknown; isLoading?: boolean; isError?: boolean } }));
+vi.mock("@/hooks/use-control-plane", () => ({ useOrgMembers: () => membersRead.value }));
 
 const { Bubble, DaySeparator } = await import("./message-bubble");
 const { ThreadHeader } = await import("./thread-header");
@@ -174,6 +175,16 @@ describe("Settings: inbox emails", () => {
     expect(h).toContain('id="alert-assigned"');
     for (const other of ["A shopper is waiting for a reply", "A new lead arrives", "A review of two stars or fewer"]) expect(h).not.toContain(other);
     expect(h).not.toContain("These emails go to owners and admins");
+  });
+  it("★A MEMBER LIST THAT COULD NOT BE READ SAYS SO, but a refetch that fails while a list is already held does not hide the switches behind a warning", () => {
+    membersRead.value = { isError: true };
+    try {
+      expect(renderToStaticMarkup(<InboxAlertsCard role="editor" />)).toContain("Could not read which areas you look after");
+      membersRead.value = { isError: true, data: [{ userId: "u1", areas: ["support"] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="editor" />)).not.toContain("Could not read which areas you look after");
+    } finally {
+      membersRead.value = {};
+    }
   });
   it("a viewer and nobody see nothing: they get no emails", () => {
     for (const role of ["viewer", null]) expect(renderToStaticMarkup(<InboxAlertsCard role={role} />), String(role)).toBe("");

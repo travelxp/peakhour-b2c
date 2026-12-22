@@ -23,7 +23,7 @@ const defer = <T,>(): Deferred<T> => {
 
 const getTeamMembers = vi.fn();
 const getTeamAreas = vi.fn();
-const updateMemberAreas = vi.fn(async () => ({}));
+const updateMemberAreas = vi.fn<(...a: unknown[]) => Promise<unknown>>(async () => ({}));
 vi.mock("@/lib/auth", async (orig) => ({
   ...(await orig<typeof import("@/lib/auth")>()),
   getTeamMembers: (...a: unknown[]) => getTeamMembers(...a),
@@ -37,7 +37,8 @@ vi.mock("@/lib/auth", async (orig) => ({
   resendInvite: async () => ({}),
   revokeInvite: async () => ({}),
 }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "org1" }, orgs: [{ _id: "org1", role: "owner" }], user: { _id: "o" } }) }));
+const session = vi.hoisted(() => ({ orgId: "org1" }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: session.orgId }, orgs: [{ _id: session.orgId, role: "owner" }], user: { _id: "o" } }) }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: async () => undefined }) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -56,6 +57,8 @@ beforeEach(async () => {
   getTeamAreas.mockReset();
   getTeamAreas.mockResolvedValue(areasAnswer);
   updateMemberAreas.mockClear();
+  updateMemberAreas.mockImplementation(async () => ({}));
+  session.orgId = "org1";
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -102,6 +105,54 @@ describe("Settings > Team page", () => {
     await flush();
     expect(host.textContent).toContain("Could not refresh the list");
     expect(host.textContent).toContain("Joseph");
+    // and there is a Try again that reads once more
+    const calls = getTeamMembers.mock.calls.length;
+    getTeamMembers.mockResolvedValue({ members: [asha, member("m1", "Joseph", ["sales"])] });
+    const again = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Try again")!;
+    await act(async () => again.click());
+    await flush();
+    expect(getTeamMembers.mock.calls.length).toBeGreaterThan(calls);
+    expect(host.textContent).not.toContain("Could not refresh the list");
+  });
+
+  it("★A SAVED CHOICE SHOWS AT ONCE AND SURVIVES A READ THAT IS DISCARDED: the chip is on before any read answers, and busy lasts until a read has really been shown", async () => {
+    const stuck = defer<{ members: TeamMember[] }>();
+    getTeamMembers.mockResolvedValueOnce({ members: [asha, member("m1", "Joseph", [])] }).mockReturnValueOnce(stuck.promise);
+    await act(async () => root.render(<Page />));
+    await flush();
+    await act(async () => chip("Areas of Joseph", "Sales").click());
+    // the save is answered, its read is still out: the new choice is already on screen, and Joseph is still busy
+    expect(chip("Areas of Joseph", "Sales").getAttribute("aria-pressed")).toBe("true");
+    expect(chip("Areas of Joseph", "Sales").disabled).toBe(true);
+    await act(async () => stuck.resolve({ members: [asha, member("m1", "Joseph", ["sales"])] }));
+    await flush();
+    expect(chip("Areas of Joseph", "Sales").disabled).toBe(false);
+    expect(chip("Areas of Joseph", "Sales").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a save that fails puts the old choice back", async () => {
+    // the re-read after the failed save fails too, so only the put-back can restore the old choice
+    getTeamMembers.mockResolvedValueOnce({ members: [asha, member("m1", "Joseph", ["support"])] }).mockRejectedValue(new Error("offline"));
+    updateMemberAreas.mockRejectedValue(new Error("no"));
+    await act(async () => root.render(<Page />));
+    await flush();
+    await act(async () => chip("Areas of Joseph", "Sales").click());
+    await flush();
+    expect(chip("Areas of Joseph", "Sales").getAttribute("aria-pressed")).toBe("false");
+    expect(chip("Areas of Joseph", "Support").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("★ANOTHER ORGANIZATION STARTS CLEAN AND IS READ AGAIN: the first org's people never show under the second", async () => {
+    getTeamMembers.mockResolvedValueOnce({ members: [asha, member("m1", "Joseph", [])] }).mockResolvedValue({ members: [asha, member("m9", "Meera", [])] });
+    await act(async () => root.render(<Page />));
+    await flush();
+    expect(host.textContent).toContain("Joseph");
+    session.orgId = "org2";
+    await act(async () => root.render(<Page />));
+    await flush();
+    expect(getTeamMembers).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain("Meera");
+    expect(host.textContent).not.toContain("Joseph");
   });
 
   it("a failed AREAS read does not claim the members could not be refreshed (only the members read decides that)", async () => {
