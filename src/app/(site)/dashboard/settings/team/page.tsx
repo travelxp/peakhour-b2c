@@ -168,7 +168,7 @@ export default function TeamPage() {
           </Link>
         }
         title="Team"
-        description="Who can use the Console, what they can change, and which queues they look after."
+        description={`Team of ${org?.name || "your organization"}. Who can use the Console, what they can change, and which queues they look after.`}
         actions={
           isAdmin ? (
             <Button size="sm" className="gap-2" onClick={focusInvite}>

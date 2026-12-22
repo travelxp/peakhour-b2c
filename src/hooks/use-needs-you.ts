@@ -69,6 +69,8 @@ export interface NeedsYou {
   alsoWaiting: AlsoWaiting;
   /** The Needs your OK page's own count (its list length); absent when the api did not send it, and the badge falls back to the content slice. */
   needsOkCount?: number | null;
+  /** `needsOkCount` is null because this person does not look after Content (Settings > Team), not because it could not be read. */
+  needsOkHidden?: true;
   /** Why a null `alsoWaiting` count could not be read (not connected, failed), in the merchant's words. */
   alsoWaitingReasons: Partial<Record<keyof AlsoWaiting, string>>;
   /** A queue count that stopped at a cap: show "at least". */
@@ -117,6 +119,7 @@ export function mapNeedsYou(answer: NeedsYouWire | undefined, failed: boolean, n
     byPillar,
     groups: answer?.groups ? answer.groups.map((g) => ({ pillar: g.pillar, count: g.count, titles: g.titles, more: g.more, href: g.href, verb: g.verb, ...(g.since ? { since: g.since } : {}), ...(g.atLeast ? { atLeast: true } : {}) })) : null,
     needsOkCount: answer?.needsOkCount,
+    needsOkHidden: answer?.needsOkHidden,
     alsoWaiting: answer?.alsoWaiting ?? { inbox: null, leads: null, comments: null, googleReviews: null },
     alsoWaitingReasons: answer?.alsoWaitingReasons ?? {},
     alsoWaitingAtLeast: answer?.alsoWaitingAtLeast ?? {},

@@ -346,7 +346,7 @@ export function crumbFor(pathname: string, groups: NavGroup[]): string[] {
  */
 export function navBadgeCount(
   key: NavBadgeKey,
-  needs: { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null } },
+  needs: { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; needsOkHidden?: true; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null } },
 ): number | null {
   const n = (v: number | null | undefined) => (v && v > 0 ? v : null);
   const len = (p: string) => needs.byPillar[p]?.length ?? 0;
@@ -359,7 +359,7 @@ export function navBadgeCount(
       return n(len("content") + (needs.alsoWaiting.comments ?? 0));
     case "content-needs-ok":
       // the page's own list length when the api sends it (one count, read from one list); else the content slice as before
-      return n(needs.needsOkCount ?? len("content"));
+      return needs.needsOkHidden ? null : n(needs.needsOkCount ?? len("content"));
     case "content-comments":
       return n(needs.alsoWaiting.comments);
     case "studio":

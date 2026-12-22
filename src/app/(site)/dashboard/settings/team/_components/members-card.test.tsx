@@ -19,6 +19,33 @@ afterEach(() => {
   host.remove();
 });
 
+const render = async (node: React.ReactElement) => act(async () => root.render(node));
+const chip = (label: string, text: string) => [...host.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${label}"] button`)].find((b) => b.textContent === text)!;
+const member = (over: Partial<TeamMember>): TeamMember => ({ userId: "m", email: "joe@x.co", name: "Joseph", role: "editor", lastLoginAt: null, isOwner: false, areas: ["support"], ...over });
+const base = { currentRole: "owner", currentUserId: "o", busyUserIds: new Set<string>(), onRole: vi.fn(), onRemove: vi.fn() };
+
+describe("MembersCard, round 3", () => {
+  it("★AN AREA THIS PAGE DOES NOT KNOW STAYS IN WHAT IS SENT (an area added later is never dropped by a save)", async () => {
+    const onAreas = vi.fn();
+    await render(<MembersCard {...base} members={[member({ areas: ["support", "finance"] as never })]} onAreas={onAreas} />);
+    await act(async () => chip("Areas of Joseph", "Sales").click());
+    expect(onAreas).toHaveBeenCalledWith("m", ["support", "sales", "finance"]);
+  });
+  it("until the signed-in person is known a member's area toggles are not drawn either", async () => {
+    await render(<MembersCard {...base} currentUserId={null} members={[member({})]} onAreas={vi.fn()} />);
+    expect(host.querySelector('[role="group"][aria-label="Areas of Joseph"]')).toBeNull();
+    expect(host.textContent).toContain("Support"); // read as plain pills
+  });
+  it("★A CO-OWNER'S AREAS ARE AN OWNER'S TO CHANGE: an admin sees pills, an owner sees the toggles (as the api allows)", async () => {
+    const co = member({ userId: "c", name: "Chitra", email: "c@x.co", role: "owner", areas: ["sales"] });
+    await render(<MembersCard {...base} currentRole="admin" currentUserId="a" members={[co]} onAreas={vi.fn()} />);
+    expect(host.querySelector('[role="group"][aria-label="Areas of Chitra"]')).toBeNull();
+    expect(host.textContent).toContain("Sales");
+    await render(<MembersCard {...base} currentRole="owner" currentUserId="o" members={[co]} onAreas={vi.fn()} />);
+    expect(host.querySelector('[role="group"][aria-label="Areas of Chitra"]')).not.toBeNull();
+  });
+});
+
 describe("MembersCard, the owner's row", () => {
   it("★CHANGING THE OWNER'S AREAS KEEPS A STORED 'owner' AREA IN WHAT IS SENT (the chooser hides it, a save must not drop it)", async () => {
     const owner: TeamMember = { userId: "o", email: "asha@x.co", name: "Asha", role: "owner", lastLoginAt: null, isOwner: true, areas: ["owner", "support"] };

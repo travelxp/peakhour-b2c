@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/molecules/confirm-dialog";
 import type { MemberArea, TeamMember } from "@/lib/auth";
-import { AREA_CHOICES, AREA_TONE, ROLE_CHOICES, ROLE_LINE, areaLabel, areasOf, personName, roleLabel } from "@/lib/team-areas";
+import { AREA_CHOICES, AREA_TONE, ROLE_CHOICES, ROLE_LINE, areaLabel, areasOf, personName, roleLabel, unknownAreasOf } from "@/lib/team-areas";
 import { ChoiceSelect } from "./choice-select";
 
 export interface MembersCardProps {
@@ -23,6 +23,8 @@ export interface MembersCardProps {
 export function MembersCard({ members, currentRole, currentUserId, busyUserIds, onRole, onAreas, onRemove }: MembersCardProps) {
   const isAdmin = currentRole === "admin" || currentRole === "owner";
   // the api refuses the org owner's row and your own for a role change or a removal, and a co-owner row (role "owner") for an admin
+  // areas follow the role rules (a co-owner row is an owner's to change; the org owner's own row is open to an admin), and wait for the signed-in person like the rest
+  const canAreas = (m: TeamMember) => isAdmin && currentUserId !== null && (m.isOwner || m.role !== "owner" || currentRole === "owner");
   const canManage = (m: TeamMember) => isAdmin && currentUserId !== null && !m.isOwner && (m.role !== "owner" || currentRole === "owner") && m.userId !== currentUserId;
   return (
     <Card>
@@ -47,6 +49,9 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
                 const name = personName(m);
                 const mine = areasOf(m);
                 const manage = canManage(m);
+                const setAreas = canAreas(m);
+                // an area this page does not know stays in what is sent (never dropped by a save)
+                const keep = unknownAreasOf(m);
                 const busy = busyUserIds.has(m.userId);
                 return (
                   <tr key={m.userId}>
@@ -65,13 +70,13 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
                       {m.isOwner ? (
                         <div className="flex flex-wrap items-center gap-2">
                           <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${AREA_TONE.owner}`}>Owner · all queues</span>
-                          {isAdmin && currentUserId !== null ? (
+                          {setAreas ? (
                             // the chooser leaves Owner out (the owner always holds it), but a stored "owner" area stays in what is sent
-                            <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES.filter((a) => a.value !== "owner")} value={mine.filter((a) => a !== "owner")} placeholder="" disabled={busy} onChange={(v) => onAreas(m.userId, [...(v as MemberArea[]), ...(mine.includes("owner") ? (["owner"] as MemberArea[]) : [])])} />
+                            <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES.filter((a) => a.value !== "owner")} value={mine.filter((a) => a !== "owner")} placeholder="" disabled={busy} onChange={(v) => onAreas(m.userId, [...(v as MemberArea[]), ...(mine.includes("owner") ? (["owner"] as MemberArea[]) : []), ...keep])} />
                           ) : null}
                         </div>
-                      ) : isAdmin ? (
-                        <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES} value={mine} placeholder="No area" disabled={busy} onChange={(v) => onAreas(m.userId, v as MemberArea[])} />
+                      ) : setAreas ? (
+                        <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES} value={mine} placeholder="No area" disabled={busy} onChange={(v) => onAreas(m.userId, [...(v as MemberArea[]), ...keep])} />
                       ) : mine.length === 0 ? (
                         <span className="text-muted-foreground">No area</span>
                       ) : (

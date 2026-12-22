@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { TeamAreasAnswer, TeamMember } from "@/lib/auth";
 import { AreasCard } from "./areas-card";
+import { TIME_CHOICES, timeChoicesWith } from "@/lib/team-areas";
 import { InviteCard } from "./invite-card";
 import { MembersCard } from "./members-card";
 
@@ -61,6 +62,13 @@ describe("MembersCard, round-1 review", () => {
     const html = renderToStaticMarkup(<MembersCard {...props} members={[members[0], nameless]} />);
     expect(html).toContain("nina@x.co");
     expect(html).not.toMatch(/font-medium">\s*<\/div>/);
+  });
+});
+
+describe("round-3 review", () => {
+  it("a stored summary time that is not on the list is added as itself; a listed one adds nothing", () => {
+    expect(timeChoicesWith("09:15").some((t) => t.value === "09:15" && t.label === "9:15")).toBe(true);
+    expect(timeChoicesWith("09:30")).toBe(TIME_CHOICES);
   });
 });
 

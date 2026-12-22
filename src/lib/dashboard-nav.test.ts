@@ -376,6 +376,11 @@ describe("which pillar is active, the crumb, and the counts", () => {
     expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null })).toBe(3);
   });
 
+  it("a person who does not look after Content has NO Needs your OK badge (hidden), not the content slice", () => {
+    const needs = { byPillar: { content: [1, 2, 3] }, alsoWaiting: { inbox: null, leads: null, comments: null } };
+    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null, needsOkHidden: true })).toBeNull();
+  });
+
   it("counts: never a 0 and never a guess", () => {
     const needs = {
       byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [1], commerce: [1] },

@@ -43,6 +43,11 @@ export const TIME_CHOICES: ReadonlyArray<{ value: string; label: string }> = Arr
   return { value, label: clockWords(value) };
 });
 
+/** The half-hour choices, plus the stored time when it is not one of them (an odd time must show as itself, never as a blank select). */
+export function timeChoicesWith(at: string): ReadonlyArray<{ value: string; label: string }> {
+  return TIME_CHOICES.some((t) => t.value === at) ? TIME_CHOICES : [...TIME_CHOICES, { value: at, label: clockWords(at) }];
+}
+
 /** The names of an area's people, "Anjali Menon, Joseph Kurian"; an empty area names who covers it. */
 export function peopleWords(row: Pick<TeamAreaRow, "people" | "coveredByOwner">, ownerName: string | null): string {
   if (row.people.length > 0) return row.people.map((p) => p.name).join(", ");
@@ -53,6 +58,11 @@ export function peopleWords(row: Pick<TeamAreaRow, "people" | "coveredByOwner">,
 export function areasOf(m: Pick<TeamMember, "areas">): MemberArea[] {
   const have = new Set(m.areas ?? []);
   return AREA_CHOICES.map((c) => c.value).filter((v) => have.has(v));
+}
+
+/** The areas a member holds that this page does not know (an area added later): kept as they are, so a save from here never drops them. */
+export function unknownAreasOf(m: Pick<TeamMember, "areas">): MemberArea[] {
+  return (m.areas ?? []).filter((a) => !AREA_CHOICES.some((c) => c.value === a)) as MemberArea[];
 }
 
 export const personName = (m: Pick<TeamMember, "name" | "email">): string => (m.name && m.name.trim()) || m.email;

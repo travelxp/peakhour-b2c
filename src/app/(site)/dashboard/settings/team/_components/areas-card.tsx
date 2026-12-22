@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import type { AreaTell, MemberArea, TeamAreaRow, TeamAreasAnswer } from "@/lib/auth";
-import { AREAS_FALLBACK_LINE, TIME_CHOICES, peopleWords, tellingWords } from "@/lib/team-areas";
+import { AREAS_FALLBACK_LINE, peopleWords, tellingWords, timeChoicesWith } from "@/lib/team-areas";
 import { ChoiceSelect } from "./choice-select";
 
 export interface AreasCardProps {
@@ -78,7 +78,7 @@ export function AreasCard({ areas, failed, onRetry, canEdit, busyAreas, onTell }
                         onChange={(mode) => onTell(row.area, mode === "daily" ? { mode: "daily", at: row.tell.mode === "daily" ? row.tell.at : areas.defaultDailyAt } : { mode: "now" })}
                       />
                       {row.tell.mode === "daily" ? (
-                        <ChoiceSelect label={`Time of the ${row.label} summary`} items={TIME_CHOICES} value={row.tell.at} disabled={busyAreas.has(row.area)} onChange={(at) => onTell(row.area, { mode: "daily", at })} />
+                        <ChoiceSelect label={`Time of the ${row.label} summary`} items={timeChoicesWith(row.tell.at)} value={row.tell.at} disabled={busyAreas.has(row.area)} onChange={(at) => onTell(row.area, { mode: "daily", at })} />
                       ) : null}
                     </div>
                   ) : (
