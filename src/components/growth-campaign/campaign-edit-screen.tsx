@@ -644,11 +644,12 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone }: { detail: C
     onSuccess: () => { toast.success("Change undone."); setUndoing(null); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); },
     onError: (e) => { toast.error(refusalOf(e, "That change was not undone. Nothing changed.").message); setUndoing(null); },
   });
-  if (q.isPending) return <LoadingState shape="list" label="Loading the changes" />;
+  // Times are the business's own: until its zone is known there is nothing true to show, so the list keeps loading (no blank times, no "Can be undone until .").
+  if (q.isPending || zone === undefined) return <LoadingState shape="list" label="Loading the changes" />;
   if (q.isError) return <ErrorState what="the changes" reason={q.error instanceof Error ? q.error.message : undefined} onRetry={() => void q.refetch()} />;
   const list = q.data;
   // The business's own day and hour, never the browser's.
-  const when = (iso: string) => (zone === undefined ? "" : new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone }));
+  const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone });
   // An ad the channel listed with no name comes back as the placeholder "Ad": that is not a name.
   const adName = (id: string) => { const a = detail.ads.find((x) => x.id === id); return a && !a.unnamed ? a.name : undefined; };
   return (

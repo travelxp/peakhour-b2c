@@ -109,7 +109,7 @@ describe("a campaign's page header and tabs", () => {
     expect(tabs()).toContain("Changes 50+");
   });
 
-  it("★while the business zone is loading there is no day in the header and no time in the Changes tab", async () => {
+  it("★while the business zone is loading there is no day in the header and the Changes tab keeps loading", async () => {
     h.zone = undefined;
     h.changes.mockResolvedValue([log({ changes: [{ setting: "campaignStatus", label: "Paused the campaign", from: "active", to: "paused", subject: { kind: "campaign", id: "g9" } }] })]);
     await mount();
@@ -117,7 +117,9 @@ describe("a campaign's page header and tabs", () => {
     act(() => root?.unmount()); document.body.replaceChildren();
     h.tab = "changes";
     await mount();
-    expect(text()).toContain("You paused the campaign");
+    // The list keeps loading until the zone is known: no rows, no blank times, no "Can be undone until ."
+    expect(text()).not.toContain("You paused the campaign");
+    expect(text()).not.toContain("until .");
     expect(text()).not.toMatch(/\b\d{1,2}:\d{2}\b/);
     h.zone = "Asia/Kolkata";
   });

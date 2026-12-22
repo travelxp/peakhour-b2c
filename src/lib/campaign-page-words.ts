@@ -5,13 +5,18 @@ import type { ChangeEntry } from "@/lib/api/campaign-edit";
  * never the browser's.
  */
 
-/** "3 Dec": a day in the business's time zone. */
-export function dayWords(iso: string | undefined, zone: string): string | undefined {
+/**
+ * "3 Dec": a day in the business's time zone, and "3 Dec 2025" when that day is not in the current year of the business's zone (a "paused 3 Dec" read a year later would be
+ * a year out). `zone` is the zone the day is read in; `nowZone` (default the same) is the zone whose current year decides whether the year is shown.
+ */
+export function dayWords(iso: string | undefined, zone: string, now: Date = new Date(), nowZone: string = zone): string | undefined {
   if (!iso) return undefined;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return undefined;
   try {
-    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: zone }).format(d);
+    const year = (x: Date, z: string) => new Intl.DateTimeFormat("en-GB", { year: "numeric", timeZone: z }).format(x);
+    const base = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: zone }).format(d);
+    return year(d, zone) === year(now, nowZone) ? base : `${base} ${year(d, zone)}`;
   } catch {
     return undefined;
   }
@@ -59,12 +64,12 @@ export function lastStatusChangeAt(log: readonly ChangeEntry[] | undefined, stat
 }
 
 /**
- * Whether a campaign can be put back to running from its page: a paused one, a not-yet-started one (a draft), and any other state a person can still move. Not one that is removed,
- * finished, in the channel's review or refused by it: nothing here can start those.
+ * Whether a campaign can be put back to running from its page: a paused one or a not-yet-started one (a draft), and nothing else. A removed, finished, in-review or refused
+ * campaign, and any word this page does not know, is not offered Resume.
  */
 export function canResume(status: unknown): boolean {
   const word = statusWord(status);
-  return word !== undefined && word !== "Running" && !["Removed", "Finished", "In review", "Not approved"].includes(word);
+  return word === "Paused" || word === "Not started";
 }
 
 /** Today as a calendar day in the business's zone ("2026-12-22"), to tell a start date still ahead from one already passed. */
@@ -85,23 +90,26 @@ function todayIn(zone: string, now: Date): string | undefined {
 export function statusLine(args: { status: string; startDate?: string; /** A start that is a moment (X, TikTok, LinkedIn): kept whole and put on the business's day, never cut to a UTC date. */ startMoment?: string; log?: readonly ChangeEntry[]; /** The api holds older changes than it sent. */ more?: boolean; /** The log was read (not loading, not failed): a log that is not known says only the status word. */ known: boolean; zone: string; now?: Date }): string {
   const word = statusWord(args.status) ?? "";
   const text = word.toLowerCase();
-  if (args.more || !args.known) return text;
+  // A log that was not read (loading or failed) says nothing about the days.
+  if (!args.known) return text;
   const newest = newestCampaignStatusEntry(args.log);
-  const logged = dayWords(lastStatusChangeAt(args.log, args.status), args.zone);
+  const now = args.now ?? new Date();
+  const logged = dayWords(lastStatusChangeAt(args.log, args.status), args.zone, now);
   if (word !== "Running") return logged ? `${text} ${logged}` : text;
   if (logged) return `running since ${logged}`;
+  // The page holds only the newest changes: with older ones beyond it, "no status change here" does not mean none ever happened, so no start date is guessed.
+  if (args.more) return text;
   // A pause or resume is logged but it is not the latest thing that happened: the day is unknown.
   if (newest) return text;
-  const now = args.now ?? new Date();
   if (args.startMoment) {
     const at = new Date(args.startMoment);
-    const shown = !Number.isNaN(at.getTime()) && at.getTime() <= now.getTime() ? dayWords(args.startMoment, args.zone) : undefined;
+    const shown = !Number.isNaN(at.getTime()) && at.getTime() <= now.getTime() ? dayWords(args.startMoment, args.zone, now) : undefined;
     return shown ? `running since ${shown}` : "running";
   }
   // The channel's start date is a calendar day with no zone: it is read as that day, never shifted by one, and a day still ahead is not "since".
   const start = args.startDate?.slice(0, 10);
   const today = todayIn(args.zone, now);
-  const day = start && (today === undefined || start <= today) ? dayWords(`${start}T12:00:00Z`, "UTC") : undefined;
+  const day = start && (today === undefined || start <= today) ? dayWords(`${start}T12:00:00Z`, "UTC", now, args.zone) : undefined;
   return day ? `running since ${day}` : "running";
 }
 

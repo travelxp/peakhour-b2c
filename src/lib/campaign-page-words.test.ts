@@ -123,8 +123,9 @@ describe("CAMPDET round 3: a day only when the log is complete and its newest ch
   it("★a resume the manager made (nobody logged it) after a logged pause shows no day, and no start date in its place", () => {
     expect(statusLine({ known: true, status: "active", startDate: "2026-11-20", log: [act("paused", "2026-12-03T10:00:00Z")], zone: "UTC", now: NOW })).toBe("running");
   });
-  it("★a log cut short (more) shows the word alone, even when its newest entry matches", () => {
-    expect(statusLine({ known: true, status: "paused", log: [act("paused", "2026-12-03T10:00:00Z")], more: true, zone: "UTC", now: NOW })).toBe("paused");
+  it("★a log cut short (more) still names the day of its newest entry (the newest changes are the ones in the page), but never guesses a start date", () => {
+    expect(statusLine({ known: true, status: "paused", log: [act("paused", "2026-12-03T10:00:00Z")], more: true, zone: "UTC", now: NOW })).toBe("paused 3 Dec");
+    expect(statusLine({ known: true, status: "active", log: [act("active", "2026-12-03T10:00:00Z")], more: true, zone: "UTC", now: NOW })).toBe("running since 3 Dec");
     expect(statusLine({ known: true, status: "active", startDate: "2026-11-20", log: [], more: true, zone: "UTC", now: NOW })).toBe("running");
   });
   it("a complete log whose newest change is the current status still names the day", () => {
@@ -179,6 +180,21 @@ describe("CAMPDET round 5", () => {
   });
   it("★Resume is offered for a paused or not-yet-started campaign and hidden only for removed, finished, in review or refused ones", () => {
     for (const s of ["paused", "PAUSED", "DISABLE", "draft", "DRAFT", "review"]) expect([s, canResume(s)]).toEqual([s, true]);
-    for (const s of ["archived", "removed", "completed", "in_process", "pending_review", "disapproved", "active", undefined, ""]) expect([s, canResume(s)]).toEqual([s, false]);
+    for (const s of ["archived", "removed", "completed", "in_process", "pending_review", "disapproved", "with_issues", "scheduled", "some_new_state", "active", undefined, ""]) expect([s, canResume(s)]).toEqual([s, false]);
+  });
+});
+
+describe("CAMPDET round 6: the year, when it is not this year", () => {
+  const NOW = new Date("2026-12-22T10:00:00Z");
+  it("★a day in the current year of the business's zone has no year; any other has one", () => {
+    expect(dayWords("2026-12-03T10:00:00Z", "UTC", NOW)).toBe("3 Dec");
+    expect(dayWords("2025-12-21T10:00:00Z", "UTC", NOW)).toBe("21 Dec 2025");
+    // 20:00 UTC on 31 Dec 2026 is already 1 Jan 2027 in India, and "now" is read in the business's zone too.
+    expect(dayWords("2026-12-31T20:00:00Z", "Asia/Kolkata", NOW)).toBe("1 Jan 2027");
+    expect(dayWords("2026-01-01T00:30:00Z", "America/New_York", new Date("2026-06-01T00:00:00Z"))).toBe("31 Dec 2025");
+  });
+  it("★a status line a year later says which year", () => {
+    expect(statusLine({ known: true, status: "paused", log: [entry({ at: "2025-12-21T10:00:00Z", changes: [{ setting: "campaignStatus", label: "x", to: "paused" }] })], zone: "UTC", now: NOW })).toBe("paused 21 Dec 2025");
+    expect(statusLine({ known: true, status: "active", startDate: "2025-11-20", zone: "UTC", now: NOW })).toBe("running since 20 Nov 2025");
   });
 });
