@@ -108,7 +108,7 @@ function HomePage() {
 
       <div className="grid items-start gap-3.5 [grid-template-columns:minmax(0,1.65fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1">
         <DoNextList title="Do next" jobs={doNext.jobs} status={doNext.status} failed={doNext.failed} onRetry={doNext.refetch} onAction={act} locale={locale} />
-        <Recommends ideas={ideas.ideas} status={ideas.status} onRetry={ideas.refetch} drop={ideas.drop} restore={ideas.restore} send={ideas.send} />
+        <Recommends ideas={ideas.ideas} watching={ideas.watching} unlock={ideas.unlock} failed={ideas.failed} status={ideas.status} onRetry={ideas.refetch} drop={ideas.drop} restore={ideas.restore} send={ideas.send} />
       </div>
 
       <DidCard rows={did.raw?.rows ?? []} status={summaryStatus(did.status, !!did.raw)} onRetry={did.refetch} windowWord={w.window === "custom" ? `last ${days} days` : `last ${w.days} days`} note={did.note} />

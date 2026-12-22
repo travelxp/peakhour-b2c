@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
 import { cardActionFor } from "@/lib/ask-card-actions";
+import { readActions, type AskActionLink } from "@/lib/ask-action-links";
 import { isSameSitePath } from "@/lib/same-site-path";
 
 /**
@@ -18,7 +19,7 @@ export interface AskSource {
 }
 
 export type AskOutput =
-  | { type: "answer"; label: string | null; source: AskSource | null; asOf: string | null; window: string | null; cards: AskActionCard[] }
+  | { type: "answer"; label: string | null; source: AskSource | null; asOf: string | null; window: string | null; cards: AskActionCard[]; actions: AskActionLink[] }
   | { type: "notAvailable"; label: string | null; reason: string; connectHref: string | null }
   | { type: "followups"; questions: string[] }
   | { type: "action_card"; card: AskActionCard }
@@ -105,13 +106,14 @@ export function readOutput(raw: unknown): AskOutput {
   }
   const s = o.source as Record<string, unknown> | undefined;
   const href = s && typeof s === "object" ? safeHref(s.href) : null;
-  if (label || href || Array.isArray(o.cards)) {
+  if (label || href || Array.isArray(o.cards) || Array.isArray(o.actions)) {
     return {
       type: "answer",
       label,
       source: href ? { label: str(s?.label) ?? label ?? "Source", href } : null,
       asOf: str(o.asOf),
       window: str(o.window) ?? str((o.window as { label?: unknown } | null | undefined)?.label),
+      actions: readActions(o.actions),
       cards: Array.isArray(o.cards)
         ? o.cards.flatMap((c, index) => {
             const card = c && typeof c === "object" ? readActionCard(c as Record<string, unknown>) : null;
