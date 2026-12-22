@@ -23,7 +23,7 @@ beforeEach(async () => {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => root.render(<InviteCard invites={[]} invitesFailed={false} onRetry={vi.fn()} onInvite={onInvite as never} onResend={vi.fn()} onRevoke={vi.fn()} resending={null} formatDate={(d) => d} emailId="em" />));
+  await act(async () => root.render(<InviteCard invites={[]} invitesFailed={false} onRetry={vi.fn()} onInvite={onInvite as never} onResend={vi.fn()} onRevoke={vi.fn()} resending={new Set()} formatDate={(d) => d} emailId="em" />));
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -83,5 +83,17 @@ describe("InviteCard roles and areas", () => {
     await type("a@x.co");
     await submit();
     expect(roleShown()).toContain("Admin");
+  });
+});
+
+describe("InviteCard resending", () => {
+  it("★TWO INVITATIONS BEING SENT AGAIN AT ONCE ARE BOTH SHOWN SENDING: the set holds every email, one finishing never clears the other", async () => {
+    const inv = (email: string) => ({ email, role: "editor", areas: [], createdAt: "2026-12-01T00:00:00Z", expiresAt: "2026-12-08T00:00:00Z" }) as never;
+    const render = (resending: ReadonlySet<string>) => act(async () => root.render(<InviteCard invites={[inv("a@x.co"), inv("b@x.co")]} invitesFailed={false} onRetry={vi.fn()} onInvite={onInvite as never} onResend={vi.fn()} onRevoke={vi.fn()} resending={resending} formatDate={(d) => String(d)} emailId="em" />));
+    const sending = () => [...host.querySelectorAll("button")].filter((b) => b.textContent?.includes("Sending…")).length;
+    await render(new Set(["a@x.co", "b@x.co"]));
+    expect(sending()).toBe(2);
+    await render(new Set(["b@x.co"]));
+    expect(sending()).toBe(1);
   });
 });

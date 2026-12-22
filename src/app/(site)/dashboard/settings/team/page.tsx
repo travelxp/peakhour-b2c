@@ -71,7 +71,8 @@ export default function TeamPage() {
     if (orgNow.current === startedIn) toast[kind](text);
   };
   const [busyAreas, setBusyAreas] = useState<ReadonlySet<MemberArea>>(new Set());
-  const [resending, setResending] = useState<string | null>(null);
+  // the invitations being sent again (a Set, like busyUsers: two quick resends do not clear each other)
+  const [resending, setResending] = useState<ReadonlySet<string>>(new Set());
 
   const settle = () => {
     waiters.current = waiters.current.filter((w) => {
@@ -122,7 +123,7 @@ export default function TeamPage() {
       // a save or a resend of the organization just left must not leave a person, an area or an invite "busy" in the next one
       setBusyUsers(new Set());
       setBusyAreas(new Set());
-      setResending(null);
+      setResending(new Set());
       setMembersFailed(false);
       setAreasFailed(false);
       setInvitesFailed(false);
@@ -218,7 +219,7 @@ export default function TeamPage() {
 
   const onResend = async (email: string) => {
     const startedIn = orgId;
-    setResending(email);
+    setResending((cur) => new Set(cur).add(email));
     try {
       const res = await resendInvite(email);
       say(startedIn, "success", `Invitation sent again to ${email}, with ${linkWords(res.expiresAt)}.`);
@@ -226,7 +227,11 @@ export default function TeamPage() {
     } catch (err) {
       say(startedIn, "error", failure(err, "Could not send the invitation again."));
     } finally {
-      setResending(null);
+      setResending((cur) => {
+        const next = new Set(cur);
+        next.delete(email);
+        return next;
+      });
     }
   };
 

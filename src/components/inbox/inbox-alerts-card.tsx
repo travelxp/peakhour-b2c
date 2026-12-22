@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Bell } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
@@ -71,7 +72,12 @@ export function InboxAlertsCard({ role }: { role: string | null }) {
           </div>
         ))}
         {areasPending && <p className="text-xs text-muted-foreground" role="status">Loading the alerts for your areas...</p>}
-        {areasFailed && <p className="text-xs text-destructive" role="alert">Could not read which areas you look after, so only some alerts show. Reload to try again.</p>}
+        {areasFailed && (
+          <p className="flex flex-wrap items-center gap-2 text-xs text-destructive" role="alert">
+            Could not read which areas you look after, so only some alerts show.
+            <Button type="button" size="sm" variant="outline" onClick={() => void members.refetch()}>Try again</Button>
+          </p>
+        )}
         <p className="text-xs text-muted-foreground">{canSeeInboxAlerts(role) ? INBOX_ALERTS_NOTE : visible.length > 1 ? INBOX_ALERTS_AREA_NOTE : INBOX_ALERTS_EDITOR_NOTE}</p>
       </CardContent>
     </Card>

@@ -382,11 +382,14 @@ describe("which pillar is active, the crumb, and the counts", () => {
     expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null, needsOkHidden: true })).toBeNull();
   });
 
-  it("★A PERSON OUTSIDE CONTENT COUNTS ONLY THE FIXES in the Content slice (their decisions are hidden), plus the comments they can see", () => {
-    const rows = [{ kind: "decision" }, { kind: "decision" }, { kind: "fix" }];
-    const needs = { byPillar: { content: rows }, alsoWaiting: { inbox: null, leads: null, comments: null } };
-    expect(navBadgeCount("content", { ...needs, needsOkHidden: true })).toBe(1);
-    expect(navBadgeCount("content", { ...needs, contentWaiting: 3 })).toBe(3); // a person who holds Content reads the api's one count
+  it("★A PERSON OUTSIDE CONTENT READS THE API'S COUNT, which sums the fixes' counts and keeps 'at least': a fix row of 50 is 50+, never one row", () => {
+    const rows = [{ kind: "fix", count: 50, atLeast: true }];
+    const needs = { byPillar: { content: rows }, alsoWaiting: { inbox: null, leads: null, comments: 2 }, needsOkHidden: true as const, contentWaiting: 50, contentWaitingAtLeast: true };
+    expect(navBadgeCount("content", needs)).toBe(52);
+    expect(navBadgeAtLeast("content", needs)).toBe(true);
+    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null })).toBeNull();
+    // the api could not read it: no badge, never a count of the rows the page holds
+    expect(navBadgeCount("content", { ...needs, contentWaiting: null, alsoWaiting: { inbox: null, leads: null, comments: null } })).toBeNull();
   });
 
   it("counts: never a 0 and never a guess", () => {

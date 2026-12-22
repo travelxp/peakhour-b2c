@@ -358,11 +358,7 @@ export function navBadgeCount(
     case "leads":
       return n(needs.alsoWaiting.leads);
     case "content": {
-      // a person outside Content has its decisions hidden: only the FIXES in the slice (a broken connection, a failed publish) are theirs, so a stale or older answer that still lists decisions cannot add them to this count
-      if (needs.needsOkHidden) {
-        const fixes = (needs.byPillar.content ?? []).filter((r) => (r as { kind?: string } | null)?.kind === "fix").length;
-        return n(fixes + (needs.alsoWaiting.comments ?? 0));
-      }
+      // ★a person outside Content has its decisions hidden BY THE API, which sums only the fixes left (count by count, "50+" when capped) into this one number; the nav never counts rows itself
       // The api's ONE content count (the queue plus fixes and other decisions) and the comments. Unreadable (null): no badge, never a number made of the part we have.
       return needs.contentWaiting == null ? null : n(needs.contentWaiting + (needs.alsoWaiting.comments ?? 0));
     }
@@ -389,7 +385,7 @@ export function navBadgeAtLeast(key: NavBadgeKey, needs: NavBadgeNeeds): boolean
     case "leads":
       return needs.alsoWaitingAtLeast?.leads === true;
     case "content":
-      return (!needs.needsOkHidden && needs.contentWaitingAtLeast === true) || needs.alsoWaitingAtLeast?.comments === true;
+      return needs.contentWaitingAtLeast === true || needs.alsoWaitingAtLeast?.comments === true;
     case "content-comments":
       return needs.alsoWaitingAtLeast?.comments === true;
     default:

@@ -89,11 +89,11 @@ describe("MembersCard, round-1 review", () => {
   });
   it("★A FAILED PENDING-INVITES REFRESH KEEPS THE LIST with a stale note and a Try again button; with nothing loaded it says so", () => {
     const inv = [{ email: "new@x.co", role: "editor", invitedBy: "o", createdAt: "2026-12-01", expiresAt: "2026-12-08" } as never];
-    const kept = renderToStaticMarkup(<InviteCard invites={inv} invitesFailed onRetry={noop} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={null} formatDate={(d) => d} emailId="e" />);
+    const kept = renderToStaticMarkup(<InviteCard invites={inv} invitesFailed onRetry={noop} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={new Set()} formatDate={(d) => d} emailId="e" />);
     expect(kept).toContain("new@x.co");
     expect(kept).toContain("may be out of date");
     expect(kept).toContain("Try again");
-    const empty = renderToStaticMarkup(<InviteCard invites={[]} invitesFailed onRetry={noop} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={null} formatDate={(d) => d} emailId="e" />);
+    const empty = renderToStaticMarkup(<InviteCard invites={[]} invitesFailed onRetry={noop} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={new Set()} formatDate={(d) => d} emailId="e" />);
     expect(empty).toContain("could not be read");
     expect(empty).toContain("Try again");
   });
@@ -139,7 +139,7 @@ describe("round-2 review", () => {
     expect(free).not.toContain('disabled=""');
   });
   it("a pending invitation shows when it expires beside when it was invited", () => {
-    const html = renderToStaticMarkup(<InviteCard invites={[{ email: "new@x.co", role: "editor", invitedBy: "o", createdAt: "2026-12-01", expiresAt: "2026-12-08" } as never]} invitesFailed={false} onRetry={noop} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={null} formatDate={(d) => `on ${d}`} emailId="e" />);
+    const html = renderToStaticMarkup(<InviteCard invites={[{ email: "new@x.co", role: "editor", invitedBy: "o", createdAt: "2026-12-01", expiresAt: "2026-12-08" } as never]} invitesFailed={false} onRetry={noop} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={new Set()} formatDate={(d) => `on ${d}`} emailId="e" />);
     expect(html).toContain("invited on 2026-12-01");
     expect(html).toContain("expires on 2026-12-08");
   });

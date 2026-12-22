@@ -12,6 +12,17 @@ vi.mock("@/providers/auth-provider", () => ({
 vi.mock("@/hooks/use-wa-conversations", () => ({}));
 const membersRead = vi.hoisted(() => ({ value: {} as { data?: unknown; isLoading?: boolean; isError?: boolean } }));
 vi.mock("@/hooks/use-control-plane", () => ({ useOrgMembers: () => membersRead.value }));
+const buttons = vi.hoisted(() => ({ clicks: [] as Array<(() => void) | undefined> }));
+vi.mock("@/components/ui/button", async (orig) => {
+  const real = await orig<typeof import("@/components/ui/button")>();
+  return {
+    ...real,
+    Button: (p: React.ComponentProps<typeof real.Button>) => {
+      buttons.clicks.push(p.onClick as (() => void) | undefined);
+      return real.Button(p as never);
+    },
+  };
+});
 
 const { Bubble, DaySeparator } = await import("./message-bubble");
 const { ThreadHeader } = await import("./thread-header");
@@ -180,8 +191,22 @@ describe("Settings: inbox emails", () => {
     membersRead.value = { isError: true };
     try {
       expect(renderToStaticMarkup(<InboxAlertsCard role="editor" />)).toContain("Could not read which areas you look after");
+      expect(renderToStaticMarkup(<InboxAlertsCard role="editor" />)).toContain("Try again");
       membersRead.value = { isError: true, data: [{ userId: "u1", areas: ["support"] }] };
       expect(renderToStaticMarkup(<InboxAlertsCard role="editor" />)).not.toContain("Could not read which areas you look after");
+    } finally {
+      membersRead.value = {};
+    }
+  });
+  it("★A MEMBER LIST THAT COULD NOT BE READ OFFERS A TRY AGAIN that reads it again (refetch), not a reload", () => {
+    const refetch = vi.fn();
+    membersRead.value = { isError: true, refetch } as never;
+    buttons.clicks.length = 0;
+    try {
+      renderToStaticMarkup(<InboxAlertsCard role="editor" />);
+      expect(buttons.clicks.at(-1)).toBeTypeOf("function");
+      buttons.clicks.at(-1)!();
+      expect(refetch).toHaveBeenCalledTimes(1);
     } finally {
       membersRead.value = {};
     }

@@ -20,7 +20,8 @@ export interface InviteCardProps {
   onInvite: (email: string, role: string, areas: MemberArea[]) => Promise<boolean>;
   onResend: (email: string) => void;
   onRevoke: (email: string) => void;
-  resending: string | null;
+  /** The invitations being sent again, by e-mail. */
+  resending: ReadonlySet<string>;
   formatDate: (d: string) => string;
   /** The e-mail field's id, so the page's Invite button can focus it. */
   emailId: string;
@@ -110,9 +111,9 @@ export function InviteCard({ invites, invitesFailed, onRetry, onInvite, onResend
                       <span>· expires {formatDate(inv.expiresAt)}</span>
                     </div>
                   </div>
-                  <Button variant="ghost" size="sm" disabled={resending === inv.email} onClick={() => onResend(inv.email)}>
-                    <RefreshCw aria-hidden="true" className={`size-3.5 ${resending === inv.email ? "animate-spin" : ""}`} />
-                    {resending === inv.email ? "Sending…" : "Send again"}
+                  <Button variant="ghost" size="sm" disabled={resending.has(inv.email)} onClick={() => onResend(inv.email)}>
+                    <RefreshCw aria-hidden="true" className={`size-3.5 ${resending.has(inv.email) ? "animate-spin" : ""}`} />
+                    {resending.has(inv.email) ? "Sending…" : "Send again"}
                   </Button>
                   <ConfirmDialog
                     trigger={<Button variant="ghost" size="icon" aria-label={`Revoke the invitation for ${inv.email}`}><X aria-hidden="true" className="size-4" /></Button>}
