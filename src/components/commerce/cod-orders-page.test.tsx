@@ -63,7 +63,7 @@ beforeEach(() => {
   h.askedDays = [];
   h.params = new URLSearchParams();
   h.zone = "UTC";
-  h.bizZone = null;
+  h.bizZone = "UTC";
   h.zoneRead = null;
   h.action.mutate = vi.fn();
   h.link.mutate = vi.fn();
@@ -321,13 +321,13 @@ describe("Commerce > Orders (cash on delivery)", () => {
     expect(btn("Try again") ?? btn("Retry")).toBeTruthy();
   });
 
-  it("while the business has no zone the browser's zone stands in (nobody has a personal zone)", () => {
-    h.zone = "Pacific/Kiritimati"; // an old personal preference: ignored
+  it("★a business with no zone at all is asked to pick one: no window on the browser's zone, no orders read", () => {
     h.bizZone = null;
     h.params = new URLSearchParams("window=custom&from=2026-12-01&to=2999-01-01");
     show();
-    const asked = h.askedDays.at(-1) as { to: string };
-    expect(asked.to).toBe(new Intl.DateTimeFormat("en-CA", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }).format(new Date()));
+    expect(h.askedDays).toEqual([]);
+    expect(document.body.textContent).toContain("Pick your business time zone");
+    expect(document.body.querySelector('[data-cod-orders="ready"]')).toBeNull();
   });
   it("product names show on a held order and in the recent table", () => {
     h.onHold = { data: { connected: true, rows: [row({ items: "Linen shirt +2 more" })], atLeast: false }, refetch: vi.fn() };

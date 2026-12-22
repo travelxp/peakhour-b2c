@@ -88,7 +88,7 @@ export function invoiceStatus(r: { status: string; paid?: boolean }): { label: s
 }
 
 /**
- * Money that never throws: the merchant's number format in the invoice's currency, and when the currency is missing or not one `Intl` knows (a throw in a render takes the whole page down), the
+ * Money that never throws, ALWAYS TWO DECIMALS (an invoice amount is exact money: 1,180.00, never 1,180): the merchant's number format in the invoice's currency, and when the currency is missing or not one `Intl` knows (a throw in a render takes the whole page down), the
  * code and the amount ("XYZ 12.50"), and with no amount at all, a dash. A string amount ("1180.00") is read as a number.
  */
 export function safeMoney(amount: unknown, currency: unknown, format: (n: number, o?: Intl.NumberFormatOptions) => string): string {
@@ -97,10 +97,10 @@ export function safeMoney(amount: unknown, currency: unknown, format: (n: number
   const code = typeof currency === "string" ? currency.trim().toUpperCase() : "";
   if (/^[A-Z]{3}$/.test(code)) {
     try {
-      return format(n, { style: "currency", currency: code, minimumFractionDigits: 0, maximumFractionDigits: 2 });
+      return format(n, { style: "currency", currency: code, minimumFractionDigits: 2, maximumFractionDigits: 2 });
     } catch {
-      return `${code} ${n}`;
+      return `${code} ${n.toFixed(2)}`;
     }
   }
-  return code ? `${code} ${n}` : String(n);
+  return code ? `${code} ${n.toFixed(2)}` : n.toFixed(2);
 }

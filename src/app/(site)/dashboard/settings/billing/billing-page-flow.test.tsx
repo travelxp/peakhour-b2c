@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Settings > Billing, two flows only a render can get wrong:
- *  1. the checkout return strips ?checkout / session_id / addedBusiness BEFORE it switches business (the switch remounts the page, and a page that still sees them confirms the payment twice);
+ * Settings > Billing, flows only a render can get wrong:
+ *  1. the checkout return KEEPS ?checkout / session_id / addedBusiness until the arrival has finished (a reload during the wait still arrives), and a sessionStorage marker per session id stops the remount the business switch causes from confirming twice;
  *  2. the invoice details' saved baseline is the PUT's own answer, applied before "dirty" clears, and a refetch never overwrites what is typed while it is in flight.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,8 @@ const BIZ = "6650000000000000000000c9";
 const h = vi.hoisted(() => ({
   searchAtArrival: null as string | null,
   arrive: vi.fn(),
+  arrival: null as null | { resolve: () => void },
+  card: null as unknown,
   confirm: vi.fn(),
   profile: { data: undefined as unknown, isLoading: false, isError: false, refetch: vi.fn() },
   mutate: vi.fn(),
@@ -23,7 +25,10 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api", () => ({ api: { post: (...a: unknown[]) => h.confirm(...a) }, ApiError: class extends Error {} }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/components/dashboard/page-shell", () => ({ PageShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, PageHeader: () => null }));
-vi.mock("@/components/console/confirm-action", () => ({ ConfirmAction: () => null }));
+vi.mock("@/components/console/confirm-action", () => ({
+  ConfirmAction: (p: { open: boolean; title: string; what: string; stops: string; cancelLabel: string }) =>
+    p.open ? <div data-slot="confirm">{[p.title, p.what, p.stops, p.cancelLabel].join(" | ")}</div> : null,
+}));
 vi.mock("@/components/console/page-states", () => ({ ErrorState: () => <p>error</p> }));
 vi.mock("@/components/upgrade/upgrade-plan-dialog", () => ({ UpgradePlanDialog: () => null }));
 vi.mock("@/components/dashboard/keyed-by-business", () => ({ KeyedByBusiness: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
@@ -34,6 +39,10 @@ vi.mock("@/hooks/use-added-business-arrival", () => ({
   useAddedBusinessArrival: () => async (a: unknown) => {
     h.searchAtArrival = window.location.search;
     h.arrive(a);
+    // the arrival is a wait: it ends when the test says so
+    await new Promise<void>((resolve) => {
+      h.arrival = { resolve };
+    });
   },
 }));
 vi.mock("@/hooks/use-billing-summary", () => ({
@@ -47,7 +56,7 @@ vi.mock("@/lib/api/billing-settings", () => ({
   SUBSCRIPTION_CARD_KEY: "c",
   INVOICES_KEY: "i",
   BILLING_PROFILE_KEY: "p",
-  useSubscriptionCard: () => ({ isPending: false, isError: false, data: { plan: { name: "Growth", renewsAt: null }, addOns: [], billedBy: "web", cancelProductKey: null, canCancel: false }, refetch: vi.fn() }),
+  useSubscriptionCard: () => ({ isPending: false, isError: false, data: h.card, refetch: vi.fn() }),
   useBillingProfile: () => h.profile,
   useInvoices: () => ({}),
   useSaveBillingProfile: () => ({ mutate: (...a: unknown[]) => h.mutate(...a), isPending: false }),
@@ -68,6 +77,7 @@ vi.mock("./_components/invoice-details-card", async (orig) => {
 });
 
 const { default: BillingPage } = await import("./page");
+const { resetArrivals } = await import("@/lib/checkout-arrival");
 
 const view = (legalName: string) => ({ billingProfile: { legalName }, tax: { country: "IN", label: "GSTIN", number: null } });
 
@@ -88,7 +98,13 @@ const typeInto = (host: HTMLElement, text: string) => {
 };
 const saveButton = (host: HTMLElement) => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Save")) as HTMLButtonElement;
 
+const PLAN_CARD = { plan: { name: "Growth", renewsAt: null }, addOns: [], billedBy: "web", cancelProductKey: null, canCancel: false };
+
 beforeEach(() => {
+  h.card = PLAN_CARD;
+  h.arrival = null;
+  window.sessionStorage.clear();
+  resetArrivals();
   h.searchAtArrival = null;
   h.arrive.mockClear();
   h.confirm.mockReset();
@@ -97,16 +113,87 @@ beforeEach(() => {
   window.history.replaceState({}, "", "/dashboard/settings/billing");
 });
 
+const RETURN = `/dashboard/settings/billing?checkout=success&session_id=cs_1&addedBusiness=${BIZ}&keep=1`;
+
 describe("the checkout return", () => {
-  it("★strips checkout, session_id and addedBusiness from the URL BEFORE the business is switched, so the remount cannot confirm twice", async () => {
-    window.history.replaceState({}, "", `/dashboard/settings/billing?checkout=success&session_id=cs_1&addedBusiness=${BIZ}&keep=1`);
+  it("★keeps checkout, session_id and addedBusiness in the URL while the arrival waits (a reload then still arrives), and strips them once it has finished", async () => {
+    window.history.replaceState({}, "", RETURN);
     const { done } = mount();
     await act(async () => {});
     expect(h.arrive).toHaveBeenCalledTimes(1);
     expect(h.arrive).toHaveBeenCalledWith({ businessId: BIZ, sessionId: "cs_1" });
-    // what the page saw in the address bar at the moment it switched
-    expect(h.searchAtArrival).not.toMatch(/checkout|session_id|addedBusiness/);
-    expect(h.searchAtArrival).toContain("keep=1");
+    // mid-wait the params are still there
+    expect(window.location.search).toMatch(/session_id=cs_1/);
+    expect(window.location.search).toContain("addedBusiness=");
+    await act(async () => h.arrival!.resolve());
+    expect(window.location.search).not.toMatch(/checkout|session_id|addedBusiness/);
+    expect(window.location.search).toContain("keep=1");
+    done();
+  });
+
+  it("★a remount while the arrival is running (the business switch remounts the page) does not run it, nor confirm, a second time", async () => {
+    window.history.replaceState({}, "", RETURN);
+    const first = mount();
+    await act(async () => {});
+    first.done();
+    const second = mount();
+    await act(async () => {});
+    expect(h.arrive).toHaveBeenCalledTimes(1);
+    expect(h.confirm).not.toHaveBeenCalled();
+    second.done();
+  });
+
+  it("★a RELOAD during the wait (nothing running in the new page load, the marker says started) arrives again", async () => {
+    window.history.replaceState({}, "", RETURN);
+    const first = mount();
+    await act(async () => {});
+    first.done();
+    resetArrivals(); // a reload empties the page's memory; sessionStorage keeps the marker
+    const second = mount();
+    await act(async () => {});
+    expect(h.arrive).toHaveBeenCalledTimes(2);
+    second.done();
+  });
+
+  it("a finished arrival is not run again: the marker says done, and only the address bar is cleaned", async () => {
+    window.history.replaceState({}, "", RETURN);
+    const first = mount();
+    await act(async () => {});
+    await act(async () => h.arrival!.resolve());
+    first.done();
+    window.history.replaceState({}, "", RETURN);
+    const second = mount();
+    await act(async () => {});
+    expect(h.arrive).toHaveBeenCalledTimes(1);
+    expect(window.location.search).not.toMatch(/session_id/);
+    second.done();
+  });
+});
+
+describe("the cancel confirm follows its target", () => {
+  const openConfirm = (host: HTMLElement) => {
+    const btn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Cancel subscription")) as HTMLButtonElement;
+    act(() => btn.click());
+    return host.querySelector('[data-slot="confirm"]')?.textContent ?? "";
+  };
+  it("★the base subscription: its own words and its renewal date, never an add-on's end date", () => {
+    h.card = { plan: { name: "Growth", renewsAt: "2027-01-10" }, addOns: [{ productKey: "x", name: "Extra seats", state: "active", endsAt: "2026-02-02" }], billedBy: "web", cancelProductKey: "growth", canCancel: true };
+    const { host, done } = mount();
+    const text = openConfirm(host);
+    expect(text).toContain("Cancel Growth?");
+    expect(text).toContain("2027-01-10");
+    expect(text).not.toContain("2026-02-02");
+    expect(text).toContain("Keep my subscription");
+    done();
+  });
+  it("★an add-on target: the add-on's name, wording and its own end date", () => {
+    h.card = { plan: { name: "Growth", renewsAt: "2027-01-10" }, addOns: [{ productKey: "seats", name: "Extra seats", state: "active", endsAt: "2026-02-02" }], billedBy: "web", cancelProductKey: "seats", canCancel: true };
+    const { host, done } = mount();
+    const text = openConfirm(host);
+    expect(text).toContain("Cancel Extra seats?");
+    expect(text).toContain("2026-02-02");
+    expect(text).not.toContain("2027-01-10");
+    expect(text).toContain("Keep the add-on");
     done();
   });
 });

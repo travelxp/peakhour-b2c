@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { useBusinessZoneValue } from "@/providers/business-zone-provider";
+import { useBusinessZoneState } from "@/providers/business-zone-provider";
 import { useAuth } from "@/providers/auth-provider";
 import {
   formatDate as _formatDate,
@@ -13,6 +13,10 @@ import {
   withBusinessZone,
 } from "@/lib/locale";
 
+/** What a date reads while the business zone is still being read, and when that read failed. */
+export const ZONE_PENDING = "…";
+export const ZONE_FAILED = "-";
+
 /**
  * Convenience hook that binds locale helpers to the current user's preferences.
  *
@@ -23,21 +27,27 @@ import {
 export function useLocale() {
   const { user, org } = useAuth();
   // the business zone, resolved ONCE by the dashboard layout's provider (not per component)
-  const zone = useBusinessZoneValue();
+  const zoneState = useBusinessZoneState();
+  const zone = zoneState?.zone ?? null;
+  // ★ONLY DATE AND TIME TEXT WAITS FOR THE ZONE (never a page): a short placeholder until it is known, "-" when the read failed (never formatted in the browser's zone), and UTC for a business that holds no zone
+  //  at all (Settings > General asks it to pick one) rather than the browser's.
+  const pending = zoneState?.status === "pending";
+  const failed = zoneState?.status === "error";
+  const unset = zoneState?.unset === true;
   const userPrefs = user?.preferences ?? null;
   // the business zone, never the person's own saved one
-  const prefs = useMemo(() => withBusinessZone(userPrefs, zone), [userPrefs, zone]);
+  const prefs = useMemo(() => withBusinessZone(userPrefs, zone ?? (unset ? "UTC" : null)), [userPrefs, zone, unset]);
   const orgCurrency = org?.currency ?? null;
 
   const formatDate = useCallback(
     (date: string | Date | null | undefined, options?: Intl.DateTimeFormatOptions) =>
-      _formatDate(date, prefs, options),
-    [prefs],
+      pending ? ZONE_PENDING : failed ? ZONE_FAILED : _formatDate(date, prefs, options),
+    [prefs, pending, failed],
   );
 
   const formatDateTime = useCallback(
-    (date: string | Date | null | undefined) => _formatDateTime(date, prefs),
-    [prefs],
+    (date: string | Date | null | undefined) => (pending ? ZONE_PENDING : failed ? ZONE_FAILED : _formatDateTime(date, prefs)),
+    [prefs, pending, failed],
   );
 
   const formatCurrency = useCallback(

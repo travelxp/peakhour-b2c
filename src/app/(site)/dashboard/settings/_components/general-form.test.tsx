@@ -63,4 +63,8 @@ describe("GeneralForm", () => {
     expect(html).toContain("Kolkata");
     expect(html).not.toContain("Los Angeles");
   });
+  it("★no zone in force asks the business to pick one, never the browser's; one in force does not ask", () => {
+    expect(render(org({ businessTimeZone: { timeZone: null, chosen: false } }))).toContain("Pick your business time zone");
+    expect(render(org({ businessTimeZone: { timeZone: "Asia/Kolkata", chosen: true } }))).not.toContain("Pick your business time zone");
+  });
 });

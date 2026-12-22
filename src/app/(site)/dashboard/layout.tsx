@@ -24,7 +24,7 @@ import { CommandMenu } from "@/components/molecules/command-menu";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
 import { ConsoleHeader } from "@/components/dashboard/console-header";
 import { AskContextProvider } from "@/providers/ask-context-provider";
-import { BusinessZoneProvider, BusinessZoneGate } from "@/providers/business-zone-provider";
+import { BusinessZoneProvider } from "@/providers/business-zone-provider";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -368,7 +368,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             <CreditCapBanner />
             <AdvertisingDeclarationBanner />
           </div>
-          <BusinessZoneGate>{children}</BusinessZoneGate>
+          {children}
           {/* Room for the fixed bottom bar (h-14 plus the home-indicator inset), so the last card's actions clear it. */}
           <div aria-hidden className="h-[calc(4.5rem+env(safe-area-inset-bottom))] shrink-0 md:hidden" />
           </div>

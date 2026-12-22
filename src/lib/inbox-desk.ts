@@ -423,12 +423,18 @@ export function patchFromForm(f: DeskForm) {
   return {
     firstResponseMinutes: Number(f.firstResponseMinutes),
     autoAssign: { enabled: f.autoAssign, availableUserIds: f.availableUserIds },
-    hours: {
-      enabled: f.hoursEnabled,
-      timezone: f.timezone,
-      // ★ONLY DAYS THE API WOULD ACCEPT: with hours switched off nothing checked the times, and a half-edited day must not make the save fail
-      days: f.days.filter((d) => !d.closed && TIME_RE.test(d.open) && TIME_RE.test(d.close) && d.close > d.open).map((d) => ({ day: d.day, open: d.open, close: d.close })),
-    },
+    // ★NO ZONE, HOURS OFF: `hours` is left out of the save altogether, never sent with an empty (or guessed) zone, so the business's saved hours are not overwritten by a form that never knew its zone.
+    //  With hours ON a zone is required (validateForm refuses the save before it gets here).
+    ...(f.hoursEnabled || f.timezone
+      ? {
+          hours: {
+            enabled: f.hoursEnabled,
+            timezone: f.timezone,
+            // ★ONLY DAYS THE API WOULD ACCEPT: with hours switched off nothing checked the times, and a half-edited day must not make the save fail
+            days: f.days.filter((d) => !d.closed && TIME_RE.test(d.open) && TIME_RE.test(d.close) && d.close > d.open).map((d) => ({ day: d.day, open: d.open, close: d.close })),
+          },
+        }
+      : {}),
     awayMessage: f.awayMessage.trim(),
     autoClose: { enabled: f.autoClose, days: Number.isInteger(Number(f.autoCloseDays)) && Number(f.autoCloseDays) >= 1 && Number(f.autoCloseDays) <= AUTO_CLOSE_MAX_DAYS ? Number(f.autoCloseDays) : AUTO_CLOSE_DEFAULT_DAYS },
     // ★ONLY COMPLETE RULES, so a half-edited row with the feature off cannot make the save fail

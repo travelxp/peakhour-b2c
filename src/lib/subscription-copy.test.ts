@@ -103,12 +103,14 @@ describe("an invoice's status", () => {
 describe("money never throws", () => {
   const fmt = (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-IN", o).format(n);
   it("formats a real currency", () => {
-    expect(safeMoney("1180.00", "INR", fmt)).toBe("\u20B91,180");
+    expect(safeMoney("1180.00", "INR", fmt)).toBe("\u20B91,180.00");
+    expect(safeMoney(1180, "INR", fmt)).toBe("\u20B91,180.00");
+    expect(safeMoney(0.5, "INR", fmt)).toBe("\u20B90.50");
   });
   it("falls back to the code and the amount for a currency Intl does not know, and to the bare number with none", () => {
-    expect(safeMoney(12.5, "ZZZ", () => { throw new RangeError("bad currency"); })).toBe("ZZZ 12.5");
-    expect(safeMoney(12.5, null, fmt)).toBe("12.5");
-    expect(safeMoney(12.5, "rupees", fmt)).toBe("RUPEES 12.5");
+    expect(safeMoney(12.5, "ZZZ", () => { throw new RangeError("bad currency"); })).toBe("ZZZ 12.50");
+    expect(safeMoney(12.5, null, fmt)).toBe("12.50");
+    expect(safeMoney(12.5, "rupees", fmt)).toBe("RUPEES 12.50");
     expect(safeMoney(null, "INR", fmt)).toBe("-");
     expect(safeMoney("n/a", "INR", fmt)).toBe("-");
   });

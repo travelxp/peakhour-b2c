@@ -6,12 +6,12 @@ import { describe, expect, it, vi } from "vitest";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
 
-const h = vi.hoisted(() => ({ zone: { isPending: false, isError: false, refetch: () => undefined, data: undefined as { businessTimeZone?: string | null } | undefined }, org: { isPending: false, data: undefined as { address?: { country?: string } } | undefined } }));
-vi.mock("@tanstack/react-query", () => ({ useQuery: () => h.zone }));
+const h = vi.hoisted(() => ({ zone: { isPending: false, isError: false, refetch: () => undefined, data: undefined as { businessTimeZone?: string | null } | undefined }, org: { isPending: false, data: undefined as { address?: { country?: string } } | undefined }, business: { _id: "b1" } as { _id: string } | null, options: undefined as { retry?: number; enabled?: boolean } | undefined }));
+vi.mock("@tanstack/react-query", () => ({ useQuery: (o: { retry?: number; enabled?: boolean }) => { h.options = o; return h.zone; } }));
 vi.mock("@/hooks/use-dashboard-org", () => ({ useDashboardOrg: () => h.org }));
 vi.mock("@/hooks/use-desk-settings", () => ({ deskKeys: { zone: (id: string) => ["zone", id] } }));
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn() } }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" } }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.business }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { useWhenZone, useWhenZoneState } = await import("./use-when-zone");
@@ -42,7 +42,7 @@ describe("useWhenZone", () => {
     h.org = { isPending: true, data: undefined };
     expect(read()).toBe("Europe/London");
   });
-  it("once both have settled the country's default (or the browser's for a multi-zone country) answers", () => {
+  it("once both have settled the country's default answers", () => {
     h.zone = { isPending: false, isError: false, refetch: () => undefined, data: { businessTimeZone: null } };
     h.org = { isPending: false, data: { address: { country: "IN" } } };
     expect(read()).toBe("Asia/Kolkata");
@@ -62,5 +62,44 @@ describe("useWhenZone", () => {
     h.zone = { isPending: false, isError: true, refetch: () => undefined, data: { businessTimeZone: "Europe/London" } };
     h.org = { isPending: false, data: undefined };
     expect(read()).toBe("Europe/London");
+  });
+
+  it("★no business open: ready with no zone (the disabled query would stay pending for ever and hold the page), so the page's own 'pick a business' state draws", () => {
+    h.business = null;
+    h.zone = { isPending: true, isError: false, refetch: () => undefined, data: undefined };
+    h.org = { isPending: true, data: undefined };
+    const Probe = () => {
+      const st = useWhenZoneState();
+      return <span>{`${st.status}|${String(st.zone)}|${st.unset}`}</span>;
+    };
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    act(() => root.render(<Probe />));
+    expect(host.textContent).toBe("ready|null|false");
+    act(() => root.unmount());
+    h.business = { _id: "b1" };
+  });
+  it("★never the browser's zone for a business: no setting and no country default is 'unset', not a guess", () => {
+    h.zone = { isPending: false, isError: false, refetch: () => undefined, data: { businessTimeZone: null } };
+    h.org = { isPending: false, data: { address: { country: "DE" } } };
+    const Probe = () => {
+      const st = useWhenZoneState();
+      return <span>{`${st.status}|${String(st.zone)}|${st.unset}`}</span>;
+    };
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    act(() => root.render(<Probe />));
+    expect(host.textContent).toBe("ready|null|true");
+    act(() => root.unmount());
+  });
+  it("a country with several zones answers its default, not the browser's", () => {
+    h.zone = { isPending: false, isError: false, refetch: () => undefined, data: { businessTimeZone: null } };
+    h.org = { isPending: false, data: { address: { country: "US" } } };
+    expect(read()).toBe("America/New_York");
+  });
+  it("★the zone query retries once, not three times", () => {
+    h.zone = { isPending: false, isError: false, refetch: () => undefined, data: { businessTimeZone: "Europe/London" } };
+    read();
+    expect(h.options?.retry).toBe(1);
   });
 });

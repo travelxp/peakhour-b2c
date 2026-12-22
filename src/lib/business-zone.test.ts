@@ -4,21 +4,20 @@ import { resolve } from "node:path";
 import { countryDefaultZone, resolveBusinessZone } from "./business-zone";
 
 describe("the one zone for 'when'", () => {
-  it("takes the business's zone first, then the country's default, then the browser's", () => {
-    expect(resolveBusinessZone("Europe/London", "IN", "America/Chicago")).toBe("Europe/London");
-    expect(resolveBusinessZone(null, "in", "America/Chicago")).toBe("Asia/Kolkata");
-    expect(resolveBusinessZone("", "DE", "America/Chicago")).toBe("America/Chicago");
-    expect(resolveBusinessZone(undefined, null, null)).toBeNull();
+  it("takes the business's zone first, then the country's default, then NONE (never the browser's)", () => {
+    expect(resolveBusinessZone("Europe/London", "IN")).toBe("Europe/London");
+    expect(resolveBusinessZone(null, "in")).toBe("Asia/Kolkata");
+    expect(resolveBusinessZone("", "DE")).toBeNull();
+    expect(resolveBusinessZone(undefined, null)).toBeNull();
   });
-  it("for a country with several zones the browser's zone beats the country default while the business has none", () => {
-    expect(resolveBusinessZone(null, "US", "America/Los_Angeles")).toBe("America/Los_Angeles");
-    expect(resolveBusinessZone(null, "CA", "America/Vancouver")).toBe("America/Vancouver");
-    expect(resolveBusinessZone(null, "US", null)).toBe("America/New_York");
-    expect(resolveBusinessZone("America/Chicago", "US", "America/Los_Angeles")).toBe("America/Chicago");
-    expect(resolveBusinessZone(null, "IN", "America/Chicago")).toBe("Asia/Kolkata");
+  it("a business with no zone gets the country's default even for a country with several zones: the browser's zone is never used for a business", () => {
+    expect(resolveBusinessZone(null, "US")).toBe("America/New_York");
+    expect(resolveBusinessZone(null, "CA")).toBe("America/Toronto");
+    expect(resolveBusinessZone("America/Chicago", "US")).toBe("America/Chicago");
+    expect(resolveBusinessZone.length).toBe(2);
   });
   it("a name the engine cannot read is not a zone", () => {
-    expect(resolveBusinessZone("Mars/Olympus", "GB", null)).toBe("Europe/London");
+    expect(resolveBusinessZone("Mars/Olympus", "GB")).toBe("Europe/London");
     expect(countryDefaultZone("ZZ")).toBeNull();
   });
   it("no screen reads a personal time zone any more", () => {

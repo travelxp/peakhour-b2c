@@ -422,6 +422,12 @@ export function GeneralForm({
             <div className="grid gap-1.5">
               <Label htmlFor={`${uid}-zone`}>Time zone</Label>
               <TimeZoneCombobox id={`${uid}-zone`} ariaLabel="Time zone" value={zone} disabled={ro} onChange={(z) => setZoneEdit(z)} />
+              {/* ★NO ZONE IN FORCE (none chosen, none from the store, no country default): ask for one, never fill in the browser's */}
+              {!savedZone && !zone ? (
+                <p role="status" data-slot="zone-pick" className="text-sm font-medium text-foreground">
+                  Pick your business time zone
+                </p>
+              ) : null}
               <p className="text-xs text-muted-foreground">Search by city or country. Posts, reports and quiet hours follow this time.{org.businessTimeZone && !org.businessTimeZone.chosen ? " Worked out from your store until you choose one." : ""}</p>
             </div>
             <div className="grid gap-1.5">

@@ -7,17 +7,17 @@ import { describe, expect, it, vi } from "vitest";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
 
-const h = vi.hoisted(() => ({ zone: "Asia/Kolkata" as string | null, status: "ready" as "pending" | "ready" | "error", calls: 0 }));
+const h = vi.hoisted(() => ({ zone: "Asia/Kolkata" as string | null, status: "ready" as "pending" | "ready" | "error", unset: false, calls: 0 }));
 vi.mock("@/hooks/use-when-zone", () => ({
   useWhenZoneState: () => {
     h.calls++;
-    return { zone: h.zone, status: h.status, retry: () => undefined };
+    return { zone: h.zone, status: h.status, unset: h.unset, retry: () => undefined };
   },
 }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { preferences: { timezone: "Pacific/Honolulu" } }, org: { currency: "INR" } }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { BusinessZoneProvider, BusinessZoneGate } = await import("./business-zone-provider");
+const { BusinessZoneProvider } = await import("./business-zone-provider");
 const { useLocale } = await import("@/hooks/use-locale");
 
 const AT = "2026-03-01T18:40:00Z"; // 00:10 on 2 March in Kolkata, 08:40 on 1 March in Honolulu
@@ -50,42 +50,55 @@ describe("useLocale under the provider", () => {
     expect(h.calls).toBe(1);
     done();
   });
-  it("the page waits behind a skeleton while the zone is unknown, so no date is drawn in a guessed zone and then flips; the zone arriving opens it", () => {
+  it("★no page waits for the zone: the children mount at once, only the date text is a placeholder until the zone is known, then it reads in the business zone", () => {
     h.zone = null;
     h.status = "pending";
+    function Child() {
+      return <b data-testid="child">child</b>;
+    }
     const tree = (
       <BusinessZoneProvider>
-        <BusinessZoneGate>
-          <Probe id="page" />
-        </BusinessZoneGate>
+        <Child />
+        <Probe id="page" />
       </BusinessZoneProvider>
     );
     const { host, done } = draw(tree);
-    expect(host.querySelector('[data-slot="zone-gate"]')).not.toBeNull();
-    expect(host.querySelector("[data-testid=page]")).toBeNull();
+    expect(host.querySelector("[data-testid=child]")).not.toBeNull();
+    expect(host.querySelector('[data-slot="zone-gate"]')).toBeNull();
+    expect(host.querySelector("[data-testid=page]")?.textContent).toBe("\u2026");
     done();
     h.zone = "Asia/Kolkata";
     h.status = "ready";
     const again = draw(tree);
-    expect(again.host.querySelector('[data-slot="zone-gate"]')).toBeNull();
-    expect(again.host.textContent).toMatch(/12:10/);
+    expect(again.host.querySelector("[data-testid=page]")?.textContent).toMatch(/12:10/);
     again.done();
   });
-  it("a zone that could not be read opens the gate (nothing more to wait for) and the page gets no zone, never a guess", () => {
+  it("a zone that could not be read draws the page and a dash for the date, never the browser's zone", () => {
     h.zone = null;
     h.status = "error";
     const { host, done } = draw(
       <BusinessZoneProvider>
-        <BusinessZoneGate>
-          <Probe id="page" />
-        </BusinessZoneGate>
+        <Probe id="page" />
       </BusinessZoneProvider>,
     );
-    expect(host.querySelector('[data-slot="zone-gate"]')).toBeNull();
-    expect(host.querySelector("[data-testid=page]")).not.toBeNull();
+    expect(host.querySelector("[data-testid=page]")?.textContent).toBe("-");
     done();
     h.zone = "Asia/Kolkata";
     h.status = "ready";
+  });
+  it("a business that holds no zone reads dates in UTC (Settings asks it to pick one), not the browser's", () => {
+    h.zone = null;
+    h.status = "ready";
+    h.unset = true;
+    const { host, done } = draw(
+      <BusinessZoneProvider>
+        <Probe id="page" />
+      </BusinessZoneProvider>,
+    );
+    expect(host.querySelector("[data-testid=page]")?.textContent).toMatch(/6:40/);
+    done();
+    h.zone = "Asia/Kolkata";
+    h.unset = false;
   });
   it("outside the dashboard (no provider) it still renders: the browser's zone, never the person's old preference", () => {
     h.calls = 0;

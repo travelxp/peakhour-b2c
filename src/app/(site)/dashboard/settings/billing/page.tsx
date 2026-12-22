@@ -9,13 +9,14 @@ import { Button } from "@/components/ui/button";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { safeMoney } from "@/lib/subscription-copy";
+import { claimArrival, finishArrival } from "@/lib/checkout-arrival";
 import { ErrorState } from "@/components/console/page-states";
 import { UpgradePlanDialog } from "@/components/upgrade/upgrade-plan-dialog";
 import { useDashboardOrg } from "@/hooks/use-dashboard-org";
 import { useRoleAbilities } from "@/hooks/use-role-abilities";
 import { roleNote } from "@/lib/role-abilities";
 import { useAddedBusinessArrival } from "@/hooks/use-added-business-arrival";
-import { isObjectIdHex } from "@/lib/add-business";
+import { isObjectIdHex, sessionStore } from "@/lib/add-business";
 import { useBillingSummary, BILLING_SUMMARY_KEY, BILLING_ORDERS_KEY, useBillingOrders } from "@/hooks/use-billing-summary";
 import { useCancelSubscription, useBillingProfile, useInvoices, useSaveBillingProfile, useSubscriptionCard, SUBSCRIPTION_CARD_KEY, INVOICES_KEY, BILLING_PROFILE_KEY } from "@/lib/api/billing-settings";
 import { PAYMENT_METHOD_KEY } from "@/lib/api/payment-method";
@@ -92,9 +93,19 @@ function BillingPageBody() {
     // A business bought for another workspace: the payment creates it. Wait until `/confirm` says activated (or the webhook has made it), then switch into it; never before.
     const addedBusiness = params.get("addedBusiness");
     if (isObjectIdHex(addedBusiness)) {
-      // ★STRIPPED FIRST, never after: switching business remounts this page (KeyedByBusiness), and the new page would read the same ?checkout=success&session_id=... and confirm the payment a second time.
-      stripParams();
+      // ★THE PARAMS STAY UNTIL THE ARRIVAL HAS FINISHED (a reload during the wait still arrives). Switching business remounts this page (KeyedByBusiness) and the new page reads the same params,
+      //  so a marker per session id (sessionStorage) says it is already running or done: it never confirms the payment a second time.
+      const key = sessionId ?? addedBusiness;
+      const store = sessionStore();
+      const claim = claimArrival(store, key);
+      if (claim === "skip") return;
+      if (claim === "clean") {
+        stripParams();
+        return;
+      }
       void arriveAtAddedBusiness({ businessId: addedBusiness, sessionId }).finally(() => {
+        finishArrival(store, key);
+        stripParams();
         refreshBilling();
       });
       return;
@@ -188,7 +199,10 @@ function BillingPageBody() {
   // ★A SHOPIFY-BILLED SUBSCRIPTION IS CANCELLED IN SHOPIFY: this page offers no "Cancel subscription" for it (the card says where). A web-billed add-on beside it cancels from its OWN row on the card.
   //  The confirm names the exact line being cancelled: the add-on the api targets, else the subscription itself.
   const canCancelHere = !!card?.cancelProductKey && card.billedBy !== "shopify";
-  const cancelTargetName = card ? card.addOns.find((a) => a.productKey === card.cancelProductKey)?.name ?? card.plan.name : "";
+  // ★THE CONFIRM FOLLOWS THE TARGET: an add-on's own words and its own end date, or the base subscription's (what it covers, its renewal date). One line's date is never read from the other.
+  const cancelAddOn = card?.cancelProductKey ? card.addOns.find((x) => x.productKey === card.cancelProductKey) ?? null : null;
+  const cancelTargetName = card ? cancelAddOn?.name ?? card.plan.name : "";
+  const cancelEnd = cancelAddOn ? cancelAddOn.endsAt : card?.plan.renewsAt ?? null;
   const cancelNote = canCancelHere && !card!.canCancel ? "Only the owner can cancel the subscription." : null;
 
   return (
@@ -275,17 +289,27 @@ function BillingPageBody() {
         open={confirming}
         onOpenChange={setConfirming}
         title={`Cancel ${cancelTargetName || "your subscription"}?`}
-        what="This line ends and Peakhour pauses what it covers: nothing more is charged, the shopper assistant stops answering and nothing new is published. Your data and settings are kept."
-        stops={card?.plan.renewsAt ? `You keep everything until ${date(card.plan.renewsAt)}, the end of what you have paid for. Then it stops.` : "At the end of the period you have paid for."}
+        what={
+          cancelAddOn
+            ? `This add-on ends: nothing more is charged for it, and what it adds stops. Your subscription and your data stay as they are.`
+            : "This line ends and Peakhour pauses what it covers: nothing more is charged, the shopper assistant stops answering and nothing new is published. Your data and settings are kept."
+        }
+        stops={
+          cancelEnd
+            ? cancelAddOn
+              ? `You keep the add-on until ${date(cancelEnd)}, the end of what you have paid for. Then it stops.`
+              : `You keep everything until ${date(cancelEnd)}, the end of what you have paid for. Then it stops.`
+            : "At the end of the period you have paid for."
+        }
         cost="Nothing more is charged after that date."
         destructive
         confirmLabel="Yes, cancel it"
-        cancelLabel="Keep my subscription"
+        cancelLabel={cancelAddOn ? "Keep the add-on" : "Keep my subscription"}
         pending={cancel.isPending}
         onConfirm={() =>
           cancel.mutate(undefined, {
             onSuccess: (r) => {
-              toast.success("Your subscription is cancelled", { description: r.endsAt ? `You keep it until ${date(r.endsAt)}.` : "It ends at the end of the period you have paid for." });
+              toast.success(cancelAddOn ? "Your add-on is cancelled" : "Your subscription is cancelled", { description: r.endsAt ? `You keep it until ${date(r.endsAt)}.` : "It ends at the end of the period you have paid for." });
               refreshBilling();
             },
             // The api's sentence says why (billed by Shopify, a payment still settling) and where to go.

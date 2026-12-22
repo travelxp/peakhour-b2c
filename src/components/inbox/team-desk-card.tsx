@@ -470,7 +470,7 @@ export function TeamDeskCard({ role }: { role: string | null }) {
   const insights = useInsights();
   const topics = useMemo(() => (insights.data?.items ?? []).map((i) => ({ key: i.key, title: i.title })), [insights.data]);
   const canEdit = canManageDesk(role);
-  // ★DEFAULTS TO THE BUSINESS'S zone (Settings > General), then its country's, then the browser's, for team hours that have set none: there is no personal zone
+  // ★DEFAULTS TO THE BUSINESS'S zone (Settings > General), then its country's, for team hours that have set none: there is no personal zone
   const { zone, status: zoneStatus } = useWhenZoneState();
   const [edited, setEdited] = useState<DeskForm | null>(null);
   const [error, setError] = useState<string | null>(null);

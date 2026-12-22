@@ -52,7 +52,15 @@ function Body() {
   const { zone, status, retry } = useOrdersZoneState();
   if (zone === null) {
     if (status === "error") return <ErrorState what="your business time zone" reason="Orders need it to know which day is today. Nothing was changed." onRetry={retry} />;
-    return <LoadingState shape="tiles" label="Loading your orders" />;
+    if (status === "pending") return <LoadingState shape="tiles" label="Loading your orders" />;
+    // read and settled, and the business holds no zone (none chosen, none from its store, no default for its country): ask for one rather than build "today" on the browser's
+    return (
+      <EmptyState
+        title="Pick your business time zone"
+        text="Orders need it to know which day is today. Nothing is read until you pick one."
+        action={<Button asChild size="sm"><Link href="/dashboard/settings">Open Settings</Link></Button>}
+      />
+    );
   }
   return <OrdersBody zone={zone} />;
 }
