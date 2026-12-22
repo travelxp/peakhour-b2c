@@ -20,9 +20,14 @@ const h = vi.hoisted(() => ({
   adInsights: vi.fn(),
   changes: [] as unknown[],
   spec: undefined as unknown,
+  noBiz: false,
+  changesFail: false,
+  authLoading: false,
+  zoneUnknown: false,
+  refreshUser: vi.fn(),
 }));
 
-vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata", useBusinessZoneOrUnknown: () => "Asia/Kolkata" }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata", useBusinessZoneOrUnknown: () => (h.zoneUnknown ? undefined : "Asia/Kolkata") }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
 vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => h.canSpend }));
 vi.mock("./use-can-pause", async (orig) => ({ ...(await orig<typeof import("./use-can-pause")>()), useCanPause: () => true }));
@@ -34,7 +39,7 @@ vi.mock("@/components/console/window-picker", () => ({ WindowPicker: () => null,
 vi.mock("./setting-editors", () => ({
   SettingEditor: ({ onChange }: { onChange: (v: unknown) => void }) => <button type="button" data-testid="editor" onClick={() => onChange(7)}>set 7</button>,
 }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "B1" } }), useOptionalAuth: () => ({ business: { _id: "B1" } }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.noBiz ? null : { _id: "B1" }, isLoading: h.authLoading, refreshUser: h.refreshUser }), useOptionalAuth: () => ({ business: h.noBiz ? null : { _id: "B1" }, isLoading: h.authLoading, refreshUser: h.refreshUser }) }));
 vi.mock("@/lib/api/campaign-performance", () => ({ campaignPerformanceApi: { read: (...a: unknown[]) => h.performance(...a) } }));
 vi.mock("@/lib/api/meta-ads", () => ({ metaAdsApi: { insights: async () => [], insightsByLevel: (...a: unknown[]) => h.adInsights(...a), setStatus: (...a: unknown[]) => h.setStatus(...a) } }));
 vi.mock("@/lib/api/google-ads", () => ({ googleAdsApi: { getAdGroups: async () => ({ managedCampaignId: "c1", adGroups: [{ id: "g", name: "Group", status: "ENABLED" }], ads: [{ id: "g~1", adGroupId: "g", status: "ENABLED", headlines: ["RSA"], descriptions: [], finalUrls: [] }] }), setAdStatus: (...a: unknown[]) => h.setAdStatus(...a), setStatus: async () => undefined } }));
@@ -43,7 +48,7 @@ vi.mock("@/lib/api/x-ads", () => ({ xAdsApi: { setCampaignStatus: async () => un
 vi.mock("@/lib/api/tiktok-ads", () => ({ tiktokAdsApi: { setStatus: async () => undefined } }));
 vi.mock("@/lib/api/campaign-edit", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/campaign-edit")>()),
-  campaignEditApi: { writable: async () => ({ channel: "x", settings: h.writable, editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => ({ entries: h.changes, more: false }), undo: async () => ({}) },
+  campaignEditApi: { writable: async () => ({ channel: "x", settings: h.writable, editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => { if (h.changesFail) throw new Error("boom"); return { entries: h.changes, more: false }; }, undo: async () => ({}) },
 }));
 
 const { CampaignEditScreen, planOf } = await import("./campaign-edit-screen");
@@ -190,6 +195,40 @@ describe("Changes", () => {
     await mount();
     expect(text()).toContain("Started from the plan Hampers plan");
     expect(text()).toContain("No changes yet");
+  });
+});
+
+describe("★CAMPDET round 13: the Changes tab with no business", () => {
+  beforeEach(() => { h.tab = "changes"; h.zoneUnknown = true; h.noBiz = true; h.authLoading = false; h.refreshUser.mockReset(); });
+  afterEach(() => { h.zoneUnknown = false; h.noBiz = false; h.authLoading = false; });
+  it("with sign-in settled and no business it is an error with a retry, never an endless loading state", async () => {
+    await mount();
+    expect(text()).toContain("No business is selected");
+    expect(text()).not.toContain("Loading the changes");
+    const retry = [...document.querySelectorAll("button")].find((b) => /retry|try again/i.test(b.textContent ?? ""));
+    expect(retry).toBeTruthy();
+    await act(async () => { retry!.click(); });
+    expect(h.refreshUser).toHaveBeenCalled();
+  });
+  it("while sign-in is still loading it is only loading", async () => {
+    h.authLoading = true;
+    await mount();
+    expect(text()).toContain("Loading the changes");
+    expect(text()).not.toContain("No business is selected");
+  });
+  it("a failed read shows its error even while the zone is unknown", async () => {
+    h.noBiz = false; h.changesFail = true;
+    await mount();
+    expect(text()).toContain("boom");
+    expect(text()).not.toContain("Loading the changes");
+    h.changesFail = false;
+  });
+  it("★an edit whose answer never came shows (not confirmed)", async () => {
+    h.zoneUnknown = false; h.noBiz = false;
+    h.changes = [{ id: "e1", source: "person", kind: "edit", at: "2026-12-20T10:00:00Z", mine: true, changes: [{ setting: "dailyBudget", label: "Daily budget", from: 100, to: 200, unconfirmed: true }], relearn: false, partial: false, undone: false, undoable: false }];
+    await mount();
+    expect(text()).toContain("(not confirmed)");
+    h.changes = [];
   });
 });
 

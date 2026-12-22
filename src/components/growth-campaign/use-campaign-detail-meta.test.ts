@@ -71,3 +71,20 @@ describe("loadMeta", () => {
     expect((await loadMeta("C1", undefined))!).not.toHaveProperty("modifiedAt");
   });
 });
+
+describe("★CAMPDET round 13: a truncated ad set list is not all the ad sets", () => {
+  it("the earliest start and latest end of SOME ad sets are never the campaign's; only its own start and stop are used", async () => {
+    h.listAdSets.mockResolvedValue({ adSets: [set("1", { startTime: "2026-12-10T00:00:00+0530", endTime: "2026-12-20T00:00:00+0530" })], truncated: true });
+    const d = await loadMeta("C1", undefined);
+    expect(d!.current.startDate).toBeUndefined();
+    expect(d!.current.endDate).toBeNull();
+    h.listAdSets.mockResolvedValue({ adSets: [set("1", { startTime: "2026-12-10T00:00:00+0530", endTime: "2026-12-20T00:00:00+0530" })], truncated: false });
+    const whole = await loadMeta("C1", undefined);
+    expect(whole!.current.startDate).toBe("2026-12-10");
+    expect(whole!.current.endDate).toBe("2026-12-20");
+    h.listAdSets.mockResolvedValue({ adSets: [set("1")], truncated: true });
+    h.listCampaigns.mockResolvedValue({ campaigns: [{ id: "C1", name: "Hampers", status: "ACTIVE", objective: "x", createdTime: "", updatedTime: "", startTime: "2026-12-01T00:00:00+0530", stopTime: "2026-12-25T00:00:00+0530" }], truncated: false });
+    const own = await loadMeta("C1", undefined);
+    expect([own!.current.startDate, own!.current.endDate]).toEqual(["2026-12-01", "2026-12-25"]);
+  });
+});

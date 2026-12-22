@@ -59,6 +59,8 @@ export interface CampaignDetail {
   /** When the channel says the campaign last changed (Meta's updated_time), so the header shows a logged day only when no later change is possible. Channels that report none leave it out. */
   modifiedAt?: string;
   spent?: number;
+  /** LinkedIn's spend has never been read (its performance never synced): the page says so, never "₹0 spent". */
+  spendUnread?: boolean;
   /** Instagram and Facebook: every ad set of the campaign. Its ads are read by the Ads tab, per ad set, when opened. */
   adSets?: MetaAdSetRow[];
   /** Instagram and Facebook: the campaign has no budget of its own; its ad sets do, and a budget change is made on the ad set. */
@@ -144,7 +146,8 @@ export async function loadMeta(id: string, account: string | undefined): Promise
   return {
     channel: "meta", id, account: acct, adSetId: adSet?.id, adSets: adSetRows, ...(budgetOnAdSets ? { budgetOnAdSets: true as const } : {}), ...(adSetsTruncated ? { adSetsMore: true } : {}), ...(adAccount?.timezone ? { timezone: adAccount.timezone } : {}), name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency, ...(metaTimeIso(c.updatedTime) ? { modifiedAt: metaTimeIso(c.updatedTime) } : {}),
     current: {
-      name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(c.startTime || earliestStart(adSets)), endDate: day(c.stopTime || latestEnd(adSets)) ?? null,
+      name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, // ★A TRUNCATED AD SET LIST IS NOT ALL OF THEM (CAMPDET round 13): the earliest start and the latest end of some ad sets are not the campaign's, so with more ad sets than were read only the campaign's own start and stop are used.
+      startDate: day(c.startTime || (adSetsTruncated ? undefined : earliestStart(adSets))), endDate: day(c.stopTime || (adSetsTruncated ? undefined : latestEnd(adSets))) ?? null,
       countries: geo, ageMin: adSet?.targeting?.age_min as number | undefined, ageMax: adSet?.targeting?.age_max as number | undefined,
     },
     ads: [],
@@ -195,7 +198,8 @@ export async function loadLinkedIn(id: string): Promise<CampaignDetail | null> {
     },
     // LinkedIn's list of ads is the creative ids the campaign holds; it reports no status of each one, and the campaign's own status is not an ad's.
     // The spend the api judged on (`performance.spend`); `budget.spent` is not reliably maintained for LinkedIn.
-    spent: c.performance?.spend ?? c.budget?.spent, ads: (c.linkedCreativeUrns ?? []).map((u) => ({ id: u, name: "Ad", unnamed: true as const, status: "unknown", statusUnknown: true as const })),
+    // ★NEVER SYNCED IS NOT ZERO (round 13): with no performance, or none with a `lastUpdated`, nothing was read, so no figure is shown and the page says "spend not read yet".
+    ...(c.performance?.lastUpdated ? { spent: c.performance.spend ?? c.budget?.spent } : { spendUnread: true as const }), ads: (c.linkedCreativeUrns ?? []).map((u) => ({ id: u, name: "Ad", unnamed: true as const, status: "unknown", statusUnknown: true as const })),
   };
 }
 

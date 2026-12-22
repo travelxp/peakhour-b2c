@@ -180,9 +180,16 @@ describe("CAMPDET round 5", () => {
     const unnamed = entry({ changes: [{ setting: "keywordStatus", label: "Paused the keyword", to: "PAUSED", subject: { kind: "keyword", id: "1~2" } }] });
     expect(actionRows(unnamed, () => undefined)).toEqual([{ label: "Status", value: "Paused" }]);
   });
-  it("★Resume is offered for a paused or not-yet-started campaign and hidden only for removed, finished, in review or refused ones", () => {
-    for (const s of ["paused", "PAUSED", "DISABLE", "draft", "DRAFT"]) expect([s, canResume(s)]).toEqual([s, true]);
-    for (const s of ["archived", "removed", "completed", "review", "in_process", "pending_review", "disapproved", "with_issues", "scheduled", "some_new_state", "active", undefined, ""]) expect([s, canResume(s)]).toEqual([s, false]);
+  it("★★Resume is offered for every status that is not running, ended or deleted (round 13), and a status with no word offers nothing", () => {
+    for (const s of ["paused", "PAUSED", "DISABLE", "draft", "DRAFT", "review", "in_process", "pending_review", "disapproved", "with_issues", "scheduled", "some_new_state"]) expect([s, canResume(s)]).toEqual([s, true]);
+    for (const s of ["archived", "removed", "deleted", "completed", "ended", "active", "ENABLE", undefined, ""]) expect([s, canResume(s)]).toEqual([s, false]);
+  });
+  it("★★each channel's paused-type word reads Paused, a known word keeps its meaning, and an unknown one is title-cased", () => {
+    // Meta (and its effective words), Google, LinkedIn, X, TikTok.
+    for (const s of ["PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED", "AD_PAUSED"]) expect([s, statusWord(s)]).toEqual([s, "Paused"]);
+    for (const s of ["DISABLE", "STATUS_DISABLE", "CAMPAIGN_STATUS_DISABLE", "ADGROUP_STATUS_DISABLE"]) expect([s, statusWord(s)]).toEqual([s, "Paused"]);
+    for (const s of ["ENABLED", "ENABLE", "ACTIVE", "STATUS_ENABLE"]) expect([s, statusWord(s)]).toEqual([s, "Running"]);
+    expect(statusWord("some_new_state")).toBe("Some new state");
   });
 });
 
@@ -226,7 +233,7 @@ describe("CAMPDET round 7: a logged day is shown only when it can be confirmed",
   });
   it("★a campaign in review is In review, and is not offered Resume", () => {
     expect(statusWord("review")).toBe("In review");
-    expect(canResume("review")).toBe(false);
+    expect(canResume("review")).toBe(true);
     expect(canResume("draft")).toBe(true);
   });
   it("★an ad group's change names the ad group, in the merchant's status words", () => {

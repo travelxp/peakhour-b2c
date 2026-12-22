@@ -88,13 +88,13 @@ describe("Resume on the campaign header", () => {
     await mount();
     expect(resume()).toBeDefined();
   });
-  it.each([["paused"], ["DISABLE"]])("a %s campaign offers Resume", async (status) => {
+  it.each([["paused"], ["DISABLE"], ["in_process"], ["disapproved"], ["with_issues"], ["some_new_state"]])("a %s campaign offers Resume", async (status) => {
     h.tab = "overview";
     h.detail = detail({ status });
     await mount();
     expect(resume()).toBeDefined();
   });
-  it.each([["archived"], ["completed"], ["in_process"], ["disapproved"], ["with_issues"], ["some_new_state"], ["active"]])("a %s campaign does not", async (status) => {
+  it.each([["archived"], ["completed"], ["active"]])("a %s campaign does not", async (status) => {
     h.tab = "overview";
     h.detail = detail({ status });
     await mount();

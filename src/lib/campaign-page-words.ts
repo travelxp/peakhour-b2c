@@ -69,12 +69,12 @@ export function lastStatusChangeAt(log: readonly ChangeEntry[] | undefined, stat
 }
 
 /**
- * Whether a campaign can be put back to running from its page: a paused one or a not-yet-started one (a draft), and nothing else. A removed, finished, in-review or refused
- * campaign, and any word this page does not know, is not offered Resume.
+ * Whether a campaign can be put back to running from its page: every status that is not running, ended or deleted (owner decision, CAMPDET round 13: the old behaviour; a channel's own
+ * word this page does not know, in review or a paused-type word of a channel, still offers Resume, and the channel refuses what it cannot do). No status at all offers nothing.
  */
 export function canResume(status: unknown): boolean {
   const word = statusWord(status);
-  return word === "Paused" || word === "Not started";
+  return word !== undefined && !["Running", "Ended", "Finished", "Removed"].includes(word);
 }
 
 /** How far a logged entry may sit before the channel's own last-change time and still count as at least as new: our clock and the channel's are two clocks. */
