@@ -155,16 +155,16 @@ const batch = (versions: Array<Record<string, unknown>> = [version("x")]) => ({
 });
 
 let qcCurrent: QueryClient;
-function render(batchParam: string | null, channel: string | null = null) {
+function render(batchParam: string | null, channel: string | null = null, seedPhoto: string | null = null) {
   root.render(
     <QueryClientProvider client={qcCurrent}>
-      <CreateWorkspace seedText={batchParam ? "" : TEXT} batchParam={batchParam} onBatch={onBatch} channel={channel} />
+      <CreateWorkspace seedText={batchParam ? "" : TEXT} seedPhoto={seedPhoto} batchParam={batchParam} onBatch={onBatch} channel={channel} />
     </QueryClientProvider>,
   );
 }
-async function mount(batchParam: string | null = null, channel: string | null = null) {
+async function mount(batchParam: string | null = null, channel: string | null = null, seedPhoto: string | null = null) {
   qcCurrent = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  await act(async () => render(batchParam, channel));
+  await act(async () => render(batchParam, channel, seedPhoto));
   await settle();
 }
 
@@ -197,6 +197,19 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   document.body.innerHTML = "";
+});
+
+describe("Drive's Use in a post", () => {
+  it("the post starts with that file attached, and the last draft does not replace it", async () => {
+    await mount(null, null, "https://m.test/hamper.png");
+    const img = document.querySelector('img[alt$="photo 1"]') as HTMLImageElement | null;
+    expect(img?.getAttribute("src") ?? "").toContain("hamper.png");
+    expect(h.latest).not.toHaveBeenCalled();
+  });
+  it("without a file the post starts with no photo", async () => {
+    await mount();
+    expect(document.querySelector('img[alt$="photo 1"]')).toBeNull();
+  });
 });
 
 describe("Repurpose", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { useFacebookSdk, type FacebookLoginResponse } from "@/hooks/use-facebook-sdk";
 import { Button } from "@/components/ui/button";
@@ -13,10 +14,10 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WhatsAppIcon } from "@/components/brand/brand-icons";
-import { CheckCircle2, AlertCircle, Loader2, Sparkles } from "lucide-react";
+import { CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 import { BRAND_COLORS } from "@/components/brand/brand-colors";
 import { useOptionalAuth } from "@/providers/auth-provider";
-import { movedFromNotice, targetPhaseFromError, type MovedFields } from "@/components/integrations/whatsapp-connect-outcome";
+import { CONNECT_COPY, movedFromNotice, switchToLabel, targetPhaseFromError, wrongBusinessText, type MovedFields } from "@/components/integrations/whatsapp-connect-outcome";
 import { ConnectTargetLine, WorkspacePickerDialog, useConnectTarget } from "@/components/integrations/connect-target-dialog";
 
 const APP_ID = process.env.NEXT_PUBLIC_META_APP_ID;
@@ -88,6 +89,8 @@ type ConnectSource = "peakhour" | "shopify" | "wordpress";
 interface TargetBusinessResult {
   shop: string;
   isMember?: boolean;
+  /** The org the store's business belongs to: a business of another org needs the org switched first. */
+  orgId?: string;
   businessId?: string;
   businessName?: string | null;
   matchesActive?: boolean;
@@ -98,6 +101,7 @@ type TargetPhase = "na" | "resolving" | "ok" | "not_linked" | "error";
 
 interface TargetState {
   phase: TargetPhase;
+  orgId?: string;
   businessId?: string;
   businessName?: string | null;
   matchesActive?: boolean;
@@ -253,6 +257,10 @@ function WhatsAppEmbeddedSignupForBusiness({
 }) {
   const sdkState = useFacebookSdk(APP_ID);
   const connectTarget = useConnectTarget();
+  const auth = useOptionalAuth();
+  const authSwitch = auth?.switchBusiness;
+  const authSwitchOrg = auth?.switchOrg;
+  const activeOrgId = auth?.org?._id;
   const [pickingBusiness, setPickingBusiness] = useState(false);
   const configured = Boolean(APP_ID && CONFIG_ID);
 
@@ -264,6 +272,9 @@ function WhatsAppEmbeddedSignupForBusiness({
   const [target, setTarget] = useState<TargetState>({
     phase: shop ? "resolving" : "na",
   });
+  // "Try again" after the store could not be checked: asks the api once more.
+  const [resolveTick, setResolveTick] = useState(0);
+  const [switching, setSwitching] = useState(false);
   // Coexistence is the default — most SMBs already live in the WhatsApp
   // Business app, and keeping it is the whole point of the variant.
   const [flow, setFlow] = useState<ConnectFlow>("coexistence");
@@ -337,6 +348,7 @@ function WhatsAppEmbeddedSignupForBusiness({
         } else {
           setTarget({
             phase: "ok",
+            orgId: t.orgId,
             businessId: t.businessId,
             businessName: t.businessName ?? null,
             matchesActive: t.matchesActive,
@@ -355,7 +367,7 @@ function WhatsAppEmbeddedSignupForBusiness({
     return () => {
       cancelled = true;
     };
-  }, [shop]);
+  }, [shop, resolveTick]);
 
   // ── Status on mount: reflect an existing connection instead of always
   // showing "Connect" (and surface needs-reauth as a repair prompt).
@@ -526,7 +538,10 @@ function WhatsAppEmbeddedSignupForBusiness({
         diagRef.current.sawCancel = true;
         esLog("CANCEL (abandoned)", typeof data?.current_step === "string" ? data.current_step : "(no step)");
         clearWatchdog();
-        if (phase === "launching") setPhase("idle");
+        if (phase === "launching") {
+          setPhase("idle");
+          setError(CONNECT_COPY.closed);
+        }
         resetPieces();
         return;
       }
@@ -691,14 +706,26 @@ function WhatsAppEmbeddedSignupForBusiness({
     // Poll the captured popup. A manual close with no CANCEL message unwinds to
     // idle straight away. Guard on completingRef so a normal post-FINISH close
     // (Meta auto-closes the window on success) doesn't trip a false reset.
-    pollRef.current = setInterval(() => {
+    const watchPopup = (): void => {
       if (completingRef.current) return; // the POST owns the outcome now
       if (popupRef.current && popupRef.current.closed) {
+        // a window Meta closed itself after FINISH or the code is a success still being finished: the ids FINISH stored are still needed when the code callback arrives, so
+        // nothing is reset and the screen does not go idle. Only this poll stops (it has nothing left to watch); the callback finishes it, or the watchdog ends the wait.
+        const finished = diagRef.current.sawFinish || diagRef.current.sawCode;
+        if (finished) {
+          if (pollRef.current) {
+            clearInterval(pollRef.current);
+            pollRef.current = null;
+          }
+          return;
+        }
         clearWatchdog(); // stops this poll + the watchdog
         resetPieces();
         setPhase("idle");
+        setError(CONNECT_COPY.closed);
       }
-    }, 500);
+    };
+    pollRef.current = setInterval(watchPopup, 500);
   }, [sdkState, complete, flow]);
 
   const disconnect = useCallback(async () => {
@@ -803,12 +830,12 @@ function WhatsAppEmbeddedSignupForBusiness({
         ? {
             // One message for both: the api answers a store that is not linked and a store the signed-in user is not a member of with the SAME 404, so a
             // non-member cannot tell a customer's store from a non-customer's.
-            title: "Store not linked, or not your account",
-            body: `${shop} isn’t linked to Peakhour yet, or it belongs to a different Peakhour account than the one you’re signed in with. Complete store setup, or sign in with the account that owns it, then connect WhatsApp from your store’s Connected accounts page.`,
+            title: CONNECT_COPY.notLinkedTitle,
+            body: CONNECT_COPY.notLinked,
           }
         : {
-            title: "Couldn’t verify your store",
-            body: `We couldn’t confirm which workspace ${shop} belongs to. Please try again in a moment.`,
+            title: CONNECT_COPY.cannotCheckTitle,
+            body: CONNECT_COPY.cannotCheck,
           };
     return (
       <Card className="border-warning/40 bg-warning/5">
@@ -823,6 +850,19 @@ function WhatsAppEmbeddedSignupForBusiness({
             </div>
           </div>
         </CardHeader>
+        {target.phase === "error" && (
+          <CardContent>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setTarget({ phase: "resolving" });
+                setResolveTick((n) => n + 1);
+              }}
+            >
+              {CONNECT_COPY.tryAgain}
+            </Button>
+          </CardContent>
+        )}
       </Card>
     );
   }
@@ -832,7 +872,7 @@ function WhatsAppEmbeddedSignupForBusiness({
   const disabled = !configured || sdkState !== "ready" || busy || connectTarget.businessPinned === false;
   // Shop flow must have a resolved target before the button is usable (guards
   // the brief window between mount and the resolver settling).
-  const awaitingTarget = Boolean(shop) && target.phase !== "ok";
+  const awaitingTarget = Boolean(shop) && (target.phase !== "ok" || target.matchesActive === false);
 
   return (
     <Card>
@@ -843,50 +883,60 @@ function WhatsAppEmbeddedSignupForBusiness({
           </span>
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
-              {needsReauth ? "Reconnect WhatsApp" : "Connect WhatsApp"}
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-micro font-medium text-primary">
-                <Sparkles className="size-3" /> Live in a minute
-              </span>
+              {needsReauth ? "Reconnect WhatsApp" : CONNECT_COPY.question}
             </CardTitle>
-            <CardDescription>
-              Connect your WhatsApp Business number to message customers from
-              Peakhour — keep using your WhatsApp Business app alongside, or
-              set up a new number.
-            </CardDescription>
           </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
-        {/* Shop flow: always show WHICH workspace this binds to. When the
-            dashboard's active workspace differs, say so loudly — this is the
-            exact silent mis-bind the resolver exists to prevent. */}
-        {target.phase === "ok" && (
-          <div
-            className={`rounded-md border p-3 text-sm ${
-              target.matchesActive === false
-                ? "border-warning/40 bg-warning/5 text-warning-on-tint"
-                : "border-border bg-muted/40 text-muted-foreground"
-            }`}
-          >
-            {target.matchesActive === false ? (
-              <>
-                WhatsApp will connect to{" "}
-                <strong className="font-medium">
-                  {target.businessName ?? "this store’s workspace"}
-                </strong>{" "}
-                — the workspace this store belongs to. Your dashboard is
-                currently in a different workspace; the connection still binds
-                to the store’s workspace.
-              </>
-            ) : (
-              <>
-                Connecting WhatsApp for{" "}
-                <strong className="font-medium text-foreground">
-                  {target.businessName ?? "this store’s workspace"}
-                </strong>
-                .
-              </>
+        {/* Shop flow: always show WHICH workspace this binds to. When the dashboard's active workspace differs, the card says so and offers the switch:
+            customers would reach the wrong team, so Connect waits until the right business is open. */}
+        {target.phase === "ok" && target.matchesActive === false && (
+          <div role="alert" data-testid="wrong-business" className="space-y-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm text-warning-on-tint">
+            <p>{wrongBusinessText(shop ?? "This store", target.businessName)}</p>
+            {target.businessId && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={switching}
+                onClick={() => {
+                  // Without the session's own switch, the workspace picker is the way (never a Connect that stays off for good).
+                  if (!authSwitch) {
+                    if (onSwitchBusiness) onSwitchBusiness();
+                    else setPickingBusiness(true);
+                    return;
+                  }
+                  setSwitching(true);
+                  let orgChanged = false;
+                  void (async () => {
+                    // A business of another org: the org first, then the business (the org's own pick is not the one the store is under).
+                    if (target.orgId && activeOrgId && target.orgId !== activeOrgId && authSwitchOrg) {
+                      await authSwitchOrg(target.orgId);
+                      orgChanged = true;
+                    }
+                    await authSwitch(target.businessId!, { announce: true });
+                    setResolveTick((n) => n + 1);
+                  })()
+                    .catch(() => {
+                      if (orgChanged) {
+                        // The org switch already reloaded the page's workspace (this card is a new instance): say so where it survives, and where to finish.
+                        toast.error(`We switched to ${target.businessName ? `the workspace of ${target.businessName}` : "this store’s organization"}, but couldn’t open ${target.businessName ?? "its business"}. Choose it under Switch business, then connect again.`);
+                      } else {
+                        setError("We couldn’t switch business. Nothing changed. Try again.");
+                      }
+                    })
+                    .finally(() => setSwitching(false));
+                }}
+              >
+                {switching ? "Switching…" : switchToLabel(target.businessName)}
+              </Button>
             )}
+          </div>
+        )}
+        {target.phase === "ok" && target.matchesActive !== false && (
+          <div className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+            Connects to{" "}
+            <strong className="font-medium text-foreground">{target.businessName ?? "this store’s workspace"}</strong>.
           </div>
         )}
 
@@ -905,9 +955,11 @@ function WhatsAppEmbeddedSignupForBusiness({
                 else setPickingBusiness(true);
               }}
             />
-            {!onSwitchBusiness && <WorkspacePickerDialog open={pickingBusiness} onClose={() => setPickingBusiness(false)} />}
           </div>
         )}
+
+        {/* The picker for every way of opening it: the no-shop line above and the wrong-business card (a host that is itself a modal brings its own). */}
+        {!onSwitchBusiness && <WorkspacePickerDialog open={pickingBusiness} onClose={() => setPickingBusiness(false)} />}
 
         {needsReauth && (
           <p role="alert" className="flex items-start gap-2 text-sm text-warning-on-tint">
@@ -934,18 +986,12 @@ function WhatsAppEmbeddedSignupForBusiness({
             }`}
           >
             <span className="flex items-center gap-2 font-medium text-foreground">
-              I already use the WhatsApp Business app
+              {CONNECT_COPY.appTitle}
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-micro font-medium text-primary">
                 Recommended
               </span>
             </span>
-            <span className="mt-1 block text-muted-foreground">
-              Keep using your app — Peakhour works alongside it on the same
-              number. Make sure the app is up to date and the number has been
-              in use for at least a week. Have your phone handy: you’ll
-              confirm the connection from the WhatsApp Business app during
-              setup.
-            </span>
+            <span className="mt-1 block text-muted-foreground">{CONNECT_COPY.appText}</span>
           </button>
           <button
             type="button"
@@ -958,16 +1004,8 @@ function WhatsAppEmbeddedSignupForBusiness({
                 : "border-border hover:bg-muted/50"
             }`}
           >
-            <span className="block font-medium text-foreground">
-              New or dedicated number
-            </span>
-            <span className="mt-1 block text-muted-foreground">
-              A number that can receive an SMS or call and is{" "}
-              <strong className="font-medium text-foreground">not</strong>{" "}
-              currently active on the WhatsApp or WhatsApp Business app — Meta
-              verifies it in the popup. No account yet? You can create one in
-              the same step.
-            </span>
+            <span className="block font-medium text-foreground">{CONNECT_COPY.newTitle}</span>
+            <span className="mt-1 block text-muted-foreground">{CONNECT_COPY.newText}</span>
           </button>
         </div>
 
@@ -980,10 +1018,11 @@ function WhatsAppEmbeddedSignupForBusiness({
           ) : (
             <>
               <WhatsAppIcon className="size-4" />
-              {needsReauth ? "Reconnect WhatsApp" : "Connect WhatsApp"}
+              {needsReauth ? "Reconnect WhatsApp" : `${CONNECT_COPY.button} · ${CONNECT_COPY.free}`}
             </>
           )}
         </Button>
+        {!busy && <p className="text-sm text-muted-foreground">{CONNECT_COPY.hint}</p>}
 
         {busy && (
           <p className="text-sm text-muted-foreground">
