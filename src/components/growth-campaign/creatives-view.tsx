@@ -88,7 +88,8 @@ function CreativeReview() {
   };
 
   const page = useInfiniteQuery({
-    queryKey: ["growth-creatives", "list", filter.key, platform, source],
+    // ★Keyed by the statuses asked for, not the chip: All and Getting tired ask the same rows and share one list.
+    queryKey: ["growth-creatives", "list", filter.statuses.join(","), platform, source],
     queryFn: ({ pageParam }) =>
       growthApi.listCreatives({
         status: filter.statuses,
@@ -111,11 +112,12 @@ function CreativeReview() {
   const fetchedAt = page.dataUpdatedAt;
   const seeded = useRef<unknown>(null);
   useEffect(() => {
-    if (!firstSummary || seeded.current === firstSummary) return;
+    // ★A summary for a chosen channel or source counts only those rows: the hub and the guardrails card need the whole business, so they are never seeded from it.
+    if (!firstSummary || platform || source || seeded.current === firstSummary) return;
     seeded.current = firstSummary;
     const held = queryClient.getQueryState(CREATIVES_SUMMARY_KEY)?.dataUpdatedAt ?? 0;
     if (fetchedAt > held) queryClient.setQueryData(CREATIVES_SUMMARY_KEY, firstSummary, { updatedAt: fetchedAt });
-  }, [firstSummary, fetchedAt, queryClient]);
+  }, [firstSummary, fetchedAt, queryClient, platform, source]);
 
   const everyone = page.data?.pages.flatMap((p) => p.creatives) ?? [];
   const insights = useCreativeInsights(everyone.map((c) => c.id));

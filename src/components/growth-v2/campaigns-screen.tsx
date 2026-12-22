@@ -24,6 +24,8 @@ import {
   campaignsCsv,
   efficiencyText,
   channelWords,
+  planResultOf,
+  resultHeader,
   GOAL_WORDS,
   filterCampaigns,
   growthWindow,
@@ -94,10 +96,12 @@ export function CampaignsScreen() {
   // Leave the number of rows listed where the other tabs read it, so the badge is the same on every tab.
   const queryClient = useQueryClient();
   const { business } = useAuth();
-  const listedCount = data && drafts.ready ? rows.length : undefined;
+  // Not while the plans waiting for Start could not be read: the number would leave rows out.
+  const listedCount = data && drafts.ready && !drafts.isError ? rows.length : undefined;
   useEffect(() => {
     if (listedCount !== undefined) queryClient.setQueryData(campaignsCountKey(business?._id, gw.key, gw.range), listedCount);
-  }, [listedCount, queryClient, business?._id, gw.key, gw.range]);
+    // Republished on every refetch of the list (the dataUpdatedAt moves), so the strip on the other tabs follows what this page last listed.
+  }, [listedCount, q.dataUpdatedAt, queryClient, business?._id, gw.key, gw.range]);
   const started = useStartedPlans();
   // Campaigns a plan made sit together under the plan; the table keeps every other campaign.
   const { groups, rest: shown } = useMemo(() => groupByPlan(filtered, started.plans), [filtered, started.plans]);
@@ -143,7 +147,7 @@ export function CampaignsScreen() {
           </>
         }
       />
-      <CampaignsTabs counts={data ? { campaigns: rows.length } : undefined} />
+      <CampaignsTabs counts={listedCount !== undefined ? { campaigns: listedCount } : undefined} />
       <AdvertisingDeclarationSection />
       <LinkedInCampaignsNotice />
 
@@ -162,6 +166,7 @@ export function CampaignsScreen() {
             search={{ value: search, onChange: setSearch, placeholder: "Search campaigns" }}
             moreFilters={<MoreFiltersPanel rows={rows} more={more} onMore={setMore} accounts={meta.accounts} account={account} onAccount={setAccount} />}
           />
+          {drafts.isError && <p role="status" className="text-sm text-muted-foreground" data-slot="drafts-failed">Your plans waiting for Start could not be read just now, so they may be missing from this list.</p>}
           {meta.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="meta-live-failed">Some Instagram and Facebook ad accounts could not be read just now, so campaigns made in Meta Ads Manager may be missing from this list.</p>}
           {outside.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="x-outside-failed">Some X ad accounts could not be read just now, so campaigns made outside Peakhour may be missing from this list.</p>}
           <PlanGroups groups={groups} data={data} />
@@ -244,7 +249,8 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
   };
   /** A cell: its text, with the reason as a tooltip and a note for a screen reader when it is a dash. */
   const cell = (c: { text: string; why?: string }) => (c.why ? <span className="text-muted-foreground" title={c.why}>{c.text}<span className="sr-only">. {c.why}</span></span> : c.text);
-  const cells = (c: CampaignRow) => campaignCells(c, planCurrency);
+  const plan = planResultOf(data);
+  const cells = (c: CampaignRow) => campaignCells(c, planCurrency, plan);
   const columns: BreakdownColumn<CampaignRow>[] = [
     {
       key: "name",
@@ -288,9 +294,9 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
       ),
     },
     { key: "sales", header: "Sales", numeric: true, sortValue: (c) => figureValue(c.sales) ?? -1, render: (c) => cell(cells(c).sales) },
-    { key: "orders", header: "Orders", numeric: true, sortValue: (c) => sortApart(c, figureValue(c.orders), figureValue(c.leads)), render: (c) => cell(cells(c).orders) },
+    { key: "orders", header: resultHeader(data), numeric: true, sortValue: (c) => sortApart(c, plan && plan.kind !== "sales" ? figureValue(c.outcomes) : figureValue(c.orders), figureValue(c.leads)), render: (c) => cell(cells(c).orders) },
     { key: "return", header: "Return", numeric: true, sortValue: (c) => figureValue(c.roas) ?? -1, render: (c) => cell(cells(c).ret) },
-    { key: "cost", header: "Cost per result", numeric: true, sortValue: (c) => sortApart(c, figureValue(c.costPerOrder), figureValue(c.costPerLead)), render: (c) => cell(cells(c).cost) },
+    { key: "cost", header: "Cost per result", numeric: true, sortValue: (c) => sortApart(c, plan && plan.kind !== "sales" ? figureValue(c.efficiency) : figureValue(c.costPerOrder), figureValue(c.costPerLead)), render: (c) => cell(cells(c).cost) },
     {
       key: "manage",
       header: "Manage",
@@ -366,7 +372,7 @@ function SpendByChannel({ data, windowWords }: { data: ChannelsResponse; windowW
               </span>
               <span className="text-muted-foreground">
                 {formatMoney(r.spend, r.currency || currency)}
-                {noPlan ? "" : r.roas !== undefined ? ` · ${r.roas.toFixed(1)}×` : ` · ${efficiencyText(data.efficiency.metric, r.efficiency, currency, unit.one)}`}
+                {noPlan ? "" : data.efficiency.metric === "roas" && r.roas !== undefined ? ` · ${r.roas.toFixed(1)}×` : ` · ${efficiencyText(data.efficiency.metric, r.efficiency, currency, unit.one)}`}
               </span>
             </li>
           ))}

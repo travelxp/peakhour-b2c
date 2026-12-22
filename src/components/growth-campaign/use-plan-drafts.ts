@@ -57,10 +57,7 @@ export function useCreatePlan() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (plan: CampaignPlan) => (await planApi.create(plan)).plan,
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: [PLANS_KEY] });
-      void qc.invalidateQueries({ queryKey: ["growth-v2", "campaigns-tab-count"] });
-    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: [PLANS_KEY] }),
   });
 }
 
@@ -71,7 +68,6 @@ export function useSavePlan() {
     mutationFn: async (plan: CampaignPlan) => (await planApi.update(plan)).plan,
     onSuccess: (saved) => {
       void qc.invalidateQueries({ queryKey: [PLANS_KEY], predicate: (q) => q.queryKey[2] === "list" });
-      void qc.invalidateQueries({ queryKey: ["growth-v2", "campaigns-tab-count"] });
       qc.setQueriesData({ queryKey: [PLANS_KEY], predicate: (q) => q.queryKey[2] === "one" && q.queryKey[3] === saved.id }, saved);
     },
   });

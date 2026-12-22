@@ -298,7 +298,7 @@ const dash = (f: Parameters<typeof absentReason>[0]): Cell => ({ text: "–", wh
  * The five result cells of a campaign row, one unit per column: sales in money, orders as a count, return as a multiple, cost per result per order or per lead.
  * A lead campaign shows leads and cost per lead and says "leads, not sales"; it never shows a made-up return or a 0 in sales.
  */
-export function campaignCells(c: CampaignRow, planCurrency: string): { sales: Cell; orders: Cell; ret: Cell; cost: Cell } {
+export function campaignCells(c: CampaignRow, planCurrency: string, plan?: PlanResult): { sales: Cell; orders: Cell; ret: Cell; cost: Cell } {
   // A cost is in the currency the campaign's own spend is in, then the plan's.
   const money = (m: Money | Figure | undefined) => formatMoney(figureValue(m)!, moneyCurrency(m as Money | undefined) || moneyCurrency(c.spend) || planCurrency);
   if (c.waiting) return { sales: { text: "not started" }, orders: { text: "–", why: "Not started yet: nothing has run." }, ret: { text: "–", why: "Not started yet: nothing has run." }, cost: { text: "–", why: "Not started yet: nothing has run." } };
@@ -313,6 +313,16 @@ export function campaignCells(c: CampaignRow, planCurrency: string): { sales: Ce
   }
   const orders = figureValue(c.orders);
   const roas = figureValue(c.roas);
+  // ★The plan counts something other than orders (bookings, calls, installs...): the result columns are THAT, from the campaign's own outcomes and efficiency, never orders.
+  if (plan && plan.kind !== "sales") {
+    const outcomes = figureValue(c.outcomes);
+    return {
+      sales: figureValue(c.sales) === undefined ? dash(c.sales) : { text: money(c.sales) },
+      orders: outcomes === undefined ? dash(c.outcomes) : { text: formatCount(outcomes) },
+      ret: roas === undefined ? dash(c.roas) : { text: `${roas.toFixed(1)}×` },
+      cost: figureValue(c.efficiency) === undefined ? dash(c.efficiency) : { text: efficiencyText(plan.metric, c.efficiency, moneyCurrency(c.spend) || planCurrency, unitFor(plan.kind).one) },
+    };
+  }
   return {
     sales: figureValue(c.sales) === undefined ? dash(c.sales) : { text: money(c.sales) },
     orders: orders === undefined ? dash(c.orders) : { text: formatCount(orders) },
@@ -321,9 +331,35 @@ export function campaignCells(c: CampaignRow, planCurrency: string): { sales: Ce
   };
 }
 
+/** What the plan counts and how it judges it: the result columns follow this. Absent with no plan (every result is then absent anyway). */
+export interface PlanResult { kind: ChannelsResponse["outcome"]["kind"]; metric: ChannelsResponse["efficiency"]["metric"] }
+export function planResultOf(c: Pick<ChannelsResponse, "mandate" | "outcome" | "efficiency">): PlanResult | undefined {
+  return c.mandate === "none" || !c.outcome ? undefined : { kind: c.outcome.kind, metric: c.efficiency?.metric ?? "cost_per_outcome" };
+}
+/** The header of the count column: Orders for a sales plan, otherwise what the plan counts (Bookings, Calls, Installs...). */
+export function resultHeader(c: Pick<ChannelsResponse, "mandate" | "outcome" | "efficiency">): string {
+  const plan = planResultOf(c);
+  if (!plan || plan.kind === "sales") return "Orders";
+  const many = unitFor(plan.kind).many;
+  return `${many.charAt(0).toUpperCase()}${many.slice(1)}`;
+}
+
 /** The Total row: the whole business over the window, from the same figures Home reads (never the sum of the rows, which credit does not split). */
 export function totalCells(c: ChannelsResponse, planCurrency: string): { spend: Cell; sales: Cell; orders: Cell; ret: Cell; cost: Cell } {
   const t = c.totals;
+  const plan = planResultOf(c);
+  if (plan && plan.kind !== "sales") {
+    const outcomes = figureValue(t.outcomes);
+    const m = (x: Money | Figure | undefined) => formatMoney(figureValue(x)!, moneyCurrency(x as Money | undefined) || planCurrency);
+    const roas = figureValue(t.roas);
+    return {
+      spend: figureValue(t.spend) === undefined ? dash(t.spend) : { text: m(t.spend) },
+      sales: figureValue(t.sales) === undefined ? dash(t.sales) : { text: m(t.sales) },
+      orders: outcomes === undefined ? dash(t.outcomes) : { text: formatCount(outcomes) },
+      ret: roas === undefined ? dash(t.roas) : { text: `${roas.toFixed(1)}×` },
+      cost: figureValue(t.efficiency) === undefined ? dash(t.efficiency) : { text: efficiencyText(plan.metric, t.efficiency, moneyCurrency(t.spend) || planCurrency, unitFor(plan.kind).one) },
+    };
+  }
   const money = (m: Money | Figure | undefined) => formatMoney(figureValue(m)!, moneyCurrency(m as Money | undefined) || planCurrency);
   const roas = figureValue(t.roas);
   return {

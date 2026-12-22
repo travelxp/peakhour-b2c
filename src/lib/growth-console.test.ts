@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HomeResponse } from "@/lib/api/growth-v2";
-import { channelWords, campaignCells, campaignsCsv, filterCampaigns, goalsIn, isRunning, planDraftRows, statusGroup, statusTone, growthWindow, homeTiles, moneyCurrency, spendByPlatform, spendCommitment, spendConfirmLabel, spendPace, statusWord, totalCells, windowRangeWords, type CampaignRow } from "./growth-console";
+import { channelWords, planResultOf, resultHeader, campaignCells, campaignsCsv, filterCampaigns, goalsIn, isRunning, planDraftRows, statusGroup, statusTone, growthWindow, homeTiles, moneyCurrency, spendByPlatform, spendCommitment, spendConfirmLabel, spendPace, statusWord, totalCells, windowRangeWords, type CampaignRow } from "./growth-console";
 
 const pacing = (spent: number, ceiling: number, daysInMonth = 30, daysLeft = 20) =>
   ({
@@ -118,6 +118,18 @@ describe("totalCells and the window words", () => {
   it("the whole business, in the plan's currency", () => {
     const t = totalCells({ totals: { spend: { value: 58000, currency: "INR" }, sales: { value: 192400, currency: "INR" }, orders: { value: 118 }, roas: { value: 3.3 }, costPerOrder: { value: 492 }, outcomes: { value: 1 }, efficiency: { value: 1 } } } as never, "INR");
     expect([t.spend.text, t.sales.text, t.orders.text, t.ret.text, t.cost.text]).toEqual(["₹58,000", "₹1,92,400", "118", "3.3×", "₹492 / order"]);
+  });
+  it("a plan that counts bookings: the Total row and each campaign show bookings and cost per booking, in the plan's metric", () => {
+    const data = { outcome: { kind: "bookings" }, efficiency: { metric: "cost_per_outcome" }, totals: { spend: { value: 58000, currency: "INR" }, outcomes: { value: 41 }, efficiency: { value: 1414.6 }, orders: { value: 118 }, costPerOrder: { value: 492 }, roas: { value: 3.3 }, sales: { value: 192400, currency: "INR" } } } as never;
+    const t = totalCells(data, "INR");
+    expect([t.orders.text, t.cost.text]).toEqual(["41", "₹1,415 / booking"]);
+    expect(resultHeader(data)).toBe("Bookings");
+    const plan = planResultOf(data);
+    const k = campaignCells(camp({ outcomes: { value: 7 }, efficiency: { value: 900 }, orders: { value: 99 }, costPerOrder: { value: 1 } }), "INR", plan);
+    expect([k.orders.text, k.cost.text]).toEqual(["7", "₹900 / booking"]);
+    // a return plan shows the multiple, a sales plan keeps orders
+    expect(campaignCells(camp({ outcomes: { value: 7 }, efficiency: { value: 2.5 } }), "INR", { kind: "bookings", metric: "roas" }).cost.text).toBe("2.5×");
+    expect(resultHeader({ outcome: { kind: "sales" }, efficiency: { metric: "cost_per_outcome" } } as never)).toBe("Orders");
   });
   it("the window ends the day before the api's exclusive end", () => {
     expect(windowRangeWords("2026-11-03", "2026-12-01")).toBe("3–30 Nov");

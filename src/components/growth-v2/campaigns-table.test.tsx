@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const h = vi.hoisted(() => ({
   drafts: [] as unknown[],
+  draftsError: false,
   channels: { data: undefined as unknown, isError: false, refetch: vi.fn() },
   integrations: vi.fn(),
   metaAccounts: vi.fn(),
@@ -33,7 +34,7 @@ vi.mock("@/lib/api/tiktok-ads", async (orig) => ({ ...(await orig<typeof import(
 vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
 vi.mock("@/components/ads/advertising-declaration-section", () => ({ AdvertisingDeclarationSection: () => null }));
 vi.mock("@/components/growth-campaign/linkedin-campaign-parts", () => ({ LinkedInCampaignsNotice: () => null }));
-vi.mock("@/components/growth-campaign/use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [] }), usePlanDrafts: () => ({ drafts: h.drafts, ready: true, isError: false, refetch: vi.fn() }) }));
+vi.mock("@/components/growth-campaign/use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [] }), usePlanDrafts: () => ({ drafts: h.drafts, ready: true, isError: h.draftsError, refetch: vi.fn() }) }));
 vi.mock("./campaigns-tabs", () => ({ CampaignsTabs: () => null }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("./lead-form-card", () => ({ LeadFormCard: () => <section data-testid="lead-form-card">LEAD-FORM-CARD</section> }));
@@ -48,6 +49,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   h.drafts = [];
+  h.draftsError = false;
   h.channels = { data: undefined, isError: false, refetch: vi.fn() };
   h.integrations.mockReset().mockResolvedValue({ integrations: [] });
   for (const f of [h.metaAccounts, h.metaCampaigns, h.googleCampaigns, h.linkedinCampaigns, h.xAccounts, h.xCampaigns, h.tiktokCampaigns]) f.mockReset();
@@ -67,6 +69,7 @@ async function mount() {
     );
   });
   for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  return client;
 }
 
 
@@ -122,13 +125,47 @@ describe("The Campaigns table, as drawn", () => {
     for (const part of ["₹58,000", "₹1,92,400", "118", "3.3×", "₹492 / order"]) expect(text).toContain(part);
   });
 
-  it("★Ad spend by channel carries each channel's return, and More filters is always there", async () => {
-    h.channels = { data: { data: DATA, preview: false }, isError: false, refetch: vi.fn() };
+  it("★Ad spend by channel shows the plan's own measure: a return only for a return plan, cost per result otherwise; More filters is always there", async () => {
+    h.channels = { data: { data: { ...DATA, efficiency: { metric: "roas", target: { value: 3 } } }, preview: false }, isError: false, refetch: vi.fn() };
     await mount();
     const card = container.querySelector('[data-slot="spend-by-channel"]')!;
     expect(card.textContent).toContain("₹14,000 · 4.0×");
     expect(card.textContent).toContain("₹8,000 · 2.2×");
     expect([...container.querySelectorAll("button")].some((b) => b.textContent === "More filters")).toBe(true);
+  });
+
+  it("★a cost-per-result plan shows cost per result in each channel, never a return it did not ask for", async () => {
+    h.channels = { data: { data: DATA, preview: false }, isError: false, refetch: vi.fn() };
+    await mount();
+    const card = container.querySelector('[data-slot="spend-by-channel"]')!;
+    expect(card.textContent).toContain("₹14,000 · ₹388 / order");
+    expect(card.textContent).not.toContain("4.0×");
+  });
+
+  it("★a bookings plan's table and Total row count bookings and cost per booking, not orders", async () => {
+    const bookings = { ...DATA, outcome: { kind: "bookings", label: "bookings", optimizeFor: "count" }, totals: { ...DATA.totals, outcomes: { value: 41 }, efficiency: { value: 1400 } } };
+    h.channels = { data: { data: bookings, preview: false }, isError: false, refetch: vi.fn() };
+    await mount();
+    const head = [...container.querySelectorAll("th")].map((t) => t.textContent);
+    expect(head).toContain("Bookings");
+    expect(head).not.toContain("Orders");
+    const text = container.querySelector('[data-slot="breakdown-total"]')!.textContent!.replace(/\s+/g, " ");
+    expect(text).toContain("41");
+    expect(text).toContain("₹1,400 / booking");
+    expect(text).not.toContain("/ order");
+  });
+
+  it("★the number the other tabs show is published from the list, and not while the plans waiting for Start could not be read", async () => {
+    h.channels = { data: { data: DATA, preview: false }, isError: false, refetch: vi.fn() };
+    const ok = await mount();
+    expect(ok.getQueriesData({ queryKey: ["growth-v2", "campaigns-tab-count"] }).map(([, v]) => v)).toEqual([3]);
+    expect(container.querySelector('[data-slot="drafts-failed"]')).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.draftsError = true;
+    const bad = await mount();
+    expect(bad.getQueriesData({ queryKey: ["growth-v2", "campaigns-tab-count"] })).toEqual([]);
+    expect(container.querySelector('[data-slot="drafts-failed"]')!.textContent).toContain("could not be read");
   });
 
   it("a business with no Growth plan sees its campaigns with dashes that say why, not a 0", async () => {
