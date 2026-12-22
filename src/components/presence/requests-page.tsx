@@ -19,7 +19,7 @@ import { useListingQuery } from "@/hooks/use-presence-listing";
 import { useLocale } from "@/hooks/use-locale";
 import { useNow } from "@/hooks/use-now";
 import type { PresenceScope } from "@/hooks/use-presence-scope";
-import { capabilityFor, errorWords, fieldTitle, requestGroups, requestStatus, requestSteps, shortChange, type ChangeCardData, type NetworkChangedItem, type RequestGroupId } from "@/lib/presence-edit";
+import { capabilityFor, errorWords, fieldTitle, requestGroups, requestStatus, requestSteps, shortChange, standSteps, type ChangeCardData, type NetworkChangedItem, type RequestGroupId } from "@/lib/presence-edit";
 import { primaryEntry } from "@/lib/presence-panels";
 import { REQUEST_GROUP_ORDER, REQUEST_GROUP_TONE, diffRows, requestGroupLabel, requestGroupOf, requestRowStatus, requestWho } from "@/lib/presence-console";
 
@@ -188,6 +188,17 @@ function Body({ scope }: { scope: PresenceScope }) {
                       </Button>
                     ) : null}
                   </div>
+                </section>
+                <section aria-label="Where this stands" className="flex flex-col gap-2 rounded-lg border bg-card p-4">
+                  <h2 className="text-base font-semibold">Where this stands</h2>
+                  <ol className="flex flex-col divide-y text-sm">
+                    {standSteps(r.c, groupOf(r), label, (iso) => formatDateTime(iso)).map((st) => (
+                      <li key={st.title} className="flex items-start justify-between gap-3 py-2 first:pt-0 last:pb-0">
+                        <span className="min-w-0"><b className="block font-medium">{st.title}</b>{st.note ? <span className="block text-micro text-muted-foreground">{st.note}</span> : null}</span>
+                        <StatusPill tone={st.pill === "Done" ? "ok" : st.pill === "Waiting on you" ? "high" : st.pill === "Not sent" ? "med" : "info"}>{st.pill}</StatusPill>
+                      </li>
+                    ))}
+                  </ol>
                 </section>
                 <section aria-label="History" className="flex flex-col gap-2 rounded-lg border bg-card p-4">
                   <h2 className="text-base font-semibold">History</h2>

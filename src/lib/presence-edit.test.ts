@@ -43,6 +43,7 @@ import {
   requestGroups,
   groupByStage,
   requestSteps,
+  standSteps,
   requestStatus,
   shortChange,
   type CapabilitiesResponse,
@@ -917,6 +918,17 @@ describe("the requests list (GBP L4)", () => {
       const noted = row("n", "submitted", { submittedAt: "2026-11-10T10:42:00.000Z", liveCheck: { checkedAt: ago(0), outcome: "pending", note: "Testnet is still processing" } });
       expect(requestStatus(noted, "Testnet", undefined, null, { when, now: NOW }).reason).toBe("Sent <11-10T10:42>. Testnet is still processing. We check again within the hour.");
       expect(requestSteps(change({ createdAt: "garbage", submittedAt: "also bad" }), "Testnet", when)).toEqual([]);
+    });
+
+    it("Where this stands: four stops, each with where the change is, and a change that never went is Not sent at the stop it stopped at", () => {
+      const c = change({ createdAt: "2026-11-10T08:00:00.000Z", preparedBy: "peakhour", approvedBy: { kind: "person", userId: "u1", at: "2026-11-10T09:00:00.000Z" } });
+      const pills = (g: Parameters<typeof standSteps>[1], over: Partial<ChangeCardData> = {}) => standSteps({ ...c, ...over }, g, "Testnet", when).map((s) => s.pill);
+      expect(standSteps(c, "needs_you", "Testnet", when).map((s) => s.title)).toEqual(["Prepared by Peakhour", "Your approval", "With Testnet", "Live on Search and Maps"]);
+      expect(pills("needs_you")).toEqual(["Done", "Waiting on you", "After approval", "After Google"]);
+      expect(pills("with_network", { submittedAt: "2026-11-10T10:00:00.000Z" })).toEqual(["Done", "Done", "With Google", "After Google"]);
+      expect(pills("live", { submittedAt: "2026-11-10T10:00:00.000Z", liveAt: "2026-11-10T10:55:00.000Z" })).toEqual(["Done", "Done", "Done", "Done"]);
+      expect(pills("not_sent")).toEqual(["Done", "Not sent", "Not sent", "Not sent"]);
+      expect(standSteps(c, "with_network", "Testnet", when)[1]!.note).toBe("<11-10T09:00>");
     });
 
     it("draws only the steps that happened", () => {

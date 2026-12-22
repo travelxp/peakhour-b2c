@@ -1,5 +1,6 @@
 "use client";
 
+import { XRowPrice } from "@/components/integrations/x-posting-card";
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -133,6 +134,7 @@ export function IntegrationRow({
         <div className="min-w-0 flex-1 basis-48">
           <p className="truncate text-sm font-semibold leading-snug">{name}</p>
           <p className={`text-xs leading-snug ${isRecoverable && integration.lastError ? "text-destructive" : "text-muted-foreground"} line-clamp-2`}>{detail}</p>
+          {integration.provider === "x" && integration.connected ? <XRowPrice /> : null}
           {!integration.connected && !isRecoverable && integration.grantNote ? (
             // What THIS row's connect asks Meta for: only beside a button that connects.
             <p className="mt-0.5 text-micro text-muted-foreground">{integration.grantNote}</p>

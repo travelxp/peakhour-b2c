@@ -715,6 +715,48 @@ export function requestSteps(c: Pick<ChangeCardData, "status" | "createdAt" | "s
   return steps;
 }
 
+export interface StandStep {
+  title: string;
+  note: string | null;
+  pill: "Done" | "Waiting on you" | "After approval" | "After Google" | "With Google" | "Not sent";
+}
+
+/**
+ * "Where this stands" (Presence > Requests): the four stops a change passes, each with where it is. Prepared by Peakhour, Your approval, With Google, Live on Search and Maps.
+ * Built only from what the api holds (group, times, who prepared and approved it): a stop is "Done" only when its time or its group says so, and a change that
+ * never went (declined, expired, failed) says "Not sent" at the stop it stopped at, never a later stop as done. Times are formatted by the caller in the business zone.
+ */
+export function standSteps(
+  c: Pick<ChangeCardData, "createdAt" | "preparedBy" | "approvedBy" | "submittedAt" | "liveAt" | "status">,
+  group: RequestGroupId,
+  label: string,
+  when: (iso: string) => string,
+): StandStep[] {
+  const real = (t: string | null | undefined): t is string => !!t && !Number.isNaN(Date.parse(t));
+  const by = c.preparedBy === "peakhour" ? "Prepared by Peakhour" : c.preparedBy === "assistant" ? "Prepared by the assistant" : "Prepared";
+  const prepared: StandStep = { title: by, note: real(c.createdAt) ? when(c.createdAt) : null, pill: "Done" };
+  const approvedAt = c.approvedBy && real(c.approvedBy.at) ? c.approvedBy.at : null;
+  const sent = real(c.submittedAt) || group === "with_network" || group === "live" || group === "network_changed";
+  const approval: StandStep =
+    group === "needs_you"
+      ? { title: "Your approval", note: null, pill: "Waiting on you" }
+      : sent
+        ? { title: "Your approval", note: approvedAt ? when(approvedAt) : null, pill: "Done" }
+        : { title: "Your approval", note: null, pill: "Not sent" };
+  const googleDone = group === "live" || group === "network_changed";
+  const withNetwork: StandStep = {
+    title: `With ${label}`,
+    note: `${label} checks some changes before it shows them`,
+    pill: googleDone ? "Done" : group === "with_network" ? "With Google" : group === "needs_you" ? "After approval" : "Not sent",
+  };
+  const live: StandStep = {
+    title: `Live on Search and Maps`,
+    note: "Then we compare calls and directions before and after",
+    pill: googleDone ? "Done" : group === "with_network" || group === "needs_you" ? "After Google" : "Not sent",
+  };
+  return [prepared, approval, withNetwork, live];
+}
+
 /** A short "before → after" for a row: each side on one line, cut where long. */
 export function shortChange(field: string, before: unknown, after: unknown): string {
   const say = (v: unknown) => {

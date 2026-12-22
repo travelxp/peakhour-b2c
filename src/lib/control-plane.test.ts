@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   ROUTING_CHANNELS,
   assignableMembers,
+  codeSentLine,
   assignmentInputFor,
   buildChannelRows,
   buildDomainRows,
@@ -950,5 +951,18 @@ describe("hasLiveNumber — a revoked row is history, not a number", () => {
 
   it("is false for somebody with no rows at all", () => {
     expect(hasLiveNumber([])).toBe(false);
+  });
+});
+
+describe("codeSentLine", () => {
+  it("names when the code went out, in the business zone", () => {
+    expect(codeSentLine("2026-12-02T04:32:00.000Z", "Asia/Kolkata")).toBe("code sent 10:02 am");
+    expect(codeSentLine("2026-12-02T04:32:00.000Z", "America/New_York")).toBe("code sent 11:32 pm");
+  });
+  it("says nothing without a time, a valid time, or a zone", () => {
+    expect(codeSentLine(null, "Asia/Kolkata")).toBeNull();
+    expect(codeSentLine("not a date", "Asia/Kolkata")).toBeNull();
+    expect(codeSentLine("2026-12-02T04:32:00.000Z", null)).toBeNull();
+    expect(codeSentLine("2026-12-02T04:32:00.000Z", "Not/AZone")).toBeNull();
   });
 });

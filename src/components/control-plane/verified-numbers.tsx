@@ -48,6 +48,7 @@ import type { TeamMember } from "@/lib/auth";
 import {
   assignableMembers,
   codeCountdown,
+  codeSentLine,
   contactHolders,
   contactsFor,
   describeQuietHours,
@@ -64,6 +65,7 @@ import {
   useRevokeContact,
   useVerifyContact,
 } from "@/hooks/use-control-plane";
+import { useBusinessZone } from "@/hooks/use-business-zone";
 import { PreferencesDialog } from "./preferences-dialog";
 
 /**
@@ -182,6 +184,7 @@ export function VerifiedNumbers({
 
   const register = useRegisterContact();
   const resend = useResendCode();
+  const zone = useBusinessZone();
   const verify = useVerifyContact();
   const revoke = useRevokeContact();
 
@@ -327,6 +330,9 @@ export function VerifiedNumbers({
                     {formatWaId(contact.waId)}
                   </span>
                   <StatusBadge contact={contact} now={now} />
+                  {contact.status === "pending" && codeSentLine(contact.codeSentAt, zone) && (
+                    <span className="text-xs text-muted-foreground">{codeSentLine(contact.codeSentAt, zone)}</span>
+                  )}
                   {contact.locale && (
                     <Badge variant="outline">{contact.locale}</Badge>
                   )}
@@ -392,6 +398,24 @@ export function VerifiedNumbers({
                         Preferences
                       </Button>
                     )}
+                    {isAdmin && contact.status === "pending" && (
+                      // ★drawn as a visible "Send again" on the pending row, not hidden in the menu; the api's own cooldown and limit answer in the toast
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={resend.isPending}
+                        onClick={async () => {
+                          try {
+                            await resend.mutateAsync(contact.id);
+                            toast.success("Code sent again.");
+                          } catch (err) {
+                            say(err, "Could not resend the code.");
+                          }
+                        }}
+                      >
+                        Send again
+                      </Button>
+                    )}
                     {isAdmin && contact.status !== "revoked" && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -404,20 +428,6 @@ export function VerifiedNumbers({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          {contact.status === "pending" && (
-                            <DropdownMenuItem
-                              onClick={async () => {
-                                try {
-                                  await resend.mutateAsync(contact.id);
-                                  toast.success("Code sent again.");
-                                } catch (err) {
-                                  say(err, "Could not resend the code.");
-                                }
-                              }}
-                            >
-                              Send again
-                            </DropdownMenuItem>
-                          )}
                           <ConfirmDialog
                             trigger={
                               <DropdownMenuItem

@@ -340,6 +340,22 @@ export function registrationInputFor(
  * controls. 🚫Clamping to "0:00" would leave the page inviting somebody to type
  * a code the api will refuse.
  */
+/**
+ * "code sent 10:02 am" for a number waiting for its code: the time the code went out, in the BUSINESS time zone (never the browser's).
+ * Null when the api sent no time or the zone is not known yet, so the row says nothing rather than a time in the wrong zone.
+ */
+export function codeSentLine(codeSentAt: string | null, zone: string | null | undefined): string | null {
+  if (!codeSentAt || !zone) return null;
+  const at = new Date(codeSentAt);
+  if (Number.isNaN(at.getTime())) return null;
+  try {
+    const t = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: zone }).format(at);
+    return `code sent ${t.replace(/\s?(AM|PM)$/, (_, m: string) => ` ${m.toLowerCase()}`)}`;
+  } catch {
+    return null;
+  }
+}
+
 export function codeCountdown(
   codeExpiresAt: string | null,
   now: number = Date.now(),
