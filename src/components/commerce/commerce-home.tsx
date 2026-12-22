@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { Boxes, Percent, Star } from "lucide-react";
+import { Banknote, Boxes, Percent, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { useWindow } from "@/components/console/window-picker";
@@ -20,6 +20,7 @@ import { useSalesWindow, useSyncStatus } from "@/hooks/use-commerce-console";
 import { sharePct, tileDeltaOf, windowWords, type OwnerPart, type SalesWindow } from "@/lib/api/commerce-console";
 import { useCommerceActivity } from "@/hooks/use-commerce-activity";
 import { useCommerceCatalog } from "@/hooks/use-commerce-catalog";
+import { useCodOnHold } from "@/hooks/use-commerce-cod-orders";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
 import { useOffers } from "@/hooks/use-commerce-offers";
 import { useCommerceRecommendations, useDecideRecommendation, type Recommendation } from "@/hooks/use-commerce-recommendations";
@@ -27,7 +28,7 @@ import { useReviewsList } from "@/hooks/use-commerce-reputation";
 import { useWaOverview } from "@/hooks/use-wa-marketing";
 import { agentLabel } from "@/lib/commerce-agents";
 import { statusMeta } from "@/lib/commerce-action-status";
-import { listingBand, needsYouHeader } from "@/lib/commerce-console";
+import { codOnHoldRow, listingBand, needsYouHeader } from "@/lib/commerce-console";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 
@@ -83,11 +84,15 @@ function NeedsYouCard() {
   const reviewsCapped = reviews.data?.total === undefined && pageWaiting >= 20;
 
   // by kind from the api's counts of the WHOLE list, never the one page shown; each read keeps its own state (pending, failed, answered)
+  // cash-on-delivery orders on hold: its own read, so its failure never empties the rest (a failed read is said, never shown as none)
+  const codQ = useCodOnHold();
+  const codRow = codQ.data?.connected ? codOnHoldRow(codQ.data.rows, codQ.data.atLeast, Date.now()) : null;
   const totals = recs.data?.totalsByKind;
   const head = needsYouHeader(
     recs.isError ? { state: "error" } : recs.isPending ? { state: "pending" } : { state: "ok", total: recs.data?.total ?? 0, ...(totals ? { kinds: totals } : {}) },
     reviews.isError ? { state: "error" } : reviews.isLoading ? { state: "pending" } : { state: "ok", count: waiting, ...(reviewsCapped ? { atLeast: true } : {}) },
     offers.isError ? { state: "error" } : offers.isLoading ? { state: "pending" } : { state: "ok", count: offerCount },
+    codQ.isError ? { state: "error" } : codQ.isLoading ? { state: "pending" } : { state: "ok", count: codRow?.count ?? 0, ...(codRow?.atLeast ? { atLeast: true } : {}) },
   );
   const summary = head.text;
 
@@ -99,6 +104,7 @@ function NeedsYouCard() {
           {summary}
           {head.reviewsFailed && <> <Button size="xs" variant="outline" onClick={() => void reviews.refetch()}>Try again</Button></>}
           {head.offersFailed && <> <Button size="xs" variant="outline" onClick={() => void offers.refetch()}>Try again</Button></>}
+          {head.codFailed && <> <Button size="xs" variant="outline" onClick={() => void codQ.refetch()}>Try again</Button></>}
           {" · "}<Link href={items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
         </span>
       </div>
@@ -106,7 +112,7 @@ function NeedsYouCard() {
         <LoadingState shape="list" label="Loading what is waiting for you" className="[&>div]:border-0 [&>div]:p-0" />
       ) : recs.isError ? (
         <ErrorState what="what is waiting for you" reason="This is a problem reading it, not an empty list." onRetry={() => void recs.refetch()} />
-      ) : items.length === 0 && waiting === 0 && offerCount === 0 && !reviews.isError ? (
+      ) : items.length === 0 && waiting === 0 && offerCount === 0 && !codRow && !codQ.isError && !reviews.isError ? (
         <p className="py-2 text-sm text-muted-foreground">Nothing is waiting on you. Peakhour adds price tests, restocks and review replies here when it finds them.</p>
       ) : (
         <ul className="flex flex-col">
@@ -129,6 +135,16 @@ function NeedsYouCard() {
               <span aria-hidden className="grid size-7 flex-none place-items-center rounded-md bg-muted"><Percent className="size-3.5" /></span>
               <span className="flex min-w-44 flex-1 flex-col gap-px"><span className="font-semibold">{offerCount} offer {offerCount === 1 ? "idea is" : "ideas are"} waiting for a yes</span></span>
               <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/offers">Open Offers</Link></Button>
+            </li>
+          )}
+          {codRow && (
+            <li className="flex flex-wrap items-center gap-2.5 border-t py-2 text-sm first:border-t-0">
+              <span aria-hidden className="grid size-7 flex-none place-items-center rounded-md bg-muted"><Banknote className="size-3.5" /></span>
+              <span className="flex min-w-44 flex-1 flex-col gap-px">
+                <span className="font-semibold">{codRow.count}{codRow.atLeast ? "+" : ""} cash-on-delivery {codRow.count === 1 && !codRow.atLeast ? "order" : "orders"} on hold</span>
+                <span className="text-micro text-muted-foreground">No reply to the WhatsApp confirmation, or the shopper asked a question{codRow.oldest ? ` · oldest ${codRow.oldest}` : ""}</span>
+              </span>
+              <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/orders">Open Orders</Link></Button>
             </li>
           )}
           {waiting > 0 && (

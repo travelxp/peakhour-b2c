@@ -228,20 +228,45 @@ export type NeedsRecs =
  * a failed reviews read says "couldn't read reviews" (the caller offers a retry) instead of dropping them or saying "Nothing waiting"; a failed offers read adds
  * "couldn't read offers" (the Offers row below is missing then; the offer count itself comes from the recommendations read).
  */
-export function needsYouHeader(recs: NeedsRecs, reviews: NeedsRead, offers: NeedsRead): { text: string; reviewsFailed: boolean; offersFailed: boolean } {
+export function needsYouHeader(recs: NeedsRecs, reviews: NeedsRead, offers: NeedsRead, cod: NeedsRead = { state: "ok", count: 0 }): { text: string; reviewsFailed: boolean; offersFailed: boolean; codFailed: boolean } {
+  const codFailed = cod.state === "error";
   const reviewsFailed = reviews.state === "error";
   const offersFailed = offers.state === "error";
-  if (recs.state === "error") return { text: "?", reviewsFailed, offersFailed };
-  if (recs.state === "pending" || reviews.state === "pending") return { text: "…", reviewsFailed: false, offersFailed: false };
+  if (recs.state === "error") return { text: "?", reviewsFailed, offersFailed, codFailed };
+  if (recs.state === "pending" || reviews.state === "pending") return { text: "…", reviewsFailed: false, offersFailed: false, codFailed: false };
   const part = (n: number, one: string, many: string) => (n > 0 ? `${n} ${n === 1 ? one : many}` : null);
   const kinds = recs.kinds;
   const parts: Array<string | null> = [
     ...(kinds
       ? [part(kinds.price, "price test", "price tests"), part(kinds.other, "stock or listing job", "stock or listing jobs"), part(kinds.offer, "offer idea", "offer ideas")]
       : [part(recs.total, "to decide", "to decide")]),
+    cod.state === "ok" ? part(cod.count, "COD order", "COD orders") : null,
     reviews.state === "ok" ? (reviews.count > 0 ? `${reviews.count}${reviews.atLeast ? "+" : ""} ${reviews.count === 1 && !reviews.atLeast ? "review" : "reviews"}` : null) : "couldn't read reviews",
     offersFailed ? "couldn't read offers" : null,
+    codFailed ? "couldn't read COD orders" : null,
   ];
   const text = parts.filter((x): x is string => x !== null).join(" · ");
-  return { text: text || "Nothing waiting", reviewsFailed, offersFailed };
+  return { text: text || "Nothing waiting", reviewsFailed, offersFailed, codFailed };
+}
+
+/**
+ * The cash-on-delivery row of Needs you: how many orders are on hold and how long the oldest has waited (from when it was placed, in hours up to two days, then days).
+ * `null` is no row: nothing is on hold. `atLeast` is the api's flag that more are held than it listed ("3+"); an order with no usable time adds to the count and not to "oldest".
+ */
+export function codOnHoldRow(rows: ReadonlyArray<{ placedAt: string | null }>, atLeast: boolean, now: number): { count: number; atLeast: boolean; oldest: string | null } | null {
+  if (rows.length === 0) return null;
+  const times = rows.map((r) => (r.placedAt ? Date.parse(r.placedAt) : Number.NaN)).filter((t) => !Number.isNaN(t) && t <= now);
+  let oldest: string | null = null;
+  if (times.length > 0) {
+    const hours = Math.max(1, Math.floor((now - Math.min(...times)) / 3_600_000));
+    oldest = hours < 48 ? `${hours} ${hours === 1 ? "hour" : "hours"}` : `${Math.floor(hours / 24)} days`;
+  }
+  return { count: rows.length, atLeast, oldest };
+}
+
+/** The "was" price shown beside a price: only a compare-at that is really above the price (the api checks this too; an older or odd value never shows). */
+export function wasPriceLabel(item: { priceMinor: number | null; compareAtMinor?: number | null; currency: string | null }, money: (minor: number | null, currency: string | null) => string): string | null {
+  const was = item.compareAtMinor;
+  if (typeof was !== "number" || item.priceMinor === null || was <= item.priceMinor) return null;
+  return money(was, item.currency);
 }

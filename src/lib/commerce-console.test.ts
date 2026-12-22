@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   consolePriceOf,
   needsYouHeader,
+  codOnHoldRow,
+  wasPriceLabel,
   coverWords,
   filterProducts,
   filterPromos,
@@ -185,11 +187,46 @@ describe("the Commerce Needs you header", () => {
   });
   it("a failed reviews read says so and flags a retry; it is never dropped or read as nothing", () => {
     const h = needsYouHeader({ state: "ok", total: 0, kinds: { price: 0, offer: 0, other: 0 } }, { state: "error" }, ok(0));
-    expect(h).toEqual({ text: "couldn't read reviews", reviewsFailed: true, offersFailed: false });
+    expect(h).toEqual({ text: "couldn't read reviews", reviewsFailed: true, offersFailed: false, codFailed: false });
   });
   it("a failed offers read says so and flags a retry; the offer count still comes from the recommendations", () => {
     const h = needsYouHeader(recs, ok(0), { state: "error" });
     expect(h.text).toBe("2 price tests · 6 stock or listing jobs · 1 offer idea · couldn't read offers");
     expect(h.offersFailed).toBe(true);
+  });
+});
+
+describe("cash-on-delivery on hold in Needs you", () => {
+  const NOW = Date.parse("2026-12-23T12:00:00Z");
+  const at = (hoursAgo: number) => ({ placedAt: new Date(NOW - hoursAgo * 3_600_000).toISOString() });
+  it("is no row when nothing is on hold", () => {
+    expect(codOnHoldRow([], false, NOW)).toBeNull();
+  });
+  it("counts the orders and says how long the oldest has waited, in hours then days", () => {
+    expect(codOnHoldRow([at(1), at(5), at(2)], false, NOW)).toEqual({ count: 3, atLeast: false, oldest: "5 hours" });
+    expect(codOnHoldRow([at(0.2)], false, NOW)).toEqual({ count: 1, atLeast: false, oldest: "1 hour" });
+    expect(codOnHoldRow([at(72)], false, NOW)?.oldest).toBe("3 days");
+  });
+  it("an order with no usable time counts but never sets 'oldest'; the api's more-than-listed flag is kept", () => {
+    expect(codOnHoldRow([{ placedAt: null }, { placedAt: "garbage" }], true, NOW)).toEqual({ count: 2, atLeast: true, oldest: null });
+  });
+  it("the header counts COD orders; a failed COD read says so and is never a zero", () => {
+    const ok = (n: number) => ({ state: "ok" as const, count: n });
+    const recs = { state: "ok" as const, total: 0, kinds: { price: 0, offer: 0, other: 0 } };
+    expect(needsYouHeader(recs, ok(4), ok(0), ok(3)).text).toBe("3 COD orders · 4 reviews");
+    const failed = needsYouHeader(recs, ok(4), ok(0), { state: "error" });
+    expect(failed.text).toBe("4 reviews · couldn't read COD orders");
+    expect(failed.codFailed).toBe(true);
+  });
+});
+
+describe("wasPriceLabel", () => {
+  const money = (m: number | null) => `₹${m}`;
+  it("shows a compare-at only when it is above the price", () => {
+    expect(wasPriceLabel({ priceMinor: 16200, compareAtMinor: 19000, currency: "INR" }, money)).toBe("₹19000");
+    expect(wasPriceLabel({ priceMinor: 16200, compareAtMinor: 16200, currency: "INR" }, money)).toBeNull();
+    expect(wasPriceLabel({ priceMinor: 16200, compareAtMinor: null, currency: "INR" }, money)).toBeNull();
+    expect(wasPriceLabel({ priceMinor: 16200, currency: "INR" }, money)).toBeNull();
+    expect(wasPriceLabel({ priceMinor: null, compareAtMinor: 100, currency: "INR" }, money)).toBeNull();
   });
 });
