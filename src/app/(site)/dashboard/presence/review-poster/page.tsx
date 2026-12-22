@@ -1,17 +1,10 @@
-import type { Metadata } from "next";
-import { FeatureGate } from "@/components/upgrade/feature-gate";
-import { ReviewPoster } from "@/components/presence/review-poster";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "Review poster",
-};
-
-/** The printable A4 review poster. Gated on `presence.nav` like the rest of Presence. */
+/** The QR poster is part of Presence › Reviews now (`?poster=1` is the printable sheet). The old address keeps working, with its location and network. */
 export default async function ReviewPosterPage({ searchParams }: { searchParams: Promise<{ location?: string | string[]; network?: string | string[] }> }) {
   const { location, network } = await searchParams;
-  return (
-    <FeatureGate feature="presence.nav" featureName="Presence" mode="hide">
-      <ReviewPoster location={typeof location === "string" ? location : undefined} network={typeof network === "string" ? network : undefined} />
-    </FeatureGate>
-  );
+  const q = new URLSearchParams({ poster: "1" });
+  if (typeof location === "string") q.set("location", location);
+  if (typeof network === "string") q.set("network", network);
+  redirect(`/dashboard/presence/reviews?${q.toString()}`);
 }

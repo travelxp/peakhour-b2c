@@ -100,9 +100,9 @@ describe("Add space: choose", () => {
     expect(out).not.toContain("Peaks a month");
   });
 
-  it("always carries the note that dollar amounts are about, at the list price, and that usage is never charged", () => {
+  it("always carries the note that usage is never charged, and no dollar figure", () => {
     const out = panel(usage());
-    expect(out).toContain("about, at the list price of $1 per 1,000 Peaks");
+    expect(out).not.toMatch(/\$|list price/);
     expect(out).toContain("Nothing is charged for the space you use");
   });
 });
@@ -197,13 +197,13 @@ describe("the meter and the Peaks page line", () => {
 describe("Add space with no active plan (A1)", () => {
   it("says no active plan with the plan link, and no price, shortfall or top-up", () => {
     const out = panel(usage(), { noPlan: true, balance: null });
-    expect(out).toContain("No active plan. Choose a plan to resume.");
+    expect(out).toContain("No active subscription. Choose a subscription to resume.");
     expect(out).toContain('href="/dashboard/settings/billing"');
     expect(out).not.toMatch(/Top up|more Peaks|Your Peaks:|Continue/);
   });
   it("keeps 'Your packs' with their Cancel: only the Choose-a-pack part becomes the no-plan line", () => {
     const out = panel(usage({ packs: [owned()] }), { noPlan: true, balance: null });
-    expect(out).toContain("No active plan. Choose a plan to resume.");
+    expect(out).toContain("No active subscription. Choose a subscription to resume.");
     expect(out).toContain("Your packs");
     expect(out).toContain("Cancel");
     expect(out).not.toContain("Choose a pack");

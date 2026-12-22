@@ -15,7 +15,7 @@ describe("the cap banner with no active plan (A1)", () => {
   it("says no active plan with the plan link, and never a limit or a reset date", () => {
     h.balance = { ...base, state: "no_plan" }; // no resetAt, no windowStartAt
     const html = renderToStaticMarkup(<CreditCapBanner />);
-    expect(html).toContain("No active plan. Choose a plan to resume.");
+    expect(html).toContain("No active subscription. Choose a subscription to resume.");
     expect(html).toContain('href="/dashboard/settings/billing"');
     expect(html).not.toMatch(/limit reached|Invalid Date|until/i);
   });
@@ -37,11 +37,11 @@ describe("the cap banner sentences, exactly (A1)", () => {
 
   it("hard cap, with a reset date: names the date", () => {
     h.balance = { ...spent, resetAt: "2026-09-12T06:19:00Z", windowStartAt: "2026-08-04T00:00:00Z" };
-    expect(text(renderToStaticMarkup(<CreditCapBanner />))).toMatch(/Monthly Peaks limit reached\. Your store's assistant is not answering shoppers, and new AI work will not start, until [^.]+. Buy Peaks to resume immediately\./);
+    expect(text(renderToStaticMarkup(<CreditCapBanner />))).toMatch(/Monthly Peaks limit reached\. Your store's assistant is not answering shoppers, and new work will not start, until [^.]+. Buy Peaks to resume immediately\./);
   });
   it("hard cap, with NO reset date: the clause is dropped, with no stray comma or placeholder", () => {
     h.balance = { ...spent };
-    expect(text(renderToStaticMarkup(<CreditCapBanner />))).toContain("Monthly Peaks limit reached. Your store's assistant is not answering shoppers, and new AI work will not start. Buy Peaks to resume immediately.");
+    expect(text(renderToStaticMarkup(<CreditCapBanner />))).toContain("Monthly Peaks limit reached. Your store's assistant is not answering shoppers, and new work will not start. Buy Peaks to resume immediately.");
   });
   it("soft cap with NO reset date: the 'Resets on' clause is dropped", () => {
     h.balance = { ...spent, blocked: false, used: 4600 };

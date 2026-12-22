@@ -22,8 +22,8 @@ describe("a refusal always has its next step (spec 4.2)", () => {
     expect(html).toContain("A plain sentence.");
   });
   it("A1: no active plan: Choose a plan, linking to the plan page, and never Add Peaks", () => {
-    const html = note({ action: "choose_plan", text: "No active plan. Choose a plan to resume." });
-    expect(html).toContain("Choose a plan");
+    const html = note({ action: "choose_plan", text: "No active subscription. Choose a subscription to resume." });
+    expect(html).toContain("Choose a subscription");
     expect(html).toContain('href="/dashboard/settings/billing"');
     expect(html).not.toContain("/dashboard/peaks");
   });

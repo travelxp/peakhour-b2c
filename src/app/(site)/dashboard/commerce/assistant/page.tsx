@@ -1,24 +1,34 @@
 import type { Metadata } from "next";
-import { CommerceAssistantPreview } from "@/components/commerce/assistant-preview";
-import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
+import Link from "next/link";
+import { AssistantPage } from "@/components/commerce/assistant-page";
+import { AssistantPageDescription } from "@/components/commerce/assistant-page-description";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { Button } from "@/components/ui/button";
+import { WhenStore } from "@/components/commerce/store-required";
 
 export const metadata: Metadata = {
   title: "Shopper assistant · Commerce",
 };
 
 /**
- * Commerce → Assistant preview (shopify-app-submission-plan.md §S5).
- * Try the catalog-grounded WhatsApp assistant against your connected store's
- * real catalog, right from the dashboard — no live WhatsApp number needed.
+ * Commerce › Shopper assistant. Five tabs kept in the address: Try it, Answers, Left to confirm, Knowledge base, Where it's on.
+ * The old Knowledge base route opens the Knowledge base tab. The reporting window is the last 30 days (no picker).
  */
-export default function CommerceAssistantPreviewPage() {
+export default function Page() {
   return (
     <PageShell width="standard">
       <PageHeader
         title="Shopper assistant"
-        description="This is the same catalog-grounded assistant that answers your customers on WhatsApp, running against your connected store. Ask it anything a shopper might — in any language. It only states facts from your real product catalog."
+        description={<AssistantPageDescription />}
+        actions={
+          <WhenStore>
+            <Button asChild variant="outline">
+              <Link href="/dashboard/settings/autonomy">Pause in Settings › Autonomy</Link>
+            </Button>
+          </WhenStore>
+        }
       />
-      <CommerceAssistantPreview />
+      <AssistantPage />
     </PageShell>
   );
 }

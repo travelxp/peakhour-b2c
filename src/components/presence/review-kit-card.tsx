@@ -89,7 +89,7 @@ export function ReviewKitCard({
             <Button size="sm" asChild>
               <Link href={posterHref(location, network)}>
                 <Printer className="mr-1.5 size-3.5" aria-hidden />
-                Print the poster
+                Download poster · free
               </Link>
             </Button>
           </div>

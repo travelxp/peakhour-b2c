@@ -4,24 +4,16 @@ import { useMemo, useState } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { creativeApi, type MemoryLine, type MemoryPage } from "@/lib/api/creative";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ConfirmAction } from "@/components/console/confirm-action";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { useStudioPrefs } from "@/hooks/use-studio";
-import { MEMORY_KEY, useMemory } from "@/hooks/use-studio-memory";
+import { MEMORY_KEY, MEMORY_TRENDS_KEY, useMemory, useMemoryTrends } from "@/hooks/use-studio-memory";
 import { downloadText } from "@/lib/download";
 import { ideasFeedStatus } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
-import { assembleMemory, exportBody, patchPages, runChange } from "@/lib/studio-memory";
+import { assembleMemory, exportBody, patchPages, runChange, trendWindowOf } from "@/lib/studio-memory";
 import { useAuth } from "@/providers/auth-provider";
+import { useWindow } from "@/components/console/window-picker";
 import { MemoryView, type MemoryActions } from "./memory-view";
 
 const C = STUDIO_COPY.learned;
@@ -32,7 +24,12 @@ const C = STUDIO_COPY.learned;
  */
 export function Memory() {
   const qc = useQueryClient();
+  // "Is it getting better?" reads the picked window against the one before it, on its own query: the lines, rules and privacy do not depend on it, so a window the api refuses
+  // or a new pick never reloads them. The api takes at most TREND_MAX_WINDOW_DAYS days; a longer address (typed by hand) is read as the last that many days, and the label says so.
+  const win = useWindow();
+  const trendWin = trendWindowOf(win);
   const memory = useMemory();
+  const trends = useMemoryTrends({ from: trendWin.from, to: trendWin.to });
   const { proTools } = useStudioPrefs();
   const { org, orgs } = useAuth();
   const canChange = driveAbilities(orgs?.find((o) => o._id === org?._id)?.role).canEdit;
@@ -41,6 +38,7 @@ export function Memory() {
   const [wipeOpen, setWipeOpen] = useState(false);
   const [wiping, setWiping] = useState(false);
   const [pooledBusy, setPooledBusy] = useState(false);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
 
   const refresh = () => qc.invalidateQueries({ queryKey: [MEMORY_KEY] });
   const data = useMemo(() => assembleMemory(memory.data?.pages), [memory.data]);
@@ -107,6 +105,20 @@ export function Memory() {
         }
         void refresh();
       },
+      onPrivacy: async (change) => {
+        // The same rule as the opt-in: one change at a time, the server has the last word, the page re-reads after.
+        setPrivacyBusy(true);
+        const out = await runChange(() => creativeApi.setPrivacy(change));
+        setPrivacyBusy(false);
+        if (out === "done") {
+          patch((lines) => lines, (first) => ({ ...first, ...change }));
+          const [what, on] = change.learnFromHearts !== undefined ? [C.learnLabel, change.learnFromHearts] : [C.finalsLabel, change.finalsAsExamples === true];
+          toast(on ? C.privacyOn(what) : C.privacyOff(what));
+        } else {
+          toast.error(C.privacyFailed);
+        }
+        void refresh();
+      },
       onExport: async () => {
         setExporting(true);
         try {
@@ -136,6 +148,7 @@ export function Memory() {
     }
     toast(C.wiped);
     void refresh();
+    void qc.invalidateQueries({ queryKey: [MEMORY_TRENDS_KEY] });
   };
 
   return (
@@ -150,34 +163,31 @@ export function Memory() {
             if (r.isError) toast.error(C.moreLinesFailed);
           })
         }
+        trendWindow={{ days: trendWin.days, from: trendWin.from, to: trendWin.to, custom: win.window === "custom" }}
+        trendsRead={{ trends: trends.data, error: trends.isError, stale: trends.isPlaceholderData, onRetry: () => void trends.refetch() }}
         proTools={proTools}
         canChange={canChange}
         busyIds={busyIds}
         exporting={exporting}
         pooledBusy={pooledBusy}
+        privacyBusy={privacyBusy}
         onRetry={() => void memory.refetch()}
         actions={actions}
       />
-      <AlertDialog open={wipeOpen} onOpenChange={(o) => !wiping && setWipeOpen(o)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{C.wipeTitle}</AlertDialogTitle>
-            <AlertDialogDescription>{C.wipeBody}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={wiping}>{C.wipeCancel}</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={wiping}
-              onClick={(e) => {
-                e.preventDefault();
-                void wipe();
-              }}
-            >
-              {C.wipeConfirm}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction
+        open={wipeOpen}
+        onOpenChange={(o) => !wiping && setWipeOpen(o)}
+        title={C.wipeTitle}
+        what="Studio stops using every line it learned from your hearts and edits. This can't be undone."
+        where="Studio, for this business only"
+        stops="Right away. Your files in Drive stay."
+        cost={0}
+        confirmLabel={C.wipeConfirm}
+        cancelLabel={C.wipeCancel}
+        destructive
+        pending={wiping}
+        onConfirm={() => void wipe()}
+      />
     </>
   );
 }

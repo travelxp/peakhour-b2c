@@ -16,6 +16,8 @@ export interface TikTokCreatorInfo {
   stitchDisabled: boolean;
   /** Longest video the account may post, in seconds. */
   maxVideoPostDurationSec?: number;
+  /** Publishing to TikTok is on. Absent from an older api: treat as not known, and keep the notice. */
+  publishing?: boolean;
 }
 
 /** The account's counts, as TikTok sent them: a count TikTok did not send is absent, never 0. */
@@ -47,6 +49,10 @@ export interface TikTokVideoStats {
 export interface TikTokInsights {
   account: TikTokAccountStats | null;
   videos: TikTokVideoStats[];
+  /** TikTok has more videos than this one page (or entries were dropped): the list may be cut. Absent from an older api: callers fall back to the page size. */
+  hasMore?: boolean;
+  /** Entries TikTok returned that the api dropped (no id). Counted only for the previous window's cut check: a dropped entry may be a missing earlier video. */
+  dropped?: number;
   missingScopes: string[];
   readAt: string | null;
 }

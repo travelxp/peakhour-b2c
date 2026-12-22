@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
-import { act } from "react";
+import { act, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FIXTURE_RULES } from "@/lib/growth-v2-fixtures";
 import type { DraftOffer, FirstRunDraftResponse } from "@/lib/api/growth-v2";
@@ -73,6 +73,18 @@ async function flush() {
       await new Promise((r) => setTimeout(r, 0));
     });
 }
+/** The Goals page puts "Add a goal" in its header; this stands in for it, since the form it opens is what these tests are about. */
+function Harness() {
+  const [adding, setAdding] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setAdding(true)}>
+        Add goal
+      </button>
+      <GoalsBody rules={FIXTURE_RULES} preview={false} adding={adding} onAddClose={() => setAdding(false)} />
+    </>
+  );
+}
 async function mount() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   host = document.createElement("div");
@@ -81,7 +93,7 @@ async function mount() {
   await act(async () => {
     root.render(
       <QueryClientProvider client={qc}>
-        <GoalsBody rules={FIXTURE_RULES} preview={false} />
+        <Harness />
       </QueryClientProvider>,
     );
   });

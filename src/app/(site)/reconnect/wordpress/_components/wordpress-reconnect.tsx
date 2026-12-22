@@ -9,34 +9,9 @@ import { Input } from "@/components/ui/input";
 import { FlowButton, FlowCard, FlowHead, FlowNotice, FlowPage, FlowSpinner } from "@/components/marketing/flow/flow-kit";
 import { approveWordpressReconnect } from "@/lib/api/wordpress-reconnect";
 import { HOME_ROUTE } from "@/lib/nav-home";
+import { errCopy } from "./reconnect-copy";
 
 type Phase = "idle" | "approving" | "done" | "error";
-
-function errCopy(code: string, fallback: string): { title: string; body: string } {
-  switch (code) {
-    case "RECONNECT_CODE_MISMATCH":
-      return { title: "That code doesn't match", body: "Check the code shown in your WordPress plugin and try again." };
-    case "RECONNECT_EXPIRED":
-      return { title: "This request expired", body: "Select Reconnect in WordPress again to get a new code." };
-    case "RECONNECT_NONE":
-      return { title: "Nothing to reconnect", body: "Select Reconnect in WordPress first, then enter the code here." };
-    case "RECONNECT_FORBIDDEN":
-      return { title: "No permission", body: "Sign in to the Peakhour account you want to move this site into, then approve the code again." };
-    case "RECONNECT_NO_ACCOUNT":
-      return { title: "No account", body: "Sign in to a Peakhour account to move this site into it." };
-    case "RECONNECT_NO_BUSINESS":
-      return { title: "Set up a business first", body: "Create a business in your account, then approve the code again to move this site in." };
-    case "RECONNECT_ORG_HAS_SITE":
-      return { title: "Already connected", body: "Your account is already connected to this site." };
-    case "INTEGRATION_MISMATCH":
-    case "INTEGRATION_NEEDS_CONFIRMATION":
-      return { title: "Different brand", body: "This site looks like a different brand from your current workspace. Connect it to its own workspace to keep your content on-message." };
-    case "RECONNECT_NOT_FOUND":
-      return { title: "Site not found", body: "This site is no longer available to reconnect." };
-    default:
-      return { title: "Something went wrong", body: fallback };
-  }
-}
 
 export function WordpressReconnect() {
   const params = useSearchParams();
@@ -48,7 +23,6 @@ export function WordpressReconnect() {
   const [errCode, setErrCode] = useState("");
   const [errMsg, setErrMsg] = useState("");
   const [host, setHost] = useState("");
-  const [adopted, setAdopted] = useState(false);
 
   async function handleApprove() {
     const trimmed = code.trim();
@@ -57,7 +31,6 @@ export function WordpressReconnect() {
     try {
       const r = await approveWordpressReconnect(site, trimmed);
       setHost(r.host || "");
-      setAdopted(!!r.adopted);
       setPhase("done");
     } catch (e: unknown) {
       setErrCode((e as { code?: string })?.code ?? "");
@@ -149,11 +122,9 @@ export function WordpressReconnect() {
           {ready && phase === "done" && (
             <div className="space-y-3">
               <FlowNotice tone="ok" role="status">
-                <p className="font-bold">{adopted ? "Site moved to your account" : "Site reconnected"}</p>
+                <p className="font-bold">Site reconnected</p>
                 <p className="mt-1">
-                  {adopted
-                    ? `${host || "Your site"} is now connected to this account. You can close this tab — WordPress will pick it up automatically.`
-                    : `${host || "Your site"} is linked again. You can close this tab — WordPress will pick it up automatically.`}
+                  {`${host || "Your site"} is linked again. You can close this tab — WordPress will pick it up automatically.`}
                 </p>
               </FlowNotice>
               <FlowButton asChild>

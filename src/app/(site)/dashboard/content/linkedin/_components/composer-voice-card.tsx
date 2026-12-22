@@ -7,6 +7,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { ChevronDown, Mic, Sparkles } from "lucide-react";
 import { linkedInContentApi, type LinkedInVoiceCard } from "@/lib/api/linkedin-content";
 import { api, ApiError } from "@/lib/api";
+import { LearnVoiceButton } from "./learn-voice-button";
 
 const PERSPECTIVE_LABEL: Record<LinkedInVoiceCard["voice"]["perspective"], string> = {
   first_person_singular: "I",
@@ -79,7 +80,7 @@ export function OffBrandVoiceNotice({ authorKey }: { authorKey: string }) {
 
 export function VoiceCardPanel() {
   const [open, setOpen] = useState(false);
-  const { data, isLoading, isError, error } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["linkedin-voice-card"],
     queryFn: () => linkedInContentApi.voiceCard(),
     retry: (failureCount, err) => {
@@ -102,13 +103,24 @@ export function VoiceCardPanel() {
   if (isError) {
     if (error instanceof ApiError && error.status === 404) {
       return (
-        <div className="rounded-md border border-dashed bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-          <Mic className="mr-1 inline size-3" />
-          Your LinkedIn voice card will appear here once you have 5+ published posts. We&apos;ll learn your tone and signature patterns automatically.
+        <div className="grid gap-2">
+          <div className="rounded-md border border-dashed bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+            <Mic className="mr-1 inline size-3" />
+            Your LinkedIn voice card will appear here once you have 5+ published posts. We&apos;ll learn your tone and signature patterns automatically.
+          </div>
+          <LearnVoiceButton />
         </div>
       );
     }
-    return null;
+    if (error instanceof ApiError && error.status === 403) return null;
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2 text-xs">
+        <span>Couldn&apos;t load your voice card.</span>
+        <button type="button" className="font-medium underline underline-offset-2" onClick={() => void refetch()}>
+          Try again
+        </button>
+      </div>
+    );
   }
 
   if (!data) return null;
@@ -121,6 +133,7 @@ export function VoiceCardPanel() {
   const avoidTopics = data.content.avoidTopics.slice(0, 3);
 
   return (
+    <div className="grid gap-2">
     <Collapsible open={open} onOpenChange={setOpen}>
       <div className="rounded-md border bg-card">
         <CollapsibleTrigger asChild>
@@ -224,5 +237,7 @@ export function VoiceCardPanel() {
         </CollapsibleContent>
       </div>
     </Collapsible>
+    <LearnVoiceButton />
+    </div>
   );
 }

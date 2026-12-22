@@ -83,10 +83,10 @@ describe("the composer on a Messenger or Instagram thread", () => {
 
   it("the sentence is the api's, word for word (peakhour-api OUTSIDE_WINDOW_DM_MESSAGE)", () => {
     expect(dmOutsideWindowMessage("messenger")).toBe(
-      "It has been more than 24 hours since this customer last messaged, and Messenger only allows replies within 24 hours. You can reply once they message you again.",
+      "The 24-hour reply time is over. You can reply when they write again.",
     );
     expect(dmOutsideWindowMessage("instagram")).toBe(
-      "It has been more than 24 hours since this customer last messaged, and Instagram only allows replies within 24 hours. You can reply once they message you again.",
+      "The 24-hour reply time is over. You can reply when they write again.",
     );
   });
 });
@@ -201,8 +201,8 @@ describe("the Replying as line", () => {
     expect(replyingAsLine(M, conn, pages)).not.toMatch(/WhatsApp|\+91/);
   });
   it("a WhatsApp thread is unchanged", () => {
-    expect(replyingAsLine(W, undefined, pages)).toBe("Replying from your WhatsApp Business number");
-    expect(replyingAsLine(W, { phoneNumberId: "111", phoneNumber: "+91 98000 00000" }, pages)).toBe("Replying as +91 98000 00000");
+    expect(replyingAsLine(W, undefined, pages)).toBe("Replying on WhatsApp");
+    expect(replyingAsLine(W, { phoneNumberId: "111", phoneNumber: "+91 98000 00000" }, pages)).toBe("Replying on WhatsApp · •••• 0000");
   });
 });
 
@@ -218,7 +218,7 @@ describe("the composer and the pane pass the thread through", () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
   it("wa-composer hands the thread to composerMode, the error copy and the saved-reply picker", () => {
     const src = read("../components/inbox/wa-composer.tsx");
-    expect(src).toMatch(/composerMode\(\{ status, role, window: win, threadId \}\)/);
+    expect(src).toMatch(/composerMode\(\{ status, role, window: win, threadId, numberState \}\)/);
     expect(src).toMatch(/replyErrorCopy\(e, payload\.kind, threadId\)/);
     expect(src).toMatch(/channel=\{savedReplyChannelFor\(threadId\)\}/);
     expect(src).not.toMatch(/channel="whatsapp"/);
@@ -226,7 +226,7 @@ describe("the composer and the pane pass the thread through", () => {
   it("the pane asks for the WhatsApp connection only on a WhatsApp thread, and the Pages on a DM thread", () => {
     const src = read("../components/inbox/conversations-pane.tsx");
     expect(src).toMatch(/useWaConnection\(selectedChannel === "whatsapp" && !isDmThread\)/);
+    // the Pages are read on a DM thread only, to name which one a reply goes from when there is more than one
     expect(src).toMatch(/useDmStatus\(isDmThread\)/);
-    expect(src).toMatch(/replyingAsLine\(selected, connection\.data, dmStatus\.data\?\.pages\)/);
   });
 });

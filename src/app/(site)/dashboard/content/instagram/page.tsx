@@ -1,11 +1,18 @@
-import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { MetaHub } from "../_meta-hub/meta-hub";
+"use client";
 
-export default function InstagramHubPage() {
+import { Suspense } from "react";
+import { ChannelOverviewPage } from "@/components/content/channel-overview-page";
+import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
+
+/** Instagram (Content > Channels): the shared channel page. Replies, hide and delete are in Content, Comments (filtered to this channel). */
+export default function InstagramPage() {
   return (
-    <PageShell width="wide">
-      <PageHeader title="Instagram" description="See how your account is doing and everything posted on it." />
-      <MetaHub channel="instagram" />
-    </PageShell>
+    <>
+      {/* Connect and Reconnect return here: say "Instagram connected." and refresh the connection state. */}
+      <Suspense fallback={null}>
+        <OAuthConnectResult />
+      </Suspense>
+      <ChannelOverviewPage channel="instagram" />
+    </>
   );
 }

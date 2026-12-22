@@ -1,11 +1,6 @@
-import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { CommentsWorkspace } from "@/components/meta-comments/comments-workspace";
+import { redirect } from "next/navigation";
 
+/** Folded into Content > Comments (one queue across channels), filtered to this channel. */
 export default function InstagramCommentsPage() {
-  return (
-    <PageShell width="standard">
-      <PageHeader title="Instagram comments" description="Read the comments on your Instagram posts. Reply, hide or delete them here." />
-      <CommentsWorkspace platform="instagram" />
-    </PageShell>
-  );
+  redirect("/dashboard/content/comments?channel=instagram");
 }

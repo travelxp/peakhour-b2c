@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -31,7 +32,8 @@ import { ApiError } from "@/lib/api";
 import { rewriteContent } from "@/lib/api/content";
 import { insertAtCaret } from "@/lib/composer/caret";
 import { scheduler } from "@/lib/scheduler/client";
-import { detectTimezone } from "@/lib/scheduler/format";
+import { describeAttempt, isRefusal, nowBody } from "@/lib/scheduler/publish-now";
+import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import {
   CONNECTED_ACCOUNTS_LABEL,
@@ -125,6 +127,7 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
   // Nothing is said about an empty box until the merchant has typed or added something: "Write something" under a blank form is noise.
   const touched = text !== "" || media.length > 0 || link !== "" || (firstCommentRule !== undefined && firstComment !== "");
   const blocked = problems.length > 0;
+  const viewerNote = useRoleNote("edit", "publish, schedule or reply");
   const locked = sent !== null;
   // Once the post is on the calendar the scheduler owns it: a failed attempt is retried (or left failed) there, and the api refuses a second
   // send of an item in those states. Only a send that never reached the api (a network error) can be pressed again from here.
@@ -231,20 +234,18 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
   const source = useMemo(() => ({ sourceType: "ad_hoc" as const, sourceTextHash: sourceTextHash(text.trim()) }), [text]);
   const title = useMemo(() => metaPostTitle(text), [text]);
 
+  const nowKeys = useRef(createKeyKeeper());
+  const scheduleKeys = useRef(createKeyKeeper());
   const publishNow = useMutation({
     mutationFn: async (): Promise<Published | { failed: string }> => {
       // ONE ITEM PER POST. The first press commits it; every later press (after a failed or retrying attempt, or a network error
       // between the commit and the send) re-sends that same item instead of committing a second one that would post the text twice.
       let target = sentRef.current;
       if (!target) {
-        const plan = await scheduler.commitPlan({
-          title,
-          source,
-          channels: [entry],
-          staggerStrategy: "synchronized",
-          canonicalScheduledAtUtc: new Date().toISOString(),
-          timezone: detectTimezone(),
-        });
+        // One key and one first body per post: if the reply is lost, pressing again repeats this same commit instead of making a second post.
+        const { key, body } = nowKeys.current.claim(JSON.stringify({ title, source, entry }), () => nowBody({ title, source, channels: [entry] }));
+        const plan = await scheduler.commitPlan(body, { idempotencyKey: key });
+        nowKeys.current.clear();
         const created = plan.scheduledItemIds[0];
         if (!created) return { failed: "Nothing was created. Try again." };
         target = { itemId: created, planId: plan.planId };
@@ -255,14 +256,9 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
       // A 200 does not mean published: the server ran a real attempt and reports how it went.
       const { items } = await scheduler.listItems({ planId: target.planId, limit: 1 }).catch(() => ({ items: [] }));
       const item = items[0];
-      if (result.published) return { channel, ...publishedLink(channel, item?.externalUrl) };
-      const reason = item?.attempts?.at(-1)?.errorMessage;
-      const willRetry = result.outcome === "transient_error" || result.outcome === "rate_limited";
-      return {
-        failed:
-          (reason ? `${rules.label} said: ${reason.trim().replace(/[.\s]+$/, "")}. ` : `${rules.label} did not take the post. `) +
-          (willRetry ? "We will try again shortly; you can follow it on the calendar." : "You can see it on the calendar."),
-      };
+      if (result.published) return { channel, ...publishedLink(channel) };
+      const d = describeAttempt(rules.label, result, item);
+      return { failed: d.state === "published" ? "" : d.message };
     },
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["scheduler:items"] });
@@ -282,9 +278,12 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
       // Either the commit was refused (a rule, a plan limit, a channel that is not connected: nothing was created) or the send failed
       // after the post was created (then it is on the calendar, and the lock keeps it from being created again).
       const raw = err instanceof ApiError || err instanceof Error ? err.message : "";
-      const message =
-        raw === "" || raw === "Invalid request body" ? "This post was not accepted. Check the text and pictures, then try again." : raw;
       const created = sentRef.current !== null;
+      // Only the api refusing (a 4xx) proves the commit made nothing. After a network or server error it may have: pressing again repeats the same commit.
+      const unconfirmed = !created && !isRefusal(err);
+      const message = unconfirmed
+        ? "We could not confirm whether the post was made. Press Publish now again: it will not make a second post. Your text is still here."
+        : raw === "" || raw === "Invalid request body" ? "This post was not accepted. Check the text and pictures, then try again." : raw;
       // 409 is the api saying the item cannot be sent again (queued to retry, already finished, waiting for approval): not something to press again.
       setResend(created && !(err instanceof ApiError && err.status === 409));
       // The api's 409 PUBLISH_PERMISSION_MISSING says Peakhour may not post yet: the fix is on Connected accounts, so point there.
@@ -313,6 +312,12 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
               source={source}
               title={title}
               channels={[entry]}
+              commit={async (body) => {
+                const plan = await scheduler.commitPlan(body, { idempotencyKey: scheduleKeys.current.keyFor(body) });
+                scheduleKeys.current.clear();
+                return plan;
+              }}
+              hideListingOption={false}
               onScheduled={handleScheduled}
             />
           ),
@@ -346,7 +351,7 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
           <Button type="button" variant="outline" size="sm" onClick={() => setMode("schedule")} disabled={blocked || locked || adding} className="gap-1.5">
             <CalendarClock className="size-4" /> Schedule
           </Button>
-          <Button onClick={() => publishNow.mutate()} disabled={blocked || adding || publishNow.isPending || (locked && !resend)} aria-busy={publishNow.isPending} className="gap-1.5">
+          <Button onClick={() => publishNow.mutate()} disabled={blocked || adding || publishNow.isPending || (locked && !resend) || viewerNote !== null} aria-busy={publishNow.isPending} className="gap-1.5">
             {publishNow.isPending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
             {publishNow.isPending ? "Publishing…" : locked && resend ? "Try again" : "Publish now"}
           </Button>

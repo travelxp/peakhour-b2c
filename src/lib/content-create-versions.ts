@@ -1,0 +1,200 @@
+import { buildChannels, channelProblems, type LinkedInAuthorChoice, type MediaItem } from "@/lib/content-create";
+import { PLATFORM_LIMITS } from "@/components/composer/types";
+import { isComposeChannel, type ComposeChannel } from "@/lib/compose-channel";
+import { channelName } from "@/lib/channel-catalogue";
+import { sourceTextHash } from "@/lib/scheduler/source-hash";
+import type { CreateVersionDto, CreateVersionState } from "@/lib/api/content-create";
+import type { CommitPlanRequest } from "@/lib/scheduler/types";
+import { toWallInput, wallOf, wallToInstant } from "@/lib/zoned-time";
+
+/**
+ * The pure half of the versions on Content > Create (no React, so the rules are tested): which channel the original goes to, when a version is out of date, what
+ * Schedule and Publish now would send, and the words under each button. The api owns the truth about each version's state (`CreateVersionDto`); the page only reads it.
+ *
+ * ★A VERSION IS ONE CHANNEL. The original is the first tab and goes to ONE channel; every other tab is a version Peakhour wrote for another channel. Nothing changes a version
+ * by itself: a changed original only MARKS the versions written from the older text, and the merchant chooses Update (priced) or Keep.
+ */
+
+/** The channels Create can write and send to, in the order the page lists them. */
+export const CREATE_ORDER: readonly ComposeChannel[] = ["linkedin", "instagram", "facebook", "x", "threads"];
+/** Blog channels: Repurpose writes an article for them, as one more version of the draft (its own tab: title and body). It goes out through the site's own publisher, or waits in Needs your OK when no site is connected. */
+export const BLOG_CHANNELS = ["wordpress", "shopify"] as const;
+
+/** The article's body as the site will show it: the words as escaped paragraphs (the api makes the same markup, so what is sent is what was saved). */
+export function articleHtml(text: string): string {
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return text
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`)
+    .join("\n");
+}
+
+/** What stops an article from going out, in plain words. Empty means it can go. */
+export function blogProblems(v: Pick<PageVersion, "text" | "blog">): string[] {
+  const out: string[] = [];
+  if (!v.blog?.title.trim()) out.push("Give the article a title.");
+  if (!v.text.trim()) out.push("The article has no words.");
+  return out;
+}
+
+/** The scheduler entry for an article: the site's own publisher takes the title and the body markup. A body the merchant has not touched is the writer's own markup. */
+export function blogChannelEntry(v: Pick<PageVersion, "platform" | "text" | "blog" | "dirty" | "edited">): CommitPlanRequest["channels"] {
+  const html = v.dirty || v.edited || !v.blog?.html ? articleHtml(v.text) : v.blog.html;
+  return [{ channel: v.platform, payload: { text: html, channelOptions: { title: (v.blog?.title ?? "").trim(), contentHtml: html } } }];
+}
+
+export const isBlogChannel = (channel: string): boolean => (BLOG_CHANNELS as readonly string[]).includes(channel);
+
+/** A channel as the merchant says it: an app's name, or the blog site's ("WordPress", "Shopify blog"). */
+export const versionName = (channel: string): string => (channel === "wordpress" ? "WordPress" : channel === "shopify" ? "Shopify blog" : channelName(channel));
+
+/**
+ * The channel the original is posted on: the one a link asked for (`?channel=`, from a channel page's New post or Reuse) when it is connected and Create can send to it,
+ * else the first connected one in page order. Null when none is connected.
+ */
+export function originalChannel(connected: readonly ComposeChannel[], preferred?: string | null): ComposeChannel | null {
+  const asked = preferred ? asComposeChannel(preferred) : null;
+  if (asked && connected.includes(asked)) return asked;
+  return CREATE_ORDER.find((c) => connected.includes(c)) ?? null;
+}
+
+/** The original's fingerprint: the page's own `sourceTextHash` of the trimmed text, the same on every save so "changed" means the words changed. */
+export const originalHash = (text: string): string => sourceTextHash(text.trim());
+
+/** A scheduled or published version is fixed: the page offers no edit, rewrite or removal for it. */
+export const isLocked = (state: CreateVersionState): boolean => state === "scheduled" || state === "published";
+
+/** What the page holds for one version: the api's row, the merchant's unsaved words, and the time chosen for it. */
+export interface PageVersion extends Omit<CreateVersionDto, "thread"> {
+  /** One part per line in the thread box; null when this version has none. */
+  thread: string[] | null;
+  /** The merchant typed in this version on this page, since it was last saved. */
+  dirty: boolean;
+  /** The words as Peakhour wrote them or as last saved: what "edited" is judged against on this page. */
+  savedText: string;
+  /** The time it goes out, as the datetime-local input holds it (local wall clock). */
+  time: string;
+}
+
+/** A version written from an older original, and not fixed yet. The dot on its tab. */
+export function isStale(v: Pick<PageVersion, "state" | "writtenFromHash">, currentHash: string): boolean {
+  return !isLocked(v.state) && v.writtenFromHash !== null && v.writtenFromHash !== currentHash;
+}
+
+/** The merchant's own words are in this version: the warning before "Update from original" replaces them. */
+export const hasOwnEdits = (v: Pick<PageVersion, "edited" | "dirty">): boolean => v.edited || v.dirty;
+
+/** What stops this version from going out, in plain words. Empty means it can go. */
+export function versionProblems(channel: ComposeChannel, v: Pick<PageVersion, "text" | "mediaUrls"> & { thread?: string[] | null }, linkedinReady: boolean): string[] {
+  const media: MediaItem[] = v.mediaUrls.map((url) => ({ url, mime: mimeOfUrl(url) }));
+  const out = channelProblems(channel, v.text, media);
+  if (channel === "linkedin" && !linkedinReady) out.push("Choose who LinkedIn posts as.");
+  // every part of an X thread is a post of its own: one too long is named, never hidden behind the first
+  if (channel === "x" && v.thread) {
+    const max = PLATFORM_LIMITS.x.maxChars;
+    v.thread.forEach((part, i) => {
+      const n = part.trim().length;
+      if (n > max) out.push(`Thread part ${i + 1} is ${n.toLocaleString("en-US")} characters. X allows ${max.toLocaleString("en-US")}.`);
+    });
+  }
+  return out;
+}
+
+/** A Drive address says its type by its ending; the publisher does the same. Used only to tell a picture from a video for the channel's own rules. */
+export function mimeOfUrl(url: string): string {
+  const path = url.split("?")[0]!.toLowerCase();
+  if (/\.(mp4|mov|m4v|webm)$/.test(path)) return "video/mp4";
+  if (/\.png$/.test(path)) return "image/png";
+  return "image/jpeg";
+}
+
+/**
+ * The scheduler channel entry for one version. X's version with a thread goes out as the post followed by the thread parts (the publisher posts `threadParts` in order,
+ * the first as the root). The suggested first comment travels when the writer made one. Text is used exactly as written: nothing is added.
+ */
+export function versionChannel(channel: ComposeChannel, v: Pick<PageVersion, "text" | "thread" | "mediaUrls" | "firstComment">, linkedin: LinkedInAuthorChoice | null): CommitPlanRequest["channels"] {
+  const media: MediaItem[] = v.mediaUrls.map((url) => ({ url, mime: mimeOfUrl(url) }));
+  const built = buildChannels([channel], v.text, media, linkedin);
+  const comment = v.firstComment?.trim() ?? "";
+  return built.map((c) => ({
+    ...c,
+    payload: {
+      ...c.payload,
+      ...(channel === "x" && v.thread && v.thread.length > 0 ? { threadParts: [v.text.trim(), ...v.thread.map((t) => t.trim()).filter(Boolean)] } : {}),
+      ...(comment !== "" && channel !== "x" && channel !== "threads" && c.payload.firstComment === undefined ? { firstComment: comment } : {}),
+    },
+  }));
+}
+
+/** Versions the page offers to schedule: not scheduled or published yet. A failed one may be sent again. */
+export const schedulable = <T extends { state: CreateVersionState }>(versions: readonly T[]): T[] => versions.filter((v) => !isLocked(v.state));
+
+/** `YYYY-MM-DDTHH:mm` on the team's clock (the zone passed in: the caller's own `useTeamClock()` zone, never a global), as the datetime-local input holds it. */
+export function toLocalInput(d: Date, zone: string): string {
+  return toWallInput(d, zone);
+}
+
+/** The first time offered: tomorrow at 9:00 on the team's clock, then half an hour later for each further version, so versions do not all go out in the same minute. */
+export function defaultTime(position: number, now: Date, zone: string): string {
+  const w = wallOf(now.getTime(), zone);
+  const d = new Date(Date.UTC(w.y, w.mo - 1, w.d + 1, 9, 30 * position));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}T${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+/** The instant the input names (its wall clock in the TEAM zone, whatever zone this browser is in), or null when it is empty or not a date. */
+export function timeToUtc(local: string, zone: string): string | null {
+  return wallToInstant(local, zone);
+}
+
+/** A time that has already passed cannot be scheduled. */
+export const timeProblem = (local: string, now: Date, zone: string): string | null => {
+  const utc = timeToUtc(local, zone);
+  if (!utc) return "Pick a date and time.";
+  return new Date(utc).getTime() <= now.getTime() ? "That time has passed. Pick a later one." : null;
+};
+
+const list = (names: readonly string[]) => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+/** "Schedule 3 versions" / "Schedule" for one. The header button and the box's own button say the same. */
+export const scheduleCount = (n: number): string => (n > 1 ? `Schedule ${n}` : "Schedule");
+
+/** The box's title: "Schedule 2 versions?" / "Publish 1 version now?" */
+export const popTitle = (kind: "sch" | "pub", n: number): string => (kind === "sch" ? `Schedule ${n} version${n === 1 ? "" : "s"}?` : `Publish ${n} version${n === 1 ? "" : "s"} now?`);
+
+/** The line under the list: it is public, as written, and what it costs. Scheduling and publishing use the text as written and are free, X aside only when the api prices it. */
+export function popFootnote(kind: "sch" | "pub", xPeaks: number | null | undefined, hasX: boolean): string {
+  const when = kind === "sch" ? "at those times" : "at once";
+  // ★NEVER "free" for an X post whose price is not known: unreadable and still-loading are said, and the box keeps its button off (`xPriceKnown`)
+  if (hasX && xPeaks === null) return `Public ${when}, as written · the X price could not be read`;
+  if (hasX && xPeaks === undefined) return `Public ${when}, as written · reading the X price`;
+  const cost = hasX && xPeaks ? `the X post uses ${xPeaks.toLocaleString("en-US")} Peaks, the rest are free` : "free";
+  return `Public ${when}, as written · ${cost}`;
+}
+
+/** The X price is known (a number, zero included) or there is no X post in the press: only then may the box send. */
+export const xPriceKnown = (xPeaks: number | null | undefined, hasX: boolean): boolean => !hasX || typeof xPeaks === "number";
+
+/** The one line above the tabs after Publish now. `failed` are the channel names that did not take it. */
+export function resultLine(published: readonly string[], failed: readonly string[]): { tone: "good" | "info"; bold: string; rest: string } | null {
+  if (published.length === 0 && failed.length === 0) return null;
+  if (failed.length === 0) return { tone: "good", bold: `Published to ${published.length === 1 ? published[0] : `${published.length} channels`}.`, rest: "They are live and on your calendar." };
+  const bold = published.length > 0 ? `Published to ${list(published)}.` : "Nothing was published.";
+  return { tone: "info", bold, rest: `${list(failed)} did not take it. Nothing was posted there.` };
+}
+
+/** The scheduler's channel key (`linkedin_org`) as the version's channel (`linkedin`). */
+export const versionKeyOfChannel = (channel: string): string => (channel.startsWith("linkedin") ? "linkedin" : channel);
+
+/** Narrow an api channel key to one Create can send to. */
+export const asComposeChannel = (k: string): ComposeChannel | null => (isComposeChannel(k) && (CREATE_ORDER as readonly string[]).includes(k) ? (k as ComposeChannel) : null);
+
+/** The api's rows as the page holds them, in the order the api gives them (the original first). */
+export function toPageVersions(dtos: readonly CreateVersionDto[], now: Date, previous: readonly PageVersion[], zone: string): PageVersion[] {
+  return dtos.map((d, i) => {
+    const before = previous.find((p) => p.platform === d.platform);
+    const when = d.scheduledAt ? toLocalInput(new Date(d.scheduledAt), zone) : null;
+    return { ...d, dirty: false, savedText: d.text, time: when ?? before?.time ?? defaultTime(i + 1, now, zone) };
+  });
+}

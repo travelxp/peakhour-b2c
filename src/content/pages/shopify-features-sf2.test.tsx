@@ -123,7 +123,7 @@ describe("each new page renders its H1, direct answer, status, limits, steps, pe
     });
 
     it(`${id}: every internal link resolves to a registry page, and a published page links only to published pages`, () => {
-      const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+      const hrefs = [...html.replace(/<link[^>]*rel="preload"[^>]*>/g, "").matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
       const internal = hrefs.filter((h) => h.startsWith("/") && !h.startsWith("/_next") && !h.startsWith("//"));
       for (const h of internal) {
         const target = findPageByPath(h.split("#")[0]!.split("?")[0]!);

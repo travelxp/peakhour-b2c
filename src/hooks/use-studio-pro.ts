@@ -1,7 +1,8 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { studioApi, type BatchBody, type BatchOp, type BatchQuote, type BatchView, type PressReceipts } from "@/lib/api/creative-studio";
+import { api } from "@/lib/api";
+import { studioApi, type BatchListItem, type BatchBody, type BatchOp, type BatchQuote, type BatchView, type PressReceipts } from "@/lib/api/creative-studio";
 import { FLOW_KEYS } from "@/hooks/use-studio-flow";
 import { CREDITS_KEY } from "@/hooks/use-credits";
 import { jobsKeys } from "@/hooks/use-jobs";
@@ -15,6 +16,8 @@ export const PRO_KEYS = {
   /** The price of a whole batch (S16): asked when the confirm sheet opens. */
   batchQuote: "studio-batch-quote",
   links: "studio-approval-links",
+  /** The list of earlier batches. */
+  recent: "studio-batches-recent",
 } as const;
 
 function useScope() {
@@ -33,6 +36,18 @@ export function useBatch(id: string | undefined) {
     staleTime: 0,
     refetchOnWindowFocus: true,
     refetchInterval: (q) => (q.state.data?.status === "making" ? 4000 : false),
+  });
+}
+
+/** The newest batches, for "Earlier batches" on the batch page and the link on Make. Free, read only; its own error, never "none yet". */
+export function useRecentBatches(enabled = true) {
+  const s = useScope();
+  return useQuery({
+    queryKey: [PRO_KEYS.recent, s.org, s.business],
+    queryFn: () => api.get<{ batches: BatchListItem[] }>("/v1/creative/batches?limit=10"),
+    enabled: enabled && s.ready,
+    retry: false,
+    staleTime: 30_000,
   });
 }
 

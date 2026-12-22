@@ -50,6 +50,22 @@ export interface PostIdeasResponse {
   market: string | null;
 }
 
+/** One Content Plan idea still to be made, and what Studio has made for it (`GET /v1/creative/plan-ideas`). */
+export interface PlanIdea {
+  id: string;
+  title: string;
+  /** What the idea says, trimmed to a line or two. May be empty. */
+  summary: string;
+  channels: string[];
+  /** The day the idea is for (ISO), or null. */
+  targetDate: string | null;
+  made: { plans: number; keptPreviews: number; hasFinal: boolean; /** The newest plan of this idea that made previews, or null. Absent from an api that predates it. */ latestCreativeId?: string | null };
+}
+
+export interface PlanIdeasResponse {
+  ideas: PlanIdea[];
+}
+
 export interface DismissResponse {
   dismissed: true;
   id: string;
@@ -65,7 +81,7 @@ export interface UndismissResponse {
 
 // ── Availability (NEW, read defensively) ─────────────────────
 
-export const STUDIO_CAPABILITIES = ["previews", "final", "extend", "wordOptions", "aiIdeas", "video", "textAds"] as const;
+export const STUDIO_CAPABILITIES = ["previews", "final", "extend", "wordOptions", "aiIdeas", "video", "textAds", "reference"] as const;
 export type StudioCapability = (typeof STUDIO_CAPABILITIES)[number];
 export type CapabilityState = "on" | "coming_soon";
 
@@ -261,8 +277,12 @@ export interface MemoryTrends {
   /** At least 10 approved posts in all. */
   enough: boolean;
   needs: number;
+  /** What `now` is compared with: the window before the one asked for (`from` and `to` sent), or the business's first month (neither sent). */
+  basis?: "window" | "first_month";
   /** Each stretch (the first month, and now) has posts of its own, so the two can be compared. */
   comparable: boolean;
+  /** The window of the same length just before `now`; only for `basis: "window"`. */
+  prior?: { from: string; to: string; posts: number } | null;
   firstMonth: { from: string; to: string; posts: number } | null;
   now: { from: string; to: string; posts: number } | null;
   lines: TrendLine[];
@@ -277,6 +297,10 @@ export interface MemoryRead {
   note: string;
   trends: MemoryTrends;
   pooledOptIn: boolean;
+  /** Privacy: Studio learns from the hearts and edits (on until turned off). */
+  learnFromHearts: boolean;
+  /** Privacy: a final that was made counts as an example when Studio learns (on until turned off). */
+  finalsAsExamples: boolean;
 }
 
 /** A later page of "Your taste": lines only. */
@@ -296,8 +320,17 @@ export interface MemoryExport {
 
 export const MEMORY_LINE_MAX = 140;
 
+/** The privacy switches Studio keeps for the business. */
+export interface MemoryPrivacy {
+  learnFromHearts?: boolean;
+  finalsAsExamples?: boolean;
+}
+
 export const creativeApi = {
   postIdeas: () => api.get<PostIdeasResponse>("/v1/creative/post-ideas"),
+
+  /** The business's Content Plan ideas still to be made, soonest first. Free. */
+  planIdeas: () => api.get<PlanIdeasResponse>("/v1/creative/plan-ideas"),
 
   dismissPostIdea: (id: string) => api.post<DismissResponse>("/v1/creative/post-ideas/dismiss", { id }),
 
@@ -347,7 +380,8 @@ export const creativeApi = {
   linkProductPhoto: (productId: string, mediaId: string) => api.post<{ productId: string; mediaId: string; linked: boolean }>("/v1/creative/product-photos", { productId, mediaId }),
   setMainProductPhoto: (productId: string, mediaId: string) => api.put<{ productId: string; mediaId: string; isMain: true }>(`/v1/creative/product-photos/${encodeURIComponent(productId)}/main`, { mediaId }),
 
-  memory: (q: { after?: string; limit?: number } = {}) => api.get<MemoryRead>("/v1/creative/memory", { ...(q.after ? { after: q.after } : {}), ...(q.limit ? { limit: String(q.limit) } : {}) }),
+  memory: (q: { after?: string; limit?: number; from?: string; to?: string } = {}) =>
+    api.get<MemoryRead>("/v1/creative/memory", { ...(q.after ? { after: q.after } : {}), ...(q.limit ? { limit: String(q.limit) } : {}), ...(q.from && q.to ? { from: q.from, to: q.to } : {}) }),
   /** The next page of "Your taste", by the `next` of the page before. */
   memoryLines: (after: string, limit?: number) => api.get<MemoryLinesPage>("/v1/creative/memory/lines", { after, ...(limit ? { limit: String(limit) } : {}) }),
   /** Stop using a line. Free. */
@@ -356,6 +390,8 @@ export const creativeApi = {
   editMemoryLine: (id: string, text: string) => api.patch<{ id: string }>(`/v1/creative/memory/lines/${encodeURIComponent(id)}`, { text }),
   /** Pro tools. */
   addMemoryLine: (text: string) => api.post<{ id: string }>("/v1/creative/memory/lines", { text }),
+  /** The two privacy switches of "What we've learned"; name the ones that change. Owner, admin or editor. */
+  setPrivacy: (patch: MemoryPrivacy) => api.patch<Required<MemoryPrivacy>>("/v1/creative/memory/privacy", patch),
   setPooled: (optIn: boolean) => api.patch<{ pooledOptIn: boolean }>("/v1/creative/memory/pooled", { optIn }),
   exportMemory: () => api.post<MemoryExport>("/v1/creative/memory/export", {}),
   /** Wipes what Studio learned. The Library is not touched. */

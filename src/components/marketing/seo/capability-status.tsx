@@ -1,24 +1,18 @@
 import { CircleCheck, Clock3, FlaskConical, PauseCircle } from "lucide-react";
+import { KitBullets } from "@/components/concept/kit";
 import type { ReleaseStatus } from "@/lib/seo/types";
-import { cn } from "@/lib/utils";
-import { cardCls } from "./styles";
-import { statusMeta, TONE_CLASS } from "./status-meta";
+import { statusMeta } from "./status-meta";
 
 const ICON = { ok: CircleCheck, warn: FlaskConical, mute: Clock3 } as const;
+const CHIP = { ok: "chip ok", warn: "chip wait", mute: "chip" } as const;
 
-/** The Live, Beta or Coming soon chip. */
+/** The Live, Beta or Coming soon chip, in the concept's chip (an icon and the word, so colour is never the only signal). */
 export function StatusChip({ status, className }: { status: ReleaseStatus; className?: string }) {
   const meta = statusMeta(status);
   const Icon = status === "paused" || status === "retired" ? PauseCircle : ICON[meta.tone];
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-micro font-bold",
-        TONE_CLASS[meta.tone],
-        className,
-      )}
-    >
-      <Icon aria-hidden className="size-3.5" strokeWidth={2.5} />
+    <span className={className ? `${CHIP[meta.tone]} kit-chip ${className}` : `${CHIP[meta.tone]} kit-chip`}>
+      <Icon aria-hidden strokeWidth={2.5} />
       {meta.label}
     </span>
   );
@@ -45,25 +39,18 @@ export function CapabilityStatus({
 }) {
   const meta = statusMeta(status);
   return (
-    <div className={cn(cardCls, "p-5 sm:p-6", className)} data-verified-at={verifiedAt}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div className={className ? `kit-box kit-cap ${className}` : "kit-box kit-cap"} data-verified-at={verifiedAt}>
+      <div className="kit-cap-r">
         <StatusChip status={status} />
-        <p className="text-[15px] font-semibold">
+        <p>
           {subject ? `${subject}: ` : ""}
           {meta.description}
         </p>
       </div>
       {limitations.length > 0 && (
         <>
-          <h3 className="mt-5 text-sm font-extrabold uppercase tracking-[0.12em] text-muted-foreground">Limits</h3>
-          <ul className="mt-2 grid gap-1.5 text-[15px]">
-            {limitations.map((l) => (
-              <li key={l} className="flex gap-2.5">
-                <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-foreground/60" />
-                {l}
-              </li>
-            ))}
-          </ul>
+          <h3 className="kit-lim-h">Limits</h3>
+          <KitBullets items={limitations} />
         </>
       )}
     </div>

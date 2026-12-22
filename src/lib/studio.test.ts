@@ -29,6 +29,13 @@ describe("parseAvailability (read defensively)", () => {
     expect(a.known).toBe(true);
   });
 
+  it("reference is read like the others: only the exact 'on', and a missing key is off", () => {
+    expect(parseAvailability({ capabilities: { previews: "on", reference: "on" } }).capabilities.reference).toBe("on");
+    expect(parseAvailability({ capabilities: { previews: "on" } }).capabilities.reference).toBe("coming_soon");
+    expect(parseAvailability({ capabilities: { reference: true } }).capabilities.reference).toBe("coming_soon");
+    expect(UNAVAILABLE.capabilities.reference).toBe("coming_soon");
+  });
+
   it("accepts the map at the top level as well as under 'capabilities'", () => {
     expect(parseAvailability({ previews: "on", proTools: true }).capabilities.previews).toBe("on");
   });
@@ -192,7 +199,7 @@ describe("Not now and Undo", () => {
   });
 
   it("the feed wires both calls and holds nothing back in the page (no delayed send, no pagehide flush)", () => {
-    const src = readFileSync(new URL("../components/studio/ideas-feed.tsx", import.meta.url), "utf8");
+    const src = readFileSync(new URL("../hooks/use-idea-not-now.ts", import.meta.url), "utf8");
     expect(src).toContain("creativeApi.dismissPostIdea(");
     expect(src).toContain("creativeApi.undismissPostIdea(");
     expect(src).not.toMatch(/pagehide|setTimeout|flush[(]/);

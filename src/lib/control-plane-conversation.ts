@@ -6,7 +6,7 @@ import type {
   MerchantContact,
 } from "@/lib/api/control-plane";
 import { WHATSAPP_SETTINGS_HREF } from "@/lib/control-plane";
-import { calendarDay, nextDay, previousDay } from "@/lib/control-plane-activity";
+import { calendarDay, previousDay } from "@/lib/control-plane-activity";
 
 /**
  * The pure half of the Conversation tab (WA M6) on `/dashboard/settings/whatsapp`.
@@ -31,8 +31,7 @@ import { calendarDay, nextDay, previousDay } from "@/lib/control-plane-activity"
  * - a verification code is never recorded, and the digest and alerts are not
  *   sent from Peakhour's number yet, so they are not in the thread;
  * - a refusal is a 403, never an empty page;
- * - pages (item 20): a date window (`since`/`until`), then `nextCursor` for
- *   older and `newerCursor` for newer, both walking out of the window.
+ * - pages: the last few days (a `since` window), then `nextCursor` for older.
  */
 
 // ── The cache entry ───────────────────────────────────────────────────────
@@ -51,6 +50,8 @@ export function conversationKey(
   orgId: string | null | undefined,
   businessId: string | null | undefined,
   userId: string | null | undefined,
+  /** Whose chat is shown (an owner or admin may open anyone's); each person has their own pages. */
+  contactId: string | null | undefined,
   anchor: string,
 ) {
   return [
@@ -58,6 +59,7 @@ export function conversationKey(
     orgId ?? null,
     businessId ?? null,
     userId ?? null,
+    contactId ?? null,
     anchor,
   ] as const;
 }
@@ -73,13 +75,10 @@ export function conversationKey(
 export const RECENT_DAYS = 3;
 
 /**
- * Where the tab opens: the latest messages (the last `RECENT_DAYS` days), or a
- * day the reader jumped to. Both are calendar days IN `timeZone`, the zone the
- * tab shows its dates in.
+ * Where the tab opens: the latest messages (the last `RECENT_DAYS` calendar
+ * days IN `timeZone`, the zone the tab shows its dates in).
  */
-export type ConversationAnchor =
-  | { kind: "latest"; timeZone: string }
-  | { kind: "day"; day: string; timeZone: string };
+export type ConversationAnchor = { kind: "latest"; timeZone: string };
 
 export function latestAnchor(timeZone: string): ConversationAnchor {
   return { kind: "latest", timeZone };
@@ -89,15 +88,7 @@ const PENDING_KEY_PART = "pending";
 
 export function anchorKeyPart(anchor: ConversationAnchor | null): string {
   if (!anchor) return PENDING_KEY_PART;
-  return anchor.kind === "latest" ? `latest@${anchor.timeZone}` : `day:${anchor.day}@${anchor.timeZone}`;
-}
-
-/** `YYYY-MM-DD`, a real calendar date: the shape a date input gives. */
-export function isDayKey(value: string): boolean {
-  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) return false;
-  const [y, m, d] = value.split("-").map(Number) as [number, number, number];
-  const at = new Date(Date.UTC(y, m - 1, d));
-  return at.getUTCFullYear() === y && at.getUTCMonth() === m - 1 && at.getUTCDate() === d;
+  return `latest@${anchor.timeZone}`;
 }
 
 function dayKeyFormat(timeZone: string): Intl.DateTimeFormat {
@@ -112,11 +103,6 @@ function dayKeyFormat(timeZone: string): Intl.DateTimeFormat {
 /** The calendar day an instant falls on in `timeZone`, as `YYYY-MM-DD` (the Activity tab's own helper). */
 export function dayKeyIn(ms: number, timeZone: string): string {
   return calendarDay(new Date(ms), timeZone);
-}
-
-/** The day after `day`, by the calendar (no zone involved; the Activity tab's own helper). */
-export function nextDayKey(day: string): string {
-  return nextDay(day);
 }
 
 /**
@@ -158,22 +144,19 @@ function bisectDayStart(day: string, timeZone: string): number {
 
 /**
  * A page as the query asks for it: the window the tab opens on (`recent`, the
- * last `RECENT_DAYS` days; or a `day`), or a step older or newer from a page it
- * holds. ★`recent` names no instant: the clock is read when the page is
+ * last `RECENT_DAYS` days), or a step older from a page it holds. ★`recent` names no instant: the clock is read when the page is
  * FETCHED (`apiPageParam`), never during render, so a refresh of the latest
  * window measures its 3 days from the refresh.
  */
 export type ConversationQueryParam =
   | { kind: "recent"; timeZone: string }
-  | { kind: "day"; day: string; timeZone: string }
-  | { kind: "older"; cursor: string }
-  | { kind: "newer"; after: string };
+  /** A search opens on the newest matches of the whole chat, not on the last 3 days. */
+  | { kind: "all" }
+  | { kind: "older"; cursor: string };
 
 /** The page the tab opens on. */
-export function initialConversationParam(anchor: ConversationAnchor): ConversationQueryParam {
-  return anchor.kind === "latest"
-    ? { kind: "recent", timeZone: anchor.timeZone }
-    : { kind: "day", day: anchor.day, timeZone: anchor.timeZone };
+export function initialConversationParam(anchor: ConversationAnchor, searching = false): ConversationQueryParam {
+  return searching ? { kind: "all" } : { kind: "recent", timeZone: anchor.timeZone };
 }
 
 /** What the api is asked for: a window becomes its instants (half-open). */
@@ -185,14 +168,9 @@ export function apiPageParam(param: ConversationQueryParam, nowMs: number): Conv
       for (let i = 1; i < RECENT_DAYS; i++) first = previousDay(first);
       return { kind: "window", since: new Date(zonedDayStart(first, param.timeZone)).toISOString() };
     }
-    case "day":
-      return {
-        kind: "window",
-        since: new Date(zonedDayStart(param.day, param.timeZone)).toISOString(),
-        until: new Date(zonedDayStart(nextDayKey(param.day), param.timeZone)).toISOString(),
-      };
+    case "all":
+      return { kind: "latest" };
     case "older":
-    case "newer":
       return param;
   }
 }
@@ -209,9 +187,6 @@ export type ConversationEntry =
       kind: "page";
       messages: ConversationMessage[];
       nextCursor: string | null;
-      newerCursor: string | null;
-      /** True for the page the tab opened on (its date window). */
-      window: boolean;
     }
   | { kind: "refused"; reason: ConversationRefusal };
 
@@ -247,9 +222,6 @@ export async function fetchConversationEntry(
       kind: "page",
       messages: page.messages,
       nextCursor: page.nextCursor,
-      // ★An api from before item 20 sends none: read as "nothing newer".
-      newerCursor: page.newerCursor ?? null,
-      window: param.kind === "recent" || param.kind === "day",
     };
   } catch (error) {
     if (isConversationRefusal(error)) {
@@ -265,15 +237,6 @@ export async function fetchConversationEntry(
  */
 export function olderConversationParam(last: ConversationEntry): ConversationQueryParam | null {
   return last.kind === "page" && last.nextCursor ? { kind: "older", cursor: last.nextCursor } : null;
-}
-
-/**
- * The NEWER page before the first (newest) one, or null when the newest page
- * is loaded. react-query's `getPreviousPageParam`: only a jump to a date has
- * one; the latest window always reaches the newest message.
- */
-export function newerConversationParam(first: ConversationEntry): ConversationQueryParam | null {
-  return first.kind === "page" && first.newerCursor ? { kind: "newer", after: first.newerCursor } : null;
 }
 
 /**
@@ -322,9 +285,8 @@ export type ConversationView =
  *   "offline", and only then is it "loading". `isLoading` would miss the paused
  *   case and fall through to the empty state.
  * - "empty" is earned only by pages that answered with no messages AND with
- *   nothing older or newer to load. ★A quiet last 3 days, or a quiet day the
- *   reader jumped to, is not an empty conversation: the box opens and loads
- *   the nearest messages on either side (item 20).
+ *   nothing older to load. ★A quiet last 3 days is not an empty conversation:
+ *   older days are still to show.
  */
 export function conversationView(input: {
   entries: readonly ConversationEntry[] | undefined;
@@ -341,105 +303,9 @@ export function conversationView(input: {
   }
   const messages = orderedMessages(entries);
   if (messages.length > 0) return { kind: "messages", messages };
-  const first = entries[0];
   const last = entries[entries.length - 1];
-  const more =
-    (first?.kind === "page" && first.newerCursor !== null) ||
-    (last?.kind === "page" && last.nextCursor !== null);
+  const more = last?.kind === "page" && last.nextCursor !== null;
   return more ? { kind: "messages", messages } : { kind: "empty" };
-}
-
-/**
- * Where the window the tab opened on sits among the messages in reading order:
- * the index of its first message, or, when it has none, the index the next
- * newer message has (the nearest line after the quiet window). Null when it
- * cannot be placed.
- *
- * ★A JUMPED-TO DAY IS PLACED BY TIME, not by which page carried it (review
- * R1): a refetch restarts from the NEWEST page it holds and walks older, so
- * after newer pages loaded no page is the day's own any more. The day's bounds
- * do not change. ★The latest window is the newest page, which a refetch
- * always re-reads first, so its flag holds.
- */
-export function windowPlacement(
-  entries: readonly ConversationEntry[],
-  anchor: ConversationAnchor | null = null,
-): { index: number; empty: boolean } | null {
-  if (anchor?.kind === "day") {
-    if (entries.some((e) => e.kind === "refused")) return null;
-    const start = zonedDayStart(anchor.day, anchor.timeZone);
-    const end = zonedDayStart(nextDayKey(anchor.day), anchor.timeZone);
-    const messages = orderedMessages(entries);
-    const index = messages.findIndex((m) => Date.parse(m.sentAt) >= start);
-    const at = index === -1 ? messages.length : index;
-    const first = messages[at];
-    return { index: at, empty: !first || Date.parse(first.sentAt) >= end };
-  }
-  let index = 0;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const entry = entries[i]!;
-    if (entry.kind !== "page") continue;
-    if (entry.window) return { index, empty: entry.messages.length === 0 };
-    index += entry.messages.length;
-  }
-  return null;
-}
-
-/**
- * Which way to load next, when the reader has scrolled to an end (a sentinel
- * is in view) or the box is too short to scroll.
- *
- * ★One fetch at a time: in react-query an older and a newer fetch, or either
- * and a refresh, cancel each other, so nothing starts while anything runs.
- * ★A direction that failed waits for the reader's "Try again" rather than
- * retrying on every render. ★Older first when both ends are in view: the
- * conversation reads downward, so the reader is above what they asked for.
- */
-export function autoLoadDirection(input: {
-  topVisible: boolean;
-  bottomVisible: boolean;
-  hasOlder: boolean;
-  hasNewer: boolean;
-  isFetching: boolean;
-  olderFailed: boolean;
-  newerFailed: boolean;
-  /**
-   * A quiet jumped-to day waits to be placed on its nearest NEWER line (review
-   * R3), so the newer side goes first while it is unresolved.
-   */
-  preferNewer?: boolean;
-}): "older" | "newer" | null {
-  if (input.isFetching) return null;
-  if (input.preferNewer && input.bottomVisible && input.hasNewer && !input.newerFailed) return "newer";
-  if (input.topVisible && input.hasOlder && !input.olderFailed) return "older";
-  if (input.bottomVisible && input.hasNewer && !input.newerFailed) return "newer";
-  return null;
-}
-
-/**
- * Whether a sentinel is in view of its scroll box, within `margin` px, from
- * their bounding boxes. ★Asked AFTER a page has landed and the scroll has been
- * restored (review R1): the observer reports a sentinel leaving view only
- * asynchronously, so its last report would ask for one page the reader never
- * scrolled to.
- */
-export function sentinelInView(
-  sentinel: { top: number; bottom: number },
-  root: { top: number; bottom: number },
-  margin: number,
-): boolean {
-  return sentinel.bottom >= root.top - margin && sentinel.top <= root.bottom + margin;
-}
-
-/**
- * Whether a new newest line should pull the reader down to it: only when they
- * were at the bottom AND the bottom was the live end. ★After a jump to a date,
- * a newer PAGE landing below a reader at the bottom is the reader scrolling,
- * not a message arriving; following it would scroll them to the next sentinel
- * and load the whole history one page at a time.
- */
-export function shouldFollowNewest(atBottom: boolean, wasAtLiveEnd: boolean): boolean {
-  return atBottom && wasAtLiveEnd;
 }
 
 // ── The empty state ───────────────────────────────────────────────────────
@@ -513,10 +379,10 @@ export function conversationEmptyCopy(
 
 // ── Copy ──────────────────────────────────────────────────────────────────
 
-export const CONVERSATION_TITLE = "Your conversation with Peakhour";
+export const CONVERSATION_TITLE = "Chat with Peakhour";
 
 export const CONVERSATION_LEDE =
-  "What you and Peakhour have said to each other on WhatsApp, from the numbers you verified on this business.";
+  "What a teammate and Peakhour have said to each other on WhatsApp, from the numbers verified on this business.";
 
 /**
  * What the tab does and does not include. Each sentence is a rule of the api's
@@ -524,7 +390,7 @@ export const CONVERSATION_LEDE =
  * open owner question, described as it behaves today.
  */
 export const CONVERSATION_SCOPE_NOTE = [
-  "Only your own conversation is shown, never a teammate's.",
+  "Owners and admins can open any verified teammate's chat; everyone else sees only their own.",
   "Only this business's messages are shown: if you verified the same number on another business too, each business shows its own.",
   "A message Peakhour could not tie to one business, because it was sent while the number was verified on more than one, is not shown on any of them.",
   "A message Peakhour labelled with this business shows from when you verified the number here; an older, unlabelled one shows only from the last time that number was verified or removed on any business.",
@@ -534,58 +400,7 @@ export const CONVERSATION_SCOPE_NOTE = [
 ].join(" ");
 
 /** Under the conversation when it opened on the latest messages. */
-export const CONVERSATION_RECENT_NOTE = `Showing the last ${RECENT_DAYS} days first. Scroll up for older messages.`;
-
-/**
- * What the tab says when the window it opened on holds nothing, while older or
- * newer messages exist (otherwise the empty state speaks). `dayLabel` is the
- * jumped-to day, formatted in the viewer's locale and zone.
- */
-export function conversationQuietWindowText(
-  anchor: ConversationAnchor,
-  dayLabel: string | null,
-  sides: { older: boolean; newer: boolean },
-): string {
-  if (anchor.kind === "latest") {
-    return `No messages in the last ${RECENT_DAYS} days. Older messages load as you scroll up.`;
-  }
-  // ★Only the sides that exist (review R2): a day after the newest message
-  //  has nothing after it.
-  const nearest =
-    sides.older && sides.newer
-      ? " Showing the nearest messages before and after it."
-      : sides.older
-        ? " Showing the messages before it."
-        : sides.newer
-          ? " Showing the messages after it."
-          : "";
-  return `No messages on ${dayLabel ?? anchor.day}.${nearest}`;
-}
-
-/**
- * The earliest day a jump may ask for. The api refuses an INSTANT before
- * 2000-01-01T00:00Z, and 1 January 2000 starts before that in every zone east
- * of UTC (review R3), so the first day every zone can ask for is the 2nd.
- */
-export const EARLIEST_JUMP_DAY = "2000-01-02";
-
-/** A day the tab can jump to: a real calendar date, on or after `EARLIEST_JUMP_DAY`. */
-export function isJumpableDay(value: string): boolean {
-  return isDayKey(value) && value >= EARLIEST_JUMP_DAY;
-}
-
-/** The label of a jumped-to day, in the viewer's locale; the zone is the anchor's. */
-export function anchorDayLabel(anchor: ConversationAnchor, locale: string | undefined): string | null {
-  if (anchor.kind !== "day") return null;
-  const start = zonedDayStart(anchor.day, anchor.timeZone);
-  return new Intl.DateTimeFormat(locale, {
-    timeZone: anchor.timeZone,
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(start));
-}
+export const CONVERSATION_RECENT_NOTE = `Showing the last ${RECENT_DAYS} days first. Press "Show older days" for more.`;
 
 export const CONVERSATION_REFUSED_TITLE = "You can't see this conversation";
 
@@ -600,149 +415,12 @@ export function conversationRefusedText(reason: ConversationRefusal): string {
   return reason === "no_scope" ? CONVERSATION_NO_SCOPE_TEXT : CONVERSATION_REFUSED_TEXT;
 }
 
-export const CONVERSATION_FAILED_TEXT = "Could not load your conversation.";
+export const CONVERSATION_FAILED_TEXT = "Couldn't load this chat";
 
 export const CONVERSATION_OFFLINE_TEXT =
-  "Waiting for a connection to load your conversation.";
+  "Waiting for a connection to load this conversation.";
 
 /** Who said a line, from the viewer's side: `merchant` is the viewer's own number. */
 export function senderLabel(sender: ConversationMessage["sender"]): string {
   return sender === "merchant" ? "You" : "Peakhour";
-}
-
-// ── Timestamps ────────────────────────────────────────────────────────────
-
-export interface ConversationDayItem {
-  /** Stable when older pages are prepended. */
-  key: string;
-  message: ConversationMessage;
-  /** The time of day, in the viewer's locale and zone. */
-  time: string;
-}
-
-export interface ConversationDay {
-  /** `YYYY-MM-DD` in the display zone, or `unknown`. */
-  key: string;
-  /** The date, in the viewer's locale and zone. */
-  label: string;
-  items: ConversationDayItem[];
-}
-
-/**
- * Splits the messages by calendar day in `timeZone` and formats each date and
- * time in `locale`. The component passes `locale: undefined`, which is the
- * viewer's own locale; the tests pin one. No "Today"/"Yesterday", so nothing
- * here depends on the current time.
- */
-export function groupConversationByDay(
-  messages: readonly ConversationMessage[],
-  opts: { locale: string | undefined; timeZone: string },
-): ConversationDay[] {
-  const dayKeyFmt = new Intl.DateTimeFormat("en-CA", {
-    timeZone: opts.timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  const dayLabelFmt = new Intl.DateTimeFormat(opts.locale, {
-    timeZone: opts.timeZone,
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-  const timeFmt = new Intl.DateTimeFormat(opts.locale, {
-    timeZone: opts.timeZone,
-    timeStyle: "short",
-  });
-
-  // The text is in the key so that two different lines in one instant do not
-  // share a counter. Byte-identical twins are numbered from the NEWEST end, so
-  // an older page (which only ever adds lines at the old end) never shifts a
-  // key that is already on screen. ⚠️A NEWER page, after a jump to a date, can:
-  // when its first line is a twin of the newest one shown, the shown twins are
-  // renumbered and remount. ★The key is also the line's DOM handle
-  // (`data-conversation-line`, which a jump scrolls to) and `newestKey`
-  // (follow-the-newest), so a change to its format must keep both.
-  const bases = messages.map((m) => `${m.sentAt}|${m.sender}|${textHash(m.text)}`);
-  const ordinal: number[] = new Array<number>(messages.length);
-  const seen = new Map<string, number>();
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const n = seen.get(bases[i]!) ?? 0;
-    seen.set(bases[i]!, n + 1);
-    ordinal[i] = n;
-  }
-
-  const days: ConversationDay[] = [];
-  for (const [i, message] of messages.entries()) {
-    const at = new Date(message.sentAt);
-    const valid = !Number.isNaN(at.getTime());
-    const dayKey = valid ? dayKeyFmt.format(at) : "unknown";
-    let day = days[days.length - 1];
-    if (!day || day.key !== dayKey) {
-      day = { key: dayKey, label: valid ? dayLabelFmt.format(at) : "Date unknown", items: [] };
-      days.push(day);
-    }
-    day.items.push({ key: `${bases[i]}|${ordinal[i]}`, message, time: valid ? timeFmt.format(at) : "" });
-  }
-  return days;
-}
-
-/** A short, stable digest of a line's text (FNV-1a), for React keys only. */
-function textHash(text: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(36);
-}
-
-// ── Scroll position ───────────────────────────────────────────────────────
-
-export interface ScrollMetrics {
-  scrollTop: number;
-  scrollHeight: number;
-  clientHeight: number;
-}
-
-/**
- * Where to put `scrollTop` after older messages were added ABOVE the content,
- * so the line the reader was looking at stays where it was: the distance from
- * the bottom is unchanged.
- */
-export function scrollTopAfterPrepend(
-  before: Pick<ScrollMetrics, "scrollTop" | "scrollHeight">,
-  afterScrollHeight: number,
-): number {
-  return Math.max(0, afterScrollHeight - before.scrollHeight + before.scrollTop);
-}
-
-/** The reader's position when an older page was asked for, and the page count then. */
-export interface PrependAnchor {
-  scrollTop: number;
-  scrollHeight: number;
-  pages: number;
-}
-
-/**
- * The `scrollTop` to restore when the page count changes, or null to leave it.
- * Only the page the anchor was taken for (one more page than then) restores it:
- * a cancelled or failed older load leaves the count as it was, and a refresh
- * never adds a page, so a stale anchor can never move the reader. A refused one
- * does add a page (the `refused` entry), but the refusal card replaces the box,
- * so there is nothing left to scroll.
- */
-export function scrollTopToRestore(
-  anchor: PrependAnchor | null,
-  pageCount: number,
-  afterScrollHeight: number,
-): number | null {
-  if (!anchor || pageCount !== anchor.pages + 1) return null;
-  return scrollTopAfterPrepend(anchor, afterScrollHeight);
-}
-
-/** Whether the reader is at (or within `slack` px of) the newest message. */
-export function isNearBottom(m: ScrollMetrics, slack = 24): boolean {
-  return m.scrollHeight - m.scrollTop - m.clientHeight <= slack;
 }

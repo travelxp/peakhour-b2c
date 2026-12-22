@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PriceButton } from "@/components/console/price-button";
+import { useCreditsRateCard } from "@/hooks/use-credits";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { PriceLine } from "@/components/audience/discover-audiences-dialog";
@@ -73,13 +75,17 @@ export function AskSummit() {
   const { org, orgs } = useAuth();
   const role = orgs?.find((o) => o._id === org?._id)?.role;
   const canAsk = driveAbilities(role).canEdit;
+  // The price on the button comes from the rate card (the dialog still shows the binding quote before Ask). Unknown until it loads: no figure.
+  const rate = useCreditsRateCard();
+  const uc = rate.data?.useCases.find((u) => u.useCase === PEAKS_ACTIONS.askSummit);
+  const price = uc ? (uc.free ? 0 : uc.creditMultiplier) : undefined;
   return (
     <>
       {/* A disabled button shows no tooltip of its own, so the reason sits on a wrapper (hover) and is read out by the button (touch, keyboard, screen reader). */}
       <span title={canAsk ? undefined : EDITOR_ONLY} className="inline-flex">
-        <Button variant="outline" onClick={() => setOpen(true)} disabled={!canAsk} aria-describedby={canAsk ? undefined : "ask-summit-editor-only"}>
-          <Sparkles aria-hidden /> Ask {SUMMIT}
-        </Button>
+        <PriceButton variant="outline" price={price} onClick={() => setOpen(true)} disabled={!canAsk} aria-describedby={canAsk ? undefined : "ask-summit-editor-only"}>
+          <Sparkles aria-hidden /> Get a Summit review
+        </PriceButton>
       </span>
       {canAsk ? null : (
         <span id="ask-summit-editor-only" className="sr-only">

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   planFacts, headlineOf, headlineNote, waitingRows, ungroupedWaiting, showWaiting, proposalNotes, startOutcome, outcomeHeading,
-  acceptTests, chainsOf, decisionWords, testLine, decisionLine, START_UNCERTAIN, type TestRow, type StartAnswer,
+  acceptTests, chainsOf, decisionWords, unitsLine, testLine, decisionLine, START_UNCERTAIN, type TestRow, type StartAnswer,
 } from "./markdown-test";
 
 const api = (over: Record<string, unknown> = {}) => ({
@@ -30,7 +30,7 @@ describe("planFacts", () => {
   });
   it("an api that predates every field reads as nothing, not as a throw", () => {
     for (const bad of [undefined, null, 7, "x", {}]) {
-      expect(planFacts(bad)).toEqual({ cohortSize: null, slowTotal: null, waitingByRoute: {}, waitingCandidates: null, waitingProducts: [], tooFewToMeasure: null });
+      expect(planFacts(bad)).toEqual({ cohortSize: null, slowTotal: null, waitingByRoute: {}, waitingCandidates: null, waitingProducts: [], tooFewToMeasure: null, noCostLeftOut: 0, belowFloorLeftOut: 0, feesBlocked: 0 });
     }
   });
 });
@@ -196,7 +196,7 @@ describe("startOutcome", () => {
   });
 });
 
-const row = (over: Partial<TestRow> = {}): TestRow => ({ campaignId: "c1", rootCampaignId: "c1", parentCampaignId: null, step: 1, depthPct: 10, status: "active", daysRunning: 3, cohortSize: 8, holdoutSize: 8, decision: "running", decisionReason: null, ...over });
+const row = (over: Partial<TestRow> = {}): TestRow => ({ campaignId: "c1", rootCampaignId: "c1", parentCampaignId: null, step: 1, depthPct: 10, status: "active", daysRunning: 3, cohortSize: 8, holdoutSize: 8, decision: "running", decisionReason: null, stopReason: null, watchNote: null, cohortUnits: null, holdoutUnits: null, unmeasurableReason: null, ...over });
 
 describe("acceptTests", () => {
   it("null when the answer is not a list (an older api or a failed read), a defensive list otherwise", () => {
@@ -249,5 +249,39 @@ describe("decisions", () => {
     expect(decisionLine(row({ decisionReason: "Sold 2x." }))).toBe("Sold 2x.");
     expect(decisionLine(row())).toContain("after the first week");
     expect(decisionLine(row({ status: "ended" }))).toBe("");
+  });
+});
+
+describe("CM-PRICING: a test Peakhour stopped itself, and the units column", () => {
+  it("acceptTests reads the stop reason, the watch note and the measured units, and refuses a reason it does not know", () => {
+    const l = acceptTests({ tests: [
+      { campaignId: "a", decision: "stop", status: "expired", stopReason: "margin_below_floor", decisionReason: "Stopped by Peakhour: a margin fell." },
+      { campaignId: "b", stopReason: "invented", watchNote: "no cost per item", result: { measurable: true, cohortUnits: 12, holdoutUnits: 7 } },
+      { campaignId: "c", result: { measurable: false, cohortUnits: 5, holdoutUnits: 5 } },
+    ] })!;
+    expect(l[0]).toMatchObject({ stopReason: "margin_below_floor", cohortUnits: null });
+    expect(l[1]).toMatchObject({ stopReason: null, watchNote: "no cost per item", cohortUnits: 12, holdoutUnits: 7 });
+    expect(l[2]).toMatchObject({ cohortUnits: null, holdoutUnits: null });
+  });
+  it("each stop reason has its own words and a caution tone, over the plain Stopped", () => {
+    expect(decisionWords(row({ decision: "stop", status: "expired", stopReason: "margin_below_floor" }))).toEqual({ label: "Stopped: margin under your floor", tone: "caution" });
+    expect(decisionWords(row({ decision: "stop", status: "expired", stopReason: "price_changed_by_merchant" })).label).toBe("Stopped: you changed a price");
+    expect(decisionWords(row({ decision: "stop", status: "expired" })).label).toBe("Stopped");
+  });
+  it("the line under a stopped test is the api's sentence; a running test that could not be fully checked says so", () => {
+    expect(decisionLine(row({ decision: "stop", status: "expired", stopReason: "margin_below_floor", decisionReason: "Stopped by Peakhour: a margin fell." }))).toBe("Stopped by Peakhour: a margin fell.");
+    expect(decisionLine(row({ watchNote: "a product of this test has no cost per item" }))).toBe("Not fully checked yet: a product of this test has no cost per item.");
+    expect(decisionLine(row({ status: "expired", decision: "stop", watchNote: "old" }))).toBe("");
+  });
+  it("the units column compares PER PRODUCT (the groups differ in size), and never shows a 0 for not measured", () => {
+    expect(unitsLine(row({ cohortUnits: 12, cohortSize: 6, holdoutUnits: 7, holdoutSize: 14 }))).toEqual({ value: "2 per product", against: "vs 0.5 per product for similar products at full price", sort: 2 });
+    expect(unitsLine(row({ cohortUnits: 3, cohortSize: 2, holdoutUnits: 0, holdoutSize: 0 })).against).toBe("No similar products at full price to compare");
+    expect(unitsLine(row()).value).toBe("Not measured yet");
+    expect(unitsLine(row({ status: "expired", unmeasurableReason: "too_few_products" }))).toEqual({ value: "Not measured", against: "Too few products to compare", sort: -1 });
+    expect(unitsLine(row({ status: "expired" })).against).toBe("");
+  });
+  it("a failed teardown reads Not fully ended before any stop label; both lines show for a running test with a verdict and a note", () => {
+    expect(decisionWords(row({ status: "failed", decision: "stop", stopReason: "margin_below_floor" }))).toEqual({ label: "Not fully ended", tone: "caution" });
+    expect(decisionLine(row({ decisionReason: "Held.", watchNote: "no cost per item" }))).toBe("Held. Not fully checked yet: no cost per item.");
   });
 });

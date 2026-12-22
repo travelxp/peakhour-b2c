@@ -1,10 +1,10 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import type { Audience, Broadcast, Preview, WaOverview, WaSettings, WaTemplate } from "@/lib/wa-marketing";
+import type { Audience, Broadcast, CartOptions, CartPage, CartPreview, Preview, WaOverview, WaSettings, WaTemplate } from "@/lib/wa-marketing";
 
 /**
  * WhatsApp cart recovery and broadcasts (`/v1/commerce/wa-marketing/*`, lane I3d). Every figure comes from the api; the same
@@ -24,6 +24,35 @@ function useScope() {
 export function useWaOverview() {
   const { store, enabled, key } = useScope();
   return useQuery<WaOverview>({ queryKey: [WA_KEY, "overview", ...key], queryFn: () => api.get<WaOverview>(store.path(`${BASE}/overview`)), enabled, retry: false });
+}
+
+/** CM-CARTS: the store's carts, one row each, newest first; "Show more" asks for the next page with the cursor the api gave. */
+export function useCartList(w?: { from: string; to: string }) {
+  const { store, enabled, key } = useScope();
+  return useInfiniteQuery<CartPage, Error, { pages: CartPage[] }, readonly unknown[], string | null>({
+    queryKey: [WA_KEY, "carts", w?.from ?? null, w?.to ?? null, ...key],
+    queryFn: ({ pageParam }) => {
+      // CARTS: the page's window, cut by the api at the STORE's midnight
+      const q = [...(w ? [`from=${w.from}`, `to=${w.to}`] : []), ...(pageParam ? [`cursor=${encodeURIComponent(pageParam)}`] : [])].join("&");
+      return api.get<CartPage>(store.path(`${BASE}/carts${q ? `?${q}` : ""}`));
+    },
+    initialPageParam: null,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled,
+    retry: false,
+  });
+}
+
+/** CM-CARTS: the cart reminder message with sample values (read-only). */
+export function useCartPreview() {
+  const { store, enabled, key } = useScope();
+  return useQuery<CartPreview>({ queryKey: [WA_KEY, "cart-preview", ...key], queryFn: async () => (await api.get<{ preview: CartPreview }>(store.path(`${BASE}/carts/preview`))).preview, enabled, retry: false });
+}
+
+/** CARTS: the offers a second reminder could carry, the one chosen, and whether the store's time zone is known (the quiet hours need it). */
+export function useCartOptions() {
+  const { store, enabled, key } = useScope();
+  return useQuery<CartOptions>({ queryKey: [WA_KEY, "cart-options", ...key], queryFn: () => api.get<CartOptions>(store.path(`${BASE}/carts/options`)), enabled, retry: false });
 }
 
 export function useBroadcasts() {
@@ -66,6 +95,12 @@ export interface BroadcastDraft {
   bodyParams: string[];
   audience: Audience;
   scheduledFor: string | null;
+  /** PROMOAI: what produced the promo (a suggestion's kind and angle, and the hour it goes), so the learning card can compare. */
+  promo?: { suggestionId?: string; kind: string; angle: string; sendHour: number };
+  /** PROMOAI: also send, later, to shoppers the limit or a cart reminder leaves out now. */
+  sendLater?: boolean;
+  /** PROMOAI: the offer a promo is about; the create checks that it is live. */
+  offerCampaignId?: string;
 }
 
 export function useSaveWaSettings() {
@@ -86,9 +121,14 @@ export function useCreateBroadcast() {
   const qc = useQueryClient();
   const { store } = useScope();
   return useMutation({
-    mutationFn: (args: { draft: BroadcastDraft; expectedAudienceSize: number }) =>
-      api.post<{ id: string; audienceSize: number; duplicate: boolean }>(store.path(`${BASE}/broadcasts`), { ...args.draft, confirm: true, expectedAudienceSize: args.expectedAudienceSize }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: [WA_KEY] }),
+    // `draftId`: the saved draft this promo was written from. The api removes it in the same call, so a second sendable copy never stays behind.
+    mutationFn: (args: { draft: BroadcastDraft; expectedAudienceSize: number; draftId?: string }) =>
+      api.post<{ id: string; audienceSize: number; duplicate: boolean; draftRemoved?: boolean }>(store.path(`${BASE}/broadcasts`), { ...args.draft, confirm: true, expectedAudienceSize: args.expectedAudienceSize, ...(args.draftId ? { draftId: args.draftId } : {}) }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: [WA_KEY] });
+      // the drafts list lives under the Commerce console's key (use-commerce-console CONSOLE_KEY)
+      void qc.invalidateQueries({ queryKey: ["commerce-console", "drafts"] });
+    },
   });
 }
 

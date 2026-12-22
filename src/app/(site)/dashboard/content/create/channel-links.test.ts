@@ -34,7 +34,7 @@ describe("channelLinks", () => {
   });
 
   it("links only to pages under Content: no ad channel, no channel without a page of its own", () => {
-    const ads = CHANNELS.filter((c) => c.dashboardPath?.startsWith("/dashboard/ads"));
+    const ads = CHANNELS.filter((c) => c.dashboardPath?.startsWith("/dashboard/growth/campaigns"));
     expect(ads.length).toBeGreaterThan(0);
     const all = connectionsByProvider(CHANNELS.map((c) => connected(c.providerKey)));
     const links = channelLinks([...CHANNELS], all);

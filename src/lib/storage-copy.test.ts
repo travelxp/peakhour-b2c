@@ -129,16 +129,11 @@ describe("the meter's states", () => {
 });
 
 describe("the sentences", () => {
-  it("a pack line gives GB, Peaks a month and an 'about' dollar figure at the list price", () => {
-    expect(copy.packCostLine(CATALOG[0]!)).toBe("5 GB for 750 Peaks a month (about $0.75)");
-    expect(copy.packCostLine(CATALOG[1]!)).toBe("100 GB for 15,000 Peaks a month (about $15)");
-  });
-
-  it("never calls $0.001 the sale price", () => {
-    const all = [copy.USD_NOTE, copy.CONFIRM_BUY(CATALOG[0]!), copy.packCostLine(CATALOG[1]!)].join(" ");
-    expect(all).not.toMatch(/sale price|\$0\.001/);
-    expect(copy.USD_NOTE).toContain("list price");
-    expect(copy.USD_NOTE).toContain("about");
+  it("a pack line gives GB and Peaks a month, with no currency beside Peaks", () => {
+    expect(copy.packCostLine(CATALOG[0]!)).toBe("5 GB for 750 Peaks a month");
+    expect(copy.packCostLine(CATALOG[1]!)).toBe("100 GB for 15,000 Peaks a month");
+    const all = [copy.CONFIRM_BUY(CATALOG[0]!), copy.packCostLine(CATALOG[1]!)].join(" ");
+    expect(all).not.toMatch(/\$|about|list price|USD/);
   });
 
   it("the confirm step says what is charged now, when it repeats, and that cancelling keeps the space", () => {

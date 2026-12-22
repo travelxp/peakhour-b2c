@@ -113,7 +113,7 @@ function StatusBadge({
           somebody whether to wait or to press Resend, and the answer changes
           every second. ★And "Code expired" is a different sentence from
           "0:00 left" because it wants a different button. */}
-      {left ? `Code sent · ${left} left` : "Code expired"}
+      {left ? `Waiting for code · ${left} left` : "Code expired"}
     </Badge>
   );
 }
@@ -415,7 +415,7 @@ export function VerifiedNumbers({
                                 }
                               }}
                             >
-                              Resend code
+                              Send again
                             </DropdownMenuItem>
                           )}
                           <ConfirmDialog

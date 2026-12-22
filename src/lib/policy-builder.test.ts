@@ -65,7 +65,7 @@ import { generateErrorLine as planGen, uploadErrorLine as planUp } from "./polic
 describe("policy refusals with no active plan (A1)", () => {
   it("both the write and the upload say it, carry the plan flag, and never offer Add Peaks", () => {
     for (const line of [planGen({ code: "PLAN_INACTIVE", message: "x" }), planUp({ code: "PLAN_INACTIVE", message: "x" })]) {
-      expect(line).toEqual({ message: "No active plan. Choose a plan to resume.", topUp: false, refreshPrice: false, plan: true });
+      expect(line).toEqual({ message: "No active subscription. Choose a subscription to resume.", topUp: false, refreshPrice: false, plan: true });
     }
   });
 });

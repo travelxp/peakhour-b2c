@@ -13,6 +13,7 @@ import type { InboxState } from "@/lib/inbox-view";
 import { dmStatusQuery, type DmStatus } from "@/lib/meta-dm";
 import type { Priority, ResponseTimer, ThreadAssignee, ThreadCsat, Viewer } from "@/lib/inbox-desk";
 import type { MessageMedia, ProductHit } from "@/lib/inbox-media";
+import type { OrderRequestDecision, OrderRequestDecisionResult } from "@/lib/order-request";
 import { isStorefrontThread, storefrontMount, storefrontReplyRequest, storefrontResumeBody, type StorefrontDelivery, type StorefrontHandover } from "@/lib/storefront-handover";
 import {
   replyRequest,
@@ -100,7 +101,13 @@ export interface StorefrontThread {
   hasContactEmail?: boolean;
   /** The package the assistant prepared when it handed the chat over; null when it was not handed over. */
   handover?: StorefrontHandover | null;
+  /** What the shopper needs from the team, when the assistant handed the chat over. `at` is when. Cleared by a hand-back. */
+  handOverNote?: { text: string; at: string | null } | null;
   summary?: { text: string; at: string | null } | null;
+  /** OR-X step 3: the shopper's order request waiting for the team, same shape as on a WhatsApp thread. Read with `readOrderRequest`; absent = an older api. */
+  orderRequest?: unknown;
+  /** OR-X step 3: true when the chat is escalated ONLY because an order request waits for the merchant, and the assistant still answers. Absent = escalated means the team has it. */
+  waitsForDecision?: boolean;
   messages: Array<{ role: string; content: string; timestamp: string | null; source?: "phone" | "inbox"; authorUserId?: string | null }>;
 }
 
@@ -162,6 +169,13 @@ export interface WaThread {
   viewers?: Viewer[];
   /** The shopper's rating of this conversation (Inbox CSAT); null = never asked. */
   csat?: ThreadCsat | null;
+  /** INBOX: while the thread is with a person, since when and who took it over (`org_users._id`); `escalatedBy` null = the assistant handed it over. Absent = an older api, or a Messenger, Instagram or X thread. */
+  escalatedAt?: string | null;
+  escalatedBy?: string | null;
+  /** AQ: what the shopper needs from the team, when the assistant handed the thread over. `at` is when. Cleared by a hand-back. */
+  handOverNote?: { text: string; at: string | null } | null;
+  /** OR: the shopper's order request (change address, cancel, refund) waiting for the team. Read with `readOrderRequest`; absent = an older api. */
+  orderRequest?: unknown;
   messages: WaMessage[];
 }
 
@@ -331,6 +345,20 @@ export function useInboxProducts(threadId: string, q: string, enabled: boolean) 
   });
 }
 
+/**
+ * OR: decide a shopper's order request. The api's `message` is the toast. ★SETTLED, NOT ONLY SUCCESS: a refusal usually means the request
+ * changed (decided elsewhere), so the thread and the list are re-read either way.
+ */
+export function useWaOrderRequestDecision(threadId: string) {
+  const qc = useQueryClient();
+  const { business } = useAuth();
+  return useMutation({
+    mutationFn: ({ requestId, decision }: { requestId: string; decision: OrderRequestDecision }) =>
+      api.post<OrderRequestDecisionResult>(`${BASE}/${encodeURIComponent(threadId)}/order-request/${encodeURIComponent(requestId)}`, { decision }),
+    onSettled: () => invalidateThread(qc, business?._id ?? "none", threadId),
+  });
+}
+
 /** Flag a thread for human handoff (sets it escalated). */
 export function useWaHandoff() {
   const qc = useQueryClient();
@@ -390,6 +418,69 @@ export function useCustomerPanel(threadId: string | null, after?: string) {
   });
 }
 
+/**
+ * G1: an order action from a conversation (cancel, refund, change address, send a discount code). Each takes the idempotency key of the confirmed
+ * dialog, so a double click or a retry writes once; on success the customer panel is read again, so the order shows its new state.
+ */
+/** The options of an order-action mutation, apart from the hook, so what happens when the answer arrives can be tested without a screen. */
+export function orderActionMutationOptions<TBody, TRes>(
+  qc: Pick<ReturnType<typeof useQueryClient>, "invalidateQueries">,
+  biz: string,
+  threadId: string,
+  path: string,
+  refreshPanel = true,
+  onSuccessKept?: (r: TRes) => void,
+) {
+  return {
+    // a website chat has its own mount (not behind the WhatsApp gate); the api serves the same actions on both
+    mutationFn: (body: TBody) => api.post<TRes>(`${mountOf(threadId)}/${path}`, body),
+    // ★OPTIONS-LEVEL, NOT `mutate(…, { onSuccess })`: react-query drops a per-call callback when the component has unmounted (the person opened another conversation), and an answer that is dropped is a code that was made and is lost
+    onSuccess: (r: TRes) => {
+      onSuccessKept?.(r);
+      if (refreshPanel) void qc.invalidateQueries({ queryKey: ["inbox-customer", biz, threadId] });
+    },
+  };
+}
+
+function useOrderActionMutation<TBody, TRes>(threadId: string, path: string, refreshPanel = true, onSuccessKept?: (r: TRes) => void) {
+  const qc = useQueryClient();
+  const { business } = useAuth();
+  return useMutation(orderActionMutationOptions<TBody, TRes>(qc, business?._id ?? "none", threadId, path, refreshPanel, onSuccessKept));
+}
+
+export interface RefundQuote {
+  orderName: string;
+  currency: string;
+  plan: { amount: string; currency: string; maximum: string } | null;
+  lines: Array<{ id: string; name: string; quantity: number; refundable: number; unitPrice: string | null }>;
+}
+export interface OrderActionReply {
+  summary: string;
+  duplicate?: boolean;
+  orderName?: string;
+  pending?: boolean;
+  amount?: string;
+  currency?: string;
+}
+export interface DiscountCodeReply {
+  summary: string;
+  code: string;
+  text: string;
+  endsAt: string;
+}
+
+// `onDone` is the options-level success callback: it still runs when the person has opened another conversation before Shopify answered (a `mutate()` callback would not)
+export const useCancelOrder = (threadId: string, orderId: string, onDone?: (r: OrderActionReply) => void) =>
+  useOrderActionMutation<{ notifyCustomer: boolean; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/cancel`, true, onDone);
+export const useRefundQuote = (threadId: string, orderId: string) => useOrderActionMutation<{ request?: unknown }, RefundQuote>(threadId, `orders/${orderId}/refund-quote`, false);
+export const useRefundOrder = (threadId: string, orderId: string, onDone?: (r: OrderActionReply) => void) =>
+  useOrderActionMutation<{ request: unknown; notifyCustomer: boolean; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/refund`, true, onDone);
+export const useChangeAddress = (threadId: string, orderId: string, onDone?: (r: OrderActionReply) => void) =>
+  useOrderActionMutation<{ address: Record<string, string>; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/address`, true, onDone);
+/** `onCode` runs when the code is made, even if the person has since opened another conversation (it is given the thread it was made for). */
+export const useSendDiscountCode = (threadId: string, onCode?: (r: DiscountCodeReply) => void) =>
+  useOrderActionMutation<{ kind: "percent" | "amount"; value: number; days: number; idempotencyKey: string }, DiscountCodeReply>(threadId, "customer/discount-code", false, onCode);
+
 /** Mark a conversation Done, or Reopen it. `seenUpdatedAt` is the time the person's view was loaded: a message that arrived since is a refusal, not a hidden message. */
 export function useMarkDone() {
   const qc = useQueryClient();
@@ -401,12 +492,14 @@ export function useMarkDone() {
       return api.post<{ done: boolean; resumed: boolean }>(`${mount}/${done ? "done" : "reopen"}`, done && seenUpdatedAt !== undefined ? { seenUpdatedAt } : undefined);
     },
     // ★SETTLED, NOT ONLY SUCCESS: a refusal because a message arrived must re-read the thread and the list
-    onSettled: (_r, _e, { threadId }) => {
-      void qc.invalidateQueries({ queryKey: ["wa-conversations", biz] });
-      void qc.invalidateQueries({ queryKey: ["storefront-chats", biz] });
-      void qc.invalidateQueries({ queryKey: ["wa-thread", biz, threadId] });
-      void qc.invalidateQueries({ queryKey: ["storefront-thread", biz, threadId] });
-    },
+    // ★RETURNED, so the mutation stays pending until the re-reads land: the status control follows the server's answer, not the gap before it
+    onSettled: (_r, _e, { threadId }) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["wa-conversations", biz] }),
+        qc.invalidateQueries({ queryKey: ["storefront-chats", biz] }),
+        qc.invalidateQueries({ queryKey: ["wa-thread", biz, threadId] }),
+        qc.invalidateQueries({ queryKey: ["storefront-thread", biz, threadId] }),
+      ]),
   });
 }
 
@@ -440,7 +533,7 @@ export function useDeleteContactData() {
   const { business } = useAuth();
   const biz = business?._id ?? "none";
   return useMutation({
-    mutationFn: (threadId: string) => api.delete<{ erased: true; held?: { deferred: number } }>(`${mountOf(threadId)}/contact-data`),
+    mutationFn: (threadId: string) => api.delete<{ erased: boolean; residual?: number; held?: { deferred: number } }>(`${mountOf(threadId)}/contact-data`),
     onSuccess: (_r, threadId) => {
       void qc.invalidateQueries({ queryKey: ["wa-conversations", biz] });
       void qc.invalidateQueries({ queryKey: ["storefront-chats", biz] });

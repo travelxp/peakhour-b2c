@@ -100,7 +100,7 @@ describe("rendered pages", () => {
     it(`${id} links only to registry paths, with plain anchors`, () => {
       const paths = new Set(PAGES.map((p) => p.path));
       const html = renderToStaticMarkup(BY_ID[id].el());
-      for (const m of html.matchAll(/href="([^"]+)"/g)) {
+      for (const m of html.replace(/<link[^>]*rel="preload"[^>]*>/g, "").matchAll(/href="([^"]+)"/g)) {
         const href = m[1];
         if (/^(https?:|mailto:|#)/.test(href)) continue;
         const path = href.split("#")[0];

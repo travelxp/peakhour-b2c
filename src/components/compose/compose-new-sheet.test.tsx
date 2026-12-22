@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const h = vi.hoisted(() => ({ integrations: [] as unknown[] }));
 
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "org-1" }, business: { _id: "biz-1" }, isAuthenticated: true }) }));
 vi.mock("@/lib/api", () => ({
   api: { get: vi.fn(async () => ({ integrations: h.integrations })) },
   ApiError: class extends Error {},

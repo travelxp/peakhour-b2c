@@ -65,6 +65,7 @@ export const META_ADS_MANAGED_ROUTES = [
   `${META_ADS_PREFIX}/pages`,
   `${META_ADS_PREFIX}/pages/:pageId/ads-posts`,
   `${META_ADS_PREFIX}/pages/:pageId/posts`,
+  `${META_ADS_PREFIX}/targeting-search`,
 ] as const;
 
 /**
@@ -130,7 +131,7 @@ export function findMetaAdsPaths(text: string): string[] {
  * ⚠️⚠️★★MATCHED BY SUFFIX, NOT BY AN ENUMERATION OF SPELLINGS (review round 3).
  * The first cut listed three — `@/lib/…`, `./…`, `../lib/…` — and the third is
  * reachable only from a file one level under `src/`. **The Meta panel M-16 will
- * build lives at `src/app/(site)/dashboard/ads/_components/`**, whose relative
+ * build lives at `src/app/(site)/dashboard/ads/_components/`** (since removed), whose relative
  * specifier is `../../../../../lib/meta-ads-surface`, which matched nothing.
  * ★A guard whose coverage depends on the DEPTH of the importing file is a guard
  * the one file it was written for walks straight past.

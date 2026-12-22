@@ -1,6 +1,5 @@
 import Image from "next/image";
-import { ProductTile, SampleTag } from "@/components/marketing/shopify/shopify-art";
-import { cn } from "@/lib/utils";
+import { ProductTile } from "@/components/marketing/shopify/shopify-art";
 import type { ProofContent } from "./content-types";
 
 /**
@@ -10,22 +9,11 @@ import type { ProofContent } from "./content-types";
  */
 export function ProofStrip({ proof, className }: { proof: ProofContent; className?: string }) {
   return (
-    <figure
-      className={cn(
-        "relative overflow-hidden rounded-3xl border bg-card p-4 shadow-[var(--daylight-shadow)] sm:p-5",
-        className,
-      )}
-    >
+    <figure className={className ? `kit-proof ${className}` : "kit-proof"}>
       {proof.kind !== "screenshot" && (
-        <div className="mb-3 flex items-center justify-between gap-3">
-          {proof.title ? <p className="text-sm font-extrabold tracking-tight">{proof.title}</p> : <span />}
-          {proof.kind === "sample" ? (
-            <SampleTag />
-          ) : (
-            <span className="rounded-full border bg-background px-2.5 py-0.5 font-mono text-micro font-semibold tracking-wider text-muted-foreground shadow-sm">
-              DEMO
-            </span>
-          )}
+        <div className="kit-proof-h">
+          {proof.title ? <p>{proof.title}</p> : <span />}
+          {proof.kind === "sample" ? <span className="kit-demo">SAMPLE STORE</span> : <span className="kit-demo">DEMO</span>}
         </div>
       )}
       {proof.image ? (
@@ -34,21 +22,21 @@ export function ProofStrip({ proof, className }: { proof: ProofContent; classNam
           alt={proof.image.alt}
           width={proof.image.width}
           height={proof.image.height}
-          className="h-auto w-full rounded-xl border"
+          className="kit-proof-img"
         />
       ) : (
         proof.tiles && (
-          <ul role="list" className="grid grid-cols-3 gap-2.5 sm:gap-3">
+          <ul role="list">
             {proof.tiles.map((t) => (
-              <li key={t.label} className="min-w-0">
-                <ProductTile art={t.art} tint={t.tint} className="aspect-square w-full rounded-xl" />
-                <span className="mt-1.5 block truncate text-sm font-semibold">{t.label}</span>
+              <li key={t.label}>
+                <ProductTile art={t.art} tint={t.tint} className="kit-tile" />
+                <span className="kit-proof-l">{t.label}</span>
               </li>
             ))}
           </ul>
         )
       )}
-      <figcaption className="mt-3 text-sm text-muted-foreground">{proof.caption}</figcaption>
+      <figcaption>{proof.caption}</figcaption>
     </figure>
   );
 }

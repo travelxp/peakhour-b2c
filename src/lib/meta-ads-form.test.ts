@@ -406,10 +406,10 @@ describe("defaultAdsPage", () => {
   it("is the saved Page when an ad can run as it", () => {
     expect(defaultAdsPage([P("1", true), P("2", true)], "2")?.id).toBe("2");
   });
-  it("is the first Page that can when the saved one cannot, or is not listed", () => {
-    expect(defaultAdsPage([P("1", false), P("2", true), P("3", true)], "1")?.id).toBe("2");
-    expect(defaultAdsPage([P("1", false), P("2", true)], "9")?.id).toBe("2");
-    expect(defaultAdsPage([P("1", true)], null)?.id).toBe("1");
+  it("never falls back to the first Page that can: another customer's Page is not this business's", () => {
+    expect(defaultAdsPage([P("1", false), P("2", true), P("3", true)], "1")).toBeNull();
+    expect(defaultAdsPage([P("1", false), P("2", true)], "9")).toBeNull();
+    expect(defaultAdsPage([P("1", true)], null)).toBeNull();
   });
   it("is null when no Page can", () => {
     expect(defaultAdsPage([P("1", false)], "1")).toBeNull();

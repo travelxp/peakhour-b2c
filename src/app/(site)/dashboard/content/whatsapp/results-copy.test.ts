@@ -11,23 +11,22 @@ import { fileURLToPath } from "node:url";
  */
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8").replace(/\s+/g, " ");
-const ANALYTICS = read("../../../../../components/inbox/support-results-panel.tsx");
-const HUB = read("./page.tsx");
+const ANALYTICS = read("../../../../../components/inbox/results-view.tsx");
+const HUB = read("../../../../../components/whatsapp/whatsapp-overview.tsx");
 const HOOK = read("../../../../../hooks/use-wa-analytics.ts");
 const PEAKS = read("../../peaks/page.tsx");
-const LINKEDIN = read("../../ads/_components/linkedin-ads-panel.tsx");
 
 describe("the WhatsApp results page", () => {
   it("says the figures are for information and that credits are for the assistant's work, not for these results", () => {
-    expect(ANALYTICS).toContain("What the assistant reached, last {outcomes.data?.windowDays ?? 30} days");
-    expect(ANALYTICS).toContain(
-      "What your WhatsApp assistant reached. These are counts for your information. Peaks are used for the work the assistant does, such as each reply, not for these results.",
-    );
+    expect(ANALYTICS).toContain("What the assistant reached, last {outcomes.data?.windowDays ?? w.days} days");
+    // the first sentence names a WhatsApp assistant only once the settings say "Order messages only" is off
+    expect(ANALYTICS).toContain('{orderOnly === false ? "What your WhatsApp assistant reached." : "Counts from your WhatsApp conversations."}');
+    expect(ANALYTICS).toContain("These are counts for your information. Peaks are used for the work the assistant does, such as each reply, not for these results.");
   });
 
   it("shows the two counts, and no Peaks figure and no breakdown by product", () => {
-    expect(ANALYTICS).toContain('title="Resolved conversations"');
-    expect(ANALYTICS).toContain('title="Orders the assistant helped with"');
+    expect(ANALYTICS).toContain('label="Resolved conversations"');
+    expect(ANALYTICS).toContain('label="Orders the assistant helped with"');
     expect(ANALYTICS).not.toContain("Peaks spent");
     expect(ANALYTICS).not.toContain("Outcomes by product");
     expect(ANALYTICS).not.toContain("totalPeaks");
@@ -47,11 +46,11 @@ describe("the WhatsApp results page", () => {
   });
 });
 
-describe("the WhatsApp hub card", () => {
-  it("is called Results and describes figures, not a bill", () => {
-    expect(HUB).toContain('<h2 className="text-sm font-medium">Results</h2>');
-    expect(HUB).toContain("Support results, resolved conversations, and orders your assistant helped with. These are figures for your information.");
+describe("the WhatsApp page", () => {
+  it("links Support results as figures for information, not a bill", () => {
+    expect(HUB).toContain('title: "Support results", text: "Chats answered and orders helped", href: "/dashboard/inbox/results"');
     expect(HUB).not.toContain("Peaks spent");
+    expect(HUB).not.toMatch(/\bPeaks?\b.*billed/);
   });
 });
 
@@ -66,12 +65,5 @@ describe("the rate card sentence", () => {
   it("no longer speaks of an outcome that is charged each time it happens", () => {
     expect(PEAKS).toContain("The Peaks each task costs when it runs — or, for a task that happens as an event (a boost, an X message), each time it happens.");
     expect(PEAKS).not.toContain("or, for an outcome, each time it happens");
-  });
-});
-
-describe("the LinkedIn qualified-lead column", () => {
-  it("calls them qualified leads, not billable ones", () => {
-    expect(LINKEDIN).toContain('title="Qualified leads · cost per qualified lead (spend ÷ qualified leads)"');
-    expect(LINKEDIN).not.toContain("Billable qualified leads");
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import {
   useCallback,
   useEffect,
@@ -446,7 +447,8 @@ export function TweetComposer({ brief }: { brief?: string } = {}) {
     },
   });
 
-  const publishDisabled = empty || anyTooLong || publish.isPending || sendBlocked;
+  const viewerNote = useRoleNote("edit", "publish, schedule or reply");
+  const publishDisabled = empty || anyTooLong || publish.isPending || sendBlocked || viewerNote !== null;
   const scheduleDisabled = empty || anyTooLong || sendBlocked;
 
   // ── Reply / quote reference ─────────────────────────────────────

@@ -151,7 +151,7 @@ export function analyticsActions(
       title: `${Math.round(100 - funnel.engagementRatePct)}% of visits end without engagement`,
       detail:
         "People are arriving and leaving within a few seconds. Usually the page isn't answering the question that brought them — the search terms they used are the fastest way to find out what it was.",
-      href: "/dashboard/insights/search-console",
+      href: "/dashboard/website/search",
       cta: "See what they searched",
     });
   }
@@ -168,7 +168,7 @@ export function analyticsActions(
       title: "Visits fell by more than a quarter this week",
       detail:
         "The movements above name which pages and channels moved. A fall this size is usually one of them rather than everything at once.",
-      href: "/dashboard/insights/search-console",
+      href: "/dashboard/website/search",
       cta: "Check search",
     });
   }

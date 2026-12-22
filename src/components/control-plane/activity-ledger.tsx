@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ShieldAlert, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,18 +12,22 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { ActivityRow, NotificationDomain } from "@/lib/api/control-plane";
+import type { ActivityGroup, ActivityRow, NotificationDomain } from "@/lib/api/control-plane";
 import { WHATSAPP_SETTINGS_HREF } from "@/lib/control-plane";
 import {
   ACTIVITY_EMPTY_TEXT,
+  ACTIVITY_FILTERS,
+  ACTIVITY_NO_MATCH_TEXT,
   ACTIVITY_LEDE,
   activityActor,
   activityCopy,
   activityScopeNote,
-  activityWhen,
   displayTimeZone,
 } from "@/lib/control-plane-activity";
-import { useActivityLedger } from "@/hooks/use-control-plane";
+import { groupActivityByDay, rowTime } from "@/lib/whatsapp-people";
+import { useActivityLedger, useWhatsAppPeople } from "@/hooks/use-control-plane";
+import { useDayNow } from "@/hooks/use-day-now";
+import { PersonPicker } from "@/components/control-plane/person-picker";
 
 /**
  * §07 — *"What Peakhour said, and what it did"*. PR-2.5d.
@@ -101,7 +105,9 @@ import { useActivityLedger } from "@/hooks/use-control-plane";
  */
 function useClientClock(
   timeZonePreference: string | null | undefined,
-  dataUpdatedAt: number,
+  dayNowMs: number,
+  /** The business's own zone, which wins over the viewer's setting. */
+  businessZone?: string | null,
 ) {
   const mounted = useSyncExternalStore(
     // ★NOTHING TO SUBSCRIBE TO: the value changes once, at hydration, and React
@@ -117,11 +123,11 @@ function useClientClock(
             // ★`dataUpdatedAt` IS 0 UNTIL THE FIRST ANSWER, and a 1970 clock
             //  would date every row as years old. The caller renders a skeleton
             //  in that window, but the fallback is here rather than relying on it.
-            now: dataUpdatedAt > 0 ? new Date(dataUpdatedAt) : new Date(),
-            timeZone: displayTimeZone(timeZonePreference),
+            now: new Date(dayNowMs),
+            timeZone: displayTimeZone(businessZone || timeZonePreference),
           }
         : null,
-    [mounted, timeZonePreference, dataUpdatedAt],
+    [mounted, timeZonePreference, businessZone, dayNowMs],
   );
 }
 
@@ -130,12 +136,10 @@ function LedgerLine({
   row,
   domains,
   timeZone,
-  now,
 }: {
   row: ActivityRow;
   domains: NotificationDomain[];
   timeZone: string;
-  now: Date;
 }) {
   const copy = activityCopy(row, domains);
   const actor = activityActor(row);
@@ -196,24 +200,41 @@ function LedgerLine({
           dateTime={row.occurredAt}
           className="text-xs tabular-nums text-muted-foreground"
         >
-          {activityWhen(row.occurredAt, now, timeZone)}
+          {/* The date is in the heading above; the row says the time. */}
+          {rowTime(row.occurredAt, timeZone)}
         </time>
       </div>
     </li>
   );
 }
 
+const EVERYONE = "everyone";
+const UNKNOWN = "unknown";
+
 export function ActivityLedger({
   domains,
   timeZonePreference,
+  isAdmin,
 }: {
   domains: NotificationDomain[];
-  /** The merchant's own zone, when they have set one. See `activityWhen`. */
+  /** The merchant's own zone, when they have set one (the business's zone wins). */
   timeZonePreference: string | null | undefined;
+  /** Only an owner or admin filters by person; the api refuses it for anyone else. */
+  isAdmin: boolean;
 }) {
-  const ledger = useActivityLedger();
+  const people = useWhatsAppPeople();
+  const list = people.data?.people ?? [];
+  // "Everyone", a person's contact id, or "unknown" (the refused senders).
+  const [pickedWho, setWho] = useState<string>(EVERYONE);
+  // A person who is no longer in the list (removed, or the list did not load) reads as Everyone, and the picker says so.
+  const who = pickedWho === EVERYONE || pickedWho === UNKNOWN || list.some((p) => p.contactId === pickedWho) ? pickedWho : EVERYONE;
+  const person = who === EVERYONE ? null : who === UNKNOWN ? UNKNOWN : (list.find((p) => p.contactId === who)?.userId ?? null);
+  const [group, setGroup] = useState<ActivityGroup | null>(null);
+  const ledger = useActivityLedger(isAdmin ? person : null, group);
 
-  const clock = useClientClock(timeZonePreference, ledger.dataUpdatedAt);
+  // "Now" moves when the business's day does, so a tab left open past midnight says Yesterday and Today correctly.
+  const dayNow = useDayNow(displayTimeZone(people.data?.timeZone || timeZonePreference));
+  const clock = useClientClock(timeZonePreference, dayNow, people.data?.timeZone);
 
   const rows = ledger.data?.pages.flatMap((p) => p.rows) ?? [];
 
@@ -238,14 +259,58 @@ export function ActivityLedger({
   //  **replaced the whole ledger with an error card** and threw away rows the
   //  merchant was reading. ★A failure to extend a list is a failure of the
   //  pager, and it is reported there.
+  // ★THE PICKER STAYS MOUNTED WHILE ANOTHER PERSON LOADS (its pinned chip is its own state).
+  const picker =
+    isAdmin && clock ? (
+      <PersonPicker
+        label="Person:"
+        people={list}
+        value={who}
+        onChange={setWho}
+        nowMs={clock.now.getTime()}
+        timeZone={clock.timeZone}
+        before={[{ value: EVERYONE, label: "Everyone" }]}
+        after={[{ value: UNKNOWN, label: "Unknown numbers" }]}
+      />
+    ) : null;
+
+  const filters = (
+    <div role="group" aria-label="Show" className="flex flex-wrap items-center gap-2">
+      <span className="text-sm font-medium">Show:</span>
+      {ACTIVITY_FILTERS.map((f) => (
+        <Button
+          key={f.label}
+          type="button"
+          size="sm"
+          variant={group === f.id ? "default" : "outline"}
+          aria-pressed={group === f.id}
+          className="rounded-full"
+          onClick={() => setGroup(f.id)}
+        >
+          {f.label}
+        </Button>
+      ))}
+    </div>
+  );
+  const toolbar = (
+    <div className="space-y-3">
+      {filters}
+      {picker}
+    </div>
+  );
+
   if (ledger.isError && rows.length === 0) {
     return (
       <Card>
         {header}
-        <CardContent>
+        <CardContent className="space-y-4">
+          {toolbar}
           <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
-            Could not load the activity ledger. Reload the page to try again.
+            Couldn&apos;t load the activity.
           </div>
+          <Button variant="outline" size="sm" onClick={() => void ledger.refetch()} disabled={ledger.isFetching}>
+            Try again
+          </Button>
         </CardContent>
       </Card>
     );
@@ -255,7 +320,8 @@ export function ActivityLedger({
     return (
       <Card>
         {header}
-        <CardContent>
+        <CardContent className="space-y-4">
+          {toolbar}
           <div
             className="space-y-2"
             role="status"
@@ -274,22 +340,24 @@ export function ActivityLedger({
     <Card>
       {header}
       <CardContent className="space-y-4">
+        {toolbar}
         {rows.length === 0 ? (
           // ★AN EMPTY LEDGER IS THE ORDINARY STATE FOR A NEW BUSINESS, and the
           //  copy says what would fill it rather than apologising for the gap.
-          <p className="text-sm text-muted-foreground">{ACTIVITY_EMPTY_TEXT}</p>
+          <p className="text-sm text-muted-foreground">{group || who !== EVERYONE ? ACTIVITY_NO_MATCH_TEXT : ACTIVITY_EMPTY_TEXT}</p>
         ) : (
-          <ul>
-            {rows.map((row) => (
-              <LedgerLine
-                key={row.id}
-                row={row}
-                domains={domains}
-                timeZone={clock.timeZone}
-                now={clock.now}
-              />
+          <div className="space-y-4">
+            {groupActivityByDay(rows, { nowMs: clock.now.getTime(), timeZone: clock.timeZone }).map((day) => (
+              <section key={day.key} aria-label={day.label}>
+                <h3 className="text-xs font-medium text-muted-foreground">{day.label}</h3>
+                <ul>
+                  {day.items.map((row) => (
+                    <LedgerLine key={row.id} row={row} domains={domains} timeZone={clock.timeZone} />
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </div>
         )}
 
         {/* ★★THE PAGER REPORTS ITS OWN FAILURE AND ONLY ITS OWN, beside the
@@ -322,7 +390,7 @@ export function ActivityLedger({
             onClick={() => void ledger.fetchNextPage()}
             disabled={ledger.isFetchingNextPage}
           >
-            {ledger.isFetchingNextPage ? "Loading…" : "Show older"}
+            {ledger.isFetchingNextPage ? "Loading…" : "Show older days"}
           </Button>
         )}
 

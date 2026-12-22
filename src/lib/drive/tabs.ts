@@ -1,8 +1,8 @@
-/** The tabs of the Drive page, in order. The id is what `?tab=` carries, so a link to Smart Cleanup or Storage works. */
+/** The tabs of the Drive page, in order. The id is what `?tab=` carries, so a link to Clean up or Storage works. */
 export const DRIVE_TABS = [
   { id: "files", label: "Files" },
   { id: "brand", label: "Brand Kit" },
-  { id: "cleanup", label: "Smart Cleanup" },
+  { id: "cleanup", label: "Clean up" },
   { id: "trash", label: "Trash" },
   { id: "storage", label: "Storage" },
 ] as const;

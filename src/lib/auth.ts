@@ -237,7 +237,8 @@ export async function verifyMagicLink(
 export async function updateProfile(data: {
   name: string;
   mobile?: string;
-  preferences?: Partial<UserPreferences>;
+  /** A null value clears that preference (the api unsets it); an absent key leaves it alone. */
+  preferences?: { [K in keyof UserPreferences]?: UserPreferences[K] | null };
 }): Promise<{ user: { name: string; mobile: string | null; profileCompleted: boolean; preferences: UserPreferences | null } }> {
   return api.put<{ user: { name: string; mobile: string | null; profileCompleted: boolean; preferences: UserPreferences | null } }>("/v1/auth/profile", data);
 }
@@ -307,7 +308,18 @@ export interface TeamMember {
   role: string;
   lastLoginAt: string | null;
   isOwner: boolean;
+  /** Which queues this person is told about (Support, Sales, Content, Owner). Absent or empty = none chosen. */
+  areas?: MemberArea[];
 }
+
+export type MemberArea = "support" | "sales" | "content" | "owner";
+
+export const MEMBER_AREAS: ReadonlyArray<{ value: MemberArea; label: string; hint: string }> = [
+  { value: "support", label: "Support", hint: "Inbox conversations waiting on a person" },
+  { value: "sales", label: "Sales", hint: "New and unanswered leads" },
+  { value: "content", label: "Content", hint: "Comments and drafts waiting for an OK" },
+  { value: "owner", label: "Owner", hint: "Account, billing and approvals" },
+];
 
 export interface PendingInvite {
   email: string;
@@ -352,6 +364,10 @@ export async function updateMemberRole(
   return api.put<{ message: string }>(`/v1/auth/team/members/${userId}/role`, {
     role,
   });
+}
+
+export async function updateMemberAreas(userId: string, areas: MemberArea[]): Promise<{ areas: MemberArea[] }> {
+  return api.put<{ areas: MemberArea[] }>(`/v1/auth/team/members/${userId}/areas`, { areas });
 }
 
 export async function removeMember(

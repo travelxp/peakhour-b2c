@@ -485,12 +485,13 @@ export function buildAdSetEdit(
 }
 
 /**
- * ★ONE DEFAULT RULE FOR "WHICH FACEBOOK PAGE", for the Page card and the New campaign dialog: the business's saved Page when an ad can
- * run as it, else the first Page that can. Null when no Page can (an ad cannot run as the others).
+ * ★ONE RULE FOR "WHICH FACEBOOK PAGE", for the Page card and the New campaign dialog: the business's saved Page, when an ad can run as it.
+ * Null otherwise. There is NO first-Page fallback: the login lists every Page it administers, other customers' included, and the api refuses
+ * (409 PAGE_NOT_SAVED) any Page the business has not chosen in Connected accounts.
  */
 export function defaultAdsPage<P extends { id: string; canAdvertise: boolean }>(
   pages: readonly P[],
   savedPageId: string | null | undefined,
 ): P | null {
-  return pages.find((p) => p.id === savedPageId && p.canAdvertise) ?? pages.find((p) => p.canAdvertise) ?? null;
+  return pages.find((p) => p.id === savedPageId && p.canAdvertise) ?? null;
 }

@@ -84,7 +84,7 @@ const CMS_NAV_GROUPS: NavGroup[] = [
   {
     label: "Operations",
     items: [
-      { href: "/cms/feedback", label: "Feedback Tickets", icon: TicketCheck },
+      { href: "/cms/support", label: "Support", icon: TicketCheck },
       { href: "/cms/jobs", label: "Background Jobs", icon: Workflow },
       { href: "/cms/schedules", label: "Schedules", icon: Timer },
       { href: "/cms/skills", label: "Skills", icon: Zap },

@@ -34,6 +34,12 @@ export interface PlanFacts {
   waitingProducts: WaitingProduct[];
   /** The api's own answer; null when an older api sends none (the page then counts the proposals against the minimum of 5). */
   tooFewToMeasure: boolean | null;
+  /** OA1-8: products held back at the chosen depth because no cost per item is set (the api's count; 0 when it sends none). */
+  noCostLeftOut: number;
+  /** MK-A1: products held back at the chosen depth because they would sell below cost or the margin floor (the api's count; 0 when it sends none). */
+  belowFloorLeftOut: number;
+  /** H1: slow products left out because the channel fees are not set (the api's count; 0 when it sends none). */
+  feesBlocked: number;
 }
 
 /** What the api says about the test it proposes, read defensively. */
@@ -57,6 +63,9 @@ export function planFacts(plan: unknown): PlanFacts {
     waitingCandidates: num(p.waitingCandidates),
     waitingProducts: waiting,
     tooFewToMeasure: typeof p.tooFewToMeasure === "boolean" ? p.tooFewToMeasure : null,
+    noCostLeftOut: isObj(p.depthLeftOut) ? (num(p.depthLeftOut.noCost) ?? 0) : 0,
+    belowFloorLeftOut: isObj(p.depthLeftOut) ? (num(p.depthLeftOut.belowFloor) ?? 0) : 0,
+    feesBlocked: num(p.feesBlocked) ?? 0,
   };
 }
 
@@ -155,6 +164,18 @@ export interface ProposalNotes {
 }
 
 export const COST_NOTE = "Set cost per item to go deeper";
+
+/**
+ * OA1-8 / H1: the products the api left out of the test for a reason the merchant can fix, one line each. Counts are the api's; none is
+ * printed at zero, and an older api that sends neither shows nothing.
+ */
+export function leftOutLines(f: PlanFacts): string[] {
+  const lines: string[] = [];
+  if (f.noCostLeftOut > 0) lines.push(`${plural(f.noCostLeftOut, "product stays", "products stay")} out of a deeper test because no cost per item is set. Set cost per item to include ${f.noCostLeftOut === 1 ? "it" : "them"}.`);
+  if (f.belowFloorLeftOut > 0) lines.push(`${plural(f.belowFloorLeftOut, "product stays", "products stay")} out of a deeper test because ${f.belowFloorLeftOut === 1 ? "it" : "they"} would sell below your margin floor at that discount.`);
+  if (f.feesBlocked > 0) lines.push(`${plural(f.feesBlocked, "product waits", "products wait")} for channel fees. Set your channel fees so we can check ${f.feesBlocked === 1 ? "its" : "their"} margin.`);
+  return lines;
+}
 
 /**
  * ★WOOCOMMERCE NEVER SHOWS THE SHOPIFY HOLD SENTENCE. The api's `referenceNote` says "the old price is not shown crossed out", which is true
@@ -281,7 +302,19 @@ export interface TestRow {
   holdoutSize: number;
   decision: string;
   decisionReason: string | null;
+  /** Why Peakhour stopped the test itself: a margin under the floor, or a price the merchant changed in their store. Null for every other end. */
+  stopReason: StopReason | null;
+  /** Why a running test was last not fully checked; null when it was. */
+  watchNote: string | null;
+  /** Units the marked-down products sold against similar products at full price, when the step was measured; null otherwise (never a 0 standing in for "not measured"). */
+  cohortUnits: number | null;
+  holdoutUnits: number | null;
+  /** Why a step with a result could not be measured (the api's code); null when measured or when there is no result yet. */
+  unmeasurableReason: string | null;
 }
+
+export type StopReason = "margin_below_floor" | "price_changed_by_merchant";
+const STOP_REASONS: readonly string[] = ["margin_below_floor", "price_changed_by_merchant"];
 
 /** The api's tests list read defensively; null when the answer is not a list at all (an older api, a failed read). */
 export function acceptTests(data: unknown): TestRow[] | null {
@@ -302,6 +335,11 @@ export function acceptTests(data: unknown): TestRow[] | null {
       holdoutSize: num(t.holdoutSize) ?? 0,
       decision: str(t.decision) ?? "running",
       decisionReason: str(t.decisionReason),
+      stopReason: typeof t.stopReason === "string" && STOP_REASONS.includes(t.stopReason) ? (t.stopReason as StopReason) : null,
+      watchNote: str(t.watchNote),
+      cohortUnits: isObj(t.result) && t.result.measurable === true ? num(t.result.cohortUnits) : null,
+      holdoutUnits: isObj(t.result) && t.result.measurable === true ? num(t.result.holdoutUnits) : null,
+      unmeasurableReason: isObj(t.result) && t.result.measurable !== true ? str(t.result.unmeasurableReason) : null,
     });
   }
   return out;
@@ -333,10 +371,48 @@ export const DECISION_WORDS: Record<string, { label: string; tone: DecisionTone 
   too_early: { label: "Too early to tell", tone: "neutral" },
 };
 
+export const STOPPED_BY_REASON: Record<StopReason, string> = {
+  margin_below_floor: "Stopped: margin under your floor",
+  price_changed_by_merchant: "Stopped: you changed a price",
+};
+
 export function decisionWords(t: TestRow): { label: string; tone: DecisionTone } {
+  // A teardown that did not finish is not "stopped": some prices may still be marked down
+  if (t.status === "failed") return { label: "Not fully ended", tone: "caution" };
+  // Peakhour ended it for safety, not for a verdict on the discount: its own words, and a caution tone
+  if (t.stopReason) return { label: STOPPED_BY_REASON[t.stopReason], tone: "caution" };
   // A step that has ended with no decision recorded is not "running".
   if (t.decision === "running" && t.status !== "active" && t.status !== "unknown") return { label: "Ended", tone: "neutral" };
   return own(DECISION_WORDS, t.decision) ?? { label: t.decision.replace(/_/g, " "), tone: "neutral" };
+}
+
+const UNMEASURED_WORDS: Record<string, string> = {
+  too_early: "too early to tell",
+  too_few_products: "too few products to compare",
+  orders_not_synced: "orders had not synced",
+  mixed_currency: "prices in more than one currency",
+  unattributable: "sales could not be matched to the products",
+};
+
+/**
+ * The units column: units sold PER PRODUCT on markdown against per product for similar products at full price (the two groups differ in size, so raw totals are never put side by side).
+ * Not measured: "Not measured yet" while the step runs; "Not measured" with the reason once it has ended. `sort` is the cohort's units per product (-1 when none).
+ */
+export function unitsLine(t: TestRow): { value: string; against: string; sort: number } {
+  if (t.cohortUnits === null || t.holdoutUnits === null) {
+    if (t.status === "active") return { value: "Not measured yet", against: "", sort: -1 };
+    const why = t.unmeasurableReason ? own(UNMEASURED_WORDS, t.unmeasurableReason) ?? t.unmeasurableReason.replace(/_/g, " ") : "";
+    return { value: "Not measured", against: why ? `${why[0]!.toUpperCase()}${why.slice(1)}` : "", sort: -1 };
+  }
+  const per = (units: number, n: number) => (n > 0 ? Math.round((units / n) * 10) / 10 : null);
+  const mine = per(t.cohortUnits, t.cohortSize);
+  const theirs = per(t.holdoutUnits, t.holdoutSize);
+  if (mine === null) return { value: "Not measured", against: "", sort: -1 };
+  return {
+    value: `${mine} per product`,
+    against: theirs === null ? "No similar products at full price to compare" : `vs ${theirs} per product for similar products at full price`,
+    sort: mine,
+  };
 }
 
 /** One line a merchant can read: where this step is and what is being compared. */
@@ -348,7 +424,9 @@ export function testLine(t: TestRow): string {
 
 /** What the weekly review said, or why it has not said anything yet. */
 export function decisionLine(t: TestRow): string {
-  if (t.decisionReason) return t.decisionReason;
+  const note = t.watchNote && t.status === "active" ? `Not fully checked yet: ${t.watchNote}.` : "";
+  if (t.decisionReason) return note ? `${t.decisionReason} ${note}` : t.decisionReason;
+  if (note) return note;
   if (t.decision === "running" && t.status === "active") return "Peakhour judges this after the first week, then every week.";
   return "";
 }

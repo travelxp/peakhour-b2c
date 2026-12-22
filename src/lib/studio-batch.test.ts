@@ -3,6 +3,10 @@ import type { BatchPreview, BatchView } from "@/lib/api/creative-studio";
 import {
   actionableSelection,
   approvedForFinal,
+  batchSummary,
+  BATCH_FILTERS,
+  DEFAULT_BATCH_FILTER,
+  nameList,
   filterCounts,
   filterTiles,
   gridTiles,
@@ -42,13 +46,25 @@ describe("the grid's tiles and filters (S16)", () => {
     expect(gridTiles(batch).map((t) => t.id)).toEqual(["a", "b", "c", "d"]);
   });
 
-  it("filters: waiting is untouched and still actionable; approved is hearted; changed is lapsed", () => {
+  it("filters: waiting is what needs a decision, a changed preview included; approved is hearted", () => {
     const t = gridTiles({ previews: tiles } as BatchView);
-    expect(filterTiles(t, "waiting").map((x) => x.id)).toEqual(["a"]);
+    expect(filterTiles(t, "waiting").map((x) => x.id)).toEqual(["a", "c"]);
     expect(filterTiles(t, "approved").map((x) => x.id)).toEqual(["b", "d"]);
-    expect(filterTiles(t, "changed").map((x) => x.id)).toEqual(["c"]);
     expect(filterTiles(t, "all")).toHaveLength(4);
-    expect(filterCounts(t)).toEqual({ all: 4, waiting: 1, approved: 2, changed: 1 });
+    expect(filterCounts(t)).toEqual({ all: 4, waiting: 2, approved: 2 });
+    expect(BATCH_FILTERS[0]).toBe(DEFAULT_BATCH_FILTER);
+    expect(DEFAULT_BATCH_FILTER).toBe("waiting");
+  });
+
+  it("the three numbers over the grid", () => {
+    expect(batchSummary({ previews: tiles, failedProducts: 1 } as BatchView)).toEqual({ waiting: 2, ready: 4, approved: 1, failed: 1 });
+  });
+
+  it("names a few products and counts the rest", () => {
+    expect(nameList(["A"])).toBe("A");
+    expect(nameList(["A", "B", "C"])).toBe("A, B and C");
+    expect(nameList(["A", "B", "C", "D", "E", "F"])).toBe("A, B, C, D and 2 more");
+    expect(nameList([])).toBe("");
   });
 
   it("only a shortlisted, un-lapsed preview is ready for Make final (one being made is not)", () => {
@@ -97,9 +113,10 @@ describe("keyboard", () => {
     expect(shortcutFor({ key: "q" })).toBeNull();
   });
 
-  it("undo reverses a heart change and cannot reverse a skip", () => {
+  it("undo reverses a heart change, and puts a skipped preview back", () => {
     expect(undoOf("approve")).toBe("clear");
     expect(undoOf("clear")).toBe("approve");
-    expect(undoOf("reject")).toBeNull();
+    expect(undoOf("reject")).toBe("restore");
+    expect(undoOf("restore")).toBeNull();
   });
 });

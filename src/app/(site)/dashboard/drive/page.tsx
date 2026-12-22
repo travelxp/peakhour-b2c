@@ -1,18 +1,22 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import dynamic from "next/dynamic";
+import { useSearchParams } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
 import { useAuth } from "@/providers/auth-provider";
 import { Button } from "@/components/ui/button";
+import { PriceButton } from "@/components/console/price-button";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BrandKitTab } from "@/components/brand-kit/brand-kit-tab";
-import { CleanupView } from "@/components/drive/cleanup-view";
+import { TabsStrip } from "@/components/console/tabs-strip";
+import { LoadingState } from "@/components/console";
+import { CleanupConfirm, CleanupView, useCleanup } from "@/components/drive/cleanup-view";
 import { FilesView, NewCollectionButton } from "@/components/drive/files-view";
-import { StorageView } from "@/components/drive/storage-view";
-import { TrashView } from "@/components/drive/trash-view";
+import { getDriveSummary } from "@/lib/api/media";
+import { askReadWebsite, useReadWebsiteState } from "@/lib/drive/brand-events";
+import { invalidateDrive } from "@/lib/drive/invalidate";
+import { moveButtonText } from "@/lib/drive/tab-copy";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { DRIVE_TABS, tabFromParam } from "@/lib/drive/tabs";
 import { uploadQueue } from "@/lib/drive/upload-engine";
@@ -21,7 +25,7 @@ import { cn } from "@/lib/utils";
 /**
  * Drive (D4 + D9): everything the business makes and owns, in one place. Replaces the old Media page at /dashboard/media.
  *
- * The page is a shell: five tabs (Files, Brand Kit, Smart Cleanup, Trash, Storage), the Upload button, and a drop zone that is the whole
+ * The page is a shell: five tabs (Files, Brand Kit, Clean up, Trash, Storage) in the shared TabsStrip, the Upload button, and a drop zone that is the whole
  * page. It starts uploads and leaves them to the one queue (lib/drive/upload-engine.ts) and the tray (mounted in the dashboard layout), so
  * leaving the page or closing the tray stops nothing. When a file lands the lists refresh.
  *
@@ -30,12 +34,16 @@ import { cn } from "@/lib/utils";
  */
 
 
+// Each tab other than Files is loaded when it is opened: the Drive page's first load carries only what Files needs.
+const tabLoading = (label: string) => function TabLoading() { return <LoadingState shape="split" label={label} />; };
+const BrandKitTab = dynamic(() => import("@/components/brand-kit/brand-kit-tab").then((m) => m.BrandKitTab), { loading: tabLoading("Loading your Brand Kit…") });
+const StorageView = dynamic(() => import("@/components/drive/storage-view").then((m) => m.StorageView), { loading: tabLoading("Loading your storage…") });
+const TrashView = dynamic(() => import("@/components/drive/trash-view").then((m) => m.TrashView), { loading: tabLoading("Loading Trash…") });
+
 /** True when a drag carries files (not text or a link dragged around the page). */
 const carriesFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
 
 function DriveHome() {
-  const router = useRouter();
-  const pathname = usePathname();
   const params = useSearchParams();
   const qc = useQueryClient();
   const { org, orgs, business } = useAuth();
@@ -45,7 +53,10 @@ function DriveHome() {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
-  const setTab = (t: string) => router.replace(t === "files" ? pathname : `${pathname}?tab=${t}`, { scroll: false });
+  // The tab counts and the header's Move button read what the tabs read ("drive", "summary" and "drive", "cleanup"), so each is asked once.
+  const summary = useQuery({ queryKey: ["drive", "summary"], queryFn: getDriveSummary, staleTime: 30_000 });
+  const cleanup = useCleanup();
+  const readState = useReadWebsiteState();
 
   const addFiles = useCallback(
     (list: FileList | File[] | null | undefined) => {
@@ -59,7 +70,8 @@ function DriveHome() {
   useEffect(
     () =>
       uploadQueue.onDone(() => {
-        for (const key of [["drive", "files"], ["drive", "collections"], ["drive", "cleanup"], ["storage-usage"]]) void qc.invalidateQueries({ queryKey: key });
+        invalidateDrive(qc);
+        void qc.invalidateQueries({ queryKey: ["drive", "collections"] });
       }),
     [qc],
   );
@@ -106,11 +118,21 @@ function DriveHome() {
 
       <PageHeader
         title="Drive"
-        description={`Everything ${business?.name ?? "your business"} makes and owns, in one place.`}
+        description={`Every photo, video and document for ${business?.name ?? "your business"}, including everything made in Studio.`}
         actions={
           abilities.canEdit ? (
             <>
             {tab === "files" && <NewCollectionButton />}
+            {tab === "brand" && readState !== "no-website" && readState !== "view-only" && (
+              <PriceButton type="button" variant="outline" price={0} disabled={readState !== "ready"} onClick={askReadWebsite}>
+                Read my website
+              </PriceButton>
+            )}
+            {tab === "cleanup" && cleanup.totals.count > 0 && (
+              <PriceButton type="button" price={0} disabled={cleanup.move.isPending} onClick={() => cleanup.setConfirmOpen(true)}>
+                {moveButtonText(cleanup.totals.count)}
+              </PriceButton>
+            )}
             <Button type="button" onClick={() => input.current?.click()}>
               <Upload aria-hidden className="size-4" />
               Upload
@@ -132,30 +154,26 @@ function DriveHome() {
         }
       />
 
-      <Tabs value={tab} onValueChange={setTab} className="gap-5">
-        <TabsList variant="line" aria-label="Drive sections" className="h-auto w-full flex-wrap justify-start border-b">
-          {DRIVE_TABS.map((t) => (
-            <TabsTrigger key={t.id} value={t.id} className="min-h-11 px-3.5">
-              {t.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="files">
-          <FilesView abilities={abilities} />
-        </TabsContent>
-        <TabsContent value="brand">
-          <BrandKitTab onUpload={abilities.canEdit ? () => input.current?.click() : undefined} />
-        </TabsContent>
-        <TabsContent value="cleanup">
-          <CleanupView onMoved={() => setTab("trash")} />
-        </TabsContent>
-        <TabsContent value="trash">
-          <TrashView abilities={abilities} />
-        </TabsContent>
-        <TabsContent value="storage">
-          <StorageView />
-        </TabsContent>
-      </Tabs>
+      <TabsStrip
+        label="Drive sections"
+        pinnedTitle="Drive"
+        tabs={DRIVE_TABS.map((t) => ({
+          key: t.id,
+          label: t.label,
+          // A count is shown only once it is known: a failed read draws no number, never a 0.
+          ...(t.id === "files" && summary.data ? { count: summary.data.fileCount.toLocaleString("en-US") } : {}),
+          ...(t.id === "cleanup" && cleanup.q.data ? { count: cleanup.movableCount.toLocaleString("en-US") } : {}),
+          ...(t.id === "trash" && summary.data ? { count: summary.data.trashCount.toLocaleString("en-US") } : {}),
+        }))}
+      />
+      <div className="mt-4">
+        {tab === "files" && <FilesView abilities={abilities} />}
+        {tab === "brand" && <BrandKitTab onUpload={abilities.canEdit ? () => input.current?.click() : undefined} />}
+        {tab === "cleanup" && <CleanupView c={cleanup} canEdit={abilities.canEdit} />}
+        {tab === "trash" && <TrashView abilities={abilities} />}
+        {tab === "storage" && <StorageView canEdit={abilities.canEdit} />}
+      </div>
+      <CleanupConfirm c={cleanup} />
 
       <div
         aria-hidden={!dragging}

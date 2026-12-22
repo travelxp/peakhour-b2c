@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
-import { FileText, LayoutDashboard, MessagesSquare, Menu, Palette, ShoppingBag, TrendingUp, type LucideIcon } from "lucide-react";
+import { FileText, LayoutDashboard, MessagesSquare, Menu, TrendingUp, type LucideIcon } from "lucide-react";
 import { useSidebar } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 import { HOME_ROUTE } from "@/lib/nav-home";
@@ -11,11 +11,9 @@ import { primaryTabs, isTabActive } from "@/lib/mobile-tabs";
 
 const ICONS: Record<string, LucideIcon> = {
   home: LayoutDashboard,
-  studio: Palette,
   inbox: MessagesSquare,
   content: FileText,
   growth: TrendingUp,
-  commerce: ShoppingBag,
 };
 
 function subscribeKeyboard(onChange: () => void) {
@@ -32,27 +30,22 @@ function keyboardSnapshot() {
 }
 
 /**
- * Fixed bottom bar below the md breakpoint: four primary destinations and
- * More, which opens the full navigation sheet. It clears the iPhone home
+ * Fixed bottom bar below the md breakpoint: Home, Inbox, Content, Growth and More, which opens
+ * the full navigation sheet (Studio, Store and everything else lives there). It clears the iPhone home
  * indicator (safe-area inset) and steps aside while the keyboard is up. The
  * shell adds a matching spacer so no page content ends up behind it.
  */
 export function MobileTabBar({
-  hasCommerce,
-  hasStudio = false,
   pathname,
   intentProps,
 }: {
-  hasCommerce: boolean;
-  /** The org is entitled to Studio: a sixth cell, between Home and Inbox (the bar reads Home, Studio, Inbox, Content, Growth or Shop, More). */
-  hasStudio?: boolean;
   pathname: string;
   /** Hover/focus/touch handlers per href (hooks/use-nav-intent). The five tabs keep Next's viewport prefetch too. */
   intentProps?: (href: string) => React.HTMLAttributes<HTMLAnchorElement>;
 }) {
   const { setOpenMobile } = useSidebar();
   const keyboardUp = useSyncExternalStore(subscribeKeyboard, keyboardSnapshot, () => false);
-  const tabs = primaryTabs({ hasCommerce, hasStudio, homeHref: HOME_ROUTE });
+  const tabs = primaryTabs({ homeHref: HOME_ROUTE });
   if (keyboardUp) return null;
   return (
     <nav

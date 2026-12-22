@@ -2,10 +2,9 @@ import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import { b2cAccessCookieName, b2cRefreshCookieName } from "./auth-cookies";
 
 /**
- * Must stay byte-identical to peakhour-api's resolution: not preview → bare
- * names (production), VERCEL_ENV="preview" → dev_ prefix. If these drift
- * from the API, the coming-soon middleware's soft-session bypass reads a
- * cookie the API never wrote.
+ * Must stay byte-identical to peakhour-api's resolution (auth/site.ts): not preview -> bare names (production),
+ * preview -> `feature-<n>_` on feature-<n>.peakhour.ai, `dev_` on every other preview host. If these drift from the
+ * API, the coming-soon middleware's soft-session bypass reads a cookie the API never wrote.
  */
 describe("b2c auth cookie names", () => {
   const prev = process.env.VERCEL_ENV;
@@ -17,21 +16,31 @@ describe("b2c auth cookie names", () => {
     else process.env.VERCEL_ENV = prev;
   });
 
-  it("no VERCEL_ENV (local) → bare names", () => {
-    expect(b2cAccessCookieName()).toBe("access_token");
-    expect(b2cRefreshCookieName()).toBe("refresh_token");
+  it("no VERCEL_ENV (local) -> bare names", () => {
+    expect(b2cAccessCookieName("localhost")).toBe("access_token");
+    expect(b2cRefreshCookieName("localhost")).toBe("refresh_token");
   });
 
-  it("production and development → bare names", () => {
+  it("production and development -> bare names, whatever the host", () => {
     process.env.VERCEL_ENV = "production";
-    expect(b2cAccessCookieName()).toBe("access_token");
+    expect(b2cAccessCookieName("peakhour.ai")).toBe("access_token");
+    expect(b2cAccessCookieName("feature-1.peakhour.ai")).toBe("access_token");
     process.env.VERCEL_ENV = "development";
-    expect(b2cAccessCookieName()).toBe("access_token");
+    expect(b2cAccessCookieName("dev.peakhour.ai")).toBe("access_token");
   });
 
-  it('preview (every dev deployment) → dev_-prefixed names', () => {
+  it("preview on dev.peakhour.ai (or any non-feature host) -> dev_ names", () => {
     process.env.VERCEL_ENV = "preview";
-    expect(b2cAccessCookieName()).toBe("dev_access_token");
-    expect(b2cRefreshCookieName()).toBe("dev_refresh_token");
+    expect(b2cAccessCookieName("dev.peakhour.ai")).toBe("dev_access_token");
+    expect(b2cRefreshCookieName("dev.peakhour.ai")).toBe("dev_refresh_token");
+    expect(b2cAccessCookieName("some-branch-abc.vercel.app")).toBe("dev_access_token");
+    expect(b2cAccessCookieName(undefined)).toBe("dev_access_token");
+    expect(b2cAccessCookieName("feature-1.peakhour.ai.evil.example")).toBe("dev_access_token");
+  });
+
+  it("preview on feature-<n>.peakhour.ai -> feature-<n>_ names", () => {
+    process.env.VERCEL_ENV = "preview";
+    expect(b2cAccessCookieName("feature-3.peakhour.ai")).toBe("feature-3_access_token");
+    expect(b2cRefreshCookieName("Feature-3.peakhour.ai:443")).toBe("feature-3_refresh_token");
   });
 });

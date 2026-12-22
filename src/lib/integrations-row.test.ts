@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { groupCount, needsPageChoice, offersReconnect, rowAction, rowDetail, rowName, rowStatus, type RowInput } from "./integrations-row";
+
+const base: RowInput = { provider: "beehiiv", name: "Beehiiv", availability: "live", connected: false };
+const row = (o: Partial<RowInput>): RowInput => ({ ...base, ...o });
+const fmt = (iso: string) => `on ${iso}`;
+const pages2 = [{ pageId: "1", pageName: "A" }, { pageId: "2", pageName: "B" }];
+
+describe("rowName", () => {
+  it("shows the apps a merchant knows, never Meta", () => {
+    expect(rowName({ provider: "facebook_pages", name: "Facebook Pages" })).toBe("Facebook");
+    expect(rowName({ provider: "meta_ads", name: "Meta Ads" })).toBe("Instagram and Facebook ads");
+    expect(rowName({ provider: "whatsapp", name: "WhatsApp Business" })).toBe("WhatsApp");
+    expect(rowName({ provider: "beehiiv", name: "Beehiiv" })).toBe("Beehiiv");
+  });
+});
+
+describe("rowStatus", () => {
+  it("a word for every state", () => {
+    expect(rowStatus(row({ connected: true, status: "active" }))).toEqual({ tone: "ok", label: "Connected" });
+    expect(rowStatus(row({ status: "needs_reauth" }))?.label).toBe("Needs reconnecting");
+    expect(rowStatus(row({ availability: "coming_soon" }))?.label).toBe("Coming soon");
+    expect(rowStatus(row({}))).toBeNull();
+  });
+  it("several Pages and none chosen is a choice, not Connected", () => {
+    const r = row({ provider: "facebook_pages", connected: true, account: { name: "2 pages", extra: { pages: pages2 } } });
+    expect(needsPageChoice(r)).toBe(true);
+    expect(rowStatus(r)?.label).toBe("Choose a Page");
+    expect(rowDetail(r, fmt)).toMatch(/Choose the Page this business uses/);
+    const chosen = row({ ...r, account: { name: "2 pages", extra: { pages: pages2, capabilities: { pages: { activeResourceId: "2" } } } } });
+    expect(needsPageChoice(chosen)).toBe(false);
+    expect(rowStatus(chosen)?.label).toBe("Connected");
+  });
+  it("one Page needs no choice", () => {
+    expect(needsPageChoice(row({ provider: "facebook_pages", connected: true, account: { name: "A", extra: { pages: [pages2[0]] } } }))).toBe(false);
+  });
+});
+
+describe("rowAction", () => {
+  it("connect, reconnect, channel link, campaigns link", () => {
+    expect(rowAction(row({}))).toEqual({ kind: "connect" });
+    // Facebook is connected and ads are not: the ads card carries the shared login's "active" and still needs its Connect.
+    expect(rowAction(row({ provider: "meta_ads", connected: false, status: "active" }))).toEqual({ kind: "connect" });
+    expect(rowAction(row({ status: "expired" }))).toEqual({ kind: "reconnect" });
+    expect(rowAction(row({ provider: "linkedin_content", connected: true }))).toEqual({ kind: "link", href: "/dashboard/content/linkedin", label: "Open channel" });
+    expect(rowAction(row({ provider: "google_ads", connected: true }))).toMatchObject({ kind: "link", label: "Open Campaigns" });
+    expect(rowAction(row({ connected: true }))).toEqual({ kind: "none" });
+  });
+  it("a coming-soon provider has no Connect; a broken one has Reconnect only where it can work (Shopify)", () => {
+    expect(rowAction(row({ availability: "coming_soon" }))).toEqual({ kind: "none" });
+    expect(offersReconnect(row({ availability: "coming_soon", status: "error" }))).toBe(false);
+    expect(rowAction(row({ availability: "coming_soon", status: "error" }))).toEqual({ kind: "none" });
+    expect(offersReconnect(row({ provider: "shopify", availability: "coming_soon", status: "error" }))).toBe(true);
+  });
+});
+
+describe("rowDetail", () => {
+  it("connected: account, email and the last sync, one line", () => {
+    const r = row({ connected: true, lastSyncAt: "2026-12-01", account: { name: "Spice Letter", extra: { email: "a@b.co" } } });
+    expect(rowDetail(r, fmt)).toBe("Spice Letter · a@b.co · synced on 2026-12-01");
+  });
+  it("broken: the error, else a plain line; gated and broken says so", () => {
+    expect(rowDetail(row({ status: "error", lastError: "Token revoked" }), fmt)).toBe("Token revoked");
+    expect(rowDetail(row({ status: "error" }), fmt)).toBe("Sign in again to keep it working.");
+    expect(rowDetail(row({ status: "error", availability: "coming_soon" }), fmt)).toMatch(/Contact support/);
+    expect(rowDetail(row({ status: "error", availability: "coming_soon", lastError: "Token revoked" }), fmt)).toMatch(/Contact support.*Token revoked/);
+  });
+  it("not connected: the description", () => {
+    expect(rowDetail(row({ description: "Newsletter" }), fmt)).toBe("Newsletter");
+  });
+});
+
+describe("groupCount", () => {
+  it("counts what the group is about", () => {
+    expect(groupCount("none", [{ connected: false }, { connected: false }])).toBe("2 available");
+    expect(groupCount("fix", [{ connected: false }])).toBe("1 account");
+    expect(groupCount("social", [{ connected: true }, { connected: true }])).toBe("2 connected");
+  });
+});

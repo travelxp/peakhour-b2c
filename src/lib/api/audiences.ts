@@ -1,4 +1,4 @@
-import { api } from "@/lib/api";
+import { api, newActionKey } from "@/lib/api";
 
 /**
  * /v1/audiences — the Autonomous Audience Engine's client.
@@ -416,12 +416,63 @@ export const audiencesApi = {
     api.post<AudiencePlanResponse>(
       "/v1/audiences/plan",
       body,
-      quoteToken ? { "x-peaks-quote": quoteToken } : undefined,
+      { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) },
     ),
 
   correctProfile: (corrections: CorrectionInput[]) =>
     api.patch<{ profile: AudienceProfile }>("/v1/audiences/profile", { corrections }),
+
+  // ── Customer lists (Console phase 3, lane a8) ──────────────────────────
+
+  /** The lists this business has sent, newest first, and which channels can take one. */
+  customerLists: () => api.get<CustomerListsResponse>("/v1/audiences/customer-lists"),
+
+  /** How many customers a send would use, without sending. Free. Owner or admin. */
+  previewCustomerList: () => api.post<{ counts: CustomerListCounts }>("/v1/audiences/customer-lists/preview"),
+
+  /** Send the customers who agreed to marketing (hashed on our side) to the channel. Owner or admin. */
+  sendCustomerList: (body: { name: string; platform: string }) => api.post<CustomerListRecord>("/v1/audiences/customer-lists", body),
+
+  /** GH-C: rebuild the one list Peakhour keeps fresh (consenting customers only) and tell every channel the whole list. Owner or admin. */
+  refreshCustomerList: () => api.post<CustomerListRefreshResult>("/v1/audiences/refresh"),
 };
+
+/** One channel's answer to Refresh now (mirror of the api's `ChannelRefresh`). A channel that cannot take a list says so; it is never dropped. */
+export type CustomerListChannelRefresh =
+  | { platform: string; supported: true; status: "refreshed"; created: boolean; added: number; removed: number; total: number; excludedForConsent: number }
+  | { platform: string; supported: true; status: "emptied"; removed: number; excludedForConsent: number }
+  | { platform: string; supported: true; status: "nothing_to_send"; excludedForConsent: number }
+  | { platform: string; supported: true; status: "not_recorded"; added: number; removed: number; total: number; excludedForConsent: number; reason: string }
+  | { platform: string; supported: true; status: "not_connected" | "no_ad_account" | "too_large" | "busy" | "refused" | "failed"; reason: string }
+  | { platform: string; supported: false; reason: string };
+
+export type CustomerListRefreshResult = { source: "store"; channels: CustomerListChannelRefresh[] } | { source: "none"; reason: string; channels: CustomerListChannelRefresh[] };
+
+export interface CustomerListCounts {
+  customers: number;
+  withEmail: number;
+  agreed: number;
+  toSend: number;
+  truncated: boolean;
+}
+
+export interface CustomerListRecord {
+  id: string;
+  name: string;
+  platform: string;
+  status: "sent" | "refused";
+  refusalCode?: "TERMS_NOT_ACCEPTED" | "PLATFORM_REFUSED" | "NO_AD_ACCOUNT";
+  counts: CustomerListCounts;
+  platformAudienceId?: string;
+  received?: number;
+  invalid?: number;
+  createdAt: string;
+}
+
+export interface CustomerListsResponse {
+  lists: CustomerListRecord[];
+  platforms: Array<{ platform: string; available: true } | { platform: string; available: false; reason: string }>;
+}
 
 // ── The library ─────────────────────────────────────────────────────────
 //
@@ -528,7 +579,7 @@ export interface AudienceSet {
   /** Every hand-correction to this audience's targeting. The count is the
    *  interesting figure on a list: an audience corrected four times is one we
    *  keep getting wrong. */
-  userEdits?: Array<{ at: string; attribute?: string; from?: string[]; to?: string[] }>;
+  userEdits?: Array<{ at: string; byUserId?: string; attribute?: string; from?: string[]; to?: string[] }>;
   /** Copied from the campaigns that ran it, never independently measured. */
   outcome?: {
     campaignIds: string[];
@@ -734,7 +785,14 @@ export const audienceLibraryApi = {
   },
 
   /** One audience, with the channels it is already known to work on. */
-  getSet: (id: string) => api.get<AudienceSetResponse>(`/v1/audiences/sets/${id}`),
+  getSet: (id: string, signal?: AbortSignal) => (signal ? api.request<AudienceSetResponse>(`/v1/audiences/sets/${id}`, { method: "GET", signal }) : api.get<AudienceSetResponse>(`/v1/audiences/sets/${id}`)),
+
+  /**
+   * Change what one audience targets (GR). ★IT MAKES A NEW AUDIENCE, the original is never rewritten (a set records what was resolved at
+   * a moment): the answer is the new one, with the correction recorded as the person's own. Editors and above.
+   */
+  reviseSet: (id: string, body: { attribute: string; values: string[]; name?: string }) =>
+    api.post<AudienceSetResponse & { rematched?: boolean; alreadySaved?: boolean }>(`/v1/audiences/sets/${id}/revise`, body),
 
   /** What the engine has learned about this business's audiences (H1). */
   getLearning: () => api.get<AudienceLearningResponse>("/v1/audiences/learning"),

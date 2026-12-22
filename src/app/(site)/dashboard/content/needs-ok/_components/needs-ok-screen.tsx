@@ -1,200 +1,147 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowRight, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyState } from "@/components/molecules/empty-state";
-import { QueryError } from "@/components/dashboard/query-error";
-import { formatDateLabel, formatRelative } from "@/lib/scheduler/format";
-import {
-  fetchNeedsOkPage,
-  useNeedsOk,
-  type NeedsOkGroup,
-  type NeedsOkItem,
-} from "@/hooks/use-needs-ok";
+import { ChannelLogoStack } from "@/components/console/channel-logo";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { QueueSplit } from "@/components/console/queue-split";
+import { StatusPill } from "@/components/console/status-pill";
+import { Toolbar } from "@/components/console/toolbar";
+import { useUrlParam } from "@/hooks/use-url-param";
+import { useNeedsOkQueue, type NeedsOkRow } from "@/hooks/use-needs-ok";
+import { useNeedsOkActions, type PageToast } from "@/hooks/use-needs-ok-actions";
+import { useOptionalAuth } from "@/providers/auth-provider";
+import { CONTENT_CALENDAR, CONTENT_CREATE } from "@/lib/content-nav";
+import { channelChips, chosenOf, dayLabel, goesOutLine, kindLine, queueRows, rowKey, rowsForChannel } from "@/lib/content-needs-ok";
+import { channelDisplayName } from "@/lib/scheduler/format";
+import { AutoWritePanel } from "./auto-write-panel";
+import { NeedsOkDetail } from "./needs-ok-detail";
+import { PageToastView } from "./page-toast";
+import { RemovedSection } from "./removed-section";
+import { WhereTiles } from "./where-tiles";
 
-/** Where "Post something" goes: the calendar's composer. */
-export const POST_SOMETHING_HREF = "/dashboard/calendar?compose=1";
+/** Where "New post" goes: the Create page. */
+export const POST_SOMETHING_HREF = CONTENT_CREATE;
+
+/** The time, refreshed each minute so "Today" and a time that has passed stay true while the page stays open. */
+function useNow(everyMs = 60_000): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), everyMs);
+    return () => clearInterval(t);
+  }, [everyMs]);
+  return now;
+}
 
 /**
- * Every piece of content waiting for the merchant's OK, grouped by where it came from, each row opening the screen that approves it today.
- *
- * ★NO APPROVE LOGIC HERE. A row is a link to the existing approve screen; this page only gathers what waits, so a decision is made in exactly
- * one place per kind of content. The api reads the same module as Home's "Waiting for you", so the numbers agree.
- *
- * ★A GROUP THAT COULD NOT BE READ IS NAMED, NOT HIDDEN. A quiet group and a broken one look the same if the broken one just vanishes.
+ * Content > Needs your OK (template T2): what Peakhour wrote by itself, or a teammate sent, waiting for a person. One list from one read, ordered by the api.
+ * Above it, where a post lives (drafts, here, scheduled) and the Automatic writing summary; below it, what was removed in the last 30 days.
+ * A read that failed is named with Try again and never reads as "nothing waits"; parts the api could not read are named in a banner.
  */
 export function NeedsOkScreen() {
-  const query = useNeedsOk();
+  const query = useNeedsOkQueue();
+  const [channel, setChannel] = useUrlParam("channel", "all");
+  const [toast, setToast] = useState<PageToast | null>(null);
+  const notify = useCallback((t: PageToast) => setToast(t), []);
+  const dismissToast = useCallback((id: number) => setToast((t) => (t && t.id === id ? null : t)), []);
+  const now = useNow();
+  const auth = useOptionalAuth();
+  const first = query.data?.pages[0];
+  const zone = first?.zone ?? "Asia/Kolkata";
+  const actions = useNeedsOkActions(zone, notify);
 
-  if (query.isLoading) {
-    return (
-      <div className="space-y-3" aria-busy="true">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-24 w-full rounded-lg" />
-        ))}
-      </div>
-    );
-  }
+  const rows = useMemo(() => (query.data ? queueRows(query.data.pages) : []), [query.data]);
+  const hasMore = Boolean(query.hasNextPage);
+  const chips = useMemo(() => channelChips(rows, first?.total ?? rows.length, hasMore), [rows, first?.total, hasMore]);
+  // while more pages remain, a channel not in the loaded rows may still have rows on a later page: keep the choice
+  const active = channel === "all" || chips.some((c) => c.key === channel) || hasMore ? channel : "all";
+  const shown = useMemo(() => rowsForChannel(rows, active), [rows, active]);
 
-  if (query.isError || !query.data) {
-    return (
-      <QueryError what="what is waiting for your OK" onRetry={() => void query.refetch()} />
-    );
-  }
+  if (query.isPending) return <LoadingState shape="split" label="Loading what is waiting for your OK" />;
+  if (!first) return <ErrorState what="what is waiting for your OK" onRetry={() => void query.refetch()} />;
 
-  const groups = query.data.sources;
-  const unreadable = groups.filter((g) => g.failed);
-  const waiting = groups.filter((g) => g.count > 0);
-
-  if (waiting.length === 0) {
-    // ★NEVER "NOTHING WAITING" OVER A SOURCE WE COULD NOT READ: it would be a claim the page cannot back.
-    if (unreadable.length > 0) return <UnreadableNotice groups={unreadable} />;
-    return (
-      <div className="space-y-4">
-        <EmptyState
-          icon={Check}
-          title="Nothing is waiting for your OK"
-          description="When Peakhour has a post, page or design ready for you, it shows up here."
-          action={{ label: "Post something", href: POST_SOMETHING_HREF }}
-        />
-      </div>
-    );
-  }
-
-  const work = waiting.filter((g) => g.holdsWork);
-  const suggestions = waiting.filter((g) => !g.holdsWork);
-  const workTotal = query.data.workTotal;
+  const failed = first.failed ?? [];
+  const nothing = rows.length === 0 && !hasMore;
+  const stale = query.isError && !query.isFetchNextPageError && !query.isFetching;
 
   return (
-    <div className="space-y-8">
-      <p className="text-sm text-muted-foreground">
-        {workTotal > 0
-          ? `${workTotal} ${workTotal === 1 ? "thing is" : "things are"} waiting for you. Open one to review it where you can approve, fix or change it.`
-          : "Nothing is stuck waiting for you. There are a few suggestions below."}
-      </p>
-      {unreadable.length > 0 && <UnreadableNotice groups={unreadable} />}
-      {work.map((group) => (
-        <Group key={group.source} group={group} level={2} />
-      ))}
-      {suggestions.length > 0 && (
-        <section aria-labelledby="needs-ok-suggestions" className="space-y-6">
-          <div className="space-y-1">
-            <h2 id="needs-ok-suggestions" className="text-base font-semibold">
-              Suggestions
-            </h2>
-            <p className="text-sm text-muted-foreground">Nothing is stuck on these. Use them when you like.</p>
+    <div className="flex flex-col gap-3.5">
+      {stale ? <ErrorState what="the latest list" reason="This is the list from a moment ago." onRetry={() => void query.refetch()} /> : null}
+      {failed.length > 0 ? <ErrorState what={failed.join(", ")} reason="Those are not counted here." onRetry={() => void query.refetch()} /> : null}
+
+      <WhereTiles needsOk={first.total} drafts={first.elsewhere.drafts} scheduled={first.elsewhere.scheduled} />
+      <AutoWritePanel />
+
+      {nothing && failed.length === 0 ? (
+        <EmptyState
+          title="Nothing waits for your OK"
+          text="Posts Peakhour writes on a channel set to Ask me first, and posts a teammate sends you, show up here. Scheduled posts are on Calendar. Your own drafts are in Create."
+          action={<span className="flex flex-wrap justify-center gap-2"><Button asChild size="sm" variant="outline"><Link href={CONTENT_CALENDAR}>Open Calendar</Link></Button><Button asChild size="sm"><Link href={POST_SOMETHING_HREF}>Open Create</Link></Button></span>}
+        />
+      ) : nothing ? null : (
+        <>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Toolbar chips={chips.map((c) => ({ key: c.key, label: c.label, count: c.count }))} value={active} onChange={setChannel} className="flex-none" />
+            <span className="text-micro text-muted-foreground">Order: goes out soonest first, then posts that lose value if late, then the likeliest to sell.</span>
           </div>
-          {suggestions.map((group) => (
-            <Group key={group.source} group={group} level={3} />
-          ))}
-        </section>
+          {shown.length === 0 ? (
+            hasMore ? (
+              <EmptyState
+                title={`None for ${chips.find((c) => c.key === active)?.label ?? channelDisplayName(active)} in the posts loaded so far`}
+                text="More posts are still to load, and one of them may be for this channel."
+                action={
+                  <span className="flex flex-wrap justify-center gap-2">
+                    <Button type="button" size="sm" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? "Loading…" : "Show more"}</Button>
+                    <Button size="sm" variant="outline" onClick={() => setChannel("all")}>Show all channels</Button>
+                    {query.isFetchNextPageError ? <span role="alert" className="basis-full text-sm text-destructive-on-tint">Couldn&apos;t load more. Try again.</span> : null}
+                  </span>
+                }
+              />
+            ) : (
+              <EmptyState title="Nothing here for this channel" text="No post for this channel waits for your OK." action={<Button size="sm" variant="outline" onClick={() => setChannel("all")}>Show all channels</Button>} />
+            )
+          ) : (
+            <QueueSplit
+              items={shown}
+              itemKey={rowKey}
+              listLabel="Waiting for your OK"
+              renderItem={(r) => <ListRow row={r} zone={zone} now={now} />}
+              renderDetail={(r) => <NeedsOkDetail key={rowKey(r)} row={r} zone={zone} now={now} actions={actions} accountName={auth?.business?.name ?? "Your business"} />}
+              listFooter={
+                hasMore ? (
+                  <div className="flex items-center gap-3 pt-2.5">
+                    <Button type="button" variant="outline" size="sm" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
+                      {query.isFetchingNextPage ? "Loading…" : "Show more"}
+                    </Button>
+                    {query.isFetchNextPageError ? <span role="alert" className="text-sm text-destructive-on-tint">Couldn&apos;t load more. Try again.</span> : null}
+                  </div>
+                ) : undefined
+              }
+            />
+          )}
+        </>
       )}
+
+      <RemovedSection count={first.removed} zone={zone} onRestore={actions.restore} />
+      <PageToastView toast={toast} onDismiss={dismissToast} />
     </div>
   );
 }
 
-function UnreadableNotice({ groups }: { groups: NeedsOkGroup[] }) {
+function ListRow({ row, zone, now }: { row: NeedsOkRow; zone: string; now: Date }) {
+  const channels = (chosenOf(row).length > 0 ? chosenOf(row) : row.channels).map((c) => c.channel);
   return (
-    <p role="status" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 text-warning-on-tint px-4 py-3 text-sm">
-      <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <span>
-        We couldn&apos;t check {groups.map((g) => g.label).join(", ")} just now, so those are not counted here. Refresh to try again.
+    <>
+      <span className="shrink-0 pt-0.5"><ChannelLogoStack channels={channels.slice(0, 4)} size={14} /></span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex items-baseline gap-2">
+          <span className="truncate font-medium">{row.title}</span>
+          <span className={`ml-auto shrink-0 text-micro ${row.timePassed ? "font-medium text-destructive-on-tint" : "text-muted-foreground"}`}>{goesOutLine(row, zone, now)}</span>
+        </span>
+        <span className="truncate text-micro text-muted-foreground">{kindLine(row)}</span>
+        {row.usefulUntil ? <span><StatusPill tone="high">Useful until {dayLabel(row.usefulUntil, zone)}</StatusPill></span> : null}
       </span>
-    </p>
-  );
-}
-
-function Group({ group, level }: { group: NeedsOkGroup; level: 2 | 3 }) {
-  const Heading = level === 2 ? "h2" : "h3";
-  const [more, setMore] = useState<NeedsOkItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  // The page polls, so a row loaded by "Show more" may now also be in the first page: never list one twice.
-  const items = [...new Map([...group.items, ...more].map((i) => [i.id, i])).values()];
-  const remaining = group.count - items.length;
-
-  async function showMore() {
-    setLoading(true);
-    setFailed(false);
-    try {
-      const next = await fetchNeedsOkPage(group.source, items.length);
-      const page = next.sources.find((s) => s.source === group.source);
-      if (!page || page.failed) setFailed(true);
-      else setMore((prev) => [...prev, ...page.items]);
-    } catch {
-      setFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <section aria-labelledby={`needs-ok-${group.source}`} className="space-y-3">
-      <Heading id={`needs-ok-${group.source}`} className="text-sm font-semibold text-muted-foreground">
-        {group.label} ({group.count})
-      </Heading>
-      <ul className="space-y-2">
-        {items.map((item) => (
-          <li key={`${item.source}:${item.id}`}>
-            <Row item={item} />
-          </li>
-        ))}
-      </ul>
-      {remaining > 0 && (
-        <div className="flex items-center gap-3">
-          <Button variant="outline" size="sm" onClick={showMore} disabled={loading}>
-            {loading ? "Loading…" : `Show ${Math.min(remaining, 20)} more`}
-          </Button>
-          {failed && <span className="text-xs text-destructive">Couldn&apos;t load more. Try again.</span>}
-        </div>
-      )}
-    </section>
-  );
-}
-
-/**
- * The day an automatic draft expires, on the VIEWER's own calendar (their browser's time zone), as `Mon, 1 Jun`. An automatic draft nobody approves is closed on
- * the api's schedule and never posted; this is the day the merchant can still act.
- */
-export function expiresOn(iso: string): string | null {
-  const d = new Date(iso);
-  // an unreadable time is no deadline at all: the row says nothing rather than "soon"
-  if (Number.isNaN(d.getTime())) return null;
-  return formatDateLabel(d, Intl.DateTimeFormat().resolvedOptions().timeZone);
-}
-
-/** "Peakhour wrote this from your weekly plan": the api's label, then its reason. A reason that is empty leaves just the label. */
-export function autoWriteText(a: { label: string; reason: string }): string {
-  const reason = a.reason.trim();
-  return reason ? `${a.label} from ${reason}` : a.label;
-}
-
-function Row({ item }: { item: NeedsOkItem }) {
-  const expires = item.expiresAt ? expiresOn(item.expiresAt) : null;
-  return (
-    <Link
-      href={item.href}
-      className="group flex items-center justify-between gap-4 rounded-lg border bg-card px-4 py-3 transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
-    >
-      <span className="min-w-0">
-        <span className="block truncate text-sm font-medium">{item.title}</span>
-        <span className="block text-sm text-muted-foreground">{item.why}</span>
-        {item.createdAt && <span className="block text-xs text-muted-foreground">Made {formatRelative(item.createdAt)}</span>}
-        {item.autoWrite && (
-          <span className="line-clamp-2 text-xs text-muted-foreground" data-testid="needs-ok-auto-write">
-            {autoWriteText(item.autoWrite)}
-          </span>
-        )}
-        {expires && <span className="block text-xs text-muted-foreground">Expires {expires}</span>}
-      </span>
-      <span className="flex shrink-0 items-center gap-1 text-sm font-medium text-brand-label">
-        {item.holdsWork ? "Open" : "See"}
-        <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
-      </span>
-    </Link>
+    </>
   );
 }

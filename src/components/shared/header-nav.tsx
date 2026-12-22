@@ -134,7 +134,7 @@ export function HeaderNav({
 
         {/* Right side: auth-aware (suppressed in minimal mode) */}
         {!minimal && (
-        <div className="flex items-center gap-3">
+        <div className="flex h-10 items-center gap-3">
           {!isLoading && isAuthenticated && user ? (
             <UserMenu user={user} onLogout={logout} labels={labels} />
           ) : !isAuthPage ? (

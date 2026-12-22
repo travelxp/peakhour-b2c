@@ -25,6 +25,7 @@ import { STUDIO_ACTIONS } from "@/lib/api/peaks";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { derivePressQuote, groupProducts, isWorking, paletteFromKit, pollInterval, type PressQuoteState } from "@/lib/studio-flow";
 import { studioConnectedChannels } from "@/lib/studio-publish";
+import type { MetaPublishAnswer } from "@/lib/channel-connection";
 import { useAuth } from "@/providers/auth-provider";
 
 /** Query keys for the creative flow, in one place so a mutation can name the ones it changes. */
@@ -33,6 +34,7 @@ export const FLOW_KEYS = {
   pressQuote: "studio-press-quote",
   shortlist: "studio-shortlist",
   productImages: "studio-product-images",
+  storeProducts: "studio-store-products",
   placements: "studio-placements",
   /** The batch grid's read (S16): a heart, a skip or a final anywhere changes what it shows. */
   batch: "studio-batch",
@@ -43,6 +45,18 @@ export function useStudioAbilities(): { canMake: boolean } {
   const { org, orgs } = useAuth();
   const role = orgs?.find((o) => o._id === org?._id)?.role;
   return { canMake: driveAbilities(role).canEdit };
+}
+
+/** How many products the store has, for "142 in your store" on Make. A failed read says nothing (the card keeps its plain line), never "0". */
+export function useStoreProductCount() {
+  const s = useScope();
+  return useQuery({
+    queryKey: [FLOW_KEYS.storeProducts, s.org, s.business],
+    queryFn: () => studioApi.storeProducts(),
+    enabled: s.ready,
+    staleTime: 60_000,
+    retry: false,
+  });
 }
 
 function useScope() {
@@ -80,11 +94,11 @@ export function useCreative(id: string | undefined) {
  * The price of a press, fetched when the surface opens (`enabled`) and kept fresh every five minutes while open: ONE total to show and the
  * receipts to send back. A switched-off use case is `notReleased`, never an error and never a price.
  */
-export function usePressQuote(id: string | undefined, kind: PressKind, count: number | undefined, enabled: boolean): PressQuoteState & { refetch: () => Promise<unknown> } {
+export function usePressQuote(id: string | undefined, kind: PressKind, count: number | undefined, enabled: boolean, version?: string): PressQuoteState & { refetch: () => Promise<unknown> } {
   const s = useScope();
   const on = enabled && s.ready && !!id;
   const q = useQuery<PressQuote>({
-    queryKey: [FLOW_KEYS.pressQuote, s.org, s.business, id ?? null, kind, count ?? null],
+    queryKey: [FLOW_KEYS.pressQuote, s.org, s.business, id ?? null, kind, count ?? null, version ?? null],
     queryFn: () => studioApi.pressQuote(id!, kind, count),
     enabled: on,
     retry: false,
@@ -183,8 +197,8 @@ export function usePress() {
     mutationFn: (v: PressVars) => {
       if (v.kind === "new_background") return studioApi.newBackground(v.id, v.previewId!, v.receipts);
       if (v.kind === "wording") return studioApi.newWording(v.id, v.receipts);
-      // "One more" (kind "more") sends no count: the api makes one.
-      return studioApi.makePreviews(v.id, v.kind === "more" ? undefined : (v.count ?? 4), v.receipts);
+      // "One more" (kind "more") sends no count (the api makes one); "2 more like this" sends 2, the same count the quote was asked for (a words press sends none).
+      return studioApi.makePreviews(v.id, v.kind === "more" ? v.count : (v.count ?? 4), v.receipts);
     },
     onSettled: (_data, error, v) => {
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
@@ -325,8 +339,8 @@ export function useConnectedChannels(enabled = true) {
   const s = useScope();
   return useQuery({
     queryKey: ["content-hub-integrations", s.org, s.business],
-    queryFn: () => api.get<{ integrations: Array<{ provider: string; connected?: boolean; account?: { extra?: Record<string, unknown> } }> }>("/v1/integrations"),
-    select: (r) => studioConnectedChannels(r.integrations),
+    queryFn: () => api.get<{ integrations: Array<{ provider: string; connected?: boolean; account?: { extra?: Record<string, unknown> } }>; metaPublish?: MetaPublishAnswer }>("/v1/integrations"),
+    select: (r) => studioConnectedChannels(r.integrations, r.metaPublish),
     enabled: enabled && s.ready,
     retry: false,
     staleTime: 30_000,

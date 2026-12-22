@@ -86,10 +86,38 @@ export interface AiPauseCopy {
   notEmergencyStop: string;
 }
 
+/** "Order messages only" on WhatsApp: the two switches, as stored (keepOtherChatsOut is the value in effect). */
+export interface WhatsappOrderOnly {
+  on: boolean;
+  keepOtherChatsOut: boolean;
+  /** OR: change a shopper's delivery address without asking, on orders that have not shipped. Absent = an older api: no switch is drawn. */
+  autoAddressChanges?: boolean;
+}
+
+export interface WhatsappOrderOnlyCopy {
+  title: string;
+  on: string;
+  off: string;
+  keepOutTitle: string;
+  keepOut: string;
+  note: string;
+}
+
+/** `GET /v1/inbox-desk/team-zone`: only the team's clock, read apart from the WhatsApp switches so the Inbox half failing never blocks Create. */
+export interface TeamZoneResponse {
+  hoursTimeZone: string | null;
+  businessTimeZone: string | null;
+}
+
 export interface DeskSettingsResponse {
   settings: DeskSettings;
+  /** The business's own saved zone (its setting, its stores', the owner's): used for times when the team has set no team hours. Absent on an older api. */
+  businessTimeZone?: string | null;
   defaults: { awayMessage: string; opensToken: string };
   aiPauseCopy: AiPauseCopy;
+  /** Absent on an older api: nothing is drawn and nothing is reworded. */
+  whatsappOrderOnly?: WhatsappOrderOnly;
+  whatsappOrderOnlyCopy?: WhatsappOrderOnlyCopy;
 }
 
 // ── who may do what (the api's requireRole is the real gate; this decides what to show) ────────────────────────────

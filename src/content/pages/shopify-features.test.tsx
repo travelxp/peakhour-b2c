@@ -109,7 +109,7 @@ describe("each page renders its H1 and direct answer, with its status, limitatio
     });
 
     it(`${id}: every internal link resolves to a registry page, or a same-page anchor`, () => {
-      const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+      const hrefs = [...html.replace(/<link[^>]*rel="preload"[^>]*>/g, "").matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
       const known = new Set(PAGES.map((p) => p.path));
       const internal = hrefs.filter((h) => h.startsWith("/") && !h.startsWith("/_next") && !h.startsWith("//"));
       for (const h of internal) {
@@ -122,7 +122,7 @@ describe("each page renders its H1 and direct answer, with its status, limitatio
 
     it(`${id}: a published page links only to published pages`, () => {
       if (!isPublishable(page)) return;
-      const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1].split("#")[0]);
+      const hrefs = [...html.replace(/<link[^>]*rel="preload"[^>]*>/g, "").matchAll(/href="([^"]+)"/g)].map((m) => m[1].split("#")[0]);
       for (const h of hrefs) {
         const target = PAGES.find((p) => p.path === h);
         if (target) expect(isPublishable(target), `${id} links to ${h}, which production 404s`).toBe(true);

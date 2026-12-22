@@ -131,7 +131,7 @@ describe("AdvertisingDeclarationBanner", () => {
     h.get.mockResolvedValue(connected);
     await mount(<AdvertisingDeclarationBanner />);
     expect(document.body.textContent).toContain("Your advertising declaration needs confirming before new ads can run");
-    expect(document.querySelector("a")?.getAttribute("href")).toBe("/dashboard/ads#advertising-declaration");
+    expect(document.querySelector("a")?.getAttribute("href")).toBe("/dashboard/growth/campaigns#advertising-declaration");
   });
   it("says Meta when only Meta creates are blocked (incomplete)", async () => {
     h.settings.mockResolvedValue({ settings: {}, declarationStatus: { state: "incomplete" } });

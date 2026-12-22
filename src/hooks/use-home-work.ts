@@ -8,9 +8,8 @@ import { api } from "@/lib/api";
  * metric and per day.
  *
  * The api sends COUNTS ONLY, exactly as it does for /summary's activity ribbon.
- * The wording and the minutes-per-action estimate both live in the component
- * that renders them (`work-completed-card.tsx`), so a sentence has one home and
- * revising the estimate is not an api deploy.
+ * The wording lives in `use-work-log.ts` (the Console WorkLog), so a sentence
+ * has one home and revising it is not an api deploy.
  */
 
 export type WorkMetric =
@@ -27,7 +26,7 @@ export interface HomeWork {
   totals: Record<WorkMetric, number>;
   /** Sparse, oldest-first — only days something happened. */
   days: { date: string; count: number }[];
-  /** The server's "today" in UTC, so a client filling gaps agrees with it. */
+  /** The server's "today": the BUSINESS'S local day (its own time zone), so a client filling gaps agrees with it. */
   today: string;
 }
 

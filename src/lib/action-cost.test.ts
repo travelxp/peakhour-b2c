@@ -1,3 +1,4 @@
+import { findPriceWords } from "@/app/(site)/dashboard/content/plan/sources/lib/find-price";
 import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
@@ -24,9 +25,9 @@ const card = [
 
 describe("actionCost", () => {
   it("reads the price off the rate card, not off a constant", () => {
-    expect(actionCost(card, "ask")).toEqual({ state: "priced", peaks: 8, upTo: false });
-    const repriced = card.map((r) => (r.useCase === "ask_peakhour" ? { ...r, creditMultiplier: 12 } : r));
-    expect(actionCost(repriced, "ask")).toEqual({ state: "priced", peaks: 12, upTo: false });
+    expect(actionCost(card, "pricerBrief")).toEqual({ state: "priced", peaks: 4, upTo: false });
+    const repriced = card.map((r) => (r.useCase === "commerce.pricer.brief" ? { ...r, creditMultiplier: 12 } : r));
+    expect(actionCost(repriced, "pricerBrief")).toEqual({ state: "priced", peaks: 12, upTo: false });
   });
 
   it("a free row is Free, and a row the card lacks is NOT free", () => {
@@ -35,9 +36,9 @@ describe("actionCost", () => {
   });
 
   it("a card that has not arrived is loading; one that failed is unknown; neither is a price or Free", () => {
-    expect(actionCost(undefined, "ask")).toEqual({ state: "loading" });
-    expect(actionCost(undefined, "ask", true)).toEqual({ state: "unknown" });
-    for (const c of [actionCost(undefined, "ask"), actionCost(undefined, "ask", true)]) {
+    expect(actionCost(undefined, "pricerBrief")).toEqual({ state: "loading" });
+    expect(actionCost(undefined, "pricerBrief", true)).toEqual({ state: "unknown" });
+    for (const c of [actionCost(undefined, "pricerBrief"), actionCost(undefined, "pricerBrief", true)]) {
       expect(actionCostSentence(c)).not.toMatch(/\d|free/i);
       expect(actionCostShort(c)).toBe("");
     }
@@ -91,8 +92,8 @@ describe("the component", () => {
 
   it("renders the rate card's number beside the button", () => {
     h.card = { data: { useCases: [...card] }, isError: false, isPending: false, fetchStatus: "idle" };
-    expect(html("ask")).toContain("Costs 8 Peaks.");
-    expect(html("ask")).toContain('data-cost-state="priced"');
+    expect(html("pricerBrief")).toContain("Costs 4 Peaks.");
+    expect(html("pricerBrief")).toContain('data-cost-state="priced"');
   });
 
   it("the short form carries its own separator, so no price means no dangling dot", () => {
@@ -111,13 +112,13 @@ describe("the component", () => {
     h.card = { data: { useCases: [...card] }, isError: false, isPending: false, fetchStatus: "idle" };
     expect(html("reviewReply")).toContain("Free — you are never charged for this.");
     h.card = { data: undefined, isError: false, isPending: true, fetchStatus: "fetching" };
-    expect(html("ask")).toContain("Checking the price…");
+    expect(html("pricerBrief")).toContain("Checking the price…");
   });
 
   it("a card that is not running (signed out, paused) and has no data is not 'about to arrive'", () => {
     h.card = { data: undefined, isError: false, isPending: true, fetchStatus: "idle" };
-    expect(html("ask")).toContain("The price is on your Peaks page.");
-    expect(html("ask")).not.toContain("Checking");
+    expect(html("pricerBrief")).toContain("The price is on your Peaks page.");
+    expect(html("pricerBrief")).not.toContain("Checking");
   });
 });
 
@@ -125,34 +126,47 @@ describe("the places that said 'Uses Peaks.'", () => {
   const read = (p: string) => readFileSync(resolve(import.meta.dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
 
   it("no longer say it, and carry the price instead", () => {
-    const pricing = read("components/commerce/pricing.tsx");
-    const replenisher = read("components/commerce/replenisher-panel.tsx");
-    const reviews = read("components/commerce/reviews.tsx");
-    const inventory = read("components/commerce/inventory-panel.tsx");
-    for (const t of [pricing, replenisher, reviews, inventory]) expect(t).not.toMatch(/Uses Peaks|uses Peaks/);
-    expect(pricing).toContain('<ActionCost action="pricerBrief" />');
-    expect(replenisher).toContain('<ActionCost action="replenisherBrief" />');
-    expect(reviews).toContain('<ActionCostShort action="reviewReply" prefix=" · " />');
-    expect(reviews).toContain('<ActionCost action="reviewAnalysis"');
+    // The Console Commerce pages put the price ON the button (PriceButton), read off the rate card by useCommercePrice, never a literal.
+    const pricing = read("components/commerce/pricing-page.tsx");
+    const stock = read("components/commerce/stock-page.tsx");
+    const reviews = read("components/commerce/reviews-page.tsx");
+    for (const t of [pricing, stock, reviews]) expect(t).not.toMatch(/Uses Peaks|uses Peaks/);
+    expect(pricing).toContain('useCommercePrice("pricerBrief")');
+    expect(stock).toContain('useCommercePrice("replenisherBrief")');
+    expect(stock).toContain('useCommercePrice("inventoryDiagnosis")');
+    expect(reviews).toContain('useCommercePrice("reviewReply")');
+    expect(reviews).toContain('useCommercePrice("reviewAnalysis")');
   });
 
-  it("the Ask page, Generate pages, Find sources, the Strategist and the LinkedIn composer show a price", () => {
-    expect(read("components/ask/ask-conversation.tsx")).toContain('<ActionCost action="ask"');
-    expect(read("app/(site)/dashboard/pages/page.tsx")).toContain('<ActionCost action="webPages" unit="for each page"');
-    expect(read("app/(site)/dashboard/pages/components/generate-pages-dialog.tsx")).toContain('<ActionCost action="webPages" unit="for each page"');
-    expect(read("app/(site)/dashboard/content/sources/components/add-source-drawer.tsx")).toContain('<ActionCost action="findSources" />');
+  it("Ask is FREE by owner decision (2026-12-09): the Ask conversation and its confirms show no price and never say it uses Peaks, and Ask is in no shown-price table", () => {
+    expect(read("lib/action-cost.ts")).not.toMatch(/ask_peakhour/);
+    const ask = read("components/ask/ask-conversation.tsx");
+    expect(ask).not.toMatch(/ActionCost|useActionCost|Peaks/);
+    expect(read("components/ask/answer-parts.tsx")).not.toMatch(/uses Peaks/);
+  });
+
+  it("Generate pages, Find sources, the Strategist and the LinkedIn composer show a price", () => {
+    expect(read("components/website/web-pages-view.tsx")).toContain('<ActionCostShort action="webPages"');
+    expect(read("components/website/generate-pages-dialog.tsx")).toContain('<ActionCost action="webPages" unit="for each page"');
+    expect(read("app/(site)/dashboard/content/plan/sources/components/add-source-box.tsx")).toContain('useActionCost("findSources")');
+    // and the figure on its button is rounded to the nearest 5 (a ceiling rounds up), never the raw rate-card number
+    expect(findPriceWords({ state: "priced", peaks: 22, upTo: false })).toBe("20 Peaks");
+    expect(findPriceWords({ state: "priced", peaks: 22, upTo: true })).toBe("up to 25 Peaks");
+    expect(findPriceWords({ state: "free" })).toBe("free");
+    expect(findPriceWords({ state: "unknown" })).toBeNull();
     expect(read("app/(site)/dashboard/strategist/[id]/_components/brief-tab.tsx")).toContain('<ActionCost action="contentBrief"');
     expect(read("app/(site)/dashboard/strategist/[id]/_components/write-tab.tsx")).toContain('<ActionCost action="contentDraft"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-hook-score.tsx")).toContain('<ActionCost action="linkedinRewrite"');
-    expect(read("app/(site)/dashboard/content/linkedin/_components/engage-shared.tsx")).toContain('<ActionCost action="linkedinReply"');
     expect(read("components/composer/ai-compose-toolbar.tsx")).toContain("actionCostSentence(cost)");
-    expect(read("app/(site)/dashboard/strategist/page.tsx")).toContain('<ActionCost action="contentIdeas"');
+    expect(read("app/(site)/dashboard/content/plan/_components/get-ideas-box.tsx")).toContain('<ActionCostShort action="contentIdeas"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-actions.tsx")).toContain('<ActionCost action="linkedinCarousel"');
     // The Repurpose sheet shows the api's binding quote per channel, not a rate-card line (W2-F): see repurpose-sheet.test.tsx.
     expect(read("components/repurpose/repurpose-sheet.tsx")).toContain("useRepurposeQuote(");
-    const studio = read("app/(site)/dashboard/content/whatsapp/templates/page.tsx");
-    expect(studio.match(/<ActionCost action="waTemplateStudio"/g)).toHaveLength(3);
-    expect(read("app/(site)/dashboard/content/x/_components/mentions-list.tsx")).toContain('<ActionCost action="xReply"');
+    // one rate-card read prices Draft, Check and Suggest a fix: each button carries the price beside it
+    const studio = read("components/whatsapp/message-editor.tsx");
+    expect(studio.match(/useActionCost\("waTemplateStudio"\)/g)).toHaveLength(1);
+    expect(studio.match(/<PriceButton[^>]*price=\{peaks\}/g)).toHaveLength(3);
+    expect(read("app/(site)/dashboard/content/comments/_components/comment-detail.tsx")).toContain('useActionCost("xReply")');
   });
 });
 

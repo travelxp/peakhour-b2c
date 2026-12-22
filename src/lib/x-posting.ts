@@ -90,3 +90,68 @@ export function xPostingErrorMessage(err: unknown): string {
   const m = (err as { message?: unknown } | null)?.message;
   return typeof m === "string" && m.trim() ? m : "That did not work. Check your connection and try again.";
 }
+
+// ── Reading the posts you make on X yourself (lane NP) ─────────────────────────────────────────────
+// `GET /v1/x/content/posting/outside-posts` and `PUT` the same path `{ enabled }`. X bills every post it returns, so the read is OFF until the owner or an admin turns it on with the
+// price in front of them. The price is the api's (the rate card), never typed here.
+
+export interface XOutsidePostsStatus {
+  /** True only for an ACTIVE X login (the one the switch can be turned on for). */
+  connected: boolean;
+  /** The only X login is expired or needs signing in again: show "Reconnect X" instead of the switch. */
+  needsReconnect?: boolean;
+  enabled: boolean;
+  /** "Also read views and likes" (lane XF): on only while `enabled` is. Off for every existing merchant. Priced by the same `peaksPerUnit` / `postsPerUnit`. */
+  views?: boolean;
+  /** Peaks for each `postsPerUnit` posts X returns; null = no price row, so it cannot be turned on. */
+  peaksPerUnit: number | null;
+  postsPerUnit: number;
+}
+
+export const X_OUTSIDE_COPY = {
+  title: "Posts you make on X yourself",
+  intro: "Peakhour can read the posts you make on X directly, so they show in Posts and in your results. X charges for every post it returns, so this is off until you turn it on.",
+  switchLabel: "Read my X posts",
+  switchHelp: "Peakhour reads the posts you make on X, once a day, and lists them here. It reads only new posts, and you pay in Peaks for every post X returns (the price is shown above). X doesn't share views for these posts.",
+  confirmTitle: "Turn on reading your X posts?",
+  noPrice: "The price of reading your X posts is not set yet, so it cannot be turned on.",
+  connectFirst: "Connect your X account first.",
+  reconnect: "Reconnect X",
+  reconnectHelp: "Your X login needs signing in again before this can be turned on.",
+  loadFailed: "This setting could not be loaded.",
+  refreshFailed: "Saved. We could not check it again just now; reload to confirm.",
+  yes: "Yes",
+  no: "No",
+} as const;
+
+/** The second choice under the read switch (lane XF). The price in the label is the api's (the same rate row), never typed here. */
+export const X_VIEWS_COPY = {
+  help: "X shows how many people saw each post and how many liked it. Each post is read once, and you pay for every post X returns.",
+  confirmTitle: "Also read views and likes?",
+} as const;
+
+/** "Also read views and likes 2 days after each post (+60 Peaks per 10 posts)", or the same without a price when there is none. */
+export function viewsLabel(s: Pick<XOutsidePostsStatus, "peaksPerUnit" | "postsPerUnit">): string {
+  const base = "Also read views and likes 2 days after each post";
+  if (s.peaksPerUnit === null) return base;
+  return `${base} (+${peaksWord(s.peaksPerUnit)} ${s.postsPerUnit === 1 ? "per post" : `per ${s.postsPerUnit} posts`})`;
+}
+
+/** The one plain sentence in the views confirmation, with the price. */
+export function viewsConfirmSentence(s: Pick<XOutsidePostsStatus, "peaksPerUnit" | "postsPerUnit">): string {
+  if (s.peaksPerUnit === null) return X_OUTSIDE_COPY.noPrice;
+  const per = s.postsPerUnit === 1 ? "each post" : `every ${s.postsPerUnit} posts`;
+  return `It uses ${peaksWord(s.peaksPerUnit)} for ${per} X returns, once per post, 2 days after you post it. Posts are counted across days, so a few posts cost nothing until ${s.postsPerUnit} are reached. Posts that are already older than 7 days are not read.`;
+}
+
+/** "60 Peaks for every 10 posts X returns", or null when there is no price. */
+export function outsideRateLine(s: Pick<XOutsidePostsStatus, "peaksPerUnit" | "postsPerUnit">): string | null {
+  if (s.peaksPerUnit === null) return null;
+  return s.postsPerUnit === 1 ? `${peaksWord(s.peaksPerUnit)} for each post X returns.` : `${peaksWord(s.peaksPerUnit)} for every ${s.postsPerUnit} posts X returns.`;
+}
+
+/** The one plain sentence in the confirmation, with the price. */
+export function outsideConfirmSentence(s: Pick<XOutsidePostsStatus, "peaksPerUnit" | "postsPerUnit">): string {
+  const rate = outsideRateLine(s);
+  return rate ? `It uses ${rate} ${s.postsPerUnit > 1 ? `Posts are counted across days, so a read that returns few posts costs nothing until ${s.postsPerUnit} are reached. ` : ""}X charges for every post it returns, including the ones you post with Peakhour.` : X_OUTSIDE_COPY.noPrice;
+}

@@ -11,13 +11,13 @@ import ts from "typescript";
  *
  * Read from the TypeScript AST (string, template and JSX text pieces), same
  * as type-floor.test.ts, so a comment that explains the rule is not mistaken
- * for a use of it. Scope: src/app/(site)/dashboard and src/components.
+ * for a use of it. Scope: src/app/(site)/dashboard, src/components and src/lib (the words a lib helper hands to a screen).
  * Route paths, import specifiers, identifiers and analytics keys never match:
  * path-like and hyphenated tokens are dropped before matching, and a string
  * that is a single lowercase word (a key) is skipped.
  */
 const ROOT = resolve(__dirname, "..", "..");
-const SCOPES = [join(ROOT, "src", "app", "(site)", "dashboard"), join(ROOT, "src", "components")];
+const SCOPES = [join(ROOT, "src", "app", "(site)", "dashboard"), join(ROOT, "src", "components"), join(ROOT, "src", "lib")];
 
 /** Retired name -> pattern. The common words are case-sensitive Title Case so
  *  "task" or a lower-case "insights" in ordinary prose is not flagged. */
@@ -47,14 +47,6 @@ export const RETIRED: Record<string, RegExp> = {
  * reason. Add an entry only with a reason a reviewer can check.
  */
 export const ALLOWED: Record<string, { names: string[]; why: string }> = {
-  "src/components/molecules/command-menu-dialog.tsx": {
-    names: ["Strategist", "Integrations"],
-    why: "legacy fallback labels; at runtime the nav-copy label replaces them and the old name stays searchable as an alias",
-  },
-  "src/components/support/contact-support-dialog.tsx": {
-    names: ["Integrations"],
-    why: "a support topic (problems with integrations), not the page name",
-  },
   "src/components/blocks/settings-integrations9.tsx": {
     names: ["Integrations"],
     why: "generic UI block (an unused template), not the Connected accounts page",
@@ -63,25 +55,15 @@ export const ALLOWED: Record<string, { names: string[]; why: string }> = {
     names: ["Ledger"],
     why: "the WhatsApp settings activity feed, a different feature from the Results page",
   },
-  "src/components/growth-v2/learning-screen.tsx": {
-    names: ["Ledger"],
-    why: "'Experiment ledger' is a card title in What's working, not the Results page",
-  },
-  "src/components/inbox/insights-pane.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
   "src/components/inbox/team-desk-card.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
-  "src/components/commerce/knowledge-base.tsx": {
-    names: ["Insights"],
-    why: "the link goes to Inbox insights (/dashboard/inbox?tab=insights)",
+  "src/components/commerce/assistant-page.tsx": {
+    names: ["Knowledge base"],
+    why: "the owner-approved Shopper assistant design (2026-12-21) names its fourth tab \"Knowledge base\": the tab inside the page, not a sidebar destination",
   },
-  "src/app/(site)/dashboard/inbox/page.tsx": { names: ["Insights"], why: "the Inbox Insights tab" },
-  "src/app/(site)/dashboard/content/sources/page.tsx": {
-    names: ["Insights"],
-    why: "the Insights tab of the content-sources citation stats, not the Reports pillar",
-  },
-  "src/app/(site)/dashboard/content/sources/components/insights-panel.tsx": {
-    names: ["Insights"],
-    why: "the same sources Insights tab",
-  },
+  "src/lib/api/commerce-judgeme.ts": { names: ["Integrations"], why: "Judge.me's own menu path (Settings, then Integrations), named in the words that tell a merchant where to find the token" },
+  "src/lib/content-ledger.ts": { names: ["Ledger"], why: "the content ledger's own sentence about how far back it reaches: a different feature from the Results page" },
+  "src/lib/inbox-desk.ts": { names: ["Insights"], why: "Inbox insights topics, not the Reports pillar" },
+  "src/lib/pricing.ts": { names: ["Insights"], why: "\"Content Insights\" is a plan feature's own name" },
 };
 
 const PATHLIKE = /\S*[/@_]\S*|[A-Za-z]+(?:-[A-Za-z]+)+/g;
@@ -135,10 +117,12 @@ describe("retired destination names", () => {
     expect(retiredIn("a task finished")).toEqual([]);
   });
 
-  it("no merchant-visible string in the dashboard or components uses a retired name", () => {
+  it("no merchant-visible string in the dashboard, components or lib uses a retired name", () => {
     const hits: string[] = [];
     for (const file of SCOPES.flatMap(sourceFiles)) {
       const rel = relative(ROOT, file).replace(/\\/g, "/");
+      // nav-copy.ts is where the retired names are DEFINED (the table this test matches against), so it cannot also be scanned
+      if (rel === "src/lib/nav-copy.ts") continue;
       const allowed = ALLOWED[rel]?.names ?? [];
       for (const t of texts(file, readFileSync(file, "utf8"))) {
         for (const name of retiredIn(t)) {
@@ -147,7 +131,8 @@ describe("retired destination names", () => {
       }
     }
     expect(hits, "use the current label from src/lib/nav-copy.ts (navLabel), or add a reasoned ALLOWED entry").toEqual([]);
-  });
+    // parsing every source file of three trees takes longer than the default 5 s on a loaded runner
+  }, 60_000);
 
   it("every ALLOWED entry still matches something, so the list cannot rot", () => {
     for (const [rel, { names }] of Object.entries(ALLOWED)) {

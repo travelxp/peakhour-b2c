@@ -16,7 +16,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useFinalQuote, useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import type { ShortlistItem } from "@/lib/api/creative-studio";
-import { formatPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
   affordableUnits,
@@ -71,7 +71,7 @@ export function MakeFinalBarView({ count, final, quote, canMake, onMake }: MakeF
           </Link>
           {final === "on" && quote.state === "quote" && !noPlan && (
             <p className="flex items-center text-sm text-muted-foreground">
-              {quote.free ? STUDIO_COPY.quote.free : `${formatPeaks(quote.peaks ?? 0)} Peaks`}
+              {quote.free ? STUDIO_COPY.quote.free : `${shownPeaks(quote.peaks ?? 0)} Peaks`}
               <WhyTheseSizes />
             </p>
           )}
@@ -160,7 +160,7 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
               disabled={n === 0 || n > MAX_FINALS_PER_PRESS || p.pending || p.quote.state !== "quote" || sheetNoPlan}
               onClick={p.onConfirm}
             >
-              {n > 0 && n <= MAX_FINALS_PER_PRESS && p.quote.state === "quote" && p.quote.peaks !== undefined && !sheetNoPlan ? S.confirm(formatPeaks(p.quote.peaks)) : S.chooseTitle}
+              {n > 0 && n <= MAX_FINALS_PER_PRESS && p.quote.state === "quote" && p.quote.peaks !== undefined && !sheetNoPlan ? S.confirm(shownPeaks(p.quote.peaks)) : S.chooseTitle}
             </Button>
             <Button type="button" variant="ghost" className="h-12" onClick={p.onCancel}>
               {S.cancel}
@@ -312,7 +312,9 @@ export function MakeFinalBar() {
   const [open, setOpen] = useState(false);
   // The plan screen has its own price and button, and the batch grid has its own bar for its approved ones.
   const onPlan = pathname.startsWith("/dashboard/studio/new") || pathname.startsWith("/dashboard/studio/batches");
-  if (onPlan || flow.eligible.length === 0) return null;
+  // The Shortlist page carries its own "Make final" with its price, so a second bar would be the "two make-final bars" the redesign removes.
+  const onShortlist = pathname.startsWith("/dashboard/studio/shortlist");
+  if (onPlan || onShortlist || flow.eligible.length === 0) return null;
   const quote = flow.barQuote;
   return (
     <>

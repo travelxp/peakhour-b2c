@@ -33,7 +33,7 @@
  * is registered AND that its panel reaches Meta only through that client.
  */
 
-import { META_VIRTUAL_CARDS, type MetaVirtualCard } from "@/lib/integrations-meta";
+import { capabilitySwitchedOff, META_VIRTUAL_CARDS, type MetaVirtualCard } from "@/lib/integrations-meta";
 
 /**
  * The provider keys the hub counts as connected, from `/v1/integrations`.
@@ -91,8 +91,7 @@ export function metaCapabilityState(
 ): "connected" | "needs_reauth" | "absent" {
   if (row.provider !== "facebook") return "absent";
   const extra = (row.account?.extra ?? {}) as Record<string, unknown>;
-  const caps = (extra.capabilities ?? {}) as Record<string, { enabled?: boolean } | undefined>;
-  const usable = card.hasResources(extra) && caps[card.capabilityKey]?.enabled !== false;
+  const usable = card.hasResources(extra) && !capabilitySwitchedOff(card, extra);
   if (!usable) return "absent";
   if (row.connected === true) return "connected";
   if (row.status === "needs_reauth") return "needs_reauth";

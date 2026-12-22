@@ -1,10 +1,8 @@
-import { RequirePlan } from "@/components/growth-v2/require-plan";
-import { ChannelsScreen } from "@/components/growth-v2/channels-screen";
+import { redirect } from "next/navigation";
+import { withQuery } from "@/lib/growth-redirect";
+import { CAMPAIGNS_ROUTE } from "@/lib/growth-v2-nav";
 
-export default function GrowthChannelsPage() {
-  return (
-    <RequirePlan>
-      <ChannelsScreen />
-    </RequirePlan>
-  );
+/** Ad channels folded into Growth › Campaigns (one table, one currency, one window). */
+export default async function GrowthChannelsRedirect({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  redirect(withQuery(CAMPAIGNS_ROUTE, await searchParams));
 }
