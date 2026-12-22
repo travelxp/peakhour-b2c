@@ -13,12 +13,13 @@ const h = vi.hoisted(() => ({
   abandon: { mutate: vi.fn() },
   requote: { mutate: vi.fn(), isPending: false },
   polled: undefined as unknown,
+  known: [] as unknown[],
   dismiss: { mutate: vi.fn(), isPending: false },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
-vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useOffersWhileSettingUp: () => ({ data: h.polled }), useDismissOfferIdea: () => h.dismiss }));
+vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: h.known } }), useOffersWhileSettingUp: () => ({ data: h.polled }), useDismissOfferIdea: () => h.dismiss }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p }) }));
@@ -55,6 +56,7 @@ beforeEach(() => {
   h.abandon = { mutate: vi.fn() };
   h.requote = { mutate: vi.fn(), isPending: false };
   h.polled = undefined;
+  h.known = [];
   h.dismiss = { mutate: vi.fn(), isPending: false };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -261,7 +263,7 @@ describe("OfferComposer", () => {
     expect(btn("Try again")).toBeDefined();
   });
 
-  it("SO6: no Discard for an approved (not pending) row; each retry press has a fresh key, never returns to a priced card, and shows its error", async () => {
+  it("SO6: no Discard for an approved (not pending) row; a resend with no answer reuses its key, a press after an answer gets a new one, never returns to a priced card, and shows its error", async () => {
     await openPreview();
     const opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "approved", message: "No.", recommendationId: "r1" } }));
@@ -270,12 +272,15 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     const calls = h.approve.mutate.mock.calls;
     expect(calls[1]![0].actionKey).toBeDefined();
-    expect(calls[2]![0].actionKey).not.toBe(calls[1]![0].actionKey);
+    // no answer between the two presses (a lost reply): the key is reused
+    expect(calls[2]![0].actionKey).toBe(calls[1]![0].actionKey);
     const o2 = calls[2]![1] as { onError: (e: unknown) => void };
     await act(() => o2.onError(new ApiError("PREVIEW_CHANGED", "Numbers moved.", 409, undefined, { preview: { ...preview, sessionId: "s1" }, refine })));
     expect(btn("Try again")).toBeDefined();
     expect(btn("Approve offer")).toBeUndefined();
     expect(container.textContent).toContain("Numbers moved.");
+    await act(() => btn("Try again")!.click());
+    expect(calls[3]![0].actionKey).not.toBe(calls[2]![0].actionKey);
   });
 
   it("SO6: ALREADY_APPROVED with a completed offer reads as finished", async () => {
@@ -388,6 +393,41 @@ describe("OfferComposer", () => {
     await act(() => o.onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { approvalStatus: "executing", start: { campaignId: "c7" } })));
     expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).not.toContain("Check Promotions");
     h.polled = { offers: [{ campaignId: "c7", title: "x", state: "live" }] };
+    await show();
+    expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
+  });
+
+  it("SO6 round 3: retry always has Close; a rejected row is held with the api's words; a charge this press makes the row paid; ALREADY_APPROVED maps liveState like an answer", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, liveState: "not_live", message: "Moved." } }));
+    expect(btn("Try again")).toBeDefined();
+    expect(btn("Close")).toBeDefined();
+    expect(container.textContent).toContain("No extra Peaks");
+    await act(() => btn("Try again")!.click());
+    const o2 = h.approve.mutate.mock.calls[1]![1] as { onSuccess: (r: unknown) => void; onError: (e: unknown) => void };
+    await act(() => o2.onError(new ApiError("ALREADY_APPROVED", "Already.", 409, undefined, { start: { liveState: "setting_up", campaignId: "c8" } })));
+    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+    expect(btn("Close")).toBeDefined();
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, status: "rejected", message: "Turned down." } }));
+    expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
+    expect(container.textContent).toContain("Turned down.");
+    expect(btn("Try again")).toBeUndefined();
+  });
+
+  it("SO6 round 3: same-title offers present at the first press are never taken for the new one (title fallback)", async () => {
+    h.known = [{ campaignId: "old1", title: "20% off winter coats", state: "live" }];
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, shipPending: true } }));
+    h.polled = { offers: [{ campaignId: "old1", title: "20% off winter coats", state: "live" }] };
+    await show();
+    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+    h.polled = { offers: [{ campaignId: "old1", title: "20% off winter coats", state: "live" }, { campaignId: "new2", title: "20% off winter coats", state: "live" }] };
     await show();
     expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
   });

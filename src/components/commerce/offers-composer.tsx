@@ -282,8 +282,14 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // SO6: polling stops after about two minutes for THIS started offer (the timer restarts per start), and the merchant is told where to look
   useEffect(() => {
     if (phase !== "setup" || !watching) return;
-    const t = setTimeout(() => setWatching(false), 120_000);
-    return () => clearTimeout(t);
+    // counts only the seconds the page is visible, so it cannot give up unseen
+    let seen = 0;
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      seen += 5;
+      if (seen >= 120) setWatching(false);
+    }, 5_000);
+    return () => clearInterval(t);
   }, [phase, watching, setupRun]);
   const mine = phase === "setup" && watching && polled ? polled.offers.find((o) => (campaignId.current ? o.campaignId === campaignId.current : o.title === preview.title && !before.current?.has(o.campaignId)) && ["live", "scheduled", "failed"].includes(o.state)) : undefined;
   // a failed offer is sticky: moved to its own phase while rendering (stops polling; the two-minute timer cannot revert it)
@@ -297,74 +303,87 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settledState]);
 
+  // where an answer about the saved offer leaves the card; true when it was placed (setting up, held or retry), false when the caller closes the card
+  const place = (r: ComposeApproved): boolean => {
+    const ls = r.start?.liveState;
+    const started = ls ? ls === "live" || ls === "scheduled" || ls === "setting_up" : r.start ? r.start.approved === true : r.approved !== false;
+    const status = r.start?.status ?? "pending";
+    setPaid((p) => p || alreadyPaid(r));
+    setRowId((p) => r.start?.recommendationId ?? p);
+    setRowStatus((p) => (r.start?.approved === true ? "approved" : r.start?.status ?? p));
+    if (started && startedPending(r)) {
+      campaignId.current = r.start?.campaignId ?? null;
+      // with liveState the id is always there and is the only match; without it only the older flags decide whether to watch
+      // without an id the title fallback needs the offers list that was loaded before the first press (to tell the new offer from older ones)
+      setWatching(ls ? !!r.start?.campaignId : !!r.start?.campaignId || (known !== undefined && !(r.start?.settingUp === true && !r.start?.shipPending && !r.start?.codesPending)));
+      setSetupRun((n) => n + 1);
+      setPhase("setup");
+      onSaved();
+      return true;
+    }
+    // approved but not live, or a row that was turned down or lapsed: nothing to retry; the api's words and Close
+    if ((ls === "not_live" && r.start?.approved === true) || status === "rejected" || status === "expired") {
+      if (r.start?.message) setError(r.start.message);
+      setPhase("held");
+      setRetrying(r.start?.retrying === true);
+      onSaved();
+      return true;
+    }
+    // a saved row is never charged again: not live and saved, the card stays with a free "Try again". Not saved (no row, nothing created) it stays a normal preview with the api's words.
+    const saved = !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined;
+    if (ls === "not_live" || (!ls && !started && (alreadyPaid(r) || saved) && (status === "pending" || status === "approved"))) {
+      if (ls === "not_live" && r.start?.message) setError(r.start.message);
+      if (saved || alreadyPaid(r)) {
+        setPhase("retry");
+        onSaved();
+      }
+      return true;
+    }
+    return false;
+  };
+
+  // one key per retry attempt: kept until the api has answered (a resend after a lost reply reuses it), new after any definitive answer
+  const retryKey = useRef<Record<string, string> | null>(null);
   const go = () => {
     setError(null);
     // a saved row's retry is resumed by the api WITHOUT runChargedTask (api#2691): it can never charge (top-level charged:false, peaks:0), so it sends no price token and ignores `lapsed`
     const retrying = phase === "retry";
+    if (retrying && !retryKey.current) retryKey.current = newActionKey();
+    // the same-title offers already in the list, noted at the FIRST press so a later answer cannot count the new offer as an old one
+    if (!before.current) before.current = new Set((known?.offers ?? []).filter((o) => o.title === preview.title).map((o) => o.campaignId));
     approve.mutate(
-      { sessionId: preview.sessionId, quoteToken: retrying ? null : price.token, seenConflictIds: seenConflictIds(conflicts), ...(retrying ? { actionKey: newActionKey() } : {}) },
+      { sessionId: preview.sessionId, quoteToken: retrying ? null : price.token, seenConflictIds: seenConflictIds(conflicts), ...(retrying && retryKey.current ? { actionKey: retryKey.current } : {}) },
       {
         onSuccess: (r) => {
+          retryKey.current = null;
           announceApproval(r, price.peaks);
           setConfirming(false);
-          const ls = r.start?.liveState;
-          const started = ls ? ls === "live" || ls === "scheduled" || ls === "setting_up" : r.start ? r.start.approved === true : r.approved !== false;
-          const status = r.start?.status ?? "pending";
-          setPaid((p) => p || alreadyPaid(r));
-          setRowId((p) => r.start?.recommendationId ?? p);
-          setRowStatus((p) => (r.start?.approved === true ? "approved" : r.start?.status ?? p));
-          if (started && startedPending(r)) {
-            campaignId.current = r.start?.campaignId ?? null;
-            // with liveState the id is always there and is the only match; without it only the older flags decide whether to watch
-            // without an id the title fallback needs the offers list that was loaded before the press (to tell the new offer from older ones)
-            setWatching(ls ? !!r.start?.campaignId : !!r.start?.campaignId || (known !== undefined && !(r.start?.settingUp === true && !r.start?.shipPending && !r.start?.codesPending)));
-            // built on the first press only: later presses must not count the new offer as an old one
-            if (!before.current) before.current = new Set((known?.offers ?? []).filter((o) => o.title === preview.title).map((o) => o.campaignId));
-            setSetupRun((n) => n + 1);
-            setPhase("setup");
-            onSaved();
-            return;
-          }
-          // a saved row is never charged again: not live and saved, the card stays with a free "Try again". Not saved (no row, nothing created) it stays a normal preview with the api's words.
-          // approved but not live (not set up): nothing to retry; the api's words and Close
-          if (ls === "not_live" && r.start?.approved === true) {
-            if (r.start.message) setError(r.start.message);
-            setPhase("held");
-            setRetrying(r.start.retrying === true);
-            onSaved();
-            return;
-          }
-          const saved = !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined;
-          if (ls === "not_live" || (!ls && !started && (alreadyPaid(r) || saved) && (status === "pending" || status === "approved"))) {
-            if (ls === "not_live" && r.start?.message) setError(r.start.message);
-            if (saved || alreadyPaid(r)) {
-              setPhase("retry");
-              onSaved();
-            }
-            return;
-          }
-          onDone();
+          if (!place(r)) onDone();
         },
         onError: (e) => {
           setConfirming(false);
-          // paid and finished already: the answer is "finished", not a failure
+          if (e instanceof ApiError) retryKey.current = null;
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
-            const d = e.details as { liveState?: string; start?: { liveState?: string } } | undefined;
-            const dd = e.details as { approvalStatus?: string; start?: { campaignId?: string }; campaignId?: string } | undefined;
-            if (["approved", "executing", "completed"].includes(dd?.approvalStatus ?? "") && !(d?.start?.liveState ?? d?.liveState)) {
+            const dd = e.details as { approvalStatus?: string; liveState?: string; campaignId?: string; start?: ComposeApproved["start"] } | undefined;
+            const start = { ...(dd?.start ?? {}), ...(dd?.start?.liveState === undefined && dd?.liveState ? { liveState: dd.liveState as NonNullable<ComposeApproved["start"]>["liveState"] } : {}) };
+            const ls = start.liveState;
+            if (ls) {
+              // every liveState reads as it does on a normal answer
+              if (ls === "completed") {
+                toast.success("This offer has already finished.");
+                onDone();
+                return;
+              }
+              if (ls === "live" || ls === "scheduled") {
+                toast.success(ls === "live" ? "Your offer is live in Shopify." : "Your offer is set up in Shopify and starts at its time.");
+                onDone();
+                return;
+              }
+              if (place({ approved: ls !== "not_live", start: { ...start, approved: start.approved ?? ls === "setting_up" } })) return;
+            } else if (["approved", "executing", "completed"].includes(dd?.approvalStatus ?? "")) {
               // the recommendation's own status means the offer was approved or CREATED, not that it finished: setting up, not confirmed
-              const id = dd?.start?.campaignId ?? dd?.campaignId ?? null;
-              campaignId.current = id;
-              setWatching(!!id);
-              setRowStatus("approved");
-              setSetupRun((n) => n + 1);
-              setPhase("setup");
-              onSaved();
-              return;
-            }
-            if ((d?.start?.liveState ?? d?.liveState) === "completed") {
-              toast.success("This offer has already finished.");
-              onDone();
+              place({ approved: true, start: { approved: true, liveState: "setting_up", ...(dd?.start?.campaignId ?? dd?.campaignId ? { campaignId: (dd?.start?.campaignId ?? dd?.campaignId)! } : {}) } });
+              if (!(dd?.start?.campaignId ?? dd?.campaignId)) setWatching(false);
               return;
             }
           }
@@ -461,7 +480,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || approve.isPending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
         </p>
       )}
-      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="text-sm">Setting up in Shopify… {watching ? "This shows as live once Shopify confirms it." : "Check Promotions in a minute."}{!watching && <> <Button size="sm" variant="outline" onClick={onDone}>Close</Button></>}</p>}
+      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">Setting up in Shopify… {watching ? "This shows as live once Shopify confirms it." : "Check Promotions in a minute."}<Button size="sm" variant="outline" onClick={onDone}>Close</Button></p>}
       {shownPhase === "failed" && (
         <p role="alert" data-slot="composer-setup-failed" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
           <span>Shopify could not set this offer up. Nothing more is charged.</span>
@@ -485,6 +504,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           {shownPhase === "retry" ? (
             <>
               <Button disabled={!access.canDecide || approve.isPending || busy} onClick={go}>{approve.isPending ? "Trying…" : "Try again"}</Button>
+              <Button variant="outline" onClick={onDone} disabled={approve.isPending}>Close</Button>
               <span data-slot="composer-paid" className="text-sm text-muted-foreground">{paid ? "No extra Peaks — you already paid for this offer." : "Trying again costs no Peaks."}</span>
             </>
           ) : (

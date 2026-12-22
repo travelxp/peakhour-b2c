@@ -123,9 +123,8 @@ export function termsRows(p: ComposePreview): Array<{ key: string; label: string
 
 /** SO6: has the session already been paid for? `start.charged` is the session's real charge (it can briefly read false right after the first press). Used only for the retry LINE and the Discard wording, never to price a retry: a saved row's retry never charges. */
 export function alreadyPaid(r: Pick<ComposeApproved, "charged" | "alreadySaved" | "start">): boolean {
-  // `start.charged` first; when it is absent only `alreadySaved` stands in (top-level `charged` means THIS press charged, so it says nothing about earlier presses)
-  if (typeof r.start?.charged === "boolean") return r.start.charged;
-  return r.alreadySaved === true;
+  // paid when the session says so (`start.charged`), or THIS press charged (top-level `charged`; `start.charged` can read false for a moment while the usage row lands), or the row was saved earlier
+  return r.start?.charged === true || r.charged === true || r.alreadySaved === true;
 }
 
 /** SO6: the Live rule. An offer is only Live when the offer state says so; a start whose discount is still being created is "setting up". */
