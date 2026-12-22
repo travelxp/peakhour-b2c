@@ -14,6 +14,10 @@ import { cn } from "@/lib/utils";
 import { ConfirmBox, RetryButton } from "./confirm-box";
 import { RepurposePicker } from "./repurpose-picker";
 import { VersionPanel } from "./version-panel";
+import { DraftsPanel } from "./drafts-panel";
+import { useCreateDrafts } from "./use-create-drafts";
+import { WriteFor } from "./write-for";
+import { formatRelativeTime } from "@/lib/locale";
 import { WhereCard } from "./where-card";
 import { useCreateSession } from "./use-create-session";
 import { CHANNEL_KEYS, type ConnectionState } from "@/lib/channel-connection";
@@ -23,8 +27,17 @@ type Pop = "sch" | "pub" | null;
 const FIXABLE = new Set<ConnectionState>(["needs_page", "needs_instagram", "needs_login_choice", "needs_pages_login", "needs_reconnect"]);
 const NOTICE_TONE = { good: "border-success bg-success/10", info: "border-state-info bg-state-info/10", warn: "border-warning bg-warning/10" } as const;
 
-export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel }: { seedText: string; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }) {
+/** The first six words of a draft's first line, with an ellipsis ONLY when more words were cut. */
+export function continueWords(title: string | null | undefined): string {
+  const words = (title ?? "").split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "Untitled post";
+  return words.length > 6 ? `${words.slice(0, 6).join(" ")}…` : words.join(" ");
+}
+
+export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel, draftsOpen = false, onDrafts }: { seedText: string; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null; /** The Drafts list is open (`?drafts=1`: the Needs your OK tile links there). */ draftsOpen?: boolean; onDrafts?: (open: boolean) => void }) {
   const s = useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel });
+  // the count on the Drafts button is the list's own first page (Everyone), the same number Needs your OK's tile shows
+  const draftList = useCreateDrafts(false);
   const [active, setActive] = useState<string>("original");
   const [pop, setPop] = useState<Pop>(null);
   const [preset, setPreset] = useState<string[]>([]);
@@ -34,6 +47,22 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
   // ★No time is made on a guessed zone: when the team's zone cannot be read, nothing here can schedule or publish, and the page says so
   if (s.zone.state === "failed") return <ErrorState what="your team's time zone" reason="Create needs it to send a post at the right time." onRetry={s.zone.retry} />;
   if (s.zone.state === "no-business") return <EmptyState title="Choose a business" text="Create writes and schedules posts for one business. Pick one to start." />;
+  if (draftsOpen) {
+    return (
+      <div className="space-y-4">
+        <DraftsPanel
+          onOpen={(id) => { setActive("original"); s.openDraft(id); }}
+          onNew={() => { s.startNew(); setActive("original"); }}
+          onBack={() => onDrafts?.(false)}
+          unsaved={s.unsaved}
+          busy={s.busy !== "idle"}
+          onSaveDraft={() => s.saveDraft({ address: false })}
+          onDeleted={(id) => { if (id === s.batchId || id === batchParam) s.startNew({ keepDrafts: true }); }}
+        />
+      </div>
+    );
+  }
+
   if (s.loadError) return <ErrorState what="this draft" reason={s.loadError.message} onRetry={s.loadError.retry} />;
   if (s.loading || s.integrationsPending) return <LoadingState shape="list" label="Loading Create" />;
   if (s.integrationsError) return <ErrorState what="your channels" reason="Create needs to know which channels are connected." />;
@@ -79,13 +108,16 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
       {seedLabel && <p className="text-sm text-muted-foreground">Started from {seedLabel}.</p>}
       {s.viewerNote && <p role="status" className="text-sm text-muted-foreground">{s.viewerNote}</p>}
       {s.continueDraft && (
-        <p role="status" className="rounded-lg border bg-card px-3.5 py-2.5 text-sm">
-          You have a draft with {s.continueDraft.versions} version{s.continueDraft.versions === 1 ? "" : "s"}.{" "}
-          <button type="button" className="font-medium underline underline-offset-4" onClick={() => s.adoptDraft(s.continueDraft!.id)}>Continue your draft</button>
+        <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+          Continue{" "}
+          <button type="button" className="text-foreground underline underline-offset-4" onClick={() => s.adoptDraft(s.continueDraft!.id)}>“{continueWords(s.continueDraft.title)}”</button>
+          {s.continueDraft.updatedAt ? <>{" "}· saved {formatRelativeTime(s.continueDraft.updatedAt, null)}</> : null}{" "}·{" "}
+          <button type="button" className="text-foreground underline underline-offset-4" onClick={() => onDrafts?.(true)}>All drafts</button>
         </p>
       )}
 
       <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Post actions">
+        <Button variant="outline" disabled={s.busy !== "idle" || s.rewriting.length > 0} onClick={() => onDrafts?.(true)}>Drafts{draftList.counts ? <span className="ml-1.5 tabular-nums text-muted-foreground">{draftList.counts.all}</span> : null}</Button>
         <Button variant="outline" disabled={busy || !s.text.trim()} onClick={() => void s.saveDraft()}>Save draft</Button>
         <Button variant="outline" disabled={busy || !s.text.trim()} onClick={() => openRepurpose()}>Repurpose</Button>
         <div className="ml-auto flex flex-wrap gap-2">
@@ -182,7 +214,10 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
           {active === "repurpose" ? (
             <RepurposePicker s={s} preset={preset} onDone={(first) => setActive(first ?? "original")} />
           ) : current ? (
-            <VersionPanel key={current.platform} s={s} v={current} bestTime={bestTimeLine(best[current.platform], tz, new Date(), true)} />
+            <>
+              {current.original && <WriteFor s={s} />}
+              <VersionPanel key={current.platform} s={s} v={current} bestTime={bestTimeLine(best[current.platform], tz, new Date(), true)} />
+            </>
           ) : (
             <p className="text-sm text-muted-foreground">Write the post to begin.</p>
           )}
