@@ -99,7 +99,7 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
       {s.continueDraft && (
         <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
           Continue{" "}
-          <button type="button" className="text-foreground underline underline-offset-4" onClick={() => s.adoptDraft(s.continueDraft!.id)}>“{s.continueDraft.title.split(/\s+/).slice(0, 6).join(" ")}…”</button>
+          <button type="button" className="text-foreground underline underline-offset-4" onClick={() => s.adoptDraft(s.continueDraft!.id)}>“{(s.continueDraft.title ?? "").split(/\s+/).filter(Boolean).slice(0, 6).join(" ") || "Untitled post"}…”</button>
           {" "}· saved {formatRelativeTime(s.continueDraft.updatedAt, null)} ·{" "}
           <button type="button" className="text-foreground underline underline-offset-4" onClick={() => onDrafts?.(true)}>All drafts</button>
         </p>

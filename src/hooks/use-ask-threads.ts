@@ -28,6 +28,8 @@ export interface AskThreadDetail {
   threadId: string;
   title: string | null;
   businessId: string;
+  /** When the api last saved the thread (ISO). Missing on an api that does not send it: read as unknown. */
+  updatedAt?: string;
   /** UI messages; an assistant message the person rated carries `feedback`. */
   messages: unknown[];
   /** toolCallIds of the cards the member already confirmed (K0). Missing on an api that does not send it yet: read as none. */
@@ -72,6 +74,8 @@ export function useAskThread(threadId: string | null) {
     queryFn: () => api.get<AskThreadDetail>(`/v1/ask/threads/${threadId}`),
     enabled: Boolean(threadId),
     refetchOnWindowFocus: false,
+    // A thread that is gone (404) will not come back: no retries, so reopening quietly starts a new conversation at once.
+    retry: (count, e) => (e as { status?: number } | null)?.status !== 404 && count < 3,
   });
 }
 

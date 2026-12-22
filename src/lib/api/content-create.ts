@@ -86,7 +86,7 @@ export type DraftOpening =
 export const contentCreate = {
   /** A draft holding only the original (free), so scheduling or publishing it has a draft to point at. */
   create: (body: { originalChannel: string; originalText: string; originalHash: string; originalMediaUrls?: string[] }) => api.post<{ id: string; updatedAt: string | null }>("/v1/content/repurposed/create", body),
-  get: (id: string) => api.get<CreateBatchDto>(`/v1/content/repurposed/${encodeURIComponent(id)}`),
+  get: (id: string) => api.get<CreateBatchDto>(`/v1/content/repurposed/${encodeURIComponent(id)}?as=draft`),
   latest: () => api.get<{ draft: { id: string; updatedAt: string | null; versions: number; title: string } | null }>("/v1/content/repurposed/create/latest"),
   /** Every open Create draft of this business, newest first (`mine` narrows to the viewer's own). */
   list: (q: { mine?: boolean; cursor?: string | null } = {}) => api.get<CreateDraftPage>(`/v1/content/repurposed/create/list${q.mine || q.cursor ? `?${new URLSearchParams({ ...(q.mine ? { mine: "1" } : {}), ...(q.cursor ? { cursor: q.cursor } : {}) }).toString()}` : ""}`),

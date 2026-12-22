@@ -38,20 +38,25 @@ describe("approvals.ts, the file the api edits by text", () => {
 
   // A placeholder row is the owner's dev-only sign-off: dated from the capability records (2026-11-15), or later when the owner
   // re-approved a page whose copy changed (2026-11-26: five pages' "AI credits" wording became Peaks).
-  it("names only registry pages, at the current hash, each a placeholder by owner dated on or after the capability records", () => {
+  // A cms row is what the api writes when a person approves in the CMS: it carries that person's name, not "owner".
+  it("names only registry pages, at the current hash, each a placeholder by owner or a CMS approval by a named person, dated on or after the capability records", () => {
     const ids = new Set(PAGES.map((p) => p.pageId));
     for (const r of PAGE_APPROVALS) {
       expect(ids.has(r.pageId), r.pageId).toBe(true);
       expect(r.contentHash, r.pageId).toBe(currentContentHash(r.pageId));
-      expect(r.source).toBe("placeholder");
-      expect(r.reviewer).toBe("owner");
+      expect(["placeholder", "cms"], r.pageId).toContain(r.source);
+      if (r.source === "placeholder") expect(r.reviewer, r.pageId).toBe("owner");
+      else expect(r.reviewer.trim().length > 0 && r.reviewer !== "owner", r.pageId).toBe(true);
       expect(r.approvedAt >= "2026-11-15" && r.approvedAt <= new Date().toISOString().slice(0, 10), `${r.pageId} ${r.approvedAt}`).toBe(true);
     }
   });
 
-  it("seeds exactly the pages published before approvals began (54)", () => {
+  // Seeded with the 54 pages published before approvals began; a CMS approval may add a page that was in review.
+  it("covers every page published before approvals began (54), and only CMS approvals add to them", () => {
     const before = PAGES.filter((p) => p.editorialStatus === "published" && p.indexable && capabilitiesSatisfied(p)).map((p) => p.pageId).sort();
     expect(before).toHaveLength(54);
-    expect(PAGE_APPROVALS.map((r) => r.pageId)).toEqual(before);
+    const rows = new Set(PAGE_APPROVALS.map((r) => r.pageId));
+    for (const id of before) expect(rows.has(id), id).toBe(true);
+    for (const r of PAGE_APPROVALS) if (!before.includes(r.pageId)) expect(r.source, r.pageId).toBe("cms");
   });
 });
