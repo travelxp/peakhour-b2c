@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 
 /** A store or business switch while Approve is in flight unmounts the card; the answer still reaches the merchant as a toast. */
-const h = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }));
+const h = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock("sonner", () => ({ toast: h }));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
@@ -75,6 +75,18 @@ describe("approve answer with the card gone", () => {
     expect(sameBusinessNow(qc, "b1")).toBe(false);
     const abandon = vi.fn();
     goneApproveError(new ApiError("QUOTE_NOT_HONOURED", "Price moved.", 409), "s1", abandon, sameBusinessNow(qc, "b1"));
+    expect(abandon).not.toHaveBeenCalled();
+  });
+  it("ALREADY_APPROVED reads as the outcome it has and APPROVAL_IN_PROGRESS is neutral, not an error", () => {
+    h.error.mockClear();
+    h.success.mockClear();
+    h.info.mockClear();
+    const abandon = vi.fn();
+    goneApproveError(new ApiError("ALREADY_APPROVED", "Already.", 409, undefined, { liveState: "setting_up", campaignId: "c1" }), "s1", abandon);
+    expect(h.success).toHaveBeenCalledWith(expect.stringContaining("Setting up in Shopify"));
+    goneApproveError(new ApiError("APPROVAL_IN_PROGRESS", "Being approved.", 409), "s1", abandon);
+    expect(h.info).toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
     expect(abandon).not.toHaveBeenCalled();
   });
 });

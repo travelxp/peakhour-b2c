@@ -5,6 +5,7 @@ import { act } from "react";
 import { ApiError, api as apiClient } from "@/lib/api";
 
 const h = vi.hoisted(() => ({
+  curBiz: (() => "") as () => string,
   access: { known: true, canDecide: true, canAct: true },
   blockers: {} as Record<string, unknown>,
   turn: { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false },
@@ -20,9 +21,10 @@ const h = vi.hoisted(() => ({
   dismiss: { mutate: vi.fn(), isPending: false },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+h.curBiz = () => h.business;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
-vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useOffersWhileSettingUp: () => ({ data: h.polled, refetch: h.pollRefetch, dataUpdatedAt: h.polledAt ?? 9e15 }), useDismissOfferIdea: () => h.dismiss }));
+vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useCurrentBusinessId: () => h.curBiz, useOffersWhileSettingUp: () => ({ data: h.polled, refetch: h.pollRefetch, dataUpdatedAt: h.polledAt ?? 9e15 }), useDismissOfferIdea: () => h.dismiss }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p, merchantId: h.merchant }) }));
@@ -1587,6 +1589,34 @@ describe("OfferComposer", () => {
     h.abandon.mutate.mockClear();
     h.business = "b2";
     await show();
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+  });
+
+  it("SO6 round 33: a first-press 429 CREDITS_EXHAUSTED or 503 sets no free note; a provider re-render with a new store object abandons nothing; a business read at cleanup time (a loading screen) abandons nothing", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("CREDITS_EXHAUSTED", "You have no Peaks left.", 429)));
+    expect(btn("Approve offer")!.textContent).not.toContain("(free if");
+    h.abandon.mutate.mockClear();
+    await act(() => btn("Start again")!.click());
+    expect(h.abandon.mutate).toHaveBeenCalled();
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const o2 = await approveOnce();
+    await act(() => (o2 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("TRY_AGAIN", "Nothing was charged. Try again.", 503)));
+    expect(btn("Approve offer")!.textContent).not.toContain("(free if");
+    // a re-render hands the composer a new store object of the same merchant
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    h.abandon.mutate.mockClear();
+    await show();
+    await show();
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+    // the business changed and the layout unmounted the composer straight away
+    h.business = "b2";
+    act(() => root.unmount());
     expect(h.abandon.mutate).not.toHaveBeenCalled();
   });
 });

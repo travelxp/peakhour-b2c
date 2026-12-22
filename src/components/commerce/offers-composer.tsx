@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { priceLabel } from "@/components/console/price";
 import { LoadingState } from "@/components/console/page-states";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
-import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeRefine, useComposeRequote, useComposeTurn, useDismissOfferIdea, useOffers, useOffersWhileSettingUp } from "@/hooks/use-commerce-offers";
+import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeRefine, useComposeRequote, useComposeTurn, useCurrentBusinessId, useDismissOfferIdea, useOffers, useOffersWhileSettingUp } from "@/hooks/use-commerce-offers";
 import { useOfferDate } from "@/components/commerce/offers-running";
 import { useOffersEngine } from "@/hooks/use-offers-engine";
 import { ApiError, api, newActionKey, whileKeepalive } from "@/lib/api";
@@ -60,7 +60,6 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
   toast.warning([head, why, paid ? `${paid}${later}` : ""].filter(Boolean).join(" "));
 }
 
-/** A row exists for this session (so a retry of it can never charge). */
 /** The price-label suffix shown when an earlier press may have saved the offer: pressing again is free if it did. */
 const EARLIER_PRESS = "(free if your earlier press went through)";
 const PRICE_DOWN = "We can't price this offer right now. Nothing was charged. Try again in a few minutes.";
@@ -69,11 +68,6 @@ export function OfferComposer() {
   const blockers = useComposeBlockers();
   const store = useActiveStore();
   const { business } = useAuth();
-  const businessNow = useRef<string | null>(null);
-  // the business the page is on now. A layout effect on purpose: a business switch unmounts the old card in the same commit, and a layout effect runs before the old card's passive cleanup, which reads this
-  useLayoutEffect(() => {
-    businessNow.current = business?._id ?? null;
-  }, [business?._id]);
   // a disabled query (no business yet) stays pending forever, so loading is shown only while it is really fetching
   if (blockers.isPending && blockers.fetchStatus !== "idle") return <LoadingState shape="list" label="Checking your store" />;
   if (blockers.isError) {
@@ -101,10 +95,12 @@ export function OfferComposer() {
   }
   if (!blockers.data) return null;
   // a store switch drops the old card and everything it held
-  return <ComposerBody key={`${business?._id ?? "none"}:${store.merchantId ?? "none"}`} business={business?._id ?? null} businessNow={businessNow} />;
+  return <ComposerBody key={`${business?._id ?? "none"}:${store.merchantId ?? "none"}`} business={business?._id ?? null} />;
 }
 
-function ComposerBody({ business, businessNow }: { business: string | null; businessNow: { current: string | null } }) {
+function ComposerBody({ business }: { business: string | null }) {
+  // the business the page is on now, read from the auth cache when asked (the layout may have unmounted this card on a loading screen, so no effect of a parent can be relied on)
+  const currentBusiness = useCurrentBusinessId();
   const turn = useComposeTurn();
   const refine = useComposeRefine();
   const requote = useComposeRequote();
@@ -119,6 +115,8 @@ function ComposerBody({ business, businessNow }: { business: string | null; busi
 
   // the open session, for the best-effort close when the merchant leaves. Set where it changes (never read in render), so an answer that arrives for a session that is no longer the open one is told apart and dropped.
   const store = useActiveStore();
+  // the path string, not the store object: that object is a fresh value whenever the stores read failed, and a re-render must not abandon the open session
+  const abandonPath = store.path(offerPaths.composeAbandon);
   const openId = useRef<string | null>(null);
   const mounted = useRef(true);
   const abandonRef = useRef(abandon.mutate);
@@ -147,20 +145,19 @@ function ComposerBody({ business, businessNow }: { business: string | null; busi
   };
   useEffect(() => {
     mounted.current = true;
-    const path = store.path(offerPaths.composeAbandon);
+    const path = abandonPath;
     // leaving the page: the browser is asked to finish the close even as the tab goes (keepalive)
     const onHide = () => {
-      if (openId.current && !holdsSession() && businessNow.current === business) void whileKeepalive(() => api.post(path, { sessionId: openId.current })).catch(() => undefined);
+      if (openId.current && !holdsSession() && currentBusiness() === business) void whileKeepalive(() => api.post(path, { sessionId: openId.current })).catch(() => undefined);
     };
     window.addEventListener("pagehide", onHide);
     return () => {
       window.removeEventListener("pagehide", onHide);
       mounted.current = false;
       // after a business switch the close would go to the other business: left to the stale sweep
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- read at cleanup time on purpose: it is the business the page is on now
-      if (openId.current && !holdsSession() && businessNow.current === business) abandonRef.current({ sessionId: openId.current });
+      if (openId.current && !holdsSession() && currentBusiness() === business) abandonRef.current({ sessionId: openId.current });
     };
-  }, [store, business, businessNow]);
+  }, [abandonPath, business, currentBusiness]);
 
   const engineCard = useOffersEngine().data !== undefined;
   const busyAny = turn.isPending || refine.isPending || requote.isPending || cardPending;
@@ -540,7 +537,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           if (!lost) pressKey.current = null;
           // possibly saved until a definitive answer: a lost reply, or another press still starting it
           const inProgress = e instanceof ApiError && e.code === "APPROVAL_IN_PROGRESS";
-          markMaybeSaved(possiblySaved(e));
+          markMaybeSaved(possiblySaved(e, maybeSaved));
           // the price cannot be worked out just now: nothing was charged; Approve stays off until the offer changes
           if (e instanceof ApiError && e.code === "PRICE_UNAVAILABLE" && retrying) {
             // nothing was saved: back to the priced preview and price it again; if that is unpriced too, the unpriced card with Get a fresh price shows

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, newActionKey } from "@/lib/api";
@@ -171,10 +171,18 @@ export function useComposeRefine() {
   });
 }
 
-/** The business the session is on right now, read from the auth state when a press settles (the card and its hook may be long gone by then). */
-export function sameBusinessNow(qc: { getQueryData: (key: readonly unknown[]) => unknown }, pressBusiness: string | null): boolean {
+/** The business the page is on right now, read from the auth state (`["me"]`) at the moment it is asked: the card and its hook may be long gone by then. */
+export function currentBusinessOf(qc: { getQueryData: (key: readonly unknown[]) => unknown }): string | null {
   const me = qc.getQueryData(ME_KEY) as { business?: { _id?: string } | null } | null | undefined;
-  return (me?.business?._id ?? null) === pressBusiness;
+  return me?.business?._id ?? null;
+}
+export function sameBusinessNow(qc: { getQueryData: (key: readonly unknown[]) => unknown }, pressBusiness: string | null): boolean {
+  return currentBusinessOf(qc) === pressBusiness;
+}
+/** A reader for the current business, stable across renders, for cleanups that run after a switch. */
+export function useCurrentBusinessId(): () => string | null {
+  const qc = useQueryClient();
+  return useCallback(() => currentBusinessOf(qc), [qc]);
 }
 
 /** The approve answer for a card that is gone: a toast naming the Peaks and the outcome, decided from `start.liveState` first like the card is. */
@@ -205,8 +213,21 @@ export function goneApproveSuccess(r: ComposeApproved, sessionId: string, abando
 }
 /** The card is gone and the press failed: the sentence, and the session is closed after a definitive refusal (a lost reply, a press still starting or an approved session may be saved, so those are left alone). */
 export function goneApproveError(e: unknown, sessionId: string, abandon: (sessionId: string) => void, sameBusiness = true) {
+  if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
+    // it did go through: told as the outcome it has, not as an error
+    const d = e.details as { liveState?: NonNullable<ComposeApproved["start"]>["liveState"]; campaignId?: string; recommendationId?: string; charged?: boolean; start?: ComposeApproved["start"] } | undefined;
+    const start = { ...(d?.start ?? {}), approved: true, ...(d?.liveState ? { liveState: d.liveState } : {}), ...(d?.campaignId ? { campaignId: d.campaignId } : {}), ...(d?.recommendationId ? { recommendationId: d.recommendationId } : {}) };
+    if (start.liveState) toastApproveAnswer({ approved: true, start } as ComposeApproved);
+    else toast.info("This offer was already approved. Check Offers › Running to see where it stands.");
+    return;
+  }
+  if (e instanceof ApiError && e.code === "APPROVAL_IN_PROGRESS") {
+    toast.info("Still starting from your earlier press. Check Offers › Running in a minute.");
+    return;
+  }
   toast.error(composeFailure(e));
-  const refused = !possiblySaved(e) && e instanceof ApiError && e.status >= 400 && e.status < 500 && !["ALREADY_APPROVED", "APPROVAL_IN_PROGRESS"].includes(e.code ?? "");
+  // a definitive refusal saved nothing: a lost reply or a server error may hide a saved offer, so those are left alone
+  const refused = !possiblySaved(e, true) && e instanceof ApiError && e.status >= 400 && e.status < 500;
   if (sameBusiness && refused) abandon(sessionId);
 }
 

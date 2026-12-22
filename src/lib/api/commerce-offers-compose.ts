@@ -219,13 +219,16 @@ export function savedRow(r: ComposeApproved): boolean {
 }
 
 /**
- * The press may have been saved and the answer is not definitive: a lost reply, "still starting" (APPROVAL_IN_PROGRESS), a throttle (429) or a server error (5xx, such as 503 TRY_AGAIN).
- * Only a 2xx or a definitive 4xx lifts the "possibly saved" mark. PRICE_UNAVAILABLE is a 503 that says nothing was charged, so it is definitive.
+ * Is the session possibly saved after this failed press? Only a lost reply or APPROVAL_IN_PROGRESS (another press still starting it) SETS the mark.
+ * A 429 or a 5xx (such as 503 TRY_AGAIN) can only KEEP a mark that is already there: a first press that is throttled or refused for a server reason saved nothing.
+ * CREDITS_EXHAUSTED (no Peaks left) and PRICE_UNAVAILABLE are always definitive, so they clear it, as does any other 4xx.
  */
-export function possiblySaved(e: unknown): boolean {
-  if (lostReply(e)) return true;
-  if (!(e instanceof ApiError)) return true;
-  return e.code === "APPROVAL_IN_PROGRESS" || e.status === 429 || (e.status >= 500 && e.code !== "PRICE_UNAVAILABLE");
+export function possiblySaved(e: unknown, already: boolean): boolean {
+  if (lostReply(e) || !(e instanceof ApiError)) return true;
+  if (e.code === "APPROVAL_IN_PROGRESS") return true;
+  if (e.code === "CREDITS_EXHAUSTED" || e.code === "PRICE_UNAVAILABLE") return false;
+  if (e.status === 429 || e.status >= 500) return already;
+  return false;
 }
 
 /** The words the api's sentences must not carry to be shown as they are: places of the Shopify app that do not exist in the Console. */
