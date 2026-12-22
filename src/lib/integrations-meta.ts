@@ -377,9 +377,10 @@ export function flattenMetaIntegration<T extends BaseIntegration>(
         ...(unserved ? { connected: false } : {}),
         ...(decorate ? decorate(item, card) : {}),
       } as T;
-      // ★`syncState` DESCRIBES THE LOGIN'S OUTSIDE-POSTS SYNC (Facebook and Instagram posts). The spread above copied it onto every card, so a failed read of posts showed on Meta Ads and
-      //  WhatsApp too. Only the Facebook Pages card keeps it (its words name the channel that failed); the others carry none.
-      if (card.virtualProvider !== "facebook_pages") delete (virtualRow as { syncState?: unknown }).syncState;
+      // ★`syncState` DESCRIBES THE LOGIN'S OUTSIDE-POSTS SYNC, which covers Facebook AND Instagram posts. The spread above copied it onto every card, so a failed read of posts showed on Meta Ads and
+      //  WhatsApp too. The two cards it describes keep it (its words name the channel that failed, so Instagram's failure shows on the Instagram row even when the Pages card is not connected);
+      //  Meta Ads and WhatsApp carry none.
+      if (card.virtualProvider !== "facebook_pages" && card.virtualProvider !== "instagram") delete (virtualRow as { syncState?: unknown }).syncState;
 
       result.push(virtualRow);
     }

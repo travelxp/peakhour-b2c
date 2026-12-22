@@ -431,7 +431,7 @@ export function setupMessage(
       if (hasListing && subject === "listing") return null;
       return {
         headline: `${n} needs you to reconnect`,
-        body: `${n} stopped accepting our access, so we can't read ${what}. Reconnect above.`,
+        body: `${n}: ${presenceConnectionWords("needs_reconnect")}, so we can't read ${what}. Reconnect above.`,
       };
     case "needs_location":
       return {
@@ -464,7 +464,7 @@ export function staleSyncNote(setup: PresenceSetup, label: string | null): strin
     return `The last sync with ${n} failed, so this may be out of date.`;
   }
   if (setup === "needs_reconnect") {
-    return `${label ?? "The network"} needs you to reconnect, so this may be out of date. Reconnect above.`;
+    return `${label ?? "The network"}: ${presenceConnectionWords("needs_reconnect")}, so this may be out of date. Reconnect above.`;
   }
   return null;
 }

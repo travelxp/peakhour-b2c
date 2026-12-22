@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ data: null as unknown, readError: false, posts: [] as Array<{ path: string; body: unknown }>, puts: [] as unknown[], postError: null as null | { code: string; message: string }, toasts: [] as string[], note: null as string | null, manageNote: null as string | null, price: 38 as number | null | "loading", autoApprove: true }));
+const h = vi.hoisted(() => ({ data: null as unknown, readError: false, posts: [] as Array<{ path: string; body: unknown }>, puts: [] as unknown[], postError: null as null | { code: string; message: string }, toasts: [] as string[], note: null as string | null, manageNote: null as string | null, price: 38 as number | null | "loading", autoApprove: true, autoChannels: null as unknown[] | null }));
 vi.mock("sonner", () => ({ toast: { error: (m: string) => h.toasts.push(`error: ${m}`), success: (m: string) => h.toasts.push(`ok: ${m}`) } }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/content/plan/news", useRouter: () => ({ replace: () => undefined }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
@@ -21,7 +21,7 @@ vi.mock("@/lib/api", async (orig) => {
     api: {
       get: async (path: string) => {
         if (path === "/v1/content/plan/news") { if (h.readError) throw new Error("boom"); return h.data; }
-        if (path === "/v1/content/auto-write") return { channels: [{ channel: "linkedin", name: "LinkedIn", connected: true, mode: "ask", canSelf: false }, { channel: "x", name: "X", connected: false, mode: "ask", canSelf: false }, { channel: "facebook", name: "Facebook", connected: false, needsReconnect: true, mode: "ask", canSelf: false }] };
+        if (path === "/v1/content/auto-write") return { channels: h.autoChannels ?? [{ channel: "linkedin", name: "LinkedIn", connected: true, mode: "ask", canSelf: false }, { channel: "x", name: "X", connected: false, mode: "ask", canSelf: false }, { channel: "facebook", name: "Facebook", connected: false, needsReconnect: true, mode: "ask", canSelf: false }] };
         throw new Error(`no route ${path}`);
       },
       put: async (_p: string, body: unknown) => { h.puts.push(body); return body; },
@@ -63,7 +63,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  Object.assign(h, { data: feed(), readError: false, posts: [], puts: [], postError: null, toasts: [], note: null, manageNote: null, price: 38, autoApprove: true });
+  Object.assign(h, { data: feed(), readError: false, posts: [], puts: [], postError: null, toasts: [], note: null, manageNote: null, price: 38, autoApprove: true, autoChannels: null });
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 async function mount() {
@@ -184,6 +184,14 @@ describe("Plan > News", () => {
     expect(text).not.toContain("Facebook is not connected");
     const labels = [...container.querySelectorAll("a[href='/dashboard/integrations']")].map((a) => a.textContent);
     expect(labels.sort()).toEqual(["Connect", "Reconnect"]);
+  });
+
+  it("a channel whose connection could not be read is neither 'stopped' nor 'not connected'", async () => {
+    h.autoChannels = [{ channel: "x", name: "X", connected: false, connectionUnknown: true, needsReconnect: true, mode: "ask", canSelf: false }];
+    h.data = feed({ ready: [story({ row: { ...story().row, channels: [channel("X", "x")] } })] });
+    await mount();
+    expect(container.textContent).not.toContain("X: needs reconnecting");
+    expect(container.textContent).not.toContain("X is not connected");
   });
 
   it("shows loading, error with Try again, and the two empty states as different things", async () => {

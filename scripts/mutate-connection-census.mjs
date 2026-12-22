@@ -23,6 +23,13 @@ const MUTANTS = [
   ["active || error", 'export const a = (r: { status?: string }) => r.status === "active" || r.status === "error";'],
   ["error || active", 'export const a = (r: { status?: string }) => r.status === "error" || r.status === "active";'],
   ["[active, error].includes", 'export const a = (s: string) => ["active", "error"].includes(s);'],
+  ["x.connected !== false", "export const a = (r: { connected?: boolean }) => r.connected !== false;"],
+  ["destructured connected != false", "export const a = ({ connected }: { connected?: boolean }) => connected != false;"],
+  ["yoda false !== x.connected", "export const a = (r: { connected?: boolean }) => false !== r.connected;"],
+  ["single-quoted active || error", "export const a = (r: { status?: string }) => r.status === 'active' || r.status === 'error';"],
+  ["backtick error || active", "export const a = (r: { status?: string }) => r.status === `error` || r.status === `active`;"],
+  ["single-quoted [active, error].includes", "export const a = (s: string) => ['active', 'error'].includes(s);"],
+  ["backtick [error, active].includes", "export const a = (s: string) => [`error`, `active`].includes(s);"],
   ["[error, active].includes", 'export const a = (s: string) => ["error","active"].includes(s);'],
 ];
 

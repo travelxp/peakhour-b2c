@@ -174,6 +174,9 @@ describe("setupMessage", () => {
     expect(setupMessage("not_connected", false, "listing", "Testnet")?.headline).toBe("Testnet isn't connected yet");
     expect(setupMessage("not_connected", false, "listing", null)?.headline).toBe("Nothing is connected yet");
     expect(setupMessage("needs_reconnect", false, "listing", "Other")?.headline).toBe("Other needs you to reconnect");
+    // A3-14: the sentences use the one connection word, never their own "stopped accepting our access"
+    expect(setupMessage("needs_reconnect", false, "listing", "Other")?.body).toContain("Other: Needs reconnecting, so we can't read your listing");
+    expect(staleSyncNote("needs_reconnect", "Other")).toBe("Other: Needs reconnecting, so this may be out of date. Reconnect above.");
   });
 });
 

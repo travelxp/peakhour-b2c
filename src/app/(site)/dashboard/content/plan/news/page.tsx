@@ -22,7 +22,7 @@ export default function PlanNewsPage() {
   // which channels are connected: a draft for a channel that is not shows the Connect line. Unreadable means unknown, never "not connected".
   const connections = useAutoWriteChannels().data?.channels;
   const disconnected = (connections ?? []).filter((c) => !c.connected && !c.connectionUnknown).map((c) => c.channel);
-  const reconnect = (connections ?? []).filter((c) => !c.connected && c.needsReconnect).map((c) => c.channel);
+  const reconnect = (connections ?? []).filter((c) => !c.connected && c.needsReconnect && !c.connectionUnknown).map((c) => c.channel);
   const data = news.data;
 
   return (

@@ -23,7 +23,8 @@ export interface SyncState {
  */
 export function syncWords(row: Pick<RowInput, "lastSyncAt" | "syncState">, formatSynced: (iso: string) => string): string[] {
   const s = row.syncState;
-  const ok = s?.lastOkAt ?? row.lastSyncAt;
+  // ★WHEN THE API SENT A SYNC STATE, ITS lastOkAt IS THE ONLY "last synced": `row.lastSyncAt` is the connection's other sync (catalog, orders), and pairing it with this failure could say "synced" after the failed try.
+  const ok = s ? s.lastOkAt : row.lastSyncAt;
   const parts: string[] = [];
   if (s?.lastFailedAt) {
     const failed = `last try failed ${formatSynced(s.lastFailedAt)}${s.lastError ? ` (${s.lastError})` : ""}`;
@@ -34,6 +35,13 @@ export function syncWords(row: Pick<RowInput, "lastSyncAt" | "syncState">, forma
   if (s?.ordersFailedAt) parts.push(`${s.ordersOkAt ? `orders read ${formatSynced(s.ordersOkAt)} · ` : ""}orders: last try failed ${formatSynced(s.ordersFailedAt)}${s.ordersError ? ` (${s.ordersError})` : ""}`);
   else if (s?.ordersOkAt) parts.push(`orders read ${formatSynced(s.ordersOkAt)}`);
   return parts;
+}
+
+/** A day in the BUSINESS's time zone ("12 Dec"), never the person's or the browser's. Pure. */
+export function formatSyncedInZone(iso: string, zone: string, locale?: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat(locale, { timeZone: zone, month: "short", day: "numeric" }).format(d);
 }
 
 export interface RowInput {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupCount, needsPageChoice, offersReconnect, rowAction, rowDetail, rowName, rowStatus, type RowInput } from "./integrations-row";
+import { formatSyncedInZone, syncWords, groupCount, needsPageChoice, offersReconnect, rowAction, rowDetail, rowName, rowStatus, type RowInput } from "./integrations-row";
 
 const base: RowInput = { provider: "beehiiv", name: "Beehiiv", availability: "live", connected: false };
 const row = (o: Partial<RowInput>): RowInput => ({ ...base, ...o });
@@ -101,10 +101,29 @@ describe("rowDetail: one sync shape (A3-8, A3-9, A3-10)", () => {
 
 describe("review round 1 (b2c)", () => {
   const login = { provider: "facebook", name: "Facebook", availability: "available", connected: true, status: "active", syncState: { lastFailedAt: "2026-12-22", lastError: "Instagram: the login needs reconnecting" }, lastSyncAt: "2026-12-20" };
-  it("the outside-posts sync state stays on the Facebook Pages card; Meta Ads, WhatsApp and Instagram carry none", async () => {
+  it("the outside-posts sync state (Facebook AND Instagram posts) stays on those two cards; Meta Ads and WhatsApp carry none", async () => {
     const { flattenMetaIntegration } = await import("@/lib/integrations-meta");
     const cards = flattenMetaIntegration([login as never]) as Array<{ provider: string; syncState?: unknown }>;
-    expect(cards.map((c) => [c.provider, c.syncState !== undefined])).toEqual([["facebook_pages", true], ["instagram", false], ["meta_ads", false], ["whatsapp", false]]);
+    expect(cards.map((c) => [c.provider, c.syncState !== undefined])).toEqual([["facebook_pages", true], ["instagram", true], ["meta_ads", false], ["whatsapp", false]]);
+  });
+  it("Pages card switched off, Instagram connected, sync failed: the failure shows on the Instagram row", async () => {
+    const { flattenMetaIntegration } = await import("@/lib/integrations-meta");
+    const row = { ...login, account: { name: "x", extra: { pages: [{ pageId: "p1", instagramAccountId: "ig1" }], capabilities: { pages: { enabled: false } } } } };
+    const cards = flattenMetaIntegration([row as never]) as unknown as Array<RowInput & { connected: boolean }>;
+    expect(cards.find((c) => c.provider === "facebook_pages")?.connected).toBe(false);
+    const ig = cards.find((c) => c.provider === "instagram")!;
+    expect(ig.connected).toBe(true);
+    expect(rowDetail(ig, fmt)).toContain("last try failed on 2026-12-22 (Instagram: the login needs reconnecting)");
+  });
+  it("with a sync state, 'last synced' comes only from its own lastOkAt: another sync's lastSyncAt never pairs with this failure", () => {
+    const r = { ...login, syncState: { lastFailedAt: "2026-12-20", lastError: "boom" }, lastSyncAt: "2026-12-22" } as RowInput;
+    expect(syncWords(r, fmt)).toEqual(["not synced yet · last try failed on 2026-12-20 (boom)"]);
+    expect(syncWords({ ...r, syncState: undefined }, fmt)).toEqual(["synced on 2026-12-22"]);
+  });
+  it("dates are the business's day, not the person's or the browser's", () => {
+    // 23:30 UTC on 22 Dec is already 23 Dec in India and still 22 Dec in New York
+    expect(formatSyncedInZone("2026-12-22T23:30:00Z", "Asia/Kolkata", "en-GB")).toBe("23 Dec");
+    expect(formatSyncedInZone("2026-12-22T23:30:00Z", "America/New_York", "en-GB")).toBe("22 Dec");
   });
   it("a Pages or Instagram card whose login has no Pages permission offers Connect (a fresh Meta sign-in), and says the one word", () => {
     const row = { provider: "facebook_pages", name: "Facebook Pages", availability: "available", connected: true, status: "active", account: { name: "x", extra: { pages: [{ pageId: "p1" }] } } };
