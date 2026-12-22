@@ -579,6 +579,8 @@ export interface ChannelsResponse {
     billedNote?: string;
     currencyNotRecorded?: true;
     dailyBudget: Money;
+    /** false for a campaign listed for its spend only (finished, or not run by Peakhour): no budget to show or change. */
+    managed?: boolean;
     /** The engine's latest accepted change of the daily budget in the last 30 days, in the campaign's own `currency`. */
     engineChange?: { at: string; from: number; to: number; currency: string };
     spend: Money;

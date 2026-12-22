@@ -97,7 +97,10 @@ export function CampaignsScreen() {
   const queryClient = useQueryClient();
   const { business } = useAuth();
   // Not while the plans waiting for Start could not be read: the number would leave rows out.
-  const listedCount = data && drafts.ready && !drafts.isError ? rows.length : undefined;
+  // ★A COUNT IS PUBLISHED ONLY WHEN EVERY READ BEHIND THE LIST HAS FINISHED AND NONE FAILED: a list missing Meta's or X's own campaigns would put a short number on the tab.
+  const metaDone = !metaConnected || (meta.ready && !meta.failed);
+  const xDone = !xConnected || (outside.ready && !outside.failed);
+  const listedCount = data && drafts.ready && !drafts.isError && metaDone && xDone ? rows.length : undefined;
   useEffect(() => {
     if (listedCount !== undefined) queryClient.setQueryData(campaignsCountKey(business?._id, gw.key, gw.range), listedCount);
     // Republished on every refetch of the list (the dataUpdatedAt moves), so the strip on the other tabs follows what this page last listed.
@@ -118,7 +121,7 @@ export function CampaignsScreen() {
 
   const downloadCsv = () => {
     if (!data) return;
-    const blob = new Blob([campaignsCsv(filtered, moneyCurrency(data.totals.spend, data.pacing.spentThisMonth))], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([campaignsCsv(filtered, moneyCurrency(data.totals.spend, data.pacing.spentThisMonth), planResultOf(data))], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;

@@ -188,7 +188,7 @@ const PROBLEM = /^(suspend|disabl|reject|fail|disapprov|issue|problem|error|unav
 /** The words of a campaign that is over: ended, removed, cancelled, stopped, deleted (or on its way to it). */
 const ENDED = /^(ended|complete|completed|archived|finished|removed|cancel+ed|stopped|deleted|deletion)$/;
 /** The words of a campaign the platform is serving or could serve. A status with none of these is `other`, never Running. */
-const RUNNING = /^(active|running|enabled|live|serving|delivering|learning|limited|reduc|over)/;
+const RUNNING = /^(active|running|enabl|live|serving|delivering|learning|limited|reduc|over|process|preapproved)/;
 
 /**
  * The ONE place a status word becomes a group. A problem is checked before an end (so "suspended" and "disabled" are not "ended"), whole words are read (so "unpaused" is not
@@ -196,6 +196,8 @@ const RUNNING = /^(active|running|enabled|live|serving|delivering|learning|limit
  */
 export function statusGroup(status: string): StatusGroup {
   const w = wordsOf(status);
+  // ★A NEGATION COMES FIRST: "not delivering", "no delivery", "inactive" are not Running whatever running word follows.
+  if (w.some((x) => x === "not" || x === "no" || x === "inactive" || x === "non") && !w.some((x) => PROBLEM.test(x) || ENDED.test(x) || x === "paused" || x === "pause")) return "other";
   if (w.some((x) => PROBLEM.test(x))) return "problem";
   if (w.some((x) => x === "paused" || x === "pause")) return "paused";
   if (w.some((x) => ENDED.test(x))) return "ended";
@@ -427,15 +429,22 @@ export function spendConfirmLabel(c: ReturnType<typeof spendCommitment>): string
 
 const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
-/** The visible campaigns as CSV text (what "Download CSV" saves): the table's columns, each in its own unit. An absent figure is empty, never 0. */
-export function campaignsCsv(rows: readonly CampaignRow[], planCurrency = ""): string {
-  const head = ["Campaign", "Channel", "Goal", "Status", "Currency", "Ad spend", "Sales", "Orders", "Leads", "Return", "Cost per result", "Cost per result unit"];
+/**
+ * The visible campaigns as CSV text (what "Download CSV" saves): the table's columns, each in its own unit, following the same outcome branch as `campaignCells` (a plan that counts bookings,
+ * calls or installs saves THOSE and their cost, never orders). An absent figure is empty, never 0. The daily budget column is empty for a campaign that is not managed here.
+ */
+export function campaignsCsv(rows: readonly CampaignRow[], planCurrency = "", plan?: PlanResult): string {
+  const other = plan && plan.kind !== "sales" ? plan : undefined;
+  const countHeader = other ? (() => { const many = unitFor(other.kind).many; return `${many.charAt(0).toUpperCase()}${many.slice(1)}`; })() : "Orders";
+  const head = ["Campaign", "Channel", "Goal", "Status", "Currency", "Ad spend", "Daily budget", "Sales", countHeader, "Leads", "Return", "Cost per result", "Cost per result unit"];
   const num = (f: Money | Figure | undefined) => {
     const v = figureValue(f);
     return v === undefined ? "" : String(v);
   };
   const body = rows.map((c) => {
     const lead = c.goal?.key === "leads";
+    const count = other ? c.outcomes : c.orders;
+    const cost = lead ? c.costPerLead : other ? c.efficiency : c.costPerOrder;
     return [
       c.name,
       channelWords(c),
@@ -443,12 +452,13 @@ export function campaignsCsv(rows: readonly CampaignRow[], planCurrency = ""): s
       statusWord(c),
       moneyCurrency(c.spend) || planCurrency,
       num(c.spend),
+      c.managed === false || c.waiting ? "" : num(c.dailyBudget),
       lead ? "" : num(c.sales),
-      lead ? "" : num(c.orders),
+      lead ? "" : num(count),
       lead ? num(c.leads) : "",
       lead ? "" : num(c.roas),
-      lead ? num(c.costPerLead) : num(c.costPerOrder),
-      lead ? "lead" : "order",
+      num(cost),
+      lead ? "lead" : other ? unitFor(other.kind).one : "order",
     ];
   });
   return [head, ...body].map((r) => r.map((x) => csvCell(String(x))).join(",")).join("\n");

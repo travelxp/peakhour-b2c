@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HomeResponse } from "@/lib/api/growth-v2";
-import { channelWords, planResultOf, resultHeader, campaignCells, campaignsCsv, filterCampaigns, goalsIn, isRunning, planDraftRows, statusGroup, statusTone, growthWindow, homeTiles, moneyCurrency, spendByPlatform, spendCommitment, spendConfirmLabel, spendPace, statusWord, totalCells, windowRangeWords, type CampaignRow } from "./growth-console";
+import { type PlanResult, channelWords, planResultOf, resultHeader, campaignCells, campaignsCsv, filterCampaigns, goalsIn, isRunning, planDraftRows, statusGroup, statusTone, growthWindow, homeTiles, moneyCurrency, spendByPlatform, spendCommitment, spendConfirmLabel, spendPace, statusWord, totalCells, windowRangeWords, type CampaignRow } from "./growth-console";
 
 const pacing = (spent: number, ceiling: number, daysInMonth = 30, daysLeft = 20) =>
   ({
@@ -80,10 +80,25 @@ describe("campaignsCsv writes the table's columns, each in its own unit", () => 
       camp({ name: "Form", goal: { key: "leads", label: "More leads" }, sales: { absent: "goal_is_leads" }, leads: { value: 6 }, costPerLead: { value: 917 } }),
       camp({ name: "Shared", sales: { absent: "channel_runs_several_campaigns" }, orders: { absent: "channel_runs_several_campaigns" } }),
     ]).split("\n");
-    expect(csv[0]).toBe("Campaign,Channel,Goal,Status,Currency,Ad spend,Sales,Orders,Leads,Return,Cost per result,Cost per result unit");
-    expect(csv[1]).toBe("A,Instagram and Facebook,More orders,Running,INR,10,500,4,,50,2.5,order");
-    expect(csv[2]).toBe("Form,Instagram and Facebook,More leads,Running,INR,10,,,6,,917,lead");
-    expect(csv[3]).toBe("Shared,Instagram and Facebook,,Running,INR,10,,,,,,order");
+    expect(csv[0]).toBe("Campaign,Channel,Goal,Status,Currency,Ad spend,Daily budget,Sales,Orders,Leads,Return,Cost per result,Cost per result unit");
+    expect(csv[1]).toBe("A,Instagram and Facebook,More orders,Running,INR,10,1,500,4,,50,2.5,order");
+    expect(csv[2]).toBe("Form,Instagram and Facebook,More leads,Running,INR,10,1,,,6,,917,lead");
+    expect(csv[3]).toBe("Shared,Instagram and Facebook,,Running,INR,10,1,,,,,,order");
+  });
+});
+
+describe("campaignsCsv follows the plan's outcome like the table does", () => {
+  it("a plan counting bookings saves bookings and cost per booking, with the daily budget, and no budget for a campaign not managed here", () => {
+    const plan = { kind: "bookings", metric: "cost_per_outcome" } as unknown as PlanResult;
+    const csv = campaignsCsv([
+      camp({ sales: { absent: "x" }, outcomes: { value: 7 }, efficiency: { value: 120 }, orders: { value: 99 }, costPerOrder: { value: 1 } }),
+      camp({ name: "Old", status: "completed", managed: false, dailyBudget: { absent: "not_managed" }, outcomes: { value: 2 }, efficiency: { value: 50 } }),
+    ], "INR", plan).split("\n");
+    expect(csv[0]).toBe("Campaign,Channel,Goal,Status,Currency,Ad spend,Daily budget,Sales,Bookings,Leads,Return,Cost per result,Cost per result unit");
+    expect(csv[1]).toMatch(/^A,Instagram and Facebook,,Running,INR,10,1,,7,,,120,booking$/);
+    expect(csv[2]).toMatch(/^Old,.*,INR,10,,,2,,,50,booking$/);
+    // a sales plan still saves orders
+    expect(campaignsCsv([camp({ orders: { value: 3 }, costPerOrder: { value: 4 } })], "INR", { kind: "sales", metric: "cost_per_outcome" } as unknown as PlanResult).split("\n")[1]).toMatch(/,3,,,4,order$/);
   });
 });
 
@@ -152,10 +167,15 @@ describe("status groups: whole words, one source for the tone, the Running chip 
   });
   it("removed, cancelled, stopped and deleted are ended; an unknown status is Other, never Running", () => {
     for (const x of ["removed", "REMOVED", "canceled", "cancelled", "pending_deletion", "deleted", "stopped"]) expect(g(x), x).toBe("ended");
-    for (const x of ["in_process", "something_new", ""]) expect(g(x), x).toBe("other");
-    expect(isRunning("in_process")).toBe(false);
-    expect(filterCampaigns([camp({ id: "9", name: "Odd", status: "in_process" })], "running", "")).toEqual([]);
-    expect(filterCampaigns([camp({ id: "9", name: "Odd", status: "in_process" })], "all", "", { status: "other" }).map((r) => r.name)).toEqual(["Odd"]);
+    for (const x of ["something_new", ""]) expect(g(x), x).toBe("other");
+    expect(filterCampaigns([camp({ id: "9", name: "Odd", status: "something_new" })], "running", "")).toEqual([]);
+    expect(filterCampaigns([camp({ id: "9", name: "Odd", status: "something_new" })], "all", "", { status: "other" }).map((r) => r.name)).toEqual(["Odd"]);
+  });
+  it("★the live statuses Meta sends run (in_process, preapproved), and a negation is never Running", () => {
+    for (const x of ["IN_PROCESS", "PREAPPROVED", "enabled", "ENABLE"]) expect(g(x), x).toBe("running");
+    for (const x of ["not delivering", "no delivery", "inactive", "Not running", "not active", "not approved"]) expect(g(x), x).toBe("other");
+    expect(g("CAMPAIGN_PAUSED")).toBe("paused");
+    expect(g("not disapproved")).toBe("problem");
   });
   it("the Running chip and the Running group are the same set, and a problem has a red tone", () => {
     for (const x of ["active", "learning", "limited", "over target", "paused", "completed", "suspended", "disabled", "in_review", "draft", "rejected", "with_issues", "waiting on you"]) {

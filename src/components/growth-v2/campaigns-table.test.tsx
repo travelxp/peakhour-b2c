@@ -168,6 +168,27 @@ describe("The Campaigns table, as drawn", () => {
     expect(container.querySelector('[data-slot="drafts-failed"]')!.textContent).toContain("could not be read");
   });
 
+  it("★the tab number waits for the Meta and X reads and is not published when either failed", async () => {
+    const withApps = { ...DATA, health: [...DATA.health, { platform: "meta", state: "healthy", spend: money(1), outcomes: { value: 1 }, efficiency: { value: 1 }, sales: money(1), orders: { value: 1 }, roas: { value: 1 } }, { platform: "x", state: "healthy", spend: money(1), outcomes: { value: 1 }, efficiency: { value: 1 }, sales: money(1), orders: { value: 1 }, roas: { value: 1 } }] };
+    const counts = (c: QueryClient) => c.getQueriesData({ queryKey: ["growth-v2", "campaigns-tab-count"] });
+    const again = async () => { act(() => root.unmount()); container.replaceChildren(); root = createRoot(container); };
+    h.channels = { data: { data: withApps, preview: false }, isError: false, refetch: vi.fn() };
+    h.metaAccounts.mockResolvedValue({ accounts: [], enabledIds: [], defaultId: null });
+    h.xAccounts.mockResolvedValue({ accounts: [], enabledIds: [] });
+    expect(counts(await mount()).map(([, v]) => v)).toEqual([3]);
+    await again();
+    h.metaAccounts.mockReset().mockRejectedValue(new Error("down"));
+    expect(counts(await mount())).toEqual([]);
+    await again();
+    h.metaAccounts.mockReset().mockResolvedValue({ accounts: [], enabledIds: [], defaultId: null });
+    h.xAccounts.mockReset().mockRejectedValue(new Error("down"));
+    expect(counts(await mount())).toEqual([]);
+    // still reading: nothing is published before the reads are done
+    await again();
+    h.xAccounts.mockReset().mockReturnValue(new Promise(() => undefined));
+    expect(counts(await mount())).toEqual([]);
+  });
+
   it("a business with no Growth plan sees its campaigns with dashes that say why, not a 0", async () => {
     const none = { ...DATA, mandate: "none", totals: { spend: money(8600), outcomes: { absent: "no_growth_plan" }, efficiency: { absent: "no_growth_plan" }, sales: { absent: "no_growth_plan" } }, campaigns: [camp({ id: "g1", name: "Solo", platformCampaignId: "g1", sales: { absent: "no_growth_plan" }, orders: { absent: "no_growth_plan" } })] };
     h.channels = { data: { data: none, preview: false }, isError: false, refetch: vi.fn() };
