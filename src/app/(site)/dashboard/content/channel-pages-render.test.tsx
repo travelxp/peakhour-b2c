@@ -164,6 +164,28 @@ describe("a channel page with numbers", () => {
   });
 });
 
+describe("XF: an X post made outside Peakhour with figures, and one waiting for them", () => {
+  it("shows the figures of a measured outside post like any other, and 'Views are read 2 days after posting' on one still waiting (the choice is on)", async () => {
+    h.integrations.mockResolvedValue(connected("x"));
+    h.read.mockResolvedValue(
+      data("x", {
+        posts: [
+          post({ id: "px1", title: "Read by the views choice", platformPostId: "5001", origin: "native", measured: true, figures: fig({ views: 1234, likes: 56 }), figuresNote: null }),
+          post({ id: "px2", title: "Posted yesterday on X", platformPostId: "5002", origin: "native", measured: false, figures: fig(), figuresNote: "views_after_2_days" }),
+        ],
+      }),
+    );
+    await mount("x");
+    const read = [...host.querySelectorAll("tr")].find((r) => /Read by the views choice/.test(r.textContent ?? ""))!;
+    expect(read.textContent).toContain("1,234");
+    expect(read.textContent).not.toContain("aren't read");
+    const waiting = [...host.querySelectorAll("tr")].find((r) => /Posted yesterday on X/.test(r.textContent ?? ""))!;
+    expect(waiting.textContent).toContain("Views are read 2 days after posting");
+    expect(waiting.textContent).not.toContain("aren't read");
+    expect(waiting.textContent).not.toContain("not read yet");
+  });
+});
+
 describe("a channel that gives no numbers", () => {
   it("Threads says why in one line, draws no tiles or chart, keeps the window (its posts are windowed), and lists its posts as not shared yet", async () => {
     h.integrations.mockResolvedValue(connected("threads"));

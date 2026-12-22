@@ -101,6 +101,8 @@ export interface XOutsidePostsStatus {
   /** The only X login is expired or needs signing in again: show "Reconnect X" instead of the switch. */
   needsReconnect?: boolean;
   enabled: boolean;
+  /** "Also read views and likes" (lane XF): on only while `enabled` is. Off for every existing merchant. Priced by the same `peaksPerUnit` / `postsPerUnit`. */
+  views?: boolean;
   /** Peaks for each `postsPerUnit` posts X returns; null = no price row, so it cannot be turned on. */
   peaksPerUnit: number | null;
   postsPerUnit: number;
@@ -121,6 +123,26 @@ export const X_OUTSIDE_COPY = {
   yes: "Yes",
   no: "No",
 } as const;
+
+/** The second choice under the read switch (lane XF). The price in the label is the api's (the same rate row), never typed here. */
+export const X_VIEWS_COPY = {
+  help: "X shows how many people saw each post and how many liked it. Each post is read once, and you pay for every post X returns.",
+  confirmTitle: "Also read views and likes?",
+} as const;
+
+/** "Also read views and likes 2 days after each post (+60 Peaks per 10 posts)", or the same without a price when there is none. */
+export function viewsLabel(s: Pick<XOutsidePostsStatus, "peaksPerUnit" | "postsPerUnit">): string {
+  const base = "Also read views and likes 2 days after each post";
+  if (s.peaksPerUnit === null) return base;
+  return `${base} (+${peaksWord(s.peaksPerUnit)} ${s.postsPerUnit === 1 ? "per post" : `per ${s.postsPerUnit} posts`})`;
+}
+
+/** The one plain sentence in the views confirmation, with the price. */
+export function viewsConfirmSentence(s: Pick<XOutsidePostsStatus, "peaksPerUnit" | "postsPerUnit">): string {
+  if (s.peaksPerUnit === null) return X_OUTSIDE_COPY.noPrice;
+  const per = s.postsPerUnit === 1 ? "each post" : `every ${s.postsPerUnit} posts`;
+  return `It uses ${peaksWord(s.peaksPerUnit)} for ${per} X returns, once per post, 2 days after you post it. Posts are counted across days, so a few posts cost nothing until ${s.postsPerUnit} are reached. Posts that are already older than 7 days are not read.`;
+}
 
 /** "60 Peaks for every 10 posts X returns", or null when there is no price. */
 export function outsideRateLine(s: Pick<XOutsidePostsStatus, "peaksPerUnit" | "postsPerUnit">): string | null {
