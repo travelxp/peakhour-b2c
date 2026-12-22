@@ -8,17 +8,27 @@ import { teamTimeZone, teamZoneFrom } from "@/lib/team-time-zone";
 import type { TeamZoneResponse } from "@/lib/inbox-desk";
 
 /**
+ * The business's own time zone, or `undefined` while the answer is still on its way: for a page that dates a line and must not guess a day from the held zone in the meantime
+ * (the campaign page). If the read fails, the held zone (India time by default) is used, as in `useBusinessZone`.
+ */
+export function useBusinessZoneOrUnknown(): string | undefined {
+  const { business } = useAuth();
+  const biz = business?._id ?? "none";
+  const enabled = Boolean(business?._id);
+  const q = useQuery({
+    queryKey: deskKeys.zone(biz),
+    queryFn: () => api.get<TeamZoneResponse>("/v1/inbox-desk/team-zone"),
+    enabled,
+    staleTime: 30_000,
+  });
+  if (enabled && q.isPending) return undefined;
+  return (q.data ? teamZoneFrom(q.data.hoursTimeZone, q.data.businessTimeZone) : null) ?? teamTimeZone();
+}
+
+/**
  * The business's own time zone, read from the same answer (and the same cache entry) `useTeamClock` reads, without that hook's Inbox weight: for a page that only
  * needs to date a line in the business's zone (Drive's "Made …"). Until the answer arrives, or if it fails, the held zone (India time by default) is used.
  */
 export function useBusinessZone(): string {
-  const { business } = useAuth();
-  const biz = business?._id ?? "none";
-  const q = useQuery({
-    queryKey: deskKeys.zone(biz),
-    queryFn: () => api.get<TeamZoneResponse>("/v1/inbox-desk/team-zone"),
-    enabled: Boolean(business?._id),
-    staleTime: 30_000,
-  });
-  return (q.data ? teamZoneFrom(q.data.hoursTimeZone, q.data.businessTimeZone) : null) ?? teamTimeZone();
+  return useBusinessZoneOrUnknown() ?? teamTimeZone();
 }

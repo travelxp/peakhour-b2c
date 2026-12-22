@@ -17,8 +17,8 @@ import { Tile, TileGrid } from "@/components/console/tile";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { Button } from "@/components/ui/button";
 import { useCanSpend } from "@/hooks/use-can-spend";
-import { useBusinessZone } from "@/hooks/use-business-zone";
-import { actionRows, plusIf, spentLine, statusLine, statusWord, tabCount } from "@/lib/campaign-page-words";
+import { useBusinessZoneOrUnknown } from "@/hooks/use-business-zone";
+import { actionRows, canResume, plusIf, spentLine, statusLine, statusWord, tabCount } from "@/lib/campaign-page-words";
 import { googleAdsApi } from "@/lib/api/google-ads";
 import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
 import { metaAdsApi } from "@/lib/api/meta-ads";
@@ -164,8 +164,9 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
 
   // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
   const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
-  const zone = useBusinessZone();
-  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, startMoment: detail.current.startMoment, log: changesLog.data, more: changesLog.data?.more, known: changesLog.isSuccess, zone });
+  // The business's zone is unknown until it is read: no day is shown from a guessed zone, and the Changes tab's times wait for it.
+  const zone = useBusinessZoneOrUnknown();
+  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, startMoment: detail.current.startMoment, log: changesLog.data, more: changesLog.data?.more, known: changesLog.isSuccess && zone !== undefined, zone: zone ?? "UTC" });
   const spentText = spentLine(detail.spent, detail.current.lifetimeBudget, money);
   const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data), [fromPlan, changesLog.data]);
   const targetingEdits = Object.fromEntries(Object.entries(extras).filter(([k]) => k.startsWith(TARGETING_PREFIX)).map(([k, e]) => [k.slice(TARGETING_PREFIX.length), e.to]));
@@ -273,7 +274,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{statusWord(detail.status) ?? detail.status}</StatusPill>
-              {detail.outside || detail.notCreated || detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : detail.pauseOnly || statusWord(detail.status) !== "Paused" ? null : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
+              {detail.outside || detail.notCreated || detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : detail.pauseOnly || !canResume(detail.status) ? null : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
               {detail.channel === "linkedin" && <LinkedInStatusActions id={detail.id} name={detail.name} canSpend={canSpend} />}
               {detail.channel === "google" && !detail.pauseOnly && <GoogleRemoveCampaign id={detail.id} name={detail.current.name} canSpend={canSpend === true} removed={detail.status === "archived"} />}
               <Button asChild variant="ghost" size="sm"><a href={manager.url} target="_blank" rel="noreferrer noopener">Open in {manager.name} <ExternalLink className="size-3.5" aria-hidden /></a></Button>
@@ -634,7 +635,7 @@ function undoKeywordWords(from: unknown, to: unknown): string {
   ].filter(Boolean).join(" ");
 }
 
-function ChangesTab({ detail, money, manager, canUndo, plan, zone }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined; zone: string }) {
+function ChangesTab({ detail, money, manager, canUndo, plan, zone }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined; zone: string | undefined }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
   const [undoing, setUndoing] = React.useState<ChangeEntry | null>(null);
@@ -647,7 +648,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone }: { detail: C
   if (q.isError) return <ErrorState what="the changes" reason={q.error instanceof Error ? q.error.message : undefined} onRetry={() => void q.refetch()} />;
   const list = q.data;
   // The business's own day and hour, never the browser's.
-  const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone });
+  const when = (iso: string) => (zone === undefined ? "" : new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone }));
   // An ad the channel listed with no name comes back as the placeholder "Ad": that is not a name.
   const adName = (id: string) => { const a = detail.ads.find((x) => x.id === id); return a && !a.unnamed ? a.name : undefined; };
   return (

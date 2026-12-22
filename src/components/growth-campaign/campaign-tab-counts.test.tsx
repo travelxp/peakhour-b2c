@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
   performance: vi.fn(),
 }));
 
-vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata", useBusinessZoneOrUnknown: () => "Asia/Kolkata" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
 vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => h.canSpend }));
 vi.mock("./use-can-pause", async (orig) => ({ ...(await orig<typeof import("./use-can-pause")>()), useCanPause: () => h.canPause }));
@@ -77,5 +77,27 @@ describe("the Ads tab count", () => {
     await mount();
     expect(tabNames().join("|")).not.toMatch(/Ads\s*0/);
     expect(tabNames().join("|")).not.toMatch(/Ads\s*\d+\+/);
+  });
+});
+
+describe("Resume on the campaign header", () => {
+  const resume = () => button(/^Resume$/);
+  it("★an X draft (not started) offers Resume, as a paused one does", async () => {
+    h.tab = "overview";
+    h.detail = detail({ channel: "x", status: "draft" });
+    await mount();
+    expect(resume()).toBeDefined();
+  });
+  it.each([["paused"], ["DISABLE"]])("a %s campaign offers Resume", async (status) => {
+    h.tab = "overview";
+    h.detail = detail({ status });
+    await mount();
+    expect(resume()).toBeDefined();
+  });
+  it.each([["archived"], ["completed"], ["in_process"], ["disapproved"], ["active"]])("a %s campaign does not", async (status) => {
+    h.tab = "overview";
+    h.detail = detail({ status });
+    await mount();
+    expect(resume()).toBeUndefined();
   });
 });

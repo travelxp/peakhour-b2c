@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeEntry } from "@/lib/api/campaign-edit";
-import { actionRows, dayWords, lastStatusChangeAt, plusIf, spentLine, statusLine, statusWord, tabCount } from "./campaign-page-words";
+import { actionRows, canResume, dayWords, lastStatusChangeAt, plusIf, spentLine, statusLine, statusWord, tabCount } from "./campaign-page-words";
 
 const entry = (over: Partial<ChangeEntry>): ChangeEntry => ({ id: "1", source: "person", kind: "action", at: "2026-12-03T20:00:00Z", changes: [], relearn: false, partial: false, undone: false, undoable: false, ...over });
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
@@ -167,5 +167,18 @@ describe("CAMPDET round 4", () => {
     expect(plusIf(tabCount(undefined), true)).toBeUndefined();
     expect(plusIf(tabCount(100), true)).toBe("100+");
     expect(plusIf(tabCount(4), false)).toBe(4);
+  });
+});
+
+describe("CAMPDET round 5", () => {
+  it("★a keyword action names the keyword", () => {
+    const e = entry({ changes: [{ setting: "keywordStatus", label: "Paused the keyword", from: "ENABLED", to: "PAUSED", subject: { kind: "keyword", id: "1~2", name: "green cardamom" } }] });
+    expect(actionRows(e, () => undefined)).toEqual([{ label: "Keyword", value: "green cardamom" }, { label: "Status", value: "Running to Paused" }]);
+    const unnamed = entry({ changes: [{ setting: "keywordStatus", label: "Paused the keyword", to: "PAUSED", subject: { kind: "keyword", id: "1~2" } }] });
+    expect(actionRows(unnamed, () => undefined)).toEqual([{ label: "Status", value: "Paused" }]);
+  });
+  it("★Resume is offered for a paused or not-yet-started campaign and hidden only for removed, finished, in review or refused ones", () => {
+    for (const s of ["paused", "PAUSED", "DISABLE", "draft", "DRAFT", "review"]) expect([s, canResume(s)]).toEqual([s, true]);
+    for (const s of ["archived", "removed", "completed", "in_process", "pending_review", "disapproved", "active", undefined, ""]) expect([s, canResume(s)]).toEqual([s, false]);
   });
 });

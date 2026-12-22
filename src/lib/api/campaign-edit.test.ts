@@ -58,6 +58,8 @@ describe("words", () => {
   it("words values; an empty end date is 'Runs until stopped', never blank", () => {
     expect(valueText("dailyBudget", 12.5, money)).toBe("$12.5 a day");
     expect(valueText("endDate", null, money)).toBe("Runs until stopped");
+    // A status in any row (edit, undo or action) reads in the merchant's word, whatever the channel calls it.
+    expect([valueText("campaignStatus", "DISABLE", money), valueText("adStatus", "ENABLED", money), valueText("keywordStatus", "PAUSED", money), valueText("campaignStatus", "CAMPAIGN_PAUSED", money)]).toEqual(["Paused", "Running", "Paused", "Paused"]);
     expect(valueText("countries", ["IN", "GB"], money)).toBe("IN, GB");
     expect(valueText("network", ["search", "search_partners"], money)).toBe("Search partners");
     expect(valueText("network", ["search"], money)).toBe("Google Search only");

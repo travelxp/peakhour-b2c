@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
   getAdGroups: vi.fn(),
   getBidding: vi.fn(),
   changes: vi.fn(),
-  zone: "Asia/Kolkata",
+  zone: "Asia/Kolkata" as string | undefined,
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
@@ -29,7 +29,7 @@ vi.mock("@/providers/auth-provider", () => {
   return { useAuth: () => v, useOptionalAuth: () => v };
 });
 vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => true }));
-vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => h.zone }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => h.zone ?? "Asia/Kolkata", useBusinessZoneOrUnknown: () => h.zone }));
 vi.mock("./use-can-pause", async (orig) => ({ ...(await orig<typeof import("./use-can-pause")>()), useCanPause: () => true }));
 vi.mock("@/hooks/use-channel-settings-spec", () => ({ useChannelSettingsSpec: () => ({ spec: {}, isPending: false, isError: false, refetch: () => undefined }) }));
 vi.mock("./use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [], ready: true }) }));
@@ -109,6 +109,18 @@ describe("a campaign's page header and tabs", () => {
     expect(tabs()).toContain("Changes 50+");
   });
 
+  it("★while the business zone is loading there is no day in the header and no time in the Changes tab", async () => {
+    h.zone = undefined;
+    h.changes.mockResolvedValue([log({ changes: [{ setting: "campaignStatus", label: "Paused the campaign", from: "active", to: "paused", subject: { kind: "campaign", id: "g9" } }] })]);
+    await mount();
+    expect(text()).not.toMatch(/paused \d/);
+    act(() => root?.unmount()); document.body.replaceChildren();
+    h.tab = "changes";
+    await mount();
+    expect(text()).toContain("You paused the campaign");
+    expect(text()).not.toMatch(/\b\d{1,2}:\d{2}\b/);
+    h.zone = "Asia/Kolkata";
+  });
   it("★a Changes list that failed to load leaves the header with the status word alone, never a day", async () => {
     h.changes.mockRejectedValue(new Error("boom"));
     await mount();

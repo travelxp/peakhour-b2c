@@ -1,5 +1,6 @@
 import { api, ApiError } from "@/lib/api";
 import type { SettingChangeBody } from "@/lib/campaign-edit";
+import { statusWord } from "@/lib/campaign-page-words";
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
 
 /**
@@ -91,7 +92,11 @@ export function whoOf(e: Pick<ChangeEntry, "source" | "mine">): string {
 }
 
 /** A change's value in words. `format` words a number as money. */
+/** The settings whose values are a channel's own status word (ENABLED, DISABLE, PAUSED ...): shown in the merchant's word on every row, edit, undo or action alike. */
+const STATUS_SETTINGS = new Set(["campaignStatus", "adStatus", "keywordStatus"]);
+
 export function valueText(setting: string, v: unknown, format: (n: number) => string): string {
+  if (STATUS_SETTINGS.has(setting) && typeof v === "string" && v) return statusWord(v) ?? v;
   if (v === undefined || v === null || v === "") return setting === "endDate" ? "Runs until stopped" : "Not set";
   if (typeof v === "number") return setting === "dailyBudget" ? `${format(v)} a day` : setting === "lifetimeBudget" ? `${format(v)} in all` : String(v);
   if (typeof v === "boolean") return v ? "On" : "Off";

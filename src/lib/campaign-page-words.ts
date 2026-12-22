@@ -58,6 +58,15 @@ export function lastStatusChangeAt(log: readonly ChangeEntry[] | undefined, stat
   return want && newest && statusWord(newest.to) === want ? newest.at : undefined;
 }
 
+/**
+ * Whether a campaign can be put back to running from its page: a paused one, a not-yet-started one (a draft), and any other state a person can still move. Not one that is removed,
+ * finished, in the channel's review or refused by it: nothing here can start those.
+ */
+export function canResume(status: unknown): boolean {
+  const word = statusWord(status);
+  return word !== undefined && word !== "Running" && !["Removed", "Finished", "In review", "Not approved"].includes(word);
+}
+
 /** Today as a calendar day in the business's zone ("2026-12-22"), to tell a start date still ahead from one already passed. */
 function todayIn(zone: string, now: Date): string | undefined {
   try {
@@ -130,6 +139,10 @@ export function actionRows(entry: Pick<ChangeEntry, "changes">, nameOf: (id: str
     if (c.subject?.kind === "ad") {
       const name = c.subject.name?.trim() || nameOf(c.subject.id);
       if (name) rows.push({ label: "Ad", value: name });
+    }
+    if (c.subject?.kind === "keyword") {
+      const name = c.subject.name?.trim();
+      if (name) rows.push({ label: "Keyword", value: name });
     }
     if (c.setting === "adStatus" || c.setting === "campaignStatus" || c.setting === "keywordStatus") {
       const to = statusWord(c.to);
