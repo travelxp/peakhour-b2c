@@ -71,6 +71,7 @@ export const BADGE_DESCRIPTION: Partial<Record<NavBadgeKey, (n: number) => strin
   studio: (n) => `${n} ${n === 1 ? "preview is" : "previews are"} waiting in Studio`,
   growth: (n) => `${n} ${n === 1 ? "decision is" : "decisions are"} waiting on you`,
   "growth-decisions": (n) => `${n} ${n === 1 ? "decision is" : "decisions are"} waiting on you`,
+  "presence-requests": (n) => `${n} ${n === 1 ? "change to your listing is" : "changes to your listing are"} waiting for your approval`,
   "growth-setup": (n) => `${n} ${n === 1 ? "step is" : "steps are"} left before Growth runs properly`,
 };
 

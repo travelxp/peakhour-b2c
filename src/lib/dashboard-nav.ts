@@ -61,7 +61,8 @@ export type NavBadgeKey =
   | "studio"
   | "growth"
   | "growth-decisions"
-  | "growth-setup";
+  | "growth-setup"
+  | "presence-requests";
 
 export interface NavSub {
   href: string;
@@ -244,7 +245,7 @@ export const PILLAR_NAV: NavGroup[] = [
           sub("/dashboard/presence", "Home", { matches: ["/dashboard/presence/edit"] }),
           sub("/dashboard/presence/listing", "Listing"),
           sub("/dashboard/presence/reviews", "Reviews", { matches: ["/dashboard/presence/review-poster"] }),
-          sub("/dashboard/presence/requests", "Requests"),
+          sub("/dashboard/presence/requests", "Requests", { badge: "presence-requests" }),
         ],
       }),
       pillar("/dashboard/website/traffic", "Website", Globe, {
@@ -370,6 +371,11 @@ export function navBadgeCount(
     case "growth":
     case "growth-decisions":
       return n(len("growth"));
+    case "presence-requests": {
+      // changes a teammate sent for approval: the api's ONE row (`presence:changes`) and its count, which is the Requests page's waiting cards. Only an approver is sent it.
+      const row = (needs.byPillar.presence ?? []).find((r) => (r as { id?: string }).id === "presence:changes") as { count?: number } | undefined;
+      return n(row?.count);
+    }
     default:
       return null; // running-jobs, support-waiting, studio-shortlist and growth-setup have their own sources
   }

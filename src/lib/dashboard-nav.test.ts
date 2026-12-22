@@ -394,6 +394,10 @@ describe("which pillar is active, the crumb, and the counts", () => {
     expect(navBadgeCount("content-comments", needs)).toBe(5);
     expect(navBadgeCount("growth", needs)).toBe(2);
     expect(navBadgeCount("growth-decisions", needs)).toBe(2);
+    // A5-19: Presence > Requests carries the api's ONE change row's count (not the number of rows, and not other presence rows)
+    const withChanges = { ...needs, byPillar: { ...needs.byPillar, presence: [{ id: "presence:changes", count: 3 }, { id: "alert:presence_listing" }] } };
+    expect(navBadgeCount("presence-requests", withChanges)).toBe(3);
+    expect(navBadgeCount("presence-requests", needs)).toBeNull();
     expect(navBadgeCount("studio", needs)).toBe(1);
     expect(navBadgeCount("inbox", needs)).toBe(4);
     expect(navBadgeCount("leads", needs)).toBeNull(); // unreadable: no badge, not 0
