@@ -1,4 +1,6 @@
-import { Fragment } from "react";
+"use client";
+
+import { Fragment, useState } from "react";
 import { MediaImage } from "@/components/shared/media-image";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { channelEntry } from "@/lib/channel-catalogue";
@@ -27,6 +29,8 @@ export interface ChannelPreviewProps {
   firstComment?: string | null;
   link?: { url: string; domain: string; title: string | null } | null;
   media: readonly PreviewMedia[];
+  /** The post as parts already (an X thread the merchant wrote part by part): shown as is, numbered, never re-cut. */
+  parts?: readonly string[];
   className?: string;
 }
 
@@ -63,6 +67,14 @@ export function splitThread(text: string, max: number): string[] {
   return out;
 }
 
+/** The words up to `max` characters, cut at a space, as an app folds a long post behind "…see more". The whole text when it fits. */
+export function foldAt(text: string, max: number): { shown: string; cut: boolean } {
+  if (text.length <= max) return { shown: text, cut: false };
+  const slice = text.slice(0, max);
+  const at = Math.max(slice.lastIndexOf(" "), slice.lastIndexOf("\n"));
+  return { shown: (at > max * 0.6 ? slice.slice(0, at) : slice).trimEnd(), cut: true };
+}
+
 const mmss = (s: number) => {
   const t = Math.round(s);
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
@@ -94,7 +106,11 @@ export function ChannelPreview(p: ChannelPreviewProps) {
   const reel = style.reelAspect && first?.kind === "video";
   const aspect = ASPECT[reel ? "portrait" : style.aspect];
   const body = [p.hook && !p.text.startsWith(p.hook) ? p.hook : "", p.text].filter(Boolean).join("\n\n");
-  const parts = style.splitAt ? splitThread(body, style.splitAt) : [body];
+  const [open, setOpen] = useState(false);
+  const whole = p.parts && p.parts.length > 0 ? [...p.parts] : style.splitAt ? splitThread(body, style.splitAt) : [body];
+  // an app that folds long words shows the first part cut with "…see more"; the merchant can open it, as on the app
+  const fold = style.seeMoreAt && !open ? foldAt(whole[0]!, style.seeMoreAt) : { shown: whole[0]!, cut: false };
+  const parts = fold.cut ? [fold.shown] : whole;
   // a tag is already in the words only when the same whole tag is (case aside): #Christmas is not covered by #ChristmasHamper
   const inText = new Set((p.text.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.toLowerCase()));
   const tags = (p.hashtags ?? []).filter((h) => !inText.has((h.startsWith("#") ? h : `#${h}`).toLowerCase()));
@@ -128,9 +144,10 @@ export function ChannelPreview(p: ChannelPreviewProps) {
           {style.splitAt && parts.length > 1 ? <span className="mr-1 text-muted-foreground">{i + 1}/{parts.length}</span> : null}
           {style.captionName && i === 0 ? <b className="mr-1">{p.accountName}</b> : null}
           <Words text={part} tagLinks={style.hashtagLinks} />
+          {fold.cut ? <>{"… "}<button type="button" onClick={() => setOpen(true)} className="font-medium text-muted-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring">see more</button></> : null}
         </p>
       ))}
-      {tags.length > 0 ? <p><Words text={tags.map((h) => (h.startsWith("#") ? h : `#${h}`)).join(" ")} tagLinks={style.hashtagLinks} /></p> : null}
+      {tags.length > 0 && !fold.cut ? <p><Words text={tags.map((h) => (h.startsWith("#") ? h : `#${h}`)).join(" ")} tagLinks={style.hashtagLinks} /></p> : null}
     </div>
   );
 

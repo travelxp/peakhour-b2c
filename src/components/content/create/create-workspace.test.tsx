@@ -26,7 +26,10 @@ const h = vi.hoisted(() => ({
   checkPost: vi.fn(), rewrite: vi.fn(),
 }));
 
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "org-1" }, business: { _id: "biz-1" }, isAuthenticated: true }) }));
+vi.mock("@/providers/auth-provider", () => ({
+  useAuth: () => ({ org: { _id: "org-1" }, business: { _id: "biz-1", name: "Table Story" }, isAuthenticated: true }),
+  useOptionalAuth: () => ({ org: { _id: "org-1" }, business: { _id: "biz-1", name: "Table Story" }, isAuthenticated: true }),
+}));
 vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, info: vi.fn(), error: h.toastError, warning: vi.fn() } }));
 // the api keeps what was recorded: a read after a record shows it (the page reads the draft again after recording)
 const srv = vi.hoisted(() => ({ states: {} as Record<string, { state: string; itemId: string; reason?: string }>, viewer: false }));
@@ -1036,5 +1039,105 @@ describe("★the post check is back on Create (team report 2026-12-21)", () => {
     await act(async () => { resolve({ text: "Fresh bread is out.", insert: false }); });
     await settle();
     for (const re of [/^Save draft$/, /^Schedule/, /^Publish now$/]) expect((button(re) as HTMLButtonElement).disabled, String(re)).toBe(false);
+  });
+});
+
+describe("Preview shows the post as its channel will show it; Edit is the boxes", () => {
+  const LONG = `${"Our Christmas hampers are packed by hand and sent the same week you order them, so there is time to spare. ".repeat(4)}Last orders on 20 Dec. #Gifts`;
+  const pic = "https://m.test/hamper.jpg";
+  const preview = () => document.querySelector<HTMLElement>('[data-slot="channel-preview"]');
+  async function openPreview(platform: string, over: Record<string, unknown> = {}) {
+    h.get.mockResolvedValue(batch([version(platform, { text: LONG, mediaUrls: [pic], hashtags: ["Christmas"], firstComment: "Link in bio", ...over })]));
+    await mount("b1");
+    await click(tab(new RegExp(`^${platform === "x" ? "X" : platform}`, "i")));
+  }
+
+  it("the old Preview was a plain card: Edit has no channel look, Preview has the account, the planned time, the real photo and \"see more\"", async () => {
+    await openPreview("linkedin");
+    expect(preview()).toBeNull(); // Edit: the box, no channel look
+    expect(host.querySelector('textarea[aria-label="LinkedIn post"]')).toBeTruthy();
+    await click(button(/^Preview$/));
+    const el = preview()!;
+    expect(el.getAttribute("aria-label")).toBe("LinkedIn preview");
+    expect(host.querySelector('textarea[aria-label="LinkedIn post"]')).toBeNull(); // nothing to type in
+    expect(el.textContent).toContain("Table Story"); // who it goes out from
+    expect(el.textContent).toMatch(/\d{1,2}:\d{2}/); // the planned time, on the team clock
+    expect(el.querySelector("img")?.getAttribute("src")).toBe(pic); // the real photo, a thumbnail not a count
+    expect(el.textContent).not.toContain("photo attached");
+    expect(el.textContent).toContain("see more");
+    expect(el.textContent).not.toContain("Last orders on 20 Dec");
+    await click([...el.querySelectorAll("button")].find((b) => b.textContent === "see more"));
+    expect(preview()!.textContent).toContain("Last orders on 20 Dec");
+    await click(button(/^Edit$/));
+    expect(preview()).toBeNull();
+    expect(host.querySelector('textarea[aria-label="LinkedIn post"]')).toBeTruthy();
+  });
+
+  it("LinkedIn goes out as the chosen Page, not the business", async () => {
+    h.identity.mockReturnValue({ data: { status: "active", scopes: ["w_organization_social"], person: { urn: "urn:li:person:1", name: "Asha" }, pages: [{ id: "77", name: "Table Story Kitchens", role: "ADMIN" }], activePageId: "77" }, isError: false, refetch: vi.fn() });
+    await openPreview("linkedin", { text: "Short post." });
+    await click(button(/^Preview$/));
+    expect(preview()!.textContent).toContain("Table Story Kitchens");
+  });
+
+  it("Instagram: the caption is cut with \"see more\", the first comment is not shown as a LinkedIn would, the photo is the square picture", async () => {
+    h.integrations.mockReturnValue([{ provider: "instagram", connected: true }]);
+    await openPreview("instagram");
+    await click(button(/^Preview$/));
+    const el = preview()!;
+    expect(el.getAttribute("aria-label")).toBe("Instagram preview");
+    expect(el.querySelector("img")!.parentElement!.className).toContain("aspect-square");
+    expect(el.textContent).toContain("see more");
+    expect(el.textContent).toContain("Table Story");
+    expect(host.querySelector('textarea[aria-label="Instagram post"]')).toBeNull();
+  });
+
+  it("Facebook (the original's tab): short words are shown whole with the public line and no \"see more\"", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    typeInto(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!, "Hampers are in.");
+    await click(button(/^Preview$/));
+    const el = preview()!;
+    expect(el.getAttribute("aria-label")).toBe("Facebook preview");
+    expect(el.textContent).toContain("Hampers are in.");
+    expect(el.textContent).toContain("Public");
+    expect(el.textContent).not.toContain("see more");
+  });
+
+  it("X: a thread shows as its own numbered parts, and the part boxes are Edit's", async () => {
+    await openPreview("x", { text: "Part one of the thread.", thread: ["Part two.", "Part three."], mediaUrls: [] });
+    expect(host.querySelector('fieldset[aria-label="X thread"]')).toBeTruthy();
+    await click(button(/^Preview$/));
+    const el = preview()!;
+    expect(el.getAttribute("aria-label")).toBe("X preview");
+    expect(el.textContent).toContain("1/3");
+    expect(el.textContent).toContain("Part three.");
+    expect(host.querySelector('fieldset[aria-label="X thread"]')).toBeNull();
+  });
+
+  it("the original's tab previews as its own channel, with the words as typed", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    const box = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!;
+    typeInto(box, "Typed just now for Facebook.");
+    await click(button(/^Preview$/));
+    expect(preview()!.getAttribute("aria-label")).toBe("Facebook preview");
+    expect(preview()!.textContent).toContain("Typed just now for Facebook.");
+  });
+});
+
+describe("★every Create read is keyed by the business", () => {
+  it("after a business switch the page offers THAT business's last draft, not the cached one of the other", async () => {
+    h.latest.mockResolvedValueOnce({ draft: { id: "dA", updatedAt: null, versions: 2 } }).mockResolvedValue({ draft: { id: "dB", updatedAt: null, versions: 1 } });
+    qcCurrent = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const page = <QueryClientProvider client={qcCurrent}><CreateWorkspace seedText="" batchParam={null} onBatch={onBatch} channel={null} /></QueryClientProvider>;
+    await act(async () => root.render(page));
+    await settle();
+    expect(all("button").some((b) => /Continue your draft/.test(b.textContent ?? ""))).toBe(true);
+    await act(async () => clock.set({ ready: false, businessKey: "biz2" }));
+    await act(async () => clock.set({ ready: true }));
+    await settle();
+    await click(all("button").find((b) => /Continue your draft/.test(b.textContent ?? "")));
+    expect(onBatch).toHaveBeenLastCalledWith("dB");
   });
 });

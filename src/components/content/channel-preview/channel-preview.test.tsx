@@ -90,3 +90,29 @@ describe("ChannelPreview", () => {
     expect(show({ channel: "x", firstComment: "Link: tablestory.in", media: [] }).textContent).not.toContain("First comment");
   });
 });
+
+describe("ChannelPreview folds long words like the app does", () => {
+  const long = `${"Hampers are packed by hand and sent the same week. ".repeat(12)}Last orders 20 Dec.`;
+  it("LinkedIn, Instagram and Facebook cut at their length with \"see more\", hide the hashtag line, and open on press", () => {
+    for (const [channel, max] of [["linkedin", 210], ["instagram", 125], ["facebook", 477]] as const) {
+      act(() => root.render(null)); // a fresh post: the open state belongs to one post
+      const el = show({ channel, text: long, hashtags: ["Gifts"], media: [] });
+      const more = [...el.querySelectorAll("button")].find((b) => b.textContent === "see more");
+      expect(more, channel).toBeTruthy();
+      expect(el.textContent).not.toContain("Last orders");
+      expect(el.textContent).not.toContain("#Gifts");
+      expect(el.textContent!.length).toBeLessThan(max + 120);
+      act(() => more!.click());
+      expect(container.textContent).toContain("Last orders 20 Dec.");
+    }
+  });
+  it("short words, and apps that never fold (X, Threads), show whole with no button", () => {
+    expect(show({ channel: "linkedin", text: "Short.", media: [] }).querySelector("button")).toBeNull();
+    expect(show({ channel: "threads", text: long, media: [] }).querySelector("button")).toBeNull();
+  });
+  it("shows parts as given, numbered, without re-cutting", () => {
+    const el = show({ channel: "x", text: "ignored", parts: ["One.", "Two."], media: [] });
+    expect(el.textContent).toContain("1/2");
+    expect(el.textContent).toContain("Two.");
+  });
+});

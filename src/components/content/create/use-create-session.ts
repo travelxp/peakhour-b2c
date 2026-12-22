@@ -228,15 +228,16 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
 
   // ── an existing draft ──
   const batchQuery = useQuery({
-    queryKey: ["content-create-batch", batchParam],
+    queryKey: ["content-create-batch", bizKey, batchParam],
     enabled: zoneReady && !!batchParam && madeHere !== batchParam && left !== batchParam,
     staleTime: 0,
     gcTime: 0,
     retry: false,
     queryFn: () => contentCreate.get(batchParam!),
   });
+  // ★Every read here is KEYED BY THE BUSINESS: a business switch must never offer the other business's draft, price or fit from the cache (the keys share a prefix, so invalidating by it still reaches them all).
   const latest = useQuery({
-    queryKey: ["content-create-latest"],
+    queryKey: ["content-create-latest", bizKey],
     enabled: zoneReady && !batchParam && !batchId && seedText === "" && !seedPhoto,
     staleTime: 60_000,
     retry: false,
@@ -325,7 +326,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   }, [text]);
   const origMedia = orig?.mediaUrls ?? [];
   const fitQuery = useQuery({
-    queryKey: ["content-create-fit", fitText, origMedia.join("|")],
+    queryKey: ["content-create-fit", bizKey, fitText, origMedia.join("|")],
     enabled: fitText.length >= 20 && connected.length > 0,
     staleTime: 5 * 60_000,
     retry: false,
@@ -337,7 +338,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const xVersion = all.find((v) => v.platform === "x" && !isLocked(v.state));
   const xTexts = xVersion ? [xVersion.text.trim(), ...(xVersion.thread ?? []).map((t) => t.trim())].filter(Boolean) : [];
   const xQuote = useQuery({
-    queryKey: ["content-create-x-quote", xTexts],
+    queryKey: ["content-create-x-quote", bizKey, xTexts],
     enabled: xTexts.length > 0,
     staleTime: 60_000,
     retry: false,
@@ -519,7 +520,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
    */
   async function refetchBatch(id: string, replace: Set<string>) {
     const dto = await contentCreate.get(id);
-    qc.setQueryData(["content-create-batch", id], dto);
+    qc.setQueryData(["content-create-batch", bizKey, id], dto);
     if (!dto.create) return dto;
     loadedAt.current = dto.create.updatedAt;
     const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions], zoneRef.current);
@@ -942,7 +943,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     const leaving = batchRef.current ?? batchParam;
     if (leaving) {
       setLeft(leaving);
-      qc.removeQueries({ queryKey: ["content-create-batch", leaving] });
+      qc.removeQueries({ queryKey: ["content-create-batch", bizKey, leaving] });
     }
     hydrated.current = false;
     loadedAt.current = null;

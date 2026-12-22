@@ -25,6 +25,8 @@ export interface PreviewStyle {
   splitAt: number | null;
   /** First comment shown under the post. */
   showFirstComment: boolean;
+  /** The app folds the words after this many characters behind "…see more" (LinkedIn, Instagram, Facebook). Null = never. */
+  seeMoreAt: number | null;
 }
 
 export const PLAIN: PreviewStyle = {
@@ -39,12 +41,13 @@ export const PLAIN: PreviewStyle = {
   videoBadge: null,
   splitAt: null,
   showFirstComment: true,
+  seeMoreAt: null,
 };
 
 export const PREVIEW_STYLES: Readonly<Record<string, PreviewStyle>> = {
-  instagram: { ...PLAIN, sub: "place", aspect: "square", reelAspect: true, textPosition: "after", captionName: true, hashtagLinks: true, linkCard: false, videoBadge: "Reel" },
-  facebook: { ...PLAIN, sub: "when-public", aspect: "wide", hashtagLinks: true, videoBadge: "Video" },
-  linkedin: { ...PLAIN, sub: "followers-when", aspect: "wide", hashtagLinks: true, videoBadge: "Video" },
+  instagram: { ...PLAIN, sub: "place", aspect: "square", reelAspect: true, textPosition: "after", captionName: true, hashtagLinks: true, linkCard: false, videoBadge: "Reel", seeMoreAt: 125 },
+  facebook: { ...PLAIN, sub: "when-public", aspect: "wide", hashtagLinks: true, videoBadge: "Video", seeMoreAt: 477 },
+  linkedin: { ...PLAIN, sub: "followers-when", aspect: "wide", hashtagLinks: true, videoBadge: "Video", seeMoreAt: 210 },
   x: { ...PLAIN, sub: "handle-when", aspect: "wide", hashtagLinks: true, splitAt: 280, showFirstComment: false, videoBadge: "Video" },
   threads: { ...PLAIN, sub: "handle-when", aspect: "portrait", hashtagLinks: false, splitAt: 500, showFirstComment: false, videoBadge: "Video" },
   tiktok: { ...PLAIN, sub: "handle-when", aspect: "portrait", reelAspect: true, textPosition: "after", hashtagLinks: true, linkCard: false, videoBadge: "Video" },
