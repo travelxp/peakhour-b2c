@@ -81,12 +81,12 @@ const describedBy = (id: string, error?: string, hint?: string) => (error ? `${i
  *
  * The page keeps no second copy of what the api holds: it opens with the saved values, sends only what changed (`buildGeneralUpdate`), and remounts with the fresh
  * values after a save (`onSaved`: the parent keys it). A reader below admin sees the same page read only, with the phone masked by the api, and no Save.
- * The time zone and the number format are the signed-in person's preferences (the same ones Preferences points here for), saved by the same button.
+ * The time zone is the BUSINESS's (one value for Posts, reports and quiet hours; owner or admin). The number format is the signed-in person's own preference. One Save.
  */
 export function GeneralForm({ org, rules, currency, businessName, onSaved }: { org: DashboardOrgPlanSummary; rules: readonly GeneralCountryRule[]; currency: string | null; businessName: string; onSaved: () => void }) {
   const uid = useId();
   const queryClient = useQueryClient();
-  const { user, refreshUser, business } = useAuth();
+  const { user, refreshUser, business: biz } = useAuth();
   const canEdit = org.canEditGeneral === true;
   const init = useMemo(() => initialGeneralValues(org), [org]);
   const [v, setV] = useState<GeneralFormValues>(init);
@@ -95,15 +95,17 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
   const [failure, setFailure] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
 
-  const savedZone = user?.preferences?.timezone || browserZone() || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // THE BUSINESS'S zone (owner or admin), one value for Posts, reports and quiet hours: never the signed-in person's own
+  const savedZone = org.businessTimeZone?.timeZone || browserZone() || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const savedIndian = isIndianFormat(user?.preferences?.numberFormat);
   const [zoneEdit, setZoneEdit] = useState<string | null>(null);
   const [indianEdit, setIndianEdit] = useState<boolean | null>(null);
   const zone = zoneEdit ?? savedZone;
   const indian = indianEdit ?? savedIndian;
-  const prefsDirty = (zoneEdit !== null && zoneEdit !== savedZone) || (indianEdit !== null && indianEdit !== savedIndian);
+  const zoneDirty = canEdit && zoneEdit !== null && zoneEdit !== savedZone;
+  const prefsDirty = indianEdit !== null && indianEdit !== savedIndian;
   const update = useMemo(() => buildGeneralUpdate(v, init), [v, init]);
-  const dirty = Object.keys(update).length > 0 || prefsDirty;
+  const dirty = Object.keys(update).length > 0 || zoneDirty || prefsDirty;
 
   const rule = ruleFor(rules, v.country);
   const id = (f: GeneralField) => `${uid}-${f}`;
@@ -125,7 +127,7 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
 
   async function save() {
     setFailure(null);
-    // a reader below admin changes only their own time zone and number format: the business fields are read only (and the phone is masked, so it is not checked)
+    // a reader below admin changes only their own number format: the business fields are read only (and the phone is masked, so it is not checked)
     const found = canEdit ? checkGeneralForm(v, rules) : {};
     setErrors(found);
     const bad = firstError(found);
@@ -135,21 +137,23 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
     }
     setSaving(true);
     try {
-      if (canEdit && Object.keys(update).length > 0) await api.put("/v1/dashboard/org", update);
+      const business = canEdit ? { ...update, ...(zoneDirty ? { timeZone: zone } : {}) } : {};
+      if (Object.keys(business).length > 0) await api.put("/v1/dashboard/org", business);
       if (prefsDirty && user?.name) {
         await updateProfile({
           name: user.name,
           preferences: {
             ...(user.preferences ?? {}),
-            timezone: zone || undefined,
             numberFormat: indian ? (INDIAN_NUMBER_FORMAT as UserPreferences["numberFormat"]) : user.preferences?.numberFormat === INDIAN_NUMBER_FORMAT ? undefined : user.preferences?.numberFormat,
           },
         });
         await refreshUser();
-        // the person's zone is the last fallback of the team clock: Create and the Inbox read it again
-        await queryClient.invalidateQueries({ queryKey: deskKeys.zone(business?._id ?? "none") });
-        setZoneEdit(null);
         setIndianEdit(null);
+      }
+      if (zoneDirty) {
+        // the business's zone is the team clock: Create and the Inbox read it again
+        await queryClient.invalidateQueries({ queryKey: deskKeys.zone(biz?._id ?? "none") });
+        setZoneEdit(null);
       }
       // the shared read (the plan badge, the billing page, this page) is refreshed; the parent remounts the form with what was saved
       await queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === DASHBOARD_ORG_KEY });
@@ -190,14 +194,14 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
               <Input id={id("name")} value={v.name} disabled={ro} maxLength={256} aria-invalid={!!errors.name} aria-describedby={describedBy(id("name"), errors.name, "x")} onChange={(e) => set("name", e.target.value)} />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field id={id("legalName")} label="Legal name" hint="Printed on your invoices." error={errors.legalName}>
+              <Field id={id("legalName")} label="Legal name" hint="Printed on your invoices. Used on invoices for all your businesses." error={errors.legalName}>
                 <Input id={id("legalName")} value={v.legalName} disabled={ro} maxLength={256} aria-describedby={describedBy(id("legalName"), errors.legalName, "x")} onChange={(e) => set("legalName", e.target.value)} />
               </Field>
               {rule && !taxId ? null : (
                 <Field
                   id={id("taxNumber")}
                   label={taxId?.label ?? "Tax number"}
-                  hint={taxId ? `${taxId.hint} It is the one on your invoices, for the whole account.` : "Choose the country below to see which number applies."}
+                  hint={taxId ? `${taxId.hint} Used on invoices for all your businesses.` : "Choose the country below to see which number applies."}
                   error={errors.taxNumber}
                 >
                   <Input
@@ -297,8 +301,8 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
           <CardContent className="grid gap-4">
             <div className="grid gap-1.5">
               <Label htmlFor={`${uid}-zone`}>Time zone</Label>
-              <TimeZoneCombobox id={`${uid}-zone`} ariaLabel="Time zone" value={zone} onChange={(z) => setZoneEdit(z)} />
-              <p className="text-xs text-muted-foreground">Search by city or country. Posts, reports and quiet hours follow this time.</p>
+              <TimeZoneCombobox id={`${uid}-zone`} ariaLabel="Time zone" value={zone} disabled={ro} onChange={(z) => setZoneEdit(z)} />
+              <p className="text-xs text-muted-foreground">Search by city or country. Posts, reports and quiet hours follow this time.{org.businessTimeZone && !org.businessTimeZone.chosen ? " Worked out from your store until you choose one." : ""}</p>
             </div>
             <div className="grid gap-1.5">
               <p className="text-sm font-medium">Store currency</p>
@@ -321,7 +325,7 @@ export function GeneralForm({ org, rules, currency, businessName, onSaved }: { o
           </p>
         ) : null}
         <div className="flex flex-wrap items-center gap-3">
-          {/* the time zone and number format are the person's own, so a reader below admin may still change them and save */}
+          {/* the number format is the person's own, so a reader below admin may still change it and save */}
           <Button type="submit" disabled={saving || !dirty || (ro && !prefsDirty)}>
             {saving ? "Saving" : "Save"}
           </Button>

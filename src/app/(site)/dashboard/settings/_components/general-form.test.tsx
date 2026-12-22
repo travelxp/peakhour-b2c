@@ -1,0 +1,65 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { DashboardOrgPlanSummary } from "@/hooks/use-dashboard-org";
+import type { GeneralCountryRule } from "@/lib/general-rules";
+
+const h = vi.hoisted(() => ({ prefs: undefined as undefined | Record<string, string> }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { name: "Tara", preferences: h.prefs }, refreshUser: vi.fn(), business: { _id: "biz-1" } }) }));
+vi.mock("@/lib/auth", () => ({ updateProfile: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
+const { GeneralForm } = await import("./general-form");
+
+const IN: GeneralCountryRule = {
+  code: "IN", name: "India", postalLabel: "PIN code", postalExample: "682036", postalPattern: "^[1-9][0-9]{5}$", regionLabel: "State",
+  regions: [{ code: "32", name: "Kerala" }],
+  taxId: { kind: "gstin", field: "gstin", label: "GSTIN", example: "32AAKCT4417M1Z6", pattern: "^x$", hint: "15 characters." },
+};
+const US: GeneralCountryRule = { code: "US", name: "United States", postalLabel: "ZIP code", postalExample: "94103", postalPattern: "^[0-9]{5}$", regionLabel: "State", regions: [{ code: "TX", name: "Texas" }], taxId: null };
+
+const org = (over: Partial<DashboardOrgPlanSummary> = {}): DashboardOrgPlanSummary =>
+  ({
+    name: "Table Story · Kochi", websiteUrl: null, taxonomy: { sectors: [] }, location: { country: "IN" }, address: { line1: "14 Avenue", city: "Kochi", region: "Kerala", postalCode: "682036", country: "IN" },
+    canEditGeneral: true, contact: { phone: "+91 484 555 0210", phoneMasked: "+91 484 •••• 210", email: null },
+    billing: { legalName: "Table Story Foods Pvt Ltd", taxNumber: "32AAKCT4417M1Z6", taxLabel: "GSTIN", billingEmail: null },
+    businessTimeZone: { timeZone: "Asia/Kolkata", chosen: true }, ...over,
+  }) as DashboardOrgPlanSummary;
+
+const render = (o: DashboardOrgPlanSummary, rules = [IN, US]) =>
+  renderToStaticMarkup(
+    <QueryClientProvider client={new QueryClient()}>
+      <GeneralForm org={o} rules={rules} currency="INR" businessName="Table Story" onSaved={() => undefined} />
+    </QueryClientProvider>,
+  );
+
+beforeEach(() => {
+  h.prefs = undefined;
+});
+
+describe("GeneralForm", () => {
+  it("says next to the legal name and the tax number that they are shared by every business, and keeps 'only' for the rest", () => {
+    const html = render(org());
+    expect(html.match(/Used on invoices for all your businesses/g)?.length).toBe(2);
+    expect(html).toContain("Changes apply to Table Story only.");
+  });
+  it("names the tax number and the postal code the country's own way, and has none for the USA", () => {
+    expect(render(org())).toContain("GSTIN");
+    expect(render(org())).toContain("PIN code");
+    const us = render(org({ location: { country: "US" }, address: { line1: "1 Main", city: "Austin", region: "Texas", postalCode: "73301", country: "US" }, billing: { legalName: null, taxNumber: null, taxLabel: null, billingEmail: null } }));
+    expect(us).toContain("ZIP code");
+    expect(us).not.toContain("GSTIN");
+  });
+  it("a reader below admin sees it read only, with the phone as the api masked it", () => {
+    const html = render(org({ canEditGeneral: false, contact: { phone: "+91 484 •••• 210", phoneMasked: "+91 484 •••• 210", email: null } }));
+    expect(html).toContain("Only an owner or an admin can change these details");
+    expect(html).toContain("+91 484 •••• 210");
+    expect(html).not.toContain("+91 484 555 0210");
+  });
+  it("shows the business's zone, not the person's own", () => {
+    h.prefs = { timezone: "America/Los_Angeles" };
+    const html = render(org({ businessTimeZone: { timeZone: "Asia/Kolkata", chosen: true } }));
+    expect(html).toContain("Kolkata");
+    expect(html).not.toContain("Los Angeles");
+  });
+});

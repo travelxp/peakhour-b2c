@@ -74,6 +74,8 @@ export interface DashboardOrgPlanSummary {
   location?: { country?: string } | null;
   address?: { line1: string; line2?: string; city: string; region?: string; postalCode?: string; country: string } | null;
   canEditGeneral?: boolean;
+  /** THE BUSINESS TIME ZONE (one value, owner or admin sets it): the zone in force for the business, and whether someone chose it. Posts, reports and quiet hours follow it. */
+  businessTimeZone?: { timeZone: string | null; chosen: boolean };
   contact?: { phone: string | null; phoneMasked: string | null; email: string | null };
   /** The buyer's billing profile as General shows it: the legal name and the ONE tax number for the address country, with its label. */
   billing?: { legalName: string | null; taxNumber: string | null; taxLabel: string | null; billingEmail: string | null };
