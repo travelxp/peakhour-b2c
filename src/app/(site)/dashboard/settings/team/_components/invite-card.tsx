@@ -28,6 +28,9 @@ export interface InviteCardProps {
 }
 
 /** Settings > Team, Invite someone: email, role (Member to start), area or areas (more than one allowed); pending invites with Send again. */
+/** The one word for a send in progress, on both buttons. */
+const SENDING = "Sending…";
+
 export function InviteCard({ invites, invitesFailed, onRetry, onInvite, onResend, onRevoke, resending, formatDate, emailId }: InviteCardProps) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("editor");
@@ -79,7 +82,7 @@ export function InviteCard({ invites, invitesFailed, onRetry, onInvite, onResend
             </div>
           </div>
           <Button type="submit" disabled={sending || !email.trim()}>
-            {sending ? "Sending..." : <>Invite<span className="font-normal opacity-75"> · free</span></>}
+            {sending ? SENDING : <>Invite<span className="font-normal opacity-75"> · free</span></>}
           </Button>
         </form>
 
@@ -113,7 +116,7 @@ export function InviteCard({ invites, invitesFailed, onRetry, onInvite, onResend
                   </div>
                   <Button variant="ghost" size="sm" disabled={resending.has(inv.email)} onClick={() => onResend(inv.email)}>
                     <RefreshCw aria-hidden="true" className={`size-3.5 ${resending.has(inv.email) ? "animate-spin" : ""}`} />
-                    {resending.has(inv.email) ? "Sending…" : "Send again"}
+                    {resending.has(inv.email) ? SENDING : "Send again"}
                   </Button>
                   <ConfirmDialog
                     trigger={<Button variant="ghost" size="icon" aria-label={`Revoke the invitation for ${inv.email}`}><X aria-hidden="true" className="size-4" /></Button>}

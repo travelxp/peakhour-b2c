@@ -50,6 +50,8 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
             <tbody className="divide-y">
               {members.map((m) => {
                 const name = personName(m);
+                // two people can share a display name: every control then carries the email too, so a screen reader can tell them apart
+                const who = members.filter((x) => personName(x) === name).length > 1 && m.email ? `${name} (${m.email})` : name;
                 const mine = areasOf(m);
                 const manage = canManage(m);
                 // ★A VIEWER HOLDS NO AREA (the api refuses one): no chooser on their row, and picking Viewer clears what they held
@@ -63,7 +65,7 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
                     </td>
                     <td className="px-3 py-3">
                       {manage && (m.role === "owner" || ROLE_CHOICES.some((r) => r.value === m.role)) ? (
-                        <ChoiceSelect label={`Role of ${name}`} items={m.role === "owner" ? OWNER_FIRST : ROLE_CHOICES} value={m.role} disabled={busy} onChange={(r) => onRole(m.userId, r)} />
+                        <ChoiceSelect label={`Role of ${who}`} items={m.role === "owner" ? OWNER_FIRST : ROLE_CHOICES} value={m.role} disabled={busy} onChange={(r) => onRole(m.userId, r)} />
                       ) : (
                         roleLabel(m.role)
                       )}
@@ -74,7 +76,7 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
                           <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${AREA_TONE.owner}`}>Owner · all queues</span>
                           {setAreas ? (
                             // the chooser leaves Owner out (the owner always holds it), but a stored "owner" area stays in what is sent
-                            <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES.filter((a) => a.value !== "owner")} value={mine.filter((a) => a !== "owner")} placeholder="" disabled={busy} onChange={(v) => onAreas(m.userId, [...(v as MemberArea[]), ...(mine.includes("owner") ? (["owner"] as MemberArea[]) : [])])} />
+                            <ChoiceSelect label={`Areas of ${who}`} multiple items={AREA_CHOICES.filter((a) => a.value !== "owner")} value={mine.filter((a) => a !== "owner")} placeholder="" disabled={busy} onChange={(v) => onAreas(m.userId, [...(v as MemberArea[]), ...(mine.includes("owner") ? (["owner"] as MemberArea[]) : [])])} />
                           ) : (
                             // read only: the owner's other areas are still said
                             mine.filter((a) => a !== "owner").map((a) => (
@@ -83,7 +85,7 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
                           )}
                         </div>
                       ) : setAreas ? (
-                        <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES} value={mine} placeholder="No area" disabled={busy} onChange={(v) => onAreas(m.userId, v as MemberArea[])} />
+                        <ChoiceSelect label={`Areas of ${who}`} multiple items={AREA_CHOICES} value={mine} placeholder="No area" disabled={busy} onChange={(v) => onAreas(m.userId, v as MemberArea[])} />
                       ) : mine.length === 0 ? (
                         <span className="text-muted-foreground">{m.role === "viewer" ? "None for a Viewer" : "No area"}</span>
                       ) : (
@@ -93,7 +95,7 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
                           ))}
                           {/* a row from before the rule (a Viewer who still holds areas) can be cleared: the api takes an empty list */}
                           {m.role === "viewer" && canAreas(m) ? (
-                            <Button variant="ghost" size="sm" disabled={busy} aria-label={`Clear areas of ${name}`} onClick={() => onAreas(m.userId, [])}>Clear areas</Button>
+                            <Button variant="ghost" size="sm" disabled={busy} aria-label={`Clear areas of ${who}`} onClick={() => onAreas(m.userId, [])}>Clear areas</Button>
                           ) : null}
                         </span>
                       )}
@@ -101,9 +103,9 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
                     <td className="px-6 py-3 text-right">
                       {manage ? (
                         <ConfirmDialog
-                          trigger={<Button variant="ghost" size="sm" disabled={busy} aria-label={`Remove ${name}`}>Remove</Button>}
+                          trigger={<Button variant="ghost" size="sm" disabled={busy} aria-label={`Remove ${who}`}>Remove</Button>}
                           title="Remove team member"
-                          description={`Are you sure you want to remove ${name} from the team? They will lose access immediately.`}
+                          description={`Are you sure you want to remove ${who} from the team? They will lose access immediately.`}
                           confirmLabel="Remove"
                           variant="destructive"
                           onConfirm={() => onRemove(m.userId)}

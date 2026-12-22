@@ -336,7 +336,8 @@ export interface TeamAreaRow {
   people: Array<{ userId: string; name: string; email?: string }>;
   /** Nobody holds the area, so its queue goes to the org owner. */
   coveredByOwner: boolean;
-  tell: AreaTell;
+  /** How the area is told. Absent for Content: it has no alert to time, so the page offers no setting for it. */
+  tell?: AreaTell;
 }
 
 export interface TeamAreasAnswer {

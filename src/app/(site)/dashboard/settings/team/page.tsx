@@ -70,9 +70,19 @@ export default function TeamPage() {
   const say = (startedIn: string | null, kind: "success" | "error", text: string) => {
     if (orgNow.current === startedIn) toast[kind](text);
   };
-  const [busyAreas, setBusyAreas] = useState<ReadonlySet<MemberArea>>(new Set());
+  // ★EVERY BUSY ENTRY IS KEYED BY ITS ORGANIZATION (`${orgId}:${key}`): a save that was started in one organization can never clear (or set) the same person, area or invitation in another
+  const busyKey = (org: string | null, key: string) => `${org ?? ""}:${key}`;
+  const [busyAreas, setBusyAreas] = useState<ReadonlySet<string>>(new Set());
   // the invitations being sent again (a Set, like busyUsers: two quick resends do not clear each other)
   const [resending, setResending] = useState<ReadonlySet<string>>(new Set());
+  // the keys of THIS organization, without the organization part (what the cards read)
+  const inThisOrg = (set: ReadonlySet<string>): ReadonlySet<string> => {
+    const prefix = busyKey(orgId, "");
+    return new Set([...set].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)));
+  };
+  // what the person chose and the api has not answered yet: every read shown meanwhile carries it, so a read cannot put the old answer back over a choice in flight
+  const pendingAreas = useRef(new Map<string, MemberArea[]>());
+  const pendingTell = useRef(new Map<string, AreaTell>());
 
   const settle = () => {
     waiters.current = waiters.current.filter((w) => {
@@ -89,9 +99,9 @@ export default function TeamPage() {
     const seq = ++loadSeq.current;
     const [m, a, i] = await Promise.allSettled([getTeamMembers(), getTeamAreas(), isAdmin ? getPendingInvites() : Promise.resolve({ invites: [] as PendingInvite[] })]);
     if (seq !== loadSeq.current) return seq; // a newer read started meanwhile: its answer is the one to show
-    if (m.status === "fulfilled") setMembers(m.value.members);
+    if (m.status === "fulfilled") setMembers(m.value.members.map((x) => (pendingAreas.current.has(busyKey(orgId, x.userId)) ? { ...x, areas: pendingAreas.current.get(busyKey(orgId, x.userId)) } : x)));
     setMembersFailed(m.status === "rejected");
-    if (a.status === "fulfilled") setAreas(a.value);
+    if (a.status === "fulfilled") setAreas({ ...a.value, areas: a.value.areas.map((r) => (pendingTell.current.has(busyKey(orgId, r.area)) ? { ...r, tell: pendingTell.current.get(busyKey(orgId, r.area)) } : r)) });
     setAreasFailed(a.status === "rejected");
     if (i.status === "fulfilled") setInvites(i.value.invites);
     setInvitesFailed(i.status === "rejected");
@@ -101,10 +111,18 @@ export default function TeamPage() {
   }, [isAdmin, orgId]);
 
   const load = read;
+  // ★A FOLLOW-UP READ GOES THROUGH THE NEWEST read (its organization, its role), never the one a save's closure captured, and is skipped when the organization on screen is no longer the one the save started in (the switch read its own)
+  const loadRef = useRef(read);
+  loadRef.current = read;
+  const followUp = async (startedIn: string | null) => {
+    if (orgNow.current !== startedIn) return;
+    await shown(loadRef.current());
+  };
 
-  /** Wait until a read of this number, or any newer one, has really been shown. A read that was discarded frees nobody: only a shown answer does. */
+  /** Wait until a read of this number, or any newer one, has really been shown. A read that was discarded frees nobody on its own: only a shown answer does (a later read, or a choice's read at once). The number is taken the moment the read STARTS, so a read that never answers does not keep anybody waiting once a newer one is shown. */
   const shown = async (started: Promise<number>) => {
-    const seq = await started;
+    const seq = loadSeq.current;
+    void started;
     if (shownSeq.current >= seq) return;
     await new Promise<void>((resolve) => {
       waiters.current.push({ seq, resolve });
@@ -140,9 +158,10 @@ export default function TeamPage() {
   // other screens (Comments' "Assigned to") read the same member list from the query cache
   const refreshShared = () => qc.invalidateQueries({ queryKey: [CONTROL_PLANE_MEMBERS_KEY] });
 
-  const run = async (userId: string, what: string, act: () => Promise<unknown>, done?: string, undo?: () => void) => {
+  const run = async (userId: string, what: string, act: () => Promise<unknown>, done?: string, undo?: () => void, settleFirst?: () => void) => {
     const startedIn = orgId;
-    setBusyUsers((cur) => new Set(cur).add(userId));
+    const mark = busyKey(startedIn, userId);
+    setBusyUsers((cur) => new Set(cur).add(mark));
     try {
       await act();
       if (done) say(startedIn, "success", done);
@@ -150,14 +169,18 @@ export default function TeamPage() {
       undo?.();
       say(startedIn, "error", failure(err, `Could not ${what}. Try again in a moment.`));
     } finally {
+      settleFirst?.();
       // busy until the save's OWN read (or a newer one) has been shown, so a discarded read can never leave the old answer on screen
-      await shown(load());
+      await followUp(startedIn);
       void refreshShared();
-      setBusyUsers((cur) => {
-        const next = new Set(cur);
-        next.delete(userId);
-        return next;
-      });
+      // another organization is on screen: the switch already cleared this one's entries, and the same key there is not ours to clear
+      if (orgNow.current === startedIn) {
+        setBusyUsers((cur) => {
+          const next = new Set(cur);
+          next.delete(mark);
+          return next;
+        });
+      }
     }
   };
 
@@ -168,26 +191,40 @@ export default function TeamPage() {
   // ★SHOWN AT ONCE: the chosen areas are put on the person before the save is answered, and put back if it fails, so a read that is discarded or late cannot show the old ones
   // The list sent is exactly what was chosen. An area the page does not know (stored by a newer api) is NOT merged back in: the api is strict and refuses an unknown one, so a save that carried it would fail for everyone.
   const onAreas = (userId: string, next: MemberArea[]) => {
-    const before = members?.find((m) => m.userId === userId)?.areas;
     const startedIn = orgId;
-    // an older read still in flight must not land over what was just chosen: it is superseded now (the save's own read follows)
-    loadSeq.current++;
-    setMembers((cur) => cur?.map((m) => (m.userId === userId ? { ...m, areas: next } : m)) ?? cur);
-    return run(userId, "change the areas", () => updateMemberAreas(userId, next), undefined, () => {
-      // another organization is on screen now: its list must not get this person's old areas put back
-      if (orgNow.current === startedIn) setMembers((cur) => cur?.map((m) => (m.userId === userId ? { ...m, areas: before } : m)) ?? cur);
-    });
+    const key = busyKey(startedIn, userId);
+    // ★`before` is taken from the list AS THE UPDATE SEES IT (not from a render's copy), and a person who is not in it gets no undo
+    let before: MemberArea[] | undefined;
+    pendingAreas.current.set(key, next);
+    setMembers((cur) => cur?.map((m) => (m.userId === userId ? ((before ??= m.areas), { ...m, areas: next }) : m)) ?? cur);
+    // ★a read starts AT ONCE (it carries this choice), so the saves of other people that wait for a shown read are released now, not when this save is answered
+    void shown(loadRef.current());
+    return run(
+      userId,
+      "change the areas",
+      () => updateMemberAreas(userId, next),
+      undefined,
+      () => {
+        // another organization is on screen now: its list must not get this person's old areas put back
+        if (orgNow.current === startedIn && before !== undefined) setMembers((cur) => cur?.map((m) => (m.userId === userId ? { ...m, areas: before } : m)) ?? cur);
+      },
+      // the save is answered (well or not): its choice is no longer pending, so the read that follows shows what the api says
+      () => void pendingAreas.current.delete(key),
+    );
   };
   const onRemove = (userId: string) => run(userId, "remove that person", () => removeMember(userId), "Member removed");
 
   const onTell = async (area: MemberArea, tell: AreaTell) => {
-    setBusyAreas((cur) => new Set(cur).add(area));
+    const startedIn = orgId;
+    const key = busyKey(startedIn, area);
+    setBusyAreas((cur) => new Set(cur).add(key));
     // shown at once, put back if the save fails (the same rule as the areas of a person)
     const before = areas?.areas.find((r) => r.area === area)?.tell;
-    const startedIn = orgId;
     const put = (t: AreaTell | undefined) => t && orgNow.current === startedIn && setAreas((cur) => (cur ? { ...cur, areas: cur.areas.map((r) => (r.area === area ? { ...r, tell: t } : r)) } : cur));
-    loadSeq.current++; // an older read still in flight must not land over what was just chosen
+    pendingTell.current.set(key, tell);
     put(tell);
+    // a read starts AT ONCE (it carries this choice): nobody waits on a read that a local choice discarded
+    void shown(loadRef.current());
     try {
       await updateAreaTelling(area, tell);
       say(startedIn, "success", "Saved");
@@ -195,12 +232,15 @@ export default function TeamPage() {
       put(before);
       say(startedIn, "error", failure(err, "Could not save that. Try again in a moment."));
     } finally {
-      await shown(load());
-      setBusyAreas((cur) => {
-        const next = new Set(cur);
-        next.delete(area);
-        return next;
-      });
+      pendingTell.current.delete(key);
+      await followUp(startedIn);
+      if (orgNow.current === startedIn) {
+        setBusyAreas((cur) => {
+          const next = new Set(cur);
+          next.delete(key);
+          return next;
+        });
+      }
     }
   };
 
@@ -209,7 +249,7 @@ export default function TeamPage() {
     try {
       const res = await inviteTeamMember(email, role, picked);
       say(startedIn, "success", `Invitation sent to ${email}, with ${linkWords(res.expiresAt)}.`);
-      await load();
+      await followUp(startedIn);
       return true;
     } catch (err) {
       say(startedIn, "error", failure(err, "Could not send the invitation. Try again in a moment."));
@@ -219,19 +259,22 @@ export default function TeamPage() {
 
   const onResend = async (email: string) => {
     const startedIn = orgId;
-    setResending((cur) => new Set(cur).add(email));
+    const mark = busyKey(startedIn, email);
+    setResending((cur) => new Set(cur).add(mark));
     try {
       const res = await resendInvite(email);
       say(startedIn, "success", `Invitation sent again to ${email}, with ${linkWords(res.expiresAt)}.`);
-      await load();
+      await followUp(startedIn);
     } catch (err) {
       say(startedIn, "error", failure(err, "Could not send the invitation again."));
     } finally {
-      setResending((cur) => {
-        const next = new Set(cur);
-        next.delete(email);
-        return next;
-      });
+      if (orgNow.current === startedIn) {
+        setResending((cur) => {
+          const next = new Set(cur);
+          next.delete(mark);
+          return next;
+        });
+      }
     }
   };
 
@@ -240,7 +283,7 @@ export default function TeamPage() {
     try {
       await revokeInvite(email);
       say(startedIn, "success", "Invitation revoked");
-      await load();
+      await followUp(startedIn);
     } catch (err) {
       say(startedIn, "error", failure(err, "Could not revoke the invitation."));
     }
@@ -287,15 +330,15 @@ export default function TeamPage() {
               <Button type="button" size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
             </p>
           ) : null}
-          <MembersCard members={members} currentRole={currentRole} currentUserId={user?._id ?? null} busyUserIds={busyUsers} onRole={onRole} onAreas={onAreas} onRemove={onRemove} />
+          <MembersCard members={members} currentRole={currentRole} currentUserId={user?._id ?? null} busyUserIds={inThisOrg(busyUsers)} onRole={onRole} onAreas={onAreas} onRemove={onRemove} />
         </>
       )}
 
       {noOrg ? null : (
         <>
-          <AreasCard areas={areas} failed={areasFailed} onRetry={() => void load()} canEdit={isAdmin} busyAreas={busyAreas} onTell={onTell} />
+          <AreasCard areas={areas} failed={areasFailed} onRetry={() => void load()} canEdit={isAdmin} busyAreas={inThisOrg(busyAreas) as ReadonlySet<MemberArea>} onTell={onTell} />
 
-          {isAdmin ? <InviteCard key={orgId} invites={invites} invitesFailed={invitesFailed} onRetry={() => void load()} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={resending} formatDate={formatDate} emailId={emailId} /> : null}
+          {isAdmin ? <InviteCard key={orgId} invites={invites} invitesFailed={invitesFailed} onRetry={() => void load()} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={inThisOrg(resending)} formatDate={formatDate} emailId={emailId} /> : null}
         </>
       )}
     </PageShell>

@@ -72,14 +72,14 @@ export function AreasCard({ areas, failed, onRetry, canEdit, busyAreas, onTell }
                       <Covers row={row} />
                     </div>
                   </div>
-                  {canEdit ? (
+                  {!row.tell ? null : canEdit ? (
                     <div className="flex items-center gap-2">
                       <ChoiceSelect
                         label={`How ${row.label} is told`}
                         items={TELL_CHOICES}
                         value={row.tell.mode}
                         disabled={busyAreas.has(row.area)}
-                        onChange={(mode) => onTell(row.area, mode === "daily" ? { mode: "daily", at: dailyAtFor(row.tell, areas.defaultDailyAt) } : { mode: "now" })}
+                        onChange={(mode) => onTell(row.area, mode === "daily" ? { mode: "daily", at: dailyAtFor(row.tell ?? { mode: "now" }, areas.defaultDailyAt) } : { mode: "now" })}
                       />
                       {row.tell.mode === "daily" ? (
                         <ChoiceSelect label={`Time of the ${row.label} summary`} items={timeChoicesWith(row.tell.at)} value={row.tell.at} disabled={busyAreas.has(row.area)} onChange={(at) => onTell(row.area, { mode: "daily", at })} />

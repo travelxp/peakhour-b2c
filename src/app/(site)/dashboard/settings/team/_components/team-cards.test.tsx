@@ -21,6 +21,16 @@ const answer = (over: Partial<TeamAreasAnswer["areas"][number]> = {}): TeamAreas
   defaultDailyAt: "09:00",
 } as never);
 
+describe("AreasCard without a setting", () => {
+  it("★CONTENT HAS NO ALERT TO TIME: an area the api sends no tell for gets no choice (and no words about how it is told)", () => {
+    const base = answer() as unknown as { areas: Array<Record<string, unknown>> };
+    const noTell = { ...base, areas: [{ ...base.areas[0], area: "content", label: "Content", tell: undefined }] } as never;
+    const html = renderToStaticMarkup(<AreasCard areas={noTell} failed={false} onRetry={noop} canEdit busyAreas={new Set()} onTell={noop} />);
+    expect(html).toContain("Content");
+    expect(html).not.toContain("How Content is told");
+  });
+});
+
 describe("MembersCard", () => {
   it("shows the count, the Owner pill, Member for an editor and a Remove only on others", () => {
     const html = renderToStaticMarkup(<MembersCard {...props} />);
@@ -29,6 +39,14 @@ describe("MembersCard", () => {
     expect(html).toContain("Role of Joseph");
     expect(html).not.toContain("Role of Asha");
     expect(html).toContain("Joseph");
+  });
+  it("★TWO PEOPLE WITH THE SAME NAME GET CONTROLS THAT SAY WHICH: the label carries the email, and a name used once stays plain", () => {
+    const twins: TeamMember[] = [members[0]!, { userId: "m1", email: "joe1@x.co", name: "Joseph", role: "editor", lastLoginAt: null, isOwner: false, areas: [] }, { userId: "m2", email: "joe2@x.co", name: "Joseph", role: "editor", lastLoginAt: null, isOwner: false, areas: [] }];
+    const html = renderToStaticMarkup(<MembersCard {...props} members={twins} />);
+    expect(html).toContain("Role of Joseph (joe1@x.co)");
+    expect(html).toContain("Areas of Joseph (joe2@x.co)");
+    expect(html).toContain("Remove Joseph (joe2@x.co)");
+    expect(renderToStaticMarkup(<MembersCard {...props} />)).toContain('"Role of Joseph"');
   });
   it("a Member reads the table and changes nothing", () => {
     const html = renderToStaticMarkup(<MembersCard {...props} currentRole="editor" currentUserId="m" />);
