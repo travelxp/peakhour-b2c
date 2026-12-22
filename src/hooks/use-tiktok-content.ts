@@ -1,14 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
+import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
 import { tiktokContentApi } from "@/lib/api/tiktok-content";
 import { scheduler } from "@/lib/scheduler/client";
 import { TIKTOK_CHANNEL, tiktokAvailable, tiktokItemsInMotion } from "@/lib/tiktok-content-view";
 
 /** Whether the Content engine shows TikTok to this org: the api's `tiktok` row says `available` (a preview org). Everyone else keeps the coming-soon card. */
 export function useTikTokAvailable(): { available: boolean; loading: boolean; error: boolean; refetch: () => void } {
-  const q = useQuery(contentHubIntegrationsQuery);
+  const q = useContentHubIntegrations();
   return { available: tiktokAvailable(q.data?.integrations), loading: q.isLoading, error: q.isError && !q.data, refetch: () => void q.refetch() };
 }
 
@@ -38,6 +38,18 @@ export function useTikTokInsights(enabled: boolean) {
 export const TIKTOK_ITEMS_KEY = ["scheduler:items", "tiktok"] as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** One TikTok item by id, read when a link names an item the list above does not hold. `enabled` only once the list has loaded without it. */
+export function useTikTokItem(itemId: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ["scheduler:item", "tiktok", itemId],
+    enabled: enabled && !!itemId,
+    queryFn: () => scheduler.getItem(itemId!, TIKTOK_CHANNEL),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
 
 /** Every TikTok item the scheduler holds for this business, from the last 90 days to a year ahead. */
 export function useTikTokItems(enabled: boolean) {

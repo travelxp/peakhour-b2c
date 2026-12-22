@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Layers } from "lucide-react";
@@ -8,12 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ComingSoon } from "@/components/studio/coming-soon";
 import { ProductPicker } from "@/components/studio/product-picker";
-import { QuoteBlock, usePeaksLeft, type QuoteBlockState } from "@/components/studio/studio-quote";
+import { QuoteBlock, usePeaksLeft, useStudioNoPlan, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useStudioAvailability, useStudioPrefs } from "@/hooks/use-studio";
 import { useStudioAbilities } from "@/hooks/use-studio-flow";
-import { useBatchQuote, useCreateBatch } from "@/hooks/use-studio-pro";
+import { useBatchQuote, useCreateBatch, useRecentBatches } from "@/hooks/use-studio-pro";
 import { ApiError } from "@/lib/api";
 import { receiptsOf, studioRefusal, type StudioRefusal } from "@/lib/studio-flow";
 import { affordableProducts, batchBody, batchIds, BATCH_COUNTS, canStartBatch, DEFAULT_BATCH_COUNT, whyLines } from "@/lib/studio-batch-start";
@@ -64,6 +65,8 @@ export interface BatchConfirmViewProps {
  * price is in. A switched-off use case is the designed coming-soon card; a short balance offers "Make {k} instead".
  */
 export function BatchConfirmView(p: BatchConfirmViewProps) {
+  // A1: no active plan: Make is held (the quote line already says why).
+  const noPlan = useStudioNoPlan();
   if (p.comingSoon) {
     return (
       <div className="space-y-3" data-slot="studio-batch-confirm">
@@ -108,7 +111,7 @@ export function BatchConfirmView(p: BatchConfirmViewProps) {
         <Button type="button" variant="ghost" className="h-12" onClick={p.onBack}>
           {B.back}
         </Button>
-        <Button type="button" className="h-12 flex-1" disabled={!ready || !p.canMake || p.pending || !!p.blocked} aria-busy={p.pending} onClick={p.onMake}>
+        <Button type="button" className="h-12 flex-1" disabled={!ready || !p.canMake || p.pending || !!p.blocked || noPlan} aria-busy={p.pending} onClick={p.onMake}>
           {p.pending ? B.starting : B.make(p.products)}
         </Button>
       </div>
@@ -243,14 +246,14 @@ export function BatchStartFlow({ open, onClose, initialIds }: { open: boolean; o
  * The entry button, on Studio home and in the catalog: "Make previews for several". Pro tools only (a novice never sees it; a viewer cannot
  * spend).
  */
-export function MakeForSeveralButton({ onPress, className }: { onPress: () => void; className?: string }) {
+export function MakeForSeveralButton({ onPress, className, label }: { onPress: () => void; className?: string; label?: string }) {
   const { proTools } = useStudioPrefs();
   const { canMake } = useStudioAbilities();
   if (!canStartBatch({ proTools, canMake })) return null;
   return (
     <Button type="button" variant="outline" className={className ?? "h-11"} onClick={onPress}>
       <Layers aria-hidden="true" className="size-4" />
-      {B.open}
+      {label ?? B.open}
     </Button>
   );
 }
@@ -263,5 +266,18 @@ export function BatchStartEntry() {
       <MakeForSeveralButton onPress={() => setOpen(true)} />
       {open && <BatchStartFlow open onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+/** "Approve many": the newest batch, one link on Make (Pro tools only). Nothing while the list loads, fails or is empty: the page itself says why when it is opened. */
+export function LatestBatchLink() {
+  const { proTools } = useStudioPrefs();
+  const q = useRecentBatches(proTools);
+  const latest = q.data?.batches?.[0];
+  if (!proTools || !latest) return null;
+  return (
+    <Button asChild variant="outline" className="h-11">
+      <Link href={`/dashboard/studio/batches/${latest.id}`}>{B.latest}</Link>
+    </Button>
   );
 }

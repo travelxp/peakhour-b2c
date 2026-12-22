@@ -17,11 +17,13 @@ export const presenceExtrasApi = {
   attributes: (listingId: string, network: string) => api.get<AttributesResponse>(`/v1/presence/extras/attributes?${q(listingId, network)}`),
   links: (listingId: string, network: string) => api.get<LinksResponse>(`/v1/presence/extras/links?${q(listingId, network)}`),
 
-  propose: (listingId: string, network: string, p: ExtraProposal) =>
+  propose: (listingId: string, network: string, p: ExtraProposal, send = false) =>
     api.post<{ items: ChangeCardData[]; notChecked: Array<{ id: string; code: string; message: string }> }>("/v1/presence/changes", {
       listingId,
       network,
       // `base` is the list as the page drew it (services, details, links): the api refuses a change built on a list that has since changed.
       changes: [{ field: p.field, value: p.value, ...(p.base ? { base: p.base } : {}) }],
+      // An owner or admin's Save is the approval (the api refuses `send` from anyone else).
+      ...(send ? { send: true } : {}),
     }),
 };

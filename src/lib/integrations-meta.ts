@@ -287,6 +287,19 @@ export function metaDisconnectCopy(
   return `This disconnects ${list(names)}${shared}.${rest}`;
 }
 
+/**
+ * The rule a person should know BEFORE connecting Facebook or Instagram: the same Facebook account can be connected in several
+ * Peakhour businesses, each independent, but a Page's Messenger and Instagram messages arrive in one business at a time. It names
+ * no business or organisation (tenant privacy).
+ */
+export const META_SHARED_ACCOUNT_NOTE =
+  "You can connect the same Facebook account in more than one Peakhour business, and each keeps working on its own. Publishing, comments and numbers work in all of them. A Page can receive Messenger and Instagram messages in only one business at a time.";
+
+/** The note for the Facebook and Instagram cards and hubs, or null for any other provider. */
+export function metaSharedAccountNote(provider: string): string | null {
+  return provider === "facebook_pages" || provider === "instagram" ? META_SHARED_ACCOUNT_NOTE : null;
+}
+
 /** Resolve a virtual Meta provider back to "facebook" for API calls. */
 export function resolveProvider(provider: string): string {
   return META_VIRTUAL_PROVIDERS.has(provider) ? "facebook" : provider;
@@ -295,6 +308,19 @@ export function resolveProvider(provider: string): string {
 /** Whether a provider key represents a virtual Meta sub-card. */
 export function isMetaVirtual(provider: string): boolean {
   return META_VIRTUAL_PROVIDERS.has(provider);
+}
+
+/**
+ * Whether a card's capability has been switched off in `extra.capabilities`.
+ * WhatsApp has no such switch (it is connected or not), so its flag is ignored.
+ */
+export function capabilitySwitchedOff(
+  card: Pick<MetaVirtualCard, "capabilityKey">,
+  extra: Record<string, unknown> | undefined,
+): boolean {
+  if (card.capabilityKey === "whatsapp") return false;
+  const caps = (extra?.capabilities ?? {}) as Record<string, { enabled?: boolean } | undefined>;
+  return caps[card.capabilityKey]?.enabled === false;
 }
 
 /**
@@ -325,15 +351,9 @@ export function flattenMetaIntegration<T extends BaseIntegration>(
     }
 
     const extra = item.account?.extra || {};
-    const capabilities = (extra.capabilities || {}) as Record<
-      string,
-      { enabled?: boolean }
-    >;
-
     for (const card of META_VIRTUAL_CARDS) {
       const hasRes = item.connected === true && card.hasResources(extra);
-      const capConfig = capabilities[card.capabilityKey];
-      const isEnabled = capConfig?.enabled !== false; // default enabled
+      const isEnabled = !capabilitySwitchedOff(card, extra);
 
       // ★The card's OWN row decides whether it needs reconnecting: the merged
       // facebook row prefers an active row, so a broken Growth row beside a
@@ -366,17 +386,18 @@ export function flattenMetaIntegration<T extends BaseIntegration>(
 }
 
 /**
- * The Facebook Page Peakhour uses, as the api resolves it (api
- * `helpers/meta-saved-page.ts`): the merchant's pick while the connection still
- * lists that Page, else the first listed Page. `extra` is the merged `facebook`
- * row's `account.extra`, which carries `pages` and `capabilities`.
+ * The Facebook Page this business owns, as the api resolves it (api `helpers/meta-saved-page.ts` `ownedPageId`): the merchant's pick while
+ * the connection still lists that Page, else the ONLY listed Page. With several Pages and no valid pick there is none: the login lists
+ * every Page it administers, other customers' included, so the first one is never assumed. `extra` is the merged `facebook` row's
+ * `account.extra`, which carries `pages` and `capabilities`.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function savedMetaPageId(extra: Record<string, any> | undefined): string | undefined {
   const pages: Array<{ pageId?: string }> = Array.isArray(extra?.pages) ? extra.pages : [];
   const picked = extra?.capabilities?.pages?.activeResourceId;
   if (typeof picked === "string" && pages.some((p) => p.pageId === picked)) return picked;
-  return pages.find((p) => typeof p.pageId === "string" && p.pageId !== "")?.pageId;
+  const usable = pages.filter((p) => typeof p.pageId === "string" && p.pageId !== "");
+  return usable.length === 1 ? usable[0]!.pageId : undefined;
 }
 
 /**

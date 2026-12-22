@@ -21,12 +21,12 @@
       "editorialStatus": "published",
       "devUrl": "https://dev.peakhour.ai/commerce",
       "claims": [],
-      "contentHash": "sha256:9f15b478c10fedd3235aa394be37d445e12f901ba0b0d2263c3c400ea8b67617",
+      "contentHash": "sha256:f5c4c29e25030c5c00525c1649efa8041650a4be57a6637b8e33d6fe0e654ed7",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
-        "approvedAt": "2026-11-26",
-        "contentHash": "sha256:9f15b478c10fedd3235aa394be37d445e12f901ba0b0d2263c3c400ea8b67617"
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:f5c4c29e25030c5c00525c1649efa8041650a4be57a6637b8e33d6fe0e654ed7"
       },
       "reviewedBy": null
     },
@@ -535,12 +535,12 @@
           "status": "live"
         }
       ],
-      "contentHash": "sha256:3e4b472c09d69e216c8eb27a2345fb3f77bbdc1a6937e5eca06f7693bce11afd",
+      "contentHash": "sha256:1cd351b933797888a29753afe52999160d9858bcd45beb71795dc55800968359",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
-        "approvedAt": "2026-11-15",
-        "contentHash": "sha256:3e4b472c09d69e216c8eb27a2345fb3f77bbdc1a6937e5eca06f7693bce11afd"
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:1cd351b933797888a29753afe52999160d9858bcd45beb71795dc55800968359"
       },
       "reviewedBy": null
     },
@@ -768,12 +768,12 @@
           "status": "live"
         }
       ],
-      "contentHash": "sha256:d117fc6e2575e3fcf25106e99b0d730ea1681aa42c610f8951fa6232a22ec958",
+      "contentHash": "sha256:f8f7b43d21b5dc37917f1e0a5a82afb792888b9fef26cf2da0c57d8af8818dd0",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
-        "approvedAt": "2026-11-15",
-        "contentHash": "sha256:caf383726e8eddebb67e42423f6ffb8f96673b3ff9133ff4c548b0e31d1966ec"
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:5717929f5d49b75e24b93088cdb4efa01ab033ed2143c306862d507262da1bf8"
       },
       "reviewedBy": null
     },
@@ -790,6 +790,39 @@
       "reviewedBy": null
     },
     {
+      "pageId": "help",
+      "path": "/help",
+      "family": "core",
+      "title": "Help Centre - Peakhour",
+      "editorialStatus": "published",
+      "devUrl": "https://dev.peakhour.ai/help",
+      "claims": [
+        {
+          "id": "commerce.ai_shopping_assistant.answers_from_catalogue",
+          "text": "Answers shoppers from your real catalogue, inside Shopify.",
+          "status": "live"
+        },
+        {
+          "id": "content.brand_voice.learns_your_voice",
+          "text": "Peakhour learns how your brand writes from your existing posts, per channel, uses that voice when drafting, and keeps adjusting from what you approve or reject.",
+          "status": "live"
+        },
+        {
+          "id": "presence.gbp_management.prepare_and_approve",
+          "text": "Prepare changes to your Google Business Profile hours, details, photos and posts, and nothing is sent to Google until an admin on your team approves it.",
+          "status": "beta"
+        }
+      ],
+      "contentHash": "sha256:b6495576ab3121ec0f8a47fd83a12a08ab76198ce3d5e2fb3d0b2c32db7e7fda",
+      "approval": {
+        "source": "placeholder",
+        "reviewer": "owner",
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:b6495576ab3121ec0f8a47fd83a12a08ab76198ce3d5e2fb3d0b2c32db7e7fda"
+      },
+      "reviewedBy": null
+    },
+    {
       "pageId": "home",
       "path": "/",
       "family": "core",
@@ -797,12 +830,12 @@
       "editorialStatus": "published",
       "devUrl": "https://dev.peakhour.ai/",
       "claims": [],
-      "contentHash": "sha256:8ea59b2041d4f541244fda1b6124b5a8195fff03a70e9d9332ecf9008f7cda34",
+      "contentHash": "sha256:02549be857b9fedc8f58a772efd5540de66b3233ab1f0bece7f105b0fe42895c",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
-        "approvedAt": "2026-11-15",
-        "contentHash": "sha256:8ea59b2041d4f541244fda1b6124b5a8195fff03a70e9d9332ecf9008f7cda34"
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:02549be857b9fedc8f58a772efd5540de66b3233ab1f0bece7f105b0fe42895c"
       },
       "reviewedBy": null
     },
@@ -1070,7 +1103,7 @@
           "status": "live"
         }
       ],
-      "contentHash": "sha256:ee3cef53fe8701feef05f0481f14e6fdebdf6525c65b6c18658d1de1938e0bb8",
+      "contentHash": "sha256:a73e91e88b86336d885c37984464b2b80f943dbbd0c1b7395eff97974821eb81",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
@@ -1284,12 +1317,12 @@
           "status": "beta"
         }
       ],
-      "contentHash": "sha256:519c0ac229edaad39a1da0f317befa0ca2c163ebd2b7076fe8596b522a6b80c2",
+      "contentHash": "sha256:e4f8e22b0d1b39b4fcf06ae137bc83e3f259d493472b95e7f2d2a31406e08a3e",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
-        "approvedAt": "2026-11-15",
-        "contentHash": "sha256:519c0ac229edaad39a1da0f317befa0ca2c163ebd2b7076fe8596b522a6b80c2"
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:e4f8e22b0d1b39b4fcf06ae137bc83e3f259d493472b95e7f2d2a31406e08a3e"
       },
       "reviewedBy": null
     },
@@ -6322,12 +6355,12 @@
           "status": "live"
         }
       ],
-      "contentHash": "sha256:2f2b92bec60060bf0b3d2951aeb0ae2f1f0750427d072db35c400b15a269595d",
+      "contentHash": "sha256:486dd23618ee11f7aa17d63c8b312b10081d4c808bbd96584bb9bdb42c9e9ccc",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
-        "approvedAt": "2026-11-15",
-        "contentHash": "sha256:2f2b92bec60060bf0b3d2951aeb0ae2f1f0750427d072db35c400b15a269595d"
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:486dd23618ee11f7aa17d63c8b312b10081d4c808bbd96584bb9bdb42c9e9ccc"
       },
       "reviewedBy": null
     },

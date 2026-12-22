@@ -369,7 +369,7 @@ export function WordsWorkspace({ view }: { view: CreativeView }) {
   const write = () => {
     setRefusal(undefined);
     press.mutate(
-      { id, kind: phase === "failed" ? "previews" : "more", count: view.brief.count, receipts: receiptsOf(quote.quote) },
+      { id, kind: phase === "failed" ? "previews" : "more", ...(phase === "failed" ? { count: view.brief.count } : {}), receipts: receiptsOf(quote.quote) },
       {
         onSuccess: () => toast.success(W.moreStarted),
         onError: (e) => {

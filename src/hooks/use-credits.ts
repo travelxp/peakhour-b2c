@@ -1,7 +1,8 @@
 "use client";
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import type { PeaksWindowData } from "@/lib/peaks-window";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import type { ChargePage } from "@/lib/charge-record";
 
@@ -9,6 +10,9 @@ import type { ChargePage } from "@/lib/charge-record";
 
 export type MeteredBalance = {
   unlimited: false;
+  /** `"no_plan"`: the business holds no active plan (no plan, trial ended, cancelled, the store ended it). Nothing is spendable; bought Peaks are kept but not
+   *  spendable until a plan is active. Absent on every other balance, and on an api that predates it. */
+  state?: "no_plan";
   plan: string;
   metric: string;
   hardCap: number;
@@ -25,8 +29,9 @@ export type MeteredBalance = {
    *  Read this to render a pause; never re-derive it from the numbers. */
   blocked: boolean;
   remaining: number;
-  windowStartAt: string;
-  resetAt: string;
+  /** Absent for `state: "no_plan"` (there is no wallet window). Never read them without a guard. */
+  windowStartAt?: string;
+  resetAt?: string;
   boostAddonKey: string | null;
   /** Depleting Peaks bought as a top-up pack. Durable — NOT part of the
    *  rolling window, and consumed only once the window allowance is spent.
@@ -44,6 +49,13 @@ export type MeteredBalance = {
 };
 
 export type CreditsBalance = { unlimited: true; plan: string } | MeteredBalance;
+
+/** True when the api says the business has no active plan (balance `state: "no_plan"`). */
+export function isNoPlan(balance: CreditsBalance | undefined): boolean {
+  return !!balance && !balance.unlimited && balance.state === "no_plan";
+}
+
+export { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 
 export interface RateCardUseCase {
   useCase: string;
@@ -226,4 +238,38 @@ export function useCreditCharges() {
     enabled: isAuthenticated && !!org?._id,
     staleTime: 60_000,
   });
+}
+
+/**
+ * Peaks used in a window of the business's own calendar days, by day and by pillar, with the window before it
+ * (`GET /v1/dashboard/credits/window`). The business's zone is sent so a day starts and ends where the business's does.
+ */
+export function useCreditsWindow(win: { from: string; to: string; compare: boolean; zone: string; ready: boolean }) {
+  const { isAuthenticated, org } = useAuth();
+  const qc = useQueryClient();
+  return useQuery<PeaksWindowData>({
+    queryKey: [CREDITS_KEY, "window", org?._id ?? null, win.from, win.to, win.compare, win.zone],
+    queryFn: async () => {
+      const r = await api.get<PeaksWindowData>("/v1/dashboard/credits/window", { from: win.from, to: win.to, tz: win.zone, compare: win.compare ? "1" : "0" });
+      // what the api says it keeps and reads, for the picker in the page header (which has no window data of its own)
+      if (r.retentionFrom || r.maxWindowDays) qc.setQueryData(WINDOW_LIMITS_KEY, { minDate: r.retentionFrom, maxDays: r.maxWindowDays } satisfies WindowLimits);
+      return r;
+    },
+    enabled: isAuthenticated && !!org?._id && win.ready,
+    staleTime: 60_000,
+    // a window the api refuses (400: older than its history, longer than it reads) is not going to work the next time
+    retry: (n, e) => !(e instanceof ApiError && e.status === 400) && n < 2,
+  });
+}
+
+const WINDOW_LIMITS_KEY = [CREDITS_KEY, "window-limits"] as const;
+export interface WindowLimits {
+  /** The oldest day a window may start on. */
+  minDate?: string;
+  /** The longest window, in days. */
+  maxDays?: number;
+}
+/** What the api last said a Peaks window may be (from its answer, not a number of ours); empty until the first answer. */
+export function useCreditsWindowLimits(): WindowLimits {
+  return useQuery<WindowLimits>({ queryKey: WINDOW_LIMITS_KEY, queryFn: async () => ({}), enabled: false, staleTime: Infinity }).data ?? {};
 }

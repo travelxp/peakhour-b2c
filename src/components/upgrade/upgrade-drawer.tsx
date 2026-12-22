@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Sparkles, Mail, Loader2, Check, Share2 } from "lucide-react";
@@ -108,6 +109,7 @@ export function UpgradeDrawer(props: UpgradeDrawerProps) {
     integrationKey,
   } = props;
   const { user } = useAuth();
+  const roleNote = useRoleNote("manage", "buy a plan");
 
   // Local form state — kept inside the drawer so closing-and-reopening
   // resets the form. Authenticated callers see their email auto-filled.
@@ -382,7 +384,8 @@ export function UpgradeDrawer(props: UpgradeDrawerProps) {
               </Button>
               <Button
                 onClick={mode === "checkout" ? submitCheckout : submitWaitlist}
-                disabled={submitting || !!checkoutResult || (mode === "checkout" && !tier)}
+                disabled={submitting || !!checkoutResult || (mode === "checkout" && !tier) || (mode === "checkout" && roleNote !== null)}
+                title={mode === "checkout" ? (roleNote ?? undefined) : undefined}
               >
                 {submitting ? (
                   <>

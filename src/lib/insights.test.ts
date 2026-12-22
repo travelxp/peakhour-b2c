@@ -18,7 +18,8 @@ import {
   expiredNote,
   insightFilterFromParam,
   insightFilterFromSearch,
-  insightsBadge,
+  leftoverGaps,
+  needsChipCount,
   insightsHref,
   insightsState,
   itemsForFilter,
@@ -104,18 +105,27 @@ describe("filtering and counts", () => {
     expect(chipCount({ items, needsAction: 7 }, "missing_info")).toBe(1);
     expect(chipCount({ items, needsAction: 7 }, "top_question")).toBe(1);
   });
-  it("the tab badge is needsAction, and nothing at zero or while unknown", () => {
-    expect(insightsBadge(response(items, { needsAction: 4 }))).toBe(4);
-    expect(insightsBadge(response(items, { needsAction: 0 }))).toBe(0);
-    expect(insightsBadge(undefined)).toBe(0);
-    expect(insightsBadge({ nonsense: true })).toBe(0);
+  it("the Needs count is the topics that need an answer plus ONE for the Knowledge row, with the api's leftover and no subtraction here", () => {
+    const open = (key: string, type: Insight["type"], over: Partial<Insight> = {}) => item({ key, type, status: "open", ...over });
+    const items = [open("a", "missing_product_info"), open("b", "missing_store_info", { knowledgeRequestId: "r1" }), open("c", "missing_store_info"), open("d", "top_question")];
+    // chip topics: a and b; the api says 2 questions have no topic
+    expect(needsChipCount(response(items, { knowledgeGaps: { count: 3, dismissible: false, leftover: 2 } }))).toBe(2 + 1);
+    expect(needsChipCount(response(items, { knowledgeGaps: { count: 3, dismissible: false, leftover: 0 } }))).toBe(2);
+    // three chats on ONE listed topic: the api's leftover is 0, so there is no phantom row (taking one topic off 3 would have left 2)
+    const three = response([open("b", "missing_store_info", { knowledgeRequestId: "r1" })], { knowledgeGaps: { count: 3, dismissible: false, leftover: 0 }, needsAction: 1 });
+    expect(leftoverGaps(three)).toBe(0);
+    expect(needsChipCount(three)).toBe(1);
+    expect(needsChipCount(three)).toBe(three.needsAction);
+    // an api that sends no leftover is taken at its count, never reduced here
+    expect(leftoverGaps(response([], { knowledgeGaps: { count: 3, dismissible: false } }))).toBe(3);
+    expect(needsChipCount(response([], { knowledgeGaps: { count: 0, dismissible: false } }))).toBe(0);
   });
 });
 
 describe("actionFor: the primary action by nextStep.kind", () => {
   const shop = "table-story.myshopify.com";
   it("knowledge goes to the Knowledge base", () => {
-    expect(actionFor(item(), shop)).toEqual({ kind: "link", label: "Add shipping details", href: "/dashboard/commerce/knowledge", external: false });
+    expect(actionFor(item(), shop)).toEqual({ kind: "link", label: "Add shipping details", href: "/dashboard/commerce/assistant?tab=knowledge", external: false });
   });
   it("product kinds use the admin allow-list and the store's own handle", () => {
     const a = actionFor(item({ nextStep: { label: "Open the product", kind: "product", adminPath: "/products/7002" } }), shop);
@@ -149,7 +159,7 @@ describe("SA-16: destinations, the second option, impact and priority", () => {
   });
   it("the second option follows the same rules as the first", () => {
     expect(secondActionFor(item({ secondStep: { label: "Read", kind: "conversations" } }), shop)).toMatchObject({ kind: "conversations" });
-    expect(secondActionFor(item({ secondStep: { label: "Add it", kind: "knowledge" } }), shop)).toMatchObject({ kind: "link", href: "/dashboard/commerce/knowledge" });
+    expect(secondActionFor(item({ secondStep: { label: "Add it", kind: "knowledge" } }), shop)).toMatchObject({ kind: "link", href: "/dashboard/commerce/assistant?tab=knowledge" });
     expect(secondActionFor(item(), shop)).toEqual({ kind: "none" });
   });
   it("the impact line is the api's, with the window; an older api falls back to asks and shopper-days", () => {
@@ -202,8 +212,8 @@ describe("the topic filter", () => {
 
 describe("addresses and lines", () => {
   it("insightsHref leaves the default chip out", () => {
-    expect(insightsHref()).toBe("/dashboard/inbox?tab=insights");
-    expect(insightsHref("missing_info")).toBe("/dashboard/inbox?tab=insights&type=missing_info");
+    expect(insightsHref()).toBe("/dashboard/inbox/asks");
+    expect(insightsHref("missing_info")).toBe("/dashboard/inbox/asks?type=missing_info");
   });
   it("countLine names asks and shopper-days", () => {
     expect(countLine({ count: 14, shopperDays: 6 }, 30)).toBe("Asked 14 times on 6 shopper-days, last 30 days");
@@ -255,7 +265,7 @@ describe("insightsState: a failed read is never an empty list", () => {
 
 describe("the knowledge-gap row (AX-A6)", () => {
   it("is one row with the api's count, singular for one, none for zero or an older api", () => {
-    expect(knowledgeGapsRow({ knowledgeGaps: { count: 4, dismissible: false } })).toEqual({ label: "4 questions to answer", href: "/dashboard/commerce/knowledge" });
+    expect(knowledgeGapsRow({ knowledgeGaps: { count: 4, dismissible: false } })).toEqual({ label: "4 questions to answer", href: "/dashboard/commerce/assistant?tab=confirm" });
     expect(knowledgeGapsRow({ knowledgeGaps: { count: 1, dismissible: false } })?.label).toBe("1 question to answer");
     expect(knowledgeGapsRow({ knowledgeGaps: { count: 0, dismissible: false } })).toBeNull();
     expect(knowledgeGapsRow({} as never)).toBeNull();

@@ -16,6 +16,10 @@ export interface TrendSeries {
   label: string;
   /** CSS color (defaults to the primary chart token). */
   color?: string;
+  /** A comparison series (the prior window): dashed line, no fill. */
+  dashed?: boolean;
+  /** Mark the last point with a dot (the Console's "where you are now"). */
+  markLast?: boolean;
 }
 
 /**
@@ -77,7 +81,7 @@ export function TrendChart({
     <ChartContainer config={config} className="aspect-auto w-full" style={{ height }}>
       <AreaChart data={data} margin={{ left: 4, right: 8, top: 8, bottom: 0 }}>
         <defs>
-          {series.map((s) => (
+          {series.filter((s) => !s.dashed).map((s) => (
             <linearGradient key={s.key} id={`${gradPrefix}-fill-${s.key}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%" stopColor={`var(--color-${s.key})`} stopOpacity={0.28} />
               <stop offset="95%" stopColor={`var(--color-${s.key})`} stopOpacity={0.04} />
@@ -110,9 +114,19 @@ export function TrendChart({
             dataKey={s.key}
             type="monotone"
             stroke={`var(--color-${s.key})`}
-            strokeWidth={2}
-            fill={`url(#${gradPrefix}-fill-${s.key})`}
-            dot={false}
+            strokeWidth={s.dashed ? 1.5 : 2}
+            strokeDasharray={s.dashed ? "5 4" : undefined}
+            fill={s.dashed ? "none" : `url(#${gradPrefix}-fill-${s.key})`}
+            dot={
+              s.markLast
+                ? (p: { cx?: number; cy?: number; index?: number; key?: React.Key | null }) =>
+                    p.index === data.length - 1 && p.cx !== undefined && p.cy !== undefined ? (
+                      <circle key={p.key ?? "last"} cx={p.cx} cy={p.cy} r={4} fill={`var(--color-${s.key})`} stroke="var(--card)" strokeWidth={2} />
+                    ) : (
+                      <g key={p.key ?? p.index} />
+                    )
+                : false
+            }
             isAnimationActive={false}
           />
         ))}

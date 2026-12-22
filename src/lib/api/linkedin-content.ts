@@ -165,6 +165,11 @@ export interface RewriteHookResponse {
  * `GET /v1/linkedin/content/voice-card` — audit fields + internal signals
  * stripped server-side; this is exactly what the panel needs.
  */
+/** What `POST /v1/linkedin/content/voice-card/generate` answers when it was not refused. */
+export type LearnVoiceResult =
+  | { outcome: "learned"; version: number; generatedFrom: number; lastGeneratedAt: string }
+  | { outcome: "too_few_posts"; minPosts: number };
+
 export interface LinkedInVoiceCard {
   voice: {
     perspective: "first_person_singular" | "first_person_plural" | "third_person";
@@ -294,15 +299,6 @@ export interface EngagersResponse {
   totalMentions?: number;
 }
 
-/** Shared TanStack Query cache key for the LinkedIn suggested-drafts
- *  surface. Producer: `onboarding/launch/page.tsx` writes the
- *  generate-from-profile response via `queryClient.setQueryData`.
- *  Consumer: `SuggestedDraftsPanel` on the LinkedIn dashboard reads
- *  from the same key. Lives in the api-client module so both
- *  consumers reach a neutral location (not a Next.js `_components`
- *  private folder). */
-export const SUGGESTED_DRAFTS_QUERY_KEY = ["linkedin-suggested-drafts"] as const;
-
 /** One per-category finding from the content-policy classifier. */
 export interface PolicyFinding {
   category: string;
@@ -362,6 +358,13 @@ export const linkedInContentApi = {
   voiceCard: () =>
     api.get<LinkedInVoiceCard>("/v1/linkedin/content/voice-card"),
 
+  /**
+   * "Learn my voice again": re-read the business's published LinkedIn posts and write a new voice card, now. A CHARGED TASK the api gates itself
+   * (no receipt is sent): a refusal, too few posts and a failed run charge nothing; one successful run is one charge. Editor or above. One run at a
+   * time per business (409 ALREADY_RUNNING).
+   */
+  learnVoice: () => api.post<LearnVoiceResult>("/v1/linkedin/content/voice-card/generate"),
+
   /** AQS-ranked recent engagers for the active business. Server returns
    *  an empty `engagers` array (not 404) when no comments have been
    *  ingested yet, so the panel renders an empty state instead of an
@@ -389,19 +392,6 @@ export const linkedInContentApi = {
   orgLookup: (vanityName: string) =>
     api.get<{ organizations: LinkedInOrgLookupResult[] }>(
       `/v1/linkedin/content/org-lookup?vanityName=${encodeURIComponent(vanityName)}`,
-    ),
-
-  /** Generate N initial LinkedIn post drafts grounded in the active
-   *  business's profile + voice card + cohort archetype. Persists each
-   *  as a cnt_drafts row server-side and returns them in the response.
-   *  Fires only when the merchant presses "Draft posts from my profile"
-   *  (never on its own: it uses Peaks). Server clamps count to
-   *  [1, 10]; defaults to 5 when omitted. */
-  generateFromProfile: (count?: number) =>
-    api.post<GenerateFromProfileResponse>(
-      "/v1/linkedin/content/generate-from-profile",
-      count !== undefined ? { count } : {},
-      newActionKey(),
     ),
 
   /** Boost-this-post candidates. Read-only ranking of the business's
@@ -986,43 +976,6 @@ export interface LinkedInFeedResponse {
   nextCursor: string | null;
 }
 
-/** One generated LinkedIn post draft returned by `generateFromProfile`.
- *  Mirrors the api's response shape exactly — `draftId` is the
- *  cnt_drafts._id the server inserted. A future drafts-list endpoint
- *  will let the b2c re-fetch persisted drafts after the in-memory
- *  cache clears (page refresh); for now the panel only surfaces drafts
- *  during the session in which they were generated. */
-export interface SuggestedDraft {
-  /** ObjectId hex of the cnt_drafts row the server persisted. */
-  draftId: string;
-  /** First 1-3 lines of the post (above the See-more cut). */
-  hook: string;
-  /** Remainder of the post body. */
-  body: string;
-  /** Generator-picked angle — narrow enum on the server. */
-  angle:
-    | "industry_insight"
-    | "customer_story"
-    | "thought_leadership"
-    | "product_or_service_highlight"
-    | "behind_the_scenes"
-    | "trend_observation"
-    | "founder_personal"
-    | "data_point"
-    | "lessons_learned"
-    | "how_to_practical";
-  /** Optional audience segment from the business's taxonomy this post
-   *  was tuned for. Surface in a card subtitle when present. */
-  audienceSegment?: string;
-  /** Optional CTA the generator suggests appending. Kept out of body
-   *  so the user can pick whether to include it without re-editing. */
-  suggestedCta?: string;
-  /** One-sentence reason the post fits — surfaces in a hover/tooltip. */
-  rationale: string;
-  /** Full Hook DNA score for the post's hook. */
-  hookScore: HookScore;
-}
-
 /** One boost-this-post candidate returned by `boostCandidates`. Mirrors
  *  the api's response shape exactly. Surfaces the composite score, the
  *  four component breakdowns, the raw signals (likes/comments/shares,
@@ -1075,16 +1028,3 @@ export interface BoostCandidatesResponse {
   };
 }
 
-export interface GenerateFromProfileResponse {
-  posts: SuggestedDraft[];
-  metadata: {
-    usedVoiceCard: boolean;
-    voiceCardVersion?: number;
-    /** Cohort IDs the business is currently matched to. Each post's
-     *  hookScore.archetypeMatch.cohortId tells which one Tier B
-     *  actually used for THAT post (may differ across posts in the
-     *  batch). */
-    businessCohortIds: string[];
-    usedBusinessContext: boolean;
-  };
-}

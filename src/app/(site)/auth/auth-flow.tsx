@@ -1,5 +1,6 @@
 "use client";
 
+import { safeReturnTo } from "@/lib/safe-return-to";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Clock, Mail, ShieldAlert, Sparkles } from "lucide-react";
@@ -7,13 +8,10 @@ import { useSearchParams } from "next/navigation";
 import { useIsomorphicLayoutEffect } from "@/hooks/use-isomorphic-layout-effect";
 import { sendMagicLink } from "@/lib/auth";
 import { PasswordSignIn } from "./password-signin";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { api, ApiError } from "@/lib/api";
 import { SITE } from "@/lib/utils";
 import type { PlatformSignupMode } from "@/lib/catalog";
-import { FlowButton, FlowCard, FlowHead, FlowNotice, flowLink } from "@/components/marketing/flow/flow-kit";
-import { eyebrowCls } from "@/components/marketing/seo/styles";
+import { KitAuthCard, KitAuthHead, KitNotice } from "@/components/concept/kit/kit-auth";
 import { PANEL_BETA, PANEL_HEADLINE, PANEL_LIVE, signupTicks, type PanelItem } from "./auth-copy";
 
 // Bounded length + char set so a tampered link can't smuggle arbitrary strings
@@ -78,23 +76,6 @@ const INTENT_COPY: Record<string, { eyebrow: string; title: string; subtitle: st
   },
 };
 
-// Space Grotesk is the numeric face across the marketing surface (Peaks
-// balances, prices). Applied inline via the CSS variable, matching how
-// /pricing and /peaks already reach for it — there's no Tailwind utility
-// mapped to --font-space-grotesk in globals.css.
-const NUMERIC_FONT = { fontFamily: "var(--font-space-grotesk)" } as const;
-
-/**
- * The panel's pillar dots. The colours are the --daylight-dot-* tokens (globals.css); a full class string per key so
- * Tailwind sees each one.
- */
-const DOT: Record<PanelItem["dot"], string> = {
-  commerce: "bg-[var(--daylight-dot-commerce)]",
-  content: "bg-[var(--daylight-dot-content)]",
-  growth: "bg-[var(--daylight-dot-growth)]",
-  presence: "bg-[var(--daylight-dot-presence)]",
-};
-
 /**
  * Which outcome card a status renders, or null while the form is showing.
  *
@@ -127,12 +108,7 @@ function outcomeOf(status: Status): OutcomeBranch {
 /** The email an outcome card refers to, set in the numeric face. */
 function EmailChip({ email }: { email: string }) {
   return (
-    <p
-      className="break-all rounded-xl bg-muted px-3.5 py-2.5 text-sm font-semibold"
-      style={NUMERIC_FONT}
-    >
-      {email}
-    </p>
+    <p className="kit-email">{email}</p>
   );
 }
 
@@ -194,9 +170,7 @@ export function AuthFlow({
     // Same-origin relative only: single leading slash, no protocol-relative
     // form (// or /\ — browsers normalize backslash to slash). The server and
     // the verify page re-validate; this just avoids forwarding a doomed value.
-    return raw && raw.startsWith("/") && !raw.startsWith("//") && !raw.includes("\\")
-      ? raw
-      : null;
+    return safeReturnTo(raw);
   })();
   // When `next` is the store-claim page, lift the store+token so the magic-link
   // request can admit a brand-new merchant email through the pre-launch gate
@@ -478,37 +452,34 @@ export function AuthFlow({
   }
 
   return (
-    <div className="flex flex-1 flex-col lg:flex-row">
+    <div className="kit-auth-grid">
       {/* ---------------------------------------------------------------
-          Left — what Peakhour does, on the Daylight hero tint. Every line
-          is an approved claim (auth-copy.ts), the beta ones say so, and
-          nothing here is a number or a made-up status.
+          Left — what Peakhour does. Every line is an approved claim
+          (auth-copy.ts), the beta ones say so, and nothing here is a number
+          or a made-up status.
           Hidden below lg, where the form column is the whole page; there
-          the same cards follow the form in a compact lg:hidden section.
+          the same cards follow the form in a compact section.
          --------------------------------------------------------------- */}
-      <section
-        aria-label="What Peakhour does"
-        className="hidden flex-col justify-center gap-7 bg-[var(--daylight-hero)] px-10 py-12 lg:flex lg:w-1/2 xl:w-[52%] xl:px-16"
-      >
-        <div className="mx-auto w-full max-w-xl">
-          <p className={eyebrowCls}>What Peakhour does</p>
+      <section aria-label="What Peakhour does" className="kit-auth-side">
+        <div className="kit-auth-side-in">
+          <p className="kick">What Peakhour does</p>
           {/* Deliberately not a heading: this panel disappears below lg, so an
               h1 here would leave small screens with no h1 at all. The state
               heading in the form column is the h1 at every breakpoint. */}
-          <p className="mt-3 text-4xl font-extrabold leading-[1.05] tracking-[-0.035em] text-balance xl:text-[2.75rem]">
+          <p className="kit-auth-hl">
             {PANEL_HEADLINE.lead}
-            <span className="daylight-mark">{PANEL_HEADLINE.mark}</span>
+            <span className="kit-mark">{PANEL_HEADLINE.mark}</span>
             {PANEL_HEADLINE.tail}
           </p>
 
-          <ul role="list" className="mt-8 grid gap-3">
+          <ul role="list" className="kit-auth-list">
             {PANEL_LIVE.map((item) => (
               <PanelRow key={item.name} item={item} />
             ))}
           </ul>
 
-          <p className={`${eyebrowCls} mt-8`}>In beta</p>
-          <ul role="list" className="mt-3 grid gap-3">
+          <p className="kick kit-auth-sub-k">In beta</p>
+          <ul role="list" className="kit-auth-list">
             {PANEL_BETA.map((item) => (
               <PanelRow key={item.name} item={item} />
             ))}
@@ -519,17 +490,11 @@ export function AuthFlow({
       {/* ---------------------------------------------------------------
           Right — the form column.
          --------------------------------------------------------------- */}
-      <div className="flex flex-1 flex-col">
+      <div className="kit-auth-col">
         {referralCode ? (
-          <div
-            role="status"
-            // Measured: at 375×553 (iPhone SE with the browser bars showing)
-            // this banner was the one thing tipping /auth into scrolling. The
-            // tighter padding and type keep it to a single line there.
-            className="border-b bg-brand-soft px-4 py-2.5 text-xs font-medium text-brand-ink sm:px-8 sm:py-3 sm:text-sm"
-          >
-            <div className="mx-auto flex max-w-md items-center gap-2">
-              <Sparkles className="size-4 shrink-0" aria-hidden />
+          <div role="status" className="kit-auth-ref">
+            <div>
+              <Sparkles aria-hidden width={16} height={16} />
               {/* Says only what the ?ref= flow actually does — the code credits
                   the inviter on signup. Don't promise the invitee a bonus we
                   don't grant. */}
@@ -538,62 +503,54 @@ export function AuthFlow({
           </div>
         ) : null}
 
-        {/* Vertical padding steps up only once there's room for it. At mobile
-            widths the panel is hidden, so this column is the whole page and
-            desktop-sized padding was pushing it past the viewport. */}
-        <div className="flex flex-1 items-start justify-center px-4 py-6 sm:items-center sm:px-8 sm:py-12">
+        <div className="kit-auth-main">
           {status.kind === "waitlisted" ? (
-            <FlowCard className="max-w-md">
-              <FlowHead icon={Clock} title="You’re on the waitlist" headingRef={outcomeHeadingRef} tabIndex={-1}>
+            <KitAuthCard>
+              <KitAuthHead icon={Clock} title="You’re on the waitlist" headingRef={outcomeHeadingRef} tabIndex={-1}>
                 We&rsquo;re approving launch partners in batches. We&rsquo;ll email
                 your sign-in link when yours is ready, so you don&rsquo;t need to
                 check back.
-              </FlowHead>
-              <div className="mt-5">
-                <EmailChip email={status.email} />
+              </KitAuthHead>
+              <EmailChip email={status.email} />
+              <div className="kit-auth-actions">
+                <button type="button" className="btn ln" onClick={handleReset}>
+                  Use a different email
+                </button>
               </div>
-              <FlowButton type="button" variant="ghost" className="mt-4" onClick={handleReset}>
-                Use a different email
-              </FlowButton>
-            </FlowCard>
+            </KitAuthCard>
           ) : status.kind === "notEligible" ? (
-            <FlowCard className="max-w-md">
-              <FlowHead icon={ShieldAlert} title="This email isn’t on the list yet" headingRef={outcomeHeadingRef} tabIndex={-1}>
+            <KitAuthCard>
+              <KitAuthHead icon={ShieldAlert} title="This email isn’t on the list yet" headingRef={outcomeHeadingRef} tabIndex={-1}>
                 Peakhour is invite-only for now. Apply as a launch partner and
                 our team will get in touch about early access and hands-on setup.
-              </FlowHead>
-              <div className="mt-5">
-                <EmailChip email={status.email} />
-              </div>
-              <div className="mt-4 flex flex-col gap-2 sm:gap-2.5">
-                <FlowButton asChild>
-                  <Link href="/launch-partner">
-                    Apply as a launch partner
-                    <ArrowRight className="size-4" aria-hidden />
-                  </Link>
-                </FlowButton>
-                <FlowButton type="button" variant="ghost" onClick={handleReset}>
+              </KitAuthHead>
+              <EmailChip email={status.email} />
+              <div className="kit-auth-actions">
+                <Link href="/launch-partner" className="btn dk">
+                  Apply as a launch partner
+                  <ArrowRight aria-hidden width={16} height={16} />
+                </Link>
+                <button type="button" className="btn ln" onClick={handleReset}>
                   Use a different email
-                </FlowButton>
+                </button>
               </div>
-            </FlowCard>
+            </KitAuthCard>
           ) : isCoolingDown ? (
-            <div className="w-full max-w-md space-y-4">
-              <FlowCard>
-                <FlowHead icon={Mail} title="Your link is on its way" headingRef={outcomeHeadingRef} tabIndex={-1}>
+            <div className="kit-auth-stack">
+              <KitAuthCard>
+                <KitAuthHead icon={Mail} title="Your link is on its way" headingRef={outcomeHeadingRef} tabIndex={-1}>
                   Open it within 15 minutes to sign in.
-                </FlowHead>
-                <div className="mt-5">
-                  <EmailChip email={status.email} />
-                </div>
+                </KitAuthHead>
+                <EmailChip email={status.email} />
                 {status.kind === "sent" && status.resendError && (
-                  <FlowNotice tone="bad" role="alert" className="mt-4">
+                  <KitNotice tone="bad" role="alert">
                     {status.resendError}
-                  </FlowNotice>
+                  </KitNotice>
                 )}
-                <div className="mt-4 flex flex-col gap-2 sm:gap-2.5">
-                  <FlowButton
+                <div className="kit-auth-actions">
+                  <button
                     type="button"
+                    className="btn dk"
                     // aria-disabled, not disabled: a disabled element is blurred
                     // by the browser, so pressing Resend would throw focus to
                     // <body> and the live region below would announce into
@@ -620,7 +577,7 @@ export function AuthFlow({
                         the label stable lets the visible text BE the name, and
                         the remaining seconds live in their own line below. */}
                     {status.kind === "resending" ? "Resending…" : "Resend link"}
-                  </FlowButton>
+                  </button>
                   {/* Static, NOT a live region: tabbing onto a dimmed button
                       and hearing only "Resend link, unavailable" — with no
                       reason and no idea for how long — is worse than the
@@ -635,7 +592,7 @@ export function AuthFlow({
                     // aria-hidden: this ticks once a second and is a visual
                     // convenience. The live region below is what tells a
                     // screen-reader user when the wait is over.
-                    <p aria-hidden className="text-center text-xs text-muted-foreground">
+                    <p aria-hidden className="kit-auth-note">
                       You can resend in {cooldownSecondsLeft}s
                     </p>
                   )}
@@ -651,45 +608,39 @@ export function AuthFlow({
                         ? resendNotice
                         : "You can resend the sign-in link now."}
                   </span>
-                  <FlowButton type="button" variant="ghost" onClick={handleReset}>
+                  <button type="button" className="btn ln" onClick={handleReset}>
                     Use a different email
-                  </FlowButton>
+                  </button>
                 </div>
-              </FlowCard>
-              <p className="text-center text-xs text-muted-foreground">
-                Nothing yet? Check spam, or add{" "}
-                <span className="font-semibold text-foreground">
-                  {SITE.contactGeneral}
-                </span>{" "}
-                to your contacts.
+              </KitAuthCard>
+              <p className="kit-auth-note">
+                Nothing yet? Check spam, or add <strong>{SITE.contactGeneral}</strong> to your contacts.
               </p>
             </div>
           ) : (
-            <div className="w-full max-w-md">
-              <p className={eyebrowCls}>{intentCopy?.eyebrow ?? "Sign in"}</p>
-              <h1 className="mt-3 text-[1.9rem] font-extrabold leading-[1.06] tracking-[-0.035em] text-balance sm:text-4xl">
+            <KitAuthCard>
+              <p className="kick">{intentCopy?.eyebrow ?? "Sign in"}</p>
+              <h1>
                 {intentCopy?.title ?? (
                   <>
-                    Sign in with <span className="daylight-mark">a link</span> to your email.
+                    Sign in with <span className="kit-mark">a link</span> to your email.
                   </>
                 )}
               </h1>
-              <p className="mt-3 text-[15px] text-muted-foreground sm:text-base">
+              <p className="kit-auth-lede">
                 {intentCopy?.subtitle ??
                   "We’ll email you a link that signs you in. New here? The same link creates your account."}
               </p>
 
-              <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3 sm:mt-7 sm:gap-4">
+              <form onSubmit={handleSubmit} className="kit-form">
                 {status.kind === "error" && (
-                  <FlowNotice tone="bad" role="alert">
+                  <KitNotice tone="bad" role="alert">
                     {status.message}
-                  </FlowNotice>
+                  </KitNotice>
                 )}
-                <div className="space-y-2">
-                  <Label htmlFor="email" className="font-bold">
-                    Work email
-                  </Label>
-                  <Input
+                <div className="kit-field">
+                  <label htmlFor="email">Work email</label>
+                  <input
                     id="email"
                     type="email"
                     placeholder="you@yourbusiness.com"
@@ -698,11 +649,12 @@ export function AuthFlow({
                     required
                     autoComplete="email"
                     autoFocus
-                    className="h-12 rounded-xl bg-card text-base"
+                    className="kit-in"
                   />
                 </div>
-                <FlowButton
+                <button
                   type="submit"
+                  className="btn dk"
                   // aria-disabled for the same reason as Resend above: a real
                   // `disabled` is blurred by the browser, so the primary path —
                   // which every visitor takes and few ever leave — would throw
@@ -716,10 +668,10 @@ export function AuthFlow({
                   ) : (
                     <>
                       Email me a sign-in link
-                      <ArrowRight className="size-4" aria-hidden />
+                      <ArrowRight aria-hidden width={16} height={16} />
                     </>
                   )}
-                </FlowButton>
+                </button>
               </form>
 
               {/* ★Dev-only, decided by the API and resolved server-side in
@@ -734,38 +686,31 @@ export function AuthFlow({
                   production regardless. */}
               <PasswordSignIn available={passwordSignIn} next={next} />
 
-              <ul role="list" className="mt-4 flex flex-wrap justify-center gap-x-3.5 gap-y-1.5 text-xs text-muted-foreground sm:mt-6 sm:gap-x-4 sm:text-sm">
+              <ul role="list" className="kit-auth-ticks">
                 {signupTicks(trialDays, isPreLaunch, trialSignupMode).map((tick) => (
-                  <li key={tick} className="flex items-center gap-1.5">
-                    <Check className="size-3.5 shrink-0 text-brand-strong" strokeWidth={3} aria-hidden />
+                  <li key={tick}>
+                    <Check aria-hidden width={14} height={14} strokeWidth={3} />
                     {tick}
                   </li>
                 ))}
               </ul>
 
-              <p className="mt-4 text-center text-xs text-muted-foreground sm:mt-7">
-                By continuing, you agree to our{" "}
-                <Link href="/terms" className={flowLink}>
-                  Terms of Service
-                </Link>{" "}
-                and{" "}
-                <Link href="/privacy-policy" className={flowLink}>
-                  Privacy Policy
-                </Link>
-                .
+              <p className="kit-auth-legal">
+                By continuing, you agree to our <Link href="/terms">Terms of Service</Link> and{" "}
+                <Link href="/privacy-policy">Privacy Policy</Link>.
               </p>
 
               {/* The panel beside the form is hidden below lg; its claims (the same approved ones) follow the form here,
                   compact, so a phone does not end in an empty band. */}
-              <section aria-label="What Peakhour does" className="mt-8 border-t pt-6 lg:hidden">
-                <p className={eyebrowCls}>What Peakhour does</p>
-                <ul role="list" className="mt-3 grid gap-3">
+              <section aria-label="What Peakhour does" className="kit-auth-compact">
+                <p className="kick">What Peakhour does</p>
+                <ul role="list">
                   {[...PANEL_LIVE, ...PANEL_BETA].map((item) => (
-                    <li key={item.name} className="flex gap-3">
-                      <span aria-hidden className={`mt-1.5 size-2.5 shrink-0 rounded-full ${DOT[item.dot]}`} />
-                      <p className="min-w-0 text-sm text-muted-foreground">
-                        <b className="font-extrabold text-foreground">{item.name}</b>
-                        {item.beta ? <b className="font-bold text-[var(--daylight-warn-ink)]"> (beta)</b> : null}
+                    <li key={item.name}>
+                      <span aria-hidden className="kit-dot" data-p={item.dot} />
+                      <p>
+                        <b>{item.name}</b>
+                        {item.beta ? <b className="kit-beta"> (beta)</b> : null}
                         {". "}
                         {item.line}
                       </p>
@@ -773,7 +718,7 @@ export function AuthFlow({
                   ))}
                 </ul>
               </section>
-            </div>
+            </KitAuthCard>
           )}
         </div>
       </div>
@@ -784,18 +729,14 @@ export function AuthFlow({
 /** One line of the panel: the pillar's dot, the capability's name, and what it does. A beta one carries the word. */
 function PanelRow({ item }: { item: PanelItem }) {
   return (
-    <li className="flex gap-3.5 rounded-2xl border bg-card p-4">
-      <span aria-hidden className={`mt-2 size-2.5 shrink-0 rounded-full ${DOT[item.dot]}`} />
-      <div className="min-w-0">
-        <p className="flex flex-wrap items-center gap-2 font-extrabold tracking-tight">
+    <li className="kit-auth-row">
+      <span aria-hidden className="kit-dot" data-p={item.dot} />
+      <div>
+        <p className="kit-auth-nm">
           {item.name}
-          {item.beta ? (
-            <span className="rounded-full bg-[var(--daylight-warn-soft)] px-2 py-0.5 text-micro font-bold uppercase tracking-wider text-[var(--daylight-warn-ink)]">
-              Beta
-            </span>
-          ) : null}
+          {item.beta ? <span className="chip wait">Beta</span> : null}
         </p>
-        <p className="mt-0.5 text-[15px] text-muted-foreground">{item.line}</p>
+        <p>{item.line}</p>
       </div>
     </li>
   );

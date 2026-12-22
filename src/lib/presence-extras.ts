@@ -203,8 +203,15 @@ export function pendingForPost(items: readonly ChangeCardData[] | undefined, net
   return inFlightChanges(items, network, "posts").find((c) => (c.after as { ref?: string } | null)?.ref === ref && (c.after as { op?: string } | null)?.op !== "create");
 }
 
+/** The label of the one button that ends a panel's form: an owner or admin's Save IS the approval, an editor's is "Send for approval". */
+export function saveWords(can: { approve: boolean } | null | undefined, label: string): string {
+  return can?.approve ? `Save and send to ${label} · free` : "Send for approval · free";
+}
+
 /** What a prepared change says next: an admin approves, so anyone else is told who. */
-export function preparedWords(can: { approve: boolean } | undefined, label: string, checked: boolean): string {
+export function preparedWords(can: { approve: boolean } | undefined, label: string, checked: boolean, sent = false, held = false): string {
+  if (sent && held) return `Saved. It is sent as soon as sending to ${label} is switched on.`;
+  if (sent) return `Saved and sent to ${label}. ${label} checks it, usually within a day. Nothing more to do.`;
   const head = checked ? "Your change is prepared and checked." : `Your change is prepared, but ${label} could not check it just now.`;
   return `${head} ${can?.approve ? "Review it below, then approve it." : "It is waiting below for an admin or owner to approve."}`;
 }

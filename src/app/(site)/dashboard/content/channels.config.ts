@@ -216,7 +216,7 @@ export const CHANNELS: readonly ChannelConfig[] = [
     //  app is on Development access until 0-D/M-14, so Meta serves the ads API
     //  only to its own app roles — advertising it as live to every merchant
     //  would offer a channel that answers them with errors.
-    dashboardPath: "/dashboard/ads?channel=meta",
+    dashboardPath: "/dashboard/growth/campaigns",
   },
   {
     slug: "google-ads",
@@ -233,10 +233,11 @@ export const CHANNELS: readonly ChannelConfig[] = [
     //  peakhour-mongodb mig 473 (#956, merged after this) applies it to
     //  existing catalogs, as 358 did for Meta.
     status: "coming_soon",
-    dashboardPath: "/dashboard/ads?channel=google",
+    dashboardPath: "/dashboard/growth/campaigns",
   },
-  // Every ad channel manages inside the ONE Ads hub, selected by `?channel=`
-  // — see dashboard/ads/ads-channels.ts. No page-per-platform.
+  // Every ad channel's campaigns are listed in Growth > Campaigns and each opens its own
+  // campaign page (`?channel=`) — see dashboard/ads/ads-channels.ts for the registry.
+  // No page-per-platform, and no Ads hub.
   {
     slug: "linkedin-ads",
     name: "LinkedIn Ads",
@@ -248,7 +249,7 @@ export const CHANNELS: readonly ChannelConfig[] = [
     // without a dashboardPath — a connected org's "Manage" then fell through
     // to the integrations grid instead of the Ads hub.
     status: "live",
-    dashboardPath: "/dashboard/ads?channel=linkedin",
+    dashboardPath: "/dashboard/growth/campaigns",
     logoUrl: `${SHADCN_LOGOS}/linkedin-icon.svg`,
   },
   {
@@ -258,7 +259,7 @@ export const CHANNELS: readonly ChannelConfig[] = [
     category: "Ads",
     providerKey: "x_ads",
     status: "live",
-    dashboardPath: "/dashboard/ads?channel=x",
+    dashboardPath: "/dashboard/growth/campaigns",
     logoUrl: `${SHADCN_LOGOS}/x-icon.svg`,
     logoInvertOnDark: true,
   },

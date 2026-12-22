@@ -17,30 +17,20 @@ describe("newCampaignOptions", () => {
     }
   });
 
-  it("with nothing connected: Connect for four channels (to Connected accounts), TikTok unavailable", () => {
+  it("with nothing connected: Connect for all five channels (to Connected accounts)", () => {
     const o = newCampaignOptions([]);
-    for (const k of ["meta", "google", "x", "linkedin"]) {
+    for (const k of ["meta", "google", "x", "linkedin", "tiktok"]) {
       expect(rowOf(o, k)).toMatchObject({ state: "connect", href: "/dashboard/integrations" });
       expect(newCampaignActionLabel(rowOf(o, k))).toBe("Connect");
     }
-    expect(rowOf(o, "tiktok")).toMatchObject({ state: "unavailable", href: undefined, note: "TikTok ads aren't in Peakhour yet" });
-    expect(newCampaignActionLabel(rowOf(o, "tiktok"))).toBe("Not available yet");
   });
 
-  it("a live channel opens its create form: Meta, Google and X on the Ads hub with ?new=1", () => {
+  it("a live channel opens its create form: Meta, Google and X in the plan builder", () => {
     const o = newCampaignOptions([meta, live("google_ads"), live("x_ads")]);
-    expect(rowOf(o, "meta")).toMatchObject({ state: "connected", href: "/dashboard/ads?channel=meta&new=1" });
-    expect(rowOf(o, "google")).toMatchObject({ state: "connected", href: "/dashboard/ads?channel=google&new=1" });
-    expect(rowOf(o, "x")).toMatchObject({ state: "connected", href: "/dashboard/ads?channel=x&new=1" });
+    expect(rowOf(o, "meta")).toMatchObject({ state: "connected", href: "/dashboard/growth/campaigns/new" });
+    expect(rowOf(o, "google")).toMatchObject({ state: "connected", href: "/dashboard/growth/campaigns/new" });
+    expect(rowOf(o, "x")).toMatchObject({ state: "connected", href: "/dashboard/growth/campaigns/new" });
     expect(newCampaignActionLabel(rowOf(o, "x"))).toBe("New campaign");
-  });
-
-  it("on the Ads hub, a channel's row keeps the account being looked at, and nothing else", () => {
-    const here = new URLSearchParams("channel=google&customer=2222222222&adAccount=act_9&account=a1&utm=x");
-    const o = newCampaignOptions([meta, live("google_ads"), live("x_ads")], here);
-    expect(rowOf(o, "google").href).toBe("/dashboard/ads?channel=google&customer=2222222222&new=1");
-    expect(rowOf(o, "meta").href).toBe("/dashboard/ads?channel=meta&adAccount=act_9&new=1");
-    expect(rowOf(o, "x").href).toBe("/dashboard/ads?channel=x&account=a1&new=1");
   });
 
   it("LinkedIn needs BOTH connections: the posts page (linkedin_content) and the ads that boost them (linkedin_ads)", () => {
@@ -56,7 +46,7 @@ describe("newCampaignOptions", () => {
 
   it("a live LinkedIn opens the Boost tab and says it starts from a post", () => {
     const r = rowOf(newCampaignOptions([live("linkedin_ads"), live("linkedin_content")]), "linkedin");
-    expect(r).toMatchObject({ state: "connected", href: "/dashboard/content/linkedin?tab=boost", note: "Starts from one of your LinkedIn posts" });
+    expect(r).toMatchObject({ state: "connected", href: "/dashboard/growth/campaigns/new?channel=linkedin", note: "Starts from one of your LinkedIn posts" });
     expect(newCampaignActionLabel(r)).toBe("Boost a post");
   });
 
@@ -69,8 +59,10 @@ describe("newCampaignOptions", () => {
     expect(rowOf(o, "meta").state).toBe("connect");
   });
 
-  it("TikTok is unavailable whatever is connected", () => {
-    expect(rowOf(newCampaignOptions([meta, live("google_ads"), live("x_ads"), live("linkedin_ads"), live("linkedin_content"), live("tiktok")]), "tiktok").state).toBe("unavailable");
+  it("TikTok follows its own tiktok_ads connection and opens the plan builder", () => {
+    expect(rowOf(newCampaignOptions([meta, live("tiktok")]), "tiktok").state).toBe("connect");
+    expect(rowOf(newCampaignOptions([live("tiktok_ads")]), "tiktok")).toMatchObject({ state: "connected", href: "/dashboard/growth/campaigns/new" });
+    expect(rowOf(newCampaignOptions([stale("tiktok_ads")]), "tiktok").state).toBe("reconnect");
   });
 });
 

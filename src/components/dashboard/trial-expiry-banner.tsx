@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useState } from "react";
 import Link from "next/link";
 import { Clock, AlertTriangle } from "lucide-react";
@@ -36,6 +37,7 @@ export function TrialExpiryBanner() {
   // business's, not necessarily this one's (`trialWarningDays`).
   const { entitlements, business } = useAuth();
   const extend = useExtendTrial();
+  const roleNote = useRoleNote("manage", "extend the trial");
   const [dismissed, setDismissed] = useState(false);
 
   if (isLoading || dismissed) return null;
@@ -127,7 +129,8 @@ export function TrialExpiryBanner() {
             size="sm"
             variant="default"
             onClick={handleExtend}
-            disabled={extend.isPending}
+            disabled={extend.isPending || roleNote !== null}
+            title={roleNote ?? undefined}
           >
             {extend.isPending ? "Extending…" : "Extend 7 days"}
           </Button>

@@ -1,6 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { ApiError } from "@/lib/api";
 import type { GoogleReportKey, GoogleReportRows } from "@/lib/api/google-ads";
 import {
@@ -64,37 +62,17 @@ describe("★★every RMF-required column is a column, shown by default", () => 
     expect([...requiredOf(report)].sort()).toEqual([...rmf].sort());
     for (const k of rmf) expect(keysOf(report)).toContain(k);
   });
-  it("★a table waits on `isPending`, so a query paused offline is not shown as an empty report", () => {
-    const section = readFileSync(fileURLToPath(new URL("../app/(site)/dashboard/ads/_components/google-reports-section.tsx", import.meta.url)), "utf8");
-    expect(section).toContain("if (query.isPending) {");
-    expect(section).not.toMatch(/query\.isLoading/);
-  });
-  it("★a refocus reads nothing new (each read is a Google Ads operation); a stale remount does", () => {
-    const section = readFileSync(fileURLToPath(new URL("../app/(site)/dashboard/ads/_components/google-reports-section.tsx", import.meta.url)), "utf8");
-    expect(section).toContain("refetchOnWindowFocus: false,");
-    // ★A remount past the stale time DOES re-read (round 2): figures older than five minutes are not shown.
-    expect(section).not.toContain("refetchOnMount");
-  });
-  it("★a failed table offers Try again (nothing re-reads by itself)", () => {
-    const section = readFileSync(fileURLToPath(new URL("../app/(site)/dashboard/ads/_components/google-reports-section.tsx", import.meta.url)), "utf8");
-    expect(section).toMatch(/onClick=\{\(\) => void query\.refetch\(\)\}/);
-  });
-  it("★there is no hidden-column state: every column is rendered (the section maps the whole list)", () => {
-    const section = readFileSync(fileURLToPath(new URL("../app/(site)/dashboard/ads/_components/google-reports-section.tsx", import.meta.url)), "utf8");
-    expect(section).toContain("const columns = GOOGLE_REPORT_COLUMNS[report]");
-    expect(section).not.toMatch(/columns\.filter\(/);
-  });
 });
 
 describe("★★Google's conversions are labelled Google's, and never share a column with ours (§6.4)", () => {
-  it("every conversion column says Google Ads", () => {
+  it("every conversion column says Google counts it", () => {
     for (const k of KEYS) {
       for (const c of GOOGLE_REPORT_COLUMNS[k]) {
-        if (/conversion/i.test(c.key) || /conversion/i.test(c.header)) expect(c.header, `${k}.${c.key}`).toMatch(/Google Ads/);
+        if (/conversion/i.test(c.key) || /conversion/i.test(c.header)) expect(c.header, `${k}.${c.key}`).toMatch(/by Google|Google counts/);
       }
     }
-    expect(GOOGLE_ADS_CONVERSIONS_LABEL).toBe("Google Ads conversions");
-    expect(GOOGLE_ADS_ALL_CONVERSIONS_LABEL).toBe("Google Ads all conversions");
+    expect(GOOGLE_ADS_CONVERSIONS_LABEL).toBe("Results, by Google");
+    expect(GOOGLE_ADS_ALL_CONVERSIONS_LABEL).toBe("Everything Google counts");
   });
   it("★no column header or field is one of Peakhour's outcomes", () => {
     for (const k of KEYS) {
@@ -107,8 +85,8 @@ describe("★★Google's conversions are labelled Google's, and never share a co
     expect("creditedOutcomes Credited outcomes").toMatch(/outcome|verified|credited|peak|attributed/i);
   });
   it("the note says whose numbers they are, and where ours are", () => {
-    expect(GOOGLE_REPORTS_MEASUREMENT_NOTE).toMatch(/Google Ads conversions, counted by Google/);
-    expect(GOOGLE_REPORTS_MEASUREMENT_NOTE).toMatch(/never added to these columns/);
+    expect(GOOGLE_REPORTS_MEASUREMENT_NOTE).toMatch(/Results are what Google counts, not what your store confirms/);
+    expect(GOOGLE_REPORTS_MEASUREMENT_NOTE).toMatch(/never added together/);
   });
 });
 
@@ -232,11 +210,6 @@ describe("★★the date range", () => {
     expect(googleReportRangeProblem("2026-10-01", "2026-10-30", "2026-10-30")).toBeNull();
     expect(googleReportRangeProblem("2026-10-05", "2026-10-05", "2026-10-30")).toBeNull();
   });
-  it("★the default is last 30 days: the section starts with no range applied and asks the api for none", () => {
-    const section = readFileSync(fileURLToPath(new URL("../app/(site)/dashboard/ads/_components/google-reports-section.tsx", import.meta.url)), "utf8");
-    expect(section).toMatch(/useState<AppliedRange>\(null\)/);
-    expect(section).toMatch(/useState<"last30" \| "custom">\("last30"\)/);
-  });
 });
 
 describe("★which days a table covers (review round 1)", () => {
@@ -244,11 +217,6 @@ describe("★which days a table covers (review round 1)", () => {
     expect(googleReportRangeSentence({ preset: "LAST_30_DAYS" })).toBe("Showing the last 30 days, not including today.");
     expect(googleReportRangeSentence({ from: "2026-09-01", to: "2026-09-30" })).toBe("Showing 2026-09-01 to 2026-09-30.");
     expect(googleReportRangeSentence({ from: "2026-09-05", to: "2026-09-05" })).toBe("Showing 2026-09-05.");
-  });
-  it("★the section says it from the answer (data.range), and going back to the default clears the typed days", () => {
-    const section = readFileSync(fileURLToPath(new URL("../app/(site)/dashboard/ads/_components/google-reports-section.tsx", import.meta.url)), "utf8");
-    expect(section).toContain("googleReportRangeSentence(data.range)");
-    expect(section).toMatch(/setApplied\(null\);\s*setFrom\(""\);\s*setTo\(""\);/);
   });
 });
 

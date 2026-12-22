@@ -236,7 +236,7 @@ export const INTEGRATION_CONTENT: Record<string, { content: IntegrationContent; 
       { title: "Create or change", body: "Choose New campaign to create one, saved paused, or pause and resume any campaign, ad set or ad from the list." },
     ],
     faqs: [
-      { q: "Can I create a Meta campaign in Peakhour?", a: "Yes. Choose New campaign in Ad campaigns. Peakhour creates the campaign, ad set and ad, saved paused, and you don't need to set up Growth first." },
+      { q: "Can I create a Meta campaign in Peakhour?", a: "Yes. Choose New campaign in Growth, under Campaigns. Peakhour creates the campaign, ad set and ad, saved paused, and you don't need to set up Growth first." },
       { q: "Will Peakhour spend my budget on its own?", a: "No. Nothing is created or spent without your approval." },
       { q: "Does a pause show up in Meta?", a: "Pause and resume are new, so check the campaign in Meta after you change it." },
     ],

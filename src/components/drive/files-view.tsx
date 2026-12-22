@@ -1,6 +1,8 @@
 "use client";
 
+import { invalidateDrive } from "@/lib/drive/invalidate";
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, FolderPlus, Search, Sparkles, WifiOff } from "lucide-react";
@@ -123,7 +125,12 @@ export function NewCollectionButton() {
 
 export function FilesView({ abilities }: { abilities: { canEdit: boolean; isAdmin: boolean } }) {
   const qc = useQueryClient();
-  const [filters, setFilters] = useState<FilesFilters>(NO_FILTERS);
+  // `?filter=studio` (the old Studio Library address, and "Made in Studio, in Drive") opens the list narrowed to what Peakhour made.
+  // `?sort=largest` ("See them in Files" on Clean up's big-files tip) opens the list with the biggest files first.
+  const params = useSearchParams();
+  const startsInStudio = params?.get("filter") === "studio";
+  const startsLargest = params?.get("sort") === "largest";
+  const [filters, setFilters] = useState<FilesFilters>({ ...NO_FILTERS, ...(startsInStudio ? { madeIn: "studio" as const } : {}), ...(startsLargest ? { sort: "largest" as const } : {}) });
   const [typed, setTyped] = useState("");
   const q = useDebounced(typed, 300);
   const effective = useMemo(() => ({ ...filters, q }), [filters, q]);
@@ -182,9 +189,7 @@ export function FilesView({ abilities }: { abilities: { canEdit: boolean; isAdmi
   const refresh = (): Promise<void> => {
     const files = qc.invalidateQueries({ queryKey: FILES_KEY });
     void qc.invalidateQueries({ queryKey: COLLECTIONS_KEY });
-    void qc.invalidateQueries({ queryKey: ["storage-usage"] });
-    void qc.invalidateQueries({ queryKey: ["drive", "cleanup"] });
-    void qc.invalidateQueries({ queryKey: ["drive", "trash"] });
+    invalidateDrive(qc); // storage, Clean up, Trash and the summary the tab counts read
     return files;
   };
 
@@ -277,6 +282,14 @@ export function FilesView({ abilities }: { abilities: { canEdit: boolean; isAdmi
               {k.label}
             </button>
           ))}
+          <button
+            type="button"
+            aria-pressed={filters.madeIn === "studio"}
+            onClick={() => set("madeIn", filters.madeIn === "studio" ? "any" : "studio")}
+            className={cn("min-h-9 rounded-full border px-3.5 text-[13px] transition-colors", filters.madeIn === "studio" ? "border-foreground bg-foreground text-background" : "bg-card hover:bg-accent")}
+          >
+            Made in Studio
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="More ways to narrow it down">

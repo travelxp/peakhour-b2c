@@ -15,6 +15,8 @@ import {
   metaGrantNote,
   metaLoginPurposeFor,
   withMetaLoginPurpose,
+  metaSharedAccountNote,
+  META_SHARED_ACCOUNT_NOTE,
   type MetaLoginInfo,
 } from "./integrations-meta";
 
@@ -193,12 +195,30 @@ describe("savedMetaPageId", () => {
   it("is the pick while the connection still lists that Page", () => {
     expect(savedMetaPageId({ pages, capabilities: { pages: { activeResourceId: "1002" } } })).toBe("1002");
   });
-  it("is the first Page with no pick, or a pick the connection no longer lists", () => {
-    expect(savedMetaPageId({ pages })).toBe("1001");
-    expect(savedMetaPageId({ pages, capabilities: { pages: { activeResourceId: "GONE" } } })).toBe("1001");
+  it("is NOT the first Page: with several Pages and no pick, or a pick the connection no longer lists, none is chosen", () => {
+    expect(savedMetaPageId({ pages })).toBeUndefined();
+    expect(savedMetaPageId({ pages, capabilities: { pages: { activeResourceId: "GONE" } } })).toBeUndefined();
+  });
+  it("is the only Page when exactly one is listed, with or without a pick", () => {
+    expect(savedMetaPageId({ pages: [{ pageId: "1001" }] })).toBe("1001");
+    expect(savedMetaPageId({ pages: [{ pageId: "1001" }], capabilities: { pages: { activeResourceId: "GONE" } } })).toBe("1001");
   });
   it("is nothing without Pages", () => {
     expect(savedMetaPageId({ pages: [] })).toBeUndefined();
     expect(savedMetaPageId(undefined)).toBeUndefined();
+  });
+});
+
+describe("the shared-account note before connecting Facebook or Instagram", () => {
+  it("is shown for the Facebook and Instagram cards only", () => {
+    expect(metaSharedAccountNote("facebook_pages")).toBe(META_SHARED_ACCOUNT_NOTE);
+    expect(metaSharedAccountNote("instagram")).toBe(META_SHARED_ACCOUNT_NOTE);
+    for (const other of ["meta_ads", "whatsapp", "linkedin", "x"]) expect(metaSharedAccountNote(other)).toBeNull();
+  });
+
+  it("states both halves of the rule in plain words and names no business or organisation", () => {
+    expect(META_SHARED_ACCOUNT_NOTE).toMatch(/more than one Peakhour business/);
+    expect(META_SHARED_ACCOUNT_NOTE).toMatch(/only one business at a time/);
+    expect(META_SHARED_ACCOUNT_NOTE).not.toMatch(/\bMeta\b|organi[sz]ation/i);
   });
 });

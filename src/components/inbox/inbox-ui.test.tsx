@@ -65,7 +65,7 @@ describe("badges", () => {
     expect(renderToStaticMarkup(<StatusPill status="active" />)).toContain("Active");
   });
   it("the channel chip names the channel, and the unread dot is announced", () => {
-    expect(renderToStaticMarkup(<ChannelChip channel="storefront" />)).toContain("Storefront");
+    expect(renderToStaticMarkup(<ChannelChip channel="storefront" />)).toContain("Website chat");
     expect(renderToStaticMarkup(<ChannelChip channel="whatsapp" />)).toContain("WhatsApp");
     expect(renderToStaticMarkup(<UnreadDot />)).toContain('aria-label="Unread"');
   });
@@ -97,24 +97,18 @@ describe("honest states: the card says what to do", () => {
 
 describe("the thread header on a phone", () => {
   type Props = ComponentProps<typeof ThreadHeader>;
+  const menu: Props["menu"] = { hold: { available: true, label: "Put on legal hold", start: () => {} }, canExport: true, exporting: false, onExport: () => {} };
   const base: Props = {
     title: "Asha with a very long contact name that would push the actions off a 375 pixel screen",
     channel: "whatsapp",
-    status: "active",
-    needsYou: false,
-    held: null,
+    sub: <span>WhatsApp</span>,
     onBack: () => {},
-    hold: { available: true, label: "Keep (legal hold)", start: () => {} },
-    canExport: true,
-    exporting: false,
-    onExport: () => {},
-    handover: null,
-    done: { label: "Mark done", pending: false, disabled: false, onClick: () => {} },
+    done: { kind: "done" as const, pending: false, disabled: false, onClick: () => {} },
+    menu,
   };
   const html = (over: Partial<Props> = {}) => renderToStaticMarkup(<ThreadHeader {...base} {...over} />);
 
   it("has a back button that only shows below lg", () => {
-    expect(html()).toMatch(/aria-label="Back to conversations"[^>]*/);
     const back = /<button[^>]*aria-label="Back to conversations"[^>]*>/.exec(html())![0];
     expect(back).toContain("lg:hidden");
   });
@@ -124,64 +118,38 @@ describe("the thread header on a phone", () => {
     expect(h).toContain("truncate");
     expect(h).toContain('class="flex shrink-0 items-center gap-2"');
   });
-  it("Keep and Export are in the overflow menu below lg and inline buttons from lg, never both visible", () => {
+  it("everything beyond Assign and Done is behind ONE ⋯ menu, on every width", () => {
     const h = html();
-    const wide = /<div[^>]*data-testid="header-actions-wide"[^>]*>/.exec(h)![0];
-    expect(wide).toContain("hidden");
-    expect(wide).toContain("lg:flex");
-    const more = /<button[^>]*data-testid="header-more"[^>]*>/.exec(h)![0];
-    expect(more).toContain("lg:hidden");
-    expect(more).toContain('aria-label="More actions"');
-  });
-  it("★there is no 'Take over' button anywhere; 'Return to AI' shows on a held thread and 'Mark done' is the main action otherwise", () => {
-    expect(html()).not.toContain("Take over");
-    expect(html()).toContain("Mark done");
-    const back = html({ handover: { label: "Return to AI", variant: "outline", pending: false, disabled: false, onClick: () => {} } });
-    expect(back).toContain("Return to AI");
-    expect(back).toContain("Mark done");
-    expect(back).not.toContain("Take over");
-  });
-  it("a Done conversation offers Reopen, and says Done", () => {
-    const h = html({ done: { label: "Reopen", pending: false, disabled: false, onClick: () => {} }, state: "done" });
-    expect(h).toContain("Reopen");
-    expect(h).toContain(">Done<");
-    expect(h).not.toContain("Mark done");
-  });
-  it("a viewer is offered no Mark done and no Return to AI", () => {
-    const h = html({ done: null, handover: null });
-    expect(h).not.toContain("Mark done");
-    expect(h).not.toContain("Return to AI");
-  });
-  it("the merchant's own test chat is labelled Test, and an ordinary one is not", () => {
-    expect(html({ channel: "storefront", test: true })).toContain('data-testid="test-chip"');
-    expect(html({ channel: "storefront", test: true })).toContain(">Test<");
-    expect(html()).not.toContain("test-chip");
-  });
-  it("Delete this customer's data is offered only when the caller passes it (owner and admin); the menu is closed in static markup, so the wide button shows", () => {
-    expect(html()).not.toMatch(/Delete this customer|Delete customer data/);
-    const h = html({ onDeleteContact: () => {} });
-    expect(h).toContain("Delete customer data");
-    // with only that action, the overflow menu exists for it
-    expect(html({ hold: { available: false, label: "", start: () => {} }, canExport: false, onDeleteContact: () => {} })).toContain("header-more");
-  });
-  it("the Customer toggle shows below xl only", () => {
-    const h = html({ customer: { shown: false, onToggle: () => {} } });
-    expect(h).toContain("Customer");
-    expect(/<button[^>]*xl:hidden[^>]*>[^<]*Customer/.exec(h)).not.toBeNull();
-  });
-  it("a storefront chat has no hand-over button at all", () => {
-    const h = html({ channel: "storefront", handover: null });
-    expect(h).not.toContain("Take over");
-    expect(h).not.toContain("Return to AI");
-    expect(h).toContain("Storefront");
-  });
-  it("someone who may neither hold nor export gets no menu and no wide actions", () => {
-    const h = html({ hold: { available: false, label: "", start: () => {} }, canExport: false });
-    expect(h).not.toContain("header-more");
     expect(h).not.toContain("header-actions-wide");
+    const more = /<button[^>]*data-testid="header-more"[^>]*>/.exec(h)![0];
+    expect(more).toContain('aria-label="More actions"');
+    expect(more).not.toContain("lg:hidden");
   });
-  it("a conversation that needs you says so in the header", () => {
-    expect(html({ needsYou: true, status: "escalated" })).toContain("Needs you");
+  it("★the status menu is gone: Done is ONE button, Reopen on a Done conversation, and there is no Take over or Hand back up here", () => {
+    const h = html();
+    expect(h).not.toContain("Conversation status");
+    expect(h).not.toContain("combobox");
+    expect(h).toMatch(/data-shortcut="done"[^>]*>Done</);
+    expect(h).not.toContain("Take over");
+    expect(h).not.toContain("Hand back");
+    const reopen = html({ done: { kind: "reopen" as const, pending: false, disabled: false, onClick: () => {} } });
+    expect(reopen).toMatch(/data-shortcut="done"[^>]*>Reopen</);
+    expect(reopen).not.toContain("Mark done");
+  });
+  it("a viewer is offered no Done", () => {
+    expect(html({ done: null })).not.toContain("data-shortcut");
+  });
+  it("the line under the name is the caller's, so the channel is words there and a logo on the avatar", () => {
+    expect(html({ sub: <span>Website chat · waiting 3h 10m</span>, channel: "storefront" })).toContain("Website chat · waiting 3h 10m");
+  });
+  it("someone who may do none of the menu's things gets no menu", () => {
+    const h = html({ menu: { hold: { available: false, label: "", start: () => {} }, canExport: false, exporting: false, onExport: () => {} } });
+    expect(h).not.toContain("header-more");
+  });
+  it("a conversation with a menu action shows the menu (delete, tags, priority, customer)", () => {
+    const only = { hold: { available: false, label: "", start: () => {} }, canExport: false, exporting: false, onExport: () => {} };
+    for (const extra of [{ onDeleteContact: () => {} }, { onTags: () => {} }, { priority: { high: false, disabled: false, onToggle: () => {} } }, { customer: { shown: false, onToggle: () => {}, onNote: () => {} } }])
+      expect(html({ menu: { ...only, ...extra } })).toContain("header-more");
   });
 });
 

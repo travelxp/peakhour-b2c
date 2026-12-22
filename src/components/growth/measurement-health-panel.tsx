@@ -127,10 +127,12 @@ function CheckRow({ check, manageHref }: { check: HealthCheck; manageHref: strin
 }
 
 /**
+ * @param compact The Connected accounts page: only the checks that need a look, in a slim warning card, and nothing at all when
+ *   every check passed (the rows below already say what is connected).
  * @param manageHref Where the connections live, when this panel is NOT standing
  *   on that page. Omitted on the integrations page, whose cards are the answer.
  */
-export function MeasurementHealthPanel({ manageHref = null }: { manageHref?: string | null } = {}) {
+export function MeasurementHealthPanel({ manageHref = null, compact = false }: { manageHref?: string | null; compact?: boolean } = {}) {
   const { business } = useAuth();
 
   const health = useQuery({
@@ -177,6 +179,22 @@ export function MeasurementHealthPanel({ manageHref = null }: { manageHref?: str
   if (!hasSomethingToSay(data)) return null;
 
   const checks = orderedChecks(data.checks);
+  if (compact) {
+    const toFix = checks.filter((c) => c.state !== "ok");
+    if (toFix.length === 0) return null;
+    return (
+      <Card className="border-warning" data-testid="measurement-health-compact">
+        <CardContent className="pt-6">
+          <h2 className="text-sm font-semibold">{data.summary.headline}</h2>
+          <div className="mt-1 divide-y">
+            {toFix.map((c) => (
+              <CheckRow key={c.id} check={c} manageHref={manageHref} />
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
   const passed = passedLine(data);
 
   return (

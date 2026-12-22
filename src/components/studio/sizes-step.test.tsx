@@ -243,7 +243,7 @@ describe("Studio settings (S19)", () => {
   it("WhatsApp not connected sends to its settings, with the switch off", () => {
     const html = view({ whatsappConnected: false });
     expect(html).toContain("Connect WhatsApp first");
-    expect(html).toContain('href="/dashboard/settings/whatsapp"');
+    expect(html).toContain('href="/dashboard/settings/whatsapp?tab=settings"');
   });
 });
 

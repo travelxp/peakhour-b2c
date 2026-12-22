@@ -2,47 +2,59 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
-import { CART_INTRO, FEES_NOTE, moneyMinor, readinessCopy, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
+import { BreakdownTable } from "@/components/console/breakdown-table";
+import { TrendChart } from "@/components/console/trend-chart";
+import { useWindow } from "@/components/console/window-picker";
+import { useCartsDetail } from "@/hooks/use-commerce-console";
+import { cartsReadOf, cartWeekPoints, tileDeltaOf, weeksOfCurrency, windowWords, type CartsRead, type ReminderRow } from "@/lib/api/commerce-console";
+import { ConfirmAction } from "@/components/console/confirm-action";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { StatusPill } from "@/components/console/status-pill";
+import { Tile, TileGrid, type TileDelta } from "@/components/console/tile";
+import { CartMessagePreview, CartsList } from "@/components/commerce/carts-list";
+import { CommerceGate } from "@/components/commerce/commerce-states";
+import { StoreRequired } from "@/components/commerce/store-required";
+import { useCartOptions, useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
+import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, safeZone, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
+import { rateOf } from "@/lib/commerce-console";
+import { useLocale } from "@/hooks/use-locale";
 
 const DELAYS = [30, 60, 120, 360, 1440];
-const delayLabel = (m: number) => (m === 1440 ? "24 hours" : m % 60 === 0 ? (m === 60 ? "1 hour" : `${m / 60} hours`) : `${m} minutes`);
+/** Quiet hours start (the hour reminders stop) and end (the hour they start again): the choices. The api accepts any whole hours from 8 am to 10 pm with 2 open; a saved value outside these is kept in the list. */
+const STOP_HOURS = [17, 18, 19, 20, 21, 22];
+const START_HOURS = [8, 9, 10, 11, 12];
+const withCurrent = (list: number[], v: number) => [...new Set([...list, v])].sort((a, b) => a - b);
 
 /**
- * Commerce -> Win back carts (lane I3d). Cart reminders on WhatsApp for shoppers who opted in: the switch (off until the
- * merchant turns it on), the timing and limits, and what it brought back. Counts and revenue come from the api and are the
- * ones the Shopify admin app shows.
- *
- * States, none the same sentence: loading, could not load (with a retry, never "nothing happened"), store not supported, and
- * the page, with the reason nothing is being sent when that is so (Meta's approval, WhatsApp, the emergency stop).
+ * Commerce › Abandoned carts (T3 with a T5 section): what the reminders did in the page's window (the four tiles against the window before, sales won back by week, the two reminders side by side, what changed, the carts), then the
+ * switch, timing, quiet hours and the second reminder's offer with ONE Save. Turning reminders off asks first. Loading, a failed read (with Try again, never "nothing happened") and a store that cannot send reminders are three different states.
  */
-export function WinBackPanel() {
+export function CartsPage() {
+  return (
+    <CommerceGate name="Abandoned carts">
+      <StoreRequired what="Abandoned carts"><CartsBody /></StoreRequired>
+    </CommerceGate>
+  );
+}
+
+function CartsBody() {
   const q = useWaOverview();
-  if (q.isPending) return <Skeleton className="h-64 w-full" />;
-  if (q.isError || !q.data) {
-    return (
-      <div role="alert" className="space-y-3">
-        <p className="text-sm text-destructive">We could not load your cart reminder settings. Nothing was changed.</p>
-        <Button variant="outline" onClick={() => void q.refetch()}>Try again</Button>
-      </div>
-    );
-  }
-  if (!q.data.supported) {
-    return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
-  }
+  if (q.isPending) return <LoadingState shape="tiles" label="Loading your cart reminders" />;
+  if (q.isError || !q.data) return <ErrorState what="your cart reminders" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  if (!q.data.supported) return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
   // Not keyed by the stored settings: a remount after a save would reset the form and lose the "Saved." confirmation.
   return <WinBackView data={q.data} />;
 }
 
 export function WinBackView({ data }: { data: WaOverview }) {
   const save = useSaveWaSettings();
+  const options = useCartOptions();
+  const { formatDate } = useLocale();
+  const w = useWindow();
   const c = data.settings.cartRecovery;
   const f = data.settings.frequencyCap;
   const [enabled, setEnabled] = useState(c.enabled);
@@ -50,96 +62,330 @@ export function WinBackView({ data }: { data: WaOverview }) {
   const [second, setSecond] = useState(c.secondReminder);
   const [max, setMax] = useState(String(f.max));
   const [days, setDays] = useState(String(f.perDays));
+  // null = no quiet hours set (reminders go out at any hour); nothing about them is sent until the merchant sets some
+  const [hours, setHours] = useState<{ startHour: number; endHour: number } | null>(cartHoursOf(c));
+  const [offerId, setOfferId] = useState(c.secondOfferCampaignId ?? "");
   const [problem, setProblem] = useState<string | null>(null);
+  const [confirmOff, setConfirmOff] = useState(false);
 
   const banner = readinessCopy(data.recovery.ready, data.stopped);
-  const delays = [...new Set([...DELAYS, delay])].sort((a, b) => a - b);
+  const delays = withCurrent(DELAYS, delay);
 
-  function onSave() {
-    const built = winBackPatch(data.settings, { enabled, delayMinutes: delay, secondReminder: second, max, perDays: days });
+  function commit() {
+    const built = winBackPatch(data.settings, { enabled, delayMinutes: delay, secondReminder: second, max, perDays: days, hours, offerId });
     if (!built.ok) return setProblem(built.error);
     setProblem(null);
     save.mutate(built.patch);
   }
+  // Turning reminders off stops messages to shoppers, so it asks first (rule E4).
+  function onSave() {
+    if (c.enabled && !enabled) setConfirmOff(true);
+    else commit();
+  }
+  const touch = () => save.reset();
+  const offers = options.data?.offers ?? [];
+  const chosen = offers.find((o) => o.campaignId === offerId);
+  const selected = options.data?.selected ?? null;
+  // A saved offer is always an option, in every read state, so the select never says "No offer" while the old offer is still saved and sent. Its name and "(not running)" come only from the api's answer about that same offer; loading, a failed read, or a different campaign leaves a plain "Saved offer".
+  const known = options.data && offerId !== "" && !chosen && selected?.campaignId === offerId ? selected : null;
+  const keptOffer = known && !known.ok ? known : null;
+  const savedLabel = known ? `${known.title ?? "Saved offer"}${known.depthPercent != null ? `, ${known.depthPercent}% off` : ""}${known.ok ? "" : " (not running)"}` : "Saved offer";
 
-  const r = data.recovery;
   return (
-    <div className="space-y-6" data-win-back="ready">
-      <p className="text-sm text-muted-foreground">{CART_INTRO}</p>
+    <div className="flex flex-col gap-4" data-win-back="ready">
       {banner && (
         <div role="status" data-tone={banner.tone} className="rounded-lg border bg-muted/40 p-4">
           <p className="font-medium">{banner.heading}</p>
           <p className="mt-1 text-sm text-muted-foreground">{banner.body}</p>
         </div>
       )}
-      <Card>
-        <CardHeader>
-          <CardTitle>Cart reminders</CardTitle>
-          <CardDescription>Off until you turn them on. {FEES_NOTE}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center gap-3">
-            <Switch id="wb-enabled" checked={enabled} onCheckedChange={(v) => { save.reset(); setEnabled(v); }} disabled={save.isPending} />
-            <Label htmlFor="wb-enabled">Send cart reminders</Label>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="wb-delay">Send the first reminder after</Label>
-            <select id="wb-delay" className="block h-9 rounded-md border bg-background px-3 text-sm" value={delay} disabled={save.isPending} onChange={(e) => { save.reset(); setDelay(Number(e.target.value)); }}>
+      <CartTiles second={c.secondReminder} />
+      <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
+        <WeeklyRecovered />
+      </section>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
+          <h2 className="font-display text-[0.9375rem] font-semibold">By reminder</h2>
+          <ByReminder />
+        </section>
+        <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
+          <h2 className="font-display text-[0.9375rem] font-semibold">What changed</h2>
+          <WhatChanged />
+        </section>
+      </div>
+      <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-display text-[0.9375rem] font-semibold">Carts</h2>
+          <CartsCount />
+        </div>
+        <CartsList delayMinutes={c.delayMinutes} window={{ from: w.from, to: w.to }} />
+      </section>
+      <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h2 className="font-display text-[0.9375rem] font-semibold">Reminder settings</h2>
+          <StatusPill tone={c.enabled ? "ok" : "med"}>{c.enabled ? "On" : "Off"}</StatusPill>
+        </div>
+        <div className="flex items-center gap-3">
+          <Switch id="wb-enabled" checked={enabled} onCheckedChange={(v) => { touch(); setEnabled(v); }} disabled={save.isPending} />
+          <Label htmlFor="wb-enabled" className="flex flex-col items-start gap-px">
+            <span className="font-semibold">Send cart reminders</span>
+            <span className="text-micro font-normal text-muted-foreground">
+              {c.enabled && c.enabledAt ? `On since ${formatDate(c.enabledAt, { day: "numeric", month: "short", ...(safeZone(options.data?.zone) ? { timeZone: options.data?.zone ?? undefined } : {}) })}. ` : c.enabled ? "On. " : "Off until you turn them on. "}
+              Only to shoppers who agreed to WhatsApp messages at checkout.
+            </span>
+          </Label>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="wb-delay">First reminder</Label>
+            <select id="wb-delay" className="block h-9 rounded-md border bg-background px-3 text-sm" value={delay} disabled={save.isPending} onChange={(e) => { touch(); setDelay(Number(e.target.value)); }}>
               {delays.map((m) => (
-                <option key={m} value={m}>{delayLabel(m)}</option>
+                <option key={m} value={m}>{delayLabel(m)} after the cart is left</option>
               ))}
             </select>
           </div>
-          <div className="flex items-center gap-3">
-            <Switch id="wb-second" checked={second} onCheckedChange={(v) => { save.reset(); setSecond(v); }} disabled={save.isPending} />
-            <Label htmlFor="wb-second">Send one more reminder 24 hours later, if the cart is still open</Label>
+          <div className="flex items-center gap-3 self-end">
+            <Switch id="wb-second" checked={second} onCheckedChange={(v) => { touch(); setSecond(v); }} disabled={save.isPending} />
+            <Label htmlFor="wb-second">Second reminder 24 hours later, if no order</Label>
           </div>
-          <div className="flex flex-wrap items-end gap-4">
-            <div className="space-y-1">
-              <Label htmlFor="wb-max">Most messages one shopper gets</Label>
-              <Input id="wb-max" className="w-28" inputMode="numeric" value={max} disabled={save.isPending} onChange={(e) => { save.reset(); setMax(e.target.value); }} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="wb-days">In this many days</Label>
-              <Input id="wb-days" className="w-28" inputMode="numeric" value={days} disabled={save.isPending} onChange={(e) => { save.reset(); setDays(e.target.value); }} />
-            </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="wb-offer">Offer in the second reminder</Label>
+            <select id="wb-offer" className="block h-9 rounded-md border bg-background px-3 text-sm" value={offerId} disabled={save.isPending || !second || options.isPending || options.isError} onChange={(e) => { touch(); setOfferId(e.target.value); }}>
+              <option value="">No offer</option>
+              {offerId !== "" && !chosen && <option value={offerId}>{savedLabel}</option>}
+              {offers.map((o) => (
+                <option key={o.campaignId} value={o.campaignId} disabled={!o.allowed}>{o.title}, {o.depthPercent}% off{o.allowed ? "" : " (not available)"}</option>
+              ))}
+            </select>
+            <span className="text-micro text-muted-foreground" data-offer-note>
+              {options.isError ? (
+                <>We could not read your offers. <button type="button" className="underline" onClick={() => void options.refetch()}>Try again</button></>
+              ) : !second ? (
+                "Turn on the second reminder to add an offer."
+              ) : keptOffer ? (
+                <>{selected?.why ?? "This offer is not running, so the second reminder goes without it."} Pick another or choose No offer.</>
+              ) : chosen && !chosen.allowed ? (
+                chosen.why
+              ) : offers.length === 0 && !options.isPending ? (
+                <>You have no running offer with a WhatsApp code. Make one in <Link className="underline" href="/dashboard/commerce/offers">Offers</Link>. The reminder goes without one.</>
+              ) : (
+                <>Only your own running offers, made with your margin limits. The code goes in the reminder&apos;s link. Stays within your limits in <Link className="underline" href="/dashboard/settings/autonomy">Settings › Autonomy</Link>.</>
+              )}
+            </span>
           </div>
-          <p className="text-xs text-muted-foreground">This limit counts cart reminders and broadcasts together.</p>
-          {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
-          {save.isError && <p role="alert" className="text-sm text-destructive">{save.error instanceof Error ? save.error.message : "We could not save that."} Nothing was changed.</p>}
-          {save.isSuccess && !problem && <p role="status" className="text-sm text-muted-foreground">Saved.</p>}
-          <Button onClick={onSave} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</Button>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            How it is going <Badge variant="secondary">Measured</Badge>
-          </CardTitle>
-          <CardDescription>
-            A cart counts as recovered when Shopify reports it completed after Peakhour&apos;s reminder. The last {r.windowDays} days.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {[
-              ["Carts being watched", String(r.counts.watching)],
-              ["Reminders sent", String(r.counts.reminded)],
-              ["Carts recovered", String(r.counts.recovered)],
-              ["Recovered revenue", r.recoveredRevenue.length === 0 ? "None yet" : r.recoveredRevenue.map((x) => moneyMinor(x.minor, x.currency)).join(" + ")],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <dt className="text-sm text-muted-foreground">{label}</dt>
-                <dd className="text-xl font-semibold">{value}</dd>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="wb-quiet-from">Quiet hours</Label>
+            {hours ? (
+              <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                <span>No messages</span>
+                <select id="wb-quiet-from" aria-label="Quiet hours start" className="block h-9 rounded-md border bg-background px-2 text-sm" value={hours.endHour} disabled={save.isPending} onChange={(e) => { touch(); setHours({ ...hours, endHour: Number(e.target.value) }); }}>
+                  {withCurrent(STOP_HOURS, hours.endHour).map((h) => (
+                    <option key={h} value={h}>{hourWords(h)}</option>
+                  ))}
+                </select>
+                <span aria-hidden>–</span>
+                <select aria-label="Quiet hours end" className="block h-9 rounded-md border bg-background px-2 text-sm" value={hours.startHour} disabled={save.isPending} onChange={(e) => { touch(); setHours({ ...hours, startHour: Number(e.target.value) }); }}>
+                  {withCurrent(START_HOURS, hours.startHour).map((h) => (
+                    <option key={h} value={h}>{hourWords(h)}</option>
+                  ))}
+                </select>
+                <Button type="button" variant="outline" size="sm" disabled={save.isPending} onClick={() => { touch(); setHours(null); }}>Turn off quiet hours</Button>
               </div>
-            ))}
-          </dl>
-        </CardContent>
-      </Card>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span data-quiet-none>No quiet hours set</span>
+                <Button type="button" variant="outline" size="sm" disabled={save.isPending} onClick={() => { touch(); setHours({ ...DEFAULT_CART_HOURS }); }}>Set quiet hours</Button>
+              </div>
+            )}
+            <span className="text-micro text-muted-foreground" data-quiet-note>
+              {!hours ? (
+                "Reminders go out at any hour. Set quiet hours to hold them until the morning."
+              ) : options.data && options.data.zone === null ? (
+                "Peakhour does not know your store's time zone, so quiet hours cannot be applied and a reminder may go out at any hour. Set it in your store settings."
+              ) : (
+                <>{quietHoursWords(hours)}{options.data ? `, ${options.data.zone}` : ""}. A reminder that comes due then goes out when they end.</>
+              )}
+            </span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="wb-max">Most messages one shopper gets</Label>
+            <Input id="wb-max" className="w-28" inputMode="numeric" value={max} disabled={save.isPending} onChange={(e) => { touch(); setMax(e.target.value); }} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="wb-days">In this many days</Label>
+            <Input id="wb-days" className="w-28" inputMode="numeric" value={days} disabled={save.isPending} onChange={(e) => { touch(); setDays(e.target.value); }} />
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <h3 className="text-sm font-semibold">The message</h3>
+          <CartMessagePreview />
+        </div>
+        <p className="text-micro text-muted-foreground">This limit counts cart reminders and promo messages together; a cart reminder is sent first. {FEES_NOTE}</p>
+        {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+        {save.isError && <p role="alert" className="text-sm text-destructive">{save.error instanceof Error ? save.error.message : "We could not save that."} Nothing was changed.</p>}
+        {save.isSuccess && !problem && <p role="status" className="text-sm text-muted-foreground">Saved.</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={onSave} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</Button>
+          <span className="text-micro text-muted-foreground">Turning reminders off asks first and stops messages that are already waiting.</span>
+        </div>
+      </section>
+      <ConfirmAction
+        open={confirmOff}
+        onOpenChange={setConfirmOff}
+        title="Turn off cart reminders?"
+        what="Peakhour stops sending cart reminders to shoppers who left a cart. Reminders already sent are not taken back."
+        where="WhatsApp, on your store's number"
+        stops="They stay off until you turn them on again here."
+        cost="No Peaks are used"
+        confirmLabel="Turn off reminders"
+        destructive
+        pending={save.isPending}
+        onConfirm={commit}
+      />
       <p className="text-sm">
         Want to send an offer to everyone who opted in?{" "}
-        <Link className="underline" href="/dashboard/commerce/broadcasts">Open Promo messages</Link>.
+        <Link className="underline" href="/dashboard/commerce/promos">Open Promo messages</Link>.
       </p>
     </div>
+  );
+}
+
+/** The four tiles in the page's window, each against the window before. A change is left out, with the reason, where the window before is not wholly in the 60 days cart records are kept. */
+function CartTiles({ second }: { second: boolean }) {
+  const w = useWindow();
+  const q = useCartsDetail(w);
+  const { formatNumber } = useLocale();
+  if (q.isPending) return <LoadingState shape="tiles" label="Loading your cart reminders" />;
+  if (q.isError || !q.data) return <ErrorState what="your cart numbers" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  const d = cartsReadOf(q.data);
+  if (!d.tiles) return <p role="note" className="text-sm text-muted-foreground">The cart figures for a period are not available from this version of the service yet. Nothing was changed.</p>;
+  const cur = d.tiles.current;
+  const prior = d.tiles.prior;
+  const vs = d.coverage.prior && !d.partial ? w.compareLabel : "";
+  const delta = (a: number, b: number): TileDelta | undefined => tileDeltaOf(a, b, vs);
+  const sale = (t: NonNullable<CartsRead["tiles"]>["current"]) => (t.recoveredByCurrency.length === 1 ? t.recoveredByCurrency[0]! : null);
+  const salesNow = sale(cur);
+  const salesBefore = sale(prior);
+  const sameMoney = salesNow && salesBefore && salesNow.currency === salesBefore.currency;
+  const recoveredDiff = cur.recovered - prior.recovered;
+  const recoveredDelta: TileDelta | undefined = vs ? { value: recoveredDiff === 0 ? "no change" : formatNumber(Math.abs(recoveredDiff)), tone: recoveredDiff > 0 ? "good" : recoveredDiff < 0 ? "bad" : "flat", vs, srWord: recoveredDiff > 0 ? "more" : recoveredDiff < 0 ? "fewer" : "no change" } : undefined;
+  return (
+    <>
+      <TileGrid>
+        <Tile label="Carts watched" value={formatNumber(cur.watched)} delta={delta(cur.watched, prior.watched)} source="left with a phone number and consent" />
+        <Tile label="Reminders sent" value={formatNumber(cur.reminded)} delta={delta(cur.reminded, prior.reminded)} source={`up to ${second ? 2 : 1} per cart`} />
+        <Tile label="Carts recovered" value={formatNumber(cur.recovered)} delta={recoveredDelta} source={`${rateOf(cur.recovered, cur.watched)} of carts · ordered after a reminder`} />
+        <Tile
+          label="Recovered sales"
+          value={cur.recoveredByCurrency.length === 0 ? "None yet" : cur.recoveredByCurrency.map((x) => moneyMinor(x.minor, x.currency, formatNumber)).join(" + ")}
+          delta={sameMoney ? delta(salesNow.minor, salesBefore.minor) : undefined}
+          source="counted in store sales, not Growth"
+        />
+      </TileGrid>
+      {d.partial ? (
+        <p role="note" className="text-micro text-muted-foreground">There are more carts than can be read at once, so these figures are for the newest carts only and are lower than the real totals. No change is shown. Choose a shorter period for whole figures.</p>
+      ) : !d.coverage.current ? (
+        <p role="note" className="text-micro text-muted-foreground">Cart records are kept for {d.coverage.keptDays} days, so this period is only shown from {d.coverage.keptSince}. The numbers above are for the days kept.</p>
+      ) : w.compare && !d.coverage.prior ? (
+        <p role="note" className="text-micro text-muted-foreground">Cart records are kept for {d.coverage.keptDays} days, so the period before this one is not kept in full and no change is shown.</p>
+      ) : null}
+    </>
+  );
+}
+
+/** "386 in this window · newest first", from the same read as the tiles (no second count). */
+function CartsCount() {
+  const w = useWindow();
+  const q = useCartsDetail(w);
+  const { formatNumber } = useLocale();
+  const d = q.data ? cartsReadOf(q.data) : null;
+  const n = d?.tiles?.current.watched;
+  return <span className="text-micro text-muted-foreground">{n === undefined ? "newest first" : `${d!.partial ? "at least " : ""}${formatNumber(n)} in this window · newest first`}</span>;
+}
+
+/** Sales recovered per week in the chosen period, with the same weeks of the period before dashed. One currency is drawn; a second one is named, never added in. */
+function WeeklyRecovered() {
+  const w = useWindow();
+  const q = useCartsDetail(w);
+  const { formatNumber } = useLocale();
+  const head = (right?: string) => (
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 className="font-display text-[0.9375rem] font-semibold">Recovered sales by week</h2>
+      {right && <span className="text-micro text-muted-foreground">{right}</span>}
+    </div>
+  );
+  if (q.isPending) return <>{head()}<LoadingState shape="list" label="Loading the weekly chart" /></>;
+  if (q.isError || !q.data) return <>{head()}<ErrorState what="the weekly recovered sales" reason="Nothing was changed." onRetry={() => void q.refetch()} /></>;
+  const d = cartsReadOf(q.data);
+  // a partial read has no honest prior (its older rows are the ones the cap cut), so no prior line; otherwise the currency is the one of either period, so a drop to nothing still draws against the prior
+  const withPrior = w.compare && d.coverage.prior && !d.partial;
+  // the drawn currency may come from the merged list, but the "others" note counts only the weeks shown now
+  const { currency } = weeksOfCurrency(withPrior ? [...d.weeks, ...d.priorWeeks] : d.weeks);
+  const { others } = weeksOfCurrency(d.weeks);
+  if (!currency) return <>{head()}<p className="text-sm text-muted-foreground">No cart was recovered in {windowWords(w)}.</p></>;
+  const points = cartWeekPoints(d, currency, withPrior);
+  const fmt = (v: number) => moneyMinor(v, currency, formatNumber);
+  const total = points.reduce((n, r) => n + r.value, 0);
+  return (
+    <>
+      {head(withPrior ? `dashed: prior ${w.days} days` : undefined)}
+      <TrendChart
+        pillar="commerce"
+        label="Recovered sales"
+        priorLabel={`Prior ${w.days} days`}
+        ariaLabel={`Recovered sales by week, ${windowWords(w)}: ${fmt(total)} in total`}
+        data={points}
+        valueFormatter={fmt}
+        height={180}
+      />
+      <span className="text-micro text-muted-foreground">
+        Weeks start on Monday, store time · {windowWords(w)}.{others.length > 0 ? ` Sales in ${others.join(", ")} are not added in.` : ""}
+      </span>
+    </>
+  );
+}
+
+/** First and second reminder side by side, with the Meta fee estimate. "Read" is a share of the reminders whose record is kept: a dash, never 0%, where none is. */
+function ByReminder() {
+  const w = useWindow();
+  const q = useCartsDetail(w);
+  const { formatNumber } = useLocale();
+  if (q.isPending) return <LoadingState shape="list" label="Loading the reminders" />;
+  if (q.isError || !q.data) return <ErrorState what="the results by reminder" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  const d = cartsReadOf(q.data);
+  return (
+    <>
+      <BreakdownTable
+        caption={`Results by reminder, ${windowWords(w)}`}
+        rowKey={(r: ReminderRow) => String(r.step)}
+        rows={d.byReminder}
+        empty={<p className="text-sm text-muted-foreground">No reminder was sent in {windowWords(w)}.</p>}
+        columns={[
+          { key: "step", header: "Reminder", render: (r: ReminderRow) => reminderLabel(r.step) },
+          { key: "sent", header: "Sent", numeric: true, render: (r: ReminderRow) => formatNumber(r.sent), sortValue: (r: ReminderRow) => r.sent },
+          { key: "read", header: "Read", numeric: true, render: (r: ReminderRow) => readRateWords(r.readRate), sortValue: (r: ReminderRow) => r.readRate ?? -1 },
+          { key: "back", header: "Carts back", numeric: true, render: (r: ReminderRow) => formatNumber(r.cartsBack), sortValue: (r: ReminderRow) => r.cartsBack },
+          { key: "sales", header: "Sales", numeric: true, render: (r: ReminderRow) => (r.salesByCurrency.length === 0 ? "None yet" : r.salesByCurrency.map((x) => moneyMinor(x.minor, x.currency, formatNumber)).join(" + ")) },
+        ]}
+      />
+      <span className="text-micro text-muted-foreground" data-fees>{feesLine(d.fees, formatNumber)}</span>
+    </>
+  );
+}
+
+/** What the window's carts say, only where the numbers back it. An empty list is its own sentence, not an error. */
+function WhatChanged() {
+  const w = useWindow();
+  const q = useCartsDetail(w);
+  if (q.isPending) return <LoadingState shape="list" label="Loading what changed" />;
+  if (q.isError || !q.data) return <ErrorState what="what changed" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  const insights = cartsReadOf(q.data).insights;
+  if (insights.length === 0) return <p className="text-sm text-muted-foreground">Nothing stands out in {windowWords(w)} yet. This fills in as more carts are left and reminded.</p>;
+  return (
+    <ul className="flex flex-col gap-1.5 text-sm" data-insights>
+      {insights.map((i) => (
+        <li key={i.key}>{i.text}</li>
+      ))}
+    </ul>
   );
 }

@@ -11,17 +11,16 @@ const read = (rel: string) => readFileSync(join(process.cwd(), "src", "component
 
 describe("what followed a change is wired", () => {
   it("the requests list's owner makes the one request and hands each row its slot", () => {
-    const status = readFileSync(join(process.cwd(), "src", "components", "presence", "publishing-status.tsx"), "utf8");
-    expect(status).toContain("useChangeOutcomes(listing?.id, changes.data?.items, caps.data)");
-    expect(status).toContain("outcomeFor={outcomes.slotFor}");
+    const status = readFileSync(join(process.cwd(), "src", "components", "presence", "requests-page.tsx"), "utf8");
+    expect(status).toContain("useChangeOutcomes(listingQ.data?.listing?.id, changesQ.data?.items, caps.data)");
+    expect(status).toContain("<ChangeOutcome slot={outcomes.slotFor(r.c)} />");
     // the panels no longer list changes, so they make no outcomes request
     for (const file of ["edit-listing-card.tsx", "photos-card.tsx", "extra-panel.tsx"]) expect(read(file), file).not.toContain("useChangeOutcomes");
   });
 
   it("the request row draws the answer it is given and asks for nothing itself", () => {
-    const src = readFileSync(join(process.cwd(), "src", "components", "presence", "requests-list.tsx"), "utf8");
-    expect(src).toContain("<ChangeOutcome slot={outcome} />");
-    expect(src).not.toContain("useChangeOutcomes(");
+    const src = readFileSync(join(process.cwd(), "src", "components", "presence", "requests-page.tsx"), "utf8");
+    expect(src).toContain("<ChangeOutcome slot={outcomes.slotFor(r.c)} />");
     expect(read("change-outcome.tsx")).not.toMatch(/from "@\/hooks|@tanstack|fetch\(/);
   });
 

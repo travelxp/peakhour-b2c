@@ -1,0 +1,180 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, newActionKey } from "@/lib/api";
+import { useAuth } from "@/providers/auth-provider";
+import { useActiveStore } from "@/providers/active-store-provider";
+import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
+import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
+import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type IdeaCheck, type OfferReach, type OffersData } from "@/lib/api/commerce-offers";
+
+/**
+ * Commerce > Offers (GET /v1/commerce/offers and its writes). ★EVERY KEY NAMES THE ORG, THE BUSINESS AND THE STORE: a single-store business sends no
+ * `?merchantId=`, so without the business in the key two businesses of one org would share one cache entry and the old business's offers would show for the new.
+ * The writes are never optimistic: a live offer is on the store or it is not, so the page moves only when the api has answered.
+ */
+
+export const OFFERS_KEY = "commerce-offers";
+const RECS_KEY = "commerce-recommendations";
+const SUMMARY_KEY = "commerce-summary";
+
+function useOffersKey() {
+  const store = useActiveStore();
+  const { org, business } = useAuth();
+  return [OFFERS_KEY, org?._id ?? null, business?._id ?? null, store.merchantId ?? null] as const;
+}
+
+export function useOffers() {
+  const store = useActiveStore();
+  const { isAuthenticated, org, business } = useAuth();
+  const key = useOffersKey();
+  return useQuery<OffersData>({
+    queryKey: key,
+    queryFn: () => api.get<OffersData>(store.path(offerPaths.list)),
+    enabled: isAuthenticated && !!org?._id && !!business?._id,
+    staleTime: 30_000,
+    // A store-less business answers a 4xx; do not hammer it.
+    retry: false,
+  });
+}
+
+/**
+ * A waiting idea's check: the money at a depth and the store's other discounts. A read, free; `depth` is the one being tried (undefined: the idea's own). The key names the org, the business and the store, so
+ * a switch never shows another business's answer; every write refreshes it (it sits under the offers key).
+ */
+export function useOfferIdeaCheck(id: string, depth: number | undefined, enabled = true, reach?: OfferReach, codeChannels?: string[]) {
+  const store = useActiveStore();
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<IdeaCheck>({
+    queryKey: [OFFERS_KEY, org?._id ?? null, business?._id ?? null, store.merchantId ?? null, "idea-check", id, depth ?? null, reach ?? null, reach === "code" ? (codeChannels ?? []).join(",") : null],
+    queryFn: () => api.get<IdeaCheck>(store.path(offerPaths.check(id, depth, reach, codeChannels))),
+    enabled: enabled && isAuthenticated && !!org?._id && !!business?._id,
+    staleTime: 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** What every write refreshes: the offers, the commerce queue and its counts, and the actions ledger. Awaited, so a write settles after the page is fresh. */
+function useRefreshAfterWrite() {
+  const qc = useQueryClient();
+  const { org, business } = useAuth();
+  const orgId = org?._id ?? null;
+  const businessId = business?._id ?? null;
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: [OFFERS_KEY, orgId, businessId] }),
+      qc.invalidateQueries({ queryKey: [RECS_KEY, orgId] }),
+      qc.invalidateQueries({ queryKey: [SUMMARY_KEY, orgId] }),
+      qc.invalidateQueries({ queryKey: [ACTIONS_KEY, orgId] }),
+    ]).then(() => undefined);
+}
+
+/** Approve a waiting idea as Automatic or With a code. The answer is the api's `{ approvalStatus, offer?, codeWriting, codes }`. */
+export function useApproveOffer() {
+  const store = useActiveStore();
+  const refresh = useRefreshAfterWrite();
+  return useMutation<unknown, Error, ApproveOfferInput>({
+    mutationFn: ({ id, reach, codeChannels, editedDiscount }) =>
+      api.post(store.path(offerPaths.approve(id)), { reach, ...(reach === "code" ? { codeChannels } : {}), ...(editedDiscount !== undefined ? { editedDiscount } : {}) }),
+    onSettled: refresh,
+  });
+}
+
+/** Take an idea off the list ("Not now"): the commerce reject route, a safety action an editor may press. */
+export function useDismissOfferIdea() {
+  const store = useActiveStore();
+  const refresh = useRefreshAfterWrite();
+  return useMutation<unknown, Error, { id: string }>({
+    mutationFn: ({ id }) => api.post(store.path(offerPaths.reject(id)), {}),
+    onSettled: refresh,
+  });
+}
+
+/** Stop a running offer: it ends and its discount comes off the store. */
+export function useStopOffer() {
+  const store = useActiveStore();
+  const refresh = useRefreshAfterWrite();
+  return useMutation<unknown, Error, { actionId: string }>({
+    mutationFn: ({ actionId }) => api.post(store.path(offerPaths.stop(actionId)), {}),
+    onSettled: refresh,
+  });
+}
+
+/** Add ONE code, for another place, to a code offer. */
+export function useAddOfferCode() {
+  const store = useActiveStore();
+  const refresh = useRefreshAfterWrite();
+  return useMutation<unknown, Error, AddCodeInput>({
+    mutationFn: ({ campaignId, channel, code, usageLimit }) =>
+      api.post(store.path(offerPaths.addCode(campaignId)), { channel, ...(code ? { code } : {}), ...(usageLimit !== undefined ? { usageLimit } : {}) }),
+    onSettled: refresh,
+  });
+}
+
+/** "Get campaign ideas": one press asks the api for one set (one charge). Not optimistic; the lists refresh when it has answered, charged or not. */
+export function useGetCampaignIdeas() {
+  const store = useActiveStore();
+  const refresh = useRefreshAfterWrite();
+  return useMutation<CampaignIdeasAnswer, Error, void>({
+    mutationFn: () => api.post<CampaignIdeasAnswer>(store.path(offerPaths.campaignIdeas), {}),
+    onSettled: refresh,
+  });
+}
+
+// -- "Describe your own offer" (the composer). Preview and edits are free; only the approval charges, and it is never optimistic. --
+
+/** What stops describing an offer (the Offers Engine off, a switch, a release hold): a read. */
+export function useComposeBlockers() {
+  const store = useActiveStore();
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<ComposeBlockers>({
+    queryKey: [OFFERS_KEY, "compose-blockers", org?._id ?? null, business?._id ?? null, store.merchantId ?? null],
+    queryFn: () => api.get<ComposeBlockers>(store.path(offerPaths.composeBlockers)),
+    enabled: isAuthenticated && !!org?._id && !!business?._id,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/** One turn: the merchant's sentence, an answer to a question, or a pick. */
+export function useComposeTurn() {
+  const store = useActiveStore();
+  return useMutation<ComposeAnswer, Error, { sessionId?: string; text?: string; pick?: string }>({
+    mutationFn: (input) => api.post<ComposeAnswer>(store.path(offerPaths.compose), input),
+  });
+}
+
+/** A change to the preview (depth, length, a product out or back): free, every gate again. */
+export function useComposeRefine() {
+  const store = useActiveStore();
+  return useMutation<ComposeAnswer, Error, ComposeRefineInput>({
+    mutationFn: (input) => api.post<ComposeAnswer>(store.path(offerPaths.composeRefine), input),
+  });
+}
+
+/** Approve: the only charge, under the signed quote the preview carried (`x-peaks-quote`), once per press (`Idempotency-Key`). Refreshes the lists when it has answered. */
+export function useComposeApprove() {
+  const store = useActiveStore();
+  const refresh = useRefreshAfterWrite();
+  return useMutation<ComposeApproved, Error, { sessionId: string; quoteToken: string | null; seenConflictIds: string[] }>({
+    mutationFn: ({ sessionId, quoteToken, seenConflictIds }) =>
+      api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
+    onSettled: refresh,
+  });
+}
+
+/** A fresh preview, and so a fresh signed price, for the open offer. Free, and it uses none of the offer's changes. */
+export function useComposeRequote() {
+  const store = useActiveStore();
+  return useMutation<ComposeAnswer, Error, { sessionId: string }>({
+    mutationFn: (input) => api.post<ComposeAnswer>(store.path(offerPaths.composeRequote), input),
+  });
+}
+
+export function useComposeAbandon() {
+  const store = useActiveStore();
+  return useMutation<unknown, Error, { sessionId: string }>({
+    mutationFn: (input) => api.post(store.path(offerPaths.composeAbandon), input),
+  });
+}

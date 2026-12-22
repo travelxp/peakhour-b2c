@@ -44,12 +44,16 @@ export interface ReviewListItem {
   reviewedAt: string | null;
   responseStatus: "drafted" | "published" | null;
   responseDraft: string | null;
+  /** The review app or store the review was read from ("woocommerce", ...). */
+  source?: string | null;
+  /** What the shown draft promises ("a refund", ...). Empty when nothing. Absent from an api that predates the guard. */
+  promises?: string[];
 }
 
 export type ReviewListFilter = "all" | "needs_response" | "negative";
 
-const SUMMARY_KEY = "commerce-reputation-summary";
-const LIST_KEY = "commerce-reputation-list";
+export const SUMMARY_KEY = "commerce-reputation-summary";
+export const LIST_KEY = "commerce-reputation-list";
 
 export function useReviewsSummary() {
   const store = useActiveStore();
@@ -96,6 +100,7 @@ export function useAnalyzeReviews() {
 export interface DraftResult {
   reviewId: string;
   draft: string;
+  promises?: string[];
 }
 
 export function useDraftResponse() {

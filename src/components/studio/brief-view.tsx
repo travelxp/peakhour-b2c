@@ -1,18 +1,22 @@
+import { useId, useRef } from "react";
 import Link from "next/link";
 import { ImageOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryError } from "@/components/dashboard/query-error";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { MediaImage } from "@/components/shared/media-image";
 import { ComingSoon } from "@/components/studio/coming-soon";
-import { QuoteBlock, type QuoteBlockState } from "@/components/studio/studio-quote";
+import { PriceButton } from "@/components/console/price-button";
+import { QuoteBlock, useStudioNoPlan, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import type { PostFormat } from "@/lib/api/creative";
-import { LINE_MAX, STUDIO_LANGUAGES, STUDIO_PATHS, type PlanBlock, type StudioRefusal } from "@/lib/studio-flow";
+import type { BriefUse, PreviewCount } from "@/lib/api/creative-studio";
+import { countChoices, LINE_MAX, SCENE_MAX, STUDIO_LANGUAGES, STUDIO_PATHS, type PlanBlock, type StudioRefusal } from "@/lib/studio-flow";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { channelLabel } from "@/lib/studio-publish";
@@ -28,7 +32,25 @@ export interface BriefProduct {
   smallPhoto?: boolean;
 }
 
+/** Start from scratch (a picture with no product): where it will be used, and the Drive photo it takes its look from. Absent: neither is offered. */
+export interface BriefScratch {
+  use: BriefUse | null;
+  onUse: (v: BriefUse) => void;
+  reference: { name?: string; url?: string } | null;
+  /** The Drive picker, drawn by the caller (one media picker). */
+  pickReference: (label: string) => React.ReactNode;
+  onClearReference: () => void;
+  /** The api's plain words when it would not take the reference (a type, a size, or no model that takes a picture is on yet). The reference is left off the plan. */
+  referenceNote?: string | null;
+  /** `capabilities.reference` from the api. The Drive picker is offered only while it is on; while it is off the screen says so, while it is still being read it says nothing yet. */
+  referenceState: "on" | "coming_soon" | "unknown";
+}
+
 export interface BriefViewProps {
+  /** What already shapes the pictures: the lines Studio learned and the Brand Kit's rules. A count that is unknown (still reading, or failed) or none is left out. */
+  alsoUsing?: { taste: number | null; rules: number | null };
+  /** Start from scratch: shown while the plan is a picture with no product. */
+  scratch?: BriefScratch;
   /** loading: the idea or the plan is still being read. */
   status: "loading" | "ready";
   /** The idea in the link has passed (it is not in today's list). */
@@ -39,10 +61,12 @@ export interface BriefViewProps {
   kind: "image" | "words";
   products: BriefProduct[];
   line: string;
+  /** Picture only: what the picture should show. */
+  scene: string;
   linePlaceholder: string;
   language: string;
   format: PostFormat;
-  count: 3 | 4;
+  count: PreviewCount;
   noAiPeople: boolean;
   /** Words only: the platform the words are written for (a channel key), or null while none is chosen. */
   platform: string | null;
@@ -53,6 +77,8 @@ export interface BriefViewProps {
   /** Is making previews switched on? false = the designed coming-soon card replaces the price and the button. */
   previews: "on" | "coming_soon" | "unknown";
   block: PlanBlock | null;
+  /** The coming-soon card is because a plan with no product was refused as not released (the whole-picture step is off): it says so and points to a product. */
+  wholePictureSoon?: boolean;
   quote: { state: QuoteBlockState; peaks?: number; units?: number; free?: boolean; onRetry: () => void };
   left: number | null;
   canMake: boolean;
@@ -65,10 +91,13 @@ export interface BriefViewProps {
   refusal?: StudioRefusal;
   makeInstead?: { label: string; onPress: () => void };
   brandNudge: boolean;
+  /** Inside the Make page's detail pane: the price bar sits in the flow instead of fixed to the screen. */
+  embedded?: boolean;
   onLine: (v: string) => void;
+  onScene: (v: string) => void;
   onLanguage: (v: string) => void;
   onFormat: (v: PostFormat) => void;
-  onCount: (v: 3 | 4) => void;
+  onCount: (v: PreviewCount) => void;
   onKind: (v: "image" | "words") => void;
   onNoAiPeople: (v: boolean) => void;
   onPlatform: (v: string | null) => void;
@@ -85,14 +114,95 @@ export interface BriefViewProps {
 }
 
 const FORMATS: PostFormat[] = ["feed", "story", "reel"];
+const USES: BriefUse[] = ["drive", "post", "ad"];
 
-function LanguageField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+/** "Where will you use it?" (one choice, saved with the plan) and "Add a reference" (a Drive photo, optional). */
+function ScratchFields({ uid, s, hasProducts }: { uid: string; s: BriefScratch; hasProducts: boolean }) {
+  const C = B.scratch;
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  // The standard radio pattern (as Make's start choice): an arrow moves the focus AND picks; the tab stop is the picked one (the first while none is).
+  const move = (from: number, step: number) => {
+    const to = (from + step + USES.length) % USES.length;
+    refs.current[to]?.focus();
+    s.onUse(USES[to]!);
+  };
+  return (
+    <div className="space-y-4" data-slot="studio-brief-scratch">
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium">{C.useLabel}</legend>
+        <div role="radiogroup" aria-label={C.useLabel} className="flex flex-wrap gap-2">
+          {USES.map((u, i) => (
+            <button
+              key={u}
+              ref={(el) => {
+                refs.current[i] = el;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={s.use === u}
+              tabIndex={s.use === u || (s.use === null && i === 0) ? 0 : -1}
+              onClick={() => s.onUse(u)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                  e.preventDefault();
+                  move(i, 1);
+                } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  move(i, -1);
+                }
+              }}
+              className={cn("min-h-11 rounded-full border px-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring", s.use === u ? "border-primary bg-primary/10 font-medium" : "bg-background hover:bg-accent")}
+            >
+              {C.use[u]}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          {s.use ? C.useHint[s.use] : null}
+        </p>
+      </fieldset>
+      {!hasProducts && (
+      <section aria-labelledby={`${uid}-reference-label`} className="space-y-1.5">
+        <h2 id={`${uid}-reference-label`} className="text-sm font-medium">
+          {C.referenceLabel}
+          <span className="ms-2 text-xs font-normal text-muted-foreground">{C.referenceOptional}</span>
+        </h2>
+        {s.reference ? (
+          <div className="flex items-center gap-3 rounded-lg border bg-card p-2">
+            <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
+              {s.reference.url ? <MediaImage src={s.reference.url} alt="" width={56} height={56} className="size-full object-cover" /> : <ImageOff aria-hidden="true" className="size-5 text-muted-foreground" />}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-sm">{s.reference.name ?? "Your reference photo"}</span>
+            {s.referenceState === "on" && s.pickReference(C.referenceChange)}
+            <Button type="button" variant="ghost" size="sm" className="h-11 sm:h-8" onClick={s.onClearReference}>
+              {C.referenceRemove}
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            {s.referenceState === "on" ? s.pickReference(C.referenceChoose) : null}
+            {s.referenceState !== "unknown" && <span className="text-sm text-muted-foreground">{s.referenceState === "on" ? C.referenceNone : C.referenceSoon}</span>}
+          </div>
+        )}
+        {s.referenceNote && (
+          <p role="status" className="text-sm text-foreground" data-slot="studio-reference-note">
+            {s.referenceNote}
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">{C.referenceHint}</p>
+      </section>
+      )}
+    </div>
+  );
+}
+
+function LanguageField({ uid, value, onChange }: { uid: string; value: string; onChange: (v: string) => void }) {
   const known = STUDIO_LANGUAGES.some((l) => l.code === value);
   return (
     <div className="space-y-1.5">
-      <Label htmlFor="studio-language">{B.language.label}</Label>
+      <Label htmlFor={`${uid}-language`}>{B.language.label}</Label>
       <select
-        id="studio-language"
+        id={`${uid}-language`}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="h-11 w-full rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -112,12 +222,12 @@ function LanguageField({ value, onChange }: { value: string; onChange: (v: strin
  * Words only: the platform is chosen BEFORE the words are written, so they are written to its limits. "Not sure yet" is the default and writes for Facebook and
  * Instagram; the other choices are the channels the business has connected (a platform the plan already holds stays on the list while it is not connected).
  */
-function PlatformField({ value, platforms, onChange, onRetry }: { value: string | null; platforms: BriefViewProps["platforms"]; onChange: (v: string | null) => void; onRetry: () => void }) {
+function PlatformField({ uid, value, platforms, onChange, onRetry }: { uid: string; value: string | null; platforms: BriefViewProps["platforms"]; onChange: (v: string | null) => void; onRetry: () => void }) {
   const P = B.wordsPlan.platform;
   const choices = value && !platforms.choices.some((c) => c.key === value) ? [{ key: value, label: channelLabel(value) }, ...platforms.choices] : platforms.choices;
   return (
-    <section aria-labelledby="studio-platform-label" className="space-y-1.5" data-slot="studio-brief-platform">
-      <h2 id="studio-platform-label" className="text-sm font-medium">
+    <section aria-labelledby={`${uid}-platform-label`} className="space-y-1.5" data-slot="studio-brief-platform">
+      <h2 id={`${uid}-platform-label`} className="text-sm font-medium">
         {P.label}
       </h2>
       {platforms.state === "loading" && <p className="text-sm text-muted-foreground">{P.loading}</p>}
@@ -137,7 +247,7 @@ function PlatformField({ value, platforms, onChange, onRetry }: { value: string 
           </Link>
         </p>
       )}
-      <div role="radiogroup" aria-labelledby="studio-platform-label" className="grid grid-cols-2 gap-2">
+      <div role="radiogroup" aria-labelledby={`${uid}-platform-label`} className="grid grid-cols-2 gap-2">
         {[{ key: null, label: P.none }, ...choices].map((c) => (
           <button
             key={c.key ?? "none"}
@@ -159,14 +269,15 @@ function PlatformField({ value, platforms, onChange, onRetry }: { value: string 
   );
 }
 
-function CountField({ value, onChange, words = false }: { value: 3 | 4; onChange: (v: 3 | 4) => void; words?: boolean }) {
+function CountField({ uid, value, onChange, words = false }: { uid: string; value: PreviewCount; onChange: (v: PreviewCount) => void; words?: boolean }) {
+  const choices = countChoices(value, words);
   return (
     <div className="space-y-1.5">
-      <p id="studio-count-label" className="text-sm font-medium">
+      <p id={`${uid}-count-label`} className="text-sm font-medium">
         {words ? B.wordsPlan.countLabel : B.options.count}
       </p>
-      <div role="radiogroup" aria-labelledby="studio-count-label" className="flex gap-2">
-        {([3, 4] as const).map((k) => (
+      <div role="radiogroup" aria-labelledby={`${uid}-count-label`} className="flex gap-2">
+        {choices.map((k) => (
           <button
             key={k}
             type="button"
@@ -192,6 +303,8 @@ function CountField({ value, onChange, words = false }: { value: 3 | 4; onChange
  * the Peaks refusal, a viewer, and the designed coming-soon card that replaces the price and the button while previews are not available.
  */
 export function BriefView(p: BriefViewProps) {
+  // Every id carries this prefix: two briefs on one page (Make keeps one hidden) never share an id.
+  const uid = useId();
   if (p.status === "loading") {
     return (
       <div aria-busy="true" aria-label={B.loading} className="space-y-3">
@@ -239,23 +352,25 @@ export function BriefView(p: BriefViewProps) {
     );
   }
   const words = p.kind === "words";
-  const blockText = p.block?.kind === "no_photo" ? B.needsPhoto(p.block.title) : p.block?.kind === "no_product" ? B.needsProduct : null;
+  const blockText = p.block?.kind === "no_photo" ? B.needsPhoto(p.block.title) : p.block?.kind === "empty" ? (p.block.words ? B.needsLine : B.needsScene) : null;
+  // A press with no product is refused as "not released" while the whole-picture step is off: say so, and say what works now.
+  const noProduct = !words && !!p.wholePictureSoon && p.products.length === 0;
   const advanced = (
     <>
-      <LanguageField value={p.language} onChange={p.onLanguage} />
-      <CountField value={p.count} onChange={p.onCount} words={words} />
+      <LanguageField uid={uid} value={p.language} onChange={p.onLanguage} />
+      <CountField uid={uid} value={p.count} onChange={p.onCount} words={words} />
     </>
   );
   const canPress = p.previews === "on" && p.canMake && !p.block && p.quote.state === "quote" && !p.saving && !p.starting;
   return (
     <div className="space-y-5 pb-44 md:pb-28" data-slot="studio-brief">
       {/* 1. What we are making */}
-      <section aria-labelledby="studio-kind-label" className="space-y-2">
-        <h2 id="studio-kind-label" className="text-sm font-medium">
+      <section aria-labelledby={`${uid}-kind-label`} className="space-y-2">
+        <h2 id={`${uid}-kind-label`} className="text-sm font-medium">
           {B.kind.label}
         </h2>
         <div className="grid grid-cols-3 gap-2">
-          <div role="radiogroup" aria-labelledby="studio-kind-label" className="col-span-2 grid grid-cols-2 gap-2">
+          <div role="radiogroup" aria-labelledby={`${uid}-kind-label`} className="col-span-2 grid grid-cols-2 gap-2">
             {([["image", B.kind.picture], ["words", B.kind.words]] as const).map(([k, name]) => (
               <button
                 key={k}
@@ -283,18 +398,42 @@ export function BriefView(p: BriefViewProps) {
         {words && <p className="text-xs text-muted-foreground">{B.wordsPlan.hint}</p>}
       </section>
 
-      {/* 2. Products */}
-      <section aria-labelledby="studio-products-label" className="space-y-2">
+      {/* 2. What the picture shows (picture only): above the products and the line */}
+      {!words && (
+        <section className="space-y-1.5" data-slot="studio-brief-scene">
+          <Label htmlFor={`${uid}-scene`}>{B.scene.label}</Label>
+          <Textarea
+            id={`${uid}-scene`}
+            data-field="scene"
+            value={p.scene}
+            maxLength={SCENE_MAX}
+            rows={3}
+            placeholder={B.scene.placeholder}
+            aria-describedby={`${uid}-scene-hint`}
+            onChange={(e) => p.onScene(e.target.value)}
+          />
+          <p id={`${uid}-scene-hint`} className="text-xs text-muted-foreground">
+            {p.products.length > 0 ? B.scene.hintProduct : B.scene.hintNone} {B.line.counter(p.scene.length, SCENE_MAX)}
+          </p>
+        </section>
+      )}
+
+      {/* 2b. Start from scratch: where it will be used, and a reference photo */}
+      {!words && p.scratch && <ScratchFields uid={uid} s={p.scratch} hasProducts={p.products.length > 0} />}
+
+      {/* 3. Products */}
+      <section aria-labelledby={`${uid}-products-label`} className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <h2 id="studio-products-label" className="text-sm font-medium">
-            {B.products.label}
+          <h2 id={`${uid}-products-label`} className="text-sm font-medium">
+            {words ? B.products.label : B.products.labelImage}
+            {!words && <span className="ms-2 text-xs font-normal text-muted-foreground">{B.products.optional}</span>}
           </h2>
           <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={p.onChangeProducts}>
-            {B.products.change}
+            {p.products.length === 0 && !words ? B.products.add : B.products.change}
           </Button>
         </div>
         {p.products.length === 0 ? (
-          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{B.products.none}</p>
+          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{words ? B.products.none : B.products.noneImage}</p>
         ) : (
           <ul className="space-y-2">
             {p.products.map((pr) => (
@@ -328,33 +467,33 @@ export function BriefView(p: BriefViewProps) {
         )}
       </section>
 
-      {/* 3. The line */}
+      {/* 4. The line */}
       <section className="space-y-1.5">
-        <Label htmlFor="studio-line">{B.line.label}</Label>
+        <Label htmlFor={`${uid}-line`}>{B.line.label}</Label>
         <Input
-          id="studio-line"
+          id={`${uid}-line`}
           value={p.line}
           maxLength={LINE_MAX}
           placeholder={p.linePlaceholder}
-          aria-describedby="studio-line-hint"
+          aria-describedby={`${uid}-line-hint`}
           onChange={(e) => p.onLine(e.target.value)}
           className="h-11"
         />
-        <p id="studio-line-hint" className="text-xs text-muted-foreground">
+        <p id={`${uid}-line-hint`} className="text-xs text-muted-foreground">
           {B.line.hint} {B.line.counter(p.line.length, LINE_MAX)}
         </p>
       </section>
 
       {/* Words only: the platform is chosen before the words are written */}
-      {words && <PlatformField value={p.platform} platforms={p.platforms} onChange={p.onPlatform} onRetry={p.onRetryPlatforms} />}
+      {words && <PlatformField uid={uid} value={p.platform} platforms={p.platforms} onChange={p.onPlatform} onRetry={p.onRetryPlatforms} />}
 
-      {/* 4. Where it will go: the shape of the preview (a words-only post has no picture, so no shape) */}
+      {/* 5. Where it will go: the shape of the preview (a words-only post has no picture, so no shape) */}
       {!words && (
-      <section aria-labelledby="studio-shape-label" className="space-y-1.5">
-        <h2 id="studio-shape-label" className="text-sm font-medium">
+      <section aria-labelledby={`${uid}-shape-label`} className="space-y-1.5">
+        <h2 id={`${uid}-shape-label`} className="text-sm font-medium">
           {B.shape.label}
         </h2>
-        <div role="radiogroup" aria-labelledby="studio-shape-label" className="grid grid-cols-3 gap-2">
+        <div role="radiogroup" aria-labelledby={`${uid}-shape-label`} className="grid grid-cols-3 gap-2">
           {FORMATS.map((f) => (
             <button
               key={f}
@@ -386,10 +525,10 @@ export function BriefView(p: BriefViewProps) {
           {!words && (
           <div className="flex items-start justify-between gap-3">
             <div>
-              <Label htmlFor="studio-no-ai-people">{B.options.noAiPeople}</Label>
+              <Label htmlFor={`${uid}-no-ai-people`}>{B.options.noAiPeople}</Label>
               <p className="text-xs text-muted-foreground">{B.options.noAiPeopleHint}</p>
             </div>
-            <Switch id="studio-no-ai-people" checked={p.noAiPeople} onCheckedChange={p.onNoAiPeople} />
+            <Switch id={`${uid}-no-ai-people`} checked={p.noAiPeople} onCheckedChange={p.onNoAiPeople} />
           </div>
           )}
         </div>
@@ -404,11 +543,29 @@ export function BriefView(p: BriefViewProps) {
         </p>
       )}
 
+      {!words && p.alsoUsing && ((p.alsoUsing.taste ?? 0) > 0 || (p.alsoUsing.rules ?? 0) > 0) && (
+        <div data-slot="studio-brief-also-using" className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">{B.alsoUsing.label}</span>
+          {(p.alsoUsing.taste ?? 0) > 0 && (
+            <Link href="/dashboard/studio/learned" className="rounded-full border bg-card px-3 py-1 hover:bg-accent">
+              {B.alsoUsing.taste(p.alsoUsing.taste!)}
+            </Link>
+          )}
+          {(p.alsoUsing.rules ?? 0) > 0 && (
+            <Link href={STUDIO_PATHS.brandKit} className="rounded-full border bg-card px-3 py-1 hover:bg-accent">
+              {B.alsoUsing.rules(p.alsoUsing.rules!)}
+            </Link>
+          )}
+        </div>
+      )}
+
       {/* The price and the button: a sticky bar above the tab bar. Previews not available yet: the designed coming-soon card instead. */}
       {p.previews === "coming_soon" ? (
         <ComingSoon
-          title={words ? STUDIO_COPY.comingSoon.words.title : STUDIO_COPY.comingSoon.previews.title}
-          description={words ? STUDIO_COPY.comingSoon.words.description : STUDIO_COPY.comingSoon.previews.description}
+          title={words ? STUDIO_COPY.comingSoon.words.title : noProduct ? STUDIO_COPY.comingSoon.noProduct.title : STUDIO_COPY.comingSoon.previews.title}
+          description={
+            words ? STUDIO_COPY.comingSoon.words.description : noProduct ? STUDIO_COPY.comingSoon.noProduct.description : STUDIO_COPY.comingSoon.previews.description
+          }
           actions={
             <>
               <Button type="button" className="h-11" disabled={!!p.block || p.saving || !p.canMake} onClick={p.onSave}>
@@ -426,7 +583,11 @@ export function BriefView(p: BriefViewProps) {
       ) : (
         <div
           data-slot="studio-brief-bar"
-          className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 border-t bg-background p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] md:bottom-0 md:start-(--sidebar-width,0px)"
+          className={
+            p.embedded
+              ? "rounded-lg border bg-card p-3"
+              : "fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 border-t bg-background p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] md:bottom-0 md:start-(--sidebar-width,0px)"
+          }
         >
           <div className="mx-auto flex max-w-3xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 space-y-1">
@@ -461,9 +622,12 @@ export function BriefView(p: BriefViewProps) {
               )}
               {!p.block && p.previews === "on" && <p className="text-xs text-muted-foreground">{words ? B.wordsPlan.quoteNote : B.quoteNote}</p>}
             </div>
-            <Button type="button" className="h-12 w-full sm:w-auto sm:min-w-44" disabled={!canPress} onClick={p.onMake}>
-              {p.starting ? (words ? B.wordsPlan.starting : B.starting) : words ? B.wordsPlan.make(p.count) : B.make(p.count)}
-            </Button>
+            <MakeButton
+              disabled={!canPress}
+              onClick={p.onMake}
+              quote={p.starting ? undefined : p.quote}
+              label={p.starting ? (words ? B.wordsPlan.starting : B.starting) : words ? B.wordsPlan.make(p.count) : B.make(p.count)}
+            />
           </div>
           {p.refusal && (
             <div className="mx-auto mt-2 max-w-3xl">
@@ -473,6 +637,20 @@ export function BriefView(p: BriefViewProps) {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The Make button carries its price (rule E3): "up to N Peaks" from the quote of the saved plan, "free" for a free step, nothing while the quote is
+ * not in or the business has no active plan (the quote line says why). The figure is the quote's, never ours.
+ */
+function MakeButton({ label, disabled, onClick, quote }: { label: string; disabled: boolean; onClick: () => void; quote: BriefViewProps["quote"] | undefined }) {
+  const noPlan = useStudioNoPlan();
+  const price = !quote || quote.state !== "quote" ? undefined : quote.free ? 0 : noPlan || quote.peaks === undefined ? undefined : { upTo: quote.peaks };
+  return (
+    <PriceButton type="button" className="h-12 w-full sm:w-auto sm:min-w-44" disabled={disabled} onClick={onClick} price={price}>
+      {label}
+    </PriceButton>
   );
 }
 

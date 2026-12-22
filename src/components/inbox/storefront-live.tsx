@@ -11,6 +11,8 @@ import { actionError, canChangeConversation, priced } from "@/lib/inbox-customer
 import { ResumeDraftDialog } from "@/components/inbox/resume-draft-dialog";
 import {
   STOREFRONT_REPLY_MAX,
+  STOREFRONT_WAITS_NOTE,
+  waitsForDecision,
   deliveryLine,
   emailLine,
   noteHeading,
@@ -53,6 +55,8 @@ export function StorefrontComposer({ thread, store }: { thread: StorefrontThread
   const problem = storefrontTextProblem(mem.text);
   const confirm = needsResendConfirm(mem.attempt);
   const line = deliveryLine(thread.delivery);
+  // escalated only for an order request: the assistant still answers, so there is nothing to resume and the box is not "yours" yet
+  const waits = waitsForDecision(thread);
   const [confirmResume, setConfirmResume] = useState(false);
   const doResume = () =>
     resume.mutate(
@@ -92,6 +96,11 @@ export function StorefrontComposer({ thread, store }: { thread: StorefrontThread
         </div>
       )}
       {mem.note && <p className="text-xs text-muted-foreground">{mem.note}</p>}
+      {waits && (
+        <p className="text-xs text-muted-foreground" data-testid="storefront-waits-note">
+          {STOREFRONT_WAITS_NOTE}
+        </p>
+      )}
       <Textarea
         value={mem.text}
         onChange={(e) => update((cur) => ({ text: e.target.value, error: errorAfterEdit(cur.error, cur.attempt) }))}
@@ -115,14 +124,16 @@ export function StorefrontComposer({ thread, store }: { thread: StorefrontThread
           {mem.text.trim().length > STOREFRONT_REPLY_MAX ? problem : `${mem.text.trim().length}/${STOREFRONT_REPLY_MAX}`}
         </span>
         <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={resume.isPending || mem.pending}
-            onClick={() => (draftAtRisk(mem) ? setConfirmResume(true) : doResume())}
-          >
-            {resume.isPending ? "Resuming…" : "Resume the assistant"}
-          </Button>
+          {!waits && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={resume.isPending || mem.pending}
+              onClick={() => (draftAtRisk(mem) ? setConfirmResume(true) : doResume())}
+            >
+              {resume.isPending ? "Resuming…" : "Resume the assistant"}
+            </Button>
+          )}
           <Button size="sm" disabled={Boolean(problem) || mem.pending} onClick={() => submit("button")}>
             {mem.pending ? "Sending…" : confirm ? "Send again anyway" : "Send"}
           </Button>

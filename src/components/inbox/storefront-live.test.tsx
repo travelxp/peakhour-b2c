@@ -88,7 +88,7 @@ describe("the handover card", () => {
     expect(html).toContain("Open the order in Shopify");
     expect(html).toContain("Wants a refund on #1001.");
     expect(html).toContain("Refresh summary · 10");
-    expect(html).toContain("Suggest a reply · 5");
+    expect(html).toContain("Suggest · 5");
   });
   it("a WooCommerce order link opens the store's own wp-admin and says so; without the label it stays hidden", () => {
     const woo = thread();
@@ -121,7 +121,7 @@ describe("the help parts reach every website chat a person can act on (SA-12)", 
     const html = render(<HandoverCard thread={unhanded()} store={createComposerStore()} role="editor" />);
     expect(html).toContain('data-testid="chat-help-card"');
     expect(html).toContain("Refresh summary · 10");
-    expect(html).toContain("Suggest a reply · 5");
+    expect(html).toContain("Suggest · 5");
     // nothing of a hand-over is drawn when there was none
     expect(html).not.toContain("handover-card");
     expect(html).not.toContain("What the visitor asked last");
@@ -138,7 +138,7 @@ describe("the help parts reach every website chat a person can act on (SA-12)", 
     const html = render(<HandoverCard thread={thread()} store={createComposerStore()} role="viewer" />);
     expect(html).toContain("Asked for a refund");
     expect(html).not.toContain("Refresh summary");
-    expect(html).not.toContain("Suggest a reply");
+    expect(html).not.toContain("Suggest");
   });
 });
 

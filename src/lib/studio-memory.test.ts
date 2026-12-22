@@ -94,7 +94,11 @@ describe("assembleMemory", () => {
     expect(m.pooledOptIn).toBe(true);
     expect(m.rules).toHaveLength(1);
   });
-  it("no cursor on the last page means everything has been read", () => expect(assembleMemory([first({ next: undefined })])!.next).toBeUndefined());
+  it("carries the privacy switches from the first page, on when the api sends none", () => {
+    expect(assembleMemory([first()])).toMatchObject({ learnFromHearts: true, finalsAsExamples: true });
+    expect(assembleMemory([first({ learnFromHearts: false, finalsAsExamples: false })])).toMatchObject({ learnFromHearts: false, finalsAsExamples: false });
+  });
+  it("no cursor on the last page means everything has been read",() => expect(assembleMemory([first({ next: undefined })])!.next).toBeUndefined());
   it("a line a later page repeats (the list moved between reads) is drawn once", () => {
     const m = assembleMemory([first(), { lines: [line({ id: "b" }), line({ id: "c" })] }])!;
     expect(m.lines.map((l) => l.id)).toEqual(["a", "b", "c"]);

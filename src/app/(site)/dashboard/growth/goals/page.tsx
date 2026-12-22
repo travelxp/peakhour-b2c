@@ -3,7 +3,7 @@ import { GoalsScreen } from "@/components/growth-v2/goals-screen";
 
 export default function GrowthGoalsPage() {
   return (
-    <RequirePlan>
+    <RequirePlan title="Goals">
       <GoalsScreen />
     </RequirePlan>
   );

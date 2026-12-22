@@ -2,11 +2,14 @@
 
 import { useState, useCallback } from "react";
 import { api } from "@/lib/api";
+import { useActiveStore } from "@/providers/active-store-provider";
 
 export interface PreviewMessage {
   role: "user" | "assistant";
   content: string;
   timestamp: string;
+  /** The entries and products an answer was written from (the api's `used`), when it named any. */
+  used?: string[];
 }
 
 /**
@@ -16,6 +19,8 @@ export interface PreviewMessage {
  * catalog. Non-streaming request/response (simple + good enough for a preview).
  */
 export function useCommercePreview() {
+  // One store per preview: a business with two stores answers from the one the picker names, never the first.
+  const store = useActiveStore();
   const [messages, setMessages] = useState<PreviewMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -34,13 +39,13 @@ export function useCommercePreview() {
       setIsLoading(true);
 
       try {
-        const res = await api.post<{ reply: string }>("/v1/commerce/assistant/preview", {
+        const res = await api.post<{ reply: string; used?: string[] }>(store.path("/v1/commerce/assistant/preview"), {
           message: trimmed,
           history,
         });
         setMessages((prev) => [
           ...prev,
-          { role: "assistant", content: res.reply, timestamp: new Date().toISOString() },
+          { role: "assistant", content: res.reply, timestamp: new Date().toISOString(), ...(Array.isArray(res.used) && res.used.length > 0 ? { used: res.used } : {}) },
         ]);
       } catch {
         setMessages((prev) => [
@@ -56,7 +61,7 @@ export function useCommercePreview() {
         setIsLoading(false);
       }
     },
-    [messages],
+    [messages, store],
   );
 
   const reset = useCallback(() => setMessages([]), []);

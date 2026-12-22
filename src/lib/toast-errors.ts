@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
+import { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION, PLAN_INACTIVE_CODE } from "@/lib/no-plan";
 
 /**
  * Friendly last-resort toast for an API failure a mutation's own `code`
@@ -192,6 +193,17 @@ export function toastUnhandledApiError(
     // Not an api response at all — a thrown TypeError from fetch, i.e.
     // offline / DNS / CORS. Genuinely worth another go.
     toast.error(`Couldn't ${whatFailed}. Check your connection and try again.`);
+    return;
+  }
+
+  // No active plan (402 PLAN_INACTIVE): nothing ran and nothing was charged. The way forward is a plan, not a retry and not Peaks.
+  if (apiError.code === PLAN_INACTIVE_CODE) {
+    toast.error(`Couldn't ${whatFailed}.`, {
+      id: "plan-inactive",
+      description: NO_PLAN_COPY,
+      action: { label: NO_PLAN_ACTION, onClick: () => window.location.assign(NO_PLAN_HREF) },
+      duration: Infinity,
+    });
     return;
   }
 

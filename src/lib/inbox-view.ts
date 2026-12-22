@@ -1,4 +1,6 @@
+import { teamTimeZone } from "@/lib/team-time-zone";
 import { ApiError } from "@/lib/api";
+import { maskedPhone } from "@/lib/mask-identifier";
 import type { ListFetchState } from "@/lib/list-fetch-state";
 import type { Priority, ResponseTimer, ThreadAssignee, Viewer } from "@/lib/inbox-desk";
 
@@ -12,7 +14,7 @@ import type { Priority, ResponseTimer, ThreadAssignee, Viewer } from "@/lib/inbo
 // ── the one subtitle ───────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The line under the page title. It names no channel: WhatsApp, Messenger, Instagram, X and storefront chats share this list, each behind its own release switch, so a list of names would be wrong somewhere. */
-export const INBOX_SUBTITLE = "Messages from every channel you have connected, plus leads and reviews, in one place.";
+export const INBOX_SUBTITLE = "Private messages from customers, from every channel you have connected.";
 
 // ── channels ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -22,7 +24,7 @@ export type ChannelFilter = "all" | Channel;
 /** The channels the conversations list (`/meta/whatsapp/conversations`) carries; the storefront list is its own. */
 export type DmChannel = "whatsapp" | "messenger" | "instagram" | "x";
 
-export const CHANNEL_LABEL: Record<Channel, string> = { whatsapp: "WhatsApp", storefront: "Storefront", messenger: "Messenger", instagram: "Instagram", x: "X" };
+export const CHANNEL_LABEL: Record<Channel, string> = { whatsapp: "WhatsApp", storefront: "Website chat", messenger: "Messenger", instagram: "Instagram", x: "X" };
 
 export const CHANNEL_FILTERS: Array<{ value: ChannelFilter; label: string }> = [
   { value: "all", label: "All" },
@@ -32,6 +34,16 @@ export const CHANNEL_FILTERS: Array<{ value: ChannelFilter; label: string }> = [
   { value: "instagram", label: CHANNEL_LABEL.instagram },
   { value: "x", label: CHANNEL_LABEL.x },
 ];
+
+/** The status chip an address asks the list to open on (`?status=open`); anything else is the page's starting chip. */
+export function statusFromParam(v: string | null | undefined): StatusFilter {
+  return STATUS_FILTERS.some((f) => f.value === v) ? (v as StatusFilter) : DEFAULT_STATUS_FILTER;
+}
+
+/** The channel an address asks the list to open on (`?channel=storefront`, from the Shopper assistant's tiles); anything else is "all". Read once, for the first render. */
+export function channelFromParam(v: string | null | undefined): ChannelFilter {
+  return CHANNEL_FILTERS.some((f) => f.value === v) ? (v as ChannelFilter) : "all";
+}
 
 /** Messenger and Instagram chips appear only once the business has such a conversation (or one is chosen); WhatsApp and Storefront always do. */
 export function visibleChannelFilters(seen: readonly Channel[], chosen: ChannelFilter): typeof CHANNEL_FILTERS {
@@ -58,7 +70,51 @@ export const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
   { value: "waiting", label: "Waiting" },
   { value: "done", label: "Done" },
 ];
-export const DEFAULT_STATUS_FILTER: StatusFilter = "open";
+export const DEFAULT_STATUS_FILTER: StatusFilter = "needs_you";
+
+/**
+ * The Console's filter chips (prototype inbox-conversations): Needs you, Waiting on customer, Done, Mine. Mine is not a status: it is
+ * "open and assigned to me", so it maps to the status "open" plus the assignee filter "mine".
+ */
+export type ConversationChip = "needs_you" | "waiting" | "open" | "done" | "mine";
+export const CONVERSATION_CHIPS: Array<{ key: ConversationChip; label: string }> = [
+  { key: "needs_you", label: "Needs you" },
+  { key: "waiting", label: "Waiting on customer" },
+  // ★EVERY CONVERSATION NOBODY MARKED DONE (the api's status=open), a chat the assistant is answering included. Without it such a chat is on no chip.
+  { key: "open", label: "All open" },
+  { key: "done", label: "Done" },
+  { key: "mine", label: "Mine" },
+];
+
+/**
+ * The four tabs above the list (Console redesign). "Mine" is no tab: it is "Assigned to me" in the filter menu and combines with any tab. "Needs
+ * you" and "Waiting" come from the conversation itself; the only status a person sets is Done.
+ */
+export const CONVERSATION_TABS: Array<{ key: StatusFilter; label: string }> = [
+  { key: "needs_you", label: "Needs you" },
+  { key: "waiting", label: "Waiting" },
+  { key: "open", label: "All open" },
+  { key: "done", label: "Done" },
+];
+
+/** The chip a filter state lights: Mine wins over the status, so "All open" and "Mine" never both light. */
+export function chipOfFilters(status: StatusFilter, assignee: string): ConversationChip {
+  return assignee === "mine" ? "mine" : status;
+}
+
+/** The filters a chip sets. Choosing a status chip also drops "Mine", so the two never combine into an empty list by surprise. */
+export function filtersOfChip(chip: ConversationChip): { status: StatusFilter; assignee: "mine" | "all" } {
+  return chip === "mine" ? { status: "open", assignee: "mine" } : { status: chip, assignee: "all" };
+}
+
+/**
+ * ★AN EMPTY "NEEDS YOU" IS NOT AN EMPTY INBOX: a chat the assistant answered is "open", on no queue. When that queue is empty (no search, no
+ * desk filter) the page offers the way to the open list. It claims nothing about what is there; it only says where else to look.
+ */
+export function emptyListSwitch(view: { status: StatusFilter; assignee: string; search?: string; deskFiltered?: boolean }): { chip: ConversationChip; label: string; hint: string } | null {
+  if (view.status !== "needs_you" || view.assignee === "mine" || view.search || view.deskFiltered) return null;
+  return { chip: "open", label: "Show all open conversations", hint: "This queue lists only chats waiting for you. Chats the assistant is answering are in All open." };
+}
 
 /** The shortest search sent to the api: one character matches everyone and is not a search. */
 export const SEARCH_MIN = 2;
@@ -78,6 +134,8 @@ export interface InboxRow {
   threadId: string;
   channel: Channel;
   title: string;
+  /** The contact's real name when the api has one; `title` falls back to a number or "<App> contact" without it. */
+  name?: string | null;
   preview: string;
   status: string;
   updatedAt: string | null;
@@ -136,11 +194,25 @@ interface StorefrontLike {
   viewers?: Viewer[];
 }
 
+/**
+ * The one name a conversation goes by in the list, the header and the confirmation text: the contact's name, else (WhatsApp only) their
+ * number with all but the last three digits hidden, else "<App> contact". Another app's id (an Instagram or Messenger user id, an X id)
+ * and a hashed chat id are never shown as a name or a number.
+ */
+export function contactTitle(contactName: string | null | undefined, waId: string | null | undefined, channel: Channel): string {
+  const name = contactName?.trim();
+  if (name) return name;
+  if (channel === "storefront") return "Storefront visitor";
+  return (channel === "whatsapp" ? maskedPhone(waId) : null) ?? `${CHANNEL_LABEL[channel]} contact`;
+}
+
 export function rowOfWhatsApp(c: WaLike): InboxRow {
+  const channel = dmChannelOf(c.channel);
   return {
     threadId: c.threadId,
-    channel: dmChannelOf(c.channel),
-    title: c.contactName || c.waId || "WhatsApp contact",
+    channel,
+    title: contactTitle(c.contactName, c.waId, channel),
+    name: c.contactName?.trim() || null,
     preview: c.preview,
     status: c.status,
     updatedAt: c.updatedAt,
@@ -331,38 +403,40 @@ export function emptyListText(filter: ChannelFilter, state: WaInboxState, view: 
 
 // ── time ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-// A fixed locale, so a label reads the same on every host (the zone is the viewer's unless a test names one).
+// A fixed locale, so a label reads the same on every host. ★EVERY TIME THE TEAM SEES IS INDIA TIME (the owner's rule, 2026-12-17): nobody is asked to
+// convert, and two teammates in two places read the same clock. A test may still name a zone.
 const LOCALE = "en-GB";
 
-export function clockLabel(iso: string | null | undefined, timeZone?: string): string {
+/** "9:42 am" in the team's zone. */
+export function clockLabel(iso: string | null | undefined, timeZone: string = teamTimeZone()): string {
   const t = time(iso ?? null);
   if (!t) return "";
-  return new Date(t).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", hour12: false, ...(timeZone ? { timeZone } : {}) });
+  return new Date(t).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone }).toLowerCase();
 }
 
-const dayKey = (t: number, timeZone?: string): string => new Date(t).toLocaleDateString("en-CA", { ...(timeZone ? { timeZone } : {}) });
+const dayKey = (t: number, timeZone: string = teamTimeZone()): string => new Date(t).toLocaleDateString("en-CA", { timeZone });
 
 /** The calendar day before a `YYYY-MM-DD` key. ★CALENDAR ARITHMETIC, NOT "24 hours ago": on a daylight-saving day that lands on the same date. */
 const dayBefore = (key: string): string => new Date(Date.parse(`${key}T00:00:00Z`) - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 /** "Today", "Yesterday", or "3 Nov 2026". */
-export function dayLabel(iso: string | null | undefined, now: Date, timeZone?: string): string {
+export function dayLabel(iso: string | null | undefined, now: Date, timeZone: string = teamTimeZone()): string {
   const t = time(iso ?? null);
   if (!t) return "";
   const day = dayKey(t, timeZone);
   if (day === dayKey(now.getTime(), timeZone)) return "Today";
   if (day === dayBefore(dayKey(now.getTime(), timeZone))) return "Yesterday";
-  return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric", ...(timeZone ? { timeZone } : {}) });
+  return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric", timeZone });
 }
 
 /** The time on a list row: the clock today, "Yesterday", then the date. */
-export function previewTime(iso: string | null | undefined, now: Date, timeZone?: string): string {
+export function previewTime(iso: string | null | undefined, now: Date, timeZone: string = teamTimeZone()): string {
   const label = dayLabel(iso, now, timeZone);
   if (label === "") return "";
   if (label === "Today") return clockLabel(iso, timeZone);
   if (label === "Yesterday") return label;
   const t = time(iso ?? null);
-  return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", ...(timeZone ? { timeZone } : {}) });
+  return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", timeZone });
 }
 
 export interface DayGroup<T> {
@@ -375,7 +449,7 @@ export interface DayGroup<T> {
  * Messages in the order they came, cut into days. A message with no time joins the group before it (or opens one with no
  * label): it is shown, never dropped or sorted to the top.
  */
-export function groupByDay<T extends { timestamp: string | null }>(messages: readonly T[], now: Date, timeZone?: string): Array<DayGroup<T>> {
+export function groupByDay<T extends { timestamp: string | null }>(messages: readonly T[], now: Date, timeZone: string = teamTimeZone()): Array<DayGroup<T>> {
   const groups: Array<DayGroup<T>> = [];
   for (const m of messages) {
     const t = time(m.timestamp);
@@ -478,7 +552,7 @@ export function markRead(marks: ReadMarks, row: Pick<InboxRow, "threadId" | "act
  * conversation over, so the one hand-over step left is the way back. Null when the assistant holds the thread.
  */
 export function handoverAction(status: string): { kind: "return"; label: string; variant: "outline" } | null {
-  return status === "escalated" ? { kind: "return", label: "Return to AI", variant: "outline" } : null;
+  return status === "escalated" ? { kind: "return", label: "Hand back to assistant", variant: "outline" } : null;
 }
 
 /**
@@ -487,13 +561,30 @@ export function handoverAction(status: string): { kind: "return"; label: string;
  */
 export function doneAction(state: InboxState, canChange: boolean): { kind: "done" | "reopen"; label: string } | null {
   if (!canChange) return null;
-  return state === "done" ? { kind: "reopen", label: "Reopen" } : { kind: "done", label: "Mark done" };
+  return state === "done" ? { kind: "reopen", label: "Reopen" } : { kind: "done", label: "Done" };
+}
+
+/**
+ * What may be said about the assistant on the open chat. Only a WhatsApp chat is ever anything but "replies": "unknown" until the
+ * settings have answered (or if the read failed), "quiet" while "Order messages only" is on, "quiet_kept_out" while other chats are
+ * kept out too.
+ */
+export type ChatAssistant = "replies" | "unknown" | "quiet" | "quiet_kept_out";
+
+export function chatAssistant(channel: Channel, orderOnly: boolean | null, keepOtherChatsOut: boolean): ChatAssistant {
+  if (channel !== "whatsapp" || orderOnly === false) return "replies";
+  if (orderOnly === null) return "unknown";
+  return keepOtherChatsOut ? "quiet_kept_out" : "quiet";
 }
 
 /** What a person is told after the mark changes. ★It says what happens next, because Done is also a promise about the customer. */
-export function doneToast(done: boolean, resumed: boolean): string {
+export function doneToast(done: boolean, resumed: boolean, assistant: ChatAssistant = "replies"): string {
   if (!done) return "Reopened.";
-  return resumed
+  // a chat that is not about an order is not saved then, so it cannot bring this one back
+  if (assistant === "quiet_kept_out") return "Marked done. A new message brings it back to your Open list only if it is about an order: a change of address, a cancellation, a refund or an order question, or an order Peakhour asked about.";
+  if (resumed && assistant === "unknown") return "Marked done.";
+  // on a number set to "Order messages only" the next saved message leaves Done and is handed to the team, so it is back in Open
+  return resumed && assistant === "replies"
     ? "Marked done. The assistant will answer again if the customer writes back."
     : "Marked done. If the customer writes back, it will return to your Open list.";
 }

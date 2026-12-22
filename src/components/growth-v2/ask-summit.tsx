@@ -1,10 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PriceButton } from "@/components/console/price-button";
+import { useCreditsRateCard } from "@/hooks/use-credits";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { PriceLine } from "@/components/audience/discover-audiences-dialog";
@@ -35,7 +38,7 @@ const BUY_PEAKS_HREF = "/dashboard/peaks";
 const NOT_CHARGED = "You were not charged.";
 
 /** What a refused or failed ask says. A short balance is `topUp`: the way forward is a purchase, not a retry, and it is not an alarming error. */
-export function summitErrorLine(err: unknown): { text: string; topUp: boolean; retry: boolean } {
+export function summitErrorLine(err: unknown): { text: string; topUp: boolean; retry: boolean; plan?: boolean } {
   const code = err instanceof ApiError ? err.code : undefined;
   switch (code) {
     case "CREDITS_EXHAUSTED":
@@ -43,6 +46,8 @@ export function summitErrorLine(err: unknown): { text: string; topUp: boolean; r
     case "COUNCIL_UNAVAILABLE":
     case "COUNCIL_FAILED":
       return { text: `${SUMMIT} could not meet just now. ${NOT_CHARGED}`, topUp: false, retry: true };
+    case "PLAN_INACTIVE":
+      return { text: NO_PLAN_COPY, topUp: false, retry: false, plan: true };
     case "FORBIDDEN":
       return { text: EDITOR_ONLY, topUp: false, retry: false };
     case "COUNCIL_NOT_RELEASED":
@@ -70,13 +75,17 @@ export function AskSummit() {
   const { org, orgs } = useAuth();
   const role = orgs?.find((o) => o._id === org?._id)?.role;
   const canAsk = driveAbilities(role).canEdit;
+  // The price on the button comes from the rate card (the dialog still shows the binding quote before Ask). Unknown until it loads: no figure.
+  const rate = useCreditsRateCard();
+  const uc = rate.data?.useCases.find((u) => u.useCase === PEAKS_ACTIONS.askSummit);
+  const price = uc ? (uc.free ? 0 : uc.creditMultiplier) : undefined;
   return (
     <>
       {/* A disabled button shows no tooltip of its own, so the reason sits on a wrapper (hover) and is read out by the button (touch, keyboard, screen reader). */}
       <span title={canAsk ? undefined : EDITOR_ONLY} className="inline-flex">
-        <Button variant="outline" onClick={() => setOpen(true)} disabled={!canAsk} aria-describedby={canAsk ? undefined : "ask-summit-editor-only"}>
-          <Sparkles aria-hidden /> Ask {SUMMIT}
-        </Button>
+        <PriceButton variant="outline" price={price} onClick={() => setOpen(true)} disabled={!canAsk} aria-describedby={canAsk ? undefined : "ask-summit-editor-only"}>
+          <Sparkles aria-hidden /> Get a Summit review
+        </PriceButton>
       </span>
       {canAsk ? null : (
         <span id="ask-summit-editor-only" className="sr-only">
@@ -168,6 +177,13 @@ export function AskSummitDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <div>
                 <Button asChild variant="outline" size="sm">
                   <Link href={BUY_PEAKS_HREF}>Buy Peaks</Link>
+                </Button>
+              </div>
+            ) : null}
+            {failure.plan ? (
+              <div>
+                <Button asChild variant="outline" size="sm">
+                  <Link href={NO_PLAN_HREF}>{NO_PLAN_ACTION}</Link>
                 </Button>
               </div>
             ) : null}

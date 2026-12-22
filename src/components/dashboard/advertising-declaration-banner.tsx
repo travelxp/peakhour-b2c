@@ -11,8 +11,9 @@ import { useAdvertisingDeclarationStatus } from "@/hooks/use-advertising-declara
 import { useOrgRole } from "@/components/ads/advertising-declaration-dialog";
 import { canDeclareForBusiness, declarationBannerScope } from "@/lib/ads-declaration-gate";
 import { useAuth } from "@/providers/auth-provider";
+import { CAMPAIGNS_ROUTE } from "@/lib/growth-v2-nav";
 
-export const DECLARATION_BANNER_HREF = "/dashboard/ads#advertising-declaration";
+export const DECLARATION_BANNER_HREF = `${CAMPAIGNS_ROUTE}#advertising-declaration`;
 
 /**
  * DC-2: tells the business, wherever it is, that new ads cannot run until the advertising declaration is confirmed, so the

@@ -47,7 +47,7 @@ export function InboxAlertsCard({ role }: { role: string | null }) {
           <Bell className="h-5 w-5 text-muted-foreground" />
           <div>
             <CardTitle>Inbox emails</CardTitle>
-            <CardDescription>Choose what we email you about your inbox</CardDescription>
+            <CardDescription>Choose what we email you about your inbox. Just for you, saved when you switch</CardDescription>
           </div>
         </div>
       </CardHeader>

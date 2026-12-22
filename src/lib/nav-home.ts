@@ -39,7 +39,9 @@ export { OUTCOMES_HOME };
  * copies of this decision is how the logo and the redirect come to disagree —
  * a click on the mark landing somewhere other than where the app opened.
  */
-export const HOME_ROUTE = OUTCOMES_HOME ? "/dashboard/growth" : "/dashboard/overview";
+export const HOME_ROUTE = "/dashboard/overview";
+// ★RETIRED (Console redesign, fix a-shell-home-account-24): the flag no longer moves the home route. With it on, the logo, the
+// mobile Home tab and the "Needs you" pill went to Growth while the sidebar's Home went to Overview. Home is always Overview.
 
 /**
  * Which funnel question a navigation destination serves.

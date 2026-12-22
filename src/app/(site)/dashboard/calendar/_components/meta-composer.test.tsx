@@ -138,13 +138,27 @@ describe("MetaComposer", () => {
     expect(host.querySelector('a[href="/dashboard/content/instagram"]')).not.toBeNull();
   });
 
-  it("Threads sends text alone, and links to the post it made", async () => {
+  it("a lost reply on the commit is unconfirmed, and pressing again repeats the SAME commit (same key and body), never a second post", async () => {
+    mount("threads", "Posting to @acme");
+    type("New batch out of the oven");
+    h.commitPlan.mockRejectedValueOnce(new Error("Failed to fetch"));
+    await click(button(/Publish now/));
+    expect(host.textContent).toContain("could not confirm");
+    expect(host.textContent).toContain("will not make a second post");
+    expect(host.textContent).not.toContain("not accepted");
+    await click(button(/Publish now/));
+    const [first, second] = h.commitPlan.mock.calls;
+    expect(first![1].idempotencyKey).toBeTruthy();
+    expect(second![1].idempotencyKey).toBe(first![1].idempotencyKey);
+    expect(second![0]).toEqual(first![0]);
+  });
+
+  it("Threads sends text alone, and links to the Threads hub that lists the post", async () => {
     mount("threads", "Posting to @acme");
     type("New batch out of the oven");
     await click(button(/Publish now/));
     expect(h.commitPlan.mock.calls[0]![0].channels).toEqual([{ channel: "threads", payload: { text: "New batch out of the oven" } }]);
-    const a = host.querySelector('a[href="https://www.threads.com/@acme/post/1"]');
-    expect(a?.textContent).toBe("View on Threads");
+    expect(host.querySelector('a[href="/dashboard/content/threads"]')).not.toBeNull();
   });
 
   it("Threads refuses 501 characters", () => {
@@ -187,7 +201,7 @@ describe("MetaComposer", () => {
   });
 
   it("shows the server's message when the commit itself is refused, with no calendar link because nothing was created", async () => {
-    h.commitPlan.mockRejectedValue(new Error("instagram: Instagram posts require at least one image"));
+    h.commitPlan.mockRejectedValue(new ApiError("VALIDATION", "instagram: Instagram posts require at least one image", 400));
     mount("facebook");
     type("Spring sale");
     await click(button(/Publish now/));

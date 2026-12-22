@@ -48,7 +48,7 @@ const sf = (over: Partial<Parameters<typeof rowOfStorefront>[0]> = {}) =>
 
 describe("the subtitle", () => {
   it("names no channel, since each channel is switched on by its own release", () => {
-    expect(INBOX_SUBTITLE).toBe("Messages from every channel you have connected, plus leads and reviews, in one place.");
+    expect(INBOX_SUBTITLE).toBe("Private messages from customers, from every channel you have connected.");
     expect(INBOX_SUBTITLE).not.toMatch(/WhatsApp|Messenger|Instagram|storefront/i);
   });
 });
@@ -71,7 +71,7 @@ describe("rows from both channels", () => {
   });
   it("a WhatsApp row is titled by the contact's name, then the number it came from", () => {
     expect(wa().title).toBe("Asha");
-    expect(wa({ contactName: null }).title).toBe("919800000000");
+    expect(wa({ contactName: null }).title).toBe("•••••••••000");
     expect(wa({ contactName: null, waId: "" }).title).toBe("WhatsApp contact");
   });
   it("tells a thread's channel from its key", () => {
@@ -149,15 +149,15 @@ describe("honest states", () => {
     expect(rowOfWhatsApp({ ...base, channel: "weird" }).channel).toBe("whatsapp");
   });
   it("chip labels per channel", () => {
-    expect(CHANNEL_LABEL).toEqual({ whatsapp: "WhatsApp", storefront: "Storefront", messenger: "Messenger", instagram: "Instagram", x: "X" });
+    expect(CHANNEL_LABEL).toEqual({ whatsapp: "WhatsApp", storefront: "Website chat", messenger: "Messenger", instagram: "Instagram", x: "X" });
   });
   it("the channel filter hides Messenger / Instagram until the business has one (or one is chosen)", () => {
     const labels = (seen: Channel[], chosen: ChannelFilter = "all") => visibleChannelFilters(seen, chosen).map((f) => f.label);
-    expect(labels(["whatsapp"])).toEqual(["All", "WhatsApp", "Storefront"]);
-    expect(labels(["whatsapp", "messenger"])).toEqual(["All", "WhatsApp", "Storefront", "Messenger"]);
-    expect(labels(["instagram", "messenger"])).toEqual(["All", "WhatsApp", "Storefront", "Messenger", "Instagram"]);
+    expect(labels(["whatsapp"])).toEqual(["All", "WhatsApp", "Website chat"]);
+    expect(labels(["whatsapp", "messenger"])).toEqual(["All", "WhatsApp", "Website chat", "Messenger"]);
+    expect(labels(["instagram", "messenger"])).toEqual(["All", "WhatsApp", "Website chat", "Messenger", "Instagram"]);
     expect(labels([], "instagram")).toContain("Instagram");
-    expect(labels(["x", "whatsapp"])).toEqual(["All", "WhatsApp", "Storefront", "X"]);
+    expect(labels(["x", "whatsapp"])).toEqual(["All", "WhatsApp", "Website chat", "X"]);
   });
   it("each channel filter shows only its rows; All shows everything", () => {
     const mk = (threadId: string, channel: Channel) => ({ ...rowOfWhatsApp({ threadId, waId: "1", contactName: "A", status: "active", updatedAt: null, lastInboundAt: null, preview: "" }), channel });
@@ -182,9 +182,10 @@ describe("honest states", () => {
 
 describe("times", () => {
   const NOW = new Date("2026-11-03T12:00:00Z");
-  it("a bubble's clock is 24-hour and in the zone asked", () => {
-    expect(clockLabel("2026-11-03T08:05:00Z", "UTC")).toBe("08:05");
-    expect(clockLabel("2026-11-03T08:05:00Z", "Asia/Kolkata")).toBe("13:35");
+  it("a bubble's clock is 12-hour, in India time unless a zone is asked", () => {
+    expect(clockLabel("2026-11-03T08:05:00Z", "UTC")).toBe("8:05 am");
+    expect(clockLabel("2026-11-03T08:05:00Z", "Asia/Kolkata")).toBe("1:35 pm");
+    expect(clockLabel("2026-11-03T08:05:00Z")).toBe("1:35 pm");
     expect(clockLabel(null)).toBe("");
     expect(clockLabel("not a date")).toBe("");
   });
@@ -204,7 +205,7 @@ describe("times", () => {
     expect(dayLabel("2026-11-02T22:00:00Z", NOW, "Asia/Kolkata")).toBe("Today");
   });
   it("a list row shows the clock today, 'Yesterday', then day and month", () => {
-    expect(previewTime("2026-11-03T08:05:00Z", NOW, "UTC")).toBe("08:05");
+    expect(previewTime("2026-11-03T08:05:00Z", NOW, "UTC")).toBe("8:05 am");
     expect(previewTime("2026-11-02T08:05:00Z", NOW, "UTC")).toBe("Yesterday");
     expect(previewTime("2026-10-20T08:05:00Z", NOW, "UTC")).toBe("20 Oct");
     expect(previewTime(null, NOW)).toBe("");
@@ -320,14 +321,14 @@ describe("the handover buttons", () => {
   it("★there is NO 'Take over' button: typing and sending a reply takes the conversation over, so the one step left is the way back", () => {
     expect(handoverAction("active")).toBeNull();
     expect(handoverAction("resolved")).toBeNull();
-    expect(handoverAction("escalated")).toEqual({ kind: "return", label: "Return to AI", variant: "outline" });
+    expect(handoverAction("escalated")).toEqual({ kind: "return", label: "Hand back to assistant", variant: "outline" });
   });
 });
 
 describe("Mark done and Reopen", () => {
   it("a Done conversation offers Reopen; every other state offers Mark done", () => {
-    expect(doneAction("open", true)).toEqual({ kind: "done", label: "Mark done" });
-    expect(doneAction("needs_you", true)).toEqual({ kind: "done", label: "Mark done" });
+    expect(doneAction("open", true)).toEqual({ kind: "done", label: "Done" });
+    expect(doneAction("needs_you", true)).toEqual({ kind: "done", label: "Done" });
     expect(doneAction("done", true)).toEqual({ kind: "reopen", label: "Reopen" });
   });
   it("★a viewer is offered neither (they can read, not change)", () => {
@@ -341,14 +342,14 @@ describe("Mark done and Reopen", () => {
 });
 
 describe("the chips and the search", () => {
-  it("the chips are Open, Needs you, Waiting and Done, and the page starts on Open", () => {
+  it("the status chips are Open, Needs you, Waiting and Done, and the page starts on Needs you", () => {
     expect(STATUS_FILTERS.map((f) => [f.value, f.label])).toEqual([
       ["open", "Open"],
       ["needs_you", "Needs you"],
       ["waiting", "Waiting"],
       ["done", "Done"],
     ]);
-    expect(DEFAULT_STATUS_FILTER).toBe("open");
+    expect(DEFAULT_STATUS_FILTER).toBe("needs_you");
   });
   it("a search shorter than the minimum is no search; whitespace is collapsed; the length is bounded", () => {
     expect(SEARCH_MIN).toBe(2);
@@ -444,5 +445,76 @@ describe("channelOfThreadKey: what the person is looking at, not which mount rea
     expect(channelOfThreadKey(null)).toBe("whatsapp");
     // the mount, by contrast, is WhatsApp's for a Messenger chat
     expect(channelOfThread("messenger:p:u")).toBe("whatsapp");
+  });
+});
+
+describe("the Console's conversation chips", () => {
+  it("Mine wins over the status, and an 'open' status lights All open", async () => {
+    const { chipOfFilters, CONVERSATION_CHIPS, DEFAULT_STATUS_FILTER } = await import("./inbox-view");
+    expect(CONVERSATION_CHIPS.map((c) => c.label)).toEqual(["Needs you", "Waiting on customer", "All open", "Done", "Mine"]);
+    expect(DEFAULT_STATUS_FILTER).toBe("needs_you");
+    expect(chipOfFilters("needs_you", "mine")).toBe("mine");
+    expect(chipOfFilters("done", "all")).toBe("done");
+    expect(chipOfFilters("open", "all")).toBe("open");
+    // Mine is open + mine: only Mine lights, never both
+    expect(chipOfFilters("open", "mine")).toBe("mine");
+  });
+  it("All open lists every conversation not Done (status open, nobody's filter) and drops Mine", async () => {
+    const { filtersOfChip } = await import("./inbox-view");
+    expect(filtersOfChip("open")).toEqual({ status: "open", assignee: "all" });
+  });
+  it("an empty Needs-you queue offers the open list, and only then", async () => {
+    const { emptyListSwitch } = await import("./inbox-view");
+    expect(emptyListSwitch({ status: "needs_you", assignee: "all" })?.chip).toBe("open");
+    expect(emptyListSwitch({ status: "needs_you", assignee: "all" })?.hint).not.toMatch(/\d|you have/i);
+    expect(emptyListSwitch({ status: "needs_you", assignee: "all", search: "ab" })).toBeNull();
+    expect(emptyListSwitch({ status: "needs_you", assignee: "all", deskFiltered: true })).toBeNull();
+    expect(emptyListSwitch({ status: "needs_you", assignee: "mine" })).toBeNull();
+    expect(emptyListSwitch({ status: "done", assignee: "all" })).toBeNull();
+    expect(emptyListSwitch({ status: "open", assignee: "all" })).toBeNull();
+  });
+  it("a status chip drops Mine, and Mine is open + assigned to me", async () => {
+    const { filtersOfChip } = await import("./inbox-view");
+    expect(filtersOfChip("mine")).toEqual({ status: "open", assignee: "mine" });
+    expect(filtersOfChip("waiting")).toEqual({ status: "waiting", assignee: "all" });
+  });
+});
+
+describe("the team's time zone is the business's own (India time when it has none)", () => {
+  it("a UK business reads UK time, in winter and in summer; none set reads India time", async () => {
+    const { setTeamTimeZone } = await import("@/lib/team-time-zone");
+    try {
+      setTeamTimeZone("Europe/London");
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("12:14 pm");
+      expect(clockLabel("2026-06-17T12:14:00.000Z")).toBe("1:14 pm");
+      setTeamTimeZone(undefined);
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("5:44 pm");
+      setTeamTimeZone("Not/AZone");
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("5:44 pm");
+    } finally {
+      setTeamTimeZone(undefined);
+    }
+  });
+});
+
+describe("a chat id is never shown as a name", () => {
+  const HASH = "8ba3ced6b74326aec9f6877bfc4c0fa1";
+  it("a hashed WhatsApp id gives the plain label in the list", () => {
+    expect(wa({ contactName: null, waId: HASH }).title).toBe("WhatsApp contact");
+  });
+  it("a number is still masked, a name still wins", () => {
+    expect(wa({ contactName: null, waId: "919812345678" }).title).toBe("•••••••••678");
+    expect(wa({ contactName: "Asha", waId: HASH }).title).toBe("Asha");
+  });
+  it("another app's id is never shown as a masked phone, and the fallback names the app", () => {
+    const dm = (channel: "instagram" | "messenger" | "x", waId: string) => rowOfWhatsApp({ threadId: "t", waId, contactName: null, channel, status: "active", updatedAt: null, lastInboundAt: null, preview: "" });
+    expect(dm("instagram", "17841400000000001").title).toBe("Instagram contact");
+    expect(dm("messenger", "1055550001234").title).toBe("Messenger contact");
+    expect(dm("x", "1234567890123").title).toBe("X contact");
+  });
+  it("the confirmation label never prints the hash either", async () => {
+    const { maskedCustomerLabel } = await import("@/lib/inbox-customer");
+    expect(maskedCustomerLabel(null, `whatsapp:pn1:${HASH}`)).toBe("this customer");
+    expect(maskedCustomerLabel(null, "instagram:111:17841400000000001")).toBe("this customer");
   });
 });

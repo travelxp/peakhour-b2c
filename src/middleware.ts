@@ -160,8 +160,8 @@ export function middleware(req: NextRequest) {
   // guard (AuthProvider → /v1/auth/me) bounces an invalid session back to /auth.
   // The app-route list is shared with the ThemeProvider (lib/route-theme.ts).
   const hasSession =
-    !!req.cookies.get(b2cAccessCookieName())?.value ||
-    !!req.cookies.get(b2cRefreshCookieName())?.value;
+    !!req.cookies.get(b2cAccessCookieName(req.nextUrl.hostname))?.value ||
+    !!req.cookies.get(b2cRefreshCookieName(req.nextUrl.hostname))?.value;
   const sessionBypass = hasSession && isAppRoute(pathname);
   const gated =
     comingSoon &&

@@ -4,8 +4,6 @@ import { useEffect, useState } from "react";
 import { BookOpen, Check, ClipboardCheck, ExternalLink, Loader2, MessageCircleQuestion, Plus } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { insightsHref } from "@/lib/insights";
-import { useNavIntent } from "@/hooks/use-nav-intent";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -24,21 +22,27 @@ import {
   useKbEntries,
   useKbEntryAction,
   useKbFindings,
-  useKbRequests,
   useKbSuggestions,
   useSaveSuggestion,
   useUpdateKbEntry,
   type EntryFilter,
 } from "@/hooks/use-knowledge-base";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
+import { useAnswerChat, useLeftToConfirm, useSetChatAside } from "@/hooks/use-commerce-console";
+import type { LeftToConfirm, LeftToConfirmItem, StillOpenRequest } from "@/lib/api/commerce-console";
 import {
   APPROVED_LINE,
   EMPTY_FORM,
+  HAND_OVER_HELP,
   KB_CHANNELS,
   KB_CONTENT_MAX,
   KB_TITLE_MAX,
   askedLine,
   answerToPayload,
+  chatAskedLine,
+  leftToConfirmLine,
+  sharedAsideNote,
+  stillOpenLine,
   approveState,
   basedOnLine,
   channelLabel,
@@ -79,48 +83,199 @@ import {
   type CardWords,
 } from "@/lib/knowledge-base";
 import { shopOf } from "@/lib/insights";
+import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 import { EntryPublish, PolicyBuilder } from "@/components/commerce/policy-builder";
 import { ConversationStarters, CoverageMap } from "@/components/commerce/knowledge-phase3";
 import { EXPIRED_EMPTY, EXPIRED_NOTE, lapsedState, expiredLine, usedUntilLine } from "@/lib/knowledge-phase3";
 import { Highlighted } from "@/components/commerce/highlighted";
 
 /**
- * Commerce -> Knowledge base. What your assistant knows beyond the catalog: the
- * answers it gives on WhatsApp and on your storefront. "Questions to answer" are
- * the things shoppers asked that it could not answer; answering one writes an
- * entry. Imported store policies are shown read-only (they refresh from
- * Shopify); take one over to write your own version.
+ * The Shopper assistant page's tabs that live in this file.
+ *   - Answers: the suggested answers to approve (edit any first, "Not now" dismisses). Written only from your policies and products.
+ *   - Left to confirm: what shoppers asked that the assistant told them it would check. Adding an answer writes an entry it uses from then on.
+ *   - Knowledge base: everything it knows beyond the catalog: coverage, your policies, conversation starters, the policy check and the entries
+ *     (list, search, add, edit, archive). The answers are given on your storefront, and on WhatsApp unless "Order messages only" is on.
+ *     Imported store policies are shown read-only (they refresh from Shopify); take one over to write your own version.
  */
-export function KnowledgeBase() {
+export function AnswersTab() {
+  return <Suggestions />;
+}
+
+export function KnowledgeBaseTab() {
   return (
     <div className="space-y-8">
-      <Questions />
       <CoverageMap />
       <PolicyBuilder />
       <ConversationStarters />
-      <Suggestions />
       <PolicyHealth />
       <Entries />
     </div>
   );
 }
 
-function Questions() {
-  const intent = useNavIntent();
-  const insightsLink = insightsHref("missing_info");
-  const { data, isLoading, isError } = useKbRequests();
-  if (isLoading) return <Skeleton className="h-6 w-64" />;
-  if (isError) return <p className="text-sm text-destructive">Could not load the questions to answer. Please refresh.</p>;
-  // no answer yet (offline, or nothing asked): say nothing rather than "no questions are waiting"
+/** Content > Plan turns a question asked this many times in a week into an idea (the api's `QUESTION_SIGNAL_MIN`, said here in words). */
+export const PLAN_IDEAS_LINE = "Questions asked again and again also reach Content \u203a Plan as ideas, so you can answer them in a post.";
+
+/**
+ * The "Left to confirm" tab: the chats the assistant told shoppers it would check, the SAME list the tile above counts (`GET /commerce/assistant/left-to-confirm`), so the tile's number and the
+ * tab's are one. Each chat still to answer has "Add an answer" and "Not now"; one answered or set aside stays in the list, marked, because the tile still counts it.
+ */
+export function UnansweredTab() {
+  const { data, isLoading, isError, refetch } = useLeftToConfirm(COMMERCE_WINDOW_DAYS);
+  if (isLoading) return <Skeleton className="h-24 w-full" />;
+  if (isError) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        Couldn&apos;t load the questions left to confirm. This is a problem reading them, not an empty list.
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
+      </div>
+    );
+  }
   if (!data) return null;
-  const n = data.requests.length;
-  // ONE LINE: the questions themselves are answered under Insights in the Inbox, with the rest of what customers keep raising.
+  const still = data.stillOpen?.items ?? [];
+  if (data.total === 0 && still.length === 0) {
+    return (
+      <div className="space-y-2">
+        <p data-kb-questions className="flex flex-wrap items-center gap-2 text-sm">
+          <MessageCircleQuestion className="size-4" aria-hidden="true" />
+          Nothing is left to confirm. Every question it said it would check has an answer.
+        </p>
+        <PlanIdeasLine />
+      </div>
+    );
+  }
   return (
-    <p data-kb-questions className="flex flex-wrap items-center gap-2 text-sm">
-      <MessageCircleQuestion className="size-4" aria-hidden="true" />
-      {n === 0 ? "No questions are waiting for an answer." : n === 1 ? "1 question is waiting for your answer." : `${n} questions are waiting for your answer.`}
-      <Link href={insightsLink} {...intent(insightsLink)} className="font-medium underline underline-offset-2">
-        See them in Insights
+    <section aria-label="Left to confirm" className="space-y-6">
+      <div className="space-y-3">
+        <p data-kb-questions className="text-sm text-muted-foreground">
+          {leftToConfirmLine(data)} Add an answer so it can give it next time.
+        </p>
+        <PlanIdeasLine />
+        <ChatsPage days={COMMERCE_WINDOW_DAYS} offset={0} first={data} />
+      </div>
+      {still.length > 0 && (
+        <div aria-label="Still open from earlier" className="space-y-3">
+          <h2 className="text-base font-semibold">Still open from earlier</h2>
+          <p data-kb-still-open className="text-sm text-muted-foreground">{stillOpenLine(still.length)}</p>
+          <ul className="space-y-3">
+            {still.map((r) => (
+              <QuestionCard key={r.requestId} request={stillOpenAsRequest(r)} answerLabel="Add an answer" dismissLabel="Not now" />
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The api's still-open row in the shape the question card draws. */
+function stillOpenAsRequest(r: StillOpenRequest): KbRequest {
+  return { id: r.requestId, question: r.question, timesAsked: r.timesAsked, lastAskedAt: r.lastAskedAt, createdAt: null, status: "open", answeredEntryId: null };
+}
+
+/** One page of the list (open chats first, then the answered and set-aside ones) and, while there is more, the button that reads the next. `first` is the page already read for offset 0. */
+function ChatsPage({ days, offset, first }: { days: 7 | 28 | 30; offset: number; first?: LeftToConfirm }) {
+  const [more, setMore] = useState(false);
+  const own = useLeftToConfirm(days, offset);
+  const q = first ? { data: first, isLoading: false, isError: false, refetch: own.refetch } : own;
+  if (q.isLoading) return <Skeleton className="h-16 w-full" />;
+  if (q.isError || !q.data) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        Couldn&apos;t load more of the list.
+        <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Try again</Button>
+      </div>
+    );
+  }
+  const next = q.data.page?.hasMore ? q.data.page.offset + q.data.page.limit : null;
+  return (
+    <>
+      <ul className="space-y-3">
+        {q.data.items.map((c) => (
+          <ChatCard key={c.threadId} chat={c} />
+        ))}
+      </ul>
+      {next !== null && !more && (
+        <Button size="sm" variant="outline" onClick={() => setMore(true)}>
+          Show more
+        </Button>
+      )}
+      {next !== null && more && <ChatsPage days={days} offset={next} />}
+    </>
+  );
+}
+
+/** One chat the assistant said it would check. "Add an answer" writes the entry and marks the chat answered; "Not now" sets it aside. Both are KEPT on the chat by the api, so they hold on the next visit. */
+function ChatCard({ chat }: { chat: LeftToConfirmItem }) {
+  const [answer, setAnswer] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const answerMut = useAnswerChat();
+  const asideMut = useSetChatAside();
+  const busy = answerMut.isPending || asideMut.isPending;
+  const question = chat.question ?? "A question the assistant said it would check";
+
+  if (chat.state !== "open") {
+    return (
+      <li>
+        <Card>
+          <CardContent className="space-y-1 p-4">
+            <p className="font-medium">{question}</p>
+            <p className="text-xs text-muted-foreground">{chat.state === "answered" ? "Answered. Your assistant uses it from now on." : "Set aside for now."}</p>
+          </CardContent>
+        </Card>
+      </li>
+    );
+  }
+
+  const submit = () => {
+    const p = answerToPayload(answer);
+    if (!p.ok) return setError(p.error);
+    setError(null);
+    answerMut.mutate(
+      { threadId: chat.threadId, content: p.payload.content },
+      { onSuccess: () => toast.success("Saved - your assistant will use this answer."), onError: (e: unknown) => setError(kbErrorMessage(e)) },
+    );
+  };
+
+  return (
+    <li>
+      <Card>
+        <CardContent className="space-y-3 p-4">
+          <div>
+            <p className="font-medium">{question}</p>
+            <p className="text-xs text-muted-foreground">{chatAskedLine(chat.askedAt)}</p>
+          </div>
+          <Textarea
+            aria-label={`Your answer to: ${question}`}
+            value={answer}
+            maxLength={KB_CONTENT_MAX}
+            onChange={(e) => setAnswer(e.target.value)}
+            placeholder="Write the answer your assistant should give"
+            rows={3}
+          />
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <div className="flex gap-2">
+            <Button size="sm" onClick={submit} disabled={busy}>
+              {answerMut.isPending && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />}
+              Add an answer
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => asideMut.mutate(chat.threadId, { onError: (e: unknown) => setError(kbErrorMessage(e)) })}>
+              Not now
+            </Button>
+          </div>
+          {sharedAsideNote(chat.alsoAsked ?? 0) && <p className="text-xs text-muted-foreground">{sharedAsideNote(chat.alsoAsked ?? 0)}</p>}
+        </CardContent>
+      </Card>
+    </li>
+  );
+}
+
+function PlanIdeasLine() {
+  return (
+    <p className="text-sm text-muted-foreground">
+      {PLAN_IDEAS_LINE}{" "}
+      <Link href="/dashboard/content/plan" className="text-foreground underline underline-offset-2">
+        Open Plan
       </Link>
     </p>
   );
@@ -315,6 +470,7 @@ function SuggestionCard({ suggestion, now, onApproved, onFailed }: { suggestion:
           <p className="text-xs text-muted-foreground">
             {suggestionAskedLine(suggestion, now)}
             {seasonalLine ? ` · ${seasonalLine}` : ""}
+            {suggestion.handOver === true ? " · Hands the conversation to your team" : ""}
           </p>
           {stale && (
             <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -671,6 +827,7 @@ function EntryCard({ entry, onEdit }: { entry: KbEntry; onEdit: () => void }) {
             <p className="font-medium">{entry.title}</p>
             <Badge variant="outline">{sourceLabel(entry)}</Badge>
             <Badge variant="secondary">{channelsLine(entry.channels)}</Badge>
+            {entry.handOver === true && <Badge variant="secondary" data-kb-hand-over>Hands to your team</Badge>}
             {entry.status === "archived" && <Badge variant="outline">Archived</Badge>}
             {expired && <Badge variant="outline">{expiredLine(entry)}</Badge>}
             {!expired && usedUntil && <Badge variant="secondary">{usedUntil}</Badge>}
@@ -737,6 +894,13 @@ function EntryEditor({ entry, onDone }: { entry: KbEntry | null; onDone: () => v
         <label className="block space-y-1 text-sm">
           <span className="font-medium">Tags (optional, comma separated)</span>
           <Input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} placeholder="delivery, shipping" />
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={form.handOver} onChange={(e) => setForm({ ...form, handOver: e.target.checked })} />
+          <span>
+            <span className="font-medium">Hand to my team</span>
+            <span className="block text-xs text-muted-foreground">{HAND_OVER_HELP}</span>
+          </span>
         </label>
         <fieldset className="space-y-1 text-sm">
           <legend className="font-medium">Applies to</legend>

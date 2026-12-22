@@ -27,7 +27,7 @@ export function PlanChangeDialog({
   title: string;
   description?: string;
   /** The patch the form says, a sentence when it cannot be sent, or undefined when nothing changed. */
-  build: () => MandatePatch | { error: string } | undefined;
+  build: () => MandatePatch | MandatePatch[] | { error: string } | undefined;
   onClose: () => void;
   /** Called once the link is sent, so a form can stop offering the same change while it waits for the code. */
   onSent?: () => void;
@@ -37,10 +37,14 @@ export function PlanChangeDialog({
   const [error, setError] = useState<string>();
   const patch = usePatchRules();
   const canSpend = useCanSpend();
-  const sent = patch.isSuccess && patch.data.mandateChange !== undefined;
-  const applied = patch.isSuccess && patch.data.mandateApplied !== undefined;
+  // Several changes (the Goals page's one Save) are sent in order; what the last answered, plus whether any needed the WhatsApp link, is what is said.
+  const [many, setMany] = useState<{ sent: boolean; applied: boolean; none: boolean; error?: unknown } | undefined>();
+  const sent = many ? many.sent : patch.isSuccess && patch.data.mandateChange !== undefined;
+  const applied = many ? !many.sent && many.applied : patch.isSuccess && patch.data.mandateApplied !== undefined;
   // A 200 that started no change leaves nothing to wait for: say so rather than sit there looking dead.
-  const notSent = patch.isSuccess && !sent && !applied;
+  const notSent = many ? many.none && !many.sent && !many.applied : patch.isSuccess && !sent && !applied;
+  const failed = many?.error !== undefined || patch.isError;
+  const failure = many?.error !== undefined ? many.error : patch.error;
   const words = description ?? dialogWords(canSpend).description;
   const label = submitLabel ?? dialogWords(canSpend).label;
 
@@ -49,6 +53,25 @@ export function PlanChangeDialog({
     if (p === undefined) return setError("Nothing is different from your plan.");
     if ("error" in p) return setError(p.error);
     setError(undefined);
+    if (Array.isArray(p)) {
+      void (async () => {
+        let sentAny = false;
+        let appliedAny = false;
+        try {
+          for (const one of p) {
+            const r = await patch.mutateAsync({ mandate: one });
+            if (r.mandateChange) sentAny = true;
+            if (r.mandateApplied) appliedAny = true;
+          }
+          setMany({ sent: sentAny, applied: appliedAny, none: !sentAny && !appliedAny });
+          if (sentAny || appliedAny) onSent?.();
+        } catch (e) {
+          // Earlier changes in the order may have gone through: the plan is read again, so the page shows what is true.
+          setMany({ sent: sentAny, applied: appliedAny, none: false, error: e });
+        }
+      })();
+      return;
+    }
     patch.mutate({ mandate: p }, { onSuccess: (r) => (r.mandateChange || r.mandateApplied ? onSent?.() : undefined) });
   }
 
@@ -59,25 +82,25 @@ export function PlanChangeDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{words}</DialogDescription>
         </DialogHeader>
-        {sent || applied ? (
+        {(sent || applied) && !failed ? (
           <p role="status" className="rounded-lg border border-success/30 bg-success/10 p-3 text-sm">
             {applied ? APPLIED : SENT_FOR_CONFIRMATION}
           </p>
         ) : (
           <div className="grid gap-4">
             {children}
-            {error || patch.isError || notSent ? (
+            {error || failed || notSent ? (
               <p role="alert" className="text-sm text-destructive-on-tint">
-                {error ?? (notSent ? "The change was not sent. Check your WhatsApp number in Settings and try again." : patchErrorMessage(patch.error))}
+                {error ?? (notSent ? "The change was not sent. Check your WhatsApp number in Settings and try again." : patchErrorMessage(failure))}
               </p>
             ) : null}
           </div>
         )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
-            {sent || applied ? "Close" : "Cancel"}
+            {(sent || applied) && !failed ? "Close" : "Cancel"}
           </Button>
-          {sent || applied ? null : (
+          {(sent || applied) && !failed ? null : (
             <Button type="button" onClick={submit} disabled={patch.isPending || canSpend === undefined}>
               {label}
             </Button>

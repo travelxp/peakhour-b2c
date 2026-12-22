@@ -13,15 +13,15 @@ import type { CreativeReviewItem, CreativeStatus, CreativesSummary } from "@/lib
 import { GUARDRAIL_CHANNELS } from "@/lib/guardrails-copy";
 
 /** Where the screen lives (not under /dashboard/ads: the hub is one surface). */
-export const CREATIVE_REVIEW_PATH = "/dashboard/growth/learning/creatives";
+export const CREATIVE_REVIEW_PATH = "/dashboard/growth/campaigns/creatives";
 
 export type CreativeFilterKey = "to_review" | "approved" | "running" | "retired" | "all";
 
 /** The screen's tabs, in order. `statuses: []` = every status. */
 export const CREATIVE_FILTERS: ReadonlyArray<{ key: CreativeFilterKey; label: string; statuses: readonly CreativeStatus[] }> = [
-  { key: "to_review", label: "To review", statuses: ["draft", "review"] },
+  { key: "to_review", label: "To approve", statuses: ["draft", "review"] },
   { key: "approved", label: "Approved", statuses: ["approved"] },
-  { key: "running", label: "Running or ran", statuses: ["deployed", "paused"] },
+  { key: "running", label: "Running", statuses: ["deployed", "paused"] },
   { key: "retired", label: "Retired", statuses: ["retired"] },
   { key: "all", label: "All", statuses: [] },
 ];
@@ -164,10 +164,10 @@ export function emptyState(
     case "to_review": {
       // ★An approved creative edited since waits on the Approved tab (review R1).
       const c = summary.changedSinceApproved;
-      // ★Not "see Approved" alone (review R2): one that is running or has run is on Running or ran.
+      // ★Not "see Approved" alone (review R2): one that is running or has run is on Running.
       const changed =
         c > 0
-          ? ` ${c} approved creative${c === 1 ? " has" : "s have"} changed since you approved ${c === 1 ? "it" : "them"} — see Approved, or Running or ran.`
+          ? ` ${c} approved creative${c === 1 ? " has" : "s have"} changed since you approved ${c === 1 ? "it" : "them"} — see Approved, or Running.`
           : "";
       return { title: "Nothing new waiting for you", body: `No new creative is waiting for your review.${changed} ${all}` };
     }

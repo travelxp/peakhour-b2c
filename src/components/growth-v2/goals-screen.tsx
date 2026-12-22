@@ -17,8 +17,9 @@ import {
   type MandateView,
   type RulesResponse,
 } from "@/lib/api/growth-v2";
-import { GROWTH_HOME } from "@/lib/growth-v2-nav";
-import { PLATFORM_LABEL, figureText, formatMoney } from "@/lib/growth-v2-figure";
+import { CAMPAIGNS_ROUTE, GROWTH_HOME } from "@/lib/growth-v2-nav";
+import { StatusPill, type StatusTone } from "@/components/console/status-pill";
+import { PLATFORM_LABEL, figureText, formatMoney, unitFor } from "@/lib/growth-v2-figure";
 import { GOAL_MAX, offerKey } from "@/lib/growth-v2-firstrun";
 import {
   STATUS_WORD,
@@ -27,7 +28,7 @@ import {
   assignPatch,
   countsWhat,
   editFormOf,
-  editGoalPatch,
+  goalsSavePatches,
   endGoalPatch,
   formFromParsed,
   namedGoal,
@@ -50,13 +51,14 @@ import { ChangeNote } from "./change-note";
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { endGoalNote } from "@/lib/growth-v2-role";
 import { QueryBoundary } from "./query-boundary";
-import { ToneBadge, type Tone } from "./tone";
+import { ToneBadge } from "./tone";
 
 /**
- * Goals (PL-3): every goal of the plan, past, present and scheduled, with its share of the ceiling, its target and this month's
- * results, and which goal each campaign serves.
+ * Goals (T5 settings form, PL-3): what your ads are for. Each goal's target and share, which goal each campaign serves, and ONE Save for all of it.
+ * Limits (the ceiling, the daily cap, the Emergency stop) are read-only here: they are changed in Settings › Autonomy, the one place that owns them.
  *
- * ★EVERY ACTION IS A PLAN CHANGE (applied at once for an owner or admin, confirmed on WhatsApp for anyone else) (`PlanChangeDialog`, the one flow the Guardrails ceiling uses too).
+ * ★SAVING IS A PLAN CHANGE (applied at once for an owner or admin, confirmed on WhatsApp for anyone else) and is confirmed first, since a target or share
+ * decides what Peakhour spends. The api's target change names one goal, so several edited goals are several changes, sent in order.
  * ★THE MONEY FOLLOWS THE CAMPAIGNS: Peakhour moves a campaign's budget only inside the goal it belongs to, so a campaign with no
  * goal in a plan of several goals is left exactly as it is. A suggested goal is only pre-selected; it is sent when you save.
  */
@@ -64,26 +66,47 @@ export function GoalsScreen() {
   const rules = useGrowthV2Rules();
   const home = useGrowthV2Home();
   const homeData = home.data && "data" in home.data ? home.data : undefined;
+  const [adding, setAdding] = useState(false);
+  const m = rules.data?.data.mandate;
   return (
-    <PageShell width="standard">
-      <PageHead title="Goals" description="What your plan is for: each goal's share of your monthly ceiling, its target and how it is doing this month." />
-      <QueryBoundary query={rules}>
-        {(r) => <GoalsBody rules={r.data} preview={r.preview} results={homeData && homeData.preview === r.preview ? homeData.data.goals?.items : undefined} />}
+    <PageShell width="narrow">
+      <PageHead
+        title="Goals"
+        description="What your ads are for. Peakhour judges every campaign and decision against the goal it serves."
+        actions={
+          <Button type="button" variant="outline" disabled={!m || rules.data?.preview === true || m.goals.length >= GOAL_MAX} onClick={() => setAdding(true)}>
+            Add a goal
+          </Button>
+        }
+      />
+      <QueryBoundary query={rules} what="your goals" shape="form">
+        {(r) => <GoalsBody rules={r.data} preview={r.preview} results={homeData && homeData.preview === r.preview ? homeData.data.goals?.items : undefined} adding={adding} onAddClose={() => setAdding(false)} />}
       </QueryBoundary>
     </PageShell>
   );
 }
 
-const STATUS_TONE: Record<MandateGoalView["status"], Tone> = { active: "good", scheduled: "info", done: "neutral" };
+const STATUS_TONE: Record<MandateGoalView["status"], StatusTone> = { active: "ok", scheduled: "info", done: "med" };
 
-const targetWords = (g: Pick<MandateGoalView, "target">, currency: string) => (g.target.kind === "roas" ? `${g.target.value}x return` : `${formatMoney(g.target.value, currency)} each`);
+type Open = { kind: "end"; goal: MandateGoalView } | { kind: "save" } | undefined;
 
-type Open = { kind: "edit" | "end"; goal: MandateGoalView } | { kind: "add" } | { kind: "campaigns" } | undefined;
-
-export function GoalsBody({ rules, preview, results }: { rules: RulesResponse; preview: boolean; results?: HomeGoal[] }) {
+export function GoalsBody({
+  rules,
+  preview,
+  results,
+  adding = false,
+  onAddClose,
+}: {
+  rules: RulesResponse;
+  preview: boolean;
+  results?: HomeGoal[];
+  adding?: boolean;
+  onAddClose?: () => void;
+}) {
   const m = rules.mandate;
   const [open, setOpen] = useState<Open>();
   const [picks, setPicks] = useState<Record<string, string>>({});
+  const [forms, setForms] = useState<Record<string, GoalEditForm>>({});
 
   if (!m) {
     return (
@@ -102,48 +125,82 @@ export function GoalsBody({ rules, preview, results }: { rules: RulesResponse; p
   const active = activeGoals(m);
   const close = () => setOpen(undefined);
   const campaigns = rules.campaigns ?? [];
-  const changed = assignPatch(m, campaigns, picks);
+  const formOf = (g: MandateGoalView): GoalEditForm => forms[g.goalId] ?? editFormOf(g);
+  // Only the goals the person has touched are sent; an untouched goal's own figures are never re-sent.
+  const touched = Object.fromEntries(Object.entries(forms).filter(([id, f]) => {
+    const g = m.goals.find((x) => x.goalId === id);
+    return g && (f.target !== editFormOf(g).target || f.share !== editFormOf(g).share);
+  }));
+  const save = goalsSavePatches(m, touched, campaigns, picks);
+  const dirty = save !== undefined;
 
   return (
     <div className="grid gap-4">
       {rules.pendingChange ? <PendingChangeNote change={rules.pendingChange} /> : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Your goals</CardTitle>
-          <CardDescription>
-            {formatMoney(m.monthlyCeiling, m.currency)} a month, split between {active.length === 1 ? "one goal" : `${active.length} goals`}. <ChangeNote />
-          </CardDescription>
-          <CardAction>
-            <Button type="button" size="sm" disabled={preview || m.goals.length >= GOAL_MAX} onClick={() => setOpen({ kind: "add" })}>
-              Add goal
-            </Button>
-          </CardAction>
-        </CardHeader>
-        <CardContent>
-          <ul className="divide-y" aria-label="Goals">
-            {m.goals.map((g) => (
-              <GoalRow
-                key={g.goalId}
-                goal={g}
-                currency={m.currency}
-                result={resultOf(results, g.goalId)}
-                disabled={preview}
-                onlyActive={g.status === "active" && active.length === 1}
-                onEdit={() => setOpen({ kind: "edit", goal: g })}
-                onEnd={() => setOpen({ kind: "end", goal: g })}
-              />
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
+      {m.goals.map((g) => {
+        const f = formOf(g);
+        const done = g.status === "done";
+        const so = resultOf(results, g.goalId);
+        const unitWord = unitFor(g.outcome.kind).one;
+        return (
+          <Card key={g.goalId}>
+            <CardHeader>
+              <CardTitle>{g.label}</CardTitle>
+              <CardAction>
+                <StatusPill tone={STATUS_TONE[g.status]}>
+                  {done && g.dayWords ? g.dayWords : g.status === "active" && so ? `${STATUS_WORD[g.status]} · ${figureText(so)} this month` : STATUS_WORD[g.status]}
+                </StatusPill>
+              </CardAction>
+              <CardDescription>
+                Counts {countsWhat(g)}
+                {g.dayWords && !done ? ` · ${g.dayWords}` : ""}. <ChangeNote />
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3">
+              {g.note ? (
+                <p role="status" data-note-id={g.note.id} className="rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-sm">
+                  {g.note.detail}
+                </p>
+              ) : null}
+              <div className="grid gap-1.5">
+                <label htmlFor={`goal-target-${g.goalId}`} className="text-sm font-medium">
+                  {g.target.kind === "roas" ? "Return you need (×)" : `Most you'll pay per ${unitWord} (${m.currency})`}
+                </label>
+                <Input id={`goal-target-${g.goalId}`} inputMode="decimal" className="max-w-48 tabular-nums" disabled={preview || done} value={f.target} onChange={(e) => setForms({ ...forms, [g.goalId]: { ...f, target: e.target.value } })} />
+                <p className="text-micro text-muted-foreground">Campaigns above this for 7 days come to you as a decision.</p>
+              </div>
+              {g.status === "active" ? (
+                <div className="grid gap-1.5">
+                  <label htmlFor={`goal-share-${g.goalId}`} className="text-sm font-medium">
+                    Share of the monthly ceiling (%)
+                  </label>
+                  <Input id={`goal-share-${g.goalId}`} inputMode="decimal" className="max-w-48 tabular-nums" disabled={preview || active.length === 1} value={f.share} onChange={(e) => setForms({ ...forms, [g.goalId]: { ...f, share: e.target.value } })} />
+                  <p className="text-micro text-muted-foreground">
+                    {active.length === 1 ? "Your only active goal has all of the ceiling." : `${formatMoney(Math.round((m.monthlyCeiling * (parsePct(f.share) ?? pctOf(g.share))) / 100), m.currency)} a month.`}
+                  </p>
+                </div>
+              ) : null}
+              {done ? null : (
+                <div>
+                  <Button type="button" size="sm" variant="ghost" disabled={preview || (g.status === "active" && active.length === 1)} title={g.status === "active" && active.length === 1 ? "Add another goal before ending your only one." : undefined} onClick={() => setOpen({ kind: "end", goal: g })}>
+                    End this goal
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        );
+      })}
 
       <Card>
         <CardHeader>
-          <CardTitle>Which goal does each campaign serve?</CardTitle>
+          <CardTitle>Which campaign serves which goal</CardTitle>
           <CardDescription>
-            Peakhour moves a campaign&apos;s budget only inside its goal.{" "}
-            {active.length > 1 ? "A campaign with no goal is left exactly as it is." : "With one goal, every campaign serves it."}
+            Peakhour moves a campaign&apos;s budget only inside its goal. {active.length > 1 ? "A campaign with no goal is left exactly as it is." : "With one goal, every campaign serves it."}{" "}
+            <Link href={CAMPAIGNS_ROUTE} className="underline underline-offset-2">
+              Open Campaigns
+            </Link>
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -156,92 +213,46 @@ export function GoalsBody({ rules, preview, results }: { rules: RulesResponse; p
               ))}
             </ul>
           )}
-          {campaigns.length > 0 ? (
-            <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t pt-3">
-              <span className="text-xs text-muted-foreground">{changed ? `${changed.assign!.length} to save` : "Nothing to save"}</span>
-              <Button type="button" size="sm" disabled={preview || !changed} onClick={() => setOpen({ kind: "campaigns" })}>
-                Save campaigns
-              </Button>
-            </div>
-          ) : null}
         </CardContent>
       </Card>
 
-      {open?.kind === "edit" ? <EditGoalDialog m={m} goal={open.goal} onClose={close} /> : null}
+      <Card>
+        <CardContent className="flex flex-wrap items-center gap-3">
+          <div className="min-w-48 flex-1">
+            <h2 className="text-sm font-semibold">Spend limits</h2>
+            <p className="text-sm text-muted-foreground">
+              Limits and the Emergency stop live in Settings › Autonomy: the {formatMoney(m.monthlyCeiling, m.currency)} monthly ceiling, the daily cap and what Peakhour may change on its own.
+            </p>
+          </div>
+          <Button asChild size="sm" variant="outline">
+            <Link href="/dashboard/settings/autonomy">Open Autonomy</Link>
+          </Button>
+        </CardContent>
+      </Card>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" disabled={preview || !dirty || (save !== undefined && "error" in save)} onClick={() => setOpen({ kind: "save" })}>
+          Save
+        </Button>
+        <span className="text-sm text-muted-foreground">
+          {save && "error" in save ? save.error : dirty ? "Saves your goals and the campaign list." : "Nothing to save."}
+        </span>
+      </div>
+
       {open?.kind === "end" ? <EndGoalDialog m={m} goal={open.goal} onClose={close} /> : null}
-      {open?.kind === "add" ? <AddGoalDialog m={m} onClose={close} /> : null}
-      {open?.kind === "campaigns" ? (
-        <PlanChangeDialog title="Give campaigns their goals" build={() => assignPatch(m, campaigns, picks)} onSent={() => setPicks({})} onClose={close}>
+      {adding ? <AddGoalDialog m={m} onClose={() => onAddClose?.()} /> : null}
+      {open?.kind === "save" && save && "patches" in save ? (
+        <PlanChangeDialog title="Save these changes?" build={() => save.patches} onSent={() => { setForms({}); setPicks({}); }} onClose={close}>
           <ul className="grid gap-1 text-sm">
-            {(changed?.assign ?? []).map((a) => (
-              <li key={a.campaignId}>
-                {campaigns.find((c) => c.campaignId === a.campaignId)?.name ?? a.campaignId}: <b>{a.goalId ? (m.goals.find((g) => g.goalId === a.goalId)?.label ?? a.goalId) : "No goal"}</b>
-              </li>
+            {[
+              ...Object.keys(touched).map((id) => m.goals.find((g) => g.goalId === id)?.label ?? id),
+              ...(assignPatch(m, campaigns, picks)?.assign ?? []).map((a) => campaigns.find((c) => c.campaignId === a.campaignId)?.name ?? a.campaignId),
+            ].map((x) => (
+              <li key={x}>{x}</li>
             ))}
           </ul>
         </PlanChangeDialog>
       ) : null}
-    </div>
-  );
-}
-
-function GoalRow({
-  goal: g,
-  currency,
-  result,
-  disabled,
-  onlyActive,
-  onEdit,
-  onEnd,
-}: {
-  goal: MandateGoalView;
-  currency: string;
-  result: HomeGoal["soFar"] | undefined;
-  disabled: boolean;
-  onlyActive: boolean;
-  onEdit: () => void;
-  onEnd: () => void;
-}) {
-  return (
-    <li className="grid gap-3 py-3 sm:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))_9rem] sm:items-center">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <b className="text-sm">{g.label}</b>
-          {/* the api's words on the business calendar; the browser formats no date. An ended goal's words ("Ended 15 Nov") are its badge. */}
-          <ToneBadge tone={STATUS_TONE[g.status]}>{g.status === "done" && g.dayWords ? g.dayWords : STATUS_WORD[g.status]}</ToneBadge>
-          {g.dayWords && g.status !== "done" ? <span className="text-xs text-muted-foreground">{g.dayWords}</span> : null}
-        </div>
-        <p className="text-xs text-muted-foreground">Counts {countsWhat(g)}</p>
-        {g.note ? (
-          <p role="status" data-note-id={g.note.id} className="mt-1.5 rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-xs">
-            {g.note.detail}
-          </p>
-        ) : null}
-      </div>
-      <Cell term="Share">{g.status === "active" ? `${pctOf(g.share)}% · ${formatMoney(g.monthlyBudget, currency)}` : "None"}</Cell>
-      <Cell term="Target">{targetWords(g, currency)}</Cell>
-      <Cell term="This month">{g.status === "done" ? "Ended" : result ? figureText(result) : "Not available"}</Cell>
-      <div className="flex gap-2 sm:justify-end">
-        {g.status === "done" ? null : (
-          <>
-            <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onEdit}>
-              Edit
-            </Button>
-            <Button type="button" size="sm" variant="outline" disabled={disabled || onlyActive} title={onlyActive ? "Add another goal before ending your only one." : undefined} onClick={onEnd}>
-              End
-            </Button>
-          </>
-        )}
-      </div>
-    </li>
-  );
-}
-
-function Cell({ term, children }: { term: string; children: React.ReactNode }) {
-  return (
-    <div className="flex justify-between gap-2 text-sm sm:block">
-      <span className="text-xs text-muted-foreground sm:block">{term}</span>
-      <span className="tabular-nums">{children}</span>
     </div>
   );
 }
@@ -307,35 +318,6 @@ function SplitPreview({ m, pcts }: { m: MandateView; pcts: Record<string, number
         ))}
       </ul>
     </div>
-  );
-}
-
-function EditGoalDialog({ m, goal, onClose }: { m: MandateView; goal: MandateGoalView; onClose: () => void }) {
-  const [form, setForm] = useState<GoalEditForm>(() => editFormOf(goal));
-  const pct = parsePct(form.share);
-  const others = activeGoals(m).filter((g) => g.goalId !== goal.goalId);
-  const moved = goal.status === "active" && pct !== undefined && pct !== pctOf(goal.share) && others.length > 0;
-  const split = moved ? rebalance(activeGoals(m), { [goal.goalId]: pct }) : {};
-  delete split[goal.goalId];
-  return (
-    <PlanChangeDialog title={`Change ${goal.label}`} build={() => editGoalPatch(m, goal, form)} onClose={onClose}>
-      <div className="grid gap-1.5">
-        <label htmlFor="goal-target" className="text-sm font-medium">
-          {goal.target.kind === "roas" ? "Target return (x)" : `Target cost per outcome (${m.currency})`}
-        </label>
-        <Input id="goal-target" inputMode="decimal" className="tabular-nums" value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value })} />
-      </div>
-      {goal.status === "active" ? (
-        <div className="grid gap-1.5">
-          <label htmlFor="goal-share" className="text-sm font-medium">
-            Share of the monthly ceiling (%)
-          </label>
-          <Input id="goal-share" inputMode="decimal" className="tabular-nums" disabled={others.length === 0} value={form.share} onChange={(e) => setForm({ ...form, share: e.target.value })} />
-          {others.length === 0 ? <p className="text-xs text-muted-foreground">Your only active goal has all of the ceiling.</p> : null}
-        </div>
-      ) : null}
-      {moved ? <SplitPreview m={m} pcts={split} /> : null}
-    </PlanChangeDialog>
   );
 }
 

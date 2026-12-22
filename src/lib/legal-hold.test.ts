@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { ApiError } from "@/lib/api";
 import {
@@ -5,6 +7,7 @@ import {
   businessHoldPath,
   canLiftThreadHold,
   canManageHolds,
+  canSeeManagePanel,
   canPlaceThreadHold,
   checkHoldReason,
   checkLiftReason,
@@ -236,5 +239,19 @@ describe("the lift says when it deletes for good (H4)", () => {
   it("the confirm button is renamed only when there is a warning", () => {
     expect(liftConfirmLabel("x", "Lift hold")).toBe("Lift and delete");
     expect(liftConfirmLabel(null, "Lift hold")).toBe("Lift hold");
+  });
+});
+
+describe("canSeeManagePanel", () => {
+  it("is for an owner or admin, or anyone who may export", () => {
+    expect(canSeeManagePanel("owner", false)).toBe(true);
+    expect(canSeeManagePanel("admin", false)).toBe(true);
+    expect(canSeeManagePanel("editor", true)).toBe(true);
+    expect(canSeeManagePanel("editor", false)).toBe(false);
+    expect(canSeeManagePanel(null, false)).toBe(false);
+  });
+  it("the pane loads and draws the panel, and its stand-in gap, only when it is true", () => {
+    const pane = readFileSync(join(__dirname, "../components/inbox/conversations-pane.tsx"), "utf8");
+    expect(pane).toMatch(/canSeeManagePanel\(role, canExport\) && <ManagePanel/);
   });
 });

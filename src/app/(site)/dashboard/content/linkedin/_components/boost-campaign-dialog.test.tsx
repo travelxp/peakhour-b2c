@@ -22,6 +22,7 @@ vi.mock("@/lib/api/growth", () => ({ growthApi: { settings: h.settings, updateSe
 vi.mock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: { boost: h.boost } }));
 vi.mock("@/providers/auth-provider", () => ({
   useAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1" }, orgs: [{ _id: "o1", role: h.role }] }),
+  useOptionalAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1" }, orgs: [{ _id: "o1", role: h.role }] }),
 }));
 vi.mock("./audience-preview", () => ({
   AudiencePreview: () => null,
@@ -93,7 +94,7 @@ describe("boost dialog: apply to future campaigns", () => {
   });
 
   it("hides the tick from a member and says who can set it, while the per-campaign answer stays", async () => {
-    h.role = "member";
+    h.role = "editor"; // a real role: editor boosts (the api gate) but cannot set the stored declaration (owner or admin)
     await open();
     expect(q("#boost-apply-future")).toBeNull();
     expect(q("[data-testid=future-owner-only]")?.textContent).toContain("Only an owner or admin can set the declaration for future campaigns");
@@ -101,7 +102,7 @@ describe("boost dialog: apply to future campaigns", () => {
   });
 
   it("a member's boost never writes the stored declaration", async () => {
-    h.role = "member";
+    h.role = "editor"; // a real role: editor boosts (the api gate) but cannot set the stored declaration (owner or admin)
     await open();
     await act(async () => create()!.click());
     await flush();

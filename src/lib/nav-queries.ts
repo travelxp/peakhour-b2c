@@ -7,6 +7,8 @@ import type { DeskTag } from "@/lib/inbox-desk";
 import type { ResolvedCatalog } from "@/lib/catalog";
 import type { PipelineIdea } from "@/app/(site)/dashboard/strategist/components/kanban-card";
 import type { Integration } from "@/app/(site)/dashboard/integrations/_components/shared";
+import { readNotStartedIdeas } from "@/lib/plan-not-started";
+import type { MetaPublishAnswer } from "@/lib/channel-connection";
 
 /**
  * The first, above-the-fold query of a primary destination, as `queryOptions`.
@@ -19,12 +21,13 @@ import type { Integration } from "@/app/(site)/dashboard/integrations/_component
  * A Next page file may export nothing but its default, so these live here.
  */
 
-/** Content hub: the connected channels. */
-export const contentHubIntegrationsQuery = queryOptions({
-  queryKey: ["content-hub-integrations"],
-  queryFn: () => api.get<{ integrations: ContentHubIntegration[] }>("/v1/integrations"),
-  staleTime: 30_000,
-});
+/** Content hub: the connected channels, for one org and business (the key says which, so a switch never shows the other business's list). The invalidations by `["content-hub-integrations"]` still match it by prefix. */
+export const contentHubIntegrationsQuery = (orgId: string | undefined, businessId: string | undefined) =>
+  queryOptions({
+    queryKey: ["content-hub-integrations", orgId ?? null, businessId ?? null],
+    queryFn: () => api.get<{ integrations: ContentHubIntegration[]; metaPublish?: MetaPublishAnswer }>("/v1/integrations"),
+    staleTime: 30_000,
+  });
 
 export interface ContentHubIntegration {
   provider: string;
@@ -54,6 +57,14 @@ export const pipelineIdeasQuery = queryOptions({
   staleTime: 30_000,
 });
 
+/** Content > Plan > Ideas: the ideas not started (the same key the page reads, so the prefetch warms it). */
+export const planIdeasQuery = queryOptions({
+  queryKey: ["pipeline-ideas", "plan", "ideas"],
+  // the same read and the same not-started filter as the page's planApi.ideas, so what the prefetch warms is what the page shows
+  queryFn: () => readNotStartedIdeas<{ _id: string; title: string; status?: string }>(),
+  staleTime: 30_000,
+});
+
 /** Inbox: the review lane, hoisted to the page so its tab badge exists before the lane is opened. */
 export const inboxReviewsQuery = queryOptions({
   queryKey: ["inbox-reviews"],
@@ -69,7 +80,7 @@ export const inboxReviewsQuery = queryOptions({
 export const integrationsListQuery = (orgId: string | undefined, businessId: string | undefined) =>
   queryOptions({
     queryKey: ["integrations-list", orgId ?? null, businessId ?? null],
-    queryFn: () => api.get<{ integrations: Integration[] }>("/v1/integrations"),
+    queryFn: () => api.get<{ integrations: Integration[]; metaPublish?: MetaPublishAnswer }>("/v1/integrations"),
     staleTime: 30_000,
   });
 
@@ -83,6 +94,14 @@ export const deskTagsQuery = (biz: string) =>
 
 /** Every Insights read starts with this, so an answer or a dismissal can refresh them all. */
 export const INSIGHTS_KEY = "insights";
+
+/** Inbox > What customers ask about: the same read with the store-information topics listed too (`storeGaps=1`, the dashboard's own). Its own key, so the tab badge's read is not mixed with it. */
+export const asksQuery = (orgId: string | null, businessId: string | null, days = 30) =>
+  queryOptions({
+    queryKey: [INSIGHTS_KEY, orgId, businessId, days, "asks"],
+    queryFn: () => api.get<InsightsResponse>("/v1/insights", { days: String(days), storeGaps: "1" }),
+    retry: false,
+  });
 
 /** Inbox tab badge: what customers keep raising. The api scopes the read to the session's pinned org AND business. */
 export const insightsQuery = (orgId: string | null, businessId: string | null, days = 30) =>

@@ -154,7 +154,7 @@ describe("the posts card", () => {
     const html = render(PostsCard as never, "posts", { data: posts(), changes: [change()] });
     expect(html.match(/>Delete</g)).toHaveLength(1);
     expect(html).toContain("A change is waiting. Approve or decline it in Your requests.");
-    expect(html).toContain("Waiting: see Your requests");
+    expect(html).toContain("Waiting: see Requests");
   });
   it("until the change list has answered, writing and deleting are withheld and it says why", () => {
     const html = render(PostsCard as never, "posts", { data: posts(), changes: null });
@@ -288,15 +288,15 @@ describe("a panel lists its own network's changes", () => {
   it("another network's change is not listed under this one", () => {
     const html = render(PostsCard as never, "posts", { data: posts(), changes: [change({ id: "mine" }), change({ id: "other", network: "net_b", field: "posts" })] });
     // one waiting line, and it points at this network's request, never the other's
-    expect(html.match(/Waiting: see Your requests/g)).toHaveLength(1);
-    expect(html).toContain('href="#request-mine"');
-    expect(html).not.toContain("#request-other");
+    expect(html.match(/Waiting: see Requests/g)).toHaveLength(1);
+    expect(html).toContain('href="/dashboard/presence/requests?item=mine"');
+    expect(html).not.toContain("item=other");
   });
   it("a panel keeps no request list of its own: the status lives in Your requests", () => {
     const html = render(PostsCard as never, "posts", { data: posts(), changes: [change({ status: "failed" })] });
     expect(html).not.toContain("posts changes");
     expect(html).not.toContain("Approve</button>");
-    expect(html).not.toContain("Waiting: see Your requests");
+    expect(html).not.toContain("Waiting: see Requests");
   });
 });
 

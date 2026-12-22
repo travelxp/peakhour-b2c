@@ -24,6 +24,17 @@ export interface CatalogItem {
   status: string;
   channel: string;
   health: ListingHealth;
+  sourceProductId: string | null;
+  category: string | null;
+  vendor: string | null;
+  /** Units on hand; null = the store does not count them (never read as 0). */
+  stock: number | null;
+  /** Units sold in the last 30 days; null = orders not read (never read as 0). */
+  unitsSold: number | null;
+  /** Cost per item in MAJOR units of `currency`, or null. Null means "not on file" only when the page's cost read worked (see lib/product-cost). Absent on an older api. */
+  unitCost?: number | null;
+  /** False when the store's platform owns the cost field (Shopify): it is set there. Absent on an older api, which is read as not editable. */
+  costEditable?: boolean;
 }
 
 export interface CatalogPage {
@@ -33,9 +44,11 @@ export interface CatalogPage {
   page: number;
   limit: number;
   pages: number;
+  /** Active products with no cost, for the connected store. Page 1 only; absent when the cost read failed. */
+  missingCostCount?: number;
 }
 
-const CATALOG_KEY = "commerce-catalog";
+export const CATALOG_KEY = "commerce-catalog";
 
 export function useCommerceCatalog(page = 1, limit = 100) {
   const store = useActiveStore();

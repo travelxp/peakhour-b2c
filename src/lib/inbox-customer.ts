@@ -1,4 +1,7 @@
+import { teamTimeZone } from "@/lib/team-time-zone";
 import { ApiError } from "@/lib/api";
+import { maskedPhone } from "@/lib/mask-identifier";
+import { channelOfThreadKey } from "@/lib/inbox-view";
 import { canReply } from "@/lib/wa-inbox-reply";
 import { DELETE_VISITOR_BODY, DELETE_VISITOR_CONFIRM, DELETE_VISITOR_TITLE, DELETE_VISITOR_TOAST } from "@/lib/storefront-handover";
 
@@ -22,6 +25,8 @@ export interface PanelOrder {
   total?: { amount: string; currency: string };
   tracking: Array<{ company?: string; number?: string; url?: string }>;
   cod: { isCod: boolean; state?: CodState };
+  /** G1: what this person may do to the order from here; the api decides (role, the order's state, the store's grant). Absent on an older api. */
+  actions?: { cancel: boolean; refund: boolean; address: boolean };
 }
 
 export type OrdersState = "ok" | "no_customer" | "no_store" | "unavailable";
@@ -39,6 +44,8 @@ export interface CustomerPanelData {
     nextCursor: string | null;
     lifetime: { orderCount: number; amountSpent: { amount: string; currency: string } } | null;
     windowLimited: boolean;
+    /** G1: may this person send a one-use discount code to this customer? */
+    canSendCode?: boolean;
   };
   prices: { customerSummary: number | null };
 }
@@ -46,7 +53,6 @@ export interface CustomerPanelData {
 export interface InboxPrices {
   suggestReply: number | null;
   customerSummary: number | null;
-  askInbox: number | null;
 }
 
 // ── price ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -73,10 +79,10 @@ export function priced(label: string, price: number | null | undefined): { text:
 
 const LOCALE = "en-GB";
 
-export function orderDate(iso: string | null | undefined, timeZone?: string): string {
+export function orderDate(iso: string | null | undefined, timeZone: string = teamTimeZone()): string {
   const t = iso ? Date.parse(iso) : NaN;
   if (Number.isNaN(t)) return "";
-  return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric", ...(timeZone ? { timeZone } : {}) });
+  return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric", timeZone });
 }
 
 /** "₹1,499.00" for a known currency, "1499.00 XYZ" for one the host does not know: never a blank. */
@@ -160,6 +166,22 @@ export function firstSeenLine(iso: string | null | undefined): string | null {
 /** The api's `requireRole("editor")`: Mark done, Suggest a reply, Refresh summary. */
 export const canChangeConversation = canReply;
 
+/**
+ * RV-C: which open threads offer "delete this customer's data". WhatsApp and Messenger/Instagram threads are all read through the
+ * WhatsApp mount, and the api erases the DM thread (this org + business only); a storefront test chat has nothing to delete. X stays out:
+ * it has no review requirement and its own flow.
+ */
+export function offersDeleteContact(a: { channel: string; loaded: boolean; storefrontTest?: boolean; role: string | null | undefined }): boolean {
+  if (!a.loaded || !canDeleteContactData(a.role)) return false;
+  if (a.channel === "storefront") return a.storefrontTest !== true;
+  return a.channel === "whatsapp" || a.channel === "messenger" || a.channel === "instagram";
+}
+
+/** RV-C: the live 24-hour reply-window badge shows on WhatsApp, Messenger and Instagram threads (the window is the same kind of clock). */
+export function showsWindowBadge(channel: string): boolean {
+  return channel === "whatsapp" || channel === "messenger" || channel === "instagram";
+}
+
 /** The api's `requireRole("admin")` on the contact-data erase. */
 export function canDeleteContactData(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";
@@ -188,11 +210,13 @@ export function deleteCopy(channel: "whatsapp" | "storefront" | "messenger" | "i
 }
 
 /** What the api's erase answer means for the person: held conversations are kept, and that is said. */
-export function deleteContactToast(res: { held?: { deferred?: number } } | null | undefined, done = "Deleted this customer’s data."): string {
+export function deleteContactToast(res: { erased?: boolean; residual?: number; held?: { deferred?: number } } | null | undefined, done = "Deleted this customer’s data."): string {
   const deferred = res?.held?.deferred ?? 0;
-  return deferred > 0
-    ? `Deleted. ${deferred === 1 ? "One conversation is" : `${deferred} conversations are`} under a legal hold, so ${deferred === 1 ? "it was" : "they were"} kept and will be deleted when you lift the hold.`
-    : done;
+  const residual = res?.residual ?? 0;
+  const held = `${deferred === 1 ? "One conversation is" : `${deferred} conversations are`} under a legal hold, so ${deferred === 1 ? "it was" : "they were"} kept and will be deleted when you lift the hold.`;
+  // ★review L1-a: records the api could not confirm were this business's are NOT deleted, and the toast must not say "Deleted" without saying so
+  if (residual > 0) return `Deleted what we could. Some records couldn’t be confirmed as this business’s; contact support to finish.${deferred > 0 ? ` ${held}` : ""}`;
+  return deferred > 0 ? `Deleted. ${held}` : done;
 }
 
 // ── refusals ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -202,4 +226,27 @@ export function actionError(e: unknown, whatFailed: string): string {
   if (e instanceof ApiError && e.message && e.status >= 400 && e.status < 500) return e.message;
   if (e instanceof ApiError && e.status === 503) return e.message || `${whatFailed} isn’t available right now.`;
   return `${whatFailed} didn’t work just now. Check your connection and try again.`;
+}
+
+/**
+ * Who a reply goes to, for the Send button's confirmation: the customer's name, else (a WhatsApp chat with a number in its key) the end of
+ * their number with the rest hidden, else "this customer". The conversation screen passes the name it already shows (`contactTitle`), so
+ * the confirmation and the header agree; this is the fallback when only the thread key is known.
+ * ★MASKED. The thread key holds the full number, and this sentence is read aloud to an agent's owner and shown in a prompt. Another
+ * app's id and a hashed chat id are never printed.
+ */
+export function maskedCustomerLabel(contactName: string | null | undefined, threadId: string): string {
+  const name = contactName?.trim();
+  if (name) return name;
+  const tail = threadId.split(":").slice(2).join(":");
+  return (channelOfThreadKey(threadId) === "whatsapp" ? maskedPhone(tail) : null) ?? "this customer";
+}
+
+/**
+ * Who a Send confirmation names: the customer's name, else their masked number (so two unnamed chats differ), else the name the header
+ * shows ("Instagram contact"), else "this customer".
+ */
+export function confirmationName(customerName: string | null | undefined, displayName: string | undefined, threadId: string): string {
+  const masked = maskedCustomerLabel(customerName, threadId);
+  return masked !== "this customer" ? masked : displayName || masked;
 }

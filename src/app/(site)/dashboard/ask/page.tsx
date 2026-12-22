@@ -1,64 +1,78 @@
 "use client";
 
 /**
- * Ask Peakhour — full-page conversation surface. Roomier than the launcher; same
- * grounded engine. threadId is minted client-side (lazy, to avoid an SSR/client
- * hydration mismatch) and reset by "New conversation". Supports a `?q=` deep-link
- * to seed the composer (e.g. "Ask about this" from the Analytics page).
+ * Ask Peakhour, full page: the deep link to the same conversation the docked panel shows (the panel's "Open full page"). Supports
+ * a `?q=` deep link that is sent as the first question (typed on Home or in the header box). threadId is minted client-side and reset by "New conversation".
+ * On this page there is no page hint: the answer is about the whole org.
  */
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Sparkles, Plus } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { AskConversation } from "@/components/ask/ask-conversation";
+import { Plus } from "lucide-react";
+import { AskButton } from "@/components/ask/ask-ui";
+import { AskWorkspace, newThreadId } from "@/components/ask/ask-workspace";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
-
-function newThreadId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return `ask-${crypto.randomUUID()}`;
-  }
-  return `ask-${Math.random().toString(36).slice(2)}${Date.now()}`;
-}
 
 function AskPageInner() {
   const searchParams = useSearchParams();
-  const initialInput = searchParams.get("q") ?? undefined;
-  // Lazy initializer (not setState-in-effect); threadId isn't rendered to the
-  // DOM, so a server/client value difference can't cause a hydration mismatch.
+  const q = searchParams.get("q");
   const [threadId, setThreadId] = useState<string>(() => newThreadId());
+  const [resume, setResume] = useState(false);
+  // The typed question is taken from the address once (while rendering, so the conversation mounts once with it and sends it once), and the address is then cleaned,
+  // so a reload or Back does not ask it again. `taken` forgets it once the address no longer has it, so the same question typed again is asked again.
+  const [initialInput, setInitialInput] = useState<string | undefined>();
+  const [taken, setTaken] = useState<string | null>(null);
+  if (q && q !== taken) {
+    setTaken(q);
+    setInitialInput(q);
+    setThreadId(newThreadId());
+    setResume(false);
+  } else if (!q && taken !== null) {
+    setTaken(null);
+  }
+  useEffect(() => {
+    if (q) window.history.replaceState(window.history.state, "", "/dashboard/ask");
+  }, [q]);
 
   return (
-    // `fill` instead of the old `h-[calc(100dvh-5rem)]`, which assumed 80px of
-    // shell chrome when the real figure is 104px on desktop and 88px at 375px
-    // (header 56 + the shell's own 48/32 of padding) — so this page overflowed
-    // its container on every device. The shell owns the measurement now, so
-    // nothing here goes stale when its padding changes. Also drops a duplicate
-    // `p-4`: the shell already insets the page.
-    <PageShell width="narrow" fill className="space-y-3 sm:space-y-3">
+    // `fill`: the shell owns the chrome measurement, so the thread scrolls inside the page rather than growing it.
+    <PageShell width="wide" fill className="space-y-3 sm:space-y-3">
       <PageHeader
-        icon={
-          <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10">
-            <Sparkles className="size-5 text-primary" />
-          </div>
-        }
         title="Ask Peakhour"
-        description="Your SEO manager + data analyst — answers grounded in your real analytics."
+        description="Opened from the header or Cmd or Ctrl + K on any page. It answers about the whole org and uses the page you were on as a hint."
         actions={
-          <Button variant="outline" size="sm" onClick={() => setThreadId(newThreadId())}>
-            <Plus className="mr-1.5 size-3.5" />
+          <AskButton
+            onClick={() => {
+              setThreadId(newThreadId());
+              setResume(false);
+              setInitialInput(undefined);
+            }}
+          >
+            <Plus className="size-4" aria-hidden />
             New conversation
-          </Button>
+          </AskButton>
         }
       />
-
-      {/* min-h-0 lets this shrink below its content so the thread scrolls
-          inside the bordered box rather than growing the page. */}
-      <div className="min-h-0 flex-1 overflow-hidden rounded-xl border bg-background">
-        {/* useChat resets on threadId change, so no key needed; initialInput seeds
-            the composer once from the ?q deep-link. */}
-        <AskConversation threadId={threadId} className="h-full" initialInput={initialInput} />
-      </div>
+      <AskWorkspace
+        // A new `?q=` re-seeds the composer.
+        key={`${threadId}:${resume}:${initialInput ?? ""}`}
+        threadId={threadId}
+        resume={resume}
+        initialInput={initialInput}
+        sendInitial
+        recentBeside
+        onThreadDeleted={(id) => {
+          if (id !== threadId) return;
+          setThreadId(newThreadId());
+          setResume(false);
+          setInitialInput(undefined);
+        }}
+        onOpenThread={(t) => {
+          setThreadId(t.threadId);
+          setResume(true);
+          setInitialInput(undefined);
+        }}
+      />
     </PageShell>
   );
 }

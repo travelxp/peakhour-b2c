@@ -9,6 +9,7 @@
  *  from nothing else, so a channel the api adds later needs no change here.
  */
 import { formatNumber, formatPeaks } from "@/lib/pricing";
+import { NO_PLAN_COPY } from "@/lib/no-plan";
 import { LEGAL_LINE, approveState, safeUrl, suggestionPayload, type KbEntry } from "@/lib/knowledge-base";
 
 // -- The policies -------------------------------------------------------------------------------------------------------
@@ -440,6 +441,8 @@ export interface ErrorLine {
   topUp: boolean;
   /** The price on the card is out of date: read it again. */
   refreshPrice: boolean;
+  /** A1: no active plan: show the way to a plan (never Add Peaks). */
+  plan?: boolean;
 }
 
 const errorOf = (e: unknown): { code?: string; status?: number; message: string } => {
@@ -451,6 +454,8 @@ const errorOf = (e: unknown): { code?: string; status?: number; message: string 
 export function generateErrorLine(e: unknown): ErrorLine {
   const { code, message } = errorOf(e);
   switch (code) {
+    case "PLAN_INACTIVE":
+      return { message: NO_PLAN_COPY, topUp: false, refreshPrice: false, plan: true };
     case "CREDITS_EXHAUSTED":
       return { message: `${message || "You do not have enough Peaks for this."} Nothing was started and nothing was charged.`.replace(/\s+/g, " "), topUp: true, refreshPrice: false };
     case "ACT_ALREADY_RUNNING":
@@ -596,6 +601,7 @@ export function conflictLine(c: UploadSummary["conflicts"][number]): string {
 
 export const uploadErrorLine = (e: unknown): ErrorLine => {
   const { code, message } = errorOf(e);
+  if (code === "PLAN_INACTIVE") return { message: NO_PLAN_COPY, topUp: false, refreshPrice: false, plan: true };
   if (code === "CREDITS_EXHAUSTED") return { message: `${message || "You do not have enough Peaks for this."} Nothing was charged.`, topUp: true, refreshPrice: false };
   if (code === "QUOTE_NOT_HONOURED") return { message: "The price changed while you were looking. Check the new price, then click again. Nothing was charged.", topUp: false, refreshPrice: true };
   return { message: message || "We could not read that. Nothing was charged. Please try again.", topUp: false, refreshPrice: false };

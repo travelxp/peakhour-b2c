@@ -86,6 +86,7 @@ export const PLATFORM_LABEL: Record<AdPlatform, string> = {
   google_ads: "Google Ads",
   x: "X Ads",
   linkedin: "LinkedIn Ads",
+  tiktok: "TikTok Ads",
 };
 
 /** The chart token each platform draws with. */
@@ -94,6 +95,7 @@ export const PLATFORM_COLOR: Record<AdPlatform, string> = {
   google_ads: "var(--chart-3)",
   x: "var(--chart-5)",
   linkedin: "var(--chart-2)",
+  tiktok: "var(--chart-1)",
 };
 
 // -- Dates --------------------------------------------------------------------
@@ -125,6 +127,8 @@ export const WINDOWS: Record<HomeWindowKey, { choice: string; title: string; bef
   "7d": { choice: "Last 7 days", title: "the last 7 days", before: "the week before" },
   month: { choice: "This month", title: "this month", before: "last month" },
   "90d": { choice: "Last 90 days", title: "the last 90 days", before: "the 90 days before" },
+  "28d": { choice: "Last 28 days", title: "the last 28 days", before: "the 28 days before" },
+  custom: { choice: "Custom", title: "the chosen dates", before: "the period before" },
 };
 
 // -- The home headline ----------------------------------------------------------
@@ -177,6 +181,8 @@ export const OUTCOME_UNIT: Record<OutcomeKind, { one: string; many: string }> = 
   calls: { one: "call", many: "calls" },
   store_visits: { one: "store visit", many: "store visits" },
   app_installs: { one: "install", many: "installs" },
+  awareness: { one: "person reached", many: "people reached" },
+  traffic: { one: "visit", many: "visits" },
 };
 
 /** The unit for a kind, or a neutral one when the mandate is not known. */

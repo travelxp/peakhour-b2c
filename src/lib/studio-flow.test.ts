@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api";
 import type { CreativeView, FinalRow, PreviewView, PressQuote, ProductImage, ShortlistItem } from "@/lib/api/creative-studio";
 import {
+  affordableCount,
   affordableUnits,
+  countChoices,
+  PLAN_IDEA_KIND,
+  planIdeaLine,
   chosenForFinal,
   creativePhase,
   derivePressQuote,
@@ -76,6 +80,14 @@ const quote = (over: Partial<PressQuote> = {}): PressQuote => ({
   cutout: null,
   totalPeaks: 680,
   ...over,
+});
+
+import { ApiError as PlanApiError } from "@/lib/api";
+describe("studioRefusal with no active plan (A1)", () => {
+  it("PLAN_INACTIVE is the one no-plan sentence with the choose-a-plan action, not Add Peaks", () => {
+    const r = studioRefusal(new PlanApiError("PLAN_INACTIVE", "api words", 402));
+    expect(r).toMatchObject({ code: "PLAN_INACTIVE", tone: "error", text: "No active subscription. Choose a subscription to resume.", action: "choose_plan" });
+  });
 });
 
 describe("studioRefusal (spec 4.2)", () => {
@@ -322,9 +334,27 @@ describe("the plan", () => {
     expect(out[0]!.photo!.mediaId).toBe("m-a0");
     expect(out[0]!.title).toBe("Saree");
   });
-  it("a product with no photo blocks the plan and names the product; no product blocks too", () => {
+  it("the plan must say something: picture needs a product or a scene, words a product or a line", () => {
+    const base = { hasPhoto: () => true, titleOf: () => "" };
+    expect(planBlock({ ...base, productIds: [] })).toEqual({ kind: "empty", words: false });
+    expect(planBlock({ ...base, productIds: [], scene: "   " })).toEqual({ kind: "empty", words: false });
+    expect(planBlock({ ...base, productIds: [], line: "A line" })).toEqual({ kind: "empty", words: false }); // a line does not make a picture
+    expect(planBlock({ ...base, productIds: [], scene: "A wooden table" })).toBeNull();
+    expect(planBlock({ ...base, productIds: ["a"] })).toBeNull();
+    expect(planBlock({ ...base, productIds: ["a"], hasPhoto: () => false, titleOf: () => "Saree", scene: "A table" })).toEqual({ kind: "no_photo", productId: "a", title: "Saree" });
+    expect(planBlock({ ...base, words: true, productIds: [] })).toEqual({ kind: "empty", words: true });
+    expect(planBlock({ ...base, words: true, productIds: [], scene: "A table" })).toEqual({ kind: "empty", words: true });
+    expect(planBlock({ ...base, words: true, productIds: [], line: "Weekend offer" })).toBeNull();
+    expect(planBlock({ ...base, words: true, productIds: ["a"], hasPhoto: () => false })).toBeNull();
+  });
+  it("BRIEF_EMPTY from the api reads as the screen's own words", () => {
+    const e = err("VALIDATION_ERROR", 422, "Say what the picture should show, or pick a product.", { reason: "BRIEF_EMPTY" });
+    expect(studioRefusal(e).text).toBe("Say what the picture should show, or add a product.");
+    expect(studioRefusal(e, "That", true).text).toBe("Say what the post is about, or add a product.");
+    expect(studioRefusal(err("VALIDATION_ERROR", 422, "Too long")).text).toBe("Too long");
+  });
+  it("a product with no photo blocks the plan and names the product", () => {
     const has = new Set(["a"]);
-    expect(planBlock({ productIds: [], hasPhoto: () => true, titleOf: () => "" })).toEqual({ kind: "no_product" });
     expect(planBlock({ productIds: ["a", "b"], hasPhoto: (id) => has.has(id), titleOf: (id) => `Title ${id}` })).toEqual({ kind: "no_photo", productId: "b", title: "Title b" });
     expect(planBlock({ productIds: ["a"], hasPhoto: (id) => has.has(id), titleOf: () => "" })).toBeNull();
   });
@@ -383,5 +413,37 @@ describe("the tweak controls", () => {
     // counted by characters: an emoji is one, and is never cut in two
     const cut = wordingOp("cta", "\u{1F600}".repeat(30))!.text;
     expect(Array.from(cut)).toHaveLength(24);
+  });
+});
+
+describe("how many previews the plan offers (2, 4 or 6; the api takes 2 to 6)", () => {
+  it("offers 2, 4 and 6 for pictures and 3 or 4 for words", () => {
+    expect(countChoices(4, false)).toEqual([2, 4, 6]);
+    expect(countChoices(3, true)).toEqual([3, 4]);
+  });
+  it("keeps a count a plan already holds, in order, so the choice on screen is never blank", () => {
+    expect(countChoices(3, false)).toEqual([2, 3, 4, 6]);
+    expect(countChoices(5, false)).toEqual([2, 4, 5, 6]);
+    expect(countChoices(2, true)).toEqual([2, 3, 4]);
+  });
+  it("after a refusal, offers the largest offered count the balance covers", () => {
+    expect(affordableCount(5)).toBe(4);
+    expect(affordableCount(3)).toBe(2);
+    expect(affordableCount(2)).toBe(2);
+    expect(affordableCount(6)).toBe(6);
+    expect(affordableCount(1)).toBeUndefined();
+    expect(affordableCount(undefined)).toBeUndefined();
+  });
+});
+
+describe("a Content Plan idea starts a plan", () => {
+  it("is linked by the kind 'plan'", () => expect(PLAN_IDEA_KIND).toBe("plan"));
+  it("starts with the idea's words, else its title, cut to the plan's line", () => {
+    expect(planIdeaLine({ title: "Christmas hamper", summary: "A first look at this year's hamper." })).toBe("A first look at this year's hamper.");
+    expect(planIdeaLine({ title: "Christmas hamper", summary: "" })).toBe("Christmas hamper");
+    expect(planIdeaLine({ title: "x", summary: "  two   spaces  and a break " })).toBe("two spaces and a break");
+    const long = planIdeaLine({ title: "x", summary: "word ".repeat(80) });
+    expect(long.length).toBeLessThanOrEqual(140);
+    expect(long.endsWith("…")).toBe(true);
   });
 });

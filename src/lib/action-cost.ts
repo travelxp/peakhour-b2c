@@ -27,8 +27,6 @@ import { formatPeaks } from "@/lib/pricing";
  * may be shown as a price, and neither may be shown as Free.
  */
 export const ACTION_USE_CASES = {
-  /** The Ask page. */
-  ask: ["ask_peakhour"],
   /** Generate pages (web pages from the business's own content). */
   webPages: ["compose_web_page"],
   /** Ask your inbox (a question over the business's own conversations). */
@@ -39,6 +37,8 @@ export const ACTION_USE_CASES = {
   replenisherBrief: ["commerce.replenisher.brief"],
   /** Commerce: a drafted reply to a review. */
   reviewReply: ["commerce.reputation.respond"],
+  /** Presence: suggested wording for the listing description. Priced per press; nothing is sent. */
+  presenceDescriptionSuggest: ["presence_description_suggest"],
   /** Presence: a drafted reply to a Google review, saved as the review's suggestion. Never sent. */
   presenceReviewReply: ["presence_review_reply"],
   /** Commerce: the review analysis. */
@@ -51,6 +51,11 @@ export const ACTION_USE_CASES = {
   linkedinCarousel: ["linkedin_repurpose_newsletter"],
   /** LinkedIn: suggest a reply to a comment. */
   linkedinReply: ["linkedin.suggest_reply"],
+  /** Content > Comments: Draft with Peakhour on an Instagram, Facebook or X comment (LinkedIn keeps linkedinReply, the same price). */
+  commentsReply: ["comments.suggest_reply"],
+  /** Content > Comments: one comment checked against the saved replies set to Similar comments. */
+  commentsMatch: ["comments.match_saved_reply"],
+  commentsWordings: ["comments.write_wordings"],
   /** The Strategist: generate content ideas. A run reaches the writing agent and the plan skill; the dearest is charged. */
   contentIdeas: ["content_editor", "skill_execution"],
   /** The Strategist: write the brief for an idea. */
@@ -61,6 +66,8 @@ export const ACTION_USE_CASES = {
   waTemplateStudio: ["whatsapp.template_studio"],
   /** X: suggest a reply to a mention. */
   xReply: ["skill_execution"],
+  /** Plan > News: one article written by the wire desk (`news.compose`), charged when the draft is saved. */
+  newsWrite: ["news.compose"],
   /** The composer's AI rewrite (tone, length, angle). */
   composerRewrite: ["content_editor"],
 } as const satisfies Record<string, readonly string[]>;

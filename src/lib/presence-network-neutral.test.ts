@@ -109,7 +109,8 @@ describe("the Presence screens name no network", () => {
   const files = presenceFiles();
   it("finds the screens it is meant to guard", () => {
     const rel = files.map((f) => f.slice(SRC.length + 1).split("\\").join("/"));
-    expect(rel).toContain("components/presence/presence-home.tsx");
+    expect(rel).toContain("components/presence/presence-frame.tsx");
+    expect(rel).toContain("hooks/use-presence-scope.ts");
     expect(rel).toContain("components/presence/network-connect-card.tsx");
     expect(rel).toContain("lib/presence-panels.ts");
     expect(rel).toContain("lib/api/presence.ts");

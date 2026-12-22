@@ -2,6 +2,10 @@ import { api } from "@/lib/api";
 import type { ReviewSummaryResponse } from "@/lib/review-summary";
 import type { PlaceReviewsResponse } from "@/lib/review-places";
 import type { ReviewKit } from "@/lib/review-kit";
+import type { ReviewAsk, ReviewAskInput } from "@/lib/presence-review-ask";
+import type { ReviewAutonomy, ReviewFilter, ReviewQueueResponse, AutonomyMode, AutonomySource } from "@/lib/presence-reviews";
+import type { FoundByResponse } from "@/lib/presence-found-by";
+import type { PresenceOverviewAnswer } from "@/lib/presence-overview";
 import type { ConnectableNetwork, PresenceInsightsResponse, PresenceListingResponse } from "@/lib/presence-panels";
 
 /**
@@ -25,6 +29,42 @@ export function presenceQuery(p: { days?: number | undefined; location?: string 
 }
 
 export const presenceApi = {
+  /** The Reviews queue: every place's reviews, most urgent first, in groups, with four exact counts. */
+  reviewQueue: (filter: ReviewFilter, location?: string, network?: string, item?: string) => {
+    const q = new URLSearchParams({ filter });
+    if (item) q.set("item", item);
+    if (location) q.set("location", location);
+    if (network) q.set("network", network);
+    return api.get<ReviewQueueResponse>(`/v1/presence/reviews/queue?${q.toString()}`);
+  },
+
+  /** "Mark as likely spam": stored on the review, which leaves Waiting on you. Nothing is reported to Google and nothing is deleted. */
+  markReviewSpam: (id: string) => api.post<{ _id: string; spam: true }>(`/v1/presence/reviews/${id}/spam`, {}),
+  unmarkReviewSpam: (id: string) => api.delete<{ _id: string; spam: false }>(`/v1/presence/reviews/${id}/spam`),
+
+  /** A saved reply filled in for one review ({first name}, {product}, {shop}). Free. It returns text for the box and sends nothing. */
+  fillSavedReply: (id: string, savedReplyId: string) =>
+    api.post<{ text: string; missing: string[]; savedReplyId: string }>(`/v1/presence/reviews/${id}/saved-reply`, { savedReplyId }),
+
+  /** Ask after delivery (Reviews page and Settings > Autonomy). The role, channels and delay are checked by the api. */
+  reviewAsk: () => api.get<ReviewAsk>("/v1/presence/reviews/ask"),
+  setReviewAsk: (input: ReviewAskInput) => api.put<ReviewAskInput>("/v1/presence/reviews/ask", input),
+
+  /** Settings > Autonomy > Reviews. */
+  reviewAutonomy: () => api.get<ReviewAutonomy>("/v1/presence/reviews/autonomy"),
+  setReviewAutonomy: (mode: AutonomyMode, source: AutonomySource) => api.put<{ mode: AutonomyMode; source: AutonomySource }>("/v1/presence/reviews/autonomy", { mode, source }),
+
+  /**
+   * The whole Presence overview in ONE request: per-place figures and the combined totals of every place for a window (the same days for every shop),
+   * the shops table, reputation and what Peakhour did. `location` absent is every place. `from`/`to` are UTC dates, at most 90 days.
+   */
+  overview: (p: { from: string; to: string; location?: string | undefined; network?: string | undefined }) => {
+    const q = new URLSearchParams({ from: p.from, to: p.to });
+    if (p.location) q.set("location", p.location);
+    if (p.network) q.set("network", p.network);
+    return api.get<PresenceOverviewAnswer>(`/v1/presence/overview?${q.toString()}`);
+  },
+
   /**
    * The review summary: rating, volume, unanswered, median response time and
    * the worst recent reviews, over a window.
@@ -42,6 +82,9 @@ export const presenceApi = {
    */
   reviewPlaces: (days?: number, network?: string, limit?: number) =>
     api.get<PlaceReviewsResponse>(`/v1/presence/reviews/places${presenceQuery({ days, network, limit })}`),
+
+  /** The latest month of the listing's search words, split into searches for the business's name and for what it sells. */
+  foundBy: (location?: string, network?: string) => api.get<FoundByResponse>(`/v1/presence/found-by${presenceQuery({ location, network })}`),
 
   /** Every network a merchant can connect, and what each can do. The connect cards are drawn from this. */
   capabilities: () => api.get<{ items: ConnectableNetwork[] }>("/v1/presence/capabilities"),

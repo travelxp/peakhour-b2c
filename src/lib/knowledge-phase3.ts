@@ -107,7 +107,7 @@ export type PolicyFigure =
 export type PolicyStanding = { state: "unavailable"; reason: "pin_disabled" | "not_connected" | "not_consented" | "no_cohort" } | { state: "too_small" } | { state: "ready"; figures: PolicyFigure[] };
 
 /** The benchmarks the merchant already has (Growth -> Learning, "You vs businesses like you"). */
-export const BENCHMARKS_HREF = "/dashboard/growth/learning";
+export const BENCHMARKS_HREF = "/dashboard/growth/working";
 
 export const TOO_SMALL_LINE = "Not enough stores like yours yet to compare.";
 

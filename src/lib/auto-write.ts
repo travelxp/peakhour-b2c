@@ -47,13 +47,44 @@ export function weeklyPlanLine(c: WeeklyPlanChoice): string {
   return `Written every ${day}, ${c.count} ${c.count === 1 ? "draft" : "drafts"} a week.`;
 }
 
+/** The weekly plan's new ideas have their own price, accepted with the job: a Monday run that makes ideas costs this a week. Absent from an older api. */
+export interface WeeklyIdeasPrice {
+  /** What they accepted; null before they ever did. */
+  acceptedPricePeaks: number | null;
+  /** Today's price a week; null when the api cannot price it. */
+  pricePeaks: number | null;
+  /** The ideas price went up after they accepted: the plan stays off until they accept again. */
+  needsReaccept: boolean;
+}
+
+/** How Peakhour treats one channel when it writes by itself: Off (writes nothing), Ask me first (waits in Needs your OK), Post by itself (scheduled on Calendar). */
+export type ChannelMode = "off" | "ask" | "self";
+
+/** One channel's row from the api. `connected: false` is stored but does nothing yet. `canSelf`: this person may choose Post by itself (owner or admin). */
+export interface AutoWriteChannelRow {
+  channel: string;
+  name: string;
+  connected: boolean;
+  mode: ChannelMode;
+  canSelf: boolean;
+  /** The connections could not be read just now: `connected` is a placeholder, say the connection is unknown. */
+  connectionUnknown?: boolean;
+}
+
 export interface AutoWriteStatus {
+  /** One row per channel Peakhour can write for, from the api's channel registry. Absent from an older api. */
+  channels?: AutoWriteChannelRow[];
+  /** May this person change anything on this card (owner or admin)? Absent from an older api: the host's own role check stands. */
+  canChange?: boolean;
+  /** Every connected channel is Off: automatic writing skips with a reason and charges nothing. */
+  allChannelsOff?: boolean;
   /** The one monthly limit for every job; null until they set one. */
   monthlyCapPeaks: number | null;
   usedPeaks: number;
   remainingPeaks: number | null;
   month: string;
   weeklyPlan: WeeklyPlanChoice;
+  weeklyIdeas?: WeeklyIdeasPrice;
   jobs: AutoWriteJobStatus[];
   /** At least one job is on AND a limit is set. */
   runs: boolean;
@@ -76,8 +107,57 @@ export interface AutoWritePause {
 
 export interface AutoWriteInput {
   monthlyCapPeaks?: number | null;
-  jobs?: Partial<Record<AutoWriteJobKey, { enabled: boolean; acceptedPricePeaks?: number }>>;
+  jobs?: Partial<Record<AutoWriteJobKey, { enabled: boolean; acceptedPricePeaks?: number; acceptedIdeasPricePeaks?: number }>>;
   weeklyPlan?: Partial<WeeklyPlanChoice>;
+  /** Channels to change; "ask" is the default. Post by itself is for an owner or admin. */
+  channels?: Record<string, ChannelMode>;
+}
+
+/** What to send for ONE job being turned on: the draft price from this read, and for the weekly plan the new-ideas price from this read too (the api refuses either if it moved). */
+export function acceptanceFor(status: Pick<AutoWriteStatus, "jobs" | "weeklyIdeas">, job: AutoWriteJobKey): { enabled: true; acceptedPricePeaks?: number; acceptedIdeasPricePeaks?: number } {
+  const price = status.jobs.find((j) => j.job === job)?.pricePerDraftPeaks;
+  const ideas = job === "weekly_plan" ? status.weeklyIdeas?.pricePeaks : null;
+  return { enabled: true, ...(price != null ? { acceptedPricePeaks: price } : {}), ...(ideas != null ? { acceptedIdeasPricePeaks: ideas } : {}) };
+}
+
+/** A job is paused for a price: its draft price rose, or (the weekly plan) its new-ideas price did. */
+export function needsReacceptFor(status: Pick<AutoWriteStatus, "weeklyIdeas">, j: Pick<AutoWriteJobStatus, "job" | "needsReaccept">): boolean {
+  return j.needsReaccept || (j.job === "weekly_plan" && status.weeklyIdeas?.needsReaccept === true);
+}
+
+/** "New ideas every Monday · 40 Peaks a week": the weekly plan's second price, beside the draft price. Null when the api sent none. */
+export function ideasPriceLine(weekday: number, pricePeaks: number | null | undefined): string | null {
+  if (pricePeaks == null) return null;
+  const day = WEEKDAYS.find((d) => d.value === weekday)?.label ?? "Monday";
+  return `New ideas every ${day} · ${peaksWord(pricePeaks)} a week`;
+}
+
+/** The api refused because a price moved since the screen was read (409 PRICE_CHANGED): say the new price(s) and ask to accept again. Null for any other error. */
+export function priceChangedMessage(err: unknown): string | null {
+  const e = err as { code?: unknown; details?: { ideasPricePeaks?: unknown; pricePerDraftPeaks?: unknown } | null } | null;
+  if (e?.code !== "PRICE_CHANGED") return null;
+  const parts: string[] = [];
+  if (typeof e.details?.ideasPricePeaks === "number") parts.push(`new ideas are now ${peaksWord(e.details.ideasPricePeaks)} a week`);
+  if (typeof e.details?.pricePerDraftPeaks === "number") parts.push(`each draft is now ${peaksWord(e.details.pricePerDraftPeaks)}`);
+  return `The price changed${parts.length ? `: ${parts.join(", and ")}` : ""}. Check it and turn it on again to accept.`;
+}
+
+/** Weeks in a month, as Peakhour reserves them: the Monday ideas are charged under the same monthly limit, about 4.35 times a month. */
+export const WEEKS_PER_MONTH = 4.35;
+
+/** What a month of the weekly plan's new ideas reserves from the limit, whole Peaks, rounded up; 0 when there is no ideas price. */
+export function ideasMonthPeaks(weeklyPricePeaks: number | null | undefined): number {
+  return weeklyPricePeaks != null && weeklyPricePeaks > 0 ? Math.ceil(weeklyPricePeaks * WEEKS_PER_MONTH) : 0;
+}
+
+/** The least a limit can be: the dearest draft plus one month of new ideas. */
+export function limitFloor(dearestDraft: number, ideasMonth: number): number {
+  return dearestDraft + ideasMonth;
+}
+
+/** Why a limit is too low: one draft, and (when the weekly plan is in play) a month of new ideas as well. */
+export function limitBelowText(ideasMonth: number): string {
+  return ideasMonth > 0 ? `The limit must cover one draft and a month of new ideas (about ${peaksWord(ideasMonth)}).` : AUTO_WRITE_COPY.limitBelowPrice;
 }
 
 /** How many drafts a limit covers at a price, whole drafts only. */
@@ -88,6 +168,33 @@ export function draftsCovered(capPeaks: number, pricePeaks: number): number {
 /** The limit offered first: five drafts' worth. */
 export function suggestedCap(pricePeaks: number): number {
   return Math.round(pricePeaks * 5);
+}
+
+export const CHANNEL_MODE_OPTIONS: ReadonlyArray<{ key: ChannelMode; label: string; meaning: string }> = [
+  { key: "off", label: "Off", meaning: "Peakhour writes nothing for this channel by itself. Only a teammate's post can reach Needs your OK." },
+  { key: "ask", label: "Ask me first", meaning: "What Peakhour writes waits in Needs your OK. Nothing goes out without your OK." },
+  { key: "self", label: "Post by itself", meaning: "Goes straight to Calendar as Scheduled and never shows in Needs your OK. You can stop it on Calendar until it goes out. Owners and admins only." },
+];
+
+export const CHANNEL_COPY = {
+  heading: "Per channel",
+  ownersOnly: "Owners and admins only",
+  notConnected: "Not connected yet. This is saved and starts when you connect it.",
+  connectionUnknown: "Could not check whether this is connected. Your choice is saved.",
+  allOff: "Every connected channel is Off, so Peakhour writes nothing by itself and charges nothing.",
+  confirmTitle: "Post by itself on this channel?",
+  confirmYes: "Yes, post by itself",
+  confirmKeep: "Keep asking me first",
+} as const;
+
+/** The sentence under a channel's control: what its current mode means. */
+export function channelMeaning(mode: ChannelMode): string {
+  return CHANNEL_MODE_OPTIONS.find((o) => o.key === mode)?.meaning ?? "";
+}
+
+/** The confirm when a channel goes to Post by itself: what happens, in plain words. */
+export function selfConfirmText(name: string): string {
+  return `What Peakhour writes for ${name} will be scheduled on Calendar at the best time, without asking you first. You can stop a post on Calendar until it goes out. The monthly limit still applies, and a sale or price claim it cannot back still waits for your OK.`;
 }
 
 export const AUTO_WRITE_COPY = {
@@ -138,9 +245,10 @@ export function usageLine(s: Pick<AutoWriteStatus, "usedPeaks" | "monthlyCapPeak
 }
 
 /** The one plain sentence in the confirmation: the job, the price, the limit, and that nothing posts without an OK. */
-export function confirmSentence(label: string, price: number, cap: number): string {
-  const n = draftsCovered(cap, price);
-  return `${label}: each draft costs ${peaksWord(price)}, charged only when the draft is written. Peakhour will stop at ${peaksWord(cap)} a month, which is ${n} ${n === 1 ? "draft" : "drafts"}. Nothing is posted until you say OK.`;
+export function confirmSentence(label: string, price: number, cap: number, ideasLine?: string | null, ideasMonth = 0): string {
+  const n = draftsCovered(Math.max(0, cap - ideasMonth), price);
+  const after = ideasMonth > 0 ? `, after about ${peaksWord(ideasMonth)} a month for new ideas,` : "";
+  return `${label}: each draft costs ${peaksWord(price)}, charged only when the draft is written.${ideasLine ? ` ${ideasLine}.` : ""} Peakhour will stop at ${peaksWord(cap)} a month, which is${after} ${n} ${n === 1 ? "draft" : "drafts"}. Nothing is posted until you say OK.`;
 }
 
 /** The api's own sentence when it sent one, else a next step: never a bare code. */

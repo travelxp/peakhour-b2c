@@ -13,8 +13,8 @@ export async function approveWordpressReconnect(
   site: string,
   code: string,
   confirmed?: boolean,
-): Promise<{ reconnected: boolean; host: string; adopted?: boolean }> {
-  return api.request<{ reconnected: boolean; host: string; adopted?: boolean }>(
+): Promise<{ reconnected: boolean; host: string }> {
+  return api.request<{ reconnected: boolean; host: string }>(
     "/v1/integrations/wordpress/reconnect-approve",
     { method: "POST", body: JSON.stringify({ site, code, ...(confirmed ? { confirmed: true } : {}) }) },
   );

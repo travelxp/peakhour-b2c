@@ -5,7 +5,7 @@ import { HardDrive } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getStorageUsage, type StorageUsage } from "@/lib/api/media";
-import { aboutUsd, gbText, peaksText, renewalLine } from "@/lib/storage-copy";
+import { gbText, peaksText, renewalLine } from "@/lib/storage-copy";
 import { openAddSpace } from "@/lib/add-space-event";
 
 /**
@@ -37,7 +37,7 @@ export function StoragePeaksView({ usage }: { usage: StorageUsage }) {
           <>
             <p className="text-sm">
               <span className="font-semibold tabular-nums">{peaksText(monthly)} Peaks a month</span>{" "}
-              <span className="text-muted-foreground">({aboutUsd(monthly)} at the list price) for your packs.</span>
+              <span className="text-muted-foreground">for your packs.</span>
             </p>
             <ul className="space-y-2">
               {usage.packs.map((p) => (

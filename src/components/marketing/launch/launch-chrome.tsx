@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowLeft, Check } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { PeakhourLogo } from "@/components/shared/peakhour-logo";
-import { SITE, cn } from "@/lib/utils";
+import { SITE } from "@/lib/utils";
 import type { Translate } from "@/i18n/types";
 
 /**
@@ -17,13 +17,6 @@ import type { Translate } from "@/i18n/types";
  * view. /auth, /launch-partner and the legal routes are allowlisted by the
  * coming-soon gate in middleware.ts.
  */
-export const launchWrap = "mx-auto w-full max-w-6xl px-4 sm:px-6";
-/** The Daylight type and button classes both pages use (one copy, so a restyle is one edit). */
-export const launchEyebrow = "text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground";
-export const launchH2 = "mt-3 text-[2rem] font-extrabold leading-[1.05] tracking-[-0.035em] text-balance sm:text-5xl";
-export const launchCoralBtn =
-  "group inline-flex items-center gap-2 rounded-full bg-brand-gradient px-6 py-3.5 text-[15px] font-bold text-brand-contrast shadow-[0_8px_20px_-8px_var(--brand)] transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
-
 /** What a launch partner gets. Each is a promise the team keeps by hand, not a feature. */
 export const LAUNCH_PERKS: { title: string; body: string }[] = [
   { title: "Work directly with our team", body: "A named person on our side, and a channel to reach them." },
@@ -48,27 +41,19 @@ export async function LaunchTopBar({ back = false }: { back?: boolean }) {
 /** Sync and prop-driven so the English-text test renders it without a request. */
 export function LaunchTopBarView({ back = false, t, commonT }: { back?: boolean; t: Translate; commonT: Translate }) {
   return (
-    <header className={cn(launchWrap, "flex items-center justify-between gap-4 py-4 sm:py-5")}>
-      <Link prefetch={false} href="/" className="flex items-center" aria-label={commonT("homeAria", { name: SITE.name })}>
-        <PeakhourLogo className="h-7 w-auto sm:h-8" decorative />
+    <header className="wrap kit-top">
+      <Link prefetch={false} href="/" className="kit-top-logo" aria-label={commonT("homeAria", { name: SITE.name })}>
+        <PeakhourLogo className="kit-logo" decorative />
       </Link>
-      <nav className="flex items-center gap-2">
+      <nav>
         {back && (
-          <Link
-            prefetch={false}
-            href="/"
-            className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <ArrowLeft className="size-4" aria-hidden />
+          <Link prefetch={false} href="/" className="btn sm kit-top-back">
+            <ArrowLeft aria-hidden />
             {t("back")}
           </Link>
         )}
         {/* For approved launch partners: the magic-link endpoint sends a real link only to approved emails. */}
-        <Link
-          prefetch={false}
-          href="/auth"
-          className="inline-flex items-center rounded-full px-4 py-2 text-sm font-bold shadow-[inset_0_0_0_1.5px_var(--border)] transition-colors hover:shadow-[inset_0_0_0_1.5px_var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
+        <Link prefetch={false} href="/auth" className="btn ln sm">
           {t("signIn")}
         </Link>
       </nav>
@@ -76,16 +61,16 @@ export function LaunchTopBarView({ back = false, t, commonT }: { back?: boolean;
   );
 }
 
-/** The four perks, with a check each. `tone` picks the ground they sit on. */
-export function LaunchPerks({ tone = "light", className }: { tone?: "light" | "ink"; className?: string }) {
+/** The four perks, with a check each. Inside an ink band the `.ink` rules lift the body text. */
+export function LaunchPerks() {
   return (
-    <ul className={cn("grid gap-4 sm:grid-cols-2", className)}>
+    <ul role="list" className="kit-perks">
       {LAUNCH_PERKS.map((p) => (
-        <li key={p.title} className="flex gap-3">
-          <Check aria-hidden className="mt-0.5 size-5 shrink-0 text-brand" strokeWidth={3} />
+        <li key={p.title}>
+          <Check aria-hidden strokeWidth={3} />
           <span>
-            <b className="block">{p.title}</b>
-            <span className={cn("text-[15px]", tone === "ink" ? "text-on-ink-dim" : "text-muted-foreground")}>{p.body}</span>
+            <b>{p.title}</b>
+            <span>{p.body}</span>
           </span>
         </li>
       ))}
@@ -93,15 +78,15 @@ export function LaunchPerks({ tone = "light", className }: { tone?: "light" | "i
   );
 }
 
-/** The three steps, numbered because they are a real sequence. `tone` picks the ground they sit on. */
-export function LaunchSteps({ tone = "light" }: { tone?: "light" | "ink" }) {
+/** The three steps, numbered because they are a real sequence. */
+export function LaunchSteps() {
   return (
-    <ol className="grid gap-5 sm:grid-cols-3">
+    <ol role="list" className="kit-lsteps">
       {LAUNCH_STEPS.map((s, i) => (
-        <li key={s.title} className={cn("border-t-[3px] pt-4", tone === "ink" ? "border-on-ink/30" : "border-foreground")}>
-          <span className="block text-3xl font-black leading-none text-brand">{i + 1}</span>
-          <b className="mt-2.5 block text-lg tracking-tight">{s.title}</b>
-          <span className={cn("mt-1 block text-[15px]", tone === "ink" ? "text-on-ink-dim" : "text-muted-foreground")}>{s.body}</span>
+        <li key={s.title}>
+          <i aria-hidden="true">{i + 1}</i>
+          <b>{s.title}</b>
+          <span>{s.body}</span>
         </li>
       ))}
     </ol>
@@ -116,24 +101,22 @@ export async function LaunchFooter() {
 
 export function LaunchFooterView({ footerT, t }: { footerT: Translate; t: Translate }) {
   return (
-    <footer className={cn(launchWrap, "flex flex-col items-center justify-between gap-3 border-t py-6 text-sm text-muted-foreground sm:flex-row")}>
-      <nav className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-        <Link prefetch={false} href="/privacy-policy" className="transition-colors hover:text-foreground">
+    <footer className="wrap kit-foot-bar">
+      <nav>
+        <Link prefetch={false} href="/privacy-policy">
           {footerT("privacy")}
         </Link>
-        <Link prefetch={false} href="/terms" className="transition-colors hover:text-foreground">
+        <Link prefetch={false} href="/terms">
           {footerT("terms")}
         </Link>
-        <Link prefetch={false} href="/cookie-policy" className="transition-colors hover:text-foreground">
+        <Link prefetch={false} href="/cookie-policy">
           {footerT("cookies")}
         </Link>
-        <Link prefetch={false} href="/data-deletion" className="transition-colors hover:text-foreground">
+        <Link prefetch={false} href="/data-deletion">
           {footerT("dataDeletion")}
         </Link>
       </nav>
-      <p>
-        {t("copyright", { year: new Date().getFullYear(), legalName: SITE.company.legalName })}
-      </p>
+      <p>{t("copyright", { year: new Date().getFullYear(), legalName: SITE.company.legalName })}</p>
     </footer>
   );
 }

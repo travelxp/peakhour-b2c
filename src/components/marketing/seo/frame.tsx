@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
+import { KitBullets, KitFacts, KitListCard } from "@/components/concept/kit";
+import { ConceptRoot } from "@/components/concept/root";
 import type { PageRecord } from "@/lib/seo/types";
-import { cn } from "@/lib/utils";
 import { ContextualLinks } from "./contextual-links";
 import type { BaseContent } from "./content-types";
 import { CtaBand } from "./cta-band";
@@ -9,7 +10,6 @@ import { FaqSection } from "./faq-section";
 import { PageHero } from "./page-hero";
 import { ProofStrip } from "./proof-strip";
 import { Section } from "./section";
-import { cardCls } from "./styles";
 
 /**
  * What every template shares: the draft ribbon, the hero (H1 from the PageRecord, the direct answer from the
@@ -32,8 +32,8 @@ export function Frame({
 }) {
   const heroArt = art ?? (heroProof && content.proof ? <ProofStrip proof={content.proof} /> : undefined);
   return (
-    // pb-16 on a draft keeps the fixed ribbon off the last lines of the page.
-    <main className={isDraftPage(page) ? "pb-16" : undefined}>
+    // kit-draft keeps the fixed ribbon off the last lines.
+    <ConceptRoot className={isDraftPage(page) ? "kit-draft" : undefined}>
       <DraftRibbon page={page} />
       <PageHero
         crumbs={content.crumbs}
@@ -47,7 +47,7 @@ export function Frame({
       {/* A page whose hero art is not its proof (a facts card) still shows its proof, as a band. */}
       {art && heroProof && content.proof && (
         <Section id="proof" eyebrow="See it" title="What it looks like.">
-          <ProofStrip proof={content.proof} className="max-w-3xl" />
+          <ProofStrip proof={content.proof} className="kit-narrow" />
         </Section>
       )}
       {children}
@@ -58,47 +58,15 @@ export function Frame({
         </Section>
       )}
       <CtaBand headline={content.closing.headline} body={content.closing.body} primary={page.primaryCta} secondary={content.secondaryCta} />
-    </main>
+    </ConceptRoot>
   );
 }
 
 /** A short list of facts, for the hero art of a page with no picture (a comparison, a guide, a hub). */
-export function FactsCard({ title, facts, className }: { title: string; facts: { label: string; value: ReactNode }[]; className?: string }) {
-  return (
-    <aside aria-label={title} className={cn(cardCls, "p-5 shadow-[var(--daylight-shadow)] sm:p-6", className)}>
-      <p className="text-sm font-extrabold uppercase tracking-[0.12em] text-muted-foreground">{title}</p>
-      <dl className="mt-3 grid gap-3">
-        {facts.map((f) => (
-          <div key={f.label} className="flex items-baseline justify-between gap-4 border-b pb-3 last:border-b-0 last:pb-0">
-            <dt className="text-[15px] text-muted-foreground">{f.label}</dt>
-            <dd className="text-right font-bold">{f.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </aside>
-  );
-}
+export const FactsCard = KitFacts;
 
 /** A plain bulleted list in the kit's type. */
-export function Bullets({ items, className }: { items: string[]; className?: string }) {
-  return (
-    <ul role="list" className={cn("grid gap-2 text-[15px]", className)}>
-      {items.map((t) => (
-        <li key={t} className="flex gap-2.5">
-          <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-brand" />
-          {t}
-        </li>
-      ))}
-    </ul>
-  );
-}
+export const Bullets = KitBullets;
 
-/** Two short lists side by side from sm (prerequisites and approval boundaries, risks and use cases). */
-export function ListCard({ title, items }: { title: string; items: string[] }) {
-  return (
-    <div className={cn(cardCls, "p-5 sm:p-6")}>
-      <h3 className="text-lg font-extrabold tracking-tight">{title}</h3>
-      <Bullets items={items} className="mt-3" />
-    </div>
-  );
-}
+/** A titled card holding a short list (prerequisites and approval boundaries, risks and use cases). */
+export const ListCard = KitListCard;

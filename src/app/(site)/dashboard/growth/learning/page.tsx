@@ -1,10 +1,8 @@
-import { RequirePlan } from "@/components/growth-v2/require-plan";
-import { LearningScreen } from "@/components/growth-v2/learning-screen";
+import { redirect } from "next/navigation";
+import { withQuery } from "@/lib/growth-redirect";
+import { WORKING_ROUTE } from "@/lib/growth-v2-nav";
 
-export default function GrowthLearningPage() {
-  return (
-    <RequirePlan>
-      <LearningScreen />
-    </RequirePlan>
-  );
+/** Learning is now Growth › What's working. */
+export default async function GrowthLearningRedirect({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  redirect(withQuery(WORKING_ROUTE, await searchParams));
 }

@@ -1,25 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@/components/inbox/sdk-button";
+import { Input } from "@ui-sdk/react/input";
+import { Textarea } from "@ui-sdk/react/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { useInboxPrices, useSuggestReply, useWaReply, useWaStudioTemplates } from "@/hooks/use-wa-conversations";
 import { SavedReplyPicker } from "@/components/inbox/saved-reply-picker";
-import { WaRichSend } from "@/components/inbox/wa-rich-send";
-import { actionError, priced } from "@/lib/inbox-customer";
-import { channelOfThreadKey } from "@/lib/inbox-view";
+import { actionError, confirmationName, priced } from "@/lib/inbox-customer";
+import { CHANNEL_LABEL, channelOfThreadKey } from "@/lib/inbox-view";
 import { listFetchState, showsSkeleton } from "@/lib/list-fetch-state";
+import { windowRunningOut } from "@/lib/inbox-reply-line";
 import { createSharedClock, deadlineDelay } from "@/lib/shared-clock";
 import {
   attemptAfterError,
@@ -37,6 +31,7 @@ import {
   replySuccessNote,
   sentToast,
   replyWindow,
+  teachOfferFor,
   templateContentProblem,
   templateListTruncated,
   templatePayload,
@@ -44,7 +39,6 @@ import {
   templateValueProblem,
   textProblem,
   STUDIO_LIST_CAP,
-  TAKES_OVER_NOTE,
   WINDOW_TICK_MS,
   replyTextMax,
   savedReplyChannelFor,
@@ -54,6 +48,53 @@ import {
   type ReplyPayload,
   type ReplyWindow,
 } from "@/lib/wa-inbox-reply";
+
+// ★LOADED ON DEMAND (bundle budget): the "/" menu and the template dialog pull ui-sdk's trigger-menu, dialog and listbox, which the thread
+// does not need to show first. The reply box shows a plain textarea with the same draft while the menu code arrives.
+const LazyQuickReply = lazy(() => import("@/components/inbox/quick-reply-textarea").then((m) => ({ default: m.QuickReplyTextarea })));
+type QuickReplyProps = React.ComponentProps<typeof LazyQuickReply>;
+/**
+ * The reply box. Until the "/" menu code arrives it is a plain EDITABLE textarea on the same draft (typing is never blocked and the
+ * draft always shows); the real one takes over with the same value, and focus and caret stay where they were.
+ */
+function QuickReplyTextarea(props: Omit<QuickReplyProps, "handoff">) {
+  const handoff = useRef({ focused: false, start: 0, end: 0 });
+  // the cleanup runs as the fallback leaves the page, while it still has (or has not) the focus
+  const keep = useCallback((el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    return () => {
+      handoff.current = { focused: document.activeElement === el, start: el.selectionStart, end: el.selectionEnd };
+    };
+  }, []);
+  return (
+    <Suspense
+      fallback={
+        <textarea
+          ref={keep}
+          data-loading="true"
+          aria-label={props.label}
+          value={props.value}
+          onChange={(e) => props.onValueChange(e.target.value)}
+          onKeyDown={props.onKeyDown}
+          placeholder={props.placeholder}
+          disabled={props.disabled}
+          rows={3}
+          className={props.className}
+        />
+      }
+    >
+      <LazyQuickReply {...props} handoff={handoff} />
+    </Suspense>
+  );
+}
+const WaRichSend = dynamic(() => import("@/components/inbox/wa-rich-send").then((m) => m.WaRichSend), {
+  ssr: false,
+  loading: () => <div data-loading="true" aria-hidden="true" className="h-6" />,
+});
+const TemplatePickerDialog = dynamic(() => import("@/components/inbox/template-picker-dialog").then((m) => m.TemplatePickerDialog), {
+  ssr: false,
+  loading: () => <div data-loading="true" aria-hidden="true" className="h-8" />,
+});
 
 /**
  * WA T4: the box under a WhatsApp thread that a team member replies from.
@@ -112,7 +153,18 @@ export function useReplyWindow(store: ComposerStore, threadId: string, endsAt: s
 }
 
 /**
- * "Suggest a reply" (Inbox phase 2): an editable draft for the customer's last message, from the conversation, their orders and your
+ * The time left to reply, ONLY WHILE IT IS RUNNING OUT (the last 2 hours of the 24; null before that and once it is over, when the box says so).
+ * ★THE SAME HOOK AND CLOCK AS THE BOX (`useReplyWindow`), so the line cannot say "38 minutes left" above a box already switched to templates. X has
+ * no window, so it never shows one.
+ */
+export function useWindowLine(store: ComposerStore, threadId: string, endsAt: string | null | undefined): ReturnType<typeof windowRunningOut> {
+  const open = windowFor(threadId, useReplyWindow(store, threadId, endsAt)).open;
+  const now = useSyncExternalStore(WINDOW_CLOCK.subscribe, WINDOW_CLOCK.now, WINDOW_CLOCK.now);
+  return open && !threadId.startsWith("x:") ? windowRunningOut(endsAt, now) : null;
+}
+
+/**
+ * "Suggest" (Inbox phase 2): an editable draft for the customer's last message, from the conversation, their orders and your
  * own knowledge. ★A DRAFT, NEVER SENT: it appears in a card with a reason; "Use this reply" puts it in the box for the person to edit and
  * send themselves, and "Dismiss" throws it away. The price is on the button before it is pressed, and the button is off while a
  * request is running (one press, one charge).
@@ -122,18 +174,29 @@ export function SuggestedReply({ threadId, onUse, hasDraft, disabled }: { thread
   const suggest = useSuggestReply(threadId);
   const [draft, setDraft] = useState<{ reply: string; rationale: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const price = priced("Suggest a reply", prices.data?.suggestReply);
+  const price = priced("Suggest", prices.data?.suggestReply);
+  // ★READ WHEN THE ANSWER ARRIVES, not when the button was pressed: words typed while it was drafting must not be replaced
+  const hasDraftRef = useRef(hasDraft);
+  useEffect(() => {
+    hasDraftRef.current = hasDraft;
+  }, [hasDraft]);
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="xs"
           variant="outline"
+          data-agent-confirm={`Drafts a reply with Peakhour. ${price.text.replace("Suggest · ", "Costs ")}.`}
           disabled={disabled || suggest.isPending || !price.available}
           onClick={() => {
             setError(null);
             suggest.mutate(undefined, {
-              onSuccess: (r) => setDraft({ reply: r.reply, rationale: r.rationale }),
+              // ★THE TEXT LANDS IN AN EMPTY BOX and is never sent for the person. Over words already written it asks first (the card), so a draft is never lost.
+              onSuccess: (r) => {
+                if (hasDraftRef.current) return setDraft({ reply: r.reply, rationale: r.rationale });
+                onUse(r.reply);
+                toast.success("Suggestion added. Read it and change anything before you send.");
+              },
               onError: (e) => setError(actionError(e, "Drafting a reply")),
             });
           }}
@@ -149,20 +212,28 @@ export function SuggestedReply({ threadId, onUse, hasDraft, disabled }: { thread
       )}
       {draft && (
         <div className="space-y-1.5 rounded-md border bg-muted/30 p-2" data-testid="suggested-reply">
-          <p className="whitespace-pre-wrap text-xs">{draft.reply}</p>
+          <p className="text-xs font-medium">Draft a reply</p>
+          <Textarea
+            aria-label="Draft reply text"
+            value={draft.reply}
+            onChange={(e) => setDraft({ ...draft, reply: e.target.value })}
+            rows={4}
+            className="w-full rounded-md border bg-background p-2 text-xs"
+          />
           <p className="text-micro text-muted-foreground">{draft.rationale}</p>
           <div className="flex gap-2">
             <Button
               size="xs"
+              disabled={draft.reply.trim().length === 0}
               onClick={() => {
                 onUse(draft.reply);
                 setDraft(null);
               }}
             >
-              {hasDraft ? "Replace my text with this" : "Use this reply"}
+              {hasDraft ? "Replace my text with this" : "Use in reply"}
             </Button>
             <Button size="xs" variant="ghost" onClick={() => setDraft(null)}>
-              Dismiss
+              Discard draft
             </Button>
           </div>
           <p className="text-micro text-muted-foreground">Read it and change anything before you send. Nothing is sent until you press Send.</p>
@@ -177,19 +248,32 @@ export function WaComposer({
   status,
   role,
   endsAt,
-  replyingAs,
   store,
+  customerName,
+  displayName,
+  numberState,
+  teachFrom,
 }: {
   threadId: string;
   status: string;
   role: string | null;
   endsAt: string | null | undefined;
-  replyingAs: string;
   store: ComposerStore;
+  /** The customer's name, for the Send confirmation; the number is masked when there is none. */
+  customerName?: string | null;
+  /** The name the conversation header shows, so the confirmation text names the same person as the list and the header when there is no name or number to give (two unnamed chats of one app read alike). */
+  displayName?: string;
+  /** INBOX: `threadNumberState`; "old" = the chat's number is not connected, so there is no box, only the reason. */
+  numberState?: "current" | "old" | "unknown";
+  /**
+   * INBOX: the thread as it stood when this render was made, for "Teach the assistant this answer?". ★READ AT SEND, NOT AT SETTLE: the
+   * send re-reads the thread and a person taking over clears `needsYou`, so the offer is judged on the thread the reply answered.
+   */
+  teachFrom?: Parameters<typeof teachOfferFor>[0]["thread"];
 }) {
   const mem = useComposerMemory(store, threadId);
   const win = windowFor(threadId, useReplyWindow(store, threadId, endsAt));
-  const mode = composerMode({ status, role, window: win, threadId });
+  const mode = composerMode({ status, role, window: win, threadId, numberState });
   const reply = useWaReply(threadId);
   const templates = useWaStudioTemplates(mode.kind === "template");
   const update = (patch: Parameters<ComposerStore["update"]>[1]) => store.update(threadId, patch);
@@ -205,6 +289,7 @@ export function WaComposer({
   /** Send a reply. ★Answers whether it was sent (Inbox rich messages): the attachment and product panels clear only then. */
   async function send(payload: ReplyPayload): Promise<boolean> {
     const sig = replySignature(payload);
+    const offerFrom = teachFrom;
     const prev = store.get(threadId).attempt;
     const attempt = attemptFor(prev, sig, mintIdempotencyKey);
     update({ attempt, error: null, note: null, pending: true });
@@ -212,7 +297,8 @@ export function WaComposer({
       const res = await reply.mutateAsync({ payload, idempotencyKey: attempt.key });
       const channel = channelOfThreadKey(threadId);
       const note = replySuccessNote(res, channel);
-      update((cur) => ({ ...clearAfterSend(cur, sig), attempt: null, error: null, note, pending: false }));
+      const teach = payload.kind === "text" && offerFrom ? teachOfferFor({ thread: offerFrom, sentText: payload.text, duplicate: res.duplicate, key: attempt.key }) : null;
+      update((cur) => ({ ...clearAfterSend(cur, sig), attempt: null, error: null, note, pending: false, ...(teach ? { teach } : {}) }));
       if (!note) toast.success(sentToast(channel));
       return true;
     } catch (e) {
@@ -251,21 +337,21 @@ export function WaComposer({
     };
     return (
       <div className="space-y-2 border-t p-3">
-        <p className="text-micro text-muted-foreground">{replyingAs}</p>
-        {mode.takesOver && <p className="text-micro text-muted-foreground">{TAKES_OVER_NOTE}</p>}
         {status_}
-        <Textarea
+        <QuickReplyTextarea
           value={mem.text}
-          onChange={(e) => update((cur) => ({ text: e.target.value, error: errorAfterEdit(cur.error, cur.attempt) }))}
+          onValueChange={(text) => update((cur) => ({ text, error: errorAfterEdit(cur.error, cur.attempt) }))}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
               submit("keyboard");
             }
           }}
-          placeholder="Write to the shopper…"
-          rows={3}
-          aria-label="Reply to the shopper"
+          channel={savedReplyChannelFor(threadId)}
+          placeholder={`Reply to ${(customerName ?? "").trim().split(/\s+/)[0] || "them"} on ${CHANNEL_LABEL[channelOfThreadKey(threadId)]}`}
+          label="Reply to the shopper"
+          maxChars={textMax}
+          className="w-full rounded-md border bg-background p-2 text-sm"
         />
         <SuggestedReply
           threadId={threadId}
@@ -294,7 +380,7 @@ export function WaComposer({
             />
             <span>{mem.text.trim().length > textMax ? problem : `${mem.text.trim().length}/${textMax}`}</span>
           </span>
-          <Button size="sm" disabled={Boolean(problem) || mem.pending} onClick={() => submit("button")}>
+          <Button size="sm" disabled={Boolean(problem) || mem.pending} data-agent-detail={mem.text.trim()} data-agent-confirm={`Sends this reply to ${confirmationName(customerName, displayName, threadId)}: "${mem.text.trim().length > 120 ? `${mem.text.trim().slice(0, 120)}…` : mem.text.trim()}"`} onClick={() => submit("button")}>
             {mem.pending ? "Sending…" : confirm ? "Send again anyway" : "Send"}
           </Button>
         </div>
@@ -319,8 +405,6 @@ export function WaComposer({
   return (
     <div className="space-y-2 border-t p-3">
       <p className="text-xs text-muted-foreground">{mode.reason}</p>
-      <p className="text-micro text-muted-foreground">{replyingAs}</p>
-      {mode.takesOver && <p className="text-micro text-muted-foreground">{TAKES_OVER_NOTE}</p>}
       {status_}
       {showsSkeleton(state) && <Skeleton className="h-9 w-full" />}
       {state === "paused" && (
@@ -342,32 +426,17 @@ export function WaComposer({
               ? `None of your ${STUDIO_LIST_CAP} most recently updated templates is approved. `
               : "You have no approved templates yet. "}
           <Link href="/dashboard/content/whatsapp/templates" className="underline underline-offset-2">
-            Open Template Studio
+            Open Message templates
           </Link>
         </p>
       )}
       {sendable.length > 0 && (
         <>
-          <Select
-            // ★ALWAYS CONTROLLED, and only with an id that is still listed
-            //  (review R2): `undefined` flipped Radix to uncontrolled after a
-            //  send, and a template that left the list kept a stale trigger.
-            value={picked ? picked.template._id : ""}
-            onValueChange={(v) =>
-              update((cur) => ({ templateId: v, header: [], body: [], error: errorAfterEdit(cur.error, cur.attempt), note: null }))
-            }
-          >
-            <SelectTrigger className="w-full" aria-label="Approved template">
-              <SelectValue placeholder="Pick an approved template" />
-            </SelectTrigger>
-            <SelectContent>
-              {sendable.map(({ template: t }) => (
-                <SelectItem key={t._id} value={t._id}>
-                  {t.name} · {t.language} · {t.category === "MARKETING" ? "marketing" : "utility"}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <TemplatePickerDialog
+            templates={sendable.map((x) => x.template)}
+            pickedId={picked ? picked.template._id : null}
+            onPick={(v) => update((cur) => ({ templateId: v, header: [], body: [], error: errorAfterEdit(cur.error, cur.attempt), note: null }))}
+          />
           {unsendable > 0 && (
             <p className="text-micro text-muted-foreground">
               {unsendable} approved template{unsendable === 1 ? "" : "s"} can&apos;t be sent from the Inbox and {unsendable === 1 ? "isn't" : "aren't"} listed.
@@ -421,6 +490,7 @@ export function WaComposer({
             <Button
               size="sm"
               disabled={Boolean(valueProblem) || mem.pending || !payload}
+              data-agent-confirm={`Sends this template to ${confirmationName(customerName, displayName, threadId)}`}
               onClick={() => payload && void send(payload)}
             >
               {mem.pending ? "Sending…" : confirm ? "Send again anyway" : "Send template"}

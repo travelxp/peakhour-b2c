@@ -21,6 +21,7 @@ const base = (over: Partial<BriefViewProps> = {}): BriefViewProps => ({
   kind: "image" as BriefViewProps["kind"],
   products: [{ id: "p1", title: "Silk saree", photoUrl: "https://x/p1.jpg", hasPhoto: true }],
   line: "",
+  scene: "",
   linePlaceholder: "Diwali offer on silk sarees",
   language: "en",
   format: "story",
@@ -40,6 +41,7 @@ const base = (over: Partial<BriefViewProps> = {}): BriefViewProps => ({
   starting: false,
   brandNudge: false,
   onLine: noop,
+  onScene: noop,
   onLanguage: noop,
   onFormat: noop,
   onCount: noop,
@@ -60,12 +62,12 @@ const base = (over: Partial<BriefViewProps> = {}): BriefViewProps => ({
 });
 const render = (over: Partial<BriefViewProps> = {}) => renderToStaticMarkup(<BriefView {...base(over)} />);
 /** The primary button's tag, to read whether it is disabled. */
-const makeButton = (html: string, label: string) => new RegExp(`<button[^>]*>${label}</button>`).exec(html)?.[0] ?? "";
+const makeButton = (html: string, label: string) => new RegExp(`<button[^>]*>${label}(?:<span[^>]*>[^<]*</span>)?</button>`).exec(html)?.[0] ?? "";
 
 describe("the plan (S3): the rows", () => {
   it("shows the plan with every row, the idea's placeholder and the sticky price bar", () => {
     const html = render();
-    for (const t of ["What we&#x27;re making", "Products", "What should the post say?", "Where it will go", "Options"]) expect(html).toContain(t);
+    for (const t of ["What we&#x27;re making", "Product in the picture", "What should the picture show?", "What should the post say?", "Where it will go", "Options"]) expect(html).toContain(t);
     expect(html).toContain("Silk saree");
     expect(html).toContain('placeholder="Diwali offer on silk sarees"');
     expect(html).toContain('data-slot="studio-brief-bar"');
@@ -131,8 +133,8 @@ describe("the plan (S3): the rows", () => {
     const novice = render();
     const pro = render({ proTools: true });
     const optionsAt = (h: string) => h.indexOf("<details");
-    expect(novice.indexOf("studio-language")).toBeGreaterThan(optionsAt(novice));
-    expect(pro.indexOf("studio-language")).toBeLessThan(optionsAt(pro));
+    expect(novice.indexOf("-language")).toBeGreaterThan(optionsAt(novice));
+    expect(pro.indexOf("-language")).toBeLessThan(optionsAt(pro));
   });
 
   it("the line has a counter and is limited to 140 characters", () => {
@@ -171,6 +173,20 @@ describe("the plan: states", () => {
     expect(makeButton(html, "Make 4 previews")).not.toContain('disabled=""');
   });
 
+  it("the count offers 2, 4 and 6 previews, and words only still 3 or 4 options", () => {
+    const html = render({ count: 4 });
+    for (const k of [2, 4, 6]) expect(html).toContain(`${k} previews`);
+    expect(html).not.toMatch(/>3 previews</);
+    const words = render({ kind: "words", count: 4 });
+    expect(words).toContain("3 options");
+    expect(words).not.toContain("6 options");
+    expect(render({ count: 6 })).toContain("Make 6 previews");
+    expect(render({ count: 2 })).toContain("Make 2 previews");
+  });
+  it("a plan saved with a count the page no longer offers still shows it, selected", () => {
+    const html = render({ count: 3 });
+    expect(html).toMatch(/aria-checked="true"[^>]*>3 previews</);
+  });
   it("the button says how many previews the segmented count chose", () => {
     expect(render({ count: 3 })).toContain("Make 3 previews");
   });
@@ -188,9 +204,9 @@ describe("the plan: states", () => {
   });
 
   it("no product yet says so and keeps the button off", () => {
-    const html = render({ products: [], block: { kind: "no_product" } });
-    expect(html).toContain("No product chosen yet");
-    expect(html).toContain("Choose a product to start.");
+    const html = render({ products: [], block: { kind: "empty", words: false } });
+    expect(html).toContain("No product. Your picture will come from the description above.");
+    expect(html).toContain("Say what the picture should show, or add a product.");
     expect(makeButton(html, "Make 4 previews")).toContain('disabled=""');
   });
 
@@ -294,8 +310,61 @@ describe("the plan while previews are not available yet (spec 4.3)", () => {
     expect(render({ previews: "coming_soon", planSaved: true })).toContain("Plan saved. It&#x27;s waiting under Saved plans.");
   });
   it("Save this plan waits for a product and a photo", () => {
-    const blocked = render({ previews: "coming_soon", block: { kind: "no_product" } });
+    const blocked = render({ previews: "coming_soon", block: { kind: "empty", words: false } });
     expect(blocked).toMatch(/disabled=""[^>]*>Save this plan/);
+  });
+});
+
+describe("the scene field (SM)", () => {
+  const scene = (html: string) => html.match(/<textarea[^>]*data-field="scene"[^>]*>/)?.[0];
+  it("is on a picture plan, above the products and the line, and not on a words plan", () => {
+    const html = render();
+    expect(html).toContain("What should the picture show?");
+    expect(html.indexOf('data-field="scene"')).toBeLessThan(html.indexOf("Product in the picture"));
+    expect(html.indexOf("Product in the picture")).toBeLessThan(html.indexOf("What should the post say?"));
+    expect(render({ kind: "words" })).not.toContain('data-field="scene"');
+  });
+  it("is limited to 280 and counts what is typed", () => {
+    const html = render({ scene: "A wooden table" });
+    expect(scene(html)).toContain('maxLength="280"');
+    expect(html).toContain("14 of 280");
+  });
+  it("the hint follows whether a product is in the plan", () => {
+    expect(render()).toContain("The setting around your product, for example a wooden table in morning light. Optional.");
+    const none = render({ products: [], block: { kind: "empty", words: false } });
+    expect(none).toContain("Describe the whole picture. To show one of your products, add it below so we use its real photo.");
+    expect(none).not.toContain("The setting around your product");
+  });
+  it("marks products as optional on a picture and offers Add a product when there is none", () => {
+    const html = render({ products: [] });
+    expect(html).toContain("Product in the picture");
+    expect(html).toContain("Optional");
+    expect(html).toContain("Add a product");
+    const words = render({ kind: "words" });
+    expect(words).not.toContain("Product in the picture");
+    expect(words).toContain("Change products");
+  });
+  it("a words plan with nothing says so in its own words", () => {
+    expect(render({ kind: "words", products: [], block: { kind: "empty", words: true } })).toContain("Say what the post is about, or add a product.");
+  });
+  it("the coming-soon card for a press with no product points to a product", () => {
+    const html = render({ previews: "coming_soon", products: [], wholePictureSoon: true });
+    expect(html).toContain("Pictures from a description open soon");
+    expect(html).toContain("Add a product to make previews now.");
+    expect(html.match(/open soon/g)).toHaveLength(1); // the description does not repeat the title
+    expect(render({ previews: "coming_soon", products: [], wholePictureSoon: false })).toContain("Previews are coming soon");
+    expect(render({ previews: "coming_soon", wholePictureSoon: true })).toContain("Previews are coming soon");
+  });
+});
+
+describe("ids are unique per brief (SM)", () => {
+  it("two briefs on one page share no id, and every label points at its own field", () => {
+    const ids = (html: string) => [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    const a = renderToStaticMarkup(<div><BriefView {...base()} /><BriefView {...base()} /></div>);
+    const all = ids(a);
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.some((i) => i!.startsWith("studio-"))).toBe(false);
+    for (const [, target] of a.matchAll(/(?:for|aria-labelledby|aria-describedby)="([^"]+)"/g)) expect(all).toContain(target);
   });
 });
 
@@ -353,5 +422,90 @@ describe("the product picker (S4)", () => {
   it("says photos are still coming in while the store import runs, and when it stopped", () => {
     expect(pick({ importing: true })).toContain("Getting photos from your store…");
     expect(pick({ importStopped: "Shopify stopped sharing photos." })).toContain("Shopify stopped sharing photos.");
+  });
+});
+
+describe("MAKE3: start from scratch fields", () => {
+  const scratch = (over: Partial<NonNullable<BriefViewProps["scratch"]>> = {}) => ({ use: null, onUse: noop, reference: null, pickReference: (label: string) => <button data-pick>{label}</button>, onClearReference: noop, referenceState: "on" as const, ...over });
+  it("the picker is offered only while the reference capability is on; off says so; unknown says nothing yet", () => {
+    const off = render({ products: [], scratch: scratch({ referenceState: "coming_soon" }) });
+    expect(off).not.toContain("data-pick");
+    expect(off).toContain("Using a reference photo isn&#x27;t available yet");
+    const unknown = render({ products: [], scratch: scratch({ referenceState: "unknown" }) });
+    expect(unknown).not.toContain("data-pick");
+    expect(unknown).not.toContain("isn&#x27;t available yet");
+    expect(unknown).not.toContain("No reference chosen.");
+    // a plan that already holds one can still take it away, but not change it while the capability is off
+    const held = render({ products: [], scratch: scratch({ referenceState: "coming_soon", reference: { name: "Rasam.jpg" } }) });
+    expect(held).toContain("Rasam.jpg");
+    expect(held).not.toContain("data-pick");
+    expect(held).toContain("Remove");
+  });
+  it("a picture with no product and the scratch prop offers 'Where will you use it?' (three choices) and 'Add a reference'", () => {
+    const html = render({ products: [], scratch: scratch() });
+    expect(html).toContain("Where will you use it?");
+    for (const t of ["Just save to Drive", "A new post", "An ad"]) expect(html).toContain(t);
+    expect(html).toContain("Add a reference");
+    expect(html).toContain("Choose a photo from Drive");
+    expect(html).toContain("No reference chosen.");
+    expect(html).toContain("Studio keeps the look of the reference, not the label text.");
+  });
+  it("the chosen place is the one radio that is checked, and says what happens", () => {
+    const html = render({ products: [], scratch: scratch({ use: "post" }) });
+    expect(/aria-checked="true"[^>]*>A new post</.test(html)).toBe(true);
+    expect(/aria-checked="false"[^>]*>An ad</.test(html)).toBe(true);
+    expect(html).toContain("kept for a new post");
+  });
+  it("a chosen reference shows its name with Change and Remove; no reference shows neither", () => {
+    const html = render({ products: [], scratch: scratch({ reference: { name: "Rasam bowl.jpg" } }) });
+    expect(html).toContain("Rasam bowl.jpg");
+    expect(html).toContain("Change reference");
+    expect(html).toContain("Remove reference");
+    expect(render({ products: [], scratch: scratch() })).not.toContain("Remove reference");
+  });
+  it("with a product on the plan 'Where will you use it?' stays and only the reference goes; nothing for words only or without the scratch prop", () => {
+    const withProduct = render({ scratch: scratch() });
+    expect(withProduct).toContain("Where will you use it?");
+    expect(withProduct).not.toContain("Add a reference");
+    expect(withProduct).not.toContain("data-pick");
+    expect(render({ products: [], kind: "words", scratch: scratch() })).not.toContain("Where will you use it?");
+    expect(render({ products: [] })).not.toContain("Where will you use it?");
+  });
+});
+
+describe("MAKE3 round 3: the use choices are a radio group with one tab stop and arrow keys", () => {
+  it("the picked one (the first while none is) is the tab stop; the others are -1", () => {
+    const tabs = (html: string) => [...html.matchAll(/role="radio"[^>]*tabindex="(-?\d)"/g)].map((m) => m[1]);
+    const none = render({ products: [], scratch: { use: null, onUse: () => {}, reference: null, pickReference: () => null, onClearReference: () => {}, referenceState: "on" } });
+    expect(none.match(/tabindex="0"/g)?.length).toBe(1);
+    const second = render({ products: [], scratch: { use: "post", onUse: () => {}, reference: null, pickReference: () => null, onClearReference: () => {}, referenceState: "on" } });
+    expect(tabs(second)).toEqual(["-1", "0", "-1"]);
+  });
+});
+
+describe("MAKE3: Also using", () => {
+  it("names what shapes the pictures, each linking to where it is changed", () => {
+    const html = render({ alsoUsing: { taste: 6, rules: 4 } });
+    expect(html).toContain("Also using:");
+    expect(/<a href="\/dashboard\/studio\/learned"[^>]*>Your taste · 6 lines<\/a>/.test(html)).toBe(true);
+    expect(/<a href="\/dashboard\/drive\?tab=brand"[^>]*>Brand Kit rules · 4<\/a>/.test(html)).toBe(true);
+    expect(render({ alsoUsing: { taste: 1, rules: null } })).toContain("Your taste · 1 line<");
+  });
+  it("leaves out a count that is unknown or none, and the whole line when neither is shown; words has none", () => {
+    expect(render({ alsoUsing: { taste: null, rules: 4 } })).not.toContain("Your taste");
+    expect(render({ alsoUsing: { taste: 0, rules: 0 } })).not.toContain("Also using");
+    expect(render({ alsoUsing: { taste: null, rules: null } })).not.toContain("Also using");
+    expect(render({})).not.toContain("Also using");
+    expect(render({ kind: "words", alsoUsing: { taste: 6, rules: 4 } })).not.toContain("Also using");
+  });
+});
+
+describe("MAKE3: the reference note", () => {
+  const scratch = (over: Partial<NonNullable<BriefViewProps["scratch"]>> = {}) => ({ use: null, onUse: noop, reference: null, pickReference: (label: string) => <button data-pick>{label}</button>, onClearReference: noop, referenceState: "on" as const, ...over });
+  it("shows the api's plain words beside the picker, and nothing without a note", () => {
+    const html = render({ products: [], scratch: scratch({ referenceNote: "That reference photo is too big to use. Choose a smaller one." }) });
+    expect(html).toContain("That reference photo is too big to use.");
+    expect(html).toContain('data-slot="studio-reference-note"');
+    expect(render({ products: [], scratch: scratch() })).not.toContain("studio-reference-note");
   });
 });

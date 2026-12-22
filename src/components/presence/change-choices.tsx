@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { useEditCapabilities, useKeepNetworkChange, usePresenceEditMutations } from "@/hooks/use-presence-edit";
-import { capabilityFor, errorWords } from "@/lib/presence-edit";
+import { capabilityFor, errorWords, putBackWords } from "@/lib/presence-edit";
 import { putBackValue, type ChangeLine, type PresenceListing, type PresenceNetworkEntry } from "@/lib/presence-panels";
 
 /**
@@ -96,7 +96,7 @@ export function ChangeChoices({
               // `.then`, not a per-call onSuccess: that is skipped once the row has gone
               m.propose
                 .mutateAsync({ listingId: listing.id, network: entry.network, changes: [{ field: line.field as never, value }] })
-                .then(() => onDone("Prepared. Review it under Change your listing, then approve it. Nothing is sent until then."))
+                .then((r) => onDone(putBackWords(r.items, label)))
                 .catch(() => undefined); // the error is shown from the mutation's own state
             }}
           >

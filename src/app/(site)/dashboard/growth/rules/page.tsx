@@ -1,6 +1,7 @@
-import { RulesScreen } from "@/components/growth-v2/rules-screen";
-import { PageIntro } from "@/components/dashboard/page-intro";
+import { redirect } from "next/navigation";
+import { withQuery } from "@/lib/growth-redirect";
 
-export default function GrowthRulesPage() {
-  return <RulesScreen intro={<PageIntro id="growth-rules" />} />;
+/** The limit and guardrail editors moved to Settings › Autonomy, the one place that owns them. */
+export default async function GrowthRulesRedirect({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  redirect(withQuery("/dashboard/settings/autonomy", await searchParams));
 }

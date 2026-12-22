@@ -124,6 +124,10 @@ describe("Delete this customer's data", () => {
   it("says when a conversation was kept under a legal hold", () => {
     expect(deleteContactToast({ held: { deferred: 0 } })).toBe("Deleted this customer’s data.");
     expect(deleteContactToast(null)).toBe("Deleted this customer’s data.");
+    // review L1-a: a residual count is said, not hidden behind "Deleted"
+    expect(deleteContactToast({ erased: false, residual: 2 })).toBe("Deleted what we could. Some records couldn’t be confirmed as this business’s; contact support to finish.");
+    expect(deleteContactToast({ erased: false, residual: 1, held: { deferred: 1 } })).toContain("One conversation is under a legal hold");
+    expect(deleteContactToast({ erased: true, residual: 0 })).toBe("Deleted this customer’s data.");
     expect(deleteContactToast({ held: { deferred: 1 } })).toBe("Deleted. One conversation is under a legal hold, so it was kept and will be deleted when you lift the hold.");
     expect(deleteContactToast({ held: { deferred: 3 } })).toContain("3 conversations are under a legal hold, so they were kept");
   });

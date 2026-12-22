@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { ChannelModesView, useChannelConfirm } from "@/components/content/channel-modes";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -27,10 +28,17 @@ import {
   AUTO_WRITE_COPY,
   PLAN_COUNTS,
   WEEKDAYS,
+  acceptanceFor,
   autoWriteErrorMessage,
   confirmSentence,
+  ideasMonthPeaks,
+  ideasPriceLine,
+  limitBelowText,
+  limitFloor,
+  needsReacceptFor,
   parseCap,
   pauseLine,
+  priceChangedMessage,
   priceLine,
   suggestedCap,
   usageLine,
@@ -38,6 +46,7 @@ import {
   type AutoWriteInput,
   type AutoWriteJobKey,
   type AutoWriteStatus,
+  type ChannelMode,
 } from "@/lib/auto-write";
 
 export const AUTO_WRITE_KEY = ["content-auto-write"] as const;
@@ -73,6 +82,17 @@ interface ViewProps {
   onPlan: (change: Partial<AutoWriteStatus["weeklyPlan"]>) => void;
   onYes: () => void;
   onNo: () => void;
+  /** A channel's mode was chosen (Off and Ask me first save at once; Post by itself asks first, inside the channel control). Goes through the same save, so the same busy flag. */
+  onChannel: (channel: string, mode: ChannelMode) => void;
+}
+
+/** The per-channel rows inside the card: the confirm for Post by itself is local, every save is the card's own (one busy flag, one error line). */
+function ChannelModesSection({ status, busy, canChange, onChannel }: { status: AutoWriteStatus; busy: boolean; canChange: boolean; onChannel: (channel: string, mode: ChannelMode) => void }) {
+  const confirm = useChannelConfirm(onChannel);
+  const channels = status.channels ?? [];
+  if (channels.length === 0) return null;
+  // the card shows its own error line below, so the section shows none of its own
+  return <ChannelModesView channels={channels} allChannelsOff={status.allChannelsOff === true} busy={busy} canChange={canChange && status.canChange !== false} error={null} {...confirm} />;
 }
 
 /** The card, as a pure view of the api's status. */
@@ -84,9 +104,14 @@ export function AutoWriteCardView(p: ViewProps) {
   const confirmCap = parseCap(p.confirmLimitText);
   const askingPrice = asking?.pricePerDraftPeaks ?? null;
   // The limit must cover a draft of every job that is on, and of the one being asked about (the api checks the same).
-  const dearest = Math.max(0, ...status.jobs.filter((j) => j.enabled || j.job === p.confirming).map((j) => j.pricePerDraftPeaks ?? 0));
+  const ddraft = Math.max(0, ...status.jobs.filter((j) => j.enabled || j.job === p.confirming).map((j) => j.pricePerDraftPeaks ?? 0));
+  // The weekly plan's Monday ideas are reserved under the same monthly limit, so when it is on (or being turned on) the limit must also cover a month of them.
+  const planInPlay = status.jobs.some((j) => j.job === "weekly_plan" && (j.enabled || p.confirming === "weekly_plan"));
+  const ideasMonth = planInPlay ? ideasMonthPeaks(status.weeklyIdeas?.pricePeaks) : 0;
+  const dearest = limitFloor(ddraft, ideasMonth);
   // What the dialog says: the sentence when the limit is good, otherwise WHY Yes is greyed out (a bad number, or one below a draft). Nothing while it is closed.
-  const confirmText = !asking ? "" : confirmCap === null ? AUTO_WRITE_COPY.limitInvalid : askingPrice === null ? AUTO_WRITE_COPY.noPrice : confirmCap < dearest ? AUTO_WRITE_COPY.limitBelowPrice : confirmSentence(asking.label, askingPrice, confirmCap);
+  const askingIdeas = asking?.job === "weekly_plan" ? ideasPriceLine(status.weeklyPlan.weekday, status.weeklyIdeas?.pricePeaks) : null;
+  const confirmText = !asking ? "" : confirmCap === null ? AUTO_WRITE_COPY.limitInvalid : askingPrice === null ? AUTO_WRITE_COPY.noPrice : confirmCap < dearest ? limitBelowText(ideasMonth) : confirmSentence(asking.label, askingPrice, confirmCap, askingIdeas, asking.job === "weekly_plan" ? ideasMonth : 0);
   const limitBelow = limitCap !== null && limitCap < dearest;
   const showLimit = p.canChange && (status.monthlyCapPeaks !== null || status.jobs.some((j) => j.enabled));
   return (
@@ -99,6 +124,8 @@ export function AutoWriteCardView(p: ViewProps) {
         <ul className="divide-y rounded-lg border" data-testid="auto-write-jobs">
           {status.jobs.map((j) => {
             const price = priceLine(j.pricePerDraftPeaks);
+            const ideasLine = j.job === "weekly_plan" ? ideasPriceLine(status.weeklyPlan.weekday, status.weeklyIdeas?.pricePeaks) : null;
+            const reaccept = needsReacceptFor(status, j);
             const id = `auto-write-${j.job}`;
             return (
               <li key={j.job} className="space-y-2 p-3" data-testid={`auto-write-job-${j.job}`}>
@@ -115,6 +142,11 @@ export function AutoWriteCardView(p: ViewProps) {
                     ) : (
                       <p className="text-xs text-muted-foreground">{AUTO_WRITE_COPY.noPrice}</p>
                     )}
+                    {ideasLine ? (
+                      <p className="text-xs" data-testid="auto-write-ideas-price">
+                        {ideasLine}
+                      </p>
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant={j.enabled ? "default" : "outline"}>{j.enabled ? AUTO_WRITE_COPY.on : AUTO_WRITE_COPY.off}</Badge>
@@ -124,7 +156,7 @@ export function AutoWriteCardView(p: ViewProps) {
                 {j.job === "weekly_plan" && j.enabled ? (
                   <div className="space-y-1" data-testid="auto-write-plan">
                     {/* a job paused for a new price writes nothing, so it does not say when it writes */}
-                    {j.needsReaccept ? null : (
+                    {reaccept ? null : (
                       <p className="text-xs" data-testid="auto-write-plan-line">
                         {weeklyPlanLine(status.weeklyPlan)}
                       </p>
@@ -158,7 +190,7 @@ export function AutoWriteCardView(p: ViewProps) {
                     <p className="text-xs text-muted-foreground">{AUTO_WRITE_COPY.planNote}</p>
                   </div>
                 ) : null}
-                {j.needsReaccept ? (
+                {reaccept ? (
                   <div className="flex flex-wrap items-center gap-2" data-testid={`auto-write-reaccept-${j.job}`}>
                     <p role="status" className="text-xs text-muted-foreground">
                       {AUTO_WRITE_COPY.needsReaccept}
@@ -174,6 +206,7 @@ export function AutoWriteCardView(p: ViewProps) {
             );
           })}
         </ul>
+        <ChannelModesSection status={status} busy={p.busy} canChange={p.canChange} onChannel={p.onChannel} />
         {/* nothing is paused when no job is on (the api sends none then either); the link goes only to someone who can add Peaks */}
         {status.pause && status.jobs.some((j) => j.enabled) ? (
           <div role="status" className="rounded-lg border border-warning/40 bg-warning/15 p-3 text-sm text-warning-on-tint" data-testid="auto-write-paused">
@@ -216,7 +249,7 @@ export function AutoWriteCardView(p: ViewProps) {
             </Button>
             {limitBelow ? (
               <p role="status" className="basis-full text-xs text-muted-foreground" data-testid="auto-write-limit-hint">
-                {AUTO_WRITE_COPY.limitBelowPrice}
+                {limitBelowText(ideasMonth)}
               </p>
             ) : null}
           </div>
@@ -289,7 +322,7 @@ export function AutoWriteCard() {
     try {
       await api.put("/v1/content/auto-write", input);
     } catch (err) {
-      setError(autoWriteErrorMessage(err));
+      setError(priceChangedMessage(err) ?? autoWriteErrorMessage(err));
     } finally {
       // After a limit save the box shows what the api has (a refused limit does not stay typed in as if it were saved). A job toggle leaves a typed, unsaved limit alone.
       if (input.monthlyCapPeaks !== undefined) setLimitDraft(null);
@@ -332,9 +365,10 @@ export function AutoWriteCard() {
         setConfirming(null);
         if (!job || cap === null || price === null) return;
         // What the merchant sees on screen is what is accepted: the price from this read travels back, and the api refuses it if it moved.
-        void save({ monthlyCapPeaks: cap, jobs: { [job]: { enabled: true, acceptedPricePeaks: price } } });
+        void save({ monthlyCapPeaks: cap, jobs: { [job]: acceptanceFor(status, job) } });
       }}
       onNo={() => setConfirming(null)}
+      onChannel={(channel, mode) => void save({ channels: { [channel]: mode } })}
     />
   );
 }

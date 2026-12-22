@@ -1,4 +1,4 @@
-import { api } from "@/lib/api";
+import { api, newActionKey } from "@/lib/api";
 import type { AdvertisingDeclaration } from "@/lib/ads-copy";
 import type { PageScopeMeta } from "@/lib/api/linkedin-ads";
 
@@ -690,7 +690,112 @@ export const growthApi = {
   /** Take an approval back; the creative returns to review (or draft if its check warned). */
   withdrawCreativeApproval: (id: string) =>
     api.delete<{ status: "review" | "draft" }>(`/v1/growth/creatives/${id}/approval`),
+
+  // ── Tracking and creative insights (Console phase 3, lane a8) ──────────
+
+  /** Order attribution, Shopify click capture and each channel's tag, for the session's business. Free. */
+  trackingSummary: (window: TrackingWindow = "28d") => api.get<TrackingSummary>(`/v1/growth/tracking?window=${window}`),
+
+  /** Per creative: how its copy shows in each place it can run, and whether it is getting tired. Free. At most 50 ids. */
+  creativeInsights: (ids: readonly string[]) => api.get<CreativeInsights>(`/v1/growth/creatives/insights?ids=${ids.join(",")}`),
+
+  /** What the best ads have in common. A CHARGED TASK: send the receipt of the price shown. Owner or admin. */
+  creativeTraits: (quoteToken?: string) => api.post<CreativeTraitsResult>("/v1/growth/creatives/traits", undefined, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
+
+  /**
+   * "Review LinkedIn ads now": the weekly ads review, run at once for the session's business. A CHARGED TASK that the api gates itself (no receipt is sent):
+   * a balance that does not cover it refuses with 402, and a review that finds nothing to do is not charged. One review per business per week.
+   */
+  runAdsReview: () => api.post<AdsReviewResult>("/v1/growth/adjustments/run"),
 };
+
+/** What `POST /v1/growth/adjustments/run` answers when it was not refused. `created: false` is a typed "nothing to do", never an error, and nothing was charged. */
+export type AdsReviewResult =
+  | { created: false; reason: "already_ran" | "already_running" | "optimizer_disabled" | "no_data" }
+  | { created: true; runId: string; proposalCount: number; deferredCount: number; councilUnavailable: number };
+
+export type TrackingWindow = "7d" | "28d" | "90d";
+export type Unavailable = { available: false; reason: string };
+export interface AttributionSummary {
+  available: true;
+  windowDays: number;
+  total: number;
+  decided: number;
+  credited: number;
+  notPlaced: number;
+  waiting: number;
+  creditedByChannel: Array<{ channel: string; count: number }>;
+  /** GH-attribution: of `credited`, orders from people who clicked ads on two channels (credited to the latest click). Optional so a page still reads an older api. */
+  multiChannel?: number;
+  /** Of `credited`, orders credited on a paid utm tag with no click id. */
+  byUtm?: number;
+  /** Per channel: does its reader supply a click time, so "latest click wins" can decide? */
+  latestWins?: Array<{ channel: string; latestWinsReady: boolean }>;
+  reasons: Array<{ reason: string; count: number }>;
+}
+export type ClickCaptureState = "not_applicable" | "no_orders" | "too_early" | "capturing" | "none_seen";
+export interface ClickCapture {
+  available: true;
+  platform: "shopify";
+  state: ClickCaptureState;
+  windowDays: number;
+  ordersChecked: number;
+  ordersWithClickId: number;
+  adsRunning: boolean;
+}
+export type TagStatus = "working" | "not_seen_recently" | "never_seen" | "not_connected" | "cannot_measure";
+export interface ChannelTag {
+  channel: string;
+  status: TagStatus;
+  lastSentAt: string | null;
+}
+export interface TrackingSummary {
+  window: TrackingWindow;
+  attribution: AttributionSummary | Unavailable;
+  eventsLast24h: { available: true; count: number } | Unavailable;
+  clickCapture: ClickCapture | Unavailable;
+  tags: { available: true; channels: ChannelTag[] } | Unavailable;
+}
+
+export interface PlacementPreview {
+  placement: string;
+  label: string;
+  format: string;
+  shape: string | null;
+  headline: string | null;
+  body: string | null;
+  description: string | null;
+  fits: boolean;
+  issues: string[];
+}
+export interface TiredSignal {
+  state: "tired" | "fine" | "unknown";
+  ctrDropPct: number | null;
+  frequency: null;
+  frequencyReason: string;
+  reason: string | null;
+}
+export interface CreativeInsight {
+  placements: PlacementPreview[];
+  tired: TiredSignal;
+}
+export interface CreativeInsights {
+  items: Record<string, CreativeInsight>;
+  traits: { ready: boolean; reason: string | null; ads: number };
+}
+export interface CreativeTrait {
+  title: string;
+  detail: string;
+  ads: number;
+  costPerOutcome: number;
+}
+export interface CreativeTraitsResult {
+  windowDays: number;
+  currency: string;
+  basedOnAds: number;
+  overallCostPerOutcome: number;
+  traits: CreativeTrait[];
+}
 
 /** `ad_creatives.status` (peakhour-mongodb `zCreativeStatus`). */
 export type CreativeStatus = "generating" | "draft" | "review" | "approved" | "deployed" | "paused" | "retired";
