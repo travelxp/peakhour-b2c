@@ -67,4 +67,26 @@ describe("GeneralForm", () => {
     expect(render(org({ businessTimeZone: { timeZone: null, chosen: false } }))).toContain("Pick your business time zone");
     expect(render(org({ businessTimeZone: { timeZone: "Asia/Kolkata", chosen: true } }))).not.toContain("Pick your business time zone");
   });
+  it("★a zone that could not be READ is an error with a retry, not 'pick one' and not 'worked out from your store'", () => {
+    const html = render(org({ businessTimeZone: { error: true } }));
+    expect(html).toContain('data-slot="zone-error"');
+    expect(html).toContain("We could not read your business time zone.");
+    expect(html).toContain("Try again");
+    expect(html).not.toContain("Pick your business time zone");
+    expect(html).not.toContain("Worked out from your store");
+    expect(render(org())).not.toContain('data-slot="zone-error"');
+  });
+  it("★a registration that does not match the business's state says so beside the number (the api's own words)", () => {
+    const notice = "Your GSTIN is for Maharashtra. Add the GSTIN for Karnataka.";
+    const html = render(org({ invoiceDetails: { legalName: "Table Story Foods Pvt Ltd", taxNumber: null, taxLabel: "GSTIN", billingEmail: null, taxNotice: notice } }));
+    expect(html).toContain('data-slot="tax-notice"');
+    expect(html).toContain(notice);
+    expect(render(org())).not.toContain('data-slot="tax-notice"');
+  });
+  it("★a country with no rule here (Germany) gets a free, enabled VAT number field", () => {
+    const de = render(org({ location: { country: "DE" }, address: { line1: "1 Str", city: "Berlin", region: "Berlin", postalCode: "10115", country: "DE" }, invoiceDetails: { legalName: null, taxNumber: "DE123456789", taxLabel: null, billingEmail: null } }));
+    expect(de).toContain("VAT number");
+    expect(de).toContain("DE123456789");
+    expect(de).not.toMatch(/id="[^"]*-taxNumber"[^>]*disabled/);
+  });
 });

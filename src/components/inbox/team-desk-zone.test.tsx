@@ -55,6 +55,23 @@ describe("TeamDeskCard waits for the zone", () => {
     expect(host.querySelector("#desk-zone")).not.toBeNull();
     expect(host.querySelector('[data-slot="zone-unknown"]')).not.toBeNull();
     expect(host.textContent).not.toContain("UTC");
+    // ★THE READ FAILED: only now does the form say it could not be read
+    expect(host.querySelector('[data-slot="zone-unknown"]')?.textContent).toContain("could not read");
+    act(() => root.unmount());
+  });
+  it("★a zone that was READ and is simply UNSET says only 'Pick the one your hours are in', never that it could not be read", async () => {
+    h.zone = null;
+    h.status = "ready";
+    h.saved = "";
+    h.enabled = true;
+    const { TeamDeskCard } = await import("./team-desk-card");
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    act(() => root.render(<QueryClientProvider client={new QueryClient()}><TeamDeskCard role="owner" /></QueryClientProvider>));
+    const note = host.querySelector('[data-slot="zone-unknown"]')?.textContent ?? "";
+    expect(note).toBe("Pick the one your hours are in.");
+    expect(note).not.toContain("could not read");
     act(() => root.unmount());
   });
   it("a zone that is known fills the picker and shows no note", async () => {

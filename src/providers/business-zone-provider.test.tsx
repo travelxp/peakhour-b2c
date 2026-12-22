@@ -5,19 +5,19 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { createRoot } from "react-dom/client";
-import { act } from "react";
+import { act, memo, useEffect, useState } from "react";
 
-const h = vi.hoisted(() => ({ zone: "Asia/Kolkata" as string | null, status: "ready" as "pending" | "ready" | "error", unset: false, calls: 0 }));
+const h = vi.hoisted(() => ({ zone: "Asia/Kolkata" as string | null, status: "ready" as "pending" | "ready" | "error", unset: false, calls: 0, retry: vi.fn() }));
 vi.mock("@/hooks/use-when-zone", () => ({
   useWhenZoneState: () => {
     h.calls++;
-    return { zone: h.zone, status: h.status, unset: h.unset, retry: () => undefined };
+    return { zone: h.zone, status: h.status, unset: h.unset, retry: h.retry };
   },
 }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { preferences: { timezone: "Pacific/Honolulu" } }, org: { currency: "INR" } }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { BusinessZoneProvider } = await import("./business-zone-provider");
+const { BusinessZoneProvider, BusinessZoneBanner, useBusinessZoneState } = await import("./business-zone-provider");
 const { useLocale } = await import("@/hooks/use-locale");
 
 const AT = "2026-03-01T18:40:00Z"; // 00:10 on 2 March in Kolkata, 08:40 on 1 March in Honolulu
@@ -105,6 +105,85 @@ describe("useLocale under the provider", () => {
     const { host, done } = draw(<Probe id="x" />);
     expect(host.textContent).not.toMatch(/8:40/);
     expect(h.calls).toBe(0);
+    done();
+  });
+});
+
+describe("the zone banner", () => {
+  it("★a zone that could not be read draws ONE banner with a retry (from the state's own retry); pending and known draw none", () => {
+    h.zone = null;
+    h.status = "error";
+    h.retry.mockClear();
+    const { host, done } = draw(
+      <BusinessZoneProvider>
+        <BusinessZoneBanner />
+        <Probe id="page" />
+      </BusinessZoneProvider>,
+    );
+    expect(host.querySelectorAll('[data-slot="zone-banner"]')).toHaveLength(1);
+    const retry = [...host.querySelectorAll("button")].find((b) => b.textContent === "Try again") as HTMLButtonElement;
+    act(() => retry.click());
+    expect(h.retry).toHaveBeenCalledTimes(1);
+    done();
+    for (const status of ["pending", "ready"] as const) {
+      h.status = status;
+      h.zone = status === "ready" ? "Asia/Kolkata" : null;
+      const again = draw(
+        <BusinessZoneProvider>
+          <BusinessZoneBanner />
+        </BusinessZoneProvider>,
+      );
+      expect(again.host.querySelector('[data-slot="zone-banner"]')).toBeNull();
+      again.done();
+    }
+    h.zone = "Asia/Kolkata";
+    h.status = "ready";
+  });
+  it("a date that is not there reads as before (the formatter's own mark), not the placeholder, while the zone is pending or failed", () => {
+    function NoDate() {
+      const { formatDate, formatDateTime } = useLocale();
+      return <span data-testid="nd">{`${formatDate(null)}|${formatDateTime(null)}|${formatDate("")}`}</span>;
+    }
+    for (const status of ["pending", "error"] as const) {
+      h.zone = null;
+      h.status = status;
+      const { host, done } = draw(
+        <BusinessZoneProvider>
+          <NoDate />
+        </BusinessZoneProvider>,
+      );
+      const t = host.querySelector("[data-testid=nd]")?.textContent ?? "";
+      expect(t).not.toContain("\u2026");
+      expect(t).not.toContain("-|");
+      expect(t).toBe("\u2014|\u2014|\u2014");
+      done();
+    }
+    h.zone = "Asia/Kolkata";
+    h.status = "ready";
+  });
+  it("★the provider's value is ONE object per answer: a consumer that is not given new props does not re-render when the layout does", () => {
+    let renders = 0;
+    const Consumer = memo(function Consumer() {
+      renders++;
+      return <i>{String(useBusinessZoneState()?.zone)}</i>;
+    });
+    let bump: () => void = () => undefined;
+    function Layout() {
+      const [, setN] = useState(0);
+      useEffect(() => {
+        bump = () => setN((n) => n + 1);
+      }, []);
+      return (
+        <BusinessZoneProvider>
+          <Consumer />
+        </BusinessZoneProvider>
+      );
+    }
+    const { done } = draw(<Layout />);
+    expect(renders).toBe(1);
+    act(() => bump());
+    act(() => bump());
+    expect(renders).toBe(1);
     done();
   });
 });

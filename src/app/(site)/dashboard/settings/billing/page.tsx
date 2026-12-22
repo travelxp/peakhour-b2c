@@ -20,7 +20,7 @@ import { isObjectIdHex, sessionStore } from "@/lib/add-business";
 import { useBillingSummary, BILLING_SUMMARY_KEY, BILLING_ORDERS_KEY, useBillingOrders } from "@/hooks/use-billing-summary";
 import { useCancelSubscription, useBillingProfile, useInvoices, useSaveBillingProfile, useSubscriptionCard, SUBSCRIPTION_CARD_KEY, INVOICES_KEY, BILLING_PROFILE_KEY } from "@/lib/api/billing-settings";
 import { PAYMENT_METHOD_KEY } from "@/lib/api/payment-method";
-import { normalizeTaxNumber, ruleFor, useGeneralRules } from "@/lib/general-rules";
+import { FALLBACK_COUNTRY_RULES, normalizeTaxNumber, ruleFor, useGeneralRules } from "@/lib/general-rules";
 import { intervalSuffix, periodTotals } from "@/lib/billing-terms";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SubscriptionCard } from "./_components/subscription-card";
@@ -142,20 +142,24 @@ function BillingPageBody() {
   }, [profileQ.data]);
   const saved = baseline ?? detailsOf(profileQ.data);
   const country = profileQ.data?.tax.country ?? null;
-  const rule = ruleFor(rulesQ.data, country);
+  // ★THE RULES FAILED: the four countries are still known (a static list), so the number can still be entered; the api checks the save
+  const rules = rulesQ.data ?? (rulesQ.isError ? FALLBACK_COUNTRY_RULES : undefined);
+  const rule = ruleFor(rules, country);
+  // a country with no rule here (Germany, France, ...): a free VAT number field, saved as `vatId`
+  const freeVat = !!country && !!rules && !rule;
   const changed =
     details.legalName.trim() !== saved.legalName.trim() ||
     details.billingEmail.trim() !== saved.billingEmail.trim() ||
     normalizeTaxNumber(country ?? "", details.taxNumber) !== normalizeTaxNumber(country ?? "", saved.taxNumber);
 
   const save = () => {
-    const found = checkInvoiceDetails(details, country, rulesQ.data, saved);
+    const found = checkInvoiceDetails(details, country, rules, saved);
     setDetailsErrors(found);
     if (Object.keys(found).length > 0) return;
-    const body: { legalName?: string; taxNumber?: string; billingEmail?: string } = {};
+    const body: { legalName?: string; taxNumber?: string; vatId?: string; billingEmail?: string } = {};
     if (details.legalName.trim() !== saved.legalName.trim()) body.legalName = details.legalName.trim();
     if (details.billingEmail.trim() !== saved.billingEmail.trim()) body.billingEmail = details.billingEmail.trim();
-    if (normalizeTaxNumber(country ?? "", details.taxNumber) !== normalizeTaxNumber(country ?? "", saved.taxNumber)) body.taxNumber = details.taxNumber.trim();
+    if (normalizeTaxNumber(country ?? "", details.taxNumber) !== normalizeTaxNumber(country ?? "", saved.taxNumber)) body[freeVat ? "vatId" : "taxNumber"] = details.taxNumber.trim();
     const sent = details;
     saveProfile.mutate(body, {
       onSuccess: (response) => {
@@ -232,6 +236,8 @@ function BillingPageBody() {
           errors={detailsErrors}
           taxLabel={profileQ.data?.tax.label ?? null}
           noTaxNumber={noTaxNumber}
+          freeVat={freeVat}
+          notice={profileQ.data?.tax.notice ?? null}
           readOnly={manageNote !== null}
           onChange={(next) => {
             detailsDirty.current = true;

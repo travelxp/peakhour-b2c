@@ -47,6 +47,7 @@ export const TEAM_DESK_READONLY_NOTE = "Only owners and admins can change these 
 export function TeamDeskFormView({
   form,
   zoneUnknown = false,
+  zoneReadFailed = false,
   onChange,
   canEdit,
   team,
@@ -60,6 +61,8 @@ export function TeamDeskFormView({
   form: DeskForm;
   /** The business zone could not be read and none is saved: the picker is empty and says so. */
   zoneUnknown?: boolean;
+  /** The zone READ failed (not merely unset): only then does the form say it could not be read. */
+  zoneReadFailed?: boolean;
   onChange: (next: DeskForm) => void;
   canEdit: boolean;
   team: readonly TeamMemberRef[];
@@ -112,7 +115,7 @@ export function TeamDeskFormView({
             <div className="space-y-1">
               <Label htmlFor="desk-zone">Timezone</Label>
               <TimeZoneCombobox id="desk-zone" value={form.timezone} disabled={disabled} onChange={(z) => set({ timezone: z })} />
-              {zoneUnknown && !form.timezone ? <p role="status" className="text-xs text-muted-foreground" data-slot="zone-unknown">We could not read your business time zone. Pick the one your hours are in.</p> : null}
+              {zoneUnknown && !form.timezone ? <p role="status" className="text-xs text-muted-foreground" data-slot="zone-unknown">{zoneReadFailed ? "We could not read your business time zone. Pick the one your hours are in." : "Pick the one your hours are in."}</p> : null}
             </div>
             <ul className="space-y-1.5">
               {form.days.map((d, i) => {
@@ -523,6 +526,7 @@ export function TeamDeskCard({ role }: { role: string | null }) {
       <TeamDeskFormView
         form={form}
         zoneUnknown={zoneUnknown}
+        zoneReadFailed={zoneStatus === "error"}
         onChange={(next) => {
           setEdited(next);
           setError(null);

@@ -3,7 +3,7 @@
  * Stripe sends the buyer back to `?checkout=success&session_id=cs_...&addedBusiness=...`. The page keeps those params until the arrival (confirm, wait for the business, switch into it) has finished, so a reload
  * in the middle of the wait still arrives. Switching business remounts the page, and the new page sees the same params: a marker per session id, in the tab's sessionStorage, says what happened so far:
  *  - no marker                      -> run it (and mark it started);
- *  - started, and this page load is already running it (`inFlight`) -> a remount: do nothing, the running arrival cleans up;
+ *  - this page load is already running it (`inFlight`), marker or no marker -> a remount: do nothing, the running arrival cleans up;
  *  - started, but nothing is running it in this page load -> a reload during the wait: run it again;
  *  - done                           -> only clean the address bar.
  */
@@ -24,9 +24,8 @@ export function claimArrival(storage: StorageLike | null, sessionId: string): Ar
     marker = null;
   }
   if (marker === "done") return "clean";
-  if (marker === "started" && inFlight.has(sessionId)) return "skip";
-  // Storage blocked: the in-flight set alone still stops a remount in this page load.
-  if (!storage && inFlight.has(sessionId)) return "skip";
+  // ★A REMOUNT WHILE THIS PAGE LOAD IS RUNNING IT: skip, whatever the storage says (no marker, a failed read, no storage). Only "done" ends it.
+  if (inFlight.has(sessionId)) return "skip";
   inFlight.add(sessionId);
   try {
     storage?.setItem(KEY + sessionId, "started");

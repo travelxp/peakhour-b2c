@@ -24,7 +24,7 @@ import { CommandMenu } from "@/components/molecules/command-menu";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
 import { ConsoleHeader } from "@/components/dashboard/console-header";
 import { AskContextProvider } from "@/providers/ask-context-provider";
-import { BusinessZoneProvider } from "@/providers/business-zone-provider";
+import { BusinessZoneBanner, BusinessZoneProvider } from "@/providers/business-zone-provider";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -364,6 +364,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               inherits that page's own measure, which is only possible once
               every route has been migrated onto it. */}
           <div className="mx-auto mb-4 flex w-full max-w-360 flex-col gap-2 empty:hidden sm:mb-6">
+            <BusinessZoneBanner />
             <TrialExpiryBanner />
             <CreditCapBanner />
             <AdvertisingDeclarationBanner />

@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   confirm: vi.fn(),
   profile: { data: undefined as unknown, isLoading: false, isError: false, refetch: vi.fn() },
   mutate: vi.fn(),
+  rulesQ: { data: [] as unknown[] | undefined, isError: false },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -62,7 +63,7 @@ vi.mock("@/lib/api/billing-settings", () => ({
   useSaveBillingProfile: () => ({ mutate: (...a: unknown[]) => h.mutate(...a), isPending: false }),
   useCancelSubscription: () => ({ mutate: vi.fn(), isPending: false }),
 }));
-vi.mock("@/lib/general-rules", async (orig) => ({ ...(await orig<typeof import("@/lib/general-rules")>()), useGeneralRules: () => ({ data: [] }) }));
+vi.mock("@/lib/general-rules", async (orig) => ({ ...(await orig<typeof import("@/lib/general-rules")>()), useGeneralRules: () => h.rulesQ }));
 vi.mock("./_components/subscription-card", () => ({ SubscriptionCard: () => null }));
 vi.mock("./_components/payment-method-card", () => ({ PaymentMethodCard: () => null }));
 vi.mock("./_components/invoices-card", () => ({ InvoicesCard: () => null }));
@@ -70,8 +71,12 @@ vi.mock("./_components/invoice-details-card", async (orig) => {
   const real = await orig<typeof import("./_components/invoice-details-card")>();
   return {
     ...real,
-    InvoiceDetailsCard: ({ value, onChange }: { value: { legalName: string; taxNumber: string; billingEmail: string }; onChange: (v: { legalName: string; taxNumber: string; billingEmail: string }) => void }) => (
-      <input aria-label="legal" value={value.legalName} onChange={(e) => onChange({ ...value, legalName: e.target.value })} />
+    InvoiceDetailsCard: ({ value, onChange, freeVat, notice }: { value: { legalName: string; taxNumber: string; billingEmail: string }; onChange: (v: { legalName: string; taxNumber: string; billingEmail: string }) => void; freeVat?: boolean; notice?: string | null }) => (
+      <div data-free-vat={String(!!freeVat)}>
+        <input aria-label="legal" value={value.legalName} onChange={(e) => onChange({ ...value, legalName: e.target.value })} />
+        <input aria-label="tax" value={value.taxNumber} onChange={(e) => onChange({ ...value, taxNumber: e.target.value })} />
+        {notice ? <p data-slot="notice">{notice}</p> : null}
+      </div>
     ),
   };
 });
@@ -88,8 +93,8 @@ function mount() {
   act(() => root.render(<BillingPage />));
   return { host, root, rerender: () => act(() => root.render(<BillingPage />)), done: () => act(() => root.unmount()) };
 }
-const typeInto = (host: HTMLElement, text: string) => {
-  const input = host.querySelector("input[aria-label=legal]") as HTMLInputElement;
+const typeInto = (host: HTMLElement, text: string, label = "legal") => {
+  const input = host.querySelector(`input[aria-label=${label}]`) as HTMLInputElement;
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   act(() => {
     set.call(input, text);
@@ -110,6 +115,7 @@ beforeEach(() => {
   h.confirm.mockReset();
   h.mutate.mockReset();
   h.profile = { data: view("Old Ltd"), isLoading: false, isError: false, refetch: vi.fn() };
+  h.rulesQ = { data: [], isError: false };
   window.history.replaceState({}, "", "/dashboard/settings/billing");
 });
 
@@ -232,5 +238,43 @@ describe("the invoice details' baseline", () => {
     rerender();
     expect((host.querySelector("input[aria-label=legal]") as HTMLInputElement).value).toBe("Typing Ltd");
     done();
+  });
+});
+
+describe("a country with no rule here (Germany) on Billing", () => {
+  const IN_RULE = { code: "IN", name: "India", postalLabel: "PIN code", postalExample: "682036", postalPattern: "^[0-9]{6}$", regionLabel: "State", regions: [], taxId: { kind: "gstin", field: "gstin", label: "GSTIN", example: "32AAKCT4417M1Z6", pattern: "^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$", hint: "h" } };
+  const german = { billingProfile: { legalName: "Haus GmbH" }, tax: { country: "DE", label: null, number: "DE123456789", notice: null } };
+  it("★a German business gets the free VAT number field, and Save sends it as `vatId` (never `taxNumber`)", async () => {
+    h.rulesQ = { data: [IN_RULE], isError: false };
+    h.profile = { data: german, isLoading: false, isError: false, refetch: vi.fn() };
+    const { host, done } = mount();
+    expect(host.querySelector("[data-free-vat]")?.getAttribute("data-free-vat")).toBe("true");
+    typeInto(host, "DE987654321", "tax");
+    act(() => saveButton(host).click());
+    expect(h.mutate).toHaveBeenCalledTimes(1);
+    expect(h.mutate.mock.calls[0]![0]).toEqual({ vatId: "DE987654321" });
+    done();
+  });
+  it("an Indian business keeps the GSTIN path: no free VAT field, and Save sends `taxNumber`", () => {
+    h.rulesQ = { data: [IN_RULE], isError: false };
+    h.profile = { data: { billingProfile: { legalName: "Old Ltd" }, tax: { country: "IN", label: "GSTIN", number: null } }, isLoading: false, isError: false, refetch: vi.fn() };
+    const { host, done } = mount();
+    expect(host.querySelector("[data-free-vat]")?.getAttribute("data-free-vat")).toBe("false");
+    typeInto(host, "32AAKCT4417M1Z6", "tax");
+    act(() => saveButton(host).click());
+    expect(h.mutate.mock.calls[0]![0]).toEqual({ taxNumber: "32AAKCT4417M1Z6" });
+    done();
+  });
+  it("★the rules FAILED to load: India still has its static rule (so no free VAT field), Germany is still free VAT, and the mismatch notice from the api is shown", () => {
+    h.rulesQ = { data: undefined, isError: true };
+    h.profile = { data: { billingProfile: { legalName: "Old Ltd" }, tax: { country: "IN", label: "GSTIN", number: "27AAKCT4417M1Z6", notice: "Your GSTIN is for Maharashtra. Add the GSTIN for Karnataka." } }, isLoading: false, isError: false, refetch: vi.fn() };
+    const a = mount();
+    expect(a.host.querySelector("[data-free-vat]")?.getAttribute("data-free-vat")).toBe("false");
+    expect(a.host.querySelector('[data-slot="notice"]')?.textContent).toBe("Your GSTIN is for Maharashtra. Add the GSTIN for Karnataka.");
+    a.done();
+    h.profile = { data: german, isLoading: false, isError: false, refetch: vi.fn() };
+    const b = mount();
+    expect(b.host.querySelector("[data-free-vat]")?.getAttribute("data-free-vat")).toBe("true");
+    b.done();
   });
 });

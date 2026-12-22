@@ -46,6 +46,18 @@ export function useGeneralRules() {
   });
 }
 
+/**
+ * ★WHEN THE RULES CANNOT BE READ the four countries are still choosable, so the address and the tax number can still be entered: this static list holds only what is needed to draw the fields (the region is
+ * free text, the postal code is any reasonable code). The api still checks every save with its own rules, and says so when something is wrong.
+ */
+const anyRegion = { regions: [] as GeneralRegion[], regionOptional: true };
+export const FALLBACK_COUNTRY_RULES: readonly GeneralCountryRule[] = [
+  { code: "IN", name: "India", postalLabel: "PIN code", postalExample: "682036", postalPattern: "^[0-9]{6}$", regionLabel: "State", ...anyRegion, taxId: { kind: "gstin", field: "gstin", label: "GSTIN", example: "32AAKCT4417M1Z6", pattern: "^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$", hint: "Your 15-character GST number." } },
+  { code: "GB", name: "United Kingdom", postalLabel: "Postcode", postalExample: "SW1A 1AA", postalPattern: "^[A-Z0-9 ]{5,8}$", regionLabel: "Nation or county", ...anyRegion, taxId: { kind: "vat", field: "vatId", label: "VAT number", example: "GB123456789", pattern: "^GB(?:[0-9]{9}|[0-9]{12}|GD[0-9]{3}|HA[0-9]{3})$", hint: "Your UK VAT number." } },
+  { code: "US", name: "United States", postalLabel: "ZIP code", postalExample: "94103", postalPattern: "^[0-9]{5}(?:-[0-9]{4})?$", regionLabel: "State", ...anyRegion, taxId: null },
+  { code: "CA", name: "Canada", postalLabel: "Postal code", postalExample: "M5V 2T6", postalPattern: "^[A-Z0-9]{3} ?[A-Z0-9]{3}$", regionLabel: "Province", ...anyRegion, taxId: { kind: "gst_hst", field: "gstHstNumber", label: "GST/HST number", example: "123456789RT0001", pattern: "^[0-9]{9}RT[0-9]{4}$", hint: "Your 9-digit business number with RT and the 4-digit program account." } },
+];
+
 export function ruleFor(rules: readonly GeneralCountryRule[] | undefined, country: string | null | undefined): GeneralCountryRule | null {
   const code = (country ?? "").trim().toUpperCase();
   return rules?.find((r) => r.code === code) ?? null;
@@ -204,7 +216,7 @@ export interface GeneralSource {
   address?: { line1: string; line2?: string; city: string; region?: string; postalCode?: string; country: string } | null;
   canEditGeneral?: boolean;
   contact?: { phone: string | null; phoneMasked: string | null; email: string | null };
-  invoiceDetails?: { legalName: string | null; taxNumber: string | null; taxNumbers?: Record<string, string>; taxLabel: string | null; billingEmail: string | null };
+  invoiceDetails?: { legalName: string | null; taxNumber: string | null; taxNumbers?: Record<string, string>; taxLabel: string | null; billingEmail: string | null; taxNotice?: string | null };
 }
 
 /** The values the form opens with. The website is shown without its https:// (the way the design draws it); an http:// address keeps its scheme in the box, so editing it never turns it into https. */

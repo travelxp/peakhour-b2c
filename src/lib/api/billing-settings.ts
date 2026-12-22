@@ -55,7 +55,7 @@ export interface InvoiceRow {
 export interface BillingProfileView {
   billingProfile: { legalName?: string; gstin?: string; vatId?: string; gstHstNumber?: string; placeOfSupplyState?: string; billingEmail?: string };
   /** The ONE tax number for the business's country: its label ("GSTIN"), what is on file, and the country. Label is null where the country has none (the USA) or no address is set. */
-  tax: { country: string | null; label: string | null; number: string | null };
+  tax: { country: string | null; label: string | null; number: string | null; /** The registration on file does not match the business's state (the api's words); null when it does. */ notice?: string | null };
 }
 
 /** One business's subscription card. Keyed by org and business: the card is the signed-in business's. */
@@ -92,7 +92,7 @@ export function useBillingProfile() {
 export function useSaveBillingProfile() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { legalName?: string; taxNumber?: string; billingEmail?: string }) => api.put<BillingProfileView>(BILLING_PROFILE_KEY, body),
+    mutationFn: (body: { legalName?: string; taxNumber?: string; vatId?: string; billingEmail?: string }) => api.put<BillingProfileView>(BILLING_PROFILE_KEY, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: [BILLING_PROFILE_KEY] });
       // Settings > General reads the legal name and the number from the same profile

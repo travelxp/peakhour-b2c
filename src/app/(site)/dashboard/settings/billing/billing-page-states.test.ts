@@ -21,7 +21,7 @@ describe("the billing and settings pages keep loading, empty and error apart", (
   it("the settings page draws the form when only the country rules failed, with a notice", () => {
     const page = read("src/app/(site)/dashboard/settings/page.tsx");
     expect(page).toMatch(/rulesFailed/);
-    expect(page).toMatch(/rules=\{rulesQ\.data \?\? \[\]\}/);
+    expect(page).toMatch(/rules=\{rulesQ\.data \?\? \(rulesFailed \? FALLBACK_COUNTRY_RULES : \[\]\)\}/);
     expect(page).not.toMatch(/failed \|\| !orgQ\.data \|\| !rulesQ\.data/);
   });
   it("an add-on's Cancel hides per add-on by who bills it", () => {

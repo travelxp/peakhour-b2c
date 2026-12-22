@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  FALLBACK_COUNTRY_RULES,
   buildGeneralUpdate,
   hasChanges,
   checkGeneralForm,
@@ -243,5 +244,26 @@ describe("round 3: what an India save sends", () => {
   it("emails compare trimmed and exactly: a change of case is a change, spaces are not", () => {
     expect(buildGeneralUpdate({ ...base, email: "  hello@tablestory.in " }, base)).toEqual({});
     expect(buildGeneralUpdate({ ...base, email: "Hello@tablestory.in" }, base)).toEqual({ contact: { email: "Hello@tablestory.in" } });
+  });
+});
+
+describe("the static country list used when the rules cannot be read", () => {
+  it("★names India, the UK, the USA and Canada, so the address and the tax number can still be entered", () => {
+    expect(FALLBACK_COUNTRY_RULES.map((r) => r.code)).toEqual(["IN", "GB", "US", "CA"]);
+    const v = { ...initialGeneralValues({ name: "Table Story", address: { line1: "14 Avenue", city: "Kochi", region: "Kerala", postalCode: "682036", country: "IN" }, invoiceDetails: { legalName: null, taxNumber: null, taxLabel: null, billingEmail: null } }), taxNumber: "32AAKCT4417M1Z6" };
+    // a free-text region is accepted (there is no list to pick from), and a well-formed GSTIN passes
+    expect(checkGeneralForm({ ...v, region: "Kerala" }, FALLBACK_COUNTRY_RULES)).toEqual({});
+    // a GSTIN that is not a GSTIN is still refused before the api is asked
+    expect(checkGeneralForm({ ...v, taxNumber: "not a gstin" }, FALLBACK_COUNTRY_RULES).taxNumber).toMatch(/GSTIN/);
+    // the USA has no tax number
+    expect(FALLBACK_COUNTRY_RULES.find((r) => r.code === "US")?.taxId).toBeNull();
+  });
+  it("★Settings > General hands the static list to the form when the rules failed (source)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const src = readFileSync(resolve(process.cwd(), "src/app/(site)/dashboard/settings/page.tsx"), "utf8");
+    expect(src).toMatch(/rules=\{rulesQ\.data \?\? \(rulesFailed \? FALLBACK_COUNTRY_RULES : \[\]\)\}/);
+    const bill = readFileSync(resolve(process.cwd(), "src/app/(site)/dashboard/settings/billing/page.tsx"), "utf8");
+    expect(bill).toMatch(/rulesQ\.isError \? FALLBACK_COUNTRY_RULES/);
   });
 });

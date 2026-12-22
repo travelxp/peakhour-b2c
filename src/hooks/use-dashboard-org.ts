@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { canChangeCategory, categoryLabel } from "@/lib/business-category";
+import { SUBSCRIPTION_CARD_KEY } from "@/lib/api/billing-settings";
 
 /** Shape of `/v1/dashboard/org` as relevant to plan/trial surfaces.
  *  Other fields (taxonomy, integrations, business meta) are returned by
@@ -76,10 +77,10 @@ export interface DashboardOrgPlanSummary {
   address?: { line1: string; line2?: string; city: string; region?: string; postalCode?: string; country: string } | null;
   canEditGeneral?: boolean;
   /** THE BUSINESS TIME ZONE (one value, owner or admin sets it): the zone in force for the business, and whether someone chose it. Posts, reports and quiet hours follow it. */
-  businessTimeZone?: { timeZone: string | null; chosen: boolean };
+  businessTimeZone?: { timeZone?: string | null; chosen?: boolean; /** The api could not read the zone: an error with a retry, never "no zone". */ error?: boolean };
   contact?: { phone: string | null; phoneMasked: string | null; email: string | null };
   /** The buyer's billing profile as General shows it: the legal name and the ONE tax number for the address country, with its label. */
-  invoiceDetails?: { legalName: string | null; taxNumber: string | null; taxNumbers?: Record<string, string>; taxLabel: string | null; billingEmail: string | null };
+  invoiceDetails?: { legalName: string | null; taxNumber: string | null; taxNumbers?: Record<string, string>; taxLabel: string | null; billingEmail: string | null; /** The registration on file does not match the business's state (the api's words); null when it does. */ taxNotice?: string | null };
 }
 
 export interface TrialExtendResponse {
@@ -149,6 +150,8 @@ export function useExtendTrial() {
       queryClient.invalidateQueries({
         predicate: (q) => q.queryKey[0] === DASHBOARD_ORG_KEY,
       });
+      // ★THE SUBSCRIPTION CARD SHOWS THE TRIAL'S END TOO (and whether the extension is used): it is refreshed with the org, wherever the extension was asked for
+      queryClient.invalidateQueries({ queryKey: [SUBSCRIPTION_CARD_KEY] });
     },
   });
 }

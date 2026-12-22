@@ -41,12 +41,13 @@ export function useLocale() {
 
   const formatDate = useCallback(
     (date: string | Date | null | undefined, options?: Intl.DateTimeFormatOptions) =>
-      pending ? ZONE_PENDING : failed ? ZONE_FAILED : _formatDate(date, prefs, options),
+      // no date is answered exactly as before (the formatter's own empty mark), whatever the zone is doing: there is nothing to place in a zone
+      date && pending ? ZONE_PENDING : date && failed ? ZONE_FAILED : _formatDate(date, prefs, options),
     [prefs, pending, failed],
   );
 
   const formatDateTime = useCallback(
-    (date: string | Date | null | undefined) => (pending ? ZONE_PENDING : failed ? ZONE_FAILED : _formatDateTime(date, prefs)),
+    (date: string | Date | null | undefined) => (date && pending ? ZONE_PENDING : date && failed ? ZONE_FAILED : _formatDateTime(date, prefs)),
     [prefs, pending, failed],
   );
 

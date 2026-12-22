@@ -49,6 +49,8 @@ export function InvoiceDetailsCard({
   errors,
   taxLabel,
   noTaxNumber,
+  freeVat = false,
+  notice = null,
   readOnly,
 }: {
   query: { isLoading: boolean; isError: boolean; refetch: () => unknown };
@@ -58,6 +60,10 @@ export function InvoiceDetailsCard({
   taxLabel: string | null;
   /** The country has no tax number (the USA): the field is not drawn. */
   noTaxNumber: boolean;
+  /** A country with no rule here (Germany, France, ...): a free "VAT number" field, saved as the VAT id; the api checks it. */
+  freeVat?: boolean;
+  /** The registration on file does not match the business's state: the api's own words, beside the number. */
+  notice?: string | null;
   readOnly: boolean;
 }) {
   const uid = useId();
@@ -88,11 +94,11 @@ export function InvoiceDetailsCard({
         <div className="grid gap-4 sm:grid-cols-2">
           {noTaxNumber ? null : (
             <div className="grid gap-1.5">
-              <Label htmlFor={`${uid}-tax`}>{taxLabel ? `${taxLabel} on invoices` : "Tax number on invoices"}</Label>
+              <Label htmlFor={`${uid}-tax`}>{freeVat ? "VAT number on invoices" : taxLabel ? `${taxLabel} on invoices` : "Tax number on invoices"}</Label>
               <Input
                 id={`${uid}-tax`}
                 value={value.taxNumber}
-                disabled={disabled || !taxLabel}
+                disabled={disabled || (!taxLabel && !freeVat)}
                 maxLength={40}
                 spellCheck={false}
                 autoCapitalize="characters"
@@ -101,8 +107,13 @@ export function InvoiceDetailsCard({
                 onChange={(e) => set("taxNumber", e.target.value)}
               />
               <p id={`${uid}-tax-note`} role={errors.taxNumber ? "alert" : undefined} className={errors.taxNumber ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-                {errors.taxNumber ?? (taxLabel ? "The same number as in Settings > General." : "Add your address in Settings > General, so the number can be checked for your country.")}
+                {errors.taxNumber ?? (freeVat ? "Your VAT number. Peakhour checks it when you save." : taxLabel ? "The same number as in Settings > General." : "Add your address in Settings > General, so the number can be checked for your country.")}
               </p>
+              {notice ? (
+                <p role="status" data-slot="tax-notice" className="text-xs font-medium text-foreground">
+                  {notice}
+                </p>
+              ) : null}
             </div>
           )}
           <div className="grid gap-1.5">

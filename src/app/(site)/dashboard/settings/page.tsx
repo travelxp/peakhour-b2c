@@ -8,7 +8,7 @@ import { DrivePrivacyCard } from "@/components/drive/drive-privacy-card";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { useCommerceSummary } from "@/hooks/use-commerce-summary";
 import { useBusinessCategoryLabel, useCanChangeCategory, useDashboardOrg } from "@/hooks/use-dashboard-org";
-import { useGeneralRules } from "@/lib/general-rules";
+import { FALLBACK_COUNTRY_RULES, useGeneralRules } from "@/lib/general-rules";
 import { useAuth } from "@/providers/auth-provider";
 import { ConnectNotices } from "./_components/connect-notices";
 import { GeneralForm } from "./_components/general-form";
@@ -72,11 +72,11 @@ function SettingsContent() {
           <IntegrationFitAttention />
           {rulesFailed ? (
             <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-              The list of countries and tax numbers could not be loaded, so the address and tax number are not checked here first. Peakhour still checks them when you save.{" "}
+              The list of countries and tax numbers could not be loaded, so the address and tax number are checked here only loosely. Peakhour still checks them in full when you save.{" "}
               <button type="button" className="underline underline-offset-2" onClick={() => void rulesQ.refetch()}>Try again</button>
             </p>
           ) : null}
-          <GeneralForm key={`${business?._id ?? "none"}:${saves}`} org={orgQ.data} rules={rulesQ.data ?? []} currency={currency} businessName={businessName} categoryLabel={categoryLabel} canChangeCategory={canChangeCategory} onSaved={() => setSaves((n) => n + 1)} />
+          <GeneralForm key={`${business?._id ?? "none"}:${saves}`} org={orgQ.data} rules={rulesQ.data ?? (rulesFailed ? FALLBACK_COUNTRY_RULES : [])} currency={currency} businessName={businessName} categoryLabel={categoryLabel} canChangeCategory={canChangeCategory} onSaved={() => setSaves((n) => n + 1)} />
           <DrivePrivacyCard canChange={driveAbilities(orgs.find((o) => o._id === org?._id)?.role).isAdmin} />
         </div>
       )}

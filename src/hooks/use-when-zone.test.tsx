@@ -58,6 +58,25 @@ describe("useWhenZone", () => {
     expect(host.textContent).toBe("error");
     act(() => root.unmount());
   });
+  it("★the ORG read failed (nothing to show) while the business holds no readable zone: an ERROR, never 'unset' (the country that decides the default is unknown)", () => {
+    h.zone = { isPending: false, isError: false, refetch: () => undefined, data: { businessTimeZone: null } };
+    h.org = { isPending: false, isError: true, data: undefined } as never;
+    const Probe = () => {
+      const st = useWhenZoneState();
+      return <span>{`${st.status}|${String(st.zone)}|${st.unset}`}</span>;
+    };
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    act(() => root.render(<Probe />));
+    expect(host.textContent).toBe("error|null|false");
+    act(() => root.unmount());
+    // a readable business zone needs no country: the same failed org read leaves it ready
+    h.zone = { isPending: false, isError: false, refetch: () => undefined, data: { businessTimeZone: "Europe/London" } };
+    const again = createRoot(host);
+    act(() => again.render(<Probe />));
+    expect(host.textContent).toBe("ready|Europe/London|false");
+    act(() => again.unmount());
+  });
   it("a failed REFRESH with a zone already read keeps that zone", () => {
     h.zone = { isPending: false, isError: true, refetch: () => undefined, data: { businessTimeZone: "Europe/London" } };
     h.org = { isPending: false, data: undefined };

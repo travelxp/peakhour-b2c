@@ -59,7 +59,7 @@ export function numberFormatHint(code: string | null): string {
   return `Show ${symbol}6,42,000 instead of ${symbol}642,000`;
 }
 
-function Field({ id, label, hint, error, children }: { id: string; label: string; hint?: string; error?: string; children: React.ReactNode }) {
+function Field({ id, label, hint, error, notice, children }: { id: string; label: string; hint?: string; error?: string; notice?: string | null; children: React.ReactNode }) {
   return (
     <div className="grid gap-1.5">
       <Label htmlFor={id}>{label}</Label>
@@ -71,6 +71,12 @@ function Field({ id, label, hint, error, children }: { id: string; label: string
       ) : hint ? (
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">
           {hint}
+        </p>
+      ) : null}
+      {/* the registration on file does not match the business (the api's own words, e.g. "Your GSTIN is for Maharashtra. Add the GSTIN for Karnataka."): said beside the number, not only on a failed save */}
+      {notice ? (
+        <p id={`${id}-notice`} role="status" data-slot="tax-notice" className="text-xs font-medium text-foreground">
+          {notice}
         </p>
       ) : null}
     </div>
@@ -138,6 +144,8 @@ export function GeneralForm({
   // ★NEVER THE BROWSER'S ZONE AS THE BUSINESS'S: with no zone in force the picker is empty and says so
   const savedZone = org.businessTimeZone?.timeZone ?? "";
   const zoneChosen = org.businessTimeZone?.chosen === true;
+  // ★A ZONE THAT COULD NOT BE READ IS AN ERROR WITH A RETRY, not "no zone" (which asks to pick one) and never the browser's
+  const zoneReadFailed = org.businessTimeZone?.error === true;
   const savedIndian = isIndianFormat(user?.preferences?.numberFormat);
   const zone = zoneEdit ?? savedZone;
   const indian = indianEdit ?? savedIndian;
@@ -313,14 +321,15 @@ export function GeneralForm({
               {rule && !taxId ? null : (
                 <Field
                   id={id("taxNumber")}
-                  label={taxId?.label ?? "Tax number"}
-                  hint={taxId ? `${taxId.hint} Used on invoices for ${businessName}.` : "Choose the country below to see which number applies."}
+                  label={taxId?.label ?? (v.country.trim() ? "VAT number" : "Tax number")}
+                  hint={taxId ? `${taxId.hint} Used on invoices for ${businessName}.` : v.country.trim() ? `Your VAT number, as it is written on your registration. Used on invoices for ${businessName}. Peakhour checks it when you save.` : "Choose the country below to see which number applies."}
                   error={errors.taxNumber}
+                  notice={org.invoiceDetails?.taxNotice ?? null}
                 >
                   <Input
                     id={id("taxNumber")}
                     value={v.taxNumber}
-                    disabled={ro || !rule}
+                    disabled={ro || (!rule && !v.country.trim())}
                     maxLength={40}
                     placeholder={taxId?.example}
                     autoCapitalize="characters"
@@ -423,12 +432,20 @@ export function GeneralForm({
               <Label htmlFor={`${uid}-zone`}>Time zone</Label>
               <TimeZoneCombobox id={`${uid}-zone`} ariaLabel="Time zone" value={zone} disabled={ro} onChange={(z) => setZoneEdit(z)} />
               {/* ★NO ZONE IN FORCE (none chosen, none from the store, no country default): ask for one, never fill in the browser's */}
-              {!savedZone && !zone ? (
+              {zoneReadFailed ? (
+                <p role="alert" data-slot="zone-error" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+                  We could not read your business time zone.
+                  <button type="button" className="underline underline-offset-2" onClick={() => void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === DASHBOARD_ORG_KEY })}>
+                    Try again
+                  </button>
+                </p>
+              ) : null}
+              {!savedZone && !zone && !zoneReadFailed ? (
                 <p role="status" data-slot="zone-pick" className="text-sm font-medium text-foreground">
                   Pick your business time zone
                 </p>
               ) : null}
-              <p className="text-xs text-muted-foreground">Search by city or country. Posts, reports and quiet hours follow this time.{org.businessTimeZone && !org.businessTimeZone.chosen ? " Worked out from your store until you choose one." : ""}</p>
+              <p className="text-xs text-muted-foreground">Search by city or country. Posts, reports and quiet hours follow this time.{org.businessTimeZone && !zoneReadFailed && !org.businessTimeZone.chosen ? " Worked out from your store until you choose one." : ""}</p>
             </div>
             <div className="grid gap-1.5">
               <p className="text-sm font-medium">Store currency</p>

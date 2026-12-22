@@ -34,7 +34,10 @@ export function useWhenZoneState(): WhenZoneState {
     retry: 1,
   });
   const orgQ = useDashboardOrg();
-  const retry = () => void q.refetch();
+  const retry = () => {
+    void q.refetch();
+    if (orgQ.isError) void orgQ.refetch();
+  };
   // ★NO BUSINESS, NOTHING TO WAIT FOR: the query is disabled (it would stay "pending" for ever), so say "ready, no zone" and let the page draw its own "pick a business" state.
   if (!business?._id) return { zone: null, status: "ready", unset: false, retry };
   const org = orgQ.data;
@@ -46,6 +49,8 @@ export function useWhenZoneState(): WhenZoneState {
   if (q.isPending) return { zone: null, status: "pending", unset: false, retry };
   // ★AND NOT WHILE THE COUNTRY IS STILL UNKNOWN when the business has no readable zone of its own: the country decides the default, and a guess made before it arrives would flip when it does
   if (!isReadableZone(q.data?.businessTimeZone) && orgQ.isPending) return { zone: null, status: "pending", unset: false, retry };
+  // ★THE ORG READ FAILED and the business holds no readable zone of its own: the country (the default) is unknown, so "no zone" would be a guess dressed as "unset". It is an ERROR, never unset.
+  if (!isReadableZone(q.data?.businessTimeZone) && orgQ.isError && !orgQ.data) return { zone: null, status: "error", unset: false, retry };
   const zone = resolveBusinessZone(q.data?.businessTimeZone, country);
   return { zone, status: "ready", unset: zone === null, retry };
 }
