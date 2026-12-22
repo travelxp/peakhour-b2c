@@ -9,6 +9,7 @@ import { BreakdownTable } from "@/components/console/breakdown-table";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { PriceButton } from "@/components/console/price-button";
+import { ItemGone } from "@/components/console/item-gone";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
@@ -230,6 +231,9 @@ export function Suggested({ plan, query }: { plan: PricingPlan; query: string })
             <EmptyState title="No products match your search" />
           ) : (
             <QueueSplit
+              strict
+              renderUnlisted={() => <ItemGone what="price test" />}
+              held={all}
               listLabel="Suggested price tests"
               items={proposals}
               itemKey={(p: PricingProposal) => p.sourceProductId}

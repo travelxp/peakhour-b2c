@@ -23,7 +23,7 @@ beforeEach(async () => {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => root.render(<InviteCard invites={[]} invitesFailed={false} onInvite={onInvite as never} onResend={vi.fn()} onRevoke={vi.fn()} resending={null} formatDate={(d) => d} emailId="em" />));
+  await act(async () => root.render(<InviteCard invites={[]} invitesFailed={false} onRetry={vi.fn()} onInvite={onInvite as never} onResend={vi.fn()} onRevoke={vi.fn()} resending={null} formatDate={(d) => d} emailId="em" />));
 });
 afterEach(() => {
   act(() => root.unmount());

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { ItemGone } from "@/components/console/item-gone";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
@@ -119,6 +120,9 @@ function Body({ scope }: { scope: PresenceScope }) {
         <EmptyState title="No request matches" text="Try another filter or clear the search." />
       ) : (
         <QueueSplit
+          strict
+          renderUnlisted={() => <ItemGone what="request" />}
+          held={rows}
           listLabel="Requests"
           items={shown}
           itemKey={(r) => r.c.id}
