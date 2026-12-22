@@ -25,6 +25,8 @@ export interface ComposeConflictItem {
 }
 export type ComposeConflicts = { state: "checked"; items: ComposeConflictItem[]; more?: number; ids?: string[] } | { state: "not_checked" };
 export interface ComposePrice {
+  /** false: the offer cannot be priced just now (approve answers 503 PRICE_UNAVAILABLE). */
+  available?: boolean;
   peaks: number | null;
   free: boolean;
   token: string | null;

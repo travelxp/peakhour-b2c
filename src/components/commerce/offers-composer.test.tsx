@@ -1298,4 +1298,55 @@ describe("OfferComposer", () => {
     expect(btn("Approve offer")).toBeUndefined();
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("15 Peaks");
   });
+
+  it("SO6 round 26: an unpriced preview and a 503 PRICE_UNAVAILABLE show the sentence and no Approve; a quote-error retry clears its line once the fresh quote is here; closing then plain failed is not sticky yet; a switch mid-approve keeps the session", async () => {
+    await openPreview({ ...preview, price: { ...preview.price, available: false, peaks: null, token: null } });
+    expect(container.querySelector("[data-slot=composer-unpriced]")!.textContent).toContain("We can't price this offer right now.");
+    expect(btn("Approve offer")!.disabled).toBe(true);
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PRICE_UNAVAILABLE", "We can't price this offer right now. Nothing was charged. Try again in a few minutes.", 503)));
+    expect(container.querySelector("[data-slot=composer-unpriced]")!.textContent).toContain("Nothing was charged.");
+    expect(btn("Approve offer")!.disabled).toBe(true);
+    // quote error on a retry: the line clears when the fresh quote arrives
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const o1 = await approveOnce();
+    await act(() => o1.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
+    expect(container.textContent).toContain("The price needs refreshing.");
+    const ro = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onSuccess: (a: unknown) => void };
+    await act(() => ro.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
+    expect(container.textContent).not.toContain("The price needs refreshing.");
+    // closing twice, then one plain failed read: not believed yet
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const o2 = await approveOnce();
+    await act(() => o2.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c3" } }));
+    h.polled = { offers: [{ campaignId: "c3", title: "x", state: "failed", closing: true }] };
+    await twoReads();
+    h.polled = { offers: [{ campaignId: "c3", title: "x", state: "failed" }] };
+    h.polledAt = 9e15 + 3;
+    await show();
+    expect(container.querySelector("[data-slot=composer-setup-failed]")).toBeNull();
+    // the card unmounting mid-approve does not abandon the session
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.abandon.mutate.mockClear();
+    h.polled = undefined;
+    await openPreview();
+    await approveOnce();
+    h.approve.isPending = true;
+    await show();
+    h.abandon.mutate.mockClear();
+    h.merchant = "m2";
+    await show();
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+  });
 });

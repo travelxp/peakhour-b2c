@@ -1,10 +1,13 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
+import { composeFailure } from "@/lib/api/commerce-offers-compose";
 import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
 import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type IdeaCheck, type OfferReach, type OffersData } from "@/lib/api/commerce-offers";
 
@@ -168,12 +171,34 @@ export function useComposeRefine() {
 }
 
 /** Approve: the only charge, under the signed quote the preview carried (`x-peaks-quote`), once per press (`Idempotency-Key`). Refreshes the lists when it has answered. */
+/** The approve answer for a card that is gone: a toast naming the Peaks and the outcome. */
+export function toastApproveAnswer(r: ComposeApproved) {
+  const peaks = r.charged === true && typeof r.peaks === "number" && r.peaks > 0 ? ` ${r.peaks} Peaks used.` : "";
+  const started = r.start ? r.start.approved === true : r.approved !== false;
+  if (started) toast.success(`Offer approved.${peaks} Check Offers › Running to see where it stands.`);
+  else toast.warning(`${r.start?.message ?? "The offer was saved but not started."}${peaks} Open Offers › Ideas waiting to finish it.`);
+}
+
 export function useComposeApprove() {
   const store = useActiveStore();
   const refresh = useRefreshAfterWrite();
+  // the card is gone (the store or business was switched mid-press): the answer still reaches the merchant, as a toast naming the Peaks and the outcome
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   return useMutation<ComposeApproved, Error, { sessionId: string; quoteToken: string | null; seenConflictIds: string[]; /** SO6: a retry reuses its own key so the press is one press */ actionKey?: Record<string, string> }>({
     mutationFn: ({ sessionId, quoteToken, seenConflictIds, actionKey }) =>
       api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...(actionKey ?? newActionKey()), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
+    onSuccess: (r) => {
+      if (!alive.current) toastApproveAnswer(r);
+    },
+    onError: (e) => {
+      if (!alive.current) toast.error(composeFailure(e));
+    },
     onSettled: refresh,
   });
 }
