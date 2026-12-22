@@ -48,7 +48,7 @@ export const openFeedback = (request?: RaiseRequest): void => {
   window.dispatchEvent(new CustomEvent<RaiseRequest>(OPEN_FEEDBACK_EVENT, { detail }));
 };
 
-/** Open the docked Ask Peakhour panel; `question` seeds the composer (it never sends by itself). */
+/** Open the docked Ask Peakhour panel; `question` is sent as the first question of a new conversation. */
 export const openAsk = (question?: string): void => {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent<{ question?: string }>(OPEN_ASK_EVENT, { detail: { question } }));

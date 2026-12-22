@@ -3,9 +3,8 @@ import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { LoadingState } from "@/components/console/page-states";
 import { WindowPicker } from "@/components/console/window-picker";
 import { AsksView } from "@/components/inbox/asks-view";
-import { AskYourInbox } from "@/components/whatsapp/ask-your-inbox";
 
-/** Inbox › What customers ask about: the topic queue (replaces the Insights tab), with "Ask your inbox" below it. */
+/** Inbox › What customers ask about: the topic queue (replaces the Insights tab). The old "Ask your inbox" box is retired: the Console's Ask replaces it. */
 export default function Page() {
   return (
     <PageShell width="wide">
@@ -17,9 +16,6 @@ export default function Page() {
       <Suspense fallback={<LoadingState shape="split" label="Loading what customers ask about" />}>
         <AsksView />
       </Suspense>
-      <section id="ask-your-inbox" aria-label="Ask your inbox" className="scroll-mt-24">
-        <AskYourInbox />
-      </section>
     </PageShell>
   );
 }

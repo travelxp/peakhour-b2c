@@ -95,6 +95,14 @@ export const deskTagsQuery = (biz: string) =>
 /** Every Insights read starts with this, so an answer or a dismissal can refresh them all. */
 export const INSIGHTS_KEY = "insights";
 
+/** Inbox > What customers ask about: the same read with the store-information topics listed too (`storeGaps=1`, the dashboard's own). Its own key, so the tab badge's read is not mixed with it. */
+export const asksQuery = (orgId: string | null, businessId: string | null, days = 30) =>
+  queryOptions({
+    queryKey: [INSIGHTS_KEY, orgId, businessId, days, "asks"],
+    queryFn: () => api.get<InsightsResponse>("/v1/insights", { days: String(days), storeGaps: "1" }),
+    retry: false,
+  });
+
 /** Inbox tab badge: what customers keep raising. The api scopes the read to the session's pinned org AND business. */
 export const insightsQuery = (orgId: string | null, businessId: string | null, days = 30) =>
   queryOptions({
