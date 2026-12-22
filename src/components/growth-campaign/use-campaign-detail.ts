@@ -208,6 +208,13 @@ export async function loadXAds(account: string, campaignId: string): Promise<Cam
   }
 }
 
+/** TikTok's ads as the page holds them: an ad TikTok gave no name (`named` false, `name` the "Ad" stand-in) is `unnamed`, so the Changes tab never shows "Ad: Ad". */
+export const tiktokAdRows = (listed: Array<{ id: string; name: string; named?: boolean; status?: string }>): CampaignDetail["ads"] =>
+  listed.map((a) => {
+    const base = { id: a.id, name: a.name, ...(a.named === false ? { unnamed: true as const } : {}) };
+    return a.status ? { ...base, status: a.status === "enable" ? "active" : a.status === "disable" ? "paused" : a.status } : { ...base, status: "unknown", statusUnknown: true as const };
+  });
+
 export async function loadTikTok(id: string): Promise<CampaignDetail | null> {
   const c = await tiktokAdsApi.getCampaign(id);
   // TikTok lists its ads through the api; a failed read says "not listed here", never "no ads".
@@ -218,7 +225,7 @@ export async function loadTikTok(id: string): Promise<CampaignDetail | null> {
     // The campaign's lifetime figure is shown only when the campaign has one; a daily-only campaign edits its daily budget.
     current: { name: c.name, dailyBudget: c.budget.daily, lifetimeBudget: c.budget.total, startDate: day(c.schedule.startsAt), ...momentOf(c.schedule.startsAt), endDate: day(c.schedule.endsAt) ?? null },
     spent: c.budget.spent,
-    ads: (listed ?? []).map((a) => (a.status ? { id: a.id, name: a.name, ...(a.named === false ? { unnamed: true as const } : {}), status: a.status === "enable" ? "active" : a.status === "disable" ? "paused" : a.status } : { id: a.id, name: a.name, ...(a.named === false ? { unnamed: true as const } : {}), status: "unknown", statusUnknown: true as const })),
+    ads: tiktokAdRows(listed ?? []),
     adsListed: listed !== null,
     adsMore: listedRes?.more === true ? true : undefined,
     stats: c.stats,

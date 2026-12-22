@@ -70,7 +70,7 @@ vi.mock("@/lib/api/google-ads", () => ({
 }));
 vi.mock("@/lib/api/campaign-edit", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/campaign-edit")>()),
-  campaignEditApi: { writable: async () => ({ channel: "google", settings: ["name"], editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => h.changes, undo: (...a: unknown[]) => h.undo(...a) },
+  campaignEditApi: { writable: async () => ({ channel: "google", settings: ["name"], editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => ({ entries: h.changes, more: false }), undo: (...a: unknown[]) => h.undo(...a) },
 }));
 
 const { CampaignEditScreen } = await import("./campaign-edit-screen");

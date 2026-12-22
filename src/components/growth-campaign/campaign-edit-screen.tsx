@@ -166,9 +166,9 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
   // The business's zone is unknown until it is read: no day is shown from a guessed zone, and the Changes tab's times wait for it.
   const zone = useBusinessZoneOrUnknown();
-  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, startMoment: detail.current.startMoment, log: changesLog.data, more: changesLog.data?.more, modifiedAt: detail.modifiedAt, known: changesLog.isSuccess && zone !== undefined, zone: zone ?? "UTC" });
+  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, startMoment: detail.current.startMoment, log: changesLog.data?.entries, more: changesLog.data?.more, modifiedAt: detail.modifiedAt, known: changesLog.isSuccess && zone !== undefined, zone: zone ?? "UTC" });
   const spentText = spentLine(detail.spent, detail.current.lifetimeBudget, money);
-  const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data), [fromPlan, changesLog.data]);
+  const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data?.entries), [fromPlan, changesLog.data?.entries]);
   const targetingEdits = Object.fromEntries(Object.entries(extras).filter(([k]) => k.startsWith(TARGETING_PREFIX)).map(([k, e]) => [k.slice(TARGETING_PREFIX.length), e.to]));
   const targetingChange = linkedinTargetingChange(audienceBase.rows, targetingEdits);
   const body = [
@@ -243,7 +243,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   });
 
   // A Google campaign Google never confirmed, or one with no ad account on file, has no settings and no ads Peakhour can read: those tabs are not drawn (the note says why).
-  const loggedChanges = changesLog.data?.length;
+  const loggedChanges = changesLog.data?.entries.length;
   const tabs = [
     { key: "overview", label: "Overview" },
     ...(detail.pauseOnly ? [] : [{ key: "settings", label: "Settings" }]),
@@ -576,7 +576,7 @@ function ExtraRow({ row, channel, campaignId, apiKey, audience, plan, currency, 
   // "What it was" is the newest change saved for this setting (the same changes list the Changes tab reads, one cache), and only without one the value the plan started it with.
   const log = useQuery({ queryKey: ["growth-campaign-changes", channel, campaignId], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(channel, campaignId) });
   // For one ad set, only the changes made on that ad set say what it was.
-  const logged = (log.data ?? []).filter((e) => !e.undone && (adSet ? e.adSetId === adSet.id : true)).map((e) => e.changes.find((c) => c.setting === apiKey)).find((c) => c !== undefined);
+  const logged = (log.data?.entries ?? []).filter((e) => !e.undone && (adSet ? e.adSetId === adSet.id : true)).map((e) => e.changes.find((c) => c.setting === apiKey)).find((c) => c !== undefined);
   // A LinkedIn audience row is one part of the campaign's single `targeting`: its value is read out of the audience the campaign holds, and "not set" is the row's own words.
   const inTargeting = apiKey === "targeting";
   const storeKey = adSet ? adSetExtraKey(adSet.id, storeKeyOf(row, apiKey)) : storeKeyOf(row, apiKey);
@@ -647,7 +647,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone }: { detail: C
   // Times are the business's own: until its zone is known there is nothing true to show, so the list keeps loading (no blank times, no "Can be undone until .").
   if (q.isPending || zone === undefined) return <LoadingState shape="list" label="Loading the changes" />;
   if (q.isError) return <ErrorState what="the changes" reason={q.error instanceof Error ? q.error.message : undefined} onRetry={() => void q.refetch()} />;
-  const list = q.data;
+  const list = q.data.entries;
   // The business's own day and hour, never the browser's.
   const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone });
   // An ad the channel listed with no name comes back as the placeholder "Ad": that is not a name.

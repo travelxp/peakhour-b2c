@@ -34,7 +34,7 @@ vi.mock("@/lib/api/x-ads", () => ({ xAdsApi: { setCampaignStatus: async () => un
 vi.mock("@/lib/api/tiktok-ads", () => ({ tiktokAdsApi: { setStatus: async () => undefined, setAdStatus: (...a: unknown[]) => h.tiktokSetAd(...a) } }));
 vi.mock("@/lib/api/campaign-edit", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/campaign-edit")>()),
-  campaignEditApi: { writable: async () => ({ channel: "x", settings: [], editable: true }), save: async () => ({}), changes: async () => [], undo: async () => ({}) },
+  campaignEditApi: { writable: async () => ({ channel: "x", settings: [], editable: true }), save: async () => ({}), changes: async () => ({ entries: [], more: false }), undo: async () => ({}) },
 }));
 
 const { CampaignEditScreen } = await import("./campaign-edit-screen");

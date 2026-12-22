@@ -111,8 +111,8 @@ function todayIn(zone: string, now: Date): string | undefined {
  *   - the channel reported when the campaign last changed (`modifiedAt`: Meta's updated_time) and the entry is at least that new (a small allowance for the two clocks), or
  *   - the channel reports none (Google, TikTok's page read, X, LinkedIn) and that entry is the ONLY status change in a complete log (`more` false).
  * Otherwise just the word: never a guessed day, and no start date in its place. `more` (the api holds older changes than it sent) only stops the start-date fallback below, because
- * "no status change on this page" does not mean none ever happened. With no status change logged at all, a running campaign says "running since <its start>" when the channel
- * gave one that is not in the future.
+ * "no status change on this page" does not mean none ever happened. With no status change logged at all, a running campaign says "running since <its start>" only when the channel gave a start that is not in the future AND reported a
+ * last-change time that is not after it; otherwise just "running".
  */
 export function statusLine(args: { status: string; startDate?: string; /** A start that is a moment (X, TikTok, LinkedIn): kept whole and put on the business's day, never cut to a UTC date. */ startMoment?: string; log?: readonly ChangeEntry[]; /** The api holds older changes than it sent. */ more?: boolean; /** When the channel says the campaign last changed (any change), as a moment: a logged day is shown only if the entry is at least this new. */ modifiedAt?: string; /** The log was read (not loading, not failed): a log that is not known says only the status word. */ known: boolean; zone: string; now?: Date }): string {
   const word = statusWord(args.status) ?? "";
@@ -129,15 +129,21 @@ export function statusLine(args: { status: string; startDate?: string; /** A sta
   if (args.more) return text;
   // A pause or resume is logged but it is not the latest thing that happened: the day is unknown.
   if (newest) return text;
+  // ★A START DATE IS NOT WHEN IT LAST CHANGED. With no logged status change, "since <start>" is said only when the channel reports its own last-change time and that is not after the start:
+  // then nothing has changed the campaign since it began. Without that (no `modifiedAt`, or one later than the start) the header says just "running", never a day.
+  const modified = args.modifiedAt ? Date.parse(args.modifiedAt) : Number.NaN;
+  if (Number.isNaN(modified)) return text;
   if (args.startMoment) {
     const at = new Date(args.startMoment);
-    const shown = !Number.isNaN(at.getTime()) && at.getTime() <= now.getTime() ? dayWords(args.startMoment, args.zone, now) : undefined;
+    const shown = !Number.isNaN(at.getTime()) && at.getTime() <= now.getTime() && modified <= at.getTime() ? dayWords(args.startMoment, args.zone, now) : undefined;
     return shown ? `running since ${shown}` : "running";
   }
   // The channel's start date is a calendar day with no zone: it is read as that day, never shifted by one, and a day still ahead is not "since".
   const start = args.startDate?.slice(0, 10);
   const today = todayIn(args.zone, now);
-  const day = start && (today === undefined || start <= today) ? dayWords(`${start}T12:00:00Z`, "UTC", now, args.zone) : undefined;
+  // A day-only start covers the whole of that day in the business's zone: the last change must fall on that day or before it.
+  const modifiedDay = todayIn(args.zone, new Date(modified));
+  const day = start && (today === undefined || start <= today) && modifiedDay !== undefined && modifiedDay <= start ? dayWords(`${start}T12:00:00Z`, "UTC", now, args.zone) : undefined;
   return day ? `running since ${day}` : "running";
 }
 
@@ -176,9 +182,10 @@ export function actionRows(entry: Pick<ChangeEntry, "changes">, nameOf: (id: str
       const name = c.subject.name?.trim() || nameOf(c.subject.id);
       if (name) rows.push({ label: "Ad", value: name });
     }
+    // Meta's ad set is an "Ad set"; X's line item is its "Ad group" (each channel's own word).
     if (c.subject?.kind === "ad_set" || c.subject?.kind === "line_item") {
       const name = c.subject.name?.trim();
-      if (name) rows.push({ label: "Ad group", value: name });
+      if (name) rows.push({ label: c.subject.kind === "ad_set" ? "Ad set" : "Ad group", value: name });
     }
     if (c.subject?.kind === "keyword") {
       const name = c.subject.name?.trim();

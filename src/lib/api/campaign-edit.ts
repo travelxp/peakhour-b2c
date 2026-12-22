@@ -42,8 +42,8 @@ export interface ChangeEntryValue {
   /** An action row: the ad, campaign or keyword it was about (its name when the api knew it). */
   subject?: { kind: "ad" | "ad_set" | "line_item" | "campaign" | "keyword"; id: string; name?: string };
 }
-/** The Changes list the api sent, with whether older changes exist than it sent. */
-export type ChangeList = ChangeEntry[] & { more?: boolean };
+/** The Changes list the api sent: the newest entries, and whether older changes exist than it sent. */
+export interface ChangeList { entries: ChangeEntry[]; more: boolean }
 
 export interface ChangeEntry {
   id: string;
@@ -71,7 +71,7 @@ export const campaignEditApi = {
   writable: (channel: SettingsChannelKey) => api.get<{ channel: string; settings: string[]; editable: boolean }>(`${BASE}/${encodeURIComponent(channel)}/settings`),
   save: (channel: SettingsChannelKey, id: string, input: SaveInput) => api.post<EditSaved>(path(channel, id, "/edit"), input),
   /** The newest changes; `more` is true when older ones exist than the api sends (so the tab says "50+" only then, from the api's own limit). */
-  changes: (channel: SettingsChannelKey, id: string): Promise<ChangeList> => api.get<{ changes: ChangeEntry[]; more?: boolean }>(path(channel, id, "/changes")).then((r) => Object.assign(r.changes ?? [], { more: r.more === true })),
+  changes: (channel: SettingsChannelKey, id: string): Promise<ChangeList> => api.get<{ changes: ChangeEntry[]; more?: boolean }>(path(channel, id, "/changes")).then((r): ChangeList => ({ entries: r.changes ?? [], more: r.more === true })),
   undo: (channel: SettingsChannelKey, id: string, changeId: string) => api.post<EditSaved>(path(channel, id, `/changes/${encodeURIComponent(changeId)}/undo`), {}),
 };
 

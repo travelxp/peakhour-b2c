@@ -27,7 +27,7 @@ vi.mock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: {} }));
 vi.mock("@/lib/api/x-ads", () => ({ xAdsApi: {} }));
 vi.mock("@/lib/api/tiktok-ads", () => ({ tiktokAdsApi: {} }));
 vi.mock("sonner", () => ({ toast: { success: () => {}, error: () => {} } }));
-vi.mock("@/lib/api/campaign-edit", async (orig) => ({ ...(await orig<typeof import("@/lib/api/campaign-edit")>()), campaignEditApi: { writable: async () => ({ channel: "meta", settings: ["name", "adsetDailyBudget", "bidAmount"], editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => h.changes, undo: async () => ({}) } }));
+vi.mock("@/lib/api/campaign-edit", async (orig) => ({ ...(await orig<typeof import("@/lib/api/campaign-edit")>()), campaignEditApi: { writable: async () => ({ channel: "meta", settings: ["name", "adsetDailyBudget", "bidAmount"], editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => ({ entries: h.changes, more: false }), undo: async () => ({}) } }));
 
 const { CampaignEditScreen } = await import("./campaign-edit-screen");
 let root: Root | undefined;

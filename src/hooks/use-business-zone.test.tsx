@@ -3,7 +3,7 @@ import * as React from "react";
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -15,7 +15,7 @@ const { useBusinessZoneOrUnknown } = await import("./use-business-zone");
 
 /** Mounts the hook and records what it returned on each render. */
 async function mount() {
-  // The app's own client keeps the default retry of 3; the hook sets its own, which is what is under test.
+  // The app's own client keeps the default retry of 3: the hook does not change the shared query's retry (Inbox and Create keep theirs), it decides locally.
   const client = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 20 } } });
   const seen: Array<string | undefined> = [];
   function Probe() {
@@ -47,7 +47,7 @@ describe("useBusinessZoneOrUnknown", () => {
     expect(seen.at(-1)).toBe("Asia/Tokyo");
     root.unmount();
   });
-  it("★a read that fails does not keep the page waiting: after its first failed try the held zone is used, and only ONE retry is made", async () => {
+  it("★a read that fails does not keep the page waiting: after its first failed try the held zone is used, with the shared retry left alone", async () => {
     h.get.mockReset();
     h.get.mockImplementation(async () => {
       throw new Error("503");
@@ -56,7 +56,25 @@ describe("useBusinessZoneOrUnknown", () => {
     expect(seen[0]).toBeUndefined();
     await settle(400);
     expect(typeof seen.at(-1)).toBe("string");
-    expect(h.get.mock.calls.length).toBe(2);
+    // From the first failed try on, never unknown again while it retries.
+    expect(seen.slice(seen.findIndex((z) => typeof z === "string")).every((z) => typeof z === "string")).toBe(true);
+    // The client's own retry (3) is still the query's: the hook did not shorten it.
+    expect(h.get.mock.calls.length).toBeGreaterThan(2);
     root.unmount();
+  });
+  it("★offline (the read is paused, no try running) the held zone is used at once, not unknown for ever", async () => {
+    h.get.mockReset();
+    h.get.mockResolvedValue({ hoursTimeZone: "Asia/Tokyo", businessTimeZone: "Asia/Tokyo" });
+    onlineManager.setOnline(false);
+    try {
+      const { seen, root } = await mount();
+      await settle(50);
+      expect(typeof seen.at(-1)).toBe("string");
+      expect(seen.every((z) => typeof z === "string")).toBe(true);
+      expect(h.get).not.toHaveBeenCalled();
+      root.unmount();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 });

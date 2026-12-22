@@ -20,11 +20,10 @@ export function useBusinessZoneOrUnknown(): string | undefined {
     queryFn: () => api.get<TeamZoneResponse>("/v1/inbox-desk/team-zone"),
     enabled,
     staleTime: 30_000,
-    // One retry, not the default three: a failed read must not keep a page waiting for the held zone for about 7 seconds.
-    retry: 1,
   });
-  // Pending only while the FIRST try has not failed: after a failed try the read counts as failed and the held zone is used (the retry may still bring the real one).
-  if (enabled && q.isPending && q.failureCount === 0) return undefined;
+  // ★UNKNOWN ONLY WHILE A FIRST TRY IS ACTUALLY RUNNING. The query's own settings are shared (Inbox and Create keep their retries), so this page decides locally: after a failed try
+  // (the retry may still bring the real zone), or while the read is paused (the device is offline), or when there is no business, the held zone is used.
+  if (enabled && q.isPending && q.fetchStatus === "fetching" && q.failureCount === 0) return undefined;
   return (q.data ? teamZoneFrom(q.data.hoursTimeZone, q.data.businessTimeZone) : null) ?? teamTimeZone();
 }
 

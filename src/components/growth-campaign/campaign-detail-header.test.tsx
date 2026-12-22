@@ -74,6 +74,8 @@ async function mount() {
 const text = () => document.body.textContent ?? "";
 const tabs = () => [...document.querySelectorAll("[data-slot=tabs] li")].map((l) => l.textContent);
 const LIVE = { id: "g9", name: "Search cardamom", status: "paused", adAccountId: "123", platformCampaignId: "777", currency: "INR", budget: { spent: 18500 }, createdAt: "2026-11-20" };
+/** What the api's changes call answers: the newest entries and whether older ones exist. */
+const list = (entries: unknown[], more = false) => ({ entries, more });
 const log = (over: Record<string, unknown>) => ({ id: "c1", source: "person", kind: "action", at: "2026-12-03T20:00:00Z", mine: true, changes: [], relearn: false, partial: false, undone: false, undoable: false, ...over });
 
 beforeAll(() => { HTMLElement.prototype.showPopover ??= function () {}; HTMLElement.prototype.hidePopover ??= function () {}; Element.prototype.getAnimations ??= () => []; });
@@ -83,23 +85,23 @@ beforeEach(() => {
   h.getSettings.mockReset().mockResolvedValue({ settings: { name: "Search cardamom", channelType: "SEARCH", startDate: "2026-11-20", budget: { amount: 500, currencyCode: "INR" } } });
   h.getAdGroups.mockReset().mockResolvedValue({ adGroups: [], ads: [{ id: "1~2", adGroupId: "1", headlines: ["Alleppey green cardamom"], status: "ENABLED", finalUrls: [] }, { id: "1~3", adGroupId: "1", headlines: ["Buy cardamom online"], status: "PAUSED", finalUrls: [] }] });
   h.getBidding.mockReset().mockResolvedValue({ bidding: null });
-  h.changes.mockReset().mockResolvedValue([]);
+  h.changes.mockReset().mockResolvedValue(list([]));
 });
 afterEach(() => { act(() => root?.unmount()); document.body.replaceChildren(); root = undefined; });
 
 describe("a campaign's page header and tabs", () => {
   it("★the Google tab is named Google Ads and counts its ads; Changes counts the log; zero is not drawn", async () => {
-    h.changes.mockResolvedValue([log({ id: "a", changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED" }] }), log({ id: "b", changes: [{ setting: "adStatus", label: "Turned on an ad", to: "ENABLED" }] })]);
+    h.changes.mockResolvedValue(list([log({ id: "a", changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED" }] }), log({ id: "b", changes: [{ setting: "adStatus", label: "Turned on an ad", to: "ENABLED" }] })]));
     await mount();
     expect(tabs()).toEqual(["Overview", "Settings", "Google Ads 2", "Changes 2"]);
-    h.changes.mockResolvedValue([]);
+    h.changes.mockResolvedValue(list([]));
     act(() => root?.unmount()); document.body.replaceChildren();
     await mount();
     expect(tabs()).toEqual(["Overview", "Settings", "Google Ads 2", "Changes"]);
   });
 
   it("★Changes says N+ only when the api says older changes exist, never from a hard-coded count", async () => {
-    const many = (n: number, more: boolean) => Object.assign(Array.from({ length: n }, (_, i) => log({ id: `m${i}`, changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED" }] })), { more });
+    const many = (n: number, more: boolean) => list(Array.from({ length: n }, (_, i) => log({ id: `m${i}`, changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED" }] })), more);
     h.changes.mockResolvedValue(many(50, false));
     await mount();
     expect(tabs()).toContain("Changes 50");
@@ -111,7 +113,7 @@ describe("a campaign's page header and tabs", () => {
 
   it("★while the business zone is loading there is no day in the header and the Changes tab keeps loading", async () => {
     h.zone = undefined;
-    h.changes.mockResolvedValue([log({ changes: [{ setting: "campaignStatus", label: "Paused the campaign", from: "active", to: "paused", subject: { kind: "campaign", id: "g9" } }] })]);
+    h.changes.mockResolvedValue(list([log({ changes: [{ setting: "campaignStatus", label: "Paused the campaign", from: "active", to: "paused", subject: { kind: "campaign", id: "g9" } }] })]));
     await mount();
     expect(text()).not.toMatch(/paused \d/);
     act(() => root?.unmount()); document.body.replaceChildren();
@@ -131,7 +133,7 @@ describe("a campaign's page header and tabs", () => {
   });
 
   it("★a paused campaign says the day it was paused, in the business's zone, and what it spent of its total budget", async () => {
-    h.changes.mockResolvedValue([log({ changes: [{ setting: "campaignStatus", label: "Paused the campaign", from: "active", to: "paused", subject: { kind: "campaign", id: "g9" } }] })]);
+    h.changes.mockResolvedValue(list([log({ changes: [{ setting: "campaignStatus", label: "Paused the campaign", from: "active", to: "paused", subject: { kind: "campaign", id: "g9" } }] })]));
     await mount();
     expect(text()).toContain("paused 4 Dec");
     expect(text()).toContain("₹18,500 spent");
@@ -155,7 +157,7 @@ describe("a campaign's page header and tabs", () => {
 describe("the Changes tab names what an action was", () => {
   it("★an ad pause reads who, which ad, and Running to Paused", async () => {
     h.tab = "changes";
-    h.changes.mockResolvedValue([log({ changes: [{ setting: "adStatus", label: "Paused an ad", from: "ENABLED", to: "PAUSED", subject: { kind: "ad", id: "1~2" } }] })]);
+    h.changes.mockResolvedValue(list([log({ changes: [{ setting: "adStatus", label: "Paused an ad", from: "ENABLED", to: "PAUSED", subject: { kind: "ad", id: "1~2" } }] })]));
     await mount();
     expect(text()).toContain("You paused an ad");
     expect(text()).toContain("Ad: Alleppey green cardamom");
@@ -165,7 +167,7 @@ describe("the Changes tab names what an action was", () => {
   });
   it("an action with no ad name known shows its status only", async () => {
     h.tab = "changes";
-    h.changes.mockResolvedValue([log({ changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED", subject: { kind: "ad", id: "9~9" } }] })]);
+    h.changes.mockResolvedValue(list([log({ changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED", subject: { kind: "ad", id: "9~9" } }] })]));
     await mount();
     expect(text()).toContain("Status: Paused");
     expect(text()).not.toContain("Ad:");
@@ -173,7 +175,7 @@ describe("the Changes tab names what an action was", () => {
   it("an ad the channel listed with no name (the placeholder \"Ad\") is not named in the entry", async () => {
     h.tab = "changes";
     h.getAdGroups.mockResolvedValue({ adGroups: [], ads: [{ id: "1~2", adGroupId: "1", headlines: [], status: "ENABLED", finalUrls: [] }] });
-    h.changes.mockResolvedValue([log({ changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED", subject: { kind: "ad", id: "1~2" } }] })]);
+    h.changes.mockResolvedValue(list([log({ changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED", subject: { kind: "ad", id: "1~2" } }] })]));
     await mount();
     expect(text()).toContain("Status: Paused");
     expect(text()).not.toContain("Ad: Ad"); // rows run together in textContent ("Ad: AdStatus: Paused"), so a word boundary would never see it

@@ -39,22 +39,35 @@ describe("statusLine", () => {
   it("★paused on the channel after a logged resume names no day: the resume is not when it was paused", () => {
     expect(statusLine({ known: true, status: "paused", log: [log("active", "2026-12-05T09:00:00Z")], zone: "UTC" })).toBe("paused");
   });
+  it("★★with nothing logged, \"since <start>\" needs the channel's own last-change time to be no later than the start; without it the header says just running", () => {
+    const base = { known: true, status: "active", startDate: "2026-11-20", log: [] as never[], zone: "UTC", now: NOW } as const;
+    expect(statusLine({ ...base })).toBe("running");
+    expect(statusLine({ ...base, modifiedAt: "2026-11-19T10:00:00Z" })).toBe("running since 20 Nov");
+    // Changed on the start day itself still counts (the whole day is the start); changed after it does not.
+    expect(statusLine({ ...base, modifiedAt: "2026-11-20T23:00:00Z" })).toBe("running since 20 Nov");
+    expect(statusLine({ ...base, modifiedAt: "2026-11-21T00:30:00Z" })).toBe("running");
+    const moment = { known: true, status: "active", startMoment: "2026-11-20T18:30:00Z", zone: "UTC", now: NOW } as const;
+    expect(statusLine({ ...moment })).toBe("running");
+    expect(statusLine({ ...moment, modifiedAt: "2026-11-20T18:30:00Z" })).toBe("running since 20 Nov");
+    expect(statusLine({ ...moment, modifiedAt: "2026-11-20T18:31:00Z" })).toBe("running");
+    expect(statusLine({ ...moment, modifiedAt: "not a date" })).toBe("running");
+  });
   it("★a logged resume after the start date is the day it has been running since; the newest of several wins", () => {
     const l = [log("active", "2026-12-05T09:00:00Z"), log("active", "2026-12-10T09:00:00Z")];
     expect(statusLine({ known: true, modifiedAt: "2026-11-01T00:00:00Z", status: "active", startDate: "2026-11-20", log: l, zone: "UTC", now: NOW })).toBe("running since 10 Dec");
-    expect(statusLine({ known: true, status: "active", startDate: "2026-11-20", log: [], zone: "UTC", now: NOW })).toBe("running since 20 Nov");
+    expect(statusLine({ known: true, modifiedAt: "2026-11-01T00:00:00Z", status: "active", startDate: "2026-11-20", log: [], zone: "UTC", now: NOW })).toBe("running since 20 Nov");
   });
   it("★a channel's own word (ENABLED, disable) is read as the same status the log used", () => {
     expect(statusLine({ known: true, status: "enabled", log: [log("active", "2026-12-05T09:00:00Z")], zone: "UTC", now: NOW })).toBe("running since 5 Dec");
     expect(statusLine({ known: true, status: "disable", log: pausedLog, zone: "UTC" })).toBe("paused 3 Dec");
-    expect(statusLine({ known: true, status: "ENABLE", startDate: "2026-11-20", zone: "UTC", now: NOW })).toBe("running since 20 Nov");
+    expect(statusLine({ known: true, modifiedAt: "2026-11-01T00:00:00Z", status: "ENABLE", startDate: "2026-11-20", zone: "UTC", now: NOW })).toBe("running since 20 Nov");
   });
   it("★a start date still ahead is not 'since': it is just running", () => {
     expect(statusLine({ known: true, status: "active", startDate: "2027-01-05", zone: "UTC", now: NOW })).toBe("running");
   });
   it("running says since its start day, read as that calendar day in every zone", () => {
-    expect(statusLine({ known: true, status: "active", startDate: "2026-11-20", zone: "Pacific/Auckland", now: NOW })).toBe("running since 20 Nov");
-    expect(statusLine({ known: true, status: "active", startDate: "2026-11-20", zone: "America/Los_Angeles", now: NOW })).toBe("running since 20 Nov");
+    expect(statusLine({ known: true, modifiedAt: "2026-11-01T00:00:00Z", status: "active", startDate: "2026-11-20", zone: "Pacific/Auckland", now: NOW })).toBe("running since 20 Nov");
+    expect(statusLine({ known: true, modifiedAt: "2026-11-01T00:00:00Z", status: "active", startDate: "2026-11-20", zone: "America/Los_Angeles", now: NOW })).toBe("running since 20 Nov");
   });
   it("running with no start date and no log is just running", () => {
     expect(statusLine({ known: true, status: "active", zone: "UTC" })).toBe("running");
@@ -108,8 +121,8 @@ describe("CAMPDET round 2: the header day", () => {
   });
   it("★a start that is a moment is put on the business's day: 18:30Z is the next day in India", () => {
     const NOW = new Date("2026-12-22T10:00:00Z");
-    expect(statusLine({ known: true, status: "active", startMoment: "2026-11-20T18:30:00Z", zone: "Asia/Kolkata", now: NOW })).toBe("running since 21 Nov");
-    expect(statusLine({ known: true, status: "active", startMoment: "2026-11-20T18:30:00Z", zone: "America/New_York", now: NOW })).toBe("running since 20 Nov");
+    expect(statusLine({ known: true, modifiedAt: "2026-11-01T00:00:00Z", status: "active", startMoment: "2026-11-20T18:30:00Z", zone: "Asia/Kolkata", now: NOW })).toBe("running since 21 Nov");
+    expect(statusLine({ known: true, modifiedAt: "2026-11-01T00:00:00Z", status: "active", startMoment: "2026-11-20T18:30:00Z", zone: "America/New_York", now: NOW })).toBe("running since 20 Nov");
     expect(statusLine({ known: true, status: "active", startMoment: "2027-01-01T00:00:00Z", zone: "UTC", now: NOW })).toBe("running");
   });
   it("a status word the channel gives in its own form reads plainly", () => {
@@ -195,7 +208,7 @@ describe("CAMPDET round 6: the year, when it is not this year", () => {
   });
   it("★a status line a year later says which year", () => {
     expect(statusLine({ known: true, status: "paused", log: [entry({ at: "2025-12-21T10:00:00Z", changes: [{ setting: "campaignStatus", label: "x", to: "paused" }] })], zone: "UTC", now: NOW })).toBe("paused 21 Dec 2025");
-    expect(statusLine({ known: true, status: "active", startDate: "2025-11-20", zone: "UTC", now: NOW })).toBe("running since 20 Nov 2025");
+    expect(statusLine({ known: true, modifiedAt: "2025-11-01T00:00:00Z", status: "active", startDate: "2025-11-20", zone: "UTC", now: NOW })).toBe("running since 20 Nov 2025");
   });
 });
 
@@ -224,7 +237,7 @@ describe("CAMPDET round 7: a logged day is shown only when it can be confirmed",
     expect(canResume("draft")).toBe(true);
   });
   it("★an ad group's change names the ad group, in the merchant's status words", () => {
-    const e = entry({ changes: [{ setting: "adSetStatus", label: "Paused an ad group", from: "ACTIVE", to: "PAUSED", subject: { kind: "ad_set", id: "7", name: "Autumn set" } }, { setting: "lineItemStatus", label: "Paused an ad group", from: "ACTIVE", to: "PAUSED", subject: { kind: "line_item", id: "li1", name: "Spring audience" } }] });
-    expect(actionRows(e, () => undefined)).toEqual([{ label: "Ad group", value: "Autumn set" }, { label: "Status", value: "Running to Paused" }, { label: "Ad group", value: "Spring audience" }, { label: "Status", value: "Running to Paused" }]);
+    const e = entry({ changes: [{ setting: "adSetStatus", label: "Paused an ad set", from: "ACTIVE", to: "PAUSED", subject: { kind: "ad_set", id: "7", name: "Autumn set" } }, { setting: "lineItemStatus", label: "Paused an ad group", from: "ACTIVE", to: "PAUSED", subject: { kind: "line_item", id: "li1", name: "Spring audience" } }] });
+    expect(actionRows(e, () => undefined)).toEqual([{ label: "Ad set", value: "Autumn set" }, { label: "Status", value: "Running to Paused" }, { label: "Ad group", value: "Spring audience" }, { label: "Status", value: "Running to Paused" }]);
   });
 });
