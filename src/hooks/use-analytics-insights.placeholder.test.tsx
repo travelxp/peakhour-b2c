@@ -13,7 +13,6 @@ const { useAnalyticsInsights, onlyCompareChanged } = await import("./use-analyti
 
 let container: HTMLDivElement;
 let root: Root;
-let seen: unknown;
 beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -30,11 +29,12 @@ afterEach(() => {
 
 function Probe({ opts }: { opts: { windowDays?: number; compare?: boolean } }) {
   const q = useAnalyticsInsights(undefined, true, opts);
-  seen = q.data;
-  return null;
+  // the figure is drawn, so the test reads the DOM (nothing is assigned to an outer variable during render)
+  return <p data-testid="figure">{q.data ? String((q.data as unknown as { marker: string }).marker) : "none"}</p>;
 }
 let qc: QueryClient;
 const mount = (opts: { windowDays?: number; compare?: boolean }) => act(() => root.render(<QueryClientProvider client={qc}><Probe opts={opts} /></QueryClientProvider>));
+const shown = () => container.querySelector('[data-testid="figure"]')?.textContent;
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 
 describe("analytics insights placeholder", () => {
@@ -49,23 +49,23 @@ describe("analytics insights placeholder", () => {
     h.get.mockResolvedValueOnce({ connected: true, marker: "A-plain" });
     mount({ windowDays: 28, compare: false });
     await settle();
-    expect(seen).toMatchObject({ marker: "A-plain" });
+    expect(shown()).toBe("A-plain");
     h.get.mockReturnValueOnce(new Promise(() => {}));
     mount({ windowDays: 28, compare: true });
     await settle();
-    expect(seen).toMatchObject({ marker: "A-plain" });
+    expect(shown()).toBe("A-plain");
   });
 
   it("a business switch shows none of the old business's figures while the new read loads", async () => {
     h.get.mockResolvedValueOnce({ connected: true, marker: "biz-a-figures" });
     mount({ windowDays: 28, compare: true });
     await settle();
-    expect(seen).toMatchObject({ marker: "biz-a-figures" });
+    expect(shown()).toBe("biz-a-figures");
     h.business = "biz-b";
     h.get.mockReturnValueOnce(new Promise(() => {}));
     mount({ windowDays: 28, compare: true });
     await settle();
-    expect(seen).toBeUndefined();
+    expect(shown()).toBe("none");
   });
 
   it("a window switch shows none of the old window's figures either", async () => {
@@ -75,6 +75,6 @@ describe("analytics insights placeholder", () => {
     h.get.mockReturnValueOnce(new Promise(() => {}));
     mount({ windowDays: 7, compare: true });
     await settle();
-    expect(seen).toBeUndefined();
+    expect(shown()).toBe("none");
   });
 });
