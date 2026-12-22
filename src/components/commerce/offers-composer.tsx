@@ -231,6 +231,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const [phase, setPhase] = useState<null | "retry" | "setup" | "failed">(null);
   const [paid, setPaid] = useState(false);
   const before = useRef<Set<string> | null>(null);
+  const campaignId = useRef<string | null>(null);
   const known = useOffers().data;
   const polled = useOffersWhileSettingUp(phase === "setup").data;
   const price = preview.price;
@@ -253,7 +254,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   }, [expiresAt]);
   const lapsed = quoteLapsed(price, now);
 
-  const mine = phase === "setup" && polled ? polled.offers.find((o) => o.title === preview.title && !before.current?.has(o.campaignId) && ["live", "scheduled", "failed"].includes(o.state)) : undefined;
+  const mine = phase === "setup" && polled ? polled.offers.find((o) => (campaignId.current ? o.campaignId === campaignId.current : o.title === preview.title && !before.current?.has(o.campaignId)) && ["live", "scheduled", "failed"].includes(o.state)) : undefined;
   const shownPhase = mine?.state === "failed" ? "failed" : phase;
   const settledState = mine && mine.state !== "failed" ? mine.state : null;
   useEffect(() => {
@@ -275,6 +276,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           const status = r.start?.status ?? "pending";
           if (alreadyPaid(r)) setPaid(true);
           if (started && startedPending(r)) {
+            campaignId.current = r.start?.campaignId ?? null;
             before.current = new Set((known?.offers ?? []).filter((o) => o.title === preview.title).map((o) => o.campaignId));
             setPhase("setup");
             return;

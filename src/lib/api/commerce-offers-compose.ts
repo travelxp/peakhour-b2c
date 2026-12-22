@@ -95,7 +95,7 @@ export interface ComposeApproved {
    * stands (`pending`: waiting for your OK; `approved`: approved but not set up, see Promotions; `rejected`, `expired`). `starting`: another press is starting it right now.
    * `codesPending`: the discount is still being created, so its codes are not known yet. Absent on an older api.
    */
-  start?: { approved?: boolean; message?: string; status?: "pending" | "approved" | "rejected" | "expired"; starting?: boolean; codesPending?: boolean; /** SO6: the session's charge was taken (first press, and every resume). Never a price on the retry once true. */ charged?: boolean; shipPending?: boolean };
+  start?: { approved?: boolean; message?: string; status?: "pending" | "approved" | "rejected" | "expired"; starting?: boolean; codesPending?: boolean; /** SO6: the session's charge was taken (first press, and every resume). Never a price on the retry once true. */ charged?: boolean; shipPending?: boolean; /** SO6: the offer this start created; the Live rule matches the polled offer by it. */ campaignId?: string };
   /** A retry that finished an offer written earlier: nothing was charged by this press. */
   alreadySaved?: boolean;
 }

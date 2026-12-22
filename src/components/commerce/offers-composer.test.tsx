@@ -183,14 +183,18 @@ describe("OfferComposer", () => {
   it("SO6: a start still being set up says Setting up in Shopify and is Live only when the offer state is live", async () => {
     await openPreview();
     const opts = await approveOnce();
-    await act(() => opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true, charged: true, codesPending: true } }));
+    await act(() => opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true, charged: true, shipPending: true, campaignId: "c2" } }));
     expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Setting up in Shopify…");
     expect(container.textContent).not.toMatch(/\bLive\b/);
     expect(toast.success).not.toHaveBeenLastCalledWith(expect.stringContaining("live"));
     h.polled = { offers: [{ campaignId: "c1", title: "20% off winter coats", state: "pending" }] };
     await show();
     expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+    // a same-title offer with another id is not this one
     h.polled = { offers: [{ campaignId: "c1", title: "20% off winter coats", state: "live" }] };
+    await show();
+    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+    h.polled = { offers: [{ campaignId: "c1", title: "20% off winter coats", state: "live" }, { campaignId: "c2", title: "20% off winter coats", state: "live" }] };
     await show();
     expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
   });
