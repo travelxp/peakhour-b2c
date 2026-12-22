@@ -4,16 +4,23 @@ import { describe, expect, it, vi } from "vitest";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
 
-const h = vi.hoisted(() => ({ replace: vi.fn(), query: "text=Hello&label=Idea", onBatch: undefined as undefined | ((id: string | null) => void), step: undefined as undefined | { channel: string | null; item: string | null; onItem: (id: string | null) => void; onNew: () => void }, channel: undefined as string | null | undefined }));
+const h = vi.hoisted(() => ({ replace: vi.fn(), query: "text=Hello&label=Idea", onBatch: undefined as undefined | ((id: string | null, o?: { keepDrafts?: boolean }) => void), seedText: "" as string, link: undefined as undefined | { id: string; onSeed: (s: { text: string; channel: string | null; title: string }) => void; onBatch: (id: string) => void }, step: undefined as undefined | { channel: string | null; item: string | null; onItem: (id: string | null) => void; onNew: () => void }, channel: undefined as string | null | undefined }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(h.query),
   useRouter: () => ({ replace: h.replace }),
   usePathname: () => "/dashboard/content/create",
 }));
 vi.mock("@/components/content/create/create-workspace", () => ({
-  CreateWorkspace: ({ onBatch, channel }: { onBatch: (id: string | null) => void; channel?: string | null }) => {
+  CreateWorkspace: ({ onBatch, channel, seedText }: { onBatch: (id: string | null, o?: { keepDrafts?: boolean }) => void; channel?: string | null; seedText: string }) => {
     h.onBatch = onBatch;
+    h.seedText = seedText;
     h.channel = channel;
+    return null;
+  },
+}));
+vi.mock("@/components/content/create/draft-link", () => ({
+  DraftLink: (p: NonNullable<typeof h.link>) => {
+    h.link = p;
     return null;
   },
 }));
@@ -40,6 +47,56 @@ describe("Create page address", () => {
     await act(async () => root.render(<Page />));
     h.onBatch!(null);
     expect(h.replace).toHaveBeenLastCalledWith("/dashboard/content/create?text=Hello", { scroll: false });
+    act(() => root.unmount());
+  });
+
+  it("★opening a draft from the list is ONE address change: ?batch=A&drafts=1 -> ?batch=B, and a new post drops the batch with it", async () => {
+    h.query = "batch=A&drafts=1";
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(<Page />));
+    h.replace.mockClear();
+    h.onBatch!("B");
+    expect(h.replace).toHaveBeenCalledTimes(1);
+    expect(h.replace).toHaveBeenLastCalledWith("/dashboard/content/create?batch=B", { scroll: false });
+    h.replace.mockClear();
+    h.onBatch!(null);
+    expect(h.replace).toHaveBeenCalledTimes(1);
+    expect(h.replace).toHaveBeenLastCalledWith("/dashboard/content/create", { scroll: false });
+    // a delete from the list leaves the batch but keeps the list open
+    h.replace.mockClear();
+    h.onBatch!(null, { keepDrafts: true });
+    expect(h.replace).toHaveBeenLastCalledWith("/dashboard/content/create?drafts=1", { scroll: false });
+    act(() => root.unmount());
+  });
+
+  it("★a seed belongs to ONE draft: ?draft=A seeds, opening a batch ends it, and a later ?draft=C is never filled with A's words", async () => {
+    h.query = "draft=A";
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(<Page />));
+    await act(async () => h.link!.onSeed({ text: "Words of A", channel: null, title: "A" }));
+    h.query = "";
+    await act(async () => root.render(<Page />));
+    expect(h.seedText).toBe("Words of A");
+    // a batch opens: the seed is gone, and stays gone when the batch is left again
+    h.query = "batch=B";
+    await act(async () => root.render(<Page />));
+    expect(h.seedText).toBe("");
+    h.query = "";
+    await act(async () => root.render(<Page />));
+    expect(h.seedText).toBe("");
+    // another draft arrives while an old seed was still held: it is not shown for C
+    await act(async () => h.link === undefined);
+    h.query = "draft=C";
+    await act(async () => root.render(<Page />));
+    expect(h.link!.id).toBe("C");
+    await act(async () => h.link!.onSeed({ text: "Words of C", channel: null, title: "C" }));
+    h.query = "";
+    await act(async () => root.render(<Page />));
+    expect(h.seedText).toBe("Words of C");
     act(() => root.unmount());
   });
 
