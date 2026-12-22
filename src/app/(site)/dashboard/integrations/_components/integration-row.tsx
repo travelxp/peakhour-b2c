@@ -108,7 +108,7 @@ export function IntegrationRow({
   // provider issue a NEW token and invalidate the current one, so it sits behind a confirm (the LinkedIn reconnect loop).
   const isRecoverable = isRecoverableStatus(integration.status);
   const status = rowStatus(integration, metaPublish);
-  const action = rowAction(integration);
+  const action = rowAction(integration, metaPublish);
   const detail = rowDetail(integration, (iso) => formatDate(iso, { month: "short", day: "numeric" }));
   const isShopify = resolveProvider(integration.provider) === "shopify";
   // Manage holds what a working connection has; a broken row also gets it when it carries cards of its own (TikTok's pixel and feed, paused).

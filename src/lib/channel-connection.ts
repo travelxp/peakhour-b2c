@@ -1,5 +1,6 @@
 import { channelHealth } from "@/lib/channels-nav";
 import { flattenMetaIntegration } from "@/lib/integrations-meta";
+import { RECOVERABLE_STATUSES } from "@/lib/integration-card-state";
 import type { ContentHubIntegration } from "@/lib/nav-queries";
 
 /**
@@ -98,7 +99,9 @@ export function metaRefusal(answer: { canPublish: boolean; why?: string } | unde
 }
 
 /** The statuses a login is stopped in and a merchant fixes by logging in again: ONE list, so a page reading a single provider's `/status` says "Needs reconnecting" like Connected accounts does. */
-export const RECONNECT_STATUSES: readonly string[] = ["needs_reauth", "expired"];
+// Derived from the one list of recoverable statuses (integration-card-state), MINUS `error`: a provider's own `status` read can say `error` for a failed sync of a login that still works, so a page reading a
+// single provider's `/status` treats only the two sign-in states as "Needs reconnecting" (an `error` row is shown by the list, which has the reason code).
+export const RECONNECT_STATUSES: readonly string[] = RECOVERABLE_STATUSES.filter((s) => s !== "error");
 export const statusNeedsReconnect = (status: string | undefined): boolean => status !== undefined && RECONNECT_STATUSES.includes(status);
 
 /** One provider's connection state, from the integrations list (facebook_pages and instagram also read the api's `metaPublish` answer). Any provider, not only the five channels. */

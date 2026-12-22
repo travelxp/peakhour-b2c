@@ -115,7 +115,9 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
       ) : (
         <>
           {conn === "needs_reconnect" ? <ReconnectBanner name={view.name} href={reconnectHref(`/dashboard/content/${channel}`, provider)} /> : null}
-          {conn === "needs_page" || conn === "needs_instagram" || conn === "needs_login_choice" || conn === "needs_pages_login" ? <SetupBanner name={view.name} words={CONNECTION_WORDS[conn]} /> : null}
+          {conn === "needs_page" || conn === "needs_instagram" || conn === "needs_login_choice" ? <SetupBanner name={view.name} words={CONNECTION_WORDS[conn]} /> : null}
+          {/* the login has no Pages permission: the fix is a fresh Meta sign-in that asks for Pages, started from Connected accounts (that row has a Connect button) and returning here */}
+          {conn === "needs_pages_login" ? <SetupBanner name={view.name} words={CONNECTION_WORDS[conn]} href={reconnectHref(`/dashboard/content/${channel}`, provider)} cta={CONNECTION_WORDS.needs_pages_login} /> : null}
           {read.isError ? (
             <ErrorState what={`${view.name} numbers`} reason="Peakhour could not read them just now. Nothing has changed." onRetry={() => void read.refetch()} />
           ) : !data ? (
@@ -134,14 +136,14 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
 }
 
 /** The login works but posts cannot go out yet (a Page to choose, an Instagram account to link): the same words as Connected accounts, and the one place that fixes it. */
-function SetupBanner({ name, words }: { name: string; words: string }) {
+function SetupBanner({ name, words, href = CONNECT_A_CHANNEL, cta = "Open Connected accounts" }: { name: string; words: string; href?: string; cta?: string }) {
   return (
     <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
       <span className="min-w-0 flex-1">
         <strong className="font-semibold">{words}.</strong> Until then, {name} posts cannot be sent from Peakhour.
       </span>
       <Button asChild size="sm" variant="outline">
-        <Link href={CONNECT_A_CHANNEL}>Open Connected accounts</Link>
+        <Link href={href}>{cta}</Link>
       </Button>
     </div>
   );

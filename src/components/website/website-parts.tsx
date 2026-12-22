@@ -24,7 +24,7 @@ export function NotConnected({ what, expired }: { what: string; expired: boolean
   return (
     <EmptyState
       title={expired ? CONNECTION_WORDS.needs_reconnect : CONNECTION_WORDS.not_connected}
-      text={expired ? `Google signed ${what} out. Reconnect to resume syncing.` : `Connect ${what} to see these numbers.`}
+      text={expired ? `Your ${what} login stopped working. Reconnect to resume syncing.` : `Connect ${what} to see these numbers.`}
       action={
         <Button asChild size="sm">
           <Link href="/dashboard/integrations">{expired ? "Reconnect" : "Go to Connected accounts"}</Link>

@@ -11,6 +11,7 @@ import { StatusPill } from "@/components/console/status-pill";
 import { RoleFence } from "@/components/role-fence";
 import { needsOkApi, needsOkKeys } from "@/hooks/use-needs-ok";
 import { useRoleNote } from "@/hooks/use-role-abilities";
+import { CONNECTION_WORDS } from "@/lib/channel-connection";
 import { errorWords } from "@/lib/content-needs-ok";
 import { CONTENT_CALENDAR, CONTENT_NEEDS_OK } from "@/lib/content-nav";
 import type { NewsStory } from "../_lib/news-api";
@@ -55,9 +56,9 @@ export function NewsCard({ story, zone, disconnected, reconnect = [] }: { story:
 
   // WHY THIS PERSON CANNOT DECIDE is the api's own sentence (`cannotDecideWhy`, the one Needs your OK shows); only when it sent none does the page say it from the role.
   const cannot = !row.canDecide ? (row.cannotDecideWhy ?? (roleNote ? "You can read drafts, not approve them." : "You changed this draft, so someone else has to approve it.")) : null;
-  const missingChannels = channels.filter((c) => disconnected.includes(c.channel) || reconnect.includes(c.channel));
-  // the same words Connected accounts uses: a stopped login needs reconnecting, it is not "not connected"
-  const stopped = missingChannels.length > 0 && missingChannels.every((c) => reconnect.includes(c.channel));
+  // TWO GROUPS, each with its own sentence and button: a channel whose login STOPPED is reconnected, one that was never connected is connected. (A mix used to say "not connected" for both.)
+  const stoppedChannels = channels.filter((c) => reconnect.includes(c.channel));
+  const missingChannels = channels.filter((c) => disconnected.includes(c.channel) && !reconnect.includes(c.channel));
 
   return (
     <div className="flex flex-col gap-3">
@@ -111,9 +112,14 @@ export function NewsCard({ story, zone, disconnected, reconnect = [] }: { story:
         </details>
 
         {cannot ? <Banner><b>{cannot}</b></Banner> : null}
+        {stoppedChannels.length > 0 ? (
+          <Banner action={<Button asChild size="sm" variant="outline"><Link href={ACCOUNTS}>Reconnect</Link></Button>}>
+            <b>{stoppedChannels.map((c) => c.name).join(" and ")}: {CONNECTION_WORDS.needs_reconnect.toLowerCase()}.</b> Reconnect {stoppedChannels.length === 1 ? "it" : "them"}, or choose another channel.
+          </Banner>
+        ) : null}
         {missingChannels.length > 0 ? (
-          <Banner action={<Button asChild size="sm" variant="outline"><Link href={ACCOUNTS}>{stopped ? "Reconnect" : "Connect"}</Link></Button>}>
-            <b>{missingChannels.map((c) => c.name).join(" and ")} {missingChannels.length === 1 ? "is" : "are"} {stopped ? "signed out" : "not connected"}.</b> {stopped ? "Reconnect" : "Connect"} {missingChannels.length === 1 ? "it" : "them"}, or choose another channel.
+          <Banner action={<Button asChild size="sm" variant="outline"><Link href={ACCOUNTS}>Connect</Link></Button>}>
+            <b>{missingChannels.map((c) => c.name).join(" and ")} {missingChannels.length === 1 ? "is" : "are"} not connected.</b> Connect {missingChannels.length === 1 ? "it" : "them"}, or choose another channel.
           </Banner>
         ) : null}
         {taken ? (

@@ -18,8 +18,8 @@ export interface SyncState {
 }
 
 /**
- * "Last synced <time> · last try failed <time>": the sync words of a row, from the ONE sync shape (A3-8/9/10). A passing failure no longer disappears; a failure older than the last
- * success is never sent. With no success on record and a failure: "Not synced yet · last try failed <time>". Empty when the api sent nothing.
+ * "last synced <time> · last try failed <time>": the sync words of a row, from the ONE sync shape (A3-8/9/10). A passing failure no longer disappears; a failure older than the last
+ * success is never sent. With no success on record and a failure: "not synced yet · last try failed <time>". Empty when the api sent nothing.
  */
 export function syncWords(row: Pick<RowInput, "lastSyncAt" | "syncState">, formatSynced: (iso: string) => string): string[] {
   const s = row.syncState;
@@ -27,7 +27,7 @@ export function syncWords(row: Pick<RowInput, "lastSyncAt" | "syncState">, forma
   const parts: string[] = [];
   if (s?.lastFailedAt) {
     const failed = `last try failed ${formatSynced(s.lastFailedAt)}${s.lastError ? ` (${s.lastError})` : ""}`;
-    parts.push(ok ? `Last synced ${formatSynced(ok)} · ${failed}` : `Not synced yet · ${failed}`);
+    parts.push(ok ? `last synced ${formatSynced(ok)} · ${failed}` : `not synced yet · ${failed}`);
   } else if (ok) {
     parts.push(`synced ${formatSynced(ok)}`);
   }
@@ -132,9 +132,12 @@ const CHANNEL_LINKS: Record<string, string> = { linkedin_content: "/dashboard/co
 const CAMPAIGNS = "/dashboard/growth/campaigns";
 
 /** The one main action. A connected row may also have Manage, which is separate (everything the old box held lives under it). */
-export function rowAction(row: RowInput): RowAction {
+export function rowAction(row: RowInput, metaPublish?: MetaPublishAnswer): RowAction {
   if (isRecoverableStatus(row.status)) return offersReconnect(row) ? { kind: "reconnect" } : { kind: "none" };
   if (row.connected) {
+    // A Pages / Instagram card whose login has no Pages permission (a WhatsApp or ads login): its fix is a fresh Meta sign-in that asks for Pages, so it has a Connect button (same sign-in as an unconnected card).
+    const key = row.provider === "facebook_pages" ? "facebook" : row.provider === "instagram" ? "instagram" : null;
+    if (key && metaRefusal(metaPublish?.[key]) === "needs_pages_login") return { kind: "connect" };
     const channel = CHANNEL_LINKS[row.provider];
     if (channel) return { kind: "link", href: channel, label: "Open channel" };
     if (row.provider.endsWith("_ads")) return { kind: "link", href: CAMPAIGNS, label: "Open Campaigns" };

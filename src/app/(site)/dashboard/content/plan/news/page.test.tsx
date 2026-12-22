@@ -21,7 +21,7 @@ vi.mock("@/lib/api", async (orig) => {
     api: {
       get: async (path: string) => {
         if (path === "/v1/content/plan/news") { if (h.readError) throw new Error("boom"); return h.data; }
-        if (path === "/v1/content/auto-write") return { channels: [{ channel: "linkedin", name: "LinkedIn", connected: true, mode: "ask", canSelf: false }, { channel: "x", name: "X", connected: false, mode: "ask", canSelf: false }] };
+        if (path === "/v1/content/auto-write") return { channels: [{ channel: "linkedin", name: "LinkedIn", connected: true, mode: "ask", canSelf: false }, { channel: "x", name: "X", connected: false, mode: "ask", canSelf: false }, { channel: "facebook", name: "Facebook", connected: false, needsReconnect: true, mode: "ask", canSelf: false }] };
         throw new Error(`no route ${path}`);
       },
       put: async (_p: string, body: unknown) => { h.puts.push(body); return body; },
@@ -173,6 +173,17 @@ describe("Plan > News", () => {
     expect(container.textContent).toContain("No sources were saved for this draft.");
     expect(container.textContent).toContain("X is not connected.");
     expect(container.querySelector("a[href='/dashboard/integrations']")?.textContent).toBe("Connect");
+  });
+
+  it("a stopped login and a never-connected channel are two groups, each with its own sentence and button", async () => {
+    h.data = feed({ ready: [story({ row: { ...story().row, channels: [channel("X", "x"), channel("Facebook", "facebook")] } })] });
+    await mount();
+    const text = container.textContent ?? "";
+    expect(text).toContain("X is not connected.");
+    expect(text).toContain("Facebook: needs reconnecting.");
+    expect(text).not.toContain("Facebook is not connected");
+    const labels = [...container.querySelectorAll("a[href='/dashboard/integrations']")].map((a) => a.textContent);
+    expect(labels.sort()).toEqual(["Connect", "Reconnect"]);
   });
 
   it("shows loading, error with Try again, and the two empty states as different things", async () => {

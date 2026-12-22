@@ -180,3 +180,13 @@ describe("one answer everywhere: Connected accounts' pill, the shared rule and t
     }
   });
 });
+
+describe("RECONNECT_STATUSES is derived from the one list of recoverable statuses", () => {
+  it("is RECOVERABLE_STATUSES without `error`", async () => {
+    const { RECONNECT_STATUSES, statusNeedsReconnect } = await import("./channel-connection");
+    const { RECOVERABLE_STATUSES } = await import("./integration-card-state");
+    expect([...RECONNECT_STATUSES]).toEqual(RECOVERABLE_STATUSES.filter((s) => s !== "error"));
+    expect(statusNeedsReconnect("error")).toBe(false);
+    expect(statusNeedsReconnect("needs_reauth")).toBe(true);
+  });
+});

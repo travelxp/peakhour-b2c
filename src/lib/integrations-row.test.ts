@@ -82,11 +82,11 @@ describe("rowDetail: one sync shape (A3-8, A3-9, A3-10)", () => {
   const live = row({ connected: true, status: "active", lastSyncAt: "2026-12-20" });
   it("a passing failure shows Last synced and the last failed try", () => {
     const r = { ...live, syncState: { lastOkAt: "2026-12-20", lastFailedAt: "2026-12-22", lastError: "the app returned an error" } };
-    expect(rowDetail(r, fmt)).toBe("Last synced on 2026-12-20 · last try failed on 2026-12-22 (the app returned an error)");
+    expect(rowDetail(r, fmt)).toBe("last synced on 2026-12-20 · last try failed on 2026-12-22 (the app returned an error)");
   });
   it("a Meta login with no lastSyncAt shows the outside-posts sync's own record", () => {
     expect(rowDetail({ ...live, lastSyncAt: undefined, syncState: { lastOkAt: "2026-12-21" } }, fmt)).toBe("synced on 2026-12-21");
-    expect(rowDetail({ ...live, lastSyncAt: undefined, syncState: { lastFailedAt: "2026-12-22" } }, fmt)).toBe("Not synced yet · last try failed on 2026-12-22");
+    expect(rowDetail({ ...live, lastSyncAt: undefined, syncState: { lastFailedAt: "2026-12-22" } }, fmt)).toBe("not synced yet · last try failed on 2026-12-22");
   });
   it("orders have their own read time", () => {
     expect(rowDetail({ ...live, syncState: { lastOkAt: "2026-12-20", ordersOkAt: "2026-12-22" } }, fmt)).toBe("synced on 2026-12-20 · orders read on 2026-12-22");
@@ -96,5 +96,22 @@ describe("rowDetail: one sync shape (A3-8, A3-9, A3-10)", () => {
   });
   it("no failure, no word about one", () => {
     expect(rowDetail(live, fmt)).toBe("synced on 2026-12-20");
+  });
+});
+
+describe("review round 1 (b2c)", () => {
+  const login = { provider: "facebook", name: "Facebook", availability: "available", connected: true, status: "active", syncState: { lastFailedAt: "2026-12-22", lastError: "Instagram: the login needs reconnecting" }, lastSyncAt: "2026-12-20" };
+  it("the outside-posts sync state stays on the Facebook Pages card; Meta Ads, WhatsApp and Instagram carry none", async () => {
+    const { flattenMetaIntegration } = await import("@/lib/integrations-meta");
+    const cards = flattenMetaIntegration([login as never]) as Array<{ provider: string; syncState?: unknown }>;
+    expect(cards.map((c) => [c.provider, c.syncState !== undefined])).toEqual([["facebook_pages", true], ["instagram", false], ["meta_ads", false], ["whatsapp", false]]);
+  });
+  it("a Pages or Instagram card whose login has no Pages permission offers Connect (a fresh Meta sign-in), and says the one word", () => {
+    const row = { provider: "facebook_pages", name: "Facebook Pages", availability: "available", connected: true, status: "active", account: { name: "x", extra: { pages: [{ pageId: "p1" }] } } };
+    const answer = { facebook: { canPublish: false, why: "no_pages_login" } };
+    expect(rowAction(row, answer)).toEqual({ kind: "connect" });
+    expect(rowStatus(row, answer)).toEqual({ tone: "high", label: "Connect your Facebook Page" });
+    expect(rowAction(row, { facebook: { canPublish: true } })).toEqual({ kind: "none" });
+    expect(rowAction(row)).toEqual({ kind: "none" });
   });
 });

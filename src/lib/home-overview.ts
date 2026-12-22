@@ -1,91 +1,12 @@
 /**
  * The pure decisions behind the merchant Home page (/dashboard/overview):
- * which accounts count as connected, the Needs you order, the money line, and
+ * the Needs you order, the money line, and
  * the five-step setup card. Kept out of the page so each can be tested without
  * rendering anything.
  */
-import { isRecoverableStatus } from "@/lib/integration-card-state";
-import { metaRefusal, type MetaPublishAnswer } from "@/lib/channel-connection";
-import { capabilitySwitchedOff, flattenMetaIntegration, META_VIRTUAL_CARDS, isMetaVirtual, type MetaLoginInfo } from "@/lib/integrations-meta";
 import { minorToMajor } from "@/lib/money";
 import { waitingFor, type NeedsYouGroup, type NeedsYouItem, type Pillar } from "@/hooks/use-needs-you";
 import type { NeedsYouRow } from "@/components/console/needs-you-list";
-
-// ── Connected accounts ─────────────────────────────────────
-
-/** The slice of a GET /v1/integrations row Home reads. */
-export interface HomeIntegrationRow extends MetaLoginInfo {
-  provider: string;
-  name?: string;
-  connected?: boolean;
-  status?: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  account?: { name?: string; extra?: Record<string, any> };
-}
-
-export interface ConnectedAccount {
-  provider: string;
-  name: string;
-  /** The account's own name (a store, a page), when the api knows it. */
-  accountName?: string;
-  state: "live" | "needs_reconnect";
-}
-
-/**
- * A Meta card a broken connection never had (no Page, no ad account, or the
- * capability switched off). Flatten copies the parent's status onto all four
- * cards, so without this a Pages-only connection that needs reconnecting
- * would list Meta Ads and WhatsApp as broken too.
- */
-function metaCardNeverHeld(r: HomeIntegrationRow): boolean {
-  if (!isMetaVirtual(r.provider)) return false;
-  const card = META_VIRTUAL_CARDS.find((c) => c.virtualProvider === r.provider);
-  const extra = r.account?.extra ?? {};
-  return !card || !card.hasResources(extra) || capabilitySwitchedOff(card, extra);
-}
-
-/**
- * Accounts to list on Home: every integration the business holds a
- * connection for. A broken connection is listed too, flagged, because
- * hiding it would hide the one thing the merchant has to act on. Providers
- * the merchant never connected are not listed; the page shows one
- * "Connect more" link instead.
- *
- * Meta is one `facebook` connection that carries Pages, Instagram, Meta Ads
- * and WhatsApp. It is expanded into those four rows by the same helper the
- * Connected accounts page uses (`flattenMetaIntegration`), so Home lists
- * exactly the Meta accounts that page shows as connected, and flags the one
- * whose own login is broken.
- */
-export function connectedAccounts(rows: readonly HomeIntegrationRow[] | undefined, metaPublish?: MetaPublishAnswer): ConnectedAccount[] {
-  const out: ConnectedAccount[] = [];
-  const flat = flattenMetaIntegration<HomeIntegrationRow>([...(rows ?? [])], (item, card) => ({
-    name: card.name,
-    account: { ...item.account, name: card.getResourceSummary(item.account?.extra || {}) || item.account?.name },
-  }));
-  for (const r of flat) {
-    // ONE RULE (A3-3): Facebook Pages and Instagram are live only when a post can really be sent (the api's `metaPublish` answer, `channel-connection.ts`): a Pages login with no Page
-    // chosen is not "live" here while Create says "Choose a Page". A login the api calls broken is listed as needing a reconnect.
-    const key = r.provider === "facebook_pages" ? "facebook" : r.provider === "instagram" ? "instagram" : null;
-    const refusal = r.connected === true && key ? metaRefusal(metaPublish?.[key]) : null;
-    if (refusal !== null && refusal !== "needs_reconnect") continue;
-    const live = r.connected === true && refusal === null;
-    const broken = !live && (refusal === "needs_reconnect" || (isRecoverableStatus(r.status) && !metaCardNeverHeld(r)));
-    if (!live && !broken) continue;
-    out.push({
-      provider: r.provider,
-      name: r.name || r.provider,
-      accountName: r.account?.name || undefined,
-      state: live ? "live" : "needs_reconnect",
-    });
-  }
-  // Broken first (it needs the merchant), then alphabetical for a stable list.
-  return out.sort(
-    (a, b) =>
-      Number(b.state === "needs_reconnect") - Number(a.state === "needs_reconnect") ||
-      a.name.localeCompare(b.name),
-  );
-}
 
 // ── Needs you, grouped by pillar ───────────────────────────
 
