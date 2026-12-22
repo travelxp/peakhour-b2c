@@ -94,13 +94,42 @@ export interface ReminderRow {
   step: 1 | 2;
   sent: number;
   read: number | null;
+  /** The share of the kept reminders that were opened (0 to 1), or null with no kept record. */
+  readRate: number | null;
   cartsBack: number;
   salesByCurrency: Array<{ currency: string; minor: number }>;
+}
+export interface CartTiles {
+  watched: number;
+  reminded: number;
+  recovered: number;
+  recoveredByCurrency: Array<{ currency: string; minor: number }>;
+}
+export interface CartInsight {
+  key: "kind" | "evening" | "second";
+  text: string;
 }
 export interface CartsDetail {
   window: WindowView;
   weeks: CartWeek[];
+  /** The weeks of the window before. */
+  priorWeeks: CartWeek[];
+  /** Every Monday the window touches, and the Monday of the same week of the window before (the page lines the two up by position). */
+  weekStarts: string[];
+  priorWeekStarts: string[];
+  /** For each of `weekStarts` (same position), the Monday of the week of the window before it is drawn against. */
+  priorOfWeek: string[];
   byReminder: ReminderRow[];
+  tiles: { current: CartTiles; prior: CartTiles };
+  /** An estimate of Meta's message fees for the reminders sent, in the store's currency; null with no rate. */
+  fees: { currency: string; totalMinor: number; perMessageMinor: number; messages: number; ratesAsOf: string } | null;
+  insights: CartInsight[];
+  /** The store's time zone the days and weeks were cut in; null = UTC days. */
+  timeZone: string | null;
+  /** Cart records are kept 60 days: whether each window lies wholly inside them, and the first day that does. */
+  coverage: { keptDays: number; keptSince: string; current: boolean; prior: boolean };
+  /** The api's read stopped at its row cap: the figures are floors, not totals. */
+  partial: boolean;
 }
 
 /** One figure of the assistant's outcomes: the api's `AreaFigure`, the parts a tile reads. */
@@ -214,6 +243,45 @@ export function outcomeDelta(f: OutcomeFigure, vs: string, opts: { lowerIsBetter
 export function weekLabel(weekStart: string): string {
   const [y, m, d] = weekStart.split("-").map(Number);
   return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+export interface CartWeekPoint {
+  /** The Monday the week starts on. */
+  date: string;
+  value: number;
+  /** The same week of the window before, or undefined when compare is off or the window before is not wholly in the kept records. */
+  prior?: number;
+}
+
+/**
+ * The chart's points: EVERY week of the window (a week with nothing back is a zero, not a gap that joins its neighbours), in the one currency drawn, each with the same week of the window before when
+ * `withPrior`. Pure.
+ */
+export function cartWeekPoints(d: Pick<CartsDetail, "weeks" | "priorWeeks" | "weekStarts" | "priorOfWeek">, currency: string, withPrior: boolean): CartWeekPoint[] {
+  const cur = new Map(d.weeks.filter((w) => w.currency === currency).map((w) => [w.weekStart, w.minor]));
+  const prior = new Map(d.priorWeeks.filter((w) => w.currency === currency).map((w) => [w.weekStart, w.minor]));
+  return d.weekStarts.map((date, i) => ({ date, value: cur.get(date) ?? 0, ...(withPrior ? { prior: prior.get(d.priorOfWeek[i] ?? "") ?? 0 } : {}) }));
+}
+
+/** A cart read with every field the page needs, whatever an older api left out. `tiles` stays null when the api sent none (the page then says the figures are not available, not zeros). */
+export type CartsRead = Omit<CartsDetail, "tiles"> & { tiles: CartsDetail["tiles"] | null };
+export function cartsReadOf(d: Partial<CartsDetail>): CartsRead {
+  return {
+    window: d.window as CartsDetail["window"],
+    weeks: d.weeks ?? [],
+    priorWeeks: d.priorWeeks ?? [],
+    // an older api sends no list of weeks: the weeks that have sales stand in for it, oldest first
+    weekStarts: d.weekStarts && d.weekStarts.length > 0 ? d.weekStarts : [...new Set((d.weeks ?? []).map((w) => w.weekStart))].sort(),
+    priorWeekStarts: d.priorWeekStarts ?? [],
+    priorOfWeek: d.priorOfWeek ?? [],
+    byReminder: d.byReminder ?? [],
+    tiles: d.tiles ?? null,
+    fees: d.fees ?? null,
+    insights: d.insights ?? [],
+    timeZone: d.timeZone ?? null,
+    coverage: d.coverage ?? { keptDays: 60, keptSince: "", current: true, prior: false },
+    partial: d.partial === true,
+  };
 }
 
 /** The weeks of one currency (the chart draws one money unit; a second currency is listed in the note, never added in). */
