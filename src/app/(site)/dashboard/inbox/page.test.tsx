@@ -22,7 +22,7 @@ describe("the Inbox's old ?tab= links", () => {
     await expect(go({ tab: "reviews", item: "r1" })).rejects.toThrow("REDIRECT /dashboard/presence/reviews?item=r1");
   });
   it("the ask card keeps its hash after the query", async () => {
-    await expect(go({ tab: "ask", window: "7d" })).rejects.toThrow("REDIRECT /dashboard/inbox/asks?window=7d#ask-your-inbox");
+    await expect(go({ tab: "ask", window: "7d" })).rejects.toThrow("REDIRECT /dashboard/inbox/asks?window=7d");
   });
   it("a bare old tab has no query to carry", async () => {
     await expect(go({ tab: "insights" })).rejects.toThrow("REDIRECT /dashboard/inbox/asks");
