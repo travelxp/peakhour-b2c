@@ -76,6 +76,8 @@ export interface PageVersion extends Omit<CreateVersionDto, "thread"> {
   savedText: string;
   /** The time it goes out, as the datetime-local input holds it (local wall clock). */
   time: string;
+  /** ★SET WHEN THE TIME IS NOT A PLAIN DEFAULT: the person picked it, or the api holds it (a scheduled time). The best times never move a touched time. */
+  timeTouched?: boolean;
 }
 
 /** A version written from an older original, and not fixed yet. The dot on its tab. */
@@ -182,11 +184,41 @@ export function toLocalInput(d: Date, zone: string): string {
   return toWallInput(d, zone);
 }
 
-/** The first time offered: tomorrow at 9:00 on the team's clock, then half an hour later for each further version, so versions do not all go out in the same minute. */
-export function defaultTime(position: number, now: Date, zone: string): string {
+/** A channel's own best slot on the business's clock (0 = Sunday), as `GET /v1/content/best-times` sends it. */
+export interface BestSlotRef {
+  dayOfWeek: number;
+  hour: number;
+  /** Set when the slot was moved onto a zone with a part-hour offset (India on a New York clock): 0 when absent. */
+  minute?: number;
+}
+
+const wallString = (d: Date): string => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}T${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+
+/** The next time that is `slot` on the zone's own calendar, at least half an hour from `now` (a slot minutes away is not a time to plan for), as the input's wall string. PURE. */
+export function nextSlotTime(slot: BestSlotRef, now: Date, zone: string): string | null {
   const w = wallOf(now.getTime(), zone);
-  const d = new Date(Date.UTC(w.y, w.mo - 1, w.d + 1, 9, 30 * position));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}T${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+  for (let i = 0; i <= 8; i++) {
+    const day = new Date(Date.UTC(w.y, w.mo - 1, w.d + i, slot.hour, slot.minute ?? 0));
+    if (day.getUTCDay() !== slot.dayOfWeek) continue;
+    const wall = wallString(day);
+    const at = wallToInstant(wall, zone);
+    if (at && new Date(at).getTime() >= now.getTime() + 30 * 60_000) return wall;
+  }
+  return null;
+}
+
+/**
+ * The first time offered. With the channel's OWN best time (the business's own posts name a weekday and an hour) and that slot still free (no other version here already holds it), the next such slot
+ * (TZONE, A2-20: Create used to put its best time only in a grey line under the field). Otherwise tomorrow at 9:00 on the team's clock, then half an hour later for each further version, so versions
+ * do not all go out in the same minute.
+ */
+export function defaultTime(position: number, now: Date, zone: string, own?: BestSlotRef | null, taken?: ReadonlySet<string>): string {
+  if (own) {
+    const slot = nextSlotTime(own, now, zone);
+    if (slot && !taken?.has(slot)) return slot;
+  }
+  const w = wallOf(now.getTime(), zone);
+  return wallString(new Date(Date.UTC(w.y, w.mo - 1, w.d + 1, 9, 30 * position)));
 }
 
 /** The instant the input names (its wall clock in the TEAM zone, whatever zone this browser is in), or null when it is empty or not a date. */
@@ -237,10 +269,16 @@ export const versionKeyOfChannel = (channel: string): string => (channel.startsW
 export const asComposeChannel = (k: string): ComposeChannel | null => (isComposeChannel(k) && (CREATE_ORDER as readonly string[]).includes(k) ? (k as ComposeChannel) : null);
 
 /** The api's rows as the page holds them, in the order the api gives them (the original first). */
-export function toPageVersions(dtos: readonly CreateVersionDto[], now: Date, previous: readonly PageVersion[], zone: string): PageVersion[] {
+export function toPageVersions(dtos: readonly CreateVersionDto[], now: Date, previous: readonly PageVersion[], zone: string, bestFor?: (platform: string) => BestSlotRef | null | undefined): PageVersion[] {
+  // a time already held by an earlier version (committed, kept or just chosen) is not offered again as a best time
+  // ★SEEDED WITH EVERY TIME ALREADY SPOKEN FOR: the versions kept from before AND every time the api holds for ANY of these rows (a later row's committed time must not be handed to an earlier row as a best time)
+  const taken = new Set<string>(previous.map((p) => p.time));
+  for (const d of dtos) if (d.scheduledAt) taken.add(toLocalInput(new Date(d.scheduledAt), zone));
   return dtos.map((d, i) => {
     const before = previous.find((p) => p.platform === d.platform);
     const when = d.scheduledAt ? toLocalInput(new Date(d.scheduledAt), zone) : null;
-    return { ...d, dirty: false, savedText: d.text, time: when ?? before?.time ?? defaultTime(i + 1, now, zone) };
+    const time = when ?? before?.time ?? defaultTime(i + 1, now, zone, bestFor?.(d.platform), taken);
+    taken.add(time);
+    return { ...d, dirty: false, savedText: d.text, time, ...(when !== null || before?.timeTouched ? { timeTouched: true } : {}) };
   });
 }
