@@ -48,6 +48,8 @@ export interface CampaignCurrent {
   lifetimeBudget?: number;
   endDate?: string | null;
   startDate?: string;
+  /** X, TikTok and LinkedIn: when it started as a moment (an ISO time), for the header's "running since" in the business's own day. */
+  startMoment?: string;
   countries?: string[];
   ageMin?: number;
   ageMax?: number;

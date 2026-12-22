@@ -81,6 +81,8 @@ export type CampaignDetailState =
   | { kind: "ready"; detail: CampaignDetail; refetch: () => void };
 
 const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : undefined);
+/** The whole start time (for the business's own day), for the channels that report a moment rather than a calendar day. */
+const momentOf = (iso?: string | null): { startMoment?: string } => (iso && iso.length > 10 ? { startMoment: iso } : {});
 
 const positive = (v: string | undefined) => (typeof v === "string" && /^\d+$/.test(v) && Number(v) > 0 ? v : undefined);
 export const metaAdRows = (ads: Awaited<ReturnType<typeof metaAdsApi.listAds>>["ads"]): CampaignDetail["ads"] =>
@@ -158,7 +160,7 @@ export async function loadLinkedIn(id: string): Promise<CampaignDetail | null> {
   return {
     channel: "linkedin", id, name: c.name, status: String(c.status).toLowerCase(), objective: c.objective, currency: c.currency,
     current: {
-      name: c.name, dailyBudget: c.budget?.daily, lifetimeBudget: c.budget?.total, endDate: day(c.schedule?.endsAt) ?? null, startDate: day(c.schedule?.activatedAt ?? c.schedule?.launchedAt),
+      name: c.name, dailyBudget: c.budget?.daily, lifetimeBudget: c.budget?.total, endDate: day(c.schedule?.endsAt) ?? null, startDate: day(c.schedule?.activatedAt ?? c.schedule?.launchedAt), ...momentOf(c.schedule?.activatedAt ?? c.schedule?.launchedAt),
       // The bidding Peakhour built the campaign with; a campaign it did not build reports none, and the page says so.
       ...(bidMode ? { bidding: { mode: bidMode, ...(c.linkedinBuild?.bidAmount !== undefined ? { amount: c.linkedinBuild.bidAmount } : {}) } } : {}),
     },
@@ -183,7 +185,7 @@ export async function loadX(id: string, account: string | undefined): Promise<Ca
     const ads = await loadXAds(acct, id);
     return {
       channel: "x", id, account: acct, name: c.name, status: c.status.toLowerCase(), currency, ...(c.onRecord === false ? { outside: true as const } : {}), ...(instrument ? { funding: `${instrument.description || "Payment method"}${currency ? ` (${currency})` : ""}` } : {}),
-      current: { name: c.name, dailyBudget: microsToDollars(c.dailyBudgetAmountLocalMicro), lifetimeBudget: c.totalBudgetAmountLocalMicro ? microsToDollars(c.totalBudgetAmountLocalMicro) : undefined, startDate: day(c.startTime), endDate: day(c.endTime) ?? null },
+      current: { name: c.name, dailyBudget: microsToDollars(c.dailyBudgetAmountLocalMicro), lifetimeBudget: c.totalBudgetAmountLocalMicro ? microsToDollars(c.totalBudgetAmountLocalMicro) : undefined, startDate: day(c.startTime), ...momentOf(c.startTime), endDate: day(c.endTime) ?? null },
       ads: ads ?? [], adsListed: ads !== null,
     };
   }
@@ -208,7 +210,7 @@ export async function loadTikTok(id: string): Promise<CampaignDetail | null> {
   return {
     channel: "tiktok", id, account: c.adAccountId, name: c.name, status: c.status.toLowerCase(), objective: c.objective?.replace(/_/g, " "), currency: c.currency,
     // The campaign's lifetime figure is shown only when the campaign has one; a daily-only campaign edits its daily budget.
-    current: { name: c.name, dailyBudget: c.budget.daily, lifetimeBudget: c.budget.total, startDate: day(c.schedule.startsAt), endDate: day(c.schedule.endsAt) ?? null },
+    current: { name: c.name, dailyBudget: c.budget.daily, lifetimeBudget: c.budget.total, startDate: day(c.schedule.startsAt), ...momentOf(c.schedule.startsAt), endDate: day(c.schedule.endsAt) ?? null },
     spent: c.budget.spent,
     ads: (listed ?? []).map((a) => (a.status ? { id: a.id, name: a.name, status: a.status === "enable" ? "active" : a.status === "disable" ? "paused" : a.status } : { id: a.id, name: a.name, status: "unknown", statusUnknown: true as const })),
     adsListed: listed !== null,

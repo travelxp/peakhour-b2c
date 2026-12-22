@@ -99,3 +99,20 @@ describe("statusWord and actionRows", () => {
     expect(actionRows(entry({ changes: [{ setting: "adStatus", label: "Turned on an ad", to: "ENABLED" }] }), () => undefined)).toEqual([{ label: "Status", value: "Running" }]);
   });
 });
+
+describe("CAMPDET round 2: the header day", () => {
+  const act = (to: string, at: string, kind: ChangeEntry["kind"] = "action") => entry({ kind, at, changes: [{ setting: "campaignStatus", label: "x", to }] });
+  it("★an undo that put the status back counts as a change into it, at its own time (paused 3 Dec, resumed 10 Dec, undone 11 Dec: paused 11 Dec)", () => {
+    const log = [act("paused", "2026-12-03T10:00:00Z"), act("active", "2026-12-10T10:00:00Z"), act("paused", "2026-12-11T10:00:00Z", "undo")];
+    expect(statusLine({ status: "paused", log, zone: "UTC" })).toBe("paused 11 Dec");
+  });
+  it("★a start that is a moment is put on the business's day: 18:30Z is the next day in India", () => {
+    const NOW = new Date("2026-12-22T10:00:00Z");
+    expect(statusLine({ status: "active", startMoment: "2026-11-20T18:30:00Z", zone: "Asia/Kolkata", now: NOW })).toBe("running since 21 Nov");
+    expect(statusLine({ status: "active", startMoment: "2026-11-20T18:30:00Z", zone: "America/New_York", now: NOW })).toBe("running since 20 Nov");
+    expect(statusLine({ status: "active", startMoment: "2027-01-01T00:00:00Z", zone: "UTC", now: NOW })).toBe("running");
+  });
+  it("a status word the channel gives in its own form reads plainly", () => {
+    expect(["IN_PROCESS", "WITH_ISSUES", "pending_review", "some_new_state"].map(statusWord)).toEqual(["In review", "Has issues", "In review", "Some new state"]);
+  });
+});

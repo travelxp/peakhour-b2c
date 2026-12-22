@@ -18,7 +18,7 @@ import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { Button } from "@/components/ui/button";
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { useBusinessZone } from "@/hooks/use-business-zone";
-import { actionRows, spentLine, statusLine, tabCount } from "@/lib/campaign-page-words";
+import { actionRows, spentLine, statusLine, statusWord, tabCount } from "@/lib/campaign-page-words";
 import { googleAdsApi } from "@/lib/api/google-ads";
 import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
 import { metaAdsApi } from "@/lib/api/meta-ads";
@@ -159,12 +159,13 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   // The most extra spend from every raise held: unknown (no end date) when any one is.
   const extra = ownRaise.raises && ownExtra === null ? null : adReview.raises && adReview.extra === null ? null : (ownRaise.raises ? (ownExtra ?? 0) : 0) + (adReview.raises ? (adReview.extra ?? 0) : 0);
   const restarts = mayRestartLearning(detail.channel, eff, detail.current) || Object.values(extras).some((e) => e.learn) || adReview.restarts;
-  const active = detail.status === "active" || detail.status === "enabled";
+  // One reading of the status for the pill, the button and the header line: the merchant's word for what the channel reports.
+  const active = statusWord(detail.status) === "Running";
 
   // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
   const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
   const zone = useBusinessZone();
-  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, log: changesLog.data, zone });
+  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, startMoment: detail.current.startMoment, log: changesLog.data, zone });
   const spentText = spentLine(detail.spent, detail.current.lifetimeBudget, money);
   const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data), [fromPlan, changesLog.data]);
   const targetingEdits = Object.fromEntries(Object.entries(extras).filter(([k]) => k.startsWith(TARGETING_PREFIX)).map(([k, e]) => [k.slice(TARGETING_PREFIX.length), e.to]));
@@ -236,7 +237,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
       else if (detail.channel === "tiktok") await tiktokAdsApi.setStatus(detail.id, next === "active" ? "ACTIVE" : "PAUSED");
       else if (detail.account) await xAdsApi.setCampaignStatus(detail.account, detail.id, next === "active" ? "ACTIVE" : "PAUSED");
     },
-    onSuccess: (_d, next) => { toast.success(next === "paused" ? "Campaign paused." : "Campaign resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); refetch(); },
+    onSuccess: (_d, next) => { toast.success(next === "paused" ? "Campaign paused." : "Campaign resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "The status did not change."),
   });
 
@@ -268,7 +269,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
         <PageHeader
           title={detail.name}
-          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""} · {statusText}{spentText ? ` · ${spentText}` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
+          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{statusText ? ` · ${statusText}` : ""}{spentText ? ` · ${spentText}` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>

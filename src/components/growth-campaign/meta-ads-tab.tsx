@@ -43,7 +43,7 @@ export function MetaAdsTab({ detail, canSpend, onChanged }: { detail: CampaignDe
     if (keyRef.current?.pick !== id) keyRef.current = { pick: id, key: (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) };
     return keyRef.current.key;
   };
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); onChanged(); };
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); onChanged(); };
 
   const setStatus = useMutation({
     mutationFn: ({ id, next }: { id: string; next: "ACTIVE" | "PAUSED" }) => metaAdsApi.setStatus("ad", id, next),
