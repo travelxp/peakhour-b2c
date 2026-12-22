@@ -20,7 +20,7 @@ describe("Ask action allowlist (ASKACT)", () => {
       "https://evil.example",
       "//evil.example",
       "/\\evil.com",
-      "/dashboard/settings/team",
+      "/dashboard/settings/danger",
       "/dashboard/../admin",
       "/dashboard/commerce/products?fix=delete",
       "/dashboard/commerce/products?item=a&fix=seo&tab=x&filter=y",

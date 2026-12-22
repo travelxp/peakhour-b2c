@@ -19,16 +19,21 @@ const ID = "[A-Za-z0-9_-]{1,64}";
 /** The Console routes an action may open. Same list as the api's `ASK_ACTION_ROUTES`. */
 export const ASK_ACTION_ROUTES: readonly RegExp[] = [
   /^\/dashboard$/,
-  /^\/dashboard\/commerce(?:\/(?:products|catalog|stock|pricing|carts|autopilot|promos|assistant|reviews))?$/,
-  new RegExp(`^/dashboard/content/(?:needs-ok|news|create|plan|results|linkedin|x|beehiiv|tiktok|threads|facebook|instagram|whatsapp|repurposed(?:/${ID})?)$`),
-  /^\/dashboard\/studio\/(?:shortlist|library)$/,
+  /^\/dashboard\/commerce(?:\/(?:products|catalog|stock|pricing|carts|autopilot|promos|assistant|reviews|offers|orders|rails))?$/,
+  new RegExp(`^/dashboard/content/(?:comments|needs-ok|news|create|plan|results|linkedin|x|beehiiv|tiktok|threads|facebook|instagram|whatsapp|repurposed(?:/${ID})?)$`),
+  /^\/dashboard\/studio(?:\/(?:shortlist|library|learned))?$/,
   new RegExp(`^/dashboard/pages(?:/${ID})?$`),
   /^\/dashboard\/calendar$/,
-  new RegExp(`^/dashboard/growth/(?:decisions|rules|campaigns|campaigns/${ID}|campaigns/${ID}/started|campaigns/new/plan)$`),
-  /^\/dashboard\/inbox$/,
-  /^\/dashboard\/leads$/,
-  /^\/dashboard\/presence\/(?:requests|reviews)$/,
+  new RegExp(`^/dashboard/growth/(?:decisions|rules|start|goals|channels|working|campaigns|campaigns/${ID}|campaigns/${ID}/started|campaigns/new/plan)$`),
+  /^\/dashboard\/inbox(?:\/(?:asks|results))?$/,
+  /^\/dashboard\/leads(?:\/companies)?$/,
+  /^\/dashboard\/presence(?:\/(?:requests|reviews|listing))?$/,
   /^\/dashboard\/integrations$/,
+  // The platform tool's catalog (api ASKKNOW): every Console area and the pages a capability opens.
+  /^\/dashboard\/content$/,
+  /^\/dashboard\/website\/(?:pages|traffic|search)$/,
+  /^\/dashboard\/(?:ads|drive|peaks|overview|activity|support)$/,
+  /^\/dashboard\/settings(?:\/(?:team|autonomy|billing|preferences|whatsapp))?$/,
 ];
 
 /** One id rule for a record in an address (`?item=`): the allowlist's own, and the Products page's one-product read, so they cannot drift. */
