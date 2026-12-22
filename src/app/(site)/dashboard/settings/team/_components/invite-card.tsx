@@ -35,9 +35,12 @@ export function InviteCard({ invites, invitesFailed, onInvite, onResend, onRevok
     if (!email.trim() || sending) return;
     setSending(true);
     try {
-      if (await onInvite(email.trim(), role, areas)) {
+      // a Viewer holds no area: none is sent
+      if (await onInvite(email.trim(), role, role === "viewer" ? [] : areas)) {
         setEmail("");
         setAreas([]);
+        // the next invite starts as a Member again, not as whatever the last one was
+        setRole("editor");
       }
     } finally {
       setSending(false);
@@ -64,12 +67,12 @@ export function InviteCard({ invites, invitesFailed, onInvite, onResend, onRevok
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-1">
               <span className="text-sm font-medium" aria-hidden="true">Role</span>
-              <ChoiceSelect label="Role" items={ROLE_CHOICES} value={role} onChange={setRole} />
+              <ChoiceSelect label="Role" items={ROLE_CHOICES} value={role} onChange={(r) => { setRole(r); if (r === "viewer") setAreas([]); }} />
             </div>
             <div className="grid gap-1">
               <span className="text-sm font-medium" aria-hidden="true">Area</span>
-              <ChoiceSelect label="Area" multiple items={AREA_CHOICES} value={areas} placeholder="No area yet" onChange={(v) => setAreas(v as MemberArea[])} />
-              <span className="text-xs text-muted-foreground">You can pick more than one.</span>
+              <ChoiceSelect label="Area" multiple items={AREA_CHOICES} value={areas} placeholder={role === "viewer" ? "None for a Viewer" : "No area yet"} disabled={role === "viewer"} onChange={(v) => setAreas(v as MemberArea[])} />
+              <span className="text-xs text-muted-foreground">{role === "viewer" ? "A Viewer looks and changes nothing, so holds no area." : "You can pick more than one."}</span>
             </div>
           </div>
           <Button type="submit" disabled={sending || !email.trim()}>

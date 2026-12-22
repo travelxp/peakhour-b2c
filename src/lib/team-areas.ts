@@ -61,9 +61,10 @@ export function areasOf(m: Pick<TeamMember, "areas">): MemberArea[] {
   return AREA_CHOICES.map((c) => c.value).filter((v) => have.has(v));
 }
 
-/** The areas a member holds that this page does not know (an area added later): kept as they are, so a save from here never drops them. */
-export function unknownAreasOf(m: Pick<TeamMember, "areas">): MemberArea[] {
-  return (m.areas ?? []).filter((a) => !AREA_CHOICES.some((c) => c.value === a)) as MemberArea[];
+/** The toast of a role change: choosing Viewer clears what the person held (the api does it in the same write), and the line says so. */
+export function roleChangedWords(role: string, m: Pick<TeamMember, "areas" | "name" | "email"> | undefined): string {
+  if (role === "viewer" && m && areasOf(m).length > 0) return `Role updated. A Viewer holds no area, so ${personName(m)}'s areas were cleared.`;
+  return "Role updated";
 }
 
 export const personName = (m: Pick<TeamMember, "name" | "email">): string => (m.name && m.name.trim()) || m.email;

@@ -14,11 +14,15 @@ const member = (userId: string, name: string, areas: string[], over: Partial<Tea
 const asha = member("o", "Asha", [], { role: "owner", isOwner: true });
 const areasAnswer = { areas: [], owner: { userId: "o", name: "Asha" }, timeZone: "Asia/Kolkata", defaultDailyAt: "09:00" } as unknown as TeamAreasAnswer;
 
-type Deferred<T> = { promise: Promise<T>; resolve: (v: T) => void };
+type Deferred<T> = { promise: Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void };
 const defer = <T,>(): Deferred<T> => {
   let resolve!: (v: T) => void;
-  const promise = new Promise<T>((r) => (resolve = r));
-  return { promise, resolve };
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 };
 
 const getTeamMembers = vi.fn();
@@ -166,6 +170,48 @@ describe("Settings > Team page", () => {
     await act(async () => priyaSave.resolve({}));
     await flush();
     expect(chip("Areas of Priya", "Support").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("★A CHOICE THAT STARTS NO READ FREES NOBODY EARLY: Joseph's save is answered and his read is out; Priya picks (her save is still out); his read lands DISCARDED; Joseph stays busy until a read has really been shown", async () => {
+    const joseph = member("m1", "Joseph", ["support"]);
+    const priya = member("m2", "Priya", []);
+    const josephsRead = defer<{ members: TeamMember[] }>();
+    const priyaSave = defer<unknown>();
+    getTeamMembers.mockResolvedValueOnce({ members: [asha, joseph, priya] }).mockReturnValueOnce(josephsRead.promise).mockResolvedValue({ members: [asha, member("m1", "Joseph", ["support", "sales"]), member("m2", "Priya", ["support"])] });
+    await act(async () => root.render(<Page />));
+    await flush();
+    await act(async () => chip("Areas of Joseph", "Sales").click());
+    updateMemberAreas.mockImplementationOnce(() => priyaSave.promise);
+    await act(async () => chip("Areas of Priya", "Support").click()); // bumps the counter; her own read has not started
+    await act(async () => josephsRead.resolve({ members: [asha, member("m1", "Joseph", ["support", "sales"]), member("m2", "Priya", [])] }));
+    await flush();
+    // nothing newer has been shown yet: the stale answer was thrown away, so Joseph is still waiting
+    expect(chip("Areas of Joseph", "Support").disabled).toBe(true);
+    await act(async () => priyaSave.resolve({}));
+    await flush();
+    expect(chip("Areas of Joseph", "Support").disabled).toBe(false);
+    expect(chip("Areas of Priya", "Support").disabled).toBe(false);
+    expect(chip("Areas of Priya", "Support").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("★A SAVE THAT FAILS AFTER THE ORGANIZATION CHANGED PUTS NOTHING BACK into the new organization's list", async () => {
+    const stuckSave = defer<unknown>();
+    getTeamMembers
+      .mockResolvedValueOnce({ members: [asha, member("m1", "Joseph", [])] }) // org1
+      .mockResolvedValueOnce({ members: [asha, member("m1", "Joseph", ["support"])] }) // org2
+      .mockRejectedValue(new Error("offline")); // later reads fail, so only a put-back could change the list
+    await act(async () => root.render(<Page />));
+    await flush();
+    updateMemberAreas.mockImplementationOnce(() => stuckSave.promise);
+    await act(async () => chip("Areas of Joseph", "Sales").click());
+    session.orgId = "org2";
+    await act(async () => root.render(<Page />));
+    await flush();
+    expect(chip("Areas of Joseph", "Support").getAttribute("aria-pressed")).toBe("true");
+    // the org1 save now FAILS: its put-back (Joseph with no areas) belongs to org1, not to the list on screen
+    await act(async () => stuckSave.reject(new Error("no")));
+    await flush();
+    expect(chip("Areas of Joseph", "Support").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("★WITH NO ORGANIZATION THE PAGE SAYS SO, not a skeleton that never ends; while the session is still loading it is the skeleton", async () => {

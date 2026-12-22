@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/molecules/confirm-dialog";
 import type { MemberArea, TeamMember } from "@/lib/auth";
-import { AREA_CHOICES, AREA_TONE, ROLE_CHOICES, ROLE_LINE, areaLabel, areasOf, personName, roleLabel, unknownAreasOf } from "@/lib/team-areas";
+import { AREA_CHOICES, AREA_TONE, ROLE_CHOICES, ROLE_LINE, areaLabel, areasOf, personName, roleLabel } from "@/lib/team-areas";
 import { ChoiceSelect } from "./choice-select";
 
 export interface MembersCardProps {
@@ -49,9 +49,8 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
                 const name = personName(m);
                 const mine = areasOf(m);
                 const manage = canManage(m);
-                const setAreas = canAreas(m);
-                // an area this page does not know stays in what is sent (never dropped by a save)
-                const keep = unknownAreasOf(m);
+                // ★A VIEWER HOLDS NO AREA (the api refuses one): no chooser on their row, and picking Viewer clears what they held
+                const setAreas = canAreas(m) && m.role !== "viewer";
                 const busy = busyUserIds.has(m.userId);
                 return (
                   <tr key={m.userId}>
@@ -72,13 +71,18 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
                           <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${AREA_TONE.owner}`}>Owner · all queues</span>
                           {setAreas ? (
                             // the chooser leaves Owner out (the owner always holds it), but a stored "owner" area stays in what is sent
-                            <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES.filter((a) => a.value !== "owner")} value={mine.filter((a) => a !== "owner")} placeholder="" disabled={busy} onChange={(v) => onAreas(m.userId, [...(v as MemberArea[]), ...(mine.includes("owner") ? (["owner"] as MemberArea[]) : []), ...keep])} />
-                          ) : null}
+                            <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES.filter((a) => a.value !== "owner")} value={mine.filter((a) => a !== "owner")} placeholder="" disabled={busy} onChange={(v) => onAreas(m.userId, [...(v as MemberArea[]), ...(mine.includes("owner") ? (["owner"] as MemberArea[]) : [])])} />
+                          ) : (
+                            // read only: the owner's other areas are still said
+                            mine.filter((a) => a !== "owner").map((a) => (
+                              <span key={a} className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${AREA_TONE[a]}`}>{areaLabel(a)}</span>
+                            ))
+                          )}
                         </div>
                       ) : setAreas ? (
-                        <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES} value={mine} placeholder="No area" disabled={busy} onChange={(v) => onAreas(m.userId, [...(v as MemberArea[]), ...keep])} />
+                        <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES} value={mine} placeholder="No area" disabled={busy} onChange={(v) => onAreas(m.userId, v as MemberArea[])} />
                       ) : mine.length === 0 ? (
-                        <span className="text-muted-foreground">No area</span>
+                        <span className="text-muted-foreground">{m.role === "viewer" ? "None for a Viewer" : "No area"}</span>
                       ) : (
                         <span className="flex flex-wrap gap-1">
                           {mine.map((a) => (

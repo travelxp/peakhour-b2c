@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AREA_CHOICES, AREAS_FALLBACK_LINE, ROLE_CHOICES, ROLE_LINE, TIME_CHOICES, areaLabel, areasOf, clockWords, linkWords, peopleWords, personName, roleLabel, tellingWords } from "@/lib/team-areas";
+import { AREA_CHOICES, AREAS_FALLBACK_LINE, ROLE_CHOICES, ROLE_LINE, TIME_CHOICES, areaLabel, areasOf, clockWords, linkWords, peopleWords, personName, roleChangedWords, roleLabel, tellingWords } from "@/lib/team-areas";
 
 describe("Team words", () => {
   it("a stored editor is shown as Member; viewer keeps its name; unknown stays as is", () => {
@@ -64,5 +64,16 @@ describe("peopleWords names", () => {
     // a blank owner name reads "the owner", never "Goes to  "
     expect(peopleWords({ people: [], coveredByOwner: true }, "  ")).toBe("Nobody yet. Goes to the owner");
     expect(peopleWords({ people: [], coveredByOwner: true }, "")).toBe("Nobody yet. Goes to the owner");
+  });
+});
+
+describe("roleChangedWords", () => {
+  it("\u2605A CHANGE TO VIEWER SAYS THE PERSON'S AREAS WERE CLEARED, once; no other change says anything extra", () => {
+    const joseph = { name: "Joseph", email: "j@x.co", areas: ["support"] as never };
+    expect(roleChangedWords("viewer", joseph)).toBe("Role updated. A Viewer holds no area, so Joseph's areas were cleared.");
+    // nothing to clear, another role, or nobody known: the plain line
+    expect(roleChangedWords("viewer", { ...joseph, areas: [] })).toBe("Role updated");
+    expect(roleChangedWords("admin", joseph)).toBe("Role updated");
+    expect(roleChangedWords("viewer", undefined)).toBe("Role updated");
   });
 });

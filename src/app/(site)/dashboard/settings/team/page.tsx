@@ -28,7 +28,7 @@ import { useLocale } from "@/hooks/use-locale";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { linkWords } from "@/lib/team-areas";
+import { linkWords, roleChangedWords } from "@/lib/team-areas";
 import { AreasCard } from "./_components/areas-card";
 import { InviteCard } from "./_components/invite-card";
 import { MembersCard } from "./_components/members-card";
@@ -58,41 +58,52 @@ export default function TeamPage() {
   // people with a save in flight (a Set, so two quick saves on different people do not clear each other) and a counter so a slow older read never overwrites a newer one
   const [busyUsers, setBusyUsers] = useState<ReadonlySet<string>>(new Set());
   const loadSeq = useRef(0);
-  // the newest read, so a save whose own read was superseded can wait for the one that replaced it
-  const latestLoad = useRef<Promise<boolean> | null>(null);
+  // ★WAIT ON A NUMBER, NOT A PROMISE: the newest read number whose answer was really shown, and who waits for it. A bump of `loadSeq` with no read behind it (a save choosing something) shows nothing, so nobody waiting is let go by it.
+  const shownSeq = useRef(0);
+  const waiters = useRef<Array<{ seq: number; resolve: () => void }>>([]);
+  // the organization now on screen, so a save that started in another one can tell
+  const orgNow = useRef<string | null>(orgId);
+  useEffect(() => {
+    orgNow.current = orgId;
+  }, [orgId]);
   const [busyAreas, setBusyAreas] = useState<ReadonlySet<MemberArea>>(new Set());
   const [resending, setResending] = useState<string | null>(null);
 
-  /** Reads the page. Resolves true when its answer was shown, false when a newer read replaced it (that one shows instead). */
-  const read = useCallback(async (): Promise<boolean> => {
+  const settle = () => {
+    waiters.current = waiters.current.filter((w) => {
+      if (shownSeq.current < w.seq) return true;
+      w.resolve();
+      return false;
+    });
+  };
+
+  /** Reads the page and answers its number. Its answer is SHOWN only if no newer read (or choice) started meanwhile; then `shownSeq` reaches that number. */
+  const read = useCallback(async (): Promise<number> => {
     // no organization yet (the session is still loading): nothing to read, and nothing to claim
-    if (!orgId) return true;
+    if (!orgId) return 0;
     const seq = ++loadSeq.current;
     const [m, a, i] = await Promise.allSettled([getTeamMembers(), getTeamAreas(), isAdmin ? getPendingInvites() : Promise.resolve({ invites: [] as PendingInvite[] })]);
-    if (seq !== loadSeq.current) return false; // a newer read started meanwhile: its answer is the one to show
+    if (seq !== loadSeq.current) return seq; // a newer read started meanwhile: its answer is the one to show
     if (m.status === "fulfilled") setMembers(m.value.members);
     setMembersFailed(m.status === "rejected");
     if (a.status === "fulfilled") setAreas(a.value);
     setAreasFailed(a.status === "rejected");
     if (i.status === "fulfilled") setInvites(i.value.invites);
     setInvitesFailed(i.status === "rejected");
-    return true;
+    shownSeq.current = Math.max(shownSeq.current, seq);
+    settle();
+    return seq;
   }, [isAdmin, orgId]);
 
-  const load = useCallback(() => {
-    const p = read();
-    latestLoad.current = p;
-    return p;
-  }, [read]);
+  const load = read;
 
-  /** Wait until a read has really been shown: this one, or the newer one that replaced it. */
-  const shown = async (first: Promise<boolean>) => {
-    let cur = first;
-    while (!(await cur)) {
-      const next = latestLoad.current;
-      if (!next || next === cur) break;
-      cur = next;
-    }
+  /** Wait until a read of this number, or any newer one, has really been shown. A read that was discarded frees nobody: only a shown answer does. */
+  const shown = async (started: Promise<number>) => {
+    const seq = await started;
+    if (shownSeq.current >= seq) return;
+    await new Promise<void>((resolve) => {
+      waiters.current.push({ seq, resolve });
+    });
   };
 
   // another organization (the switcher) starts clean: the old org's people must never show under the new one's name
@@ -133,14 +144,21 @@ export default function TeamPage() {
     }
   };
 
-  const onRole = (userId: string, role: string) => run(userId, "change the role", () => updateMemberRole(userId, role), "Role updated");
+  const onRole = (userId: string, role: string) => {
+    // ★A Viewer holds no area: the api clears the person's areas with the role, and the page says so in one line
+    return run(userId, "change the role", () => updateMemberRole(userId, role), roleChangedWords(role, members?.find((x) => x.userId === userId)));
+  };
   // ★SHOWN AT ONCE: the chosen areas are put on the person before the save is answered, and put back if it fails, so a read that is discarded or late cannot show the old ones
   const onAreas = (userId: string, next: MemberArea[]) => {
     const before = members?.find((m) => m.userId === userId)?.areas;
+    const startedIn = orgId;
     // an older read still in flight must not land over what was just chosen: it is superseded now (the save's own read follows)
     loadSeq.current++;
     setMembers((cur) => cur?.map((m) => (m.userId === userId ? { ...m, areas: next } : m)) ?? cur);
-    return run(userId, "change the areas", () => updateMemberAreas(userId, next), undefined, () => setMembers((cur) => cur?.map((m) => (m.userId === userId ? { ...m, areas: before } : m)) ?? cur));
+    return run(userId, "change the areas", () => updateMemberAreas(userId, next), undefined, () => {
+      // another organization is on screen now: its list must not get this person's old areas put back
+      if (orgNow.current === startedIn) setMembers((cur) => cur?.map((m) => (m.userId === userId ? { ...m, areas: before } : m)) ?? cur);
+    });
   };
   const onRemove = (userId: string) => run(userId, "remove that person", () => removeMember(userId), "Member removed");
 
@@ -148,7 +166,8 @@ export default function TeamPage() {
     setBusyAreas((cur) => new Set(cur).add(area));
     // shown at once, put back if the save fails (the same rule as the areas of a person)
     const before = areas?.areas.find((r) => r.area === area)?.tell;
-    const put = (t: AreaTell | undefined) => t && setAreas((cur) => (cur ? { ...cur, areas: cur.areas.map((r) => (r.area === area ? { ...r, tell: t } : r)) } : cur));
+    const startedIn = orgId;
+    const put = (t: AreaTell | undefined) => t && orgNow.current === startedIn && setAreas((cur) => (cur ? { ...cur, areas: cur.areas.map((r) => (r.area === area ? { ...r, tell: t } : r)) } : cur));
     loadSeq.current++; // an older read still in flight must not land over what was just chosen
     put(tell);
     try {
