@@ -99,6 +99,7 @@ export function AskLauncher() {
           threadId={threadId}
           resume={resume}
           initialInput={seed}
+          sendInitial
           autoFocus={open}
           recentCollapsible
           onThreadDeleted={(id) => id === threadId && fresh()}
