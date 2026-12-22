@@ -18,7 +18,7 @@ import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { Button } from "@/components/ui/button";
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { useBusinessZone } from "@/hooks/use-business-zone";
-import { actionRows, spentLine, statusLine, statusWord, tabCount } from "@/lib/campaign-page-words";
+import { actionRows, plusIf, spentLine, statusLine, statusWord, tabCount } from "@/lib/campaign-page-words";
 import { googleAdsApi } from "@/lib/api/google-ads";
 import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
 import { metaAdsApi } from "@/lib/api/meta-ads";
@@ -165,7 +165,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
   const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
   const zone = useBusinessZone();
-  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, startMoment: detail.current.startMoment, log: changesLog.data, more: changesLog.data?.more, zone });
+  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, startMoment: detail.current.startMoment, log: changesLog.data, more: changesLog.data?.more, known: changesLog.isSuccess, zone });
   const spentText = spentLine(detail.spent, detail.current.lifetimeBudget, money);
   const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data), [fromPlan, changesLog.data]);
   const targetingEdits = Object.fromEntries(Object.entries(extras).filter(([k]) => k.startsWith(TARGETING_PREFIX)).map(([k, e]) => [k.slice(TARGETING_PREFIX.length), e.to]));
@@ -246,8 +246,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const tabs = [
     { key: "overview", label: "Overview" },
     ...(detail.pauseOnly ? [] : [{ key: "settings", label: "Settings" }]),
-    ...(detail.channel === "google" && detail.pauseOnly ? [] : [{ key: "ads", label: detail.channel === "google" ? "Google Ads" : "Ads", count: hasAdSets || detail.adsListed === false ? undefined : detail.adsMore ? "100+" : tabCount(detail.ads.length) }]),
-    { key: "changes", label: "Changes", count: loggedChanges !== undefined && changesLog.data?.more ? `${loggedChanges}+` : tabCount(loggedChanges) },
+    ...(detail.channel === "google" && detail.pauseOnly ? [] : [{ key: "ads", label: detail.channel === "google" ? "Google Ads" : "Ads", count: hasAdSets || detail.adsListed === false ? undefined : plusIf(tabCount(detail.ads.length), detail.adsMore) }]),
+    { key: "changes", label: "Changes", count: plusIf(tabCount(loggedChanges), changesLog.data?.more) },
   ];
   // An address that names a tab this campaign does not have opens the Overview.
   const shown = tabs.some((t) => t.key === tab) ? tab : "overview";

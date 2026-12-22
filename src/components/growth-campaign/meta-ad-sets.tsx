@@ -40,7 +40,7 @@ export function MetaAdSets({ detail, canSpend, onChanged, onAddAd }: { detail: C
   const adState = levelState({ isPending: ads.isPending, isError: ads.isError, hasData: ads.data !== undefined });
   const [switching, setSwitching] = React.useState<{ id: string; name: string } | null>(null);
 
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-adset-ads"] }); onChanged(); };
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-adset-ads"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); onChanged(); };
   const setStatus = useMutation({
     mutationFn: ({ level, id, next }: { level: "ad" | "adSet"; id: string; next: "ACTIVE" | "PAUSED" }) => metaAdsApi.setStatus(level, id, next),
     onSuccess: (_d, v) => { toast.success(`${v.level === "adSet" ? "Ad set" : "Ad"} ${v.next === "PAUSED" ? "paused" : "switched on"}.`); refresh(); },

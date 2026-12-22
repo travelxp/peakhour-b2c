@@ -26,9 +26,11 @@ vi.mock("@/lib/api/linkedin-ads", () => ({
 const { LinkedInCampaignsNotice, LinkedInCampaignNotice, LinkedInSyncButton, LinkedInOverviewExtras, LinkedInAudienceCard, LinkedInStatusActions } = await import("./linkedin-campaign-parts");
 
 let root: Root | undefined;
+let qcRef: QueryClient | undefined;
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 async function mount(node: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qcRef = qc;
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -117,6 +119,14 @@ describe("LinkedIn status actions", () => {
     expect(text()).not.toMatch(/for good|permanent/i);
     await click(button(/Archive campaign/));
     expect(h.setStatus).toHaveBeenCalledWith("c1", "archived");
+  });
+  it("★a status change refreshes the campaign's Changes list too", async () => {
+    h.campaigns = [live({ status: "draft" })];
+    await mount(<LinkedInStatusActions id="c1" name="Hampers" canSpend />);
+    const spy = vi.spyOn(qcRef!, "invalidateQueries");
+    await click(button(/^Start$/));
+    await click(button(/Start and spend/));
+    expect(spy.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey[0])).toContain("growth-campaign-changes");
   });
   it("Start shows the budget and warns when no audience is set, and only calls after the confirm", async () => {
     h.campaigns = [live({ status: "draft" })];

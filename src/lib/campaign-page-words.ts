@@ -20,8 +20,9 @@ export function dayWords(iso: string | undefined, zone: string): string | undefi
 /** A status the channel or the api reports, in the merchant's word ("ACTIVE", "enable", "paused" ...). */
 export function statusWord(raw: unknown): string | undefined {
   const k = typeof raw === "string" ? raw.toLowerCase() : "";
-  if (["active", "enabled", "enable"].includes(k)) return "Running";
-  if (["paused", "pause", "disable", "disabled"].includes(k)) return "Paused";
+  // Every channel's word: Meta (PAUSED, and the effective CAMPAIGN_PAUSED / ADSET_PAUSED), Google (PAUSED), LinkedIn and X (PAUSED), TikTok (DISABLE, STATUS_DISABLE, CAMPAIGN_STATUS_DISABLE ...).
+  if (["active", "enabled", "enable", "status_enable", "campaign_status_enable", "adgroup_status_enable"].includes(k)) return "Running";
+  if (["paused", "pause", "disable", "disabled", "campaign_paused", "adset_paused", "ad_paused", "status_disable", "campaign_status_disable", "adgroup_status_disable"].includes(k)) return "Paused";
   if (["removed", "deleted", "archived"].includes(k)) return "Removed";
   if (["draft", "review"].includes(k)) return "Not started";
   if (k === "completed") return "Finished";
@@ -39,7 +40,9 @@ function newestCampaignStatusEntry(log: readonly ChangeEntry[] | undefined): { a
     // A person's action, or an undo that put the status back (its `to` is the status it restored), is a change into that status at its own time.
     if ((e.kind !== "action" && e.kind !== "undo") || e.undone) continue;
     for (const c of e.changes) {
-      if (c.setting === "campaignStatus" && (best === undefined || e.at > best.at)) best = { at: e.at, to: c.to };
+      // Compared as moments (Date.parse), never as text: two ISO strings of different precision or offset do not sort as the times they are.
+      const t = Date.parse(e.at);
+      if (c.setting === "campaignStatus" && !Number.isNaN(t) && (best === undefined || t > Date.parse(best.at))) best = { at: e.at, to: c.to };
     }
   }
   return best;
@@ -70,10 +73,10 @@ function todayIn(zone: string, now: Date): string | undefined {
  * unlogged change, or one cut short, gives just the word (never a guessed day, and no start date in its place). With no status change logged at all, a running campaign says
  * "running since <its start>" when the channel gave one that is not in the future.
  */
-export function statusLine(args: { status: string; startDate?: string; /** A start that is a moment (X, TikTok, LinkedIn): kept whole and put on the business's day, never cut to a UTC date. */ startMoment?: string; log?: readonly ChangeEntry[]; /** The api holds older changes than it sent. */ more?: boolean; zone: string; now?: Date }): string {
+export function statusLine(args: { status: string; startDate?: string; /** A start that is a moment (X, TikTok, LinkedIn): kept whole and put on the business's day, never cut to a UTC date. */ startMoment?: string; log?: readonly ChangeEntry[]; /** The api holds older changes than it sent. */ more?: boolean; /** The log was read (not loading, not failed): a log that is not known says only the status word. */ known: boolean; zone: string; now?: Date }): string {
   const word = statusWord(args.status) ?? "";
   const text = word.toLowerCase();
-  if (args.more) return text;
+  if (args.more || !args.known) return text;
   const newest = newestCampaignStatusEntry(args.log);
   const logged = dayWords(lastStatusChangeAt(args.log, args.status), args.zone);
   if (word !== "Running") return logged ? `${text} ${logged}` : text;
@@ -105,6 +108,11 @@ export function spentLine(spent: number | undefined, total: number | undefined, 
 /** The count a tab shows: nothing for zero or unknown, so a tab never says "Changes 0" or a guess. */
 export function tabCount(n: number | undefined): number | undefined {
   return n !== undefined && n > 0 ? n : undefined;
+}
+
+/** A tab count with a "+" when the list holds more than it shows; never "0+" (a count of nothing is no count). */
+export function plusIf(n: number | undefined, more: boolean | undefined): number | string | undefined {
+  return n !== undefined && more ? `${n}+` : n;
 }
 
 export interface ActionRow {

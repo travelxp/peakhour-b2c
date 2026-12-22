@@ -86,7 +86,7 @@ const momentOf = (iso?: string | null): { startMoment?: string } => (iso && iso.
 
 const positive = (v: string | undefined) => (typeof v === "string" && /^\d+$/.test(v) && Number(v) > 0 ? v : undefined);
 export const metaAdRows = (ads: Awaited<ReturnType<typeof metaAdsApi.listAds>>["ads"]): CampaignDetail["ads"] =>
-  ads.map((a) => ({ id: a.id, name: a.name, status: a.status.toLowerCase(), ...(a.effectiveStatus ? { effectiveStatus: a.effectiveStatus } : {}), ...(a.reviewFeedback?.length ? { reviewFeedback: a.reviewFeedback } : {}), ...(a.onRecord === false ? { outside: true as const } : {}) }));
+  ads.map((a) => ({ id: a.id, name: a.name?.trim() ? a.name : "Ad", ...(a.name?.trim() ? {} : { unnamed: true as const }), status: a.status.toLowerCase(), ...(a.effectiveStatus ? { effectiveStatus: a.effectiveStatus } : {}), ...(a.reviewFeedback?.length ? { reviewFeedback: a.reviewFeedback } : {}), ...(a.onRecord === false ? { outside: true as const } : {}) }));
 
 export async function loadMeta(id: string, account: string | undefined): Promise<CampaignDetail | null> {
   const accounts = await metaAdsApi.listAdAccounts();
@@ -148,7 +148,11 @@ export async function loadGoogle(id: string): Promise<CampaignDetail | null> {
       ...(b?.managed && (b.strategy === "MAXIMIZE_CONVERSIONS" || b.strategy === "TARGET_CPA" || b.strategy === "TARGET_ROAS") ? { bidding: { strategy: b.strategy, form: b.form, ...(b.target !== undefined ? { target: b.target } : {}) } } : {}),
     },
     spent: c.budget?.spent,
-    ads: (groups?.ads ?? []).map((a) => ({ id: a.id, name: a.headlines[0] ?? "Ad", status: a.status.toLowerCase() })),
+    ads: (groups?.ads ?? []).map((a) => {
+      // The first headline is the ad's name; an ad with none is "Ad" for the list and never named that in the Changes tab.
+      const headline = a.headlines[0]?.trim();
+      return { id: a.id, name: headline || "Ad", ...(headline ? {} : { unnamed: true as const }), status: a.status.toLowerCase() };
+    }),
   };
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeEntry } from "@/lib/api/campaign-edit";
-import { actionRows, dayWords, lastStatusChangeAt, spentLine, statusLine, statusWord, tabCount } from "./campaign-page-words";
+import { actionRows, dayWords, lastStatusChangeAt, plusIf, spentLine, statusLine, statusWord, tabCount } from "./campaign-page-words";
 
 const entry = (over: Partial<ChangeEntry>): ChangeEntry => ({ id: "1", source: "person", kind: "action", at: "2026-12-03T20:00:00Z", changes: [], relearn: false, partial: false, undone: false, undoable: false, ...over });
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
@@ -22,42 +22,42 @@ describe("statusLine", () => {
   const pausedLog = [log("paused", "2026-12-03T20:00:00Z")];
   const NOW = new Date("2026-12-22T10:00:00Z");
   it("paused names the day it was paused, from the log", () => {
-    expect(statusLine({ status: "paused", log: pausedLog, zone: "America/New_York" })).toBe("paused 3 Dec");
+    expect(statusLine({ known: true, status: "paused", log: pausedLog, zone: "America/New_York" })).toBe("paused 3 Dec");
   });
   it("paused with nothing logged does not guess a day", () => {
-    expect(statusLine({ status: "paused", log: [], zone: "UTC" })).toBe("paused");
-    expect(statusLine({ status: "paused", log: undefined, zone: "UTC" })).toBe("paused");
+    expect(statusLine({ known: true, status: "paused", log: [], zone: "UTC" })).toBe("paused");
+    expect(statusLine({ known: true, status: "paused", log: undefined, zone: "UTC" })).toBe("paused");
   });
   it("an undone or an ad-level pause is not the campaign's pause", () => {
     const ad = [entry({ changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED" }] })];
-    expect(statusLine({ status: "paused", log: ad, zone: "UTC" })).toBe("paused");
+    expect(statusLine({ known: true, status: "paused", log: ad, zone: "UTC" })).toBe("paused");
     expect(lastStatusChangeAt([log("paused", "2026-12-03T20:00:00Z", { undone: true })], "paused")).toBeUndefined();
   });
   it("★archived after a pause names no day: the pause is not when it was archived", () => {
-    expect(statusLine({ status: "archived", log: pausedLog, zone: "UTC" })).toBe("removed");
+    expect(statusLine({ known: true, status: "archived", log: pausedLog, zone: "UTC" })).toBe("removed");
   });
   it("★paused on the channel after a logged resume names no day: the resume is not when it was paused", () => {
-    expect(statusLine({ status: "paused", log: [log("active", "2026-12-05T09:00:00Z")], zone: "UTC" })).toBe("paused");
+    expect(statusLine({ known: true, status: "paused", log: [log("active", "2026-12-05T09:00:00Z")], zone: "UTC" })).toBe("paused");
   });
   it("★a logged resume after the start date is the day it has been running since; the newest of several wins", () => {
     const l = [log("active", "2026-12-05T09:00:00Z"), log("active", "2026-12-10T09:00:00Z")];
-    expect(statusLine({ status: "active", startDate: "2026-11-20", log: l, zone: "UTC", now: NOW })).toBe("running since 10 Dec");
-    expect(statusLine({ status: "active", startDate: "2026-11-20", log: [], zone: "UTC", now: NOW })).toBe("running since 20 Nov");
+    expect(statusLine({ known: true, status: "active", startDate: "2026-11-20", log: l, zone: "UTC", now: NOW })).toBe("running since 10 Dec");
+    expect(statusLine({ known: true, status: "active", startDate: "2026-11-20", log: [], zone: "UTC", now: NOW })).toBe("running since 20 Nov");
   });
   it("★a channel's own word (ENABLED, disable) is read as the same status the log used", () => {
-    expect(statusLine({ status: "enabled", log: [log("active", "2026-12-05T09:00:00Z")], zone: "UTC", now: NOW })).toBe("running since 5 Dec");
-    expect(statusLine({ status: "disable", log: pausedLog, zone: "UTC" })).toBe("paused 3 Dec");
-    expect(statusLine({ status: "ENABLE", startDate: "2026-11-20", zone: "UTC", now: NOW })).toBe("running since 20 Nov");
+    expect(statusLine({ known: true, status: "enabled", log: [log("active", "2026-12-05T09:00:00Z")], zone: "UTC", now: NOW })).toBe("running since 5 Dec");
+    expect(statusLine({ known: true, status: "disable", log: pausedLog, zone: "UTC" })).toBe("paused 3 Dec");
+    expect(statusLine({ known: true, status: "ENABLE", startDate: "2026-11-20", zone: "UTC", now: NOW })).toBe("running since 20 Nov");
   });
   it("★a start date still ahead is not 'since': it is just running", () => {
-    expect(statusLine({ status: "active", startDate: "2027-01-05", zone: "UTC", now: NOW })).toBe("running");
+    expect(statusLine({ known: true, status: "active", startDate: "2027-01-05", zone: "UTC", now: NOW })).toBe("running");
   });
   it("running says since its start day, read as that calendar day in every zone", () => {
-    expect(statusLine({ status: "active", startDate: "2026-11-20", zone: "Pacific/Auckland", now: NOW })).toBe("running since 20 Nov");
-    expect(statusLine({ status: "active", startDate: "2026-11-20", zone: "America/Los_Angeles", now: NOW })).toBe("running since 20 Nov");
+    expect(statusLine({ known: true, status: "active", startDate: "2026-11-20", zone: "Pacific/Auckland", now: NOW })).toBe("running since 20 Nov");
+    expect(statusLine({ known: true, status: "active", startDate: "2026-11-20", zone: "America/Los_Angeles", now: NOW })).toBe("running since 20 Nov");
   });
   it("running with no start date and no log is just running", () => {
-    expect(statusLine({ status: "active", zone: "UTC" })).toBe("running");
+    expect(statusLine({ known: true, status: "active", zone: "UTC" })).toBe("running");
   });
 });
 
@@ -104,13 +104,13 @@ describe("CAMPDET round 2: the header day", () => {
   const act = (to: string, at: string, kind: ChangeEntry["kind"] = "action") => entry({ kind, at, changes: [{ setting: "campaignStatus", label: "x", to }] });
   it("★an undo that put the status back counts as a change into it, at its own time (paused 3 Dec, resumed 10 Dec, undone 11 Dec: paused 11 Dec)", () => {
     const log = [act("paused", "2026-12-03T10:00:00Z"), act("active", "2026-12-10T10:00:00Z"), act("paused", "2026-12-11T10:00:00Z", "undo")];
-    expect(statusLine({ status: "paused", log, zone: "UTC" })).toBe("paused 11 Dec");
+    expect(statusLine({ known: true, status: "paused", log, zone: "UTC" })).toBe("paused 11 Dec");
   });
   it("★a start that is a moment is put on the business's day: 18:30Z is the next day in India", () => {
     const NOW = new Date("2026-12-22T10:00:00Z");
-    expect(statusLine({ status: "active", startMoment: "2026-11-20T18:30:00Z", zone: "Asia/Kolkata", now: NOW })).toBe("running since 21 Nov");
-    expect(statusLine({ status: "active", startMoment: "2026-11-20T18:30:00Z", zone: "America/New_York", now: NOW })).toBe("running since 20 Nov");
-    expect(statusLine({ status: "active", startMoment: "2027-01-01T00:00:00Z", zone: "UTC", now: NOW })).toBe("running");
+    expect(statusLine({ known: true, status: "active", startMoment: "2026-11-20T18:30:00Z", zone: "Asia/Kolkata", now: NOW })).toBe("running since 21 Nov");
+    expect(statusLine({ known: true, status: "active", startMoment: "2026-11-20T18:30:00Z", zone: "America/New_York", now: NOW })).toBe("running since 20 Nov");
+    expect(statusLine({ known: true, status: "active", startMoment: "2027-01-01T00:00:00Z", zone: "UTC", now: NOW })).toBe("running");
   });
   it("a status word the channel gives in its own form reads plainly", () => {
     expect(["IN_PROCESS", "WITH_ISSUES", "pending_review", "some_new_state"].map(statusWord)).toEqual(["In review", "Has issues", "In review", "Some new state"]);
@@ -121,13 +121,51 @@ describe("CAMPDET round 3: a day only when the log is complete and its newest ch
   const act = (to: string, at: string) => entry({ at, changes: [{ setting: "campaignStatus", label: "x", to }] });
   const NOW = new Date("2026-12-22T10:00:00Z");
   it("★a resume the manager made (nobody logged it) after a logged pause shows no day, and no start date in its place", () => {
-    expect(statusLine({ status: "active", startDate: "2026-11-20", log: [act("paused", "2026-12-03T10:00:00Z")], zone: "UTC", now: NOW })).toBe("running");
+    expect(statusLine({ known: true, status: "active", startDate: "2026-11-20", log: [act("paused", "2026-12-03T10:00:00Z")], zone: "UTC", now: NOW })).toBe("running");
   });
   it("★a log cut short (more) shows the word alone, even when its newest entry matches", () => {
-    expect(statusLine({ status: "paused", log: [act("paused", "2026-12-03T10:00:00Z")], more: true, zone: "UTC", now: NOW })).toBe("paused");
-    expect(statusLine({ status: "active", startDate: "2026-11-20", log: [], more: true, zone: "UTC", now: NOW })).toBe("running");
+    expect(statusLine({ known: true, status: "paused", log: [act("paused", "2026-12-03T10:00:00Z")], more: true, zone: "UTC", now: NOW })).toBe("paused");
+    expect(statusLine({ known: true, status: "active", startDate: "2026-11-20", log: [], more: true, zone: "UTC", now: NOW })).toBe("running");
   });
   it("a complete log whose newest change is the current status still names the day", () => {
-    expect(statusLine({ status: "paused", log: [act("active", "2026-12-01T10:00:00Z"), act("paused", "2026-12-03T10:00:00Z")], more: false, zone: "UTC", now: NOW })).toBe("paused 3 Dec");
+    expect(statusLine({ known: true, status: "paused", log: [act("active", "2026-12-01T10:00:00Z"), act("paused", "2026-12-03T10:00:00Z")], more: false, zone: "UTC", now: NOW })).toBe("paused 3 Dec");
+  });
+});
+
+describe("CAMPDET round 4", () => {
+  const act = (to: string, at: string, over: Partial<ChangeEntry> = {}) => entry({ at, changes: [{ setting: "campaignStatus", label: "x", to }], ...over });
+  const NOW = new Date("2026-12-22T10:00:00Z");
+  it("★a log that is not known (loading or failed) says the status word alone, with no day and no start date", () => {
+    const log = [act("paused", "2026-12-03T10:00:00Z")];
+    expect(statusLine({ known: false, status: "paused", log, zone: "UTC", now: NOW })).toBe("paused");
+    expect(statusLine({ known: false, status: "active", startDate: "2026-11-20", log: undefined, zone: "UTC", now: NOW })).toBe("running");
+    expect(statusLine({ known: true, status: "paused", log, zone: "UTC", now: NOW })).toBe("paused 3 Dec");
+  });
+  it("★the api's real undo row (from: what the undo replaced, to: what it put back) reads as a change into `to`; an undo of another setting moves nothing", () => {
+    // The shape `insertUndo` writes: kind undo, undoOf the edit, changes[{ setting, label, from: value before the undo, to: restored value }].
+    const undoOfStatus = entry({ kind: "undo", at: "2026-12-10T10:00:00Z", changes: [{ setting: "campaignStatus", label: "Status", from: "PAUSED", to: "ACTIVE" }] });
+    expect(statusLine({ known: true, status: "active", log: [act("paused", "2026-12-03T10:00:00Z"), undoOfStatus], zone: "UTC", now: NOW })).toBe("running since 10 Dec");
+    expect(statusLine({ known: true, status: "paused", log: [act("paused", "2026-12-03T10:00:00Z"), undoOfStatus], zone: "UTC", now: NOW })).toBe("paused");
+    const undoOfBudget = entry({ kind: "undo", at: "2026-12-12T10:00:00Z", changes: [{ setting: "dailyBudget", label: "Daily budget", from: 900, to: 500 }] });
+    expect(statusLine({ known: true, status: "paused", log: [act("paused", "2026-12-03T10:00:00Z"), undoOfBudget], zone: "UTC", now: NOW })).toBe("paused 3 Dec");
+  });
+  it("★every channel's paused (and running) words read the same", () => {
+    const paused = ["PAUSED", "paused", "CAMPAIGN_PAUSED", "ADSET_PAUSED", "DISABLE", "STATUS_DISABLE", "CAMPAIGN_STATUS_DISABLE", "campaign_paused", "adset_paused"];
+    for (const w of paused) expect([w, statusWord(w)]).toEqual([w, "Paused"]);
+    const running = ["ACTIVE", "ENABLED", "ENABLE", "STATUS_ENABLE", "CAMPAIGN_STATUS_ENABLE"];
+    for (const w of running) expect([w, statusWord(w)]).toEqual([w, "Running"]);
+  });
+  it("★the newest status change is found by its moment, not by the text of its time", () => {
+    // "…:00Z" and "…:00.000+05:30" do not sort as the instants they are.
+    const early = act("paused", "2026-12-03T20:00:00.000Z");
+    const later = act("active", "2026-12-04T00:30:00+05:30"); // 2026-12-03T19:00Z: EARLIER than `early` as an instant, later as text
+    expect(statusLine({ known: true, status: "paused", log: [later, early], zone: "UTC", now: NOW })).toBe("paused 3 Dec");
+    expect(statusLine({ known: true, status: "paused", log: [early, later], zone: "UTC", now: NOW })).toBe("paused 3 Dec");
+  });
+  it("a tab count never reads 0+", () => {
+    expect(plusIf(tabCount(0), true)).toBeUndefined();
+    expect(plusIf(tabCount(undefined), true)).toBeUndefined();
+    expect(plusIf(tabCount(100), true)).toBe("100+");
+    expect(plusIf(tabCount(4), false)).toBe(4);
   });
 });

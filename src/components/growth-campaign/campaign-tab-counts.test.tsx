@@ -68,8 +68,14 @@ describe("the Ads tab count", () => {
     expect(tabNames().join("|")).toMatch(/Ads\s*2(?!\+)/);
   });
   it("★says 100+ when the channel holds more than the page lists", async () => {
-    h.detail = detail({ ads, adsMore: true });
+    h.detail = detail({ ads: Array.from({ length: 100 }, (_v, i) => ({ id: `a${i}`, name: `Ad ${i}`, status: "active" })), adsMore: true });
     await mount();
     expect(tabNames().join("|")).toMatch(/Ads\s*100\+/);
+  });
+  it("★never says 0+: a list that is cut short but shows nothing has no count", async () => {
+    h.detail = detail({ ads: [], adsMore: true });
+    await mount();
+    expect(tabNames().join("|")).not.toMatch(/Ads\s*0/);
+    expect(tabNames().join("|")).not.toMatch(/Ads\s*\d+\+/);
   });
 });

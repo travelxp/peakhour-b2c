@@ -109,6 +109,13 @@ describe("a campaign's page header and tabs", () => {
     expect(tabs()).toContain("Changes 50+");
   });
 
+  it("★a Changes list that failed to load leaves the header with the status word alone, never a day", async () => {
+    h.changes.mockRejectedValue(new Error("boom"));
+    await mount();
+    expect(text()).toContain("paused");
+    expect(text()).not.toMatch(/paused \d/);
+  });
+
   it("★a paused campaign says the day it was paused, in the business's zone, and what it spent of its total budget", async () => {
     h.changes.mockResolvedValue([log({ changes: [{ setting: "campaignStatus", label: "Paused the campaign", from: "active", to: "paused", subject: { kind: "campaign", id: "g9" } }] })]);
     await mount();
@@ -155,7 +162,7 @@ describe("the Changes tab names what an action was", () => {
     h.changes.mockResolvedValue([log({ changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED", subject: { kind: "ad", id: "1~2" } }] })]);
     await mount();
     expect(text()).toContain("Status: Paused");
-    expect(text()).not.toMatch(/Ad: Ad\b/);
+    expect(text()).not.toContain("Ad: Ad"); // rows run together in textContent ("Ad: AdStatus: Paused"), so a word boundary would never see it
   });
   it("an empty log says No changes yet; a failed read is an error, not that", async () => {
     h.tab = "changes";

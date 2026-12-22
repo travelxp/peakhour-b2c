@@ -114,7 +114,7 @@ export function LinkedInStatusActions({ id, name, canSpend }: { id: string; name
   const qc = useQueryClient();
   const { row, account, locked } = useLinkedInRow(id);
   const [asking, setAsking] = React.useState<"start" | "pause" | "archive" | null>(null);
-  const refresh = () => { void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY }); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); };
+  const refresh = () => { void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY }); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); };
   const change = useMutation({
     mutationFn: (next: "active" | "paused" | "archived") => linkedInAdsApi.setStatus(id, next),
     onSuccess: (_d, next) => {
