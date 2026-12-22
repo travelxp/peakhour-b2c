@@ -7,6 +7,9 @@ import type { MemberArea, TeamMember } from "@/lib/auth";
 import { AREA_CHOICES, AREA_TONE, ROLE_CHOICES, ROLE_LINE, areaLabel, areasOf, personName, roleLabel } from "@/lib/team-areas";
 import { ChoiceSelect } from "./choice-select";
 
+// a co-owner's row (only an owner may change it) shows Owner as the current choice, with the other roles to change to
+const OWNER_FIRST = [{ value: "owner", label: "Owner", note: "Everything, including who else is an owner" }, ...ROLE_CHOICES];
+
 export interface MembersCardProps {
   members: TeamMember[];
   /** The signed-in person's role in this org. */
@@ -59,8 +62,8 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
                       {m.name && m.name.trim() ? <div className="text-xs text-muted-foreground">{m.email}</div> : null}
                     </td>
                     <td className="px-3 py-3">
-                      {manage && ROLE_CHOICES.some((r) => r.value === m.role) ? (
-                        <ChoiceSelect label={`Role of ${name}`} items={ROLE_CHOICES} value={m.role} disabled={busy} onChange={(r) => onRole(m.userId, r)} />
+                      {manage && (m.role === "owner" || ROLE_CHOICES.some((r) => r.value === m.role)) ? (
+                        <ChoiceSelect label={`Role of ${name}`} items={m.role === "owner" ? OWNER_FIRST : ROLE_CHOICES} value={m.role} disabled={busy} onChange={(r) => onRole(m.userId, r)} />
                       ) : (
                         roleLabel(m.role)
                       )}

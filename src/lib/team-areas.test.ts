@@ -49,8 +49,8 @@ describe("linkWords", () => {
     expect(linkWords("2026-12-29T10:00:00Z", now)).toBe("a link that works for 7 days");
     expect(linkWords("2026-12-25T10:00:00Z", now)).toBe("a link that works for 3 days");
     expect(linkWords("2026-12-22T20:00:00Z", now)).toBe("a link that works for 1 day");
-    // whole days really left: 6 days 23 hours is "6 days", never a promise of 7; 20 hours is still "1 day" (the minimum)
-    expect(linkWords("2026-12-29T09:00:00Z", now)).toBe("a link that works for 6 days");
+    // to the nearest whole day, never fewer than one: a fresh 7-day link (7 days less 300 ms on the clock) says 7, not 6
+    expect(linkWords(new Date(now + 7 * 86_400_000 - 300).toISOString(), now)).toBe("a link that works for 7 days");
     expect(linkWords("2026-12-23T08:00:00Z", now)).toBe("a link that works for 1 day");
   });
   it("promises no number without a usable time", () => {

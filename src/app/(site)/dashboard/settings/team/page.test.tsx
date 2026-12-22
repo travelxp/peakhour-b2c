@@ -44,7 +44,8 @@ vi.mock("@/lib/auth", async (orig) => ({
 }));
 const session = vi.hoisted(() => ({ orgId: "org1" as string | null, loading: false, role: "owner" }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: session.orgId ? { _id: session.orgId } : null, orgs: session.orgId ? [{ _id: session.orgId, role: session.role }] : [], user: { _id: "o" }, isLoading: session.loading }) }));
-vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: async () => undefined }) }));
+const invalidate = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: invalidate }) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
@@ -254,6 +255,38 @@ describe("Settings > Team page", () => {
     await act(async () => root.render(<Page />));
     expect(getTeamMembers).toHaveBeenCalledTimes(2);
     expect(host.textContent).toContain("Joseph");
+  });
+
+  it("★A FAILED MEMBERS READ OFFERS TRY AGAIN, and the button reads again", async () => {
+    getTeamMembers.mockRejectedValueOnce(new Error("down")).mockResolvedValue({ members: [asha, member("m1", "Joseph", [])] });
+    await act(async () => root.render(<Page />));
+    await flush();
+    const retry = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Try again"))!;
+    expect(retry).toBeTruthy();
+    await act(async () => retry.click());
+    await flush();
+    expect(host.textContent).toContain("Joseph");
+  });
+
+  it("★WHEN THE ORGANIZATION GOES AWAY NOBODY KEEPS WAITING FOR A READ: a save whose read was discarded is let go (it finishes), not left waiting for a read that can never come", async () => {
+    const readHang = defer<unknown>();
+    getTeamMembers.mockResolvedValueOnce({ members: [asha, member("m1", "Joseph", []), member("m2", "Priya", [])] });
+    await act(async () => root.render(<Page />));
+    await flush();
+    invalidate.mockClear();
+    // Joseph's save is answered and his own read is out (it will be discarded: Priya's choice supersedes it)
+    getTeamMembers.mockImplementationOnce(() => readHang.promise);
+    await act(async () => chip("Areas of Joseph", "Sales").click());
+    await flush();
+    updateMemberAreas.mockImplementationOnce(() => new Promise(() => undefined));
+    await act(async () => chip("Areas of Priya", "Sales").click());
+    await act(async () => readHang.resolve({ members: [asha] }));
+    await flush();
+    expect(invalidate).not.toHaveBeenCalled(); // Joseph still waits for a read that was really shown
+    session.orgId = null;
+    await act(async () => root.render(<Page />));
+    await flush();
+    expect(invalidate).toHaveBeenCalledTimes(1); // released
   });
 
   it("★THE INVITE FORM STARTS EMPTY IN ANOTHER ORGANIZATION: an address typed for the first is not carried over", async () => {

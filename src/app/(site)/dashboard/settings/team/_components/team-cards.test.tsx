@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { TeamAreasAnswer, TeamMember } from "@/lib/auth";
@@ -40,8 +41,8 @@ describe("MembersCard", () => {
 
 describe("MembersCard, round-1 review", () => {
   const coOwner: TeamMember = { userId: "c", email: "co@x.co", name: "Chitra", role: "owner", lastLoginAt: null, isOwner: false };
-  it("a co-owner's role reads as plain text Owner, never a blank select", () => {
-    const html = renderToStaticMarkup(<MembersCard {...props} members={[...members, coOwner]} />);
+  it("a co-owner's role reads as plain text Owner to an admin, never a blank select", () => {
+    const html = renderToStaticMarkup(<MembersCard {...props} members={[...members, coOwner]} currentRole="admin" currentUserId="m" />);
     expect(html).not.toContain("Role of Chitra");
     expect(html).toMatch(/Chitra[\s\S]*Owner/);
   });
@@ -57,6 +58,44 @@ describe("MembersCard, round-1 review", () => {
     expect(admin).not.toContain("Areas of Vikram");
     expect(renderToStaticMarkup(<MembersCard {...props} members={[...members, legacy]} currentRole="editor" currentUserId="m" />)).not.toContain("Clear areas");
     expect(renderToStaticMarkup(<MembersCard {...props} members={[...members, { ...legacy, areas: [] }]} />)).not.toContain("Clear areas");
+  });
+  it("★TWO QUEUES WITH ONE LINK DO NOT COLLIDE: the Covers links are keyed by link and place", async () => {
+    // a client render, which is where React reports a repeated key
+    const { createRoot } = await import("react-dom/client");
+    const { act } = await import("react");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () => root.render(<AreasCard areas={answer({ queues: [{ label: "Inbox", href: "/dashboard/inbox" }, { label: "Reviews", href: "/dashboard/inbox" }] })} failed={false} onRetry={noop} canEdit={false} busyAreas={new Set()} onTell={noop} />));
+    expect(err.mock.calls.flat().join(" ")).not.toContain("same key");
+    await act(async () => root.unmount());
+    err.mockRestore();
+  });
+  it("★WHEN THE VIEWER IS AN OWNER, A CO-OWNER'S ROW HAS A ROLE SELECT with Owner as the current choice; an admin still reads it as text", () => {
+    const co: TeamMember = { userId: "c", email: "co@x.co", name: "Chitra", role: "owner", lastLoginAt: null, isOwner: false };
+    expect(renderToStaticMarkup(<MembersCard {...props} members={[...members, co]} />)).toContain("Role of Chitra");
+    expect(renderToStaticMarkup(<MembersCard {...props} members={[...members, co]} currentRole="admin" currentUserId="m" />)).not.toContain("Role of Chitra");
+  });
+  it("★THE AREAS FOOTER NAMES THE ZONE AS THE PICKER DOES, and with no business zone says to pick one (a link), never 'India time'", () => {
+    const withZone = renderToStaticMarkup(<AreasCard areas={answer()} failed={false} onRetry={noop} canEdit={false} busyAreas={new Set()} onTell={noop} />);
+    expect(withZone).toContain("Kolkata");
+    expect(withZone).not.toContain("India time");
+    expect(withZone).not.toContain("Pick your business time zone");
+    const none = renderToStaticMarkup(<AreasCard areas={{ ...answer(), timeZone: null }} failed={false} onRetry={noop} canEdit={false} busyAreas={new Set()} onTell={noop} />);
+    expect(none).toContain("Pick your business time zone in Settings › General");
+    expect(none).toContain('href="/dashboard/settings"');
+    expect(none).not.toContain("India time");
+  });
+  it("★A FAILED PENDING-INVITES REFRESH KEEPS THE LIST with a stale note and a Try again button; with nothing loaded it says so", () => {
+    const inv = [{ email: "new@x.co", role: "editor", invitedBy: "o", createdAt: "2026-12-01", expiresAt: "2026-12-08" } as never];
+    const kept = renderToStaticMarkup(<InviteCard invites={inv} invitesFailed onRetry={noop} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={null} formatDate={(d) => d} emailId="e" />);
+    expect(kept).toContain("new@x.co");
+    expect(kept).toContain("may be out of date");
+    expect(kept).toContain("Try again");
+    const empty = renderToStaticMarkup(<InviteCard invites={[]} invitesFailed onRetry={noop} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={null} formatDate={(d) => d} emailId="e" />);
+    expect(empty).toContain("could not be read");
+    expect(empty).toContain("Try again");
   });
   it("an admin gets an area chooser next to the owner's pill; a member does not", () => {
     const admin = renderToStaticMarkup(<MembersCard {...props} currentRole="admin" currentUserId="m" />);
@@ -100,7 +139,7 @@ describe("round-2 review", () => {
     expect(free).not.toContain('disabled=""');
   });
   it("a pending invitation shows when it expires beside when it was invited", () => {
-    const html = renderToStaticMarkup(<InviteCard invites={[{ email: "new@x.co", role: "editor", invitedBy: "o", createdAt: "2026-12-01", expiresAt: "2026-12-08" } as never]} invitesFailed={false} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={null} formatDate={(d) => `on ${d}`} emailId="e" />);
+    const html = renderToStaticMarkup(<InviteCard invites={[{ email: "new@x.co", role: "editor", invitedBy: "o", createdAt: "2026-12-01", expiresAt: "2026-12-08" } as never]} invitesFailed={false} onRetry={noop} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={null} formatDate={(d) => `on ${d}`} emailId="e" />);
     expect(html).toContain("invited on 2026-12-01");
     expect(html).toContain("expires on 2026-12-08");
   });

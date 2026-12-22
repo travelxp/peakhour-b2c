@@ -126,6 +126,12 @@ export default function TeamPage() {
       setMembersFailed(false);
       setAreasFailed(false);
       setInvitesFailed(false);
+      // no organization any more (a sign-out, the last one left): nothing will ever be read, so nobody may keep waiting for a read to be shown
+      if (!orgId) {
+        const waiting = waiters.current;
+        waiters.current = [];
+        for (const w of waiting) w.resolve();
+      }
     }
     void load();
   }, [load, orgId]);
@@ -284,7 +290,7 @@ export default function TeamPage() {
         <>
           <AreasCard areas={areas} failed={areasFailed} onRetry={() => void load()} canEdit={isAdmin} busyAreas={busyAreas} onTell={onTell} />
 
-          {isAdmin ? <InviteCard key={orgId} invites={invites} invitesFailed={invitesFailed} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={resending} formatDate={formatDate} emailId={emailId} /> : null}
+          {isAdmin ? <InviteCard key={orgId} invites={invites} invitesFailed={invitesFailed} onRetry={() => void load()} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={resending} formatDate={formatDate} emailId={emailId} /> : null}
         </>
       )}
     </PageShell>

@@ -81,8 +81,8 @@ export const AREA_TONE: Record<MemberArea, string> = {
 export function linkWords(expiresAt: string | undefined, now: number = Date.now()): string {
   const ms = expiresAt ? new Date(expiresAt).getTime() - now : Number.NaN;
   if (!Number.isFinite(ms) || ms <= 0) return "a link to join";
-  // whole days that are really left (6.9 days is "6 days", never a promise of 7), and never fewer than one
-  const days = Math.max(1, Math.floor(ms / 86_400_000));
+  // the nearest whole day (a link made a moment ago for 7 days says 7, not 6), and never fewer than one
+  const days = Math.max(1, Math.round(ms / 86_400_000));
   return `a link that works for ${days} ${days === 1 ? "day" : "days"}`;
 }
 

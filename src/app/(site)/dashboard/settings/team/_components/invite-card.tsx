@@ -14,6 +14,8 @@ export interface InviteCardProps {
   invites: PendingInvite[];
   /** Pending invites could not be read: said, never an empty list. */
   invitesFailed: boolean;
+  /** Reads the pending invitations again (the stale note's Try again). */
+  onRetry: () => void;
   /** Sends the invite; resolves true when it went (the form clears). */
   onInvite: (email: string, role: string, areas: MemberArea[]) => Promise<boolean>;
   onResend: (email: string) => void;
@@ -25,7 +27,7 @@ export interface InviteCardProps {
 }
 
 /** Settings > Team, Invite someone: email, role (Member to start), area or areas (more than one allowed); pending invites with Send again. */
-export function InviteCard({ invites, invitesFailed, onInvite, onResend, onRevoke, resending, formatDate, emailId }: InviteCardProps) {
+export function InviteCard({ invites, invitesFailed, onRetry, onInvite, onResend, onRevoke, resending, formatDate, emailId }: InviteCardProps) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("editor");
   const [areas, setAreas] = useState<MemberArea[]>([]);
@@ -81,8 +83,12 @@ export function InviteCard({ invites, invitesFailed, onInvite, onResend, onRevok
         </form>
 
         {invitesFailed ? (
-          <p role="alert" className="text-sm text-destructive-on-tint">The pending invitations could not be read. Reload the page to try again.</p>
-        ) : invites.length > 0 ? (
+          <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            {invites.length > 0 ? "Could not refresh the pending invitations, so this list may be out of date." : "The pending invitations could not be read."}
+            <Button type="button" size="sm" variant="outline" onClick={onRetry}>Try again</Button>
+          </p>
+        ) : null}
+        {invites.length > 0 ? (
           <ul className="divide-y rounded-md border" aria-label="Pending invitations">
             {invites.map((inv) => {
               const where = (inv.areas ?? []).map(areaLabel);

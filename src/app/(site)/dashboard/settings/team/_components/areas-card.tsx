@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { zoneLabel } from "@/lib/time-zones";
 import type { AreaTell, MemberArea, TeamAreaRow, TeamAreasAnswer } from "@/lib/auth";
 import { AREAS_FALLBACK_LINE, dailyAtFor, peopleWords, tellingWords, timeChoicesWith } from "@/lib/team-areas";
 import { ChoiceSelect } from "./choice-select";
@@ -18,6 +19,9 @@ export interface AreasCardProps {
   onTell: (area: MemberArea, tell: AreaTell) => void;
 }
 
+// what the api's sweep keeps a business with no time zone on (peakhour-api notifications/held-alerts.ts FALLBACK_ZONE): the footer names the zone really in force
+const SUMMARY_FALLBACK_ZONE = "Asia/Kolkata";
+
 const TELL_CHOICES = [
   { value: "now", label: "Told at once" },
   { value: "daily", label: "Daily summary" },
@@ -26,7 +30,7 @@ const TELL_CHOICES = [
 /** One sentence of what an area covers, with the queue names as links ("Inbox: customer messages on WhatsApp, ..."; "Comments and Needs your OK"). */
 function Covers({ row }: { row: TeamAreaRow }) {
   const links = row.queues.map((q, i) => (
-    <span key={q.href}>
+    <span key={`${q.href}#${i}`}>
       {i > 0 ? (i === row.queues.length - 1 ? " and " : ", ") : ""}
       <Link href={q.href} className="underline underline-offset-2">{q.label}</Link>
     </span>
@@ -88,7 +92,8 @@ export function AreasCard({ areas, failed, onRetry, canEdit, busyAreas, onTell }
               ))}
             </ul>
             <p className="mt-3 text-xs text-muted-foreground">
-              {AREAS_FALLBACK_LINE} Times are in {areas.timeZone ?? "India time (the business has no time zone yet)"}.
+              {AREAS_FALLBACK_LINE} Times are in {zoneLabel(areas.timeZone ?? SUMMARY_FALLBACK_ZONE)}.
+              {areas.timeZone ? null : <> No business time zone is set yet, so this stands in for it. <Link href="/dashboard/settings" className="underline underline-offset-2">Pick your business time zone in Settings › General</Link>.</>}
             </p>
           </>
         )}
