@@ -1,5 +1,6 @@
 import { channelHealth } from "@/lib/channels-nav";
 import { flattenMetaIntegration } from "@/lib/integrations-meta";
+import { RECOVERABLE_STATUSES } from "@/lib/integration-card-state";
 import type { ContentHubIntegration } from "@/lib/nav-queries";
 
 /**
@@ -34,7 +35,7 @@ export const CHANNEL_PROVIDER: Record<ChannelKey, string> = {
   threads: "threads",
 };
 
-export type ConnectionState = "connected" | "needs_reconnect" | "needs_page" | "needs_instagram" | "needs_login_choice" | "not_connected";
+export type ConnectionState = "connected" | "needs_reconnect" | "needs_page" | "needs_instagram" | "needs_login_choice" | "needs_pages_login" | "not_connected";
 
 /** The words for each state: the only ones a page may use for a channel's connection. */
 export const CONNECTION_WORDS: Record<ConnectionState, string> = {
@@ -43,6 +44,7 @@ export const CONNECTION_WORDS: Record<ConnectionState, string> = {
   needs_page: "Choose a Page",
   needs_instagram: "Link Instagram to your Page",
   needs_login_choice: "Choose which login posts",
+  needs_pages_login: "Connect your Facebook Page",
   not_connected: "Not connected",
 };
 
@@ -84,14 +86,23 @@ export function metaRefusal(answer: { canPublish: boolean; why?: string } | unde
     case "several_logins":
       // more than one login could post and none is the Content one: the scheduler would refuse it as ambiguous
       return "needs_login_choice";
+    case "no_pages_login":
+      // the login works but has no Pages permission (a WhatsApp or ads login): setup, not a sign-in, the same as the api's Ask answer
+      return "needs_pages_login";
     case "no_login":
       return "not_connected";
     case "needs_reconnect":
     default:
-      // needs_reconnect (the login expired), no_pages_login (the login has no Pages permission) and any reason this build does not know
+      // needs_reconnect (the login expired) and any reason this build does not know
       return "needs_reconnect";
   }
 }
+
+/** The statuses a login is stopped in and a merchant fixes by logging in again: ONE list, so a page reading a single provider's `/status` says "Needs reconnecting" like Connected accounts does. */
+// Derived from the one list of recoverable statuses (integration-card-state), MINUS `error`: a provider's own `status` read can say `error` for a failed sync of a login that still works, so a page reading a
+// single provider's `/status` treats only the two sign-in states as "Needs reconnecting" (an `error` row is shown by the list, which has the reason code).
+export const RECONNECT_STATUSES: readonly string[] = RECOVERABLE_STATUSES.filter((s) => s !== "error");
+export const statusNeedsReconnect = (status: string | undefined): boolean => status !== undefined && RECONNECT_STATUSES.includes(status);
 
 /** One provider's connection state, from the integrations list (facebook_pages and instagram also read the api's `metaPublish` answer). Any provider, not only the five channels. */
 export function providerConnection(list: IntegrationsList | undefined, provider: string): ConnectionState {

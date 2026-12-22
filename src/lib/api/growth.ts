@@ -670,12 +670,13 @@ export const growthApi = {
 
   // ── Creative review (D-05c) ────────────────────────────────────────────
 
-  /** One page of the business's ad creatives, newest first, with a summary
-   *  of the whole business (whatever the filter). */
-  listCreatives: (q: { status?: readonly CreativeStatus[]; platform?: string; before?: string; limit?: number } = {}) => {
+  /** One page of the business's ad creatives, newest first. The first page also carries a summary: its gate figures are for the whole business whatever the filter, and its
+   *  chip counts (`viewTotal`, running, retired, approved) are for the channel and source asked for. */
+  listCreatives: (q: { status?: readonly CreativeStatus[]; platform?: string; source?: CreativeSource; before?: string; limit?: number } = {}) => {
     const p = new URLSearchParams();
     if (q.status?.length) p.set("status", q.status.join(","));
     if (q.platform) p.set("platform", q.platform);
+    if (q.source) p.set("source", q.source);
     if (q.before) p.set("before", q.before);
     if (q.limit) p.set("limit", String(q.limit));
     const qs = p.toString();
@@ -696,6 +697,9 @@ export const growthApi = {
   /** Order attribution, Shopify click capture and each channel's tag, for the session's business. Free. */
   trackingSummary: (window: TrackingWindow = "28d") => api.get<TrackingSummary>(`/v1/growth/tracking?window=${window}`),
 
+  /** "Send a test order": a free rehearsal that creates no order, event or conversion and charges nothing; says where a real order would be stopped. */
+  testOrder: () => api.post<TestOrderCheck>("/v1/growth/tracking/test-order"),
+
   /** Per creative: how its copy shows in each place it can run, and whether it is getting tired. Free. At most 50 ids. */
   creativeInsights: (ids: readonly string[]) => api.get<CreativeInsights>(`/v1/growth/creatives/insights?ids=${ids.join(",")}`),
 
@@ -713,6 +717,14 @@ export const growthApi = {
 export type AdsReviewResult =
   | { created: false; reason: "already_ran" | "already_running" | "optimizer_disabled" | "no_data" }
   | { created: true; runId: string; proposalCount: number; deferredCount: number; councilUnavailable: number };
+
+export interface TestOrderCheck {
+  test: true;
+  createdAnything: false;
+  ok: boolean;
+  steps: Array<{ key: string; label: string; ok: boolean; /** Could not be judged yet (a new store with no orders): not ready, but it does not stop the check. */ unsure?: true; detail: string }>;
+  message: string;
+}
 
 export type TrackingWindow = "7d" | "28d" | "90d";
 export type Unavailable = { available: false; reason: string };
@@ -808,8 +820,12 @@ export type CreativeStatus = "generating" | "draft" | "review" | "approved" | "d
  */
 export type CreativeApprovalState = "approved" | "changed_since_approved" | "not_approved";
 
+/** Where a creative came from: Studio, one of the business's own posts, or written by Peakhour. */
+export type CreativeSource = "studio" | "post" | "peakhour";
+
 export interface CreativeReviewItem {
   id: string;
+  source: CreativeSource;
   platform: string;
   format: string | null;
   status: CreativeStatus;
@@ -836,10 +852,18 @@ export interface CreativeReviewItem {
   createdAt: string | null;
 }
 
-/** The whole business's creatives, whatever the page's filter. */
+/**
+ * The first page's summary. ★Two kinds of figure (api#2693): the business-wide ones, whatever channel or source the page is filtered to (`total`, `inForce`, `inForceByPlatform`,
+ * `approvedUnusable`, `approvable`, `awaitingReview`, `changedSinceApproved`), and the chip counts, which follow the view (`viewTotal`, `running`, `retired`, `approved`). `bySource`
+ * follows the channel only, so choosing one source leaves the other source chips' counts in place.
+ */
 export interface CreativesSummary {
-  /** 0 = Peakhour has never generated a creative for this business. */
+  /** Every creative the business has, whatever the view: 0 = Peakhour has never generated a creative for this business (the empty states read this). */
   total: number;
+  /** The creatives in the asked-for view (channel and/or source): the All chip. Absent from an older api, which sent `total` for the view. */
+  viewTotal?: number;
+  /** `awaitingReview` over the view only: the "To approve" chip. Absent from an older api, and then that chip shows no number while a filter is on. */
+  viewAwaitingReview?: number;
   /** Approved as they read now, and usable in an ad — what the engine may use. */
   inForce: number;
   /** `inForce` by platform: an approved creative covers ads on its own platform only. */
@@ -851,6 +875,14 @@ export interface CreativesSummary {
   /** Every never-approved creative (draft or review), usable or not: the "To review" tab. */
   awaitingReview: number;
   changedSinceApproved: number;
+  /** Deployed or paused: the Running chip. */
+  running: number;
+  /** Retired: the Retired chip. */
+  retired: number;
+  /** Status "approved" only: the Approved chip (an older api does not send it, and the chip then shows no number). */
+  approved?: number;
+  /** Every creative by where it came from. */
+  bySource: Record<CreativeSource, number>;
 }
 
 export interface CreativesPage {

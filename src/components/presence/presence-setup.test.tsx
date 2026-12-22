@@ -160,3 +160,13 @@ describe("the steps", () => {
     expect(html).toContain("start after Acme has verified the listing");
   });
 });
+
+describe("A3-14: a stopped login reads in the one connection word", () => {
+  it("the create step says 'Needs reconnecting' (CONNECTION_WORDS), not its own wording", () => {
+    const view: SetupView = { ...VIEW, draft: { ...DRAFT, confirmedAt: "2026-12-01T00:00:00Z" }, connection: { ...VIEW.connection, state: "needs_reconnect", managedCount: 0 } };
+    const qc = new QueryClient();
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(lazy.steps.PresenceSetup as never, { network: "net_a", view } as never)));
+    expect(html).toContain("Acme: Needs reconnecting. Reconnect it to go on.");
+    expect(html).not.toContain("stopped accepting");
+  });
+});

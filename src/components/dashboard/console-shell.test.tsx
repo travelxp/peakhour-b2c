@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
-const needs = { total: 17 as number | null, status: "ok" as "ok" | "error" | "loading", byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [] } as Record<string, unknown[]>, alsoWaiting: { inbox: 4, leads: 1, comments: 5, googleReviews: null }, refetch: () => {} };
+const needs = { total: 17 as number | null, needsOkCount: 3, contentWaiting: 3, status: "ok" as "ok" | "error" | "loading", byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [] } as Record<string, unknown[]>, alsoWaiting: { inbox: 4, leads: 1, comments: 5, googleReviews: null }, refetch: () => {} };
 vi.mock("@/hooks/use-needs-you", () => ({ useNeedsYou: () => needs }));
 vi.mock("@/hooks/use-do-next", () => ({ useDoNext: () => ({ total: needs.total, status: needs.status, jobs: [], failed: [], refetch: () => {} }) }));
 const support = { open: 0, waitingOnYou: 0 };

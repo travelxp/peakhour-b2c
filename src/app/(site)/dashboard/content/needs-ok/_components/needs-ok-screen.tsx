@@ -1,13 +1,17 @@
 "use client";
 
+import { DEFAULT_TEAM_TIME_ZONE } from "@/lib/team-time-zone";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ChannelLogoStack } from "@/components/console/channel-logo";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { ItemGone } from "@/components/console/item-gone";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
+import { useSearchParams } from "next/navigation";
+import { needsOkItemFromOld } from "@/lib/needs-ok-link";
 import { useUrlParam } from "@/hooks/use-url-param";
 import { useNeedsOkQueue, type NeedsOkRow } from "@/hooks/use-needs-ok";
 import { useNeedsOkActions, type PageToast } from "@/hooks/use-needs-ok-actions";
@@ -42,13 +46,16 @@ function useNow(everyMs = 60_000): Date {
 export function NeedsOkScreen() {
   const query = useNeedsOkQueue();
   const [channel, setChannel] = useUrlParam("channel", "all");
+  // an old link names a batch `repurposed:<id>`; the row key is `batch:<id>`
+  const rawItem = useSearchParams()?.get("item") ?? null;
+  const wantedKey = rawItem ? needsOkItemFromOld(rawItem) : null;
   const [toast, setToast] = useState<PageToast | null>(null);
   const notify = useCallback((t: PageToast) => setToast(t), []);
   const dismissToast = useCallback((id: number) => setToast((t) => (t && t.id === id ? null : t)), []);
   const now = useNow();
   const auth = useOptionalAuth();
   const first = query.data?.pages[0];
-  const zone = first?.zone ?? "Asia/Kolkata";
+  const zone = first?.zone ?? DEFAULT_TEAM_TIME_ZONE;
   const actions = useNeedsOkActions(zone, notify);
 
   const rows = useMemo(() => (query.data ? queueRows(query.data.pages) : []), [query.data]);
@@ -57,6 +64,8 @@ export function NeedsOkScreen() {
   // while more pages remain, a channel not in the loaded rows may still have rows on a later page: keep the choice
   const active = channel === "all" || chips.some((c) => c.key === channel) || hasMore ? channel : "all";
   const shown = useMemo(() => rowsForChannel(rows, active), [rows, active]);
+  // a link names a post the chip hides (even when the chip shows nothing): it still opens, in the split, never behind an empty state
+  const wantedRow = wantedKey ? rows.find((r) => rowKey(r) === wantedKey) : undefined;
 
   if (query.isPending) return <LoadingState shape="split" label="Loading what is waiting for your OK" />;
   if (!first) return <ErrorState what="what is waiting for your OK" onRetry={() => void query.refetch()} />;
@@ -85,7 +94,7 @@ export function NeedsOkScreen() {
             <Toolbar chips={chips.map((c) => ({ key: c.key, label: c.label, count: c.count }))} value={active} onChange={setChannel} className="flex-none" />
             <span className="text-micro text-muted-foreground">Order: goes out soonest first, then posts that lose value if late, then the likeliest to sell.</span>
           </div>
-          {shown.length === 0 ? (
+          {shown.length === 0 && !wantedRow ? (
             hasMore ? (
               <EmptyState
                 title={`None for ${chips.find((c) => c.key === active)?.label ?? channelDisplayName(active)} in the posts loaded so far`}
@@ -106,6 +115,20 @@ export function NeedsOkScreen() {
               items={shown}
               itemKey={rowKey}
               listLabel="Waiting for your OK"
+              strict
+              held={rows}
+              selectedKey={wantedKey}
+              renderUnlisted={() =>
+                hasMore ? (
+                  <ItemGone
+                    title="This post may be further down the list"
+                    text="Only the first posts are loaded. Show more to look further."
+                    extra={<Button type="button" size="sm" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? "Loading…" : "Show more"}</Button>}
+                  />
+                ) : (
+                  <ItemGone what="post" />
+                )
+              }
               renderItem={(r) => <ListRow row={r} zone={zone} now={now} />}
               renderDetail={(r) => <NeedsOkDetail key={rowKey(r)} row={r} zone={zone} now={now} actions={actions} accountName={auth?.business?.name ?? "Your business"} />}
               listFooter={

@@ -105,8 +105,11 @@ export interface WhatsappOrderOnlyCopy {
 
 /** `GET /v1/inbox-desk/team-zone`: only the team's clock, read apart from the WhatsApp switches so the Inbox half failing never blocks Create. */
 export interface TeamZoneResponse {
+  /** The same value as `businessTimeZone` (the team hours are hours on the business zone; kept for an older client). */
   hoursTimeZone: string | null;
   businessTimeZone: string | null;
+  /** Where the zone came from: "chosen" (Settings > General, the Shopify app), "store" or "owner" (derived), null when none is known. Absent on an older api. */
+  zoneSource?: "chosen" | "store" | "owner" | null;
 }
 
 export interface DeskSettingsResponse {
@@ -336,8 +339,8 @@ export interface DeskForm {
   availableUserIds: string[];
 }
 
-/** The form a saved setting opens as. `fallbackZone` is Settings > Preferences' timezone when the person has one. */
-export function formFromSettings(s: DeskSettings, fallbackZone: string): DeskForm {
+/** The form a saved setting opens as. The zone is the business's, else the one stored with the hours, else `fallbackZone` (the team desk passes ""): never a guess, so with none the zone is empty and must be picked. */
+export function formFromSettings(s: DeskSettings, fallbackZone: string, businessZone?: string | null): DeskForm {
   const byDay = new Map((s.hours?.days ?? []).map((d) => [d.day, d] as const));
   const hasHours = Boolean(s.hours && s.hours.days.length > 0);
   return {
@@ -350,8 +353,9 @@ export function formFromSettings(s: DeskSettings, fallbackZone: string): DeskFor
     routingRules: (s.channelRouting?.rules ?? []).map((r) => ({ channel: r.channel, userIds: [...r.userIds] })),
     firstResponseMinutes: String(s.firstResponseMinutes || DEFAULT_FIRST_REPLY_MINUTES),
     hoursEnabled: s.hours?.enabled === true,
-    // ★NEVER "UTC" AS A GUESS: with no saved zone and none known, the picker opens empty and a save with hours on asks for one (validateForm)
-    timezone: s.hours?.timezone || fallbackZone || "",
+    // TZONE: the hours are on the business zone when it has one (the stored hours zone is only ever the same value)
+    // ★NO GUESS: with no business zone and none stored, the zone is EMPTY and the person must pick one (validateForm asks), never the browser's or UTC
+    timezone: businessZone || s.hours?.timezone || fallbackZone || "",
     days: WEEK.map(({ day }) => {
       const d = byDay.get(day);
       // a business with no hours saved starts from a weekday 9-6 rather than seven closed days

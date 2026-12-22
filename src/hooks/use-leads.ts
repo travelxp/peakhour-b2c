@@ -24,15 +24,20 @@ export function commentLeadStatus(forms: { isError: boolean; data?: unknown }, c
   return forms.data && comments.every((q) => q.data) ? "ok" : "loading";
 }
 
+/** The read size of each leads list. A read that comes back this full may have more behind it: the api sends no cursor, so a full read IS the signal. */
+export const LEADS_READ_LIMIT = 100;
+
 export function useLeads() {
   const { business } = useAuth();
   const enabled = Boolean(business?._id);
-  const forms = useQuery({ queryKey: [LEADS_KEY, business?._id, "form"], queryFn: () => inboxApi.list({ kind: "lead", limit: 100 }), enabled, staleTime: 30_000, refetchOnWindowFocus: false });
+  const forms = useQuery({ queryKey: [LEADS_KEY, business?._id, "form"], queryFn: () => inboxApi.list({ kind: "lead", limit: LEADS_READ_LIMIT }), enabled, staleTime: 30_000, refetchOnWindowFocus: false });
   // buying comments: only the apps a comment hand-off is made for (never a WhatsApp, website or email question), one read per app so one busy app cannot push another's leads out of the limit
-  const comments = useQueries({ queries: COMMENT_LEAD_SOURCES.map((source) => ({ queryKey: [LEADS_KEY, business?._id, "comment", source], queryFn: () => inboxApi.list({ kind: "question", source, limit: 100 }), enabled, staleTime: 30_000, refetchOnWindowFocus: false })) });
+  const comments = useQueries({ queries: COMMENT_LEAD_SOURCES.map((source) => ({ queryKey: [LEADS_KEY, business?._id, "comment", source], queryFn: () => inboxApi.list({ kind: "question", source, limit: LEADS_READ_LIMIT }), enabled, staleTime: 30_000, refetchOnWindowFocus: false })) });
   const status = commentLeadStatus(forms, comments);
   const rows: LeadRow[] = status === "ok" ? mergeLeads(forms.data?.items ?? ([] as InboxItem[]), comments.flatMap((q) => q.data?.items ?? ([] as InboxItem[])), new Date()) : [];
-  return { rows, status, refetch: () => void Promise.all([forms.refetch(), ...comments.map((q) => q.refetch())]) };
+  // Did ANY underlying read stop at its limit? Then a lead that is not in `rows` may only be older, never "gone".
+  const capped = [forms.data, ...comments.map((q) => q.data)].some((d) => (d?.items.length ?? 0) >= LEADS_READ_LIMIT);
+  return { rows, status, capped, refetch: () => void Promise.all([forms.refetch(), ...comments.map((q) => q.refetch())]) };
 }
 
 /** I'm on it (in_review), Done (resolved) and Not a lead (closed with a note). */

@@ -10,6 +10,7 @@ import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const h = vi.hoisted(() => ({
+  drafts: [] as unknown[],
   channels: { data: undefined as unknown, isError: false, refetch: vi.fn() },
   integrations: vi.fn(),
   metaAccounts: vi.fn(),
@@ -33,7 +34,7 @@ vi.mock("@/lib/api/tiktok-ads", async (orig) => ({ ...(await orig<typeof import(
 vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
 vi.mock("@/components/ads/advertising-declaration-section", () => ({ AdvertisingDeclarationSection: () => null }));
 vi.mock("@/components/growth-campaign/linkedin-campaign-parts", () => ({ LinkedInCampaignsNotice: () => null }));
-vi.mock("@/components/growth-campaign/use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [] }) }));
+vi.mock("@/components/growth-campaign/use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [] }), usePlanDrafts: () => ({ drafts: h.drafts, ready: true, isError: false, refetch: vi.fn() }) }));
 vi.mock("./campaigns-tabs", () => ({ CampaignsTabs: () => null }));
 vi.mock("./lead-form-card", () => ({ LeadFormCard: () => <section data-testid="lead-form-card">LEAD-FORM-CARD</section> }));
 
@@ -80,7 +81,10 @@ describe("Campaigns without a time zone or without a read", () => {
     h.linkedinCampaigns.mockResolvedValue({ campaigns: [{ _id: "l1", platform: "linkedin", name: "Boosted post", status: "active" }] });
     await mount();
     const text = container.textContent ?? "";
-    expect(text).toContain("Set your business time zone in Rules first");
+    expect(text).toContain("Set your business time zone in Settings first");
+    // The business time zone is set in Settings, General (one source for every page), so that is where the link goes.
+    const set = [...container.querySelectorAll("a")].find((a) => a.textContent === "Set time zone");
+    expect(set?.getAttribute("href")).toBe("/dashboard/settings");
     expect(text).toContain("Linen search");
     expect(text).toContain("Old no-account row");
     expect(text).toContain("Boosted post");
