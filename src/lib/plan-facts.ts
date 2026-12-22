@@ -1,4 +1,5 @@
-import type { PlanAudienceRead, PlanCoverAnswer, PlanCoverProduct, PlanReachRead, PlanShipBy, ProfitGuardAnswer } from "@/lib/api/campaign-plan";
+import { channelName as catalogueChannelName } from "@/lib/channel-catalogue";
+import type { PlanAppKey, PlanAudienceRead, PlanCoverAnswer, PlanCoverProduct, PlanReachRead, PlanShipBy, ProfitGuardAnswer } from "@/lib/api/campaign-plan";
 
 /**
  * The words the plan page says about the plan's products and its limit per order (CAMPNEW). Pure: the api's figures in, one sentence out. Nothing here makes a figure up: a product with no
@@ -150,9 +151,26 @@ export function reachWords(reach: PlanReachRead): string {
   return "size known after start";
 }
 
-/** "Past buyers: Instagram and Facebook about 5,400 people; Google size known after start." One line per chosen audience; the channels the plan runs only. */
-export function audienceLine(a: PlanAudienceRead): string {
-  const parts = a.reads.map((r) => `${channelName(r.channel)} ${reachWords(r.reach)}`);
+const APP_NAME: Record<PlanAppKey, string> = {
+  instagram: "Instagram", facebook: "Facebook", messenger: "Messenger", threads: "Threads", whatsapp_status: "WhatsApp Status",
+  google_search: "Google Search", google_shopping: "Google Shopping", youtube: "YouTube", linkedin: "LinkedIn", x: "X", tiktok: "TikTok",
+};
+export function appName(k: PlanAppKey): string {
+  return catalogueChannelName(k) || APP_NAME[k];
+}
+
+/** The Meta apps this plan is on, as the merchant knows them ("Instagram", "Instagram and Facebook"): the ad row and the audience sizes name only the apps that are on. */
+export function metaAppsWords(onKeys: readonly string[]): string {
+  const on = (["instagram", "facebook", "messenger", "threads", "whatsapp_status"] as const).filter((k) => onKeys.includes(k));
+  return on.length > 0 ? listWords(on.map((k) => appName(k))) : "Instagram and Facebook";
+}
+
+/**
+ * "Past buyers: Instagram and Facebook about 5,400 people; Google size known after start." One line per chosen audience; the channels the plan runs only.
+ * ★META IS NAMED BY THE APPS THE PLAN IS ON (`onKeys`: the plan's active app keys): an Instagram-only plan reads "Instagram about 5,400 people", never "Instagram and Facebook".
+ */
+export function audienceLine(a: PlanAudienceRead, onKeys?: readonly string[]): string {
+  const parts = a.reads.map((r) => `${r.channel === "meta" && onKeys ? metaAppsWords(onKeys) : channelName(r.channel)} ${reachWords(r.reach)}`);
   return `${a.name}: ${parts.length > 0 ? parts.join("; ") : "size known after start"}.`;
 }
 

@@ -21,7 +21,7 @@ let host: HTMLElement | undefined;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = undefined; host = undefined; });
 function Harness({ start }: { start: string[] }) {
   const [ids, setIds] = React.useState(start);
-  return <WhoCard plan={{ audienceIds: ids } as never} update={(p: { audienceIds?: string[] }) => p.audienceIds && setIds(p.audienceIds)} />;
+  return <WhoCard plan={{ audienceIds: ids, apps: {} } as never} update={(p: { audienceIds?: string[] }) => p.audienceIds && setIds(p.audienceIds)} />;
 }
 async function mountStateful(ids: string[]) {
   host = document.createElement("div");
@@ -34,7 +34,7 @@ async function mount(ids: string[]) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => { root!.render(<QueryClientProvider client={new QueryClient()}><WhoCard plan={{ audienceIds: ids } as never} update={() => {}} /></QueryClientProvider>); });
+  await act(async () => { root!.render(<QueryClientProvider client={new QueryClient()}><WhoCard plan={{ audienceIds: ids, apps: {} } as never} update={() => {}} /></QueryClientProvider>); });
   await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 }
 const pill = (name: string) => host!.querySelector(`[aria-label="Audience: ${name}"]`);
