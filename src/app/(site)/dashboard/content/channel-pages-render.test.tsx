@@ -229,7 +229,8 @@ describe("states", () => {
     h.read.mockResolvedValue(data("instagram"));
     await mount("instagram");
     // 12 Dec 20:00 UTC is already 13 Dec in India: the business's day, not the browser's
-    expect(text()).toContain("Your Instagram numbers have not updated since 13 Dec: the app is rate limited, retrying.");
+    // the machine's locale orders day and month (13 Dec or Dec 13); the DAY is the business's: 13, not the 12th a UTC or US reading would give
+    expect(text()).toMatch(/Your Instagram numbers have not updated since (13 Dec|Dec 13): the app is rate limited, retrying\./);
     expect(text()).toContain("Posts");
   });
 
