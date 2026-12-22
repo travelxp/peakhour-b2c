@@ -29,8 +29,6 @@ import { formatPeaks } from "@/lib/pricing";
 export const ACTION_USE_CASES = {
   /** Generate pages (web pages from the business's own content). */
   webPages: ["compose_web_page"],
-  /** Ask your inbox (a question over the business's own conversations). */
-  askInbox: ["whatsapp.inbox_intelligence"],
   /** Commerce: the Pricer's weekly brief. */
   pricerBrief: ["commerce.pricer.brief"],
   /** Commerce: the Replenisher's restock brief. */
