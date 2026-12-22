@@ -6,18 +6,26 @@
  * On this page there is no page hint: the answer is about the whole org.
  */
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { AskButton } from "@/components/ask/ask-ui";
 import { AskWorkspace, newThreadId } from "@/components/ask/ask-workspace";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
+import { useAuth } from "@/providers/auth-provider";
+import { useAskBusinessChange } from "@/hooks/use-ask-business-change";
+import { askPageUrl, threadFromSearch } from "@/lib/ask-open-thread";
 
 function AskPageInner() {
   const searchParams = useSearchParams();
   const q = searchParams.get("q");
-  const [threadId, setThreadId] = useState<string>(() => newThreadId());
-  const [resume, setResume] = useState(false);
+  // A hard refresh keeps `?thread=<id>` in the address: that thread is fetched and reopened with its messages (a deleted one or one of another business starts a new
+  // conversation, quietly, and a reopened thread never sends a question again).
+  const [fromAddress] = useState(() => (q ? null : threadFromSearch(searchParams)));
+  const [threadId, setThreadId] = useState<string>(() => fromAddress ?? newThreadId());
+  const [resume, setResume] = useState(Boolean(fromAddress));
+  const businessId = useAuth().business?._id;
+  const threadBusiness = useRef<string | undefined>(businessId);
   // The typed question is taken from the address once (while rendering, so the conversation mounts once with it and sends it once), and the address is then cleaned,
   // so a reload or Back does not ask it again. `taken` forgets it once the address no longer has it, so the same question typed again is asked again.
   const [initialInput, setInitialInput] = useState<string | undefined>();
@@ -30,9 +38,20 @@ function AskPageInner() {
   } else if (!q && taken !== null) {
     setTaken(null);
   }
+  // The address always names the open thread (and drops a consumed `?q=`), so a reload or Back reopens this conversation instead of asking again.
   useEffect(() => {
-    if (q) window.history.replaceState(window.history.state, "", "/dashboard/ask");
-  }, [q]);
+    window.history.replaceState(window.history.state, "", askPageUrl(threadId));
+  }, [threadId, q]);
+  const fresh = () => {
+    threadBusiness.current = businessId;
+    setThreadId(newThreadId());
+    setResume(false);
+    setInitialInput(undefined);
+  };
+  // A conversation belongs to one business: switching starts a new one (unless the thread was just opened for the new business).
+  useAskBusinessChange(() => {
+    if (threadBusiness.current !== businessId) fresh();
+  });
 
   return (
     // `fill`: the shell owns the chrome measurement, so the thread scrolls inside the page rather than growing it.
@@ -42,11 +61,7 @@ function AskPageInner() {
         description="Opened from the header or Cmd or Ctrl + K on any page. It answers about the whole org and uses the page you were on as a hint."
         actions={
           <AskButton
-            onClick={() => {
-              setThreadId(newThreadId());
-              setResume(false);
-              setInitialInput(undefined);
-            }}
+            onClick={fresh}
           >
             <Plus className="size-4" aria-hidden />
             New conversation
@@ -67,7 +82,11 @@ function AskPageInner() {
           setResume(false);
           setInitialInput(undefined);
         }}
+        onThreadGone={(id) => {
+          if (id === threadId) fresh();
+        }}
         onOpenThread={(t) => {
+          threadBusiness.current = t.businessId;
           setThreadId(t.threadId);
           setResume(true);
           setInitialInput(undefined);

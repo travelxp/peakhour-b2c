@@ -6,9 +6,8 @@
  * composer. Below (or beside, on the full page): Recent conversations. Opening one re-opens it with its messages.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import type { UIMessage } from "ai";
 import { X } from "lucide-react";
 import { AskToasts } from "@/components/ask/ask-toast";
 import { cn } from "@/lib/utils";
@@ -17,6 +16,7 @@ import { useAskThread, type AskThreadSummary } from "@/hooks/use-ask-threads";
 import { LoadingState, ErrorState } from "@/components/console/page-states";
 import { AskConversation } from "@/components/ask/ask-conversation";
 import { askPageLabel } from "@/lib/ask-page";
+import { canReopen, isThreadGone, restorableMessages } from "@/lib/ask-open-thread";
 import { RecentThreads } from "@/components/ask/ask-recent";
 
 export function newThreadId(): string {
@@ -50,23 +50,32 @@ export function UsingChips({ pageLabel, usePage, onUsePage, businessCount }: { p
 }
 
 /** The saved thread being re-opened. Waits for its messages, then mounts the conversation seeded with them. */
-function ResumedConversation({ threadId, usePage, className }: { threadId: string; usePage: boolean; className?: string }) {
+function ResumedConversation({ threadId, usePage, className, onGone }: { threadId: string; usePage: boolean; className?: string; onGone?: (threadId: string) => void }) {
   const thread = useAskThread(threadId);
+  const businessId = useAuth().business?._id;
+  // A deleted thread (404) or one of another business is not reopened: the caller starts a new conversation, quietly.
+  const gone = (thread.isError && isThreadGone(thread.error)) || (thread.data !== undefined && !canReopen(thread.data, businessId));
+  useEffect(() => {
+    if (gone) onGone?.(threadId);
+  }, [gone, onGone, threadId]);
+  if (gone) return <LoadingState shape="list" label="Opening the conversation" className={className} />;
   if (thread.isError) return <ErrorState what="this conversation" onRetry={() => void thread.refetch()} className={className} />;
   if (!thread.data) return <LoadingState shape="list" label="Opening the conversation" className={className} />;
-  return <AskConversation key={threadId} threadId={threadId} usePage={usePage} initialMessages={thread.data.messages as UIMessage[]} className={className} autoFocus={false} />;
+  return <AskConversation key={threadId} threadId={threadId} usePage={usePage} initialMessages={restorableMessages(thread.data.messages)} className={className} autoFocus={false} />;
 }
 
 /**
  * The thread state is owned by the caller so "New conversation" can live in its header: pass `threadId` (a fresh one for a new
  * conversation) and `resume` when the id belongs to a saved thread.
  */
-export function AskWorkspace({ threadId, resume, onOpenThread, onThreadDeleted, recentCollapsible = false, initialInput, sendInitial = false, autoFocus, className, showRecent = true, recentBeside = false }: {
+export function AskWorkspace({ threadId, resume, onOpenThread, onThreadDeleted, onThreadGone, recentCollapsible = false, initialInput, sendInitial = false, autoFocus, className, showRecent = true, recentBeside = false }: {
   threadId: string;
   resume: boolean;
   onOpenThread: (t: AskThreadSummary) => void;
   /** A conversation was deleted from Recent: leave it if it was the open one. */
   onThreadDeleted?: (threadId: string) => void;
+  /** The saved thread could not be reopened (deleted, or of another business): start a new conversation. */
+  onThreadGone?: (threadId: string) => void;
   /** The docked panel collapses Recent to keep room for the conversation. */
   recentCollapsible?: boolean;
   initialInput?: string;
@@ -84,7 +93,7 @@ export function AskWorkspace({ threadId, resume, onOpenThread, onThreadDeleted, 
   // The page Ask uses is the one the member was on, not /dashboard/ask itself.
   const pageLabel = pathname === "/dashboard/ask" ? null : askPageLabel(pathname);
   const body = resume ? (
-    <ResumedConversation threadId={threadId} usePage={usePage && !!pageLabel} className="flex-1 overflow-hidden" />
+    <ResumedConversation threadId={threadId} usePage={usePage && !!pageLabel} className="flex-1 overflow-hidden" onGone={onThreadGone} />
   ) : (
     <AskConversation threadId={threadId} usePage={usePage && !!pageLabel} initialInput={initialInput} sendInitial={sendInitial} autoFocus={autoFocus} className="flex-1 overflow-hidden" />
   );

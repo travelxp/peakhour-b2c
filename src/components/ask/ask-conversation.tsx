@@ -23,6 +23,7 @@ import { routeKeyFromPath } from "@/providers/ask-context-provider";
 import { MessageView, type Feedback } from "@/components/ask/ask-message";
 import { answeredParts, type AnswerMeta } from "@/lib/api/ask-parts";
 import { AREA_EXAMPLES, AREA_NAMES, askAreaOf } from "@/lib/ask-examples";
+import { hasContent } from "@/lib/ask-open-thread";
 
 /** The feedback a saved message already carries: the api puts it on the message itself (`{ ...message, feedback }`), not in its metadata. */
 function savedFeedback(m: UIMessage): Feedback | null {
@@ -66,6 +67,13 @@ export function AskConversation({
   const [feedback, setFeedback] = useState<Record<string, Feedback>>({});
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const busy = status === "submitted" || status === "streaming";
+  // Sending anything puts the view back on the end and makes it follow again (stickToEnd lets go once the person scrolls up, and nothing else takes it back). The
+  // "Jump to the latest message" control does exactly that (it also honours reduced motion), so a send presses it. (A ScrollArea `controller` does the same, but made
+  // every render of the thread several times slower in the render-count test, so it is not used.)
+  const jumpRef = useRef<HTMLButtonElement>(null);
+  const followEnd = useCallback(() => jumpRef.current?.click(), []);
+  // How many messages the thread was opened with: a reopened thread whose last message is the question has no answer yet (the reply failed or was cut off).
+  const openedWith = useRef(initialMessages?.length ?? 0);
 
   // True from the moment a queued question is handed to the chat until the chat is busy with it (or the send failed), so the effect below
   // cannot hand over a second one in the gap before `status` changes.
@@ -76,12 +84,13 @@ export function AskConversation({
   const send = useCallback(
     (text: string) => {
       setStopped(false);
+      followEnd();
       void Promise.resolve(sendMessage({ text }, { body: { usePage } })).catch(() => {
         inflight.current = false;
         setRetry((n) => n + 1);
       });
     },
-    [sendMessage, usePage],
+    [sendMessage, usePage, followEnd],
   );
 
   // A question typed elsewhere is sent once, as the conversation opens (the ref keeps a StrictMode double mount from asking twice).
@@ -146,13 +155,14 @@ export function AskConversation({
   const onAnswer = useCallback(
     (text: string, meta: AnswerMeta, key: string) => {
       setStopped(false);
+      followEnd();
       // The api remembers the answer (a reload shows it read-only) only once the send went through: a failed send leaves the part open to answer again.
       void sendChecked({ text, metadata: meta }, { body: { usePage } }).then((sent) => {
         if (sent) markPart(key);
         else setRetry((n) => n + 1);
       });
     },
-    [sendChecked, usePage, markPart],
+    [sendChecked, usePage, markPart, followEnd],
   );
 
   const onFeedback = useCallback(
@@ -178,11 +188,13 @@ export function AskConversation({
   );
   const onRetry = useCallback(() => {
     setStopped(false);
+    followEnd();
     void regenerate();
-  }, [regenerate]);
+  }, [regenerate, followEnd]);
 
   const lastIndex = messages.length - 1;
   const lastIsUser = messages[lastIndex]?.role === "user";
+  const interrupted = lastIsUser && !busy && !error && !stopped && messages.length === openedWith.current && openedWith.current > 0;
 
   return (
     <div className={cn("flex flex-col", className)}>
@@ -208,7 +220,10 @@ export function AskConversation({
           </div>
         )}
 
-        {messages.map((m, i) => (
+        {messages.map((m, i) => {
+          // A reply that failed before any text leaves an empty assistant message: it is not drawn (the question stays, and Retry answers it).
+          if (!hasContent(m) && !(busy && i === lastIndex)) return null;
+          return (
           <MessageView
             key={m.id}
             ordinal={i + 1}
@@ -229,7 +244,8 @@ export function AskConversation({
             onAnswer={onAnswer}
             onPartAnswered={markPart}
           />
-        ))}
+          );
+        })}
 
         {status === "submitted" && (
           <div data-slot="ask-thinking" aria-live="polite" aria-label="Ask Peakhour is thinking" className="flex items-center gap-2 text-muted-foreground">
@@ -250,6 +266,15 @@ export function AskConversation({
           </span>
         )}
 
+        {interrupted && (
+          <div data-slot="ask-unanswered" className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            <span className="flex-1">This question has no answer yet.</span>
+            <AskButton size="xs" onClick={onRetry}>
+              <RotateCcw className="size-3" aria-hidden /> Retry answer
+            </AskButton>
+          </div>
+        )}
+
         {error && !busy && (
           <div data-slot="ask-error" aria-live="assertive" className="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-on-tint">
             <span className="flex-1">{askErrorWords(error)}</span>
@@ -265,7 +290,7 @@ export function AskConversation({
         <ScrollAreaScrollbar orientation="vertical" className="w-2 p-0.5">
           <ScrollAreaThumb className="rounded-full bg-border" />
         </ScrollAreaScrollbar>
-        <ScrollAreaScrollToEnd aria-label="Jump to the latest message" className="absolute bottom-2 left-1/2 hidden size-8 -translate-x-1/2 items-center justify-center rounded-full border bg-background shadow data-visible:flex">
+        <ScrollAreaScrollToEnd ref={jumpRef} aria-label="Jump to the latest message" className="absolute bottom-2 left-1/2 hidden size-8 -translate-x-1/2 items-center justify-center rounded-full border bg-background shadow data-visible:flex">
           <ChevronDown className="size-4" aria-hidden />
         </ScrollAreaScrollToEnd>
       </ScrollArea>
