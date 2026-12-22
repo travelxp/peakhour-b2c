@@ -1,7 +1,7 @@
 "use client";
 
 import { StudioSteps } from "@/components/studio/studio-steps";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Heart } from "lucide-react";
@@ -293,6 +293,18 @@ function ShortlistBody() {
         return { ...r, first };
       });
   }, [items, filters, tab]);
+  // Every preview the page holds, whatever tab or filter is on: a link that names one opens it even when a filter hides it (the list then simply does not show it).
+  const held = useMemo(() => shortlistRows(items).map((r) => ({ ...r, first: true })), [items]);
+  const urlItem = params.get("item");
+  const heldNamed = urlItem ? held.find((r) => r.item.previewId === urlItem) : undefined;
+  // a link to a preview on the OTHER tab switches to that tab, so it is found where it lives, never reported gone
+  const itemTab: ShortlistTab | null = heldNamed ? (isForNoPost(heldNamed.item) ? "scratch" : "waiting") : null;
+  useEffect(() => {
+    if (!itemTab || itemTab === tab) return;
+    const next = new URLSearchParams(params.toString());
+    next.set("tab", itemTab);
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+  }, [itemTab, tab, params, pathname, router]);
   // the day a heart was given is shown only once the business time zone is known; a failed read leaves the day out, never the browser's zone
   const clock = useTeamClock();
   const zone = clock.ready ? clock.zone : null;
@@ -355,7 +367,7 @@ function ShortlistBody() {
   else if (status === "loading") body = <LoadingState shape="split" label={S.loading} />;
   else if (status === "offline") body = <ErrorState what={S.error.what} reason="You're offline." onRetry={() => void q.refetch()} />;
   else if (status === "error") body = <ErrorState what={S.error.what} onRetry={() => void q.refetch()} />;
-  else if (rows.length === 0) {
+  else if (rows.length === 0 && !heldNamed) {
     const none = items.length === 0 ? SHELL : null;
     body = filtered ? (
       <EmptyState
@@ -390,6 +402,7 @@ function ShortlistBody() {
           items={rows}
           itemKey={(r) => r.item.previewId}
           strict
+          held={held}
           renderUnlisted={() => <ItemGone what="preview" />}
           listLabel="Shortlisted previews, grouped by post"
           groupHeading={(r) => (r.first ? <PostHeading item={r.item} kept={r.siblings} /> : null)}

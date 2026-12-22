@@ -23,8 +23,8 @@ const { keepForSameTab } = await import("@/hooks/use-web-pages");
 
 const row = (id: string, extra: Record<string, unknown> = {}) => ({ _id: id, title: `Page ${id}`, webPage: { slug: `for/x/${id}`, locale: "en", kind: "sector", name: `Page ${id}`, ai: { groundingVerified: true } }, updatedAt: "2026-12-20T10:00:00Z", expectedClicks: null, ...extra });
 
-function render(tab: string, data: { counts?: unknown; list?: unknown[] | "error"; check?: string; total?: number }) {
-  search = tab ? `tab=${tab}` : "";
+function render(tab: string, data: { counts?: unknown; list?: unknown[] | "error"; check?: string; total?: number; item?: string }) {
+  search = [tab ? `tab=${tab}` : "", data.check ? `check=${data.check}` : "", data.item ? `item=${data.item}` : ""].filter(Boolean).join("&");
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const t = (tab || "needs-you") as "needs-you";
   if (data.counts) qc.setQueryData(["web-pages", "counts", "", ""], data.counts);
@@ -93,6 +93,14 @@ describe("Web pages tabs and rollup", () => {
     const html = render("", { counts, list: [row("a")] });
     expect(html).toContain(">Approve<");
     expect(html).toContain(">Send back<");
+  });
+  it("a link to a page this list does not hold: further down when more pages exist, hidden when a filter is on, gone only when neither", () => {
+    expect(render("all", { counts, list: [row("a")], total: 45, item: "zz" })).toContain("may be further down the list");
+    const filteredHtml = render("all", { counts, list: [row("a")], check: "passed", item: "zz" });
+    expect(filteredHtml).toContain("may be hidden by your search or filter");
+    expect(filteredHtml).not.toContain("gone or not yours");
+    expect(render("all", { counts, list: [row("a")], item: "zz" })).toContain("This page is gone or not yours");
+    expect(render("all", { counts, list: [row("a")], item: "a" })).not.toContain("gone or not yours");
   });
   it("while counts are loading the tabs have no number and the rollup does not claim zero", () => {
     const html = render("", { list: [row("a")] });

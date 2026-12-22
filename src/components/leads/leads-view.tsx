@@ -11,7 +11,7 @@ import { ItemGone } from "@/components/console/item-gone";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
-import { useAssignLead, useDraftLeadReply, useLeadDraftPrice, useLeads, useLeadStatus, useSendLeadReply, useSetLeadValue, useSiteForm, useTestLead } from "@/hooks/use-leads";
+import { useAssignLead, useDraftLeadReply, useLeadDraftPrice, LEADS_READ_LIMIT, useLeads, useLeadStatus, useSendLeadReply, useSetLeadValue, useSiteForm, useTestLead } from "@/hooks/use-leads";
 import { useDeskTeam } from "@/hooks/use-inbox-desk";
 import { previewTime } from "@/lib/inbox-view";
 import {
@@ -38,9 +38,6 @@ const initialsOf = (t: string) => t.split(/\s+/).filter(Boolean).slice(0, 2).map
  * Words match the Inbox: "Waiting on you" / "Waiting on customer", Done to close. A reply leaves by email only, and only to a lead that left an
  * address; where it cannot, the composer says why instead of offering a Send that does nothing.
  */
-/** The most leads Peakhour reads of one kind (use-leads.ts). */
-const LEADS_READ_LIMIT = 100;
-
 export function LeadsView() {
   const { user } = useAuth();
   const params = useSearchParams();
@@ -61,6 +58,13 @@ export function LeadsView() {
   const shown = leadsForChip(leads.rows, chip, user?._id).filter((r) => (source === "all" || r.source === source) && (!q || r.name.toLowerCase().includes(q) || r.snippet.toLowerCase().includes(q)));
   const heldLead = params.get("item") ? leads.rows.find((r) => r.id === params.get("item")) : undefined;
   const bySource = sourceCounts(leads.rows, now, 28);
+  // A lead the link names but this page does not hold: older than the read (when ANY read came back full), else gone or not this business's. Never "gone" while a read was capped.
+  const unlisted = () =>
+    leads.capped ? (
+      <ItemGone title="This lead is not among the newest leads shown" text={`Peakhour loads the newest ${LEADS_READ_LIMIT} of each kind. An older lead is not on this page.`} />
+    ) : (
+      <ItemGone what="lead" />
+    );
   const noForm = noFormLeadYet(true, leads.rows);
 
   function pickChip(next: string) {
@@ -102,6 +106,8 @@ export function LeadsView() {
       </div>
       {shown.length === 0 && heldLead ? (
         <LeadDetail row={heldLead} />
+      ) : shown.length === 0 && params.get("item") ? (
+        unlisted()
       ) : shown.length === 0 ? (
         <EmptyState
           title={leads.rows.length === 0 ? "No leads yet" : "Nothing here"}
@@ -121,13 +127,7 @@ export function LeadsView() {
           renderDetail={(r) => <LeadDetail row={r} />}
           strict
           held={leads.rows}
-          renderUnlisted={() =>
-            leads.rows.length >= LEADS_READ_LIMIT ? (
-              <ItemGone title="This lead is not among the newest leads shown" text={`Peakhour loads the newest ${LEADS_READ_LIMIT} of each kind. An older lead is not on this page.`} />
-            ) : (
-              <ItemGone what="lead" />
-            )
-          }
+          renderUnlisted={unlisted}
         />
       )}
       <section className="rounded-lg border bg-card" aria-label="Sources">

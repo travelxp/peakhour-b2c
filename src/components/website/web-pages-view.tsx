@@ -270,6 +270,36 @@ export function WebPagesView() {
     const c = counts.data;
     return !c ? undefined : k === "needs-you" ? c.needsYou : k === "published" ? c.published : k === "sent-back" ? c.sentBack : c.all;
   };
+  // A link names a page this list does not hold. Where it may be, in order: on another tab (look in All pages, which holds every state), further down (Load more),
+  // hidden by the search or check filter (clear it); only when none of those can be true is it gone or not yours.
+  const itemParam = params?.get("item") ?? null;
+  const itemHeld = itemParam ? rows.some((d) => d._id === itemParam) : false;
+  const settled = list.isSuccess && !list.isPlaceholderData && !list.isFetching;
+  const moreToLoad = Boolean(list.hasNextPage);
+  const lookElsewhere = Boolean(itemParam) && !itemHeld && settled && !moreToLoad && tab !== "all";
+  useEffect(() => {
+    if (!lookElsewhere) return;
+    const next = new URLSearchParams(params?.toString() ?? "");
+    next.set("tab", "all");
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the decision to look in All pages writes the address
+  }, [lookElsewhere]);
+  const unlisted = () =>
+    moreToLoad ? (
+      <ItemGone
+        title="This page may be further down the list"
+        text="Only the first pages are loaded. Load more to look further."
+        extra={<Button type="button" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{list.isFetchingNextPage ? "Loading…" : "Load more"}</Button>}
+      />
+    ) : filtered ? (
+      <ItemGone
+        title="This page may be hidden by your search or filter"
+        text="Clear the search and filter to look for it again."
+        extra={<Button type="button" size="sm" onClick={() => { setText(""); setParam("check", null); }}>Clear search and filter</Button>}
+      />
+    ) : (
+      <ItemGone what="page" />
+    );
   const empty = webPagesEmptyCopy(tab);
   const galleryUseful = (tab === "needs-you" || tab === "all") && !filtered;
 
@@ -324,6 +354,7 @@ export function WebPagesView() {
         <ErrorState what="your pages" onRetry={() => void list.refetch()} />
       ) : rows.length === 0 ? (
         <>
+          {itemParam && !itemHeld ? unlisted() : null}
           {filtered ? (
             <EmptyState title="No page matches" text="Try other words, or clear the filter." action={<Button variant="outline" onClick={() => { setText(""); setParam("check", null); }}>Clear search and filter</Button>} />
           ) : (
@@ -335,7 +366,7 @@ export function WebPagesView() {
         <>
           <QueueSplit
             strict
-            renderUnlisted={() => <ItemGone what="page" />}
+            renderUnlisted={unlisted}
             listLabel="Pages"
             items={rows}
             itemKey={(d) => d._id}

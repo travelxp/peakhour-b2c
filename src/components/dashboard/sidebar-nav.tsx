@@ -54,7 +54,7 @@ export function NavCountBadge({ count, description, atLeast = false }: { count: 
         aria-hidden
         className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-micro font-semibold text-primary-foreground"
       >
-        {atLeast ? `${count}+` : count > 9 ? "9+" : count}
+        {count > 9 ? "9+" : atLeast ? `${count}+` : count}
       </span>
       <span className="sr-only">{description}</span>
     </span>

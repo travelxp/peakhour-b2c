@@ -63,6 +63,8 @@ export function NeedsOkScreen() {
   // while more pages remain, a channel not in the loaded rows may still have rows on a later page: keep the choice
   const active = channel === "all" || chips.some((c) => c.key === channel) || hasMore ? channel : "all";
   const shown = useMemo(() => rowsForChannel(rows, active), [rows, active]);
+  // a link names a post the chip hides (even when the chip shows nothing): it still opens, in the split, never behind an empty state
+  const wantedRow = wantedKey ? rows.find((r) => rowKey(r) === wantedKey) : undefined;
 
   if (query.isPending) return <LoadingState shape="split" label="Loading what is waiting for your OK" />;
   if (!first) return <ErrorState what="what is waiting for your OK" onRetry={() => void query.refetch()} />;
@@ -91,7 +93,7 @@ export function NeedsOkScreen() {
             <Toolbar chips={chips.map((c) => ({ key: c.key, label: c.label, count: c.count }))} value={active} onChange={setChannel} className="flex-none" />
             <span className="text-micro text-muted-foreground">Order: goes out soonest first, then posts that lose value if late, then the likeliest to sell.</span>
           </div>
-          {shown.length === 0 ? (
+          {shown.length === 0 && !wantedRow ? (
             hasMore ? (
               <EmptyState
                 title={`None for ${chips.find((c) => c.key === active)?.label ?? channelDisplayName(active)} in the posts loaded so far`}

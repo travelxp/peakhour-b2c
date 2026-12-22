@@ -154,7 +154,8 @@ export function RequestLine({ threadId, request, onDecided }: { threadId: string
         {r.state === "waiting" && r.detail && <p className="text-muted-foreground">{r.detail}</p>}
         {from && <p className="text-xs text-muted-foreground">{from}</p>}
         {note && <p className="text-xs">{note}</p>}
-        <p className="text-xs"><Link className="underline" href={ORDERS_HREF}>Open orders in Commerce</Link></p>
+        {/* only once the request names an order (readOrderRequest never builds a card without one, so this holds for every card; it stays a guard against a looser reader later) */}
+        {r.orderLabel.trim() !== "" && <p className="text-xs"><Link className="underline" href={ORDERS_HREF}>Open orders in Commerce</Link></p>}
       </LineShell>
       {words && (
         <ConfirmAction

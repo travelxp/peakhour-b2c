@@ -219,6 +219,15 @@ describe("the page", () => {
     expect(text()).not.toContain("gone or not yours");
   });
 
+  it("a post the chosen channel shows NONE of still opens when its link names it (empty chip, more pages to load)", async () => {
+    h.params = new URLSearchParams("channel=tiktok&item=batch%3Ab1");
+    serve(queue([hamper, pepper], { nextCursor: "c2", total: 30 }));
+    await mount();
+    expect(text()).toContain("Christmas hamper teaser");
+    expect(text()).not.toContain("None for");
+    expect(text()).not.toContain("gone or not yours");
+  });
+
   it("an old ?item=repurposed:<id> link opens that batch", async () => {
     h.params = new URLSearchParams("item=repurposed%3Ab1");
     serve(queue([pepper, hamper]));
