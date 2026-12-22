@@ -1,6 +1,7 @@
 "use client";
 
-import { useBusinessZone } from "@/hooks/use-business-zone";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { ZoneGateNote } from "@/components/shared/zone-gate-note";
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -44,6 +45,8 @@ export interface PostStepViewProps {
   /** The scheduler's own time picker, shown for "Pick a time" once every caption is fine. */
   schedule: React.ReactNode;
   posting: boolean;
+  /** The business zone is not known yet (reading, failed or none): says why, and "Post it now" waits. */
+  zoneNote?: React.ReactNode;
   failure?: string;
   onPostNow: () => void;
   onRetry: () => void;
@@ -191,9 +194,12 @@ export function PostStepView(p: PostStepViewProps) {
       )}
 
       {p.when === "now" ? (
-        <Button type="button" className="h-12" disabled={anyProblem || p.posting} aria-busy={p.posting} onClick={p.onPostNow}>
-          {p.posting ? P.posting : P.postIt}
-        </Button>
+        <>
+          {p.zoneNote}
+          <Button type="button" className="h-12" disabled={anyProblem || p.posting || Boolean(p.zoneNote)} aria-busy={p.posting} onClick={p.onPostNow}>
+            {p.posting ? P.posting : P.postIt}
+          </Button>
+        </>
       ) : anyProblem ? (
         <p className="text-sm text-muted-foreground">{P.captionRequired}</p>
       ) : (
@@ -308,11 +314,12 @@ export function PostStep({
             if (words) void qc.invalidateQueries({ queryKey: [FLOW_KEYS.shortlist] });
           });
 
-  const businessZone = useBusinessZone(); // TZONE: the plan is on the business zone, never the browser's
+  const zoneState = useBusinessZoneState(); // TZONE: the plan is on the business zone, never the browser's nor a held UTC: "Post it now" waits until it is known
   const postNow = useMutation({
     mutationFn: async () => {
       const alreadyPosted = channels.filter((c) => postedRef.current.has(c)).map((c) => ({ channel: c, published: true }));
       if (alreadyPosted.length === channels.length) return alreadyPosted;
+      if (!zoneState.zone) throw new Error(P.schedulerRefused);
       let planId = planRef.current && planRef.current.hash === source.sourceTextHash ? planRef.current.planId : undefined;
       if (!planId) {
         // The words changed since the last press: the plan that was committed for the old words must not go out later as a duplicate.
@@ -323,7 +330,7 @@ export function PostStep({
           channels: entries.filter((e) => !postedRef.current.has(e.channel)),
           staggerStrategy: "synchronized",
           canonicalScheduledAtUtc: new Date().toISOString(),
-          timezone: businessZone,
+          timezone: zoneState.zone ?? "",
         });
         planId = plan.planId;
         planRef.current = { planId, hash: source.sourceTextHash };
@@ -426,6 +433,7 @@ export function PostStep({
       onWhen={setWhen}
       schedule={schedule}
       posting={postNow.isPending}
+      zoneNote={zoneState.ready ? null : <ZoneGateNote zone={zoneState} />}
       failure={failure}
       onPostNow={() => {
         setFailure(undefined);

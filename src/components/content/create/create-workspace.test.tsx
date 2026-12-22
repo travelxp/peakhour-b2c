@@ -91,7 +91,9 @@ vi.mock("@/lib/api/content", () => ({ createDraft: vi.fn(), checkPost: h.checkPo
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => ({ state: "priced", peaks: 25, upTo: false }) }));
 vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan } }));
 vi.mock("@/lib/scheduler/publish-now", async (orig) => ({ ...(await orig<typeof import("@/lib/scheduler/publish-now")>()), commitNow: h.commitNow, sendAllNow: h.sendAllNow, sendNow: h.sendNow, refreshQueued: h.refresh }));
-vi.mock("@/components/scheduler/use-best-times", () => ({ useBestTimes: () => ({}), useBestTimesState: () => ({ views: {}, settled: true }) }));
+// the channels'' best times: a test sets `bestMock.v` (and re-renders by touching the clock) to say what the api answered
+const bestMock = vi.hoisted(() => ({ v: { views: {} as Record<string, unknown>, settled: true } }));
+vi.mock("@/components/scheduler/use-best-times", () => ({ useBestTimes: () => ({}), useBestTimesState: () => bestMock.v }));
 vi.mock("@/components/composer", () => ({ DrivePicker: () => null }));
 vi.mock("@/app/(site)/dashboard/content/linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => h.identity() }));
 vi.mock("@/lib/nav-queries", () => ({
@@ -179,6 +181,7 @@ beforeEach(() => {
   for (const k of Object.keys(srv.states)) delete srv.states[k];
   srv.viewer = false;
   clock.applied = "";
+  bestMock.v = { views: {}, settled: true };
   clock.set({ zone: "Asia/Kolkata", ready: true, businessKey: "biz1" });
   clock.retry.mockReset();
   settlePolling.delayMs = 0;
@@ -1270,5 +1273,80 @@ describe("★a link to another draft is read, not ignored", () => {
     await act(async () => root.render(page("b3")));
     await settle();
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("could not be opened");
+  });
+});
+
+describe("★the best time offered is on the page's own clock and arrives without holding the page (TZONE review)", () => {
+  const box: { s: Session | null } = { s: null };
+  function Probe({ batchParam, channel }: { batchParam: string | null; channel: string | null }) {
+    const s = useCreateSession({ seedText: batchParam ? "" : TEXT, batchParam, onBatch, channel });
+    useEffect(() => {
+      box.s = s;
+    });
+    return null;
+  }
+  const open = async (batchParam: string | null, channel: string | null) => {
+    qcCurrent = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    await act(async () => root.render(<QueryClientProvider client={qcCurrent}><Probe batchParam={batchParam} channel={channel} /></QueryClientProvider>));
+    await settle();
+  };
+  const own = (channel: string, dayOfWeek: number, hour: number, timezone: string) => ({ channel, source: "own", best: { dayOfWeek, hour }, timezone, label: "x", scoredPosts: 9, bestPosts: 4 });
+  const timeOf = (p: string) => box.s!.all.find((v) => v.platform === p)?.time as string;
+  const dow = (t: string) => new Date(`${t}:00Z`).getUTCDay();
+
+  it("a slot worked out on ANOTHER clock is moved onto the page's: Monday 01:00 India time is Sunday 23:30 in Dubai", async () => {
+    clock.set({ zone: "Asia/Dubai", ready: true });
+    bestMock.v = { views: { x: own("x", 1, 1, "Asia/Kolkata") }, settled: true };
+    await open(null, "x");
+    expect(timeOf("x")).toMatch(/T23:30$/);
+    expect(dow(timeOf("x"))).toBe(0);
+  });
+
+  it("the original is made AT ONCE on the plain default, then moves onto the best time when it answers; a time the person set is left alone", async () => {
+    clock.set({ zone: "Asia/Dubai", ready: true });
+    bestMock.v = { views: {}, settled: false };
+    await open(null, "x");
+    expect(timeOf("x")).toMatch(/T09:00$/); // not held on the best times
+    bestMock.v = { views: { x: own("x", 3, 15, "Asia/Dubai") }, settled: true };
+    await act(async () => clock.set({}));
+    await settle();
+    expect(timeOf("x")).toMatch(/T15:00$/);
+    expect(dow(timeOf("x"))).toBe(3);
+  });
+
+  it("a time the person already set is not moved when the best times answer", async () => {
+    clock.set({ zone: "Asia/Dubai", ready: true });
+    bestMock.v = { views: {}, settled: false };
+    await open(null, "x");
+    await act(async () => box.s!.setTime("x", "2026-12-30T08:15"));
+    bestMock.v = { views: { x: own("x", 3, 15, "Asia/Dubai") }, settled: true };
+    await act(async () => clock.set({}));
+    await settle();
+    expect(timeOf("x")).toBe("2026-12-30T08:15");
+  });
+
+  it("a draft read before the best times answered takes them when they do (unscheduled versions only)", async () => {
+    clock.set({ zone: "Asia/Dubai", ready: true });
+    h.get.mockResolvedValue(batch([version("x"), version("instagram", { state: "scheduled", scheduledItemId: "item-i", scheduledAt: "2026-12-25T04:00:00.000Z" })]));
+    bestMock.v = { views: {}, settled: false };
+    await open("b1", null);
+    expect(timeOf("x")).toMatch(/T(09|10):(00|30)$/);
+    bestMock.v = { views: { x: own("x", 3, 15, "Asia/Dubai"), instagram: own("instagram", 3, 15, "Asia/Dubai") }, settled: true };
+    await act(async () => clock.set({}));
+    await settle();
+    expect(timeOf("x")).toMatch(/T15:00$/);
+    expect(timeOf("instagram")).toBe("2026-12-25T08:00"); // a scheduled one keeps the instant it was committed at (04:00Z, Dubai)
+  });
+
+  it("two versions with the same best slot never get the same time", async () => {
+    clock.set({ zone: "Asia/Dubai", ready: true });
+    h.get.mockResolvedValue(batch([version("x"), version("instagram")]));
+    bestMock.v = { views: {}, settled: false };
+    await open("b1", null);
+    bestMock.v = { views: { x: own("x", 3, 15, "Asia/Dubai"), instagram: own("instagram", 3, 15, "Asia/Dubai"), facebook: own("facebook", 3, 15, "Asia/Dubai") }, settled: true };
+    await act(async () => clock.set({}));
+    await settle();
+    const times = box.s!.all.map((v) => v.time);
+    expect(new Set(times).size).toBe(times.length);
   });
 });

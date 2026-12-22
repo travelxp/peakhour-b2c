@@ -186,6 +186,8 @@ export function toLocalInput(d: Date, zone: string): string {
 export interface BestSlotRef {
   dayOfWeek: number;
   hour: number;
+  /** Set when the slot was moved onto a zone with a part-hour offset (India on a New York clock): 0 when absent. */
+  minute?: number;
 }
 
 const wallString = (d: Date): string => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}T${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
@@ -194,7 +196,7 @@ const wallString = (d: Date): string => `${d.getUTCFullYear()}-${String(d.getUTC
 export function nextSlotTime(slot: BestSlotRef, now: Date, zone: string): string | null {
   const w = wallOf(now.getTime(), zone);
   for (let i = 0; i <= 8; i++) {
-    const day = new Date(Date.UTC(w.y, w.mo - 1, w.d + i, slot.hour, 0));
+    const day = new Date(Date.UTC(w.y, w.mo - 1, w.d + i, slot.hour, slot.minute ?? 0));
     if (day.getUTCDay() !== slot.dayOfWeek) continue;
     const wall = wallString(day);
     const at = wallToInstant(wall, zone);

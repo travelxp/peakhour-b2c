@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -15,7 +16,8 @@ import { RecurringScheduleEditor, type RecurringRuleInput } from "@/components/s
 import { ApiError } from "@/lib/api";
 import { scheduler } from "@/lib/scheduler/client";
 import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
-import { useBusinessZone } from "@/hooks/use-business-zone";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { ZoneGateNote } from "@/components/shared/zone-gate-note";
 import { zoneLabel } from "@/lib/team-time-zone";
 import { useAutoWrite } from "@/components/content/auto-write-card";
 import {
@@ -48,6 +50,8 @@ export function FreshRecurringFormView(p: {
   error: string | null;
   onSubmit: () => void;
   onCancel: () => void;
+  /** The business zone is not known yet (reading, failed or none): the note says why and the form cannot be sent. */
+  zoneNote?: ReactNode;
 }) {
   const { draft } = p;
   const problems = freshRuleProblems(draft);
@@ -125,6 +129,7 @@ export function FreshRecurringFormView(p: {
             ))}
           </ul>
         )}
+        {p.zoneNote}
         {p.error && (
           <p role="alert" className="text-sm text-destructive" data-testid="fresh-error">
             {p.error}
@@ -135,7 +140,7 @@ export function FreshRecurringFormView(p: {
           <Button type="button" variant="outline" size="sm" onClick={p.onCancel} disabled={p.busy}>
             {FRESH_COPY.cancel}
           </Button>
-          <Button type="button" size="sm" onClick={p.onSubmit} disabled={p.busy || problems.length > 0} data-testid="fresh-submit">
+          <Button type="button" size="sm" onClick={p.onSubmit} disabled={p.busy || problems.length > 0 || Boolean(p.zoneNote)} data-testid="fresh-submit">
             {p.busy ? FRESH_COPY.creating : FRESH_COPY.create}
           </Button>
         </div>
@@ -154,13 +159,18 @@ export function FreshRecurringForm({ onDone }: { onDone: () => void }) {
   const integrations = useContentHubIntegrations();
   const autoWrite = useAutoWrite();
   // TZONE (A1-6): a new rule is on the BUSINESS zone (the one Create and the calendar are on), never the browser's; it is stored by today's name
-  const zone = useBusinessZone();
+  // ★a rule is never made under a guessed zone: until the zone is known the form says why and cannot be sent (a placeholder fills the draft only so it can render)
+  const zoneState = useBusinessZoneState();
+  const zone = zoneState.zone ?? "UTC";
   const [picked, setPicked] = useState<FreshRuleDraft>(() => ({ name: "", topic: "", channels: [], rule: startingRule(zone) }));
   const options = freshChannelOptions(integrations.data?.integrations, integrations.data?.metaPublish);
   // A ticked channel that is no longer connected (the list refetched) is not sent: only channels still offered count.
   const draft: FreshRuleDraft = { ...picked, channels: picked.channels.filter((c) => options.some((o) => o.value === c)), rule: { ...picked.rule, timezone: zone } };
   const create = useMutation({
-    mutationFn: () => scheduler.createRecurringRule(buildFreshRuleBody(draft)),
+    mutationFn: () => {
+      if (!zoneState.ready) return Promise.reject(new Error(FRESH_COPY.failed));
+      return scheduler.createRecurringRule(buildFreshRuleBody(draft));
+    },
     onSuccess: () => {
       toast.success(FRESH_COPY.created);
       void queryClient.invalidateQueries({ queryKey: ["scheduler:recurring-rules"] });
@@ -181,6 +191,7 @@ export function FreshRecurringForm({ onDone }: { onDone: () => void }) {
       error={create.isError ? (create.error instanceof ApiError && create.error.message ? create.error.message : FRESH_COPY.failed) : null}
       onSubmit={() => create.mutate()}
       onCancel={onDone}
+      zoneNote={zoneState.ready ? null : <ZoneGateNote zone={zoneState} />}
     />
   );
 }

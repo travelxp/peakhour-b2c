@@ -196,6 +196,11 @@ describe("the team desk form", () => {
     expect(f.days.find((d) => d.day === 1)).toMatchObject({ closed: false, open: "08:30", close: "12:00" });
     expect(f.days.find((d) => d.day === 2)!.closed).toBe(true);
   });
+  it("★a business with no zone and no saved hours is NOT given the browser's or UTC: the zone is empty and must be picked", () => {
+    const f = formFromSettings(SETTINGS, "", null);
+    expect(f.timezone).toBe("");
+    expect(validateForm({ ...f, hoursEnabled: true })).toBe("Pick the timezone your business hours are in.");
+  });
   const good = () => formFromSettings(SETTINGS, "UTC");
   it("PASS: the default form is valid", () => {
     expect(validateForm(good())).toBeNull();

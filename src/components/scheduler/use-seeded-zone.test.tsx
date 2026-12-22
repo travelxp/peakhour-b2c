@@ -1,0 +1,56 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { act, useEffect } from "react";
+import { useSeededZone } from "./use-seeded-zone";
+
+let host: HTMLDivElement;
+let root: Root;
+const box: { v: ReturnType<typeof useSeededZone> | null } = { v: null };
+function Probe({ initial, business }: { initial?: string; business: string | null }) {
+  const out = useSeededZone(initial, business);
+  useEffect(() => {
+    box.v = out;
+  });
+  return null;
+}
+const render = (p: { initial?: string; business: string | null }) => act(async () => root.render(<Probe {...p} />));
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+describe("useSeededZone (TZONE review)", () => {
+  it("is not known until the business's zone is read, then takes it once", async () => {
+    await render({ business: null });
+    expect(box.v).toMatchObject({ known: false });
+    await render({ business: "Asia/Dubai" });
+    expect(box.v).toMatchObject({ zone: "Asia/Dubai", known: true });
+  });
+  it("a zone the person picked is not overwritten when the business's zone arrives or changes", async () => {
+    await render({ business: null });
+    await act(async () => box.v!.pick("Europe/London"));
+    await render({ business: "Asia/Dubai" });
+    expect(box.v).toMatchObject({ zone: "Europe/London", known: true });
+    await render({ business: "America/New_York" });
+    expect(box.v!.zone).toBe("Europe/London");
+  });
+  it("a zone seeded from the business is not overwritten by a later change of it", async () => {
+    await render({ business: "Asia/Dubai" });
+    await render({ business: "Asia/Tokyo" });
+    expect(box.v!.zone).toBe("Asia/Dubai");
+  });
+  it("the caller's own zone is known at once and wins", async () => {
+    await render({ initial: "Europe/Paris", business: null });
+    expect(box.v).toMatchObject({ zone: "Europe/Paris", known: true });
+    await render({ initial: "Europe/Paris", business: "Asia/Dubai" });
+    expect(box.v!.zone).toBe("Europe/Paris");
+  });
+});

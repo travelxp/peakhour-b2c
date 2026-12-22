@@ -25,9 +25,11 @@
  *   7. Commit button + auto-approve checkbox (gated by plan tier)
  */
 
-import { useBusinessZone } from "@/hooks/use-business-zone";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { ZoneGateNote } from "@/components/shared/zone-gate-note";
+import { useSeededZone } from "./use-seeded-zone";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CalendarPlus, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -195,11 +197,11 @@ export function SchedulerComposer({
   // mismatch where the server renders "UTC" and the client renders
   // "Asia/Kolkata".
   // TZONE (A1-6): the zone is the BUSINESS's (the one Create and the calendar are on), never the browser's
-  const businessZone = useBusinessZone();
-  const [timezone, setTimezone] = useState<string>(initialTimezone ?? businessZone);
-  useEffect(() => {
-    if (!initialTimezone) setTimezone(businessZone);
-  }, [initialTimezone, businessZone]);
+  // ★SEEDED ONCE (useSeededZone): the business's zone when it is first known, never again, and the person's pick always wins. Until a zone is known nothing can be scheduled.
+  const zoneState = useBusinessZoneState();
+  const seeded = useSeededZone(initialTimezone, zoneState.zone);
+  const timezone = seeded.zone;
+  const zoneKnown = seeded.known;
   const [strategy, setStrategy] = useState<StaggerStrategy>("smart");
   const [autoApprove, setAutoApprove] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -417,7 +419,7 @@ export function SchedulerComposer({
         timezone={timezone}
         onChange={({ date, timezone: tz }) => {
           setAnchor(date);
-          setTimezone(tz);
+          seeded.pick(tz);
         }}
       />
 
@@ -428,6 +430,7 @@ export function SchedulerComposer({
         <StaggerStrategyChooser value={strategy} onChange={setStrategy} />
       </div>
 
+      {!zoneKnown && <ZoneGateNote zone={zoneState} />}
       <TimezoneBanner timezone={timezone} storageKey="composer-tz-banner" />
 
       <ScheduleConfirmCard
@@ -520,6 +523,7 @@ export function SchedulerComposer({
         //    — we read the same entitlements the server checks; no
         //    sense letting the user hit submit on a known-bad config.
         disabled={
+          !zoneKnown ||
           submitting ||
           (channels.length === 0 && !listingActive) ||
           listingBlockers.length > 0 ||

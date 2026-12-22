@@ -1,6 +1,6 @@
 "use client";
 
-import { teamTimeZone } from "@/lib/team-time-zone";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -446,6 +446,8 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, startNam
   const [suggestion] = useState<{ id: string; kind: string; angle: string } | null>(() => prefill?.suggestion ?? (initial?.promo?.suggestionId ? { id: initial.promo.suggestionId, kind: initial.promo.kind, angle: initial.promo.angle } : null));
   const [offerCampaignId] = useState<string | undefined>(() => prefill?.offerCampaignId ?? initial?.offerCampaignId ?? undefined);
   const [storeZone] = useState<string | null>(() => prefill?.zone ?? null);
+  // TZONE: the send hour is read on the business zone (the store's own when the suggestion names it), never a held UTC; with neither known the promo waits
+  const zoneState = useBusinessZoneState();
   const [name, setName] = useState(seed?.name ?? startName);
   // the name from a link is read once, as the composer opens
   useEffect(() => {
@@ -534,8 +536,10 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, startNam
       if (d.getTime() < nowMs()) return "Choose a time that has not passed.";
       scheduledFor = d.toISOString();
     }
+    const sendZone = storeZone ?? zoneState.zone;
+    if (!sendZone) return zoneState.failed ? "Your business time zone could not be read. Try again in a moment." : "Your business time zone is not known yet. Try again in a moment.";
     // PROMOAI: tagged with what produced it and the hour it is set to go, so the learning card can compare promos. A promo written from nothing is "own".
-    const sendHour = hourInZone(scheduledFor ?? new Date().toISOString(), storeZone ?? teamTimeZone()); // TZONE: the business zone the page holds, never the browser's
+    const sendHour = hourInZone(scheduledFor ?? new Date().toISOString(), sendZone); // TZONE: the business zone, never the browser's
     return { name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor, promo: promoTag({ suggestion: suggestion as Parameters<typeof promoTag>[0]["suggestion"], sendHour }), ...(sendLater ? { sendLater: true } : {}), ...(offerCampaignId ? { offerCampaignId } : {}) };
   }
 

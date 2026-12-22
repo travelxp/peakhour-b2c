@@ -354,7 +354,8 @@ export function formFromSettings(s: DeskSettings, fallbackZone: string, business
     firstResponseMinutes: String(s.firstResponseMinutes || DEFAULT_FIRST_REPLY_MINUTES),
     hoursEnabled: s.hours?.enabled === true,
     // TZONE: the hours are on the business zone when it has one (the stored hours zone is only ever the same value)
-    timezone: businessZone || s.hours?.timezone || fallbackZone || "UTC",
+    // ★NO GUESS: with no business zone and none stored, the zone is EMPTY and the person must pick one (validateForm asks), never the browser's or UTC
+    timezone: businessZone || s.hours?.timezone || fallbackZone || "",
     days: WEEK.map(({ day }) => {
       const d = byDay.get(day);
       // a business with no hours saved starts from a weekday 9-6 rather than seven closed days

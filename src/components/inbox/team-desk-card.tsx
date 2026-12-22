@@ -14,7 +14,6 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { useDeskSettings, useDeskTags, useDeskTeam, useSaveDeskSettings, useTagAdmin } from "@/hooks/use-inbox-desk";
 import { useInsights } from "@/hooks/use-insights";
 import { actionError } from "@/lib/inbox-customer";
-import { useAuth } from "@/providers/auth-provider";
 import { zoneLabel } from "@/lib/team-time-zone";
 import {
   AWAY_MAX,
@@ -122,7 +121,7 @@ export function TeamDeskFormView({
               <div className="space-y-1">
                 <Label htmlFor="desk-zone">Time zone</Label>
                 <TimeZoneCombobox id="desk-zone" value={form.timezone} disabled={disabled} onChange={(z) => set({ timezone: z })} />
-                {businessZone === null && <p className="text-xs text-muted-foreground">Your business has no time zone yet, so this one becomes it for posts, reports and these hours.</p>}
+                {businessZone === null && <p className="text-xs text-muted-foreground" data-testid="desk-zone-choose">{form.timezone ? "Your business has no time zone yet, so this one becomes it for posts, reports and these hours." : "Choose your business time zone. It becomes the zone for posts, reports and these hours."}</p>}
               </div>
             )}
             <ul className="space-y-1.5">
@@ -472,7 +471,6 @@ export function TagManagerView({
 }
 
 export function TeamDeskCard({ role }: { role: string | null }) {
-  const { user } = useAuth();
   const settings = useDeskSettings();
   const team = useDeskTeam();
   const tags = useDeskTags();
@@ -482,9 +480,7 @@ export function TeamDeskCard({ role }: { role: string | null }) {
   const insights = useInsights();
   const topics = useMemo(() => (insights.data?.items ?? []).map((i) => ({ key: i.key, title: i.title })), [insights.data]);
   const canEdit = canManageDesk(role);
-  // ★DEFAULTS TO THE PERSON'S OWN Settings > Preferences TIMEZONE, then the browser's, for a business that has set none
-  // (TZONE: only for a business with no zone of its own; one that has a zone keeps its hours on it)
-  const fallbackZone = user?.preferences?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  // ★NO GUESSED ZONE (TZONE review): a business with no zone of its own is asked to choose one in the shared picker; the person's own preference and the browser's are not hers to assume for the business
   const [edited, setEdited] = useState<DeskForm | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tagError, setTagError] = useState<string | null>(null);
@@ -496,7 +492,7 @@ export function TeamDeskCard({ role }: { role: string | null }) {
   if (!data) return <p className="text-sm text-muted-foreground">Loading…</p>;
   // once the teammates are known, a saved name that is no longer one of them is not shown or sent
   const businessZone = data.businessTimeZone ?? null;
-  const base = formFromSettings(data.settings, businessZone ?? fallbackZone, businessZone);
+  const base = formFromSettings(data.settings, "", businessZone);
   const form = team.data ? pruneAvailable(edited ?? base, team.data.team) : (edited ?? base);
 
   async function onSave() {

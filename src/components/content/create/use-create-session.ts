@@ -10,7 +10,7 @@ import { xApi } from "@/lib/api/x";
 import { scheduler } from "@/lib/scheduler/client";
 import { useTeamClock } from "@/hooks/use-inbox-desk";
 import { zoneLabel } from "@/lib/team-time-zone";
-import { toWallInput, wallToInstant } from "@/lib/zoned-time";
+import { convertSlot, toWallInput, wallToInstant } from "@/lib/zoned-time";
 import { commitNow, isRefusal, refreshQueued, sendAllNow, sendNow, settlePolling, type NowEntry } from "@/lib/scheduler/publish-now";
 import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
@@ -27,6 +27,7 @@ import {
   blogProblems,
   CREATE_ORDER,
   defaultTime,
+  nextSlotTime,
   type BestSlotRef,
   isLocked,
   isStale,
@@ -180,9 +181,13 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const { views: best, settled: bestSettled } = useBestTimesState(CREATE_ORDER);
   const bestRef = useRef(best);
   bestRef.current = best;
+  // ★THE API'S SLOT IS ON THE CLOCK IT WORKED THE VIEW OUT ON (`view.timezone`), which is not always this page's zone (a zone changed since, or a view that is still the old one): it is moved
+  // onto the page's zone with the same helper that words the line under the field, so the time offered and the time said are one. A slot with no zone of its own cannot be moved and is not offered.
   const bestFor = useCallback((platform: string): BestSlotRef | null => {
     const v = bestRef.current[platform];
-    return v?.source === "own" && v.best ? { dayOfWeek: v.best.dayOfWeek, hour: v.best.hour } : null;
+    if (v?.source !== "own" || !v.best) return null;
+    if (!v.timezone) return null;
+    return convertSlot(v.best, v.timezone, zoneRef.current, new Date());
   }, []);
   // ★THIS page's own zone, handed to everything that turns a time into an instant (Schedule, Publish, the commit body). It is never read back from the shared holder, which a sibling
   // rendering with no business could reset: a time is committed in the zone this page was shown it in.
@@ -308,9 +313,40 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const batchOrigChannel = orig && batchId ? orig.platform : null;
   const origChannel: ComposeChannel | null = (batchOrigChannel ? asComposeChannel(batchOrigChannel) : null) ?? originalChannel(connected, channel);
   useEffect(() => {
-    if (!zoneReady || !bestSettled || orig || batchParam || !origChannel) return;
-    setOrig(originalOf(text, origChannel, nowRef.current, zoneRef.current, seedPhoto ?? undefined, bestFor(origChannel)));
+    // ★NOT HELD on the best times (review): the original is made at once with the plain default time, and the effect below moves a time nobody touched onto the channel's own best time when it answers
+    if (!zoneReady || orig || batchParam || !origChannel) return;
+    setOrig(originalOf(text, origChannel, nowRef.current, zoneRef.current, seedPhoto ?? undefined, bestSettled ? bestFor(origChannel) : null));
   }, [zoneReady, bestSettled, orig, batchParam, origChannel, text, seedPhoto, bestFor]);
+  // ★WHEN THE BEST TIMES ANSWER, every time still on its plain default moves onto the channel's own best time (the original, a hydrated draft and a repurposed version alike): a time somebody
+  // picked, a scheduled or published one, and one that is not the plain default for its place are left alone. Once per business (a switch arms it again).
+  const bestApplied = useRef(false);
+  useEffect(() => {
+    if (!zoneReady || !bestSettled || bestApplied.current) return;
+    const o = orig;
+    const vs = versions;
+    if (!o && vs.length === 0) return; // nothing made yet: whatever is made next is made with the answer in hand
+    bestApplied.current = true;
+    const z = zoneRef.current;
+    const at = nowRef.current;
+    // the plain defaults are tomorrow 9:00 and every half hour after it: a version holds one of them by its place (the original first, a read draft counting its original too), so any of the first few places counts
+    const defaults = new Set<string>(Array.from({ length: vs.length + 3 }, (_, p) => defaultTime(p, at, z)));
+    const plain = (t: PageVersion) => !isLocked(t.state) && !t.scheduledItemId && defaults.has(t.time);
+    const items: PageVersion[] = [...(o ? [o] : []), ...vs];
+    const taken = new Set<string>(items.filter((t) => !plain(t)).map((t) => t.time));
+    const next = new Map<PageVersion, string>();
+    for (const t of items) {
+      if (!plain(t)) continue;
+      const slot = bestFor(t.platform);
+      const time = slot ? nextSlotTime(slot, new Date(), z) : null;
+      if (time && !taken.has(time)) {
+        taken.add(time);
+        next.set(t, time);
+      } else taken.add(t.time);
+    }
+    if (next.size === 0) return;
+    setOrig((cur) => (cur && next.has(cur) ? { ...cur, time: next.get(cur)! } : cur));
+    setVersions((cur) => cur.map((v) => (next.has(v) ? { ...v, time: next.get(v)! } : v)));
+  }, [zoneReady, bestSettled, bestFor, orig, versions]);
   // The team's zone changed after times were typed (its hours were saved elsewhere): each time keeps the INSTANT it named and is shown on the new clock.
   // ★The first answer is ADOPTED, never converted from: times made before it do not exist (nothing is made until the zone is known). Times are reset ONLY when the business really changes
   // (a different real business id), to that business's own first times; a business that is briefly missing and comes back is the same business and keeps every time. A version already
@@ -332,9 +368,22 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     heldZone.current = zone;
     if (resetTimes.current) {
       resetTimes.current = false;
-      const again = (t: PageVersion, i: number): PageVersion => (isLocked(t.state) ? t : { ...t, time: defaultTime(i, new Date(), zone, bestFor(t.platform)) });
-      setOrig((o) => (o ? again(o, 0) : o));
-      setVersions((vs) => vs.map((v, i) => again(v, i + 1)));
+      bestApplied.current = false;
+      // ★ONE taken set across the original and every version (the way `toPageVersions` builds it): two versions never get the same best time. The other business's views are not read: the best
+      // times of the new business arrive through the effect above.
+      const taken = new Set<string>();
+      const o0 = orig;
+      const vs0 = versions;
+      for (const t of [...(o0 ? [o0] : []), ...vs0]) if (isLocked(t.state)) taken.add(t.time);
+      const redo = new Map<PageVersion, string>();
+      [...(o0 ? [o0] : []), ...vs0].forEach((t, i) => {
+        if (isLocked(t.state)) return;
+        const time = defaultTime(i, new Date(), zone, null, taken);
+        taken.add(time);
+        redo.set(t, time);
+      });
+      setOrig((o) => (o && redo.has(o) ? { ...o, time: redo.get(o)! } : o));
+      setVersions((vs) => vs.map((v) => (redo.has(v) ? { ...v, time: redo.get(v)! } : v)));
       return;
     }
     if (from === null || from === zone) return;
@@ -345,7 +394,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     };
     setOrig((o) => (o ? move(o) : o));
     setVersions((vs) => vs.map(move));
-  }, [zone, zoneReady, bizKey, bestFor]);
+  }, [zone, zoneReady, bizKey, bestFor, orig, versions]);
   const original: PageVersion | null = useMemo(() => (orig ? { ...orig, text } : null), [orig, text]);
   const all = useMemo(() => (original ? [original, ...versions] : versions), [original, versions]);
   const curHash = useMemo(() => originalHash(text), [text]);
