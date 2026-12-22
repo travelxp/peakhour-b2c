@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   polled: undefined as unknown,
   polledAt: undefined as number | undefined,
   merchant: "m1" as string,
+  business: "b1" as string,
   pollRefetch: undefined as undefined | (() => Promise<unknown>),
   dismiss: { mutate: vi.fn(), isPending: false },
 }));
@@ -25,6 +26,7 @@ vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.bloc
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p, merchantId: h.merchant }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: h.business } }) }));
 vi.mock("next/link", () => ({ default: (p: { href: string; children: unknown; className?: string }) => <a href={p.href} className={p.className}>{p.children as never}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn() } }));
 
@@ -68,6 +70,7 @@ beforeEach(() => {
   h.polled = undefined;
   h.polledAt = undefined;
   h.merchant = "m1";
+  h.business = "b1";
   h.pollRefetch = undefined;
   h.dismiss = { mutate: vi.fn(), isPending: false };
   container = document.createElement("div");
@@ -967,6 +970,39 @@ describe("OfferComposer", () => {
     h.merchant = "m2";
     await show();
     expect(container.querySelector("[data-slot=composer-preview]")).toBeNull();
+  });
+
+  it("SO6 round 20: a business switch drops the card; the not-started toast's default reason follows the status; a bare unapproved answer keeps the preview", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    expect(container.querySelector("[data-slot=composer-preview]")).not.toBeNull();
+    h.business = "b2";
+    await show();
+    expect(container.querySelector("[data-slot=composer-preview]")).toBeNull();
+    // default reasons by status
+    await openPreview();
+    opts = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "approved" } }));
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Check Promotions to see where this offer stands.");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "rejected" } }));
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).not.toContain("finish it");
+    // a bare unapproved answer with no row and no payment: preview kept, no Saved toast
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => opts.onSuccess({ approved: false }));
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-slot=composer-preview]")).not.toBeNull();
+    expect(btn("Approve offer")).toBeDefined();
   });
 
   it("an editor cannot approve", async () => {

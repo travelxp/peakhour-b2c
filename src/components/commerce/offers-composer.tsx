@@ -16,6 +16,7 @@ import { useOffersEngine } from "@/hooks/use-offers-engine";
 import { ApiError, api, newActionKey, whileKeepalive } from "@/lib/api";
 import { offerPaths } from "@/lib/api/commerce-offers";
 import { useActiveStore } from "@/providers/active-store-provider";
+import { useAuth } from "@/providers/auth-provider";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
 import { alreadyPaid, blockersFailure, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, startedPending, termsRows, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
 
@@ -47,8 +48,10 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
     toast.success(["Offer approved.", used, note].filter(Boolean).join(" "));
     return;
   }
-  const why = withMessage ? (r.start?.message ?? "Open Ideas waiting to finish it.") : "";
   const status = r.start?.status ?? "pending";
+  // the default reason agrees with the card: pending rows finish in Ideas waiting, approved rows are looked up in Promotions, rejected and expired rows have nothing to finish
+  const defaultWhy = status === "approved" || r.start?.approved === true ? "Check Promotions to see where this offer stands." : status === "rejected" || status === "expired" ? "" : "Open Ideas waiting to finish it.";
+  const why = withMessage ? (r.start?.message ?? defaultWhy) : "";
   const head = status === "approved" || r.start?.approved === true ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
   const later = thisPress && status === "pending" ? " Finishing it later costs nothing more." : "";
   toast.warning([head, why, paid ? `${paid}${later}` : ""].filter(Boolean).join(" "));
@@ -60,6 +63,7 @@ const savedRow = (r: ComposeApproved): boolean => !!r.start?.recommendationId ||
 export function OfferComposer() {
   const blockers = useComposeBlockers();
   const store = useActiveStore();
+  const { business } = useAuth();
   // a disabled query (no business yet) stays pending forever, so loading is shown only while it is really fetching
   if (blockers.isPending && blockers.fetchStatus !== "idle") return <LoadingState shape="list" label="Checking your store" />;
   if (blockers.isError) {
@@ -87,7 +91,7 @@ export function OfferComposer() {
   }
   if (!blockers.data) return null;
   // a store switch drops the old card and everything it held
-  return <ComposerBody key={store.merchantId ?? "none"} />;
+  return <ComposerBody key={`${business?._id ?? "none"}:${store.merchantId ?? "none"}`} />;
 }
 
 function ComposerBody() {
@@ -436,7 +440,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         onSuccess: (r) => {
           inFlight.current = false;
           pressKey.current = null;
-          const unsaved = r.start?.liveState === "not_live" && !savedRow(r) && !alreadyPaid(r) && phase !== "retry";
+          const ls0 = r.start?.liveState;
+          // not started by the answer's own flags (no liveState): a start that is not approved, or an older api's top-level flag
+          const notStarted = ls0 ? ls0 === "not_live" : r.start ? r.start.approved !== true : r.approved === false;
+          const unsaved = notStarted && !savedRow(r) && !alreadyPaid(r) && phase !== "retry";
           setConfirming(false);
           // nothing saved and nothing paid: the session stays open and closable, the preview stays with the api's words; no toast, no onSaved
           if (unsaved) {
@@ -489,7 +496,6 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               // the recommendation's own status means the offer was CREATED, not that it finished: setting up, not confirmed
               toast.success("Offer approved. Setting up in Shopify…");
               place({ approved: true, start: { approved: true, liveState: "setting_up", ...(dd?.start?.campaignId ?? dd?.campaignId ? { campaignId: (dd?.start?.campaignId ?? dd?.campaignId)! } : {}) } });
-              if (!(dd?.start?.campaignId ?? dd?.campaignId)) setWatching(false);
               return;
             }
           }
