@@ -16,7 +16,8 @@ export type { PageApproval } from "./approvals-format";
  *   capability record, 2026-11-15). They are honest placeholders, not a review of today's copy; the CMS lists them under
  *   its "placeholder" tab until each gets a real "cms" row. A placeholder row dated later is the owner re-approving a page
  *   whose copy changed, still dev only (2026-11-26: five pages' "AI credits" wording became Peaks, owner in chat;
- *   2026-12-15: home took the concept artifact's hero line and FAQ, and commerce, content, growth, support and presence took its pillar pages, owner decision "the artifact wins on copy").
+ *   2026-12-15: home took the concept artifact's hero line and FAQ, and commerce, content, growth, support and presence took its pillar pages, owner decision "the artifact wins on copy";
+ *   2026-12-22: growth and integrations.meta.ads say a Meta campaign can be created (New campaign in Growth › Campaigns, saved paused), owner OK in chat on b2c#938).
  */
 
 export const PAGE_APPROVALS: readonly PageApproval[] = [
@@ -31,7 +32,7 @@ export const PAGE_APPROVALS: readonly PageApproval[] = [
   { pageId: "features.local.listing.health", contentHash: "sha256:4e491d3eaed5a350524ec803e42af05141b97353f18798f587af13793c3b0518", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.review.management", contentHash: "sha256:f4d5cfed5be477bcd91a9bd484bbe9370b99d659df51b746b2b3fd3d5fd629d8", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.social.media.content", contentHash: "sha256:376ca1ae851c2d376de4717c3ed6bdef9f8e7bb895b42df38469040ce88157ef", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
-  { pageId: "growth", contentHash: "sha256:5717929f5d49b75e24b93088cdb4efa01ab033ed2143c306862d507262da1bf8", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
+  { pageId: "growth", contentHash: "sha256:596dd90793f72e206647cc304a4f0327b69db11963292667b9550943228b0c09", reviewer: "owner", approvedAt: "2026-12-22", source: "placeholder" },
   { pageId: "help", contentHash: "sha256:b6495576ab3121ec0f8a47fd83a12a08ab76198ce3d5e2fb3d0b2c32db7e7fda", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "home", contentHash: "sha256:02549be857b9fedc8f58a772efd5540de66b3233ab1f0bece7f105b0fe42895c", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "how.it.works", contentHash: "sha256:e3c21e960d62e56d00cc40ded4ae90b3a51f9ca96963e478f16aefc891990a3b", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
@@ -41,7 +42,7 @@ export const PAGE_APPROVALS: readonly PageApproval[] = [
   { pageId: "integrations.index", contentHash: "sha256:f58312d4bf6bcae062249c515e7616e36bbf9d5544b70b6273750416a4be6a10", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "integrations.instagram", contentHash: "sha256:c860c9b4c99f5eb67fe7f84a64f9a6251e13d425b9d11541556e2ff5124ebf31", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "integrations.linkedin", contentHash: "sha256:8e428815fdee54671a2b126e4c2aff45dd6c9b26cef0f2be0799f8164ac61a5a", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
-  { pageId: "integrations.meta.ads", contentHash: "sha256:4fc5509a27dee027664548c4244c4e63ec1acb2fe4f69ee481676c9d63e3bf4e", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
+  { pageId: "integrations.meta.ads", contentHash: "sha256:a73e91e88b86336d885c37984464b2b80f943dbbd0c1b7395eff97974821eb81", reviewer: "owner", approvedAt: "2026-12-22", source: "placeholder" },
   { pageId: "integrations.whatsapp", contentHash: "sha256:220be56da6aa9e1e9d001d90924dc8ac19c784f372505bf925e755334af0b4c7", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "integrations.x", contentHash: "sha256:53ca00ed35eda2794e2b105232cb3c8b06e73758c1b41453645f1b7d9b1a84ef", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "integrations.x.ads", contentHash: "sha256:fbed5033cbc60e5ec25a17834cc75c6072482ac4691ce126441d04e17fffad12", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
