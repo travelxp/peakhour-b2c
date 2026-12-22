@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import type { OrdersMatched } from "@/lib/website-console";
@@ -99,6 +99,15 @@ export interface AnalyticsInsightsResponse {
 export const ANALYTICS_INSIGHTS_KEY = "analytics-insights";
 
 /**
+ * Whether the previous query's figures may stand in while this one loads: ONLY when nothing but the compare flag (the last key part) differs. A key that differs in
+ * business, property or window must show no placeholder at all, or a switch would draw the other business's (or window's) Google Analytics figures as this one's.
+ */
+export function onlyCompareChanged(prev: readonly unknown[] | undefined, next: readonly unknown[]): boolean {
+  if (!prev || prev.length !== next.length || prev.length === 0) return false;
+  return prev.slice(0, -1).every((part, i) => part === next[i]);
+}
+
+/**
  * GA4 dashboard data for the active business — funnel + channels + top pages +
  * day-grain trend + week-over-week digest. Deterministic (no AI). `propertyId`
  * selects a specific GA4 property in a multi-property setup.
@@ -106,13 +115,14 @@ export const ANALYTICS_INSIGHTS_KEY = "analytics-insights";
 export function useAnalyticsInsights(propertyId?: string, enabled = true, opts: { windowDays?: number; compare?: boolean } = {}) {
   const { business } = useAuth();
   const { windowDays, compare } = opts;
+  const queryKey = [ANALYTICS_INSIGHTS_KEY, business?._id ?? "none", propertyId ?? "default", windowDays ?? "default", compare ? "compare" : "plain"];
   return useQuery({
-    queryKey: [ANALYTICS_INSIGHTS_KEY, business?._id ?? "none", propertyId ?? "default", windowDays ?? "default", compare ? "compare" : "plain"],
+    queryKey,
     queryFn: () => api.get<AnalyticsInsightsResponse>(`/v1/content/analytics-insights${analyticsQuery(propertyId, windowDays, compare)}`),
     enabled: enabled && Boolean(business?._id),
     refetchOnWindowFocus: false,
-    // the compare-keyed query is a new key: keep the figures on screen while it loads so toggling the comparison does not blank the tile
-    placeholderData: keepPreviousData,
+    // toggling the comparison keeps the figures on screen (no blank tile); any other key change (business, property, window) shows none
+    placeholderData: (prev, prevQuery) => (prevQuery && onlyCompareChanged(prevQuery.queryKey, queryKey) ? prev : undefined),
   });
 }
 
