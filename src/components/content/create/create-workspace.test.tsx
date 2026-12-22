@@ -36,7 +36,7 @@ const srv = vi.hoisted(() => ({ states: {} as Record<string, { state: string; it
 // the team clock: India time and known, unless a test says the settings have not answered yet
 const clock = vi.hoisted(() => {
   type State = "loading" | "ready" | "failed" | "no-business";
-  let v = { zone: "Asia/Kolkata", ready: true, state: "ready" as State, businessKey: "biz1" as string | null, retry: () => {} };
+  let v = { zone: "Asia/Kolkata", ready: true, unset: false, state: "ready" as State, businessKey: "biz1" as string | null, retry: () => {} };
   const subs = new Set<() => void>();
   const retry = vi.fn();
   return {
@@ -44,7 +44,7 @@ const clock = vi.hoisted(() => {
     applied: "" as string,
     get: () => v,
     // `ready` alone says loading/ready; `state` says failed or no-business
-    set: (n: Partial<{ zone: string; ready: boolean; state: State; businessKey: string | null }>) => {
+    set: (n: Partial<{ zone: string; ready: boolean; unset: boolean; state: State; businessKey: string | null }>) => {
       const ready = n.ready ?? (n.state ? n.state === "ready" : v.ready);
       v = { ...v, ...n, ready, state: n.state ?? (ready ? "ready" : "loading"), retry };
       subs.forEach((f) => f());
@@ -186,7 +186,7 @@ beforeEach(() => {
   srv.viewer = false;
   clock.applied = "";
   bestMock.v = { views: {}, settled: true };
-  clock.set({ zone: "Asia/Kolkata", ready: true, businessKey: "biz1" });
+  clock.set({ zone: "Asia/Kolkata", ready: true, unset: false, businessKey: "biz1" });
   clock.retry.mockReset();
   settlePolling.delayMs = 0;
   h.xQuote.mockResolvedValue({ total: 12 });
@@ -1591,6 +1591,17 @@ describe("★a link to another draft is read, not ignored", () => {
   });
 });
 
+describe("★a business with no zone is asked to choose one, never scheduled on UTC (TZONE review)", () => {
+  it("shows the choose-your-zone note and reads and makes nothing", async () => {
+    clock.set({ zone: "UTC", ready: true, unset: true });
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    expect(document.body.textContent).toContain("Choose your business time zone");
+    expect(h.get).not.toHaveBeenCalled();
+    expect(button(/^Schedule/)).toBeFalsy();
+  });
+});
+
 describe("★the best time offered is on the page's own clock and arrives without holding the page (TZONE review)", () => {
   const box: { s: Session | null } = { s: null };
   function Probe({ batchParam, channel }: { batchParam: string | null; channel: string | null }) {
@@ -1651,6 +1662,34 @@ describe("★the best time offered is on the page's own clock and arrives withou
     await settle();
     expect(timeOf("x")).toMatch(/T15:00$/);
     expect(timeOf("instagram")).toBe("2026-12-25T08:00"); // a scheduled one keeps the instant it was committed at (04:00Z, Dubai)
+  });
+
+  it("★a time the person set that happens to EQUAL the plain default is still theirs: the best times never move it", async () => {
+    clock.set({ zone: "Asia/Dubai", ready: true });
+    bestMock.v = { views: {}, settled: false };
+    await open(null, "x");
+    const plain = timeOf("x");
+    await act(async () => box.s!.setTime("x", plain)); // the same wall string, now chosen
+    bestMock.v = { views: { x: own("x", 3, 15, "Asia/Dubai") }, settled: true };
+    await act(async () => clock.set({}));
+    await settle();
+    expect(timeOf("x")).toBe(plain);
+  });
+
+  it("★a kept (touched) time is not handed out again as a best time to another version", async () => {
+    clock.set({ zone: "Asia/Dubai", ready: true });
+    h.get.mockResolvedValue(batch([version("x"), version("instagram")]));
+    bestMock.v = { views: {}, settled: false };
+    await open("b1", null);
+    // the person puts instagram on Wednesday 15:00 Dubai time, which is also the best slot of x and of the original
+    const wed = (() => { for (let i = 1; i < 9; i++) { const d = new Date(Date.now() + i * 86400000); if (new Date(d.toISOString().slice(0, 10) + "T00:00:00Z").getUTCDay() === 3) return d.toISOString().slice(0, 10) + "T15:00"; } return ""; })();
+    await act(async () => box.s!.setTime("instagram", wed));
+    bestMock.v = { views: { x: own("x", 3, 15, "Asia/Dubai"), facebook: own("facebook", 3, 15, "Asia/Dubai") }, settled: true };
+    await act(async () => clock.set({}));
+    await settle();
+    expect(timeOf("instagram")).toBe(wed);
+    expect(timeOf("x")).not.toBe(wed);
+    expect(timeOf("facebook")).not.toBe(wed);
   });
 
   it("two versions with the same best slot never get the same time", async () => {

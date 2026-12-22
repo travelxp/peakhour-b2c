@@ -26,6 +26,7 @@
  */
 
 import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { useAuth } from "@/providers/auth-provider";
 import { ZoneGateNote } from "@/components/shared/zone-gate-note";
 import { useSeededZone } from "./use-seeded-zone";
 import Link from "next/link";
@@ -192,14 +193,11 @@ export function SchedulerComposer({
   const [listingDraft, setListingDraft] = useState<ListingDraft>(() =>
     emptyListingDraft(channels[0]?.payload.text ?? ""),
   );
-  // SSR-safe timezone init: start with UTC (or caller's explicit choice),
-  // then hydrate to the user's real tz after mount. Avoids the hydration
-  // mismatch where the server renders "UTC" and the client renders
-  // "Asia/Kolkata".
-  // TZONE (A1-6): the zone is the BUSINESS's (the one Create and the calendar are on), never the browser's
+  // TZONE (A1-6): the zone is the BUSINESS's (the one Create and the calendar are on), never the browser's, so the server and the client render the same placeholder ("UTC", unknown) until it is read.
   // ★SEEDED ONCE (useSeededZone): the business's zone when it is first known, never again, and the person's pick always wins. Until a zone is known nothing can be scheduled.
   const zoneState = useBusinessZoneState();
-  const seeded = useSeededZone(initialTimezone, zoneState.zone);
+  const { business: scheduleBusiness } = useAuth();
+  const seeded = useSeededZone(initialTimezone, zoneState.zone, scheduleBusiness?._id ?? null);
   const timezone = seeded.zone;
   const zoneKnown = seeded.known;
   const [strategy, setStrategy] = useState<StaggerStrategy>("smart");

@@ -76,6 +76,8 @@ export interface PageVersion extends Omit<CreateVersionDto, "thread"> {
   savedText: string;
   /** The time it goes out, as the datetime-local input holds it (local wall clock). */
   time: string;
+  /** ★SET WHEN THE TIME IS NOT A PLAIN DEFAULT: the person picked it, or the api holds it (a scheduled time). The best times never move a touched time. */
+  timeTouched?: boolean;
 }
 
 /** A version written from an older original, and not fixed yet. The dot on its tab. */
@@ -269,12 +271,14 @@ export const asComposeChannel = (k: string): ComposeChannel | null => (isCompose
 /** The api's rows as the page holds them, in the order the api gives them (the original first). */
 export function toPageVersions(dtos: readonly CreateVersionDto[], now: Date, previous: readonly PageVersion[], zone: string, bestFor?: (platform: string) => BestSlotRef | null | undefined): PageVersion[] {
   // a time already held by an earlier version (committed, kept or just chosen) is not offered again as a best time
+  // ★SEEDED WITH EVERY TIME ALREADY SPOKEN FOR: the versions kept from before AND every time the api holds for ANY of these rows (a later row's committed time must not be handed to an earlier row as a best time)
   const taken = new Set<string>(previous.map((p) => p.time));
+  for (const d of dtos) if (d.scheduledAt) taken.add(toLocalInput(new Date(d.scheduledAt), zone));
   return dtos.map((d, i) => {
     const before = previous.find((p) => p.platform === d.platform);
     const when = d.scheduledAt ? toLocalInput(new Date(d.scheduledAt), zone) : null;
     const time = when ?? before?.time ?? defaultTime(i + 1, now, zone, bestFor?.(d.platform), taken);
     taken.add(time);
-    return { ...d, dirty: false, savedText: d.text, time };
+    return { ...d, dirty: false, savedText: d.text, time, ...(when !== null || before?.timeTouched ? { timeTouched: true } : {}) };
   });
 }

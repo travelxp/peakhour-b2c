@@ -239,9 +239,9 @@ describe("the team desk form", () => {
   it("saves open days only, the target as a number, and '' for the default away line", () => {
     const body = patchFromForm({ ...good(), hoursEnabled: true, awayMessage: "  ", autoAssign: true, availableUserIds: ["u1"] });
     expect(body.firstResponseMinutes).toBe(15);
-    expect(body.hours.enabled).toBe(true);
-    expect(body.hours.days).toHaveLength(5);
-    expect(body.hours.days[0]).toEqual({ day: 1, open: "09:00", close: "18:00" });
+    expect(body.hours!.enabled).toBe(true);
+    expect(body.hours!.days).toHaveLength(5);
+    expect(body.hours!.days[0]).toEqual({ day: 1, open: "09:00", close: "18:00" });
     expect(body.awayMessage).toBe("");
     expect(body.autoAssign).toEqual({ enabled: true, availableUserIds: ["u1"] });
   });
@@ -249,7 +249,14 @@ describe("the team desk form", () => {
     const f = { ...good(), hoursEnabled: false };
     const bad = { ...f, days: f.days.map((d) => (d.day === 1 ? { ...d, open: "18:00", close: "09:00" } : d.day === 2 ? { ...d, open: "" } : d)) };
     expect(validateForm(bad)).toBeNull();
-    expect(patchFromForm(bad).hours.days.map((d) => d.day)).toEqual([3, 4, 5]);
+    expect(patchFromForm(bad).hours!.days.map((d) => d.day)).toEqual([3, 4, 5]);
+  });
+  it("★a business with no zone and hours off sends NO hours block, so every other desk setting still saves", () => {
+    const f = { ...formFromSettings(SETTINGS, "", null), hoursEnabled: false };
+    expect(validateForm(f)).toBeNull();
+    const body = patchFromForm(f);
+    expect("hours" in body).toBe(false);
+    expect(body.firstResponseMinutes).toBe(15);
   });
   it("the away preview fills {opens}, and shows the default when empty", () => {
     const def = "Our team is away now and will reply after {opens}.";

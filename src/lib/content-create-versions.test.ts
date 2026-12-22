@@ -183,6 +183,21 @@ describe("reading the api's rows", () => {
     const edited = [{ ...before[0]!, time: "2026-12-30T08:00" }];
     expect(toPageVersions([dto()], now, edited, IST)[0]!.time).toBe("2026-12-30T08:00");
   });
+  it("★a best time is not handed to a row when ANY row of the batch already holds it (a later row's committed time included)", () => {
+    // Thursday 2026-12-17 in India; the best slot is Friday 09:00 India; the LATER row is already scheduled at exactly that instant
+    const slot = { dayOfWeek: 5, hour: 9 };
+    const held = new Date("2026-12-18T03:30:00Z").toISOString();
+    const rows = toPageVersions([dto({ platform: "facebook" }), dto({ platform: "x", state: "scheduled", scheduledItemId: "i1", scheduledAt: held })], now, [], IST, () => slot);
+    expect(rows[1]!.time).toBe("2026-12-18T09:00");
+    expect(rows[0]!.time).not.toBe("2026-12-18T09:00");
+    expect(rows[1]!.timeTouched).toBe(true);
+  });
+  it("a time kept from before stays touched", () => {
+    const before = toPageVersions([dto()], now, [], IST);
+    const picked = [{ ...before[0]!, time: "2026-12-30T08:00", timeTouched: true }];
+    expect(toPageVersions([dto()], now, picked, IST)[0]!.timeTouched).toBe(true);
+    expect(before[0]!.timeTouched).toBeUndefined();
+  });
   it("shows a scheduled version at the time it was scheduled for", () => {
     const at = new Date("2026-12-25T04:00:00Z"); // 09:30 on the team clock (India time unless the business has set its own zone)
     expect(toPageVersions([dto({ state: "scheduled", scheduledAt: at.toISOString() })], now, [], IST)[0]!.time).toBe("2026-12-25T09:30");

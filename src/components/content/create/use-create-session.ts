@@ -76,8 +76,8 @@ export interface Session {
   batchId: string | null;
   loadError: { message: string; retry: () => void } | null;
   loading: boolean;
-  /** The team clock every time on the page is on: "India time" and its zone name. */
-  zone: { name: string; id: string; state: "loading" | "ready" | "failed" | "no-business"; retry: () => void; /** Where the zone came from ("chosen" in Settings, "store" or "owner" derived, null unknown): Create says so when it is derived. */ source: "chosen" | "store" | "owner" | null };
+  /** The team clock every time on the page is on: the business zone, said by name ("London time") and by id. `state` "unset" = the business has no zone and nothing here can be made. */
+  zone: { name: string; id: string; state: "loading" | "ready" | "failed" | "no-business" | "unset"; retry: () => void; /** Where the zone came from ("chosen" in Settings, "store" or "owner" derived, null unknown): Create says so when it is derived. */ source: "chosen" | "store" | "owner" | null };
   /** The business's best time per channel (the same read the page's lines use). */
   best: Record<string, BestTimeView>;
   curHash: string;
@@ -186,7 +186,11 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date, zon
 export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel }: { seedText: string; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; /** Rewrites the address in ONE step: `keepDrafts` leaves `?drafts=1` on it (a delete from the list leaves the batch but not the list). */ onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
   // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
-  const { zone, ready: zoneReady, state: zoneState, retry: retryZone, businessKey: bizKey, source: zoneSource } = useTeamClock();
+  const clock = useTeamClock();
+  const { zone, state: zoneStateRaw, retry: retryZone, businessKey: bizKey, source: zoneSource } = clock;
+  // ★A BUSINESS WITH NO ZONE is not "ready": the held UTC is a placeholder, and nothing here may be made, scheduled or published under it (the workspace asks the person to choose one)
+  const zoneState = zoneStateRaw === "ready" && clock.unset ? "unset" : zoneStateRaw;
+  const zoneReady = clock.ready && !clock.unset;
   // ★THE CHANNEL'S OWN BEST TIME BECOMES THE TIME OFFERED (TZONE, A2-20): read once for every Create channel, and waited for (it settles on an answer or a failure), so the first time is made once
   const { views: best, settled: bestSettled } = useBestTimesState(CREATE_ORDER);
   const bestRef = useRef(best);
@@ -338,16 +342,15 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     bestApplied.current = true;
     const z = zoneRef.current;
     const at = nowRef.current;
-    // the plain defaults are tomorrow 9:00 and every half hour after it: a version holds one of them by its place (the original first, a read draft counting its original too), so any of the first few places counts
-    const defaults = new Set<string>(Array.from({ length: vs.length + 3 }, (_, p) => defaultTime(p, at, z)));
-    const plain = (t: PageVersion) => !isLocked(t.state) && !t.scheduledItemId && defaults.has(t.time);
+    // ★AN EXPLICIT FLAG, not a guess from the wall string: a version is moved only when it is not locked, not scheduled and its time was never touched (picked, or held by the api)
+    const plain = (t: PageVersion) => !isLocked(t.state) && !t.scheduledItemId && !t.timeTouched;
     const items: PageVersion[] = [...(o ? [o] : []), ...vs];
     const taken = new Set<string>(items.filter((t) => !plain(t)).map((t) => t.time));
     const next = new Map<PageVersion, string>();
     for (const t of items) {
       if (!plain(t)) continue;
       const slot = bestFor(t.platform);
-      const time = slot ? nextSlotTime(slot, new Date(), z) : null;
+      const time = slot ? nextSlotTime(slot, at, z) : null;
       if (time && !taken.has(time)) {
         taken.add(time);
         next.set(t, time);
@@ -379,6 +382,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     if (resetTimes.current) {
       resetTimes.current = false;
       bestApplied.current = false;
+      // the reset and the apply read ONE clock: it is refreshed here, so the slots the best times hand out next are measured from the same now as the defaults handed out below
+      nowRef.current = new Date();
       // ★ONE taken set across the original and every version (the way `toPageVersions` builds it): two versions never get the same best time. The other business's views are not read: the best
       // times of the new business arrive through the effect above.
       const taken = new Set<string>();
@@ -388,12 +393,12 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       const redo = new Map<PageVersion, string>();
       [...(o0 ? [o0] : []), ...vs0].forEach((t, i) => {
         if (isLocked(t.state)) return;
-        const time = defaultTime(i, new Date(), zone, null, taken);
+        const time = defaultTime(i, nowRef.current, zone, null, taken);
         taken.add(time);
         redo.set(t, time);
       });
-      setOrig((o) => (o && redo.has(o) ? { ...o, time: redo.get(o)! } : o));
-      setVersions((vs) => vs.map((v) => (redo.has(v) ? { ...v, time: redo.get(v)! } : v)));
+      setOrig((o) => (o && redo.has(o) ? { ...o, time: redo.get(o)!, timeTouched: false } : o));
+      setVersions((vs) => vs.map((v) => (redo.has(v) ? { ...v, time: redo.get(v)!, timeTouched: false } : v)));
       return;
     }
     if (from === null || from === zone) return;
@@ -469,8 +474,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     else patchVersion(platform, { mediaUrls: urls, dirty: true });
   };
   const setTime = (platform: string, local: string) => {
-    if (orig && platform === orig.platform) patchOrig({ time: local });
-    else patchVersion(platform, { time: local });
+    // ★a time the person set is TOUCHED: the best times never move it
+    if (orig && platform === orig.platform) patchOrig({ time: local, timeTouched: true });
+    else patchVersion(platform, { time: local, timeTouched: true });
   };
   const linkedinReady = !!author;
   const linkedinFailed = identity.isError && !identity.data;

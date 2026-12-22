@@ -57,12 +57,13 @@ vi.mock("next/dynamic", () => ({
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
 }));
-vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Europe/London" }));
+const zone = vi.hoisted(() => ({ v: { zone: "Europe/London" as string | null, ready: true, failed: false, unset: false, retry: () => {} } }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Europe/London", useBusinessZoneState: () => zone.v }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/scheduler/client", () => ({
   scheduler: { listItems: h.listItems, rescheduleItem: vi.fn() },
 }));
-vi.mock("@/components/scheduler", () => ({ CalendarView: () => <div data-view="grid" />, TimezoneBanner: () => null }));
+vi.mock("@/components/scheduler", () => ({ CalendarView: (p: { onItemMove?: unknown }) => <div data-view="grid" data-drag={p.onItemMove ? "on" : "off"} />, TimezoneBanner: () => null }));
 vi.mock("@/components/brand/channel-icon", () => ({ ChannelIconCompact: () => null }));
 vi.mock("./_components/calendar-item-drawer", () => ({ CalendarItemDrawer: () => null }));
 vi.mock("@/components/compose/compose-new-sheet", () => ({
@@ -99,6 +100,7 @@ const button = (text: string) => [...host.querySelectorAll("button")].find((b) =
 
 beforeEach(() => {
   h.items = [];
+  zone.v = { zone: "Europe/London", ready: true, failed: false, unset: false, retry: () => {} };
   h.listItems.mockReset();
   h.listItems.mockImplementation(async () => ({ items: h.items }));
   h.replace.mockClear();
@@ -155,6 +157,17 @@ describe("calendar tabs", () => {
       notifyUrl();
     });
     expect(panel()).toBe("recurring");
+  });
+  it("★drag-to-reschedule writes a time, so it is off until the business zone is known, and the page says why", async () => {
+    h.items = [{ _id: "i1", channel: "x", status: "scheduled", scheduledAtUtc: new Date(Date.now() + 86400000).toISOString() }];
+    await mount("");
+    expect(host.querySelector("[data-view]")?.getAttribute("data-drag")).toBe("on");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    zone.v = { zone: null, ready: false, failed: true, unset: false, retry: () => {} };
+    await mount("");
+    expect(host.querySelector("[data-view]")?.getAttribute("data-drag")).toBe("off");
+    expect(host.querySelector('[data-testid="zone-gate-failed"]')).not.toBeNull();
   });
   it("opens on the calendar", async () => {
     await mount("");

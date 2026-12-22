@@ -100,7 +100,7 @@ export function FreshRecurringFormView(p: {
           Times are in {zoneLabel(draft.rule.timezone)}, your business time zone. <Link href="/dashboard/settings" className="underline underline-offset-2">Change it in Settings</Link>
         </p>
 
-        <RecurringScheduleEditor value={draft.rule} onChange={(rule) => p.onDraft({ ...draft, rule })} freqs={["daily", "weekly", "monthly"]} />
+        <RecurringScheduleEditor value={draft.rule} onChange={(rule) => p.onDraft({ ...draft, rule })} freqs={["daily", "weekly", "monthly"]} zoneHidden={Boolean(p.zoneNote)} />
 
         <div className="space-y-1 rounded-md border bg-muted/40 p-3 text-sm" data-testid="fresh-setup">
           {price && <p data-testid="fresh-price">{price}</p>}

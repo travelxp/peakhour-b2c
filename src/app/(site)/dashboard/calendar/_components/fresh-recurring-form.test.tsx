@@ -20,9 +20,9 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 // The editor's cadence list sits in a closed dropdown, so the form's choice of cadences is read from what it passes down.
 vi.mock("@/components/scheduler/recurring-schedule-editor", () => ({
-  RecurringScheduleEditor: ({ freqs }: { freqs?: readonly string[] }) => {
+  RecurringScheduleEditor: ({ freqs, zoneHidden }: { freqs?: readonly string[]; zoneHidden?: boolean }) => {
     h.editorFreqs.push(freqs);
-    return <div data-testid="editor" />;
+    return <div data-testid="editor" data-zone-hidden={zoneHidden ? "yes" : "no"} />;
   },
 }));
 vi.mock("@/components/brand/channel-icon", () => ({ ChannelIconCompact: ({ channel }: { channel: string }) => <span data-icon={channel} /> }));
@@ -217,6 +217,10 @@ describe("the business zone gates the form (TZONE review)", () => {
     expect((q("fresh-submit") as HTMLButtonElement).disabled).toBe(true);
     expect(h.create).not.toHaveBeenCalled();
   });
+  it("the zone name beside the time is hidden until the zone is known, and shown after", async () => {
+    await openWith(() => Promise.reject(new Error("blip")));
+    expect(q("editor")!.getAttribute("data-zone-hidden")).toBe("yes");
+  });
   it("a business with no zone is asked to choose one, and cannot create either", async () => {
     await openWith(async () => ({ businessTimeZone: null, hoursTimeZone: null, zoneSource: null }));
     expect(q("zone-gate-unset")).not.toBeNull();
@@ -224,6 +228,7 @@ describe("the business zone gates the form (TZONE review)", () => {
   });
   it("a known zone lets it through and the rule carries that zone", async () => {
     await openWith(async () => ZONE);
+    expect(q("editor")!.getAttribute("data-zone-hidden")).toBe("no");
     expect(q("zone-gate-failed")).toBeNull();
     expect((q("fresh-submit") as HTMLButtonElement).disabled).toBe(false);
     h.create.mockResolvedValue({});

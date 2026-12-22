@@ -58,6 +58,16 @@ describe("the team clock", () => {
     expect(box.seen).toMatchObject({ zone: DEFAULT_TEAM_TIME_ZONE, ready: true });
   });
 
+  it("`unset` is true only when the api answered and no zone is known (Create must not schedule on UTC)", async () => {
+    answer({ businessTimeZone: null, hoursTimeZone: null });
+    await render();
+    expect((box.seen as { unset?: boolean }).unset).toBe(true);
+    qc.clear();
+    answer({ businessTimeZone: "Europe/London" });
+    await render();
+    expect((box.seen as { unset?: boolean }).unset).toBe(false);
+  });
+
   it("an unreadable zone name is skipped, not trusted", async () => {
     answer({ hoursTimeZone: "Mars/Olympus", businessTimeZone: "Europe/London" });
     await render();
