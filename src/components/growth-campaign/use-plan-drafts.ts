@@ -112,6 +112,15 @@ export function usePlanForecast(id: string | undefined, fingerprint: string, ena
   return useQuery({ queryKey: [PLANS_KEY, businessId, "forecast", id, fingerprint], queryFn: () => planApi.forecast(id!), enabled: enabled && !!businessId && !!id, staleTime: 60_000, retry: false });
 }
 
+/**
+ * The plan's products by name with days of stock left (free, reads only). The key carries the product list, so picking another product asks again; a failed read is `isError`,
+ * and the page then says so instead of showing no stock line as if the stock were fine.
+ */
+export function usePlanCover(id: string | undefined, productIds: readonly string[], enabled = true) {
+  const businessId = useBusinessKey();
+  return useQuery({ queryKey: [PLANS_KEY, businessId, "cover", id, [...productIds].sort().join(",")], queryFn: () => planApi.cover(id!), enabled: enabled && !!businessId && !!id && productIds.length > 0, staleTime: 60_000, retry: false });
+}
+
 /** What Start would find, from the api. It reads the SAVED plan, so `savedStamp` (a count that moves with every save) is part of the key: a save asks again. */
 export function usePlanPreflight(id: string | undefined, savedStamp: number, enabled: boolean) {
   const businessId = useBusinessKey();

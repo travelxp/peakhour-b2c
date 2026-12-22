@@ -110,6 +110,14 @@ describe("nextWords", () => {
     expect(nextWords(plan([ch({ channel: "meta", state: "started" })], { stockGuard: false, rebalance: false })).join(" ")).not.toContain("stock");
     expect(nextWords(plan([ch({ channel: "tiktok", state: "created_paused" })]))).toEqual(["A campaign made paused stays paused until you switch it on."]);
   });
+  it("CAMPNEW: says when the first figures show, and names the held-back region as the comparison only when one was held back", () => {
+    const run = [ch({ channel: "meta", state: "started" })];
+    expect(nextWords(plan(run))[1]).toBe("The first spend, clicks and orders show on Campaigns once the channels report them, usually by the next day.");
+    expect(nextWords(plan(run, { holdout: false })).at(-1)).toBe("When it ends, how it did shows here and on each campaign's Overview.");
+    expect(nextWords(plan(run, { holdout: true })).at(-1)).toBe("When it ends, how it did shows here and on each campaign's Overview, with the region you held back as the comparison, so you see the orders the ads caused.");
+    // a paused-only plan says nothing about figures: nothing is spending
+    expect(nextWords(plan([ch({ channel: "tiktok", state: "created_paused" })]))).not.toContain("The first spend");
+  });
 });
 
 describe("fixHref for a connection", () => {

@@ -16,14 +16,15 @@ import { clearStashes, readStashes, scopeEpoch, stashEdits, stashScope, type Kep
 import { driveAbilities } from "@/lib/drive/files-state";
 import { withSettingValue } from "@/lib/channel-setting-values";
 import { ChannelSettingsPanel } from "./channel-settings-panel";
-import { AdsCard, BudgetCard, GoalCard, LandCard, MeasuredCard, OfferCard, WhereCard, WhoCard } from "./plan-sections";
+import { AdsCard, BudgetCard, GoalCard, LandCard, MeasuredCard, OfferCard, WhereCard, WhoCard, type CoverRead } from "./plan-sections";
 import { ForecastCard, PreflightCard, StartCard } from "./plan-rail";
 import { PlanWords } from "./plan-words";
 import { DraftBasisCard } from "./draft-basis";
 import { ActionButton } from "./sdk-controls";
+import { openAsk } from "@/lib/dashboard-events";
 import { BackLink, Steps } from "./ui-bits";
 import { usePlanContext } from "./use-plan-context";
-import { usePlan, usePlanForecast, usePlanPreflight, useProfitGuard, useSavePlan, useStartPlan } from "./use-plan-drafts";
+import { usePlan, usePlanCover, usePlanForecast, usePlanPreflight, useProfitGuard, useSavePlan, useStartPlan } from "./use-plan-drafts";
 
 /** What the estimate depends on. The forecast reads the SAVED plan, so it is asked again after a save that changed any of these. */
 export function forecastFingerprint(p: Pick<CampaignPlan, "budget" | "currency" | "apps">): string {
@@ -314,6 +315,9 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const pre = usePlanPreflight(plan.id, savedStamp, true);
   const checks = React.useMemo(() => preflight(pre.data), [pre.data]);
   const savedPaused = plan.status === "saved_paused";
+  // The plan's products by name with their days of stock. Read from the SAVED plan's products (the page has no editor for them), so it is asked once per product list.
+  const coverQ = usePlanCover(plan.id, plan.productIds ?? []);
+  const cover: CoverRead = { data: coverQ.data, isPending: coverQ.isPending && (plan.productIds?.length ?? 0) > 0, isError: coverQ.isError, hasProducts: (plan.productIds?.length ?? 0) > 0, refetch: () => void coverQ.refetch() };
 
   async function runStart() {
     setStartError(null);
@@ -332,8 +336,13 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
         <BackLink href="/dashboard/growth/campaigns/new">New campaign</BackLink>
         <PageHeader
           title={plan.name}
-          description={plan.brief.text ? `Drafted from "${plan.brief.text}". Change any part, or open a section.` : "Drafted from your goal. Change any part, or open a section."}
-          actions={<StatusPill tone="med">{plan.status === "start_failed" ? "Not started · nothing spends" : "Draft · nothing spends"}</StatusPill>}
+          description={plan.brief.text ? `Drafted by Peakhour from “${plan.brief.text}”. Change any part in words, or open a section.` : "Drafted by Peakhour from your goal. Change any part in words, or open a section."}
+          actions={
+            <>
+              <StatusPill tone="med">{plan.status === "start_failed" ? "Not started · nothing spends" : "Draft · nothing spends"}</StatusPill>
+              <ActionButton size="sm" variant="outline" data-agent-free="" onClick={() => openAsk()}>✦ Ask</ActionButton>
+            </>
+          }
         />
       </div>
       <Steps current="check" hrefs={{ say: "/dashboard/growth/campaigns/new" }} />
@@ -354,13 +363,13 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="flex min-w-0 flex-col gap-3.5">
-          <GoalCard plan={plan} update={update} guard={{ data: guard.data, isPending: guard.isPending, isError: guard.isError, refetch: () => void guard.refetch() }} money={money} />
-          <BudgetCard plan={plan} update={update} money={money} />
+          <GoalCard plan={plan} update={update} guard={{ data: guard.data, isPending: guard.isPending, isError: guard.isError, refetch: () => void guard.refetch() }} money={money} cover={cover} />
+          <BudgetCard plan={plan} update={update} money={money} cover={cover} />
           <WhereCard plan={plan} update={update} money={money} connections={planCtx.connections} />
           <WhoCard plan={plan} update={update} />
           <AdsCard plan={plan} />
-          <OfferCard plan={plan} update={update} />
-          <LandCard plan={plan} update={update} />
+          <OfferCard plan={plan} update={update} offerCheck={checks.find((c) => c.id === "offer")} />
+          <LandCard plan={plan} update={update} cover={cover} landingCheck={checks.find((c) => c.id === "landing")} />
           <MeasuredCard plan={plan} update={update} holdoutCheck={checks.find((c) => c.id === "holdout")} />
           <ChannelSettingsPanel plan={plan} money={money} onSetting={(ch, key, v) => update(withSettingValue(plan, ch, key, v))} />
         </div>

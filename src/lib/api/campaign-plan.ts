@@ -617,9 +617,29 @@ export function startHeadline(outcome: PlanStart["outcome"]): string {
 
 export interface ProfitGuardAnswer {
   limitPerOrder: number | null;
+  /** What Peakhour aims to pay for one order (75% of the limit); absent or null where the limit is. */
+  aimPerOrder?: number | null;
   currency: string;
   reason?: "no_store" | "no_orders" | "no_costs";
-  basis?: { windowDays: number; orders: number; revenue: number; margin: number; uncostedShare: number };
+  basis?: { windowDays: number; orders: number; revenue: number; margin: number; uncostedShare: number; /** Revenue per order. */ averageOrder?: number | null; /** What the products on an average order cost. */ costPerOrder?: number | null };
+}
+
+/** One of the plan's products and its days of stock left (`GET /v1/growth/plans/:id/cover`). `daysOfCover` is null with no sales to measure by; `stockKnown` false means the store does not count it. */
+export interface PlanCoverProduct {
+  id: string;
+  title: string;
+  daysOfCover: number | null;
+  inStock: boolean;
+  stockKnown: boolean;
+  unitsSold: number;
+}
+
+export interface PlanCoverAnswer {
+  thresholdDays: number;
+  guardOn: boolean;
+  products: PlanCoverProduct[];
+  /** Product ids the plan holds that the catalog no longer does. */
+  missing: string[];
 }
 
 export interface ForecastRange {
@@ -761,6 +781,8 @@ export const planApi = {
   suggestions: (currency: string, today: string) => api.get<PlanSuggestionsAnswer>(`${BASE}/suggestions`, { currency, today }),
   profitGuard: (currency: string) => api.get<ProfitGuardAnswer>(`${BASE}/profit-guard`, { currency }),
   forecast: (id: string) => api.get<ForecastAnswer>(`${BASE}/${encodeURIComponent(id)}/forecast`),
+  /** The plan's products by name, with days of stock left. Reads only. */
+  cover: (id: string) => api.get<PlanCoverAnswer>(`${BASE}/${encodeURIComponent(id)}/cover`),
   /** Every setting each channel offers; the b2c holds no copy. */
   settingsSpec: () => api.get<SettingsSpecAnswer>(`${BASE}/settings-spec`),
   /** What Start would find, read from the saved plan. */

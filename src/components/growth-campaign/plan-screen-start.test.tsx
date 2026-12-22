@@ -20,6 +20,7 @@ vi.mock("./use-plan-context", () => ({ usePlanContext: () => ({ connections: { m
 vi.mock("./use-plan-drafts", () => ({
   usePlan: () => ({ isPending: false, isError: false, data: h.plan }),
   usePlanForecast: () => ({ data: undefined, isPending: true, isError: false }),
+  usePlanCover: () => ({ data: undefined, isPending: false, isError: false, refetch: () => {} }),
   usePlanPreflight: () => h.pre,
   useProfitGuard: () => ({ data: undefined, isPending: true, isError: false, refetch: () => undefined }),
   useSavePlan: () => ({ mutateAsync: (p: unknown) => new Promise((resolve) => { h.saveGate = { resolve: () => resolve(p) }; }) }),

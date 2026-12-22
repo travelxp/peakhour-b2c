@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import type { PlanCoverAnswer, ProfitGuardAnswer } from "@/lib/api/campaign-plan";
+import { coverLine, landingStock, limitWords, listWords, productNames } from "./plan-facts";
+
+const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+const p = (title: string, over: Partial<PlanCoverAnswer["products"][number]> = {}) => ({ id: title, title, daysOfCover: 10, inStock: true, stockKnown: true, unitsSold: 30, ...over });
+const cover = (products: PlanCoverAnswer["products"], missing: string[] = []): PlanCoverAnswer => ({ thresholdDays: 5, guardOn: true, products, missing });
+
+describe("listWords", () => {
+  it("joins names the way a person says them", () => {
+    expect(listWords([])).toBe("");
+    expect(listWords(["A"])).toBe("A");
+    expect(listWords(["A", "B"])).toBe("A and B");
+    expect(listWords(["A", "B", "C"])).toBe("A, B and C");
+    expect(listWords(["A", "B", "C", "D", "E"])).toBe("A, B, C and 2 more");
+  });
+});
+
+describe("coverLine", () => {
+  it("says the days of stock each product has, as the prototype does", () => {
+    expect(coverLine(cover([p("Festive hamper", { daysOfCover: 41.2 }), p("Corporate box", { daysOfCover: 26 })]))).toBe("Today: 41 days of Festive hamper, 26 of Corporate box.");
+  });
+  it("★no products is no line (nothing to say), not 'zero days'", () => {
+    expect(coverLine(cover([]))).toBeNull();
+    expect(coverLine(undefined)).toBeNull();
+  });
+  it("★a product with no sales, one whose stock is not counted and one that is out of stock are each said apart, never given a figure", () => {
+    const line = coverLine(cover([p("Slow", { daysOfCover: null }), p("Uncounted", { stockKnown: false, daysOfCover: null }), p("Gone", { inStock: false, daysOfCover: 0 }), p("Fine", { daysOfCover: 12 })]));
+    expect(line).toBe("Today: 12 days of Fine. Slow: no recent sales to measure it by. Uncounted: stock is not counted. Gone: out of stock.");
+  });
+  it("★a product the catalog no longer holds is named as gone, not dropped", () => {
+    expect(coverLine(cover([p("A", { daysOfCover: 5 })], ["x"]))).toBe("Today: 5 days of A. 1 chosen product is no longer in your catalog.");
+  });
+  it("under a day is said as under a day", () => {
+    expect(coverLine(cover([p("A", { daysOfCover: 0.4 })]))).toBe("Today: under a day of A.");
+  });
+});
+
+describe("landingStock", () => {
+  it("in stock only when every product is counted and in stock", () => {
+    expect(landingStock(cover([p("A"), p("B")]))).toEqual({ state: "ok", text: "In stock" });
+  });
+  it("★names the product that is out of stock", () => {
+    expect(landingStock(cover([p("A"), p("Gone", { inStock: false })]))).toEqual({ state: "out", text: "Gone is out of stock" });
+  });
+  it("★an uncounted product, or a missing one, is never called in stock", () => {
+    expect(landingStock(cover([p("A"), p("B", { stockKnown: false })]))?.state).toBe("unknown");
+    expect(landingStock(cover([p("A")], ["gone"]))?.state).toBe("unknown");
+  });
+  it("no products, no line", () => {
+    expect(landingStock(cover([]))).toBeNull();
+  });
+});
+
+describe("limitWords", () => {
+  const guard = (over: Partial<ProfitGuardAnswer> = {}): ProfitGuardAnswer => ({ limitPerOrder: 612, aimPerOrder: 459, currency: "INR", basis: { windowDays: 30, orders: 20, revenue: 43600, margin: 12240, uncostedShare: 0, averageOrder: 2180, costPerOrder: 1568 }, ...over });
+  it("gives the aim and the most, with the average order they came from", () => {
+    expect(limitWords(guard(), money)).toEqual({
+      aim: "Aim for ₹459 an order.",
+      most: "The most you can pay is ₹612: that is what you keep on an average order of ₹2,180 after what the products cost. Above that, an order loses money.",
+    });
+  });
+  it("★no limit, no words: the page says why instead", () => {
+    expect(limitWords(guard({ limitPerOrder: null, aimPerOrder: null }), money)).toBeNull();
+    expect(limitWords(undefined, money)).toBeNull();
+  });
+  it("★an api that sent no aim is not given one here; no average order drops that clause, not the sentence", () => {
+    const w = limitWords(guard({ aimPerOrder: undefined, basis: { windowDays: 30, orders: 20, revenue: 1, margin: 1, uncostedShare: 0 } }), money)!;
+    expect(w.aim).toBeNull();
+    expect(w.most).toBe("The most you can pay is ₹612: that is what you keep after what the products cost. Above that, an order loses money.");
+  });
+});
+
+describe("productNames", () => {
+  it("lists the titles that have words", () => {
+    expect(productNames(cover([p("A"), p(" ")]))).toEqual(["A"]);
+    expect(productNames(undefined)).toEqual([]);
+  });
+});
