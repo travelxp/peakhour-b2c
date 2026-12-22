@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
 const fetchQuery = vi.hoisted(() => vi.fn());
 
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, business: { _id: state.businessId } }), useOptionalAuth: () => null }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.query), useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/dashboard/integrations" }));
 vi.mock("next/dynamic", () => ({ default: () => () => <div data-testid="tiktok-card" /> }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn(), getQueryData: () => undefined, fetchQuery }) }));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { holdTeamZoneFor, setTeamTimeZone, teamTimeZone, zoneLabel } from "./team-time-zone";
+import { DEFAULT_TEAM_TIME_ZONE, holdTeamZoneFor, setTeamTimeZone, teamTimeZone, teamZoneFrom, zoneLabel } from "./team-time-zone";
 
 describe("zoneLabel", () => {
   it("says a place in a few words", () => {
@@ -24,6 +24,18 @@ describe("holdTeamZoneFor", () => {
     holdTeamZoneFor("biz-a");
     expect(teamTimeZone()).toBe("Europe/London");
     holdTeamZoneFor("biz-b");
-    expect(teamTimeZone()).toBe("Asia/Kolkata");
+    expect(teamTimeZone()).toBe("UTC");
+  });
+});
+
+describe("one business zone (TZONE)", () => {
+  it("the team hours' own zone never overrides the business zone", () => {
+    expect(teamZoneFrom("Asia/Kolkata", "America/New_York")).toBe("America/New_York");
+  });
+  it("never India by default: an unknown zone is UTC, which the screens name", () => {
+    expect(DEFAULT_TEAM_TIME_ZONE).toBe("UTC");
+    expect(teamZoneFrom(null, null)).toBe("UTC");
+    expect(teamZoneFrom("not/azone", undefined)).toBe("UTC");
+    expect(zoneLabel(teamZoneFrom(null, null))).toBe("UTC");
   });
 });

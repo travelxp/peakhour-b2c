@@ -1,42 +1,56 @@
 "use client";
 
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useState, useSyncExternalStore } from "react";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { deskKeys } from "@/hooks/use-desk-settings";
-import { teamTimeZone, teamZoneFrom } from "@/lib/team-time-zone";
+import { isKnownZone, teamTimeZone, teamZoneFrom } from "@/lib/team-time-zone";
 import type { TeamZoneResponse } from "@/lib/inbox-desk";
 
 /**
- * The business's own time zone, or `undefined` until the answer is final (data, a final error, offline): for a page that dates a line and must not guess a day from the held zone in the meantime
- * (the campaign page). If the read finally fails, the held zone (India time by default) is used, as in `useBusinessZone`.
+ * The business's own time zone and whether the answer is in (TZONE review). `zone` is null until the api has answered for the business on screen, and stays null if the read fails:
+ * ★A SCREEN THAT WRITES A TIME (a plan, a recurring rule, a publish) waits for `ready` and shows `failed` with `retry`, and never writes under a held "UTC". Same query key as `useTeamClock`.
  */
-export function useBusinessZoneOrUnknown(): string | undefined {
+export function useBusinessZoneState(): { zone: string | null; ready: boolean; failed: boolean; /** The api answered and the business has NO zone (not chosen, none derived): the person must choose one. */ unset: boolean; retry: () => void } {
   const { business } = useAuth();
   const biz = business?._id ?? "none";
-  const enabled = Boolean(business?._id);
   const q = useQuery({
     queryKey: deskKeys.zone(biz),
     queryFn: () => api.get<TeamZoneResponse>("/v1/inbox-desk/team-zone"),
-    enabled,
+    enabled: Boolean(business?._id),
     staleTime: 30_000,
   });
-  // ★UNKNOWN ONLY UNTIL THE ANSWER IS FINAL, AND NEVER AGAIN FOR THAT BUSINESS. The page must not guess a day and then flip it: while the first read is still being tried (a failed try that will
-  // be retried counts as still being tried) the zone is unknown. It is final once there is data, or the failure is final (isError), or the read is paused (the device is offline). ★NO BUSINESS YET
-  // IS NOT FINAL: the held zone (India time) is a guess, and the business loading would flip it. A final answer is remembered FOR THE BUSINESS IT WAS FOR (a refetch keeps the zone it had;
-  // a switch to another business with no remount asks again).
-  const [settledFor, setSettledFor] = useState<string | null>(null);
-  const final = enabled && (q.data !== undefined || q.isError || (q.isPending && q.fetchStatus === "paused"));
-  if (final && settledFor !== biz) setSettledFor(biz);
-  if (!final && settledFor !== biz) return undefined;
-  return (q.data ? teamZoneFrom(q.data.hoursTimeZone, q.data.businessTimeZone) : null) ?? teamTimeZone();
+  const zone = q.data ? teamZoneFrom(q.data.hoursTimeZone, q.data.businessTimeZone) : null;
+  // an answer that names no zone at all reads as UTC in teamZoneFrom: it is NOT a business zone, so it is not ready
+  const known = q.data && (isKnownZone(q.data.businessTimeZone) || isKnownZone(q.data.hoursTimeZone)) ? zone : null;
+  return { zone: known, ready: known !== null, failed: q.isError && !q.data, unset: Boolean(q.data) && known === null, retry: () => void q.refetch() };
 }
 
 /**
- * The business's own time zone, read from the same answer (and the same cache entry) `useTeamClock` reads, without that hook's Inbox weight: for a page that only
- * needs to date a line in the business's zone (Drive's "Made …"). Until the answer arrives, or if it fails, the held zone (India time by default) is used.
+ * The business's own time zone for DISPLAY (Drive's "Made ..."): the same answer, without the Inbox weight. Until it arrives, or if it fails, the held zone (UTC when none is known, which the screens name) is used.
+ * ★Do not WRITE a time from this: use `useBusinessZoneState`.
  */
 export function useBusinessZone(): string {
-  return useBusinessZoneOrUnknown() ?? teamTimeZone();
+  return useBusinessZoneState().zone ?? teamTimeZone();
+}
+
+/**
+ * The business's own zone for a page that DATES a line and must not guess a day from the held zone in the meantime (the campaign page): `undefined` until the answer is final, then the zone,
+ * or the held zone when the read finally failed or the business has none (shown as such by the screens). ★No business once sign-in has settled is NOT a wait: the caller (the campaign page)
+ * shows an error with a retry for it; only sign-in still loading is unknown.
+ */
+export function useBusinessZoneOrUnknown(): string | undefined {
+  const s = useBusinessZoneState();
+  const { business } = useAuth();
+  const biz = business?._id;
+  // Offline, the read is paused and would never answer: that is final too (the held zone), as before.
+  const online = useSyncExternalStore(onlineManager.subscribe.bind(onlineManager), () => onlineManager.isOnline(), () => true);
+  // ★UNKNOWN ONLY UNTIL THE ANSWER IS FINAL, AND NEVER AGAIN FOR THAT BUSINESS: a page that settled (even offline, on the held zone) must not flip when the device comes back and the read starts.
+  const [settledFor, setSettledFor] = useState<string | null>(null);
+  const final = Boolean(biz) && (s.ready || s.failed || s.unset || !online);
+  const key = biz ?? "none";
+  if (final && settledFor !== key) setSettledFor(key);
+  if (!final && settledFor !== key) return undefined;
+  return s.zone ?? teamTimeZone();
 }

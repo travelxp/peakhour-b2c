@@ -1,17 +1,18 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { CreateWorkspace } from "@/components/content/create/create-workspace";
+import { DraftLink } from "@/components/content/create/draft-link";
 import { TikTokStep } from "@/components/content/create/tiktok-step";
 import { CONTENT_HOME, CONTENT_NEEDS_OK } from "@/lib/content-nav";
 
 /**
  * Content > Create: write the post once, repurpose it for other channels (each priced first), and schedule or publish each version at its own time.
- * `?text=` seeds the box (a Plan idea or a Studio idea passes its words), `?label=` names where it came from, `?photo=` is a Drive file's public link to attach (Drive's "Use in a post"), `?batch=` opens a saved draft.
+ * `?text=` seeds the box (a Plan idea or a Studio idea passes its words), `?label=` names where it came from, `?photo=` is a Drive file's public link to attach (Drive's "Use in a post"), `?batch=` opens a saved draft, `?draft=` a draft that has no Create batch (see `DraftLink`), `?drafts=1` the Drafts list.
  * `?channel=<key>` (a channel page's New post or Reuse) starts with that channel as the original's channel. TikTok has its own step, which opens over Create: `?channel=tiktok`
  * for a new post, `?item=<id>` for the choices of a saved one (see `TikTokStep`).
  */
@@ -27,20 +28,39 @@ function Create() {
   const params = useSearchParams();
   const router = useRouter();
   const path = usePathname();
-  const text = params?.get("text") ?? "";
-  const label = params?.get("label") ?? undefined;
+  // a composer's saved post opened through `?draft=`: its words start the page (the address is rewritten, so they live here)
+  const [seeded, setSeeded] = useState<{ id: string; text: string; label: string } | null>(null);
+  const draftParam = params?.get("draft") ?? null;
+  const batch = params?.get("batch") ?? null;
+  // ★The seed belongs to ONE draft and to a page with no batch: another `?draft=` or any opened batch ends it (a seed that outlived either would fill the page that replaced it)
+  const seedLive = seeded && !batch && (!draftParam || draftParam === seeded.id) ? seeded : null;
+  if (seeded && !seedLive) setSeeded(null); // adjusted while rendering: an ended seed is forgotten, not kept to come back
+  const text = seedLive?.text ?? params?.get("text") ?? "";
+  const label = seedLive?.label ?? params?.get("label") ?? undefined;
   // Drive's "Use in a post": the file's public link, attached to the post from the start. Anything but an https link is ignored.
   const photoParam = params?.get("photo") ?? null;
   const photo = photoParam && /^https:\/\//i.test(photoParam) ? photoParam : null;
-  const batch = params?.get("batch") ?? null;
   const channel = params?.get("channel") ?? null;
+  // `?drafts=1` opens the Drafts list (the Needs your OK "Your drafts" tile links there)
+  const draftsOpen = params?.get("drafts") === "1";
+  const setDrafts = (open: boolean) => {
+    const next = new URLSearchParams(params?.toString() ?? "");
+    if (open) next.set("drafts", "1");
+    else next.delete("drafts");
+    const query = next.toString();
+    router.replace(query ? `${path}?${query}` : path, { scroll: false });
+  };
   const item = params?.get("item") ?? null;
   // the draft's id lives in the address so a reload or a shared link comes back to it; the page keeps its own state, so this replaces without a navigation
   // the other parameters (`text`, `label`, a campaign's own) stay as they were: only `batch` is added or taken off
-  const onBatch = (id: string | null) => {
+  const onBatch = (id: string | null, opts?: { keepDrafts?: boolean }) => {
+    // another draft or a new post: the words of a draft opened through `?draft=` are not this page's any more
+    setSeeded(null);
     const next = new URLSearchParams(params?.toString() ?? "");
     if (id) next.set("batch", id);
     else next.delete("batch");
+    // opening or leaving a draft leaves the list
+    if (!opts?.keepDrafts) next.delete("drafts");
     const query = next.toString();
     router.replace(query ? `${path}?${query}` : path, { scroll: false });
   };
@@ -60,7 +80,16 @@ function Create() {
         <ArrowLeft className="size-4" aria-hidden /> Content
       </Link>
       <PageHeader title="Create" description="Write once, then repurpose it for the channels where it will do well. Every version has its own words and its own time." />
-      <CreateWorkspace seedText={text} seedPhoto={photo} seedLabel={label} batchParam={batch} onBatch={onBatch} channel={channel} />
+      {draftParam ? (
+        <DraftLink
+          id={draftParam}
+          onBatch={(id) => { const q = new URLSearchParams(params?.toString() ?? ""); q.delete("draft"); q.set("batch", id); router.replace(`${path}?${q.toString()}`, { scroll: false }); }}
+          onSeed={(d) => { setSeeded({ id: draftParam, text: d.text, label: `your saved draft${d.title ? ` “${d.title.slice(0, 60)}”` : ""}` }); const q = new URLSearchParams(params?.toString() ?? ""); q.delete("draft"); if (d.channel) q.set("channel", d.channel); const qs = q.toString(); router.replace(qs ? `${path}?${qs}` : path, { scroll: false }); }}
+          onGo={(href) => router.replace(href)}
+        />
+      ) : (
+        <CreateWorkspace seedText={text} seedPhoto={photo} seedLabel={label} batchParam={batch} onBatch={onBatch} channel={channel} draftsOpen={draftsOpen} onDrafts={setDrafts} />
+      )}
       <TikTokStep channel={channel} item={item} onItem={(id) => setTikTok(id ? { item: id } : {})} onNew={() => setTikTok({ channel: "tiktok" })} />
       <p className="text-sm text-muted-foreground">
         Drafts Peakhour wrote are in <Link href={CONTENT_NEEDS_OK} className="font-medium text-foreground underline underline-offset-4">Needs your OK</Link>. Web pages are made in{" "}

@@ -10,7 +10,7 @@ import { xApi } from "@/lib/api/x";
 import { scheduler } from "@/lib/scheduler/client";
 import { useTeamClock } from "@/hooks/use-inbox-desk";
 import { zoneLabel } from "@/lib/team-time-zone";
-import { toWallInput, wallToInstant } from "@/lib/zoned-time";
+import { convertSlot, toWallInput, wallToInstant } from "@/lib/zoned-time";
 import { commitNow, isRefusal, refreshQueued, sendAllNow, sendNow, settlePolling, type NowEntry } from "@/lib/scheduler/publish-now";
 import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
@@ -18,12 +18,17 @@ import { useRoleNote } from "@/hooks/use-role-abilities";
 import { buildAuthorOptions } from "@/lib/linkedin-composer";
 import { channelConnections, postableChannels, type ChannelConnection, type ChannelKey } from "@/lib/channel-connection";
 import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
+import { useBestTimesState } from "@/components/scheduler/use-best-times";
+import type { BestTimeView } from "@/lib/scheduler/best-times";
 import { postTitle, fitRows, type FitRow } from "@/lib/content-create";
 import {
   asComposeChannel,
   blogChannelEntry,
   blogProblems,
+  CREATE_ORDER,
   defaultTime,
+  nextSlotTime,
+  type BestSlotRef,
   isLocked,
   isStale,
   originalChannel,
@@ -39,8 +44,9 @@ import {
   type PageVersion,
   versionName,
 } from "@/lib/content-create-versions";
-import { BLOG_CHANNELS, CREATE_ORDER } from "@/lib/content-create-versions";
+import { BLOG_CHANNELS } from "@/lib/content-create-versions";
 import { useLinkedInIdentity } from "@/app/(site)/dashboard/content/linkedin/_components/composer-identity";
+import { invalidateCreateLists } from "./use-create-drafts";
 import type { ComposeChannel } from "@/lib/compose-channel";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
 
@@ -70,8 +76,10 @@ export interface Session {
   batchId: string | null;
   loadError: { message: string; retry: () => void } | null;
   loading: boolean;
-  /** The team clock every time on the page is on: "India time" and its zone name. */
-  zone: { name: string; id: string; state: "loading" | "ready" | "failed" | "no-business"; retry: () => void };
+  /** The team clock every time on the page is on: the business zone, said by name ("London time") and by id. `state` "unset" = the business has no zone and nothing here can be made. */
+  zone: { name: string; id: string; state: "loading" | "ready" | "failed" | "no-business" | "unset"; retry: () => void; /** Where the zone came from ("chosen" in Settings, "store" or "owner" derived, null unknown): Create says so when it is derived. */ source: "chosen" | "store" | "owner" | null };
+  /** The business's best time per channel (the same read the page's lines use). */
+  best: Record<string, BestTimeView>;
   curHash: string;
   stale: PageVersion[];
   fit: { rows: FitRow[]; recommendations: PlatformRecommendation[]; platformFitId: string | undefined; pending: boolean; failed: boolean };
@@ -79,12 +87,15 @@ export interface Session {
   /** Why a viewer cannot change anything here, or null. */
   viewerNote: string | null;
   busy: "idle" | "writing" | "saving" | "scheduling" | "publishing";
-  continueDraft: { id: string; versions: number } | null;
+  /** The newest draft of this person, offered on an empty page: its first words and when it was saved (never a version count). */
+  continueDraft: { id: string; title: string; updatedAt: string | null } | null;
   linkedin: { options: ReturnType<typeof buildAuthorOptions>; active: string | null; set: (k: string) => void; ready: boolean; /** Who LinkedIn posts as could not be read. */ failed: boolean; retry: () => void };
   /** Blog channels (WordPress, Shopify) that are connected: an article can be written for them and published to them. */
   blogConnected: string[];
   xPeaks: number | null | undefined;
   setText: (t: string) => void;
+  /** "Write for": the channel the original goes out on. The words stay; the channel checks run again on them. */
+  setOriginalChannel: (channel: ComposeChannel) => void;
   setVersionText: (platform: string, t: string) => void;
   /**
    * What the box for this channel holds right now: its words, or why there is no box to put words in ("left": the page was left; "gone": the version was removed; "locked": it was scheduled
@@ -102,7 +113,10 @@ export interface Session {
   keep: (platform: string) => Promise<void>;
   write: (platforms: string[], tokens: RepurposeQuoteTokens, how: "add" | "again" | "update") => Promise<string[]>;
   remove: (platform: string) => Promise<void>;
-  saveDraft: () => Promise<void>;
+  /** True when the draft was saved (false: nothing to save, busy, or the save failed). */
+  saveDraft: (opts?: { address?: boolean }) => Promise<boolean>;
+  /** Words on the page that no saved draft holds (a new post with text, or an original or a version changed since it was saved). */
+  unsaved: boolean;
   schedule: (only?: string[]) => Promise<void>;
   publish: (only?: string[]) => Promise<boolean>;
   retry: (platform: string) => Promise<void>;
@@ -111,8 +125,11 @@ export interface Session {
   /** An article leaves the draft for Needs your OK (a site that is not connected cannot publish it). */
   sendForApproval: (platform: string) => Promise<void>;
   dismissNotice: () => void;
-  startNew: () => void;
+  /** `address: false`: the caller rewrites the address itself, once. `keepDrafts`: the Drafts list stays open on the address. */
+  startNew: (opts?: { address?: boolean; keepDrafts?: boolean }) => void;
   adoptDraft: (id: string) => void;
+  /** Open a saved draft from the Drafts list: whatever is on the page is left, and the draft loads straight away (no banner). */
+  openDraft: (id: string) => void;
 }
 
 const FIT_PAUSE_MS = 900;
@@ -142,7 +159,7 @@ function writeSent(batch: string, sent: SentMap) {
 /** The api's words for a refused call, else ours. */
 const say = (e: unknown, fallback: string): string => (e instanceof Error && e.message ? e.message.replace(/[.\s]+$/, "") : fallback);
 
-function originalOf(text: string, channel: ComposeChannel | null, now: Date, zone: string, photo?: string): PageVersion | null {
+function originalOf(text: string, channel: ComposeChannel | null, now: Date, zone: string, photo?: string, own?: BestSlotRef | null): PageVersion | null {
   if (!channel) return null;
   return {
     platform: channel,
@@ -162,14 +179,30 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date, zon
     blog: null,
     dirty: false,
     savedText: text,
-    time: defaultTime(0, now, zone),
+    time: defaultTime(0, now, zone, own),
   };
 }
 
-export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel }: { seedText: string; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }): Session {
+export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel }: { seedText: string; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; /** Rewrites the address in ONE step: `keepDrafts` leaves `?drafts=1` on it (a delete from the list leaves the batch but not the list). */ onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
   // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
-  const { zone, ready: zoneReady, state: zoneState, retry: retryZone, businessKey: bizKey } = useTeamClock();
+  const clock = useTeamClock();
+  const { zone, state: zoneStateRaw, retry: retryZone, businessKey: bizKey, source: zoneSource } = clock;
+  // ★A BUSINESS WITH NO ZONE is not "ready": the held UTC is a placeholder, and nothing here may be made, scheduled or published under it (the workspace asks the person to choose one)
+  const zoneState = zoneStateRaw === "ready" && clock.unset ? "unset" : zoneStateRaw;
+  const zoneReady = clock.ready && !clock.unset;
+  // ★THE CHANNEL'S OWN BEST TIME BECOMES THE TIME OFFERED (TZONE, A2-20): read once for every Create channel, and waited for (it settles on an answer or a failure), so the first time is made once
+  const { views: best, settled: bestSettled } = useBestTimesState(CREATE_ORDER);
+  const bestRef = useRef(best);
+  bestRef.current = best;
+  // ★THE API'S SLOT IS ON THE CLOCK IT WORKED THE VIEW OUT ON (`view.timezone`), which is not always this page's zone (a zone changed since, or a view that is still the old one): it is moved
+  // onto the page's zone with the same helper that words the line under the field, so the time offered and the time said are one. A slot with no zone of its own cannot be moved and is not offered.
+  const bestFor = useCallback((platform: string): BestSlotRef | null => {
+    const v = bestRef.current[platform];
+    if (v?.source !== "own" || !v.best) return null;
+    if (!v.timezone) return null;
+    return convertSlot(v.best, v.timezone, zoneRef.current, new Date());
+  }, []);
   // ★THIS page's own zone, handed to everything that turns a time into an instant (Schedule, Publish, the commit body). It is never read back from the shared holder, which a sibling
   // rendering with no business could reset: a time is committed in the zone this page was shown it in.
   const zoneRef = useRef(zone);
@@ -188,7 +221,10 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState<Session["busy"]>("idle");
   const [authorKey, setAuthorKey] = useState<string | null>(null);
-  const hydrated = useRef(false);
+  /** WHICH draft was taken into the page (not only that one was): a link to another draft is read, a re-render of this one is not. */
+  const hydratedFor = useRef<string | null>(null);
+  /** Bumped whenever the draft on screen is left (a new post, a business switch): an action that started before it drops its results instead of writing them onto the page that replaced it. */
+  const epoch = useRef(0);
   const busyRef = useRef(false);
   const scheduleKeys = useRef(new Map<string, ReturnType<typeof createKeyKeeper>>());
   const nowKeys = useRef(new Map<string, ReturnType<typeof createKeyKeeper>>());
@@ -227,17 +263,23 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   );
 
   // ── an existing draft ──
+  // ★The draft belongs to the business it was opened under. Its read is keyed by THAT business, held in a ref: a business that drops out for a moment (null) never changes the key, so a draft
+  // already on screen is never turned into a loading or an error state. A REAL switch (a different business id) leaves the draft on purpose (below), and it is never read under the other business.
+  const draftBiz = useRef<string | null>(null);
+  if (draftBiz.current === null && bizKey) draftBiz.current = bizKey;
+  const batchBiz = draftBiz.current;
   const batchQuery = useQuery({
-    queryKey: ["content-create-batch", batchParam],
+    queryKey: ["content-create-batch", batchBiz, batchParam],
     enabled: zoneReady && !!batchParam && madeHere !== batchParam && left !== batchParam,
     staleTime: 0,
     gcTime: 0,
     retry: false,
     queryFn: () => contentCreate.get(batchParam!),
   });
+  // ★Every read here is KEYED BY THE BUSINESS: a business switch must never offer the other business's draft, price or fit from the cache (the keys share a prefix, so invalidating by it still reaches them all).
   const latest = useQuery({
-    queryKey: ["content-create-latest"],
-    enabled: zoneReady && !batchParam && !batchId && seedText === "" && !seedPhoto,
+    queryKey: ["content-create-latest", bizKey],
+    enabled: zoneReady && !!bizKey && !batchParam && !batchId && seedText === "" && !seedPhoto,
     staleTime: 60_000,
     retry: false,
     queryFn: () => contentCreate.latest(),
@@ -245,7 +287,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
 
   const hydrate = useCallback((dto: CreateBatchDto, keepTimes: boolean) => {
     if (!dto.create) return;
-    const mapped = toPageVersions(dto.create.versions, nowRef.current, keepTimes ? [...(orig ? [orig] : []), ...versions] : [], zoneRef.current);
+    const mapped = toPageVersions(dto.create.versions, nowRef.current, keepTimes ? [...(orig ? [orig] : []), ...versions] : [], zoneRef.current, bestFor);
     const o = mapped.find((v) => v.original) ?? null;
     setOrig(o);
     setVersions(mapped.filter((v) => !v.original));
@@ -259,11 +301,22 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     }
     setBatch(dto.id);
     if (restored.size > 0) describeNow();
-  }, [orig, versions]);
+  }, [orig, versions, bestFor]);
 
   useEffect(() => {
-    if (!zoneReady || hydrated.current || !batchQuery.data || batchQuery.data.id === left) return;
-    hydrated.current = true;
+    if (!zoneReady || !batchQuery.data || batchQuery.data.id === left || hydratedFor.current === batchQuery.data.id) return;
+    // ★A link to ANOTHER draft while one is on screen: the first draft's keys, sends and times are not the second's
+    if (hydratedFor.current !== null) {
+      sent.current.clear();
+      pressKeys.current.clear();
+      scheduleKeys.current.clear();
+      nowKeys.current.clear();
+      unconfirmed.current.clear();
+      pendingWritten.current = [];
+      loadedAt.current = null;
+      epoch.current += 1;
+    }
+    hydratedFor.current = batchQuery.data.id;
     // this page wrote the batch itself (the address only caught up): what is on screen is newer than the read
     if (orig && batchId === batchQuery.data.id) return;
     if (batchQuery.data.create) hydrate(batchQuery.data, false);
@@ -274,9 +327,39 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const batchOrigChannel = orig && batchId ? orig.platform : null;
   const origChannel: ComposeChannel | null = (batchOrigChannel ? asComposeChannel(batchOrigChannel) : null) ?? originalChannel(connected, channel);
   useEffect(() => {
+    // ★NOT HELD on the best times (review): the original is made at once with the plain default time, and the effect below moves a time nobody touched onto the channel's own best time when it answers
     if (!zoneReady || orig || batchParam || !origChannel) return;
-    setOrig(originalOf(text, origChannel, nowRef.current, zoneRef.current, seedPhoto ?? undefined));
-  }, [zoneReady, orig, batchParam, origChannel, text, seedPhoto]);
+    setOrig(originalOf(text, origChannel, nowRef.current, zoneRef.current, seedPhoto ?? undefined, bestSettled ? bestFor(origChannel) : null));
+  }, [zoneReady, bestSettled, orig, batchParam, origChannel, text, seedPhoto, bestFor]);
+  // ★WHEN THE BEST TIMES ANSWER, every time still on its plain default moves onto the channel's own best time (the original, a hydrated draft and a repurposed version alike): a time somebody
+  // picked, a scheduled or published one, and one that is not the plain default for its place are left alone. Once per business (a switch arms it again).
+  const bestApplied = useRef(false);
+  useEffect(() => {
+    if (!zoneReady || !bestSettled || bestApplied.current) return;
+    const o = orig;
+    const vs = versions;
+    if (!o && vs.length === 0) return; // nothing made yet: whatever is made next is made with the answer in hand
+    bestApplied.current = true;
+    const z = zoneRef.current;
+    const at = nowRef.current;
+    // ★AN EXPLICIT FLAG, not a guess from the wall string: a version is moved only when it is not locked, not scheduled and its time was never touched (picked, or held by the api)
+    const plain = (t: PageVersion) => !isLocked(t.state) && !t.scheduledItemId && !t.timeTouched;
+    const items: PageVersion[] = [...(o ? [o] : []), ...vs];
+    const taken = new Set<string>(items.filter((t) => !plain(t)).map((t) => t.time));
+    const next = new Map<PageVersion, string>();
+    for (const t of items) {
+      if (!plain(t)) continue;
+      const slot = bestFor(t.platform);
+      const time = slot ? nextSlotTime(slot, at, z) : null;
+      if (time && !taken.has(time)) {
+        taken.add(time);
+        next.set(t, time);
+      } else taken.add(t.time);
+    }
+    if (next.size === 0) return;
+    setOrig((cur) => (cur && next.has(cur) ? { ...cur, time: next.get(cur)! } : cur));
+    setVersions((cur) => cur.map((v) => (next.has(v) ? { ...v, time: next.get(v)! } : v)));
+  }, [zoneReady, bestSettled, bestFor, orig, versions]);
   // The team's zone changed after times were typed (its hours were saved elsewhere): each time keeps the INSTANT it named and is shown on the new clock.
   // ★The first answer is ADOPTED, never converted from: times made before it do not exist (nothing is made until the zone is known). Times are reset ONLY when the business really changes
   // (a different real business id), to that business's own first times; a business that is briefly missing and comes back is the same business and keeps every time. A version already
@@ -298,9 +381,24 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     heldZone.current = zone;
     if (resetTimes.current) {
       resetTimes.current = false;
-      const again = (t: PageVersion, i: number): PageVersion => (isLocked(t.state) ? t : { ...t, time: defaultTime(i, new Date(), zone) });
-      setOrig((o) => (o ? again(o, 0) : o));
-      setVersions((vs) => vs.map((v, i) => again(v, i + 1)));
+      bestApplied.current = false;
+      // the reset and the apply read ONE clock: it is refreshed here, so the slots the best times hand out next are measured from the same now as the defaults handed out below
+      nowRef.current = new Date();
+      // ★ONE taken set across the original and every version (the way `toPageVersions` builds it): two versions never get the same best time. The other business's views are not read: the best
+      // times of the new business arrive through the effect above.
+      const taken = new Set<string>();
+      const o0 = orig;
+      const vs0 = versions;
+      for (const t of [...(o0 ? [o0] : []), ...vs0]) if (isLocked(t.state)) taken.add(t.time);
+      const redo = new Map<PageVersion, string>();
+      [...(o0 ? [o0] : []), ...vs0].forEach((t, i) => {
+        if (isLocked(t.state)) return;
+        const time = defaultTime(i, nowRef.current, zone, null, taken);
+        taken.add(time);
+        redo.set(t, time);
+      });
+      setOrig((o) => (o && redo.has(o) ? { ...o, time: redo.get(o)!, timeTouched: false } : o));
+      setVersions((vs) => vs.map((v) => (redo.has(v) ? { ...v, time: redo.get(v)!, timeTouched: false } : v)));
       return;
     }
     if (from === null || from === zone) return;
@@ -311,7 +409,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     };
     setOrig((o) => (o ? move(o) : o));
     setVersions((vs) => vs.map(move));
-  }, [zone, zoneReady, bizKey]);
+  }, [zone, zoneReady, bizKey, bestFor, orig, versions]);
   const original: PageVersion | null = useMemo(() => (orig ? { ...orig, text } : null), [orig, text]);
   const all = useMemo(() => (original ? [original, ...versions] : versions), [original, versions]);
   const curHash = useMemo(() => originalHash(text), [text]);
@@ -325,8 +423,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   }, [text]);
   const origMedia = orig?.mediaUrls ?? [];
   const fitQuery = useQuery({
-    queryKey: ["content-create-fit", fitText, origMedia.join("|")],
-    enabled: fitText.length >= 20 && connected.length > 0,
+    queryKey: ["content-create-fit", bizKey, fitText, origMedia.join("|")],
+    enabled: !!bizKey && fitText.length >= 20 && connected.length > 0,
     staleTime: 5 * 60_000,
     retry: false,
     queryFn: () => recommendPlatforms({ type: "ad_hoc", title: fitText.slice(0, 80), text: fitText, hasMedia: origMedia.length > 0, ...(origMedia.length > 0 ? { mediaUrls: origMedia } : {}) }),
@@ -337,8 +435,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const xVersion = all.find((v) => v.platform === "x" && !isLocked(v.state));
   const xTexts = xVersion ? [xVersion.text.trim(), ...(xVersion.thread ?? []).map((t) => t.trim())].filter(Boolean) : [];
   const xQuote = useQuery({
-    queryKey: ["content-create-x-quote", xTexts],
-    enabled: xTexts.length > 0,
+    queryKey: ["content-create-x-quote", bizKey, xTexts],
+    enabled: !!bizKey && xTexts.length > 0,
     staleTime: 60_000,
     retry: false,
     queryFn: () => xApi.quote(xTexts),
@@ -352,6 +450,22 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setTextState(t);
     patchOrig({ dirty: true });
   };
+  const setOriginalChannel = (c: ComposeChannel) => {
+    // ★Only an unsent original, and never a channel that already has a version in this post (a channel is one version): the page greys those out, this is the same rule for any other caller
+    const cur = live.current.orig;
+    if (!cur || isLocked(cur.state) || cur.platform === c || live.current.versions.some((v) => v.platform === c)) return;
+    const old = cur.platform;
+    // ★A new channel is a fresh start (the api does the same on save: draft again, no failure reason, no calendar item): nothing the OLD channel's send left behind may speak for it
+    sent.current.delete(old);
+    pressKeys.current.delete(old);
+    scheduleKeys.current.delete(old);
+    nowKeys.current.delete(old);
+    for (const [k, platforms] of unconfirmed.current) if (platforms.includes(old)) unconfirmed.current.delete(k);
+    setOrig((o) => {
+      if (!o || o.platform !== old) return o;
+      return { ...o, platform: c, state: "draft", failReason: null, scheduledItemId: null, dirty: true };
+    });
+  };
   const setVersionText = (platform: string, t: string) => patchVersion(platform, { text: t, dirty: true });
   const setVersionThread = (platform: string, parts: string[]) => patchVersion(platform, { thread: parts, dirty: true });
   const setVersionTitle = (platform: string, title: string) => setVersions((vs) => vs.map((v) => (v.platform === platform && v.blog ? { ...v, blog: { ...v.blog, title }, dirty: true } : v)));
@@ -360,8 +474,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     else patchVersion(platform, { mediaUrls: urls, dirty: true });
   };
   const setTime = (platform: string, local: string) => {
-    if (orig && platform === orig.platform) patchOrig({ time: local });
-    else patchVersion(platform, { time: local });
+    // ★a time the person set is TOUCHED: the best times never move it
+    if (orig && platform === orig.platform) patchOrig({ time: local, timeTouched: true });
+    else patchVersion(platform, { time: local, timeTouched: true });
   };
   const linkedinReady = !!author;
   const linkedinFailed = identity.isError && !identity.data;
@@ -428,6 +543,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       originalText: sentText.trim(),
       originalHash: originalHash(sentText),
       originalMediaUrls: o.mediaUrls,
+      originalChannel: o.platform,
       versions: sentVersions.map<VersionEditDto>((v) => ({
         platform: v.platform,
         text: v.text,
@@ -439,7 +555,10 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     };
     try {
       const r = await contentCreate.save(id, body);
+      if (batchRef.current !== id) return false;
       loadedAt.current = r.updatedAt;
+      // a saved draft changes the list (its first line, its time, its count) and "continue your draft"
+      invalidateCreateLists(qc);
       const same = (a: string[] | null, b: string[] | null) => JSON.stringify(a) === JSON.stringify(b);
       setOrig((cur) => (cur && cur.mediaUrls.join() === o.mediaUrls.join() && live.current.text === sentText ? { ...cur, dirty: false, savedText: sentText } : cur));
       setVersions((vs) =>
@@ -459,6 +578,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       if (e instanceof ApiError && e.code === "CHANGED") {
         // ★ANOTHER WINDOW WROTE THIS DRAFT: nothing was saved and nothing is sent. The page reads the draft again (keeping what is typed here) and says so.
         await reloadQuietly(id);
+        if (batchRef.current !== id) return false;
         setNotice({ tone: "warn", bold: "This draft changed in another window.", rest: "We loaded the newest version and kept what you typed here. Look it over, then press again. Nothing was saved or sent." });
         return false;
       }
@@ -485,27 +605,31 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     }
   }
 
-  const adoptBatch = (id: string) => {
+  const adoptBatch = (id: string, address = true) => {
     setLeft(null);
     setMadeHere(id);
     setBatch(id);
-    onBatch(id);
+    // `address: false`: the caller (Save draft and open) is about to move the address itself, once
+    if (address) onBatch(id);
   };
 
   /**
    * The draft this press belongs to, made when there is none: scheduling or publishing the original (or saving a draft) needs a batch to point at, and a press writes INTO it. Free: nothing
    * is written by a model. Null (and the reason shown) when it could not be made; nothing is sent after that.
    */
-  async function ensureBatch(): Promise<string | null> {
+  async function ensureBatch(address = true): Promise<string | null> {
     if (batchRef.current) return batchRef.current;
     const o = live.current.orig;
     const t = live.current.text;
     if (!o || !t.trim()) return null;
+    const ep = epoch.current;
     try {
       const r = await contentCreate.create({ originalChannel: o.platform, originalText: t.trim(), originalHash: originalHash(t), ...(o.mediaUrls.length > 0 ? { originalMediaUrls: o.mediaUrls } : {}) });
+      // the page was left while the draft was being made (a business switch): the draft belongs to where it was made, and is not taken in here
+      if (epoch.current !== ep) return null;
       loadedAt.current = r.updatedAt;
-      adoptBatch(r.id);
-      void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
+      adoptBatch(r.id, address);
+      invalidateCreateLists(qc);
       return r.id;
     } catch (e) {
       toast.error(`${say(e, "Couldn't start the draft")}. Your text is still here.`);
@@ -518,11 +642,14 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
    * and so does the original. The read also seeds the batch query's cache, so the page's own address change does not read it again.
    */
   async function refetchBatch(id: string, replace: Set<string>) {
+    // ★only the draft ON SCREEN is read or taken in: after the page was left (a business switch) a read could only be refused, and its answer must never fill the page that replaced it
+    if (batchRef.current !== id) return null;
     const dto = await contentCreate.get(id);
-    qc.setQueryData(["content-create-batch", id], dto);
+    if (batchRef.current !== id) return null;
+    qc.setQueryData(["content-create-batch", batchBiz, id], dto);
     if (!dto.create) return dto;
     loadedAt.current = dto.create.updatedAt;
-    const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions], zoneRef.current);
+    const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions], zoneRef.current, bestFor);
     const serverOrig = mapped.find((v) => v.original) ?? null;
     setVersions((cur) =>
       mapped
@@ -542,14 +669,18 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     return dto;
   }
 
-  async function saveDraft() {
-    if (viewerNote || busyRef.current || !text.trim()) return;
+  async function saveDraft(opts?: { address?: boolean }): Promise<boolean> {
+    if (viewerNote || busyRef.current || !text.trim()) return false;
     busyRef.current = true;
     setBusy("saving");
     try {
-      const id = await ensureBatch();
-      if (!id) return;
-      if (await persist()) toast.success(`Draft saved with ${live.current.versions.length + 1} version${live.current.versions.length === 0 ? "" : "s"}.`);
+      const id = await ensureBatch(opts?.address !== false);
+      if (!id) return false;
+      if (await persist()) {
+        toast.success(`Draft saved with ${live.current.versions.length + 1} version${live.current.versions.length === 0 ? "" : "s"}.`);
+        return true;
+      }
+      return false;
     } finally {
       busyRef.current = false;
       setBusy("idle");
@@ -570,6 +701,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     busyRef.current = true;
     setBusy("writing");
     setNotice(null);
+    const ep = epoch.current;
     try {
       // the words on the server are the words the writers see: the draft is made (or saved) first, so an edit is not lost to the write
       const id = await ensureBatch();
@@ -598,10 +730,13 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         await refetchBatch(id, new Set(written));
         pendingWritten.current = [];
       } catch {
+        if (epoch.current !== ep) return written;
         setNotice({ tone: "warn", bold: `The ${written.length === 1 ? "version was" : "versions were"} written and charged.`, rest: "We could not load them just now. Your draft is safe.", reload: true });
         return written;
       }
-      void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
+      // the draft was left while it was written (a business switch): the versions are written and charged on THAT draft, and nothing is said on this page
+      if (epoch.current !== ep) return written;
+      invalidateCreateLists(qc);
       toast.success(how === "add" ? `${written.length} version${written.length === 1 ? "" : "s"} written` : how === "again" ? `${versionName(written[0]!)} written again` : `${versionName(written[0]!)} updated from the original`);
       return written;
     } catch (e) {
@@ -622,7 +757,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       await refetchBatch(id, new Set(pendingWritten.current));
       pendingWritten.current = [];
       setNotice(null);
-      void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
+      invalidateCreateLists(qc);
     } catch {
       setNotice({ tone: "warn", bold: "The draft could not be loaded.", rest: "Your versions are written and charged, and safe. Try again.", reload: true });
     }
@@ -635,6 +770,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setBusy("saving");
     try {
       await contentCreate.remove(id, platform);
+      if (batchRef.current !== id) return;
       setVersions((vs) => vs.filter((v) => v.platform !== platform));
       toast.success(`${versionName(platform)} version removed. The others are unchanged.`);
       // the draft is READ again (what is typed here is kept): the page's time is the time of what it has read, never a guess
@@ -656,6 +792,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     try {
       if (!(await persist())) return;
       await contentCreate.sendForApproval(id, platform);
+      if (batchRef.current !== id) return;
       setVersions((vs) => vs.filter((v) => v.platform !== platform));
       toast.success(`The ${versionName(platform)} article is waiting in Needs your OK.`);
       await reloadQuietly(id);
@@ -679,7 +816,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const sourceFor = (v: PageVersion, id: string): CommitPlanRequest["source"] => ({ sourceType: "social_post", sourceRef: id, sourceTextHash: sourceTextHash(`${v.platform}|${v.text}|${(v.thread ?? []).join("|")}|${v.mediaUrls.join(",")}`) });
 
   /** Record what the scheduler item says about a version, on the batch and on the page. */
-  async function recordFor(v: PageVersion, state: "scheduled" | "published" | "failed", itemId: string, reason?: string, when?: string) {
+  async function recordFor(v: PageVersion, state: "scheduled" | "published" | "failed", itemId: string, reason?: string, when?: string, ep = epoch.current) {
+    // the draft this press belonged to was left: its mark is not put on the page that replaced it
+    if (epoch.current !== ep) return;
     const patch: Partial<PageVersion> = { state, scheduledItemId: itemId, failReason: state === "failed" ? (reason ?? null) : null, ...(when ? { scheduledAt: when } : {}) };
     if (v.original) patchOrig(patch);
     else patchVersion(v.platform, patch);
@@ -700,6 +839,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     busyRef.current = true;
     setBusy("scheduling");
     setNotice(null);
+    const ep = epoch.current;
     try {
       const id = await ensureBatch();
       if (!id || !(await persist())) return;
@@ -722,7 +862,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
             keeper.clear();
             const itemId = plan.scheduledItemIds[0];
             if (!itemId) return void failed.push({ name, why: "The calendar did not return the post. Check the calendar before you try again." });
-            await recordFor(v, "scheduled", itemId, undefined, when);
+            await recordFor(v, "scheduled", itemId, undefined, when, ep);
             done.push(name);
           } catch (e) {
             // Only an answer from the api (a 4xx) proves nothing was scheduled. After a network error it may have been; the same key makes a second press safe.
@@ -731,7 +871,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         }),
       );
       void qc.invalidateQueries({ queryKey: ["scheduler:items"] });
-      void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
+      invalidateCreateLists(qc);
+      if (epoch.current !== ep) return;
       await syncRecorded();
       if (failed.length === 0) {
         toast.success(`${done.length} version${done.length === 1 ? "" : "s"} scheduled. They are on your calendar.`);
@@ -759,6 +900,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setBusy("publishing");
     if (!again) setNotice(null);
     pollTries.current = 0;
+    const ep = epoch.current;
     try {
       const id = await ensureBatch();
       if (!id || !(await persist())) return false;
@@ -770,9 +912,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         try {
           const next = await sendNow(held.planId, held.entry);
           pressKeys.current.add(v.platform);
-          await settleEntries([v], held.planId, [next]);
+          await settleEntries([v], held.planId, [next], ep);
         } catch (e) {
-          setNotice({ tone: "warn", bold: `${versionName(v.platform)} did not go out.`, rest: `${say(e, "The calendar did not accept it")}. Nothing was posted there.`, retry: [v.platform] });
+          if (epoch.current === ep) setNotice({ tone: "warn", bold: `${versionName(v.platform)} did not go out.`, rest: `${say(e, "The calendar did not accept it")}. Nothing was posted there.`, retry: [v.platform] });
         }
       }
       const targets = all.filter((v) => !open.includes(v));
@@ -795,6 +937,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         plan = await commitNow({ fingerprint: JSON.stringify(channels), keeper: keeperFor(nowKeys, key), title: postTitle(targets[0]!.text), source: sourceFor(targets[0]!, id), channels, timezone: zoneRef.current });
       } catch (e) {
         // ★A commit whose reply was lost may have been made: its key is KEPT (here and for any retry of one of these channels), so the same press again replays that commit and never makes a second post
+        if (epoch.current !== ep) return false;
         if (isRefusal(e)) unconfirmed.current.delete(key);
         else unconfirmed.current.set(key, targets.map((v) => v.platform));
         setNotice({
@@ -809,7 +952,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       if (!again) pressKeys.current = new Set(targets.map((v) => v.platform));
       else for (const v of targets) pressKeys.current.add(v.platform);
       const result = await sendAllNow(plan);
-      await settleEntries(targets, result.planId, result.entries);
+      await settleEntries(targets, result.planId, result.entries, ep);
       return true;
     } finally {
       busyRef.current = false;
@@ -818,18 +961,22 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   }
 
   /** Put what each entry said on its version and on the batch, and say it in one line. */
-  async function settleEntries(targets: PageVersion[], planId: string, entries: NowEntry[]) {
+  async function settleEntries(targets: PageVersion[], planId: string, entries: NowEntry[], ep = epoch.current) {
+    // the draft was left while the posts were going out (a business switch): they went out, and what they said is not written onto the page that replaced it
+    if (epoch.current !== ep) return;
     for (const e of entries) {
+      if (epoch.current !== ep) return;
       const key = versionKeyOfChannel(e.channel);
       const v = targets.find((t) => t.platform === key);
       if (!v) continue;
       sent.current.set(key, { planId, entry: e });
       // ★ONLY WHAT THE SCHEDULER SAID IS RECORDED. Published and failed are its word; a post still going out (queued) is on the calendar and will be sent, so it is scheduled. An item that was never
       // confirmed sent (unsent) or is waiting for someone's approval is NOT marked: the version stays a draft, so it is not locked and can be sent again.
-      if (e.state === "published") await recordFor(v, "published", e.itemId);
-      else if (e.state === "failed") await recordFor(v, "failed", e.itemId, e.message);
-      else if (e.state === "queued") await recordFor(v, "scheduled", e.itemId);
+      if (e.state === "published") await recordFor(v, "published", e.itemId, undefined, undefined, ep);
+      else if (e.state === "failed") await recordFor(v, "failed", e.itemId, e.message, undefined, ep);
+      else if (e.state === "queued") await recordFor(v, "scheduled", e.itemId, undefined, undefined, ep);
     }
+    if (epoch.current !== ep) return;
     if (batchRef.current) writeSent(batchRef.current, sent.current);
     await syncRecorded();
     // a post that went out on Facebook or Instagram is on that channel's posts list now
@@ -838,7 +985,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       if (e.state === "published" && (key === "facebook" || key === "instagram")) void qc.invalidateQueries({ queryKey: ["meta-content", key, "posts"] });
     }
     void qc.invalidateQueries({ queryKey: ["scheduler:items"] });
-    void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
+    invalidateCreateLists(qc);
     describeNow();
     setPollTick((n) => n + 1);
   }
@@ -938,39 +1085,49 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   }
 
   /** Leave a draft that is not a Create draft (or any draft) for a clean page: nothing of it is kept, so no action can use its id. */
-  function leaveBatch() {
+  function leaveBatch(opts?: { address?: boolean; keepDrafts?: boolean }) {
     const leaving = batchRef.current ?? batchParam;
     if (leaving) {
       setLeft(leaving);
-      qc.removeQueries({ queryKey: ["content-create-batch", leaving] });
+      qc.removeQueries({ queryKey: ["content-create-batch", batchBiz, leaving] });
     }
-    hydrated.current = false;
+    hydratedFor.current = null;
+    epoch.current += 1;
     loadedAt.current = null;
     setMadeHere(null);
     setBatch(null);
     setOrig(null);
     setVersions([]);
     setTextState(seedText);
-    onBatch(null);
+    // ★ONE address rewrite per move: a caller that goes straight on to another draft says so (address: false) and rewrites it once itself
+    if (opts?.address !== false) { if (opts?.keepDrafts) onBatch(null, { keepDrafts: true }); else onBatch(null); }
   }
 
-  function startNew() {
+  function startNew(opts?: { address?: boolean; keepDrafts?: boolean }) {
     sent.current.clear();
     pressKeys.current.clear();
     scheduleKeys.current.clear();
     nowKeys.current.clear();
     unconfirmed.current.clear();
     pendingWritten.current = [];
-    leaveBatch();
+    leaveBatch(opts);
     setNotice(null);
     setTextState("");
   }
 
-  const loadingNow = zoneState === "loading" || (!!batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isPending);
+  // a REAL business switch: leave the draft and start empty (it is the other business's; reading it here could only fail)
+  useEffect(() => {
+    if (!bizKey || draftBiz.current === null || draftBiz.current === bizKey) return;
+    draftBiz.current = bizKey;
+    if (batchRef.current ?? batchParam) startNew();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the business change only; startNew reads refs and the latest state through its closure
+  }, [bizKey]);
+
+  const loadingNow = zoneState === "loading" || (!!batchParam && madeHere !== batchParam && left !== batchParam && hydratedFor.current !== batchParam && batchQuery.isPending);
   // the actions read this ref (their closures are older than the render that finished loading)
   loadingRef.current = loadingNow;
-  const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, versions: latest.data.draft.versions } : null;
-  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : null;
+  const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, title: latest.data.draft.title, updatedAt: latest.data.draft.updatedAt } : null;
+  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && hydratedFor.current !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : null;
 
   return {
     text,
@@ -984,7 +1141,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     batchId,
     loadError,
     loading: loadingNow,
-    zone: { name: zoneLabel(zone), id: zone, state: zoneState, retry: retryZone },
+    zone: { name: zoneLabel(zone), id: zone, state: zoneState, retry: retryZone, source: zoneSource },
+    best,
     curHash,
     stale,
     fit: { rows, recommendations: fitQuery.data?.recommendations ?? [], platformFitId: fitQuery.data?.platformFitId, pending: fitQuery.isFetching, failed: fitQuery.isError },
@@ -996,6 +1154,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     xPeaks,
     blogConnected,
     setText,
+    setOriginalChannel,
+    unsaved: batchId ? !!orig?.dirty || versions.some((v) => v.dirty) : text.trim() !== "",
     setVersionText,
     liveTextOf,
     rewriting,
@@ -1020,6 +1180,14 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     adoptDraft: (id: string) => {
       batchRef.current = id;
       setLeft(null);
+      onBatch(id);
+    },
+    openDraft: (id: string) => {
+      if (batchRef.current === id) { onBatch(id); return; }
+      startNew({ address: false });
+      batchRef.current = id;
+      // ★`left` keeps the OLD draft's id until the address reaches the new one (the old id is still the page's batchParam this render, and must not be read or hydrated again); it is cleared only if it is this very draft being opened again
+      setLeft((cur) => (cur === id ? null : cur));
       onBatch(id);
     },
   };

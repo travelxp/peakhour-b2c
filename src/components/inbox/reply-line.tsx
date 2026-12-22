@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/inbox/sdk-button";
 import { ConfirmAction } from "@/components/console/confirm-action";
@@ -15,6 +16,8 @@ import { channelLine, confirmWords, needsConfirm, stateLine, type OrderRequestDe
  */
 
 type Tone = "plain" | "warn" | "bad";
+const ORDERS_HREF = "/dashboard/commerce/orders";
+
 const TONE: Record<Tone, string> = { plain: "bg-background", warn: "bg-warning/10", bad: "bg-destructive/10" };
 
 export function LineShell({ tone = "plain", label, testId, children, actions }: { tone?: Tone; label: string; testId: string; children: ReactNode; actions?: ReactNode }) {
@@ -151,6 +154,8 @@ export function RequestLine({ threadId, request, onDecided }: { threadId: string
         {r.state === "waiting" && r.detail && <p className="text-muted-foreground">{r.detail}</p>}
         {from && <p className="text-xs text-muted-foreground">{from}</p>}
         {note && <p className="text-xs">{note}</p>}
+        {/* only once the request names an order (readOrderRequest never builds a card without one, so this holds for every card; it stays a guard against a looser reader later) */}
+        {r.orderLabel.trim() !== "" && <p className="text-xs"><Link className="underline" href={ORDERS_HREF}>Open orders in Commerce</Link></p>}
       </LineShell>
       {words && (
         <ConfirmAction

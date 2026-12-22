@@ -172,6 +172,12 @@ describe("post or schedule (S13)", () => {
     expect(html).toContain("Use in an ad");
   });
 
+  it("★a zone that is not known holds Post it and says why", () => {
+    const html = renderToStaticMarkup(<PostStepView {...base} zoneNote={<p>Reading your business time zone</p>} />);
+    expect(html).toContain("Reading your business time zone");
+    expect(html).toMatch(/disabled=""[^>]*>Post it/);
+  });
+
   it("an empty or too long caption stops Post it and says why", () => {
     expect(renderToStaticMarkup(<PostStepView {...base} captions={{ instagram: "" }} />)).toMatch(/disabled=""[^>]*>Post it/);
     const long = renderToStaticMarkup(<PostStepView {...base} channels={["threads"]} captions={{ threads: "a".repeat(501) }} />);

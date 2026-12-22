@@ -5,6 +5,7 @@ import type { PromoDraft } from "@/lib/api/commerce-console";
 
 // Pure views over their data: every hook is replaced, so nothing reaches the api or the auth provider.
 const idle = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false, isError: false, error: null, reset: vi.fn() };
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: () => {} }), useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useSaveWaSettings: () => idle,
   useWaOverview: () => ({}),

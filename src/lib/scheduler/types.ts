@@ -107,6 +107,8 @@ export interface SmartTimeMeta {
   tier: "tier1" | "tier2" | "manual";
   adapterVersion: string;
   engineVersion: string;
+  /** The adapter prior, in LOCAL hours on the business clock (new rows); older rows carry it as `candidateHoursUtc`. */
+  candidateHoursLocal?: number[];
   candidateHoursUtc?: number[];
   chosenHourLocal?: number;
   conflictsResolved?: string[];

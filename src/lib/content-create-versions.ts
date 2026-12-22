@@ -76,6 +76,8 @@ export interface PageVersion extends Omit<CreateVersionDto, "thread"> {
   savedText: string;
   /** The time it goes out, as the datetime-local input holds it (local wall clock). */
   time: string;
+  /** ★SET WHEN THE TIME IS NOT A PLAIN DEFAULT: the person picked it, or the api holds it (a scheduled time). The best times never move a touched time. */
+  timeTouched?: boolean;
 }
 
 /** A version written from an older original, and not fixed yet. The dot on its tab. */
@@ -87,19 +89,64 @@ export function isStale(v: Pick<PageVersion, "state" | "writtenFromHash">, curre
 export const hasOwnEdits = (v: Pick<PageVersion, "edited" | "dirty">): boolean => v.edited || v.dirty;
 
 /** What stops this version from going out, in plain words. Empty means it can go. */
-export function versionProblems(channel: ComposeChannel, v: Pick<PageVersion, "text" | "mediaUrls"> & { thread?: string[] | null }, linkedinReady: boolean): string[] {
+export function versionProblems(channel: ComposeChannel, v: Pick<PageVersion, "text" | "mediaUrls"> & { thread?: string[] | null; hashtags?: readonly string[] }, linkedinReady: boolean): string[] {
   const media: MediaItem[] = v.mediaUrls.map((url) => ({ url, mime: mimeOfUrl(url) }));
-  const out = channelProblems(channel, v.text, media);
+  // the limit is judged on the words that go out: the text and the tags that are not in it yet
+  const out = channelProblems(channel, versionWords(channel, v).text, media);
   if (channel === "linkedin" && !linkedinReady) out.push("Choose who LinkedIn posts as.");
   // every part of an X thread is a post of its own: one too long is named, never hidden behind the first
   if (channel === "x" && v.thread) {
     const max = PLATFORM_LIMITS.x.maxChars;
+    const last = lastFilled(v.thread);
+    // the tags the WHOLE thread does not hold yet go on its last part
+    const add = missingHashtags([v.text, ...v.thread].join("\n"), v.hashtags ?? []);
     v.thread.forEach((part, i) => {
-      const n = part.trim().length;
+      const n = (i === last ? appendTags(part.trim(), add) : part).trim().length;
       if (n > max) out.push(`Thread part ${i + 1} is ${n.toLocaleString("en-US")} characters. X allows ${max.toLocaleString("en-US")}.`);
     });
   }
   return out;
+}
+
+/** A tag as it is written in a post: one word with its "#", spaces taken out of it ("Christmas Hampers" is #ChristmasHampers). */
+const tagOf = (h: string) => `#${h.replace(/\s+/g, "").replace(/^#+/, "")}`;
+/** Letters, marks (the vowel signs of Hindi and other scripts are marks), numbers and "_". */
+const TAGS = /#[\p{L}\p{M}\p{N}_]+/gu;
+
+/** The tags of a version that are not already in its words (the same whole tag, case aside; for a thread, the words of ALL its parts), each once, as "#tag". */
+export function missingHashtags(text: string, hashtags: readonly string[]): string[] {
+  const have = new Set((text.match(TAGS) ?? []).map((t) => t.toLowerCase()));
+  const out: string[] = [];
+  for (const h of hashtags) {
+    const t = tagOf(h.trim());
+    if (t.length > 1 && !have.has(t.toLowerCase())) {
+      have.add(t.toLowerCase());
+      out.push(t);
+    }
+  }
+  return out;
+}
+
+/** The words with the version's tags on the end, as the apps take them (the publishers never add a tag list themselves): nothing is added that the words already hold. */
+export function withHashtags(text: string, hashtags: readonly string[]): string {
+  return appendTags(text, missingHashtags(text, hashtags));
+}
+const appendTags = (text: string, add: readonly string[]): string => (add.length === 0 ? text : `${text.trimEnd()}\n\n${add.join(" ")}`);
+
+const lastFilled = (parts: readonly string[]): number => parts.reduce((at, p, i) => (p.trim() ? i : at), -1);
+
+/**
+ * What a version says when it goes out, ONE function for the preview and the commit: `text` is the post (the first post of a thread), `parts` the whole X thread
+ * (null when there is none). The tags are added once, on the last post the reader sees.
+ */
+export function versionWords(channel: string, v: { text: string; thread?: readonly string[] | null; hashtags?: readonly string[] }): { text: string; parts: string[] | null } {
+  const tags = v.hashtags ?? [];
+  const rest = channel === "x" && v.thread ? v.thread.map((t) => t.trim()).filter(Boolean) : [];
+  if (rest.length === 0) return { text: withHashtags(v.text, tags), parts: null };
+  const parts = [v.text.trim(), ...rest];
+  // the tags a part already holds are not added again: they are looked for in ALL the parts, and added once, on the last
+  parts[parts.length - 1] = appendTags(parts[parts.length - 1]!, missingHashtags(parts.join("\n"), tags));
+  return { text: parts[0]!, parts };
 }
 
 /** A Drive address says its type by its ending; the publisher does the same. Used only to tell a picture from a video for the channel's own rules. */
@@ -112,17 +159,18 @@ export function mimeOfUrl(url: string): string {
 
 /**
  * The scheduler channel entry for one version. X's version with a thread goes out as the post followed by the thread parts (the publisher posts `threadParts` in order,
- * the first as the root). The suggested first comment travels when the writer made one. Text is used exactly as written: nothing is added.
+ * the first as the root). The suggested first comment travels when the writer made one. The words go out as written plus the version's tags that they do not hold yet (`versionWords`).
  */
-export function versionChannel(channel: ComposeChannel, v: Pick<PageVersion, "text" | "thread" | "mediaUrls" | "firstComment">, linkedin: LinkedInAuthorChoice | null): CommitPlanRequest["channels"] {
+export function versionChannel(channel: ComposeChannel, v: Pick<PageVersion, "text" | "thread" | "mediaUrls" | "firstComment"> & { hashtags?: readonly string[] }, linkedin: LinkedInAuthorChoice | null): CommitPlanRequest["channels"] {
   const media: MediaItem[] = v.mediaUrls.map((url) => ({ url, mime: mimeOfUrl(url) }));
-  const built = buildChannels([channel], v.text, media, linkedin);
+  const words = versionWords(channel, v);
+  const built = buildChannels([channel], words.text, media, linkedin);
   const comment = v.firstComment?.trim() ?? "";
   return built.map((c) => ({
     ...c,
     payload: {
       ...c.payload,
-      ...(channel === "x" && v.thread && v.thread.length > 0 ? { threadParts: [v.text.trim(), ...v.thread.map((t) => t.trim()).filter(Boolean)] } : {}),
+      ...(words.parts ? { threadParts: words.parts } : {}),
       ...(comment !== "" && channel !== "x" && channel !== "threads" && c.payload.firstComment === undefined ? { firstComment: comment } : {}),
     },
   }));
@@ -136,11 +184,41 @@ export function toLocalInput(d: Date, zone: string): string {
   return toWallInput(d, zone);
 }
 
-/** The first time offered: tomorrow at 9:00 on the team's clock, then half an hour later for each further version, so versions do not all go out in the same minute. */
-export function defaultTime(position: number, now: Date, zone: string): string {
+/** A channel's own best slot on the business's clock (0 = Sunday), as `GET /v1/content/best-times` sends it. */
+export interface BestSlotRef {
+  dayOfWeek: number;
+  hour: number;
+  /** Set when the slot was moved onto a zone with a part-hour offset (India on a New York clock): 0 when absent. */
+  minute?: number;
+}
+
+const wallString = (d: Date): string => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}T${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+
+/** The next time that is `slot` on the zone's own calendar, at least half an hour from `now` (a slot minutes away is not a time to plan for), as the input's wall string. PURE. */
+export function nextSlotTime(slot: BestSlotRef, now: Date, zone: string): string | null {
   const w = wallOf(now.getTime(), zone);
-  const d = new Date(Date.UTC(w.y, w.mo - 1, w.d + 1, 9, 30 * position));
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}T${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+  for (let i = 0; i <= 8; i++) {
+    const day = new Date(Date.UTC(w.y, w.mo - 1, w.d + i, slot.hour, slot.minute ?? 0));
+    if (day.getUTCDay() !== slot.dayOfWeek) continue;
+    const wall = wallString(day);
+    const at = wallToInstant(wall, zone);
+    if (at && new Date(at).getTime() >= now.getTime() + 30 * 60_000) return wall;
+  }
+  return null;
+}
+
+/**
+ * The first time offered. With the channel's OWN best time (the business's own posts name a weekday and an hour) and that slot still free (no other version here already holds it), the next such slot
+ * (TZONE, A2-20: Create used to put its best time only in a grey line under the field). Otherwise tomorrow at 9:00 on the team's clock, then half an hour later for each further version, so versions
+ * do not all go out in the same minute.
+ */
+export function defaultTime(position: number, now: Date, zone: string, own?: BestSlotRef | null, taken?: ReadonlySet<string>): string {
+  if (own) {
+    const slot = nextSlotTime(own, now, zone);
+    if (slot && !taken?.has(slot)) return slot;
+  }
+  const w = wallOf(now.getTime(), zone);
+  return wallString(new Date(Date.UTC(w.y, w.mo - 1, w.d + 1, 9, 30 * position)));
 }
 
 /** The instant the input names (its wall clock in the TEAM zone, whatever zone this browser is in), or null when it is empty or not a date. */
@@ -191,10 +269,16 @@ export const versionKeyOfChannel = (channel: string): string => (channel.startsW
 export const asComposeChannel = (k: string): ComposeChannel | null => (isComposeChannel(k) && (CREATE_ORDER as readonly string[]).includes(k) ? (k as ComposeChannel) : null);
 
 /** The api's rows as the page holds them, in the order the api gives them (the original first). */
-export function toPageVersions(dtos: readonly CreateVersionDto[], now: Date, previous: readonly PageVersion[], zone: string): PageVersion[] {
+export function toPageVersions(dtos: readonly CreateVersionDto[], now: Date, previous: readonly PageVersion[], zone: string, bestFor?: (platform: string) => BestSlotRef | null | undefined): PageVersion[] {
+  // a time already held by an earlier version (committed, kept or just chosen) is not offered again as a best time
+  // ★SEEDED WITH EVERY TIME ALREADY SPOKEN FOR: the versions kept from before AND every time the api holds for ANY of these rows (a later row's committed time must not be handed to an earlier row as a best time)
+  const taken = new Set<string>(previous.map((p) => p.time));
+  for (const d of dtos) if (d.scheduledAt) taken.add(toLocalInput(new Date(d.scheduledAt), zone));
   return dtos.map((d, i) => {
     const before = previous.find((p) => p.platform === d.platform);
     const when = d.scheduledAt ? toLocalInput(new Date(d.scheduledAt), zone) : null;
-    return { ...d, dirty: false, savedText: d.text, time: when ?? before?.time ?? defaultTime(i + 1, now, zone) };
+    const time = when ?? before?.time ?? defaultTime(i + 1, now, zone, bestFor?.(d.platform), taken);
+    taken.add(time);
+    return { ...d, dirty: false, savedText: d.text, time, ...(when !== null || before?.timeTouched ? { timeTouched: true } : {}) };
   });
 }

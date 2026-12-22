@@ -95,7 +95,7 @@ describe("the other channels, and the states", () => {
   });
 
   it("one set of words", () => {
-    expect(CONNECTION_WORDS).toEqual({ connected: "Connected", needs_reconnect: "Needs reconnecting", needs_page: "Choose a Page", needs_instagram: "Link Instagram to your Page", needs_login_choice: "Choose which login posts", not_connected: "Not connected" });
+    expect(CONNECTION_WORDS).toEqual({ connected: "Connected", needs_reconnect: "Needs reconnecting", needs_page: "Choose a Page", needs_instagram: "Link Instagram to your Page", needs_login_choice: "Choose which login posts", needs_pages_login: "Connect your Facebook Page", not_connected: "Not connected" });
     expect(CHANNEL_KEYS).toEqual(["linkedin", "instagram", "facebook", "x", "threads"]);
   });
 });
@@ -121,7 +121,8 @@ describe("any refusal from the api is 'not postable', with the right words", () 
   it("each reason has its words; an unknown reason still refuses", () => {
     expect(metaRefusal({ canPublish: false, why: "no_page_chosen" })).toBe("needs_page");
     expect(metaRefusal({ canPublish: false, why: "no_instagram_linked" })).toBe("needs_instagram");
-    expect(metaRefusal({ canPublish: false, why: "no_pages_login" })).toBe("needs_reconnect");
+    expect(metaRefusal({ canPublish: false, why: "no_pages_login" })).toBe("needs_pages_login");
+    expect(CONNECTION_WORDS.needs_pages_login).toBe("Connect your Facebook Page");
     expect(metaRefusal({ canPublish: false, why: "no_login" })).toBe("not_connected");
     expect(metaRefusal({ canPublish: false, why: "several_logins" })).toBe("needs_login_choice");
     expect(metaRefusal({ canPublish: false, why: "needs_reconnect" })).toBe("needs_reconnect");
@@ -129,7 +130,7 @@ describe("any refusal from the api is 'not postable', with the right words", () 
     expect(metaRefusal({ canPublish: false })).toBe("needs_reconnect");
     expect(metaRefusal({ canPublish: true })).toBeNull();
     expect(metaRefusal(undefined)).toBeNull();
-    for (const why of ["no_pages_login", "something_new"]) {
+    for (const why of ["something_new"]) {
       const ll = list([meta()], { facebook: { canPublish: false, why }, instagram: { canPublish: true } });
       expect(channelConnection(ll, "facebook")).toMatchObject({ state: "needs_reconnect", canPost: false });
       expect(postableChannels(ll)).not.toContain("facebook");
@@ -177,5 +178,15 @@ describe("one answer everywhere: Connected accounts' pill, the shared rule and t
       expect(listedProviders(l).has(provider), provider).toBe(state !== "not_connected");
       expect(channelConnection(l, provider === "facebook_pages" ? "facebook" : "instagram").state).toBe(state);
     }
+  });
+});
+
+describe("RECONNECT_STATUSES is derived from the one list of recoverable statuses", () => {
+  it("is RECOVERABLE_STATUSES without `error`", async () => {
+    const { RECONNECT_STATUSES, statusNeedsReconnect } = await import("./channel-connection");
+    const { RECOVERABLE_STATUSES } = await import("./integration-card-state");
+    expect([...RECONNECT_STATUSES]).toEqual(RECOVERABLE_STATUSES.filter((s) => s !== "error"));
+    expect(statusNeedsReconnect("error")).toBe(false);
+    expect(statusNeedsReconnect("needs_reauth")).toBe(true);
   });
 });
