@@ -182,10 +182,10 @@ describe("honest states", () => {
 
 describe("times", () => {
   const NOW = new Date("2026-11-03T12:00:00Z");
-  it("a bubble's clock is 12-hour, in India time unless a zone is asked", () => {
+  it("a bubble's clock is 12-hour, in the held zone (UTC when none is known) unless a zone is asked", () => {
     expect(clockLabel("2026-11-03T08:05:00Z", "UTC")).toBe("8:05 am");
     expect(clockLabel("2026-11-03T08:05:00Z", "Asia/Kolkata")).toBe("1:35 pm");
-    expect(clockLabel("2026-11-03T08:05:00Z")).toBe("1:35 pm");
+    expect(clockLabel("2026-11-03T08:05:00Z")).toBe("8:05 am");
     expect(clockLabel(null)).toBe("");
     expect(clockLabel("not a date")).toBe("");
   });
@@ -480,17 +480,17 @@ describe("the Console's conversation chips", () => {
   });
 });
 
-describe("the team's time zone is the business's own (India time when it has none)", () => {
-  it("a UK business reads UK time, in winter and in summer; none set reads India time", async () => {
+describe("the team's time zone is the business's own (UTC when it has none, never India)", () => {
+  it("a UK business reads UK time, in winter and in summer; none set reads UTC", async () => {
     const { setTeamTimeZone } = await import("@/lib/team-time-zone");
     try {
       setTeamTimeZone("Europe/London");
       expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("12:14 pm");
       expect(clockLabel("2026-06-17T12:14:00.000Z")).toBe("1:14 pm");
       setTeamTimeZone(undefined);
-      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("5:44 pm");
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("12:14 pm");
       setTeamTimeZone("Not/AZone");
-      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("5:44 pm");
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("12:14 pm");
     } finally {
       setTeamTimeZone(undefined);
     }

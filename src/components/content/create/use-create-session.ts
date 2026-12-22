@@ -10,7 +10,7 @@ import { xApi } from "@/lib/api/x";
 import { scheduler } from "@/lib/scheduler/client";
 import { useTeamClock } from "@/hooks/use-inbox-desk";
 import { zoneLabel } from "@/lib/team-time-zone";
-import { toWallInput, wallToInstant } from "@/lib/zoned-time";
+import { convertSlot, toWallInput, wallToInstant } from "@/lib/zoned-time";
 import { commitNow, isRefusal, refreshQueued, sendAllNow, sendNow, settlePolling, type NowEntry } from "@/lib/scheduler/publish-now";
 import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
@@ -18,12 +18,17 @@ import { useRoleNote } from "@/hooks/use-role-abilities";
 import { buildAuthorOptions } from "@/lib/linkedin-composer";
 import { channelConnections, postableChannels, providerConnection, type ChannelConnection, type ChannelKey, type ConnectionState } from "@/lib/channel-connection";
 import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
+import { useBestTimesState } from "@/components/scheduler/use-best-times";
+import type { BestTimeView } from "@/lib/scheduler/best-times";
 import { postTitle, fitRows, type FitRow } from "@/lib/content-create";
 import {
   asComposeChannel,
   blogChannelEntry,
   blogProblems,
+  CREATE_ORDER,
   defaultTime,
+  nextSlotTime,
+  type BestSlotRef,
   isLocked,
   isStale,
   originalChannel,
@@ -39,7 +44,7 @@ import {
   type PageVersion,
   versionName,
 } from "@/lib/content-create-versions";
-import { BLOG_CHANNELS, CREATE_ORDER } from "@/lib/content-create-versions";
+import { BLOG_CHANNELS } from "@/lib/content-create-versions";
 import { useLinkedInIdentity } from "@/app/(site)/dashboard/content/linkedin/_components/composer-identity";
 import { invalidateCreateLists } from "./use-create-drafts";
 import type { ComposeChannel } from "@/lib/compose-channel";
@@ -73,8 +78,10 @@ export interface Session {
   batchId: string | null;
   loadError: { message: string; retry: () => void } | null;
   loading: boolean;
-  /** The team clock every time on the page is on: "India time" and its zone name. */
-  zone: { name: string; id: string; state: "loading" | "ready" | "failed" | "no-business"; retry: () => void };
+  /** The team clock every time on the page is on: the business zone, said by name ("London time") and by id. `state` "unset" = the business has no zone and nothing here can be made. */
+  zone: { name: string; id: string; state: "loading" | "ready" | "failed" | "no-business" | "unset"; retry: () => void; /** Where the zone came from ("chosen" in Settings, "store" or "owner" derived, null unknown): Create says so when it is derived. */ source: "chosen" | "store" | "owner" | null };
+  /** The business's best time per channel (the same read the page's lines use). */
+  best: Record<string, BestTimeView>;
   curHash: string;
   stale: PageVersion[];
   fit: { rows: FitRow[]; recommendations: PlatformRecommendation[]; platformFitId: string | undefined; pending: boolean; failed: boolean };
@@ -160,7 +167,7 @@ function writeSent(batch: string, sent: SentMap) {
 /** The api's words for a refused call, else ours. */
 const say = (e: unknown, fallback: string): string => (e instanceof Error && e.message ? e.message.replace(/[.\s]+$/, "") : fallback);
 
-function originalOf(text: string, channel: ComposeChannel | null, now: Date, zone: string, photo?: string): PageVersion | null {
+function originalOf(text: string, channel: ComposeChannel | null, now: Date, zone: string, photo?: string, own?: BestSlotRef | null): PageVersion | null {
   if (!channel) return null;
   return {
     platform: channel,
@@ -180,14 +187,30 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date, zon
     blog: null,
     dirty: false,
     savedText: text,
-    time: defaultTime(0, now, zone),
+    time: defaultTime(0, now, zone, own),
   };
 }
 
 export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel }: { seedText: string; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; /** Rewrites the address in ONE step: `keepDrafts` leaves `?drafts=1` on it (a delete from the list leaves the batch but not the list). */ onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
   // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
-  const { zone, ready: zoneReady, state: zoneState, retry: retryZone, businessKey: bizKey } = useTeamClock();
+  const clock = useTeamClock();
+  const { zone, state: zoneStateRaw, retry: retryZone, businessKey: bizKey, source: zoneSource } = clock;
+  // ★A BUSINESS WITH NO ZONE is not "ready": the held UTC is a placeholder, and nothing here may be made, scheduled or published under it (the workspace asks the person to choose one)
+  const zoneState = zoneStateRaw === "ready" && clock.unset ? "unset" : zoneStateRaw;
+  const zoneReady = clock.ready && !clock.unset;
+  // ★THE CHANNEL'S OWN BEST TIME BECOMES THE TIME OFFERED (TZONE, A2-20): read once for every Create channel, and waited for (it settles on an answer or a failure), so the first time is made once
+  const { views: best, settled: bestSettled } = useBestTimesState(CREATE_ORDER);
+  const bestRef = useRef(best);
+  bestRef.current = best;
+  // ★THE API'S SLOT IS ON THE CLOCK IT WORKED THE VIEW OUT ON (`view.timezone`), which is not always this page's zone (a zone changed since, or a view that is still the old one): it is moved
+  // onto the page's zone with the same helper that words the line under the field, so the time offered and the time said are one. A slot with no zone of its own cannot be moved and is not offered.
+  const bestFor = useCallback((platform: string): BestSlotRef | null => {
+    const v = bestRef.current[platform];
+    if (v?.source !== "own" || !v.best) return null;
+    if (!v.timezone) return null;
+    return convertSlot(v.best, v.timezone, zoneRef.current, new Date());
+  }, []);
   // ★THIS page's own zone, handed to everything that turns a time into an instant (Schedule, Publish, the commit body). It is never read back from the shared holder, which a sibling
   // rendering with no business could reset: a time is committed in the zone this page was shown it in.
   const zoneRef = useRef(zone);
@@ -275,7 +298,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
 
   const hydrate = useCallback((dto: CreateBatchDto, keepTimes: boolean) => {
     if (!dto.create) return;
-    const mapped = toPageVersions(dto.create.versions, nowRef.current, keepTimes ? [...(orig ? [orig] : []), ...versions] : [], zoneRef.current);
+    const mapped = toPageVersions(dto.create.versions, nowRef.current, keepTimes ? [...(orig ? [orig] : []), ...versions] : [], zoneRef.current, bestFor);
     const o = mapped.find((v) => v.original) ?? null;
     setOrig(o);
     setVersions(mapped.filter((v) => !v.original));
@@ -289,7 +312,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     }
     setBatch(dto.id);
     if (restored.size > 0) describeNow();
-  }, [orig, versions]);
+  }, [orig, versions, bestFor]);
 
   useEffect(() => {
     if (!zoneReady || !batchQuery.data || batchQuery.data.id === left || hydratedFor.current === batchQuery.data.id) return;
@@ -315,9 +338,39 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const batchOrigChannel = orig && batchId ? orig.platform : null;
   const origChannel: ComposeChannel | null = (batchOrigChannel ? asComposeChannel(batchOrigChannel) : null) ?? originalChannel(connected, channel);
   useEffect(() => {
+    // ★NOT HELD on the best times (review): the original is made at once with the plain default time, and the effect below moves a time nobody touched onto the channel's own best time when it answers
     if (!zoneReady || orig || batchParam || !origChannel) return;
-    setOrig(originalOf(text, origChannel, nowRef.current, zoneRef.current, seedPhoto ?? undefined));
-  }, [zoneReady, orig, batchParam, origChannel, text, seedPhoto]);
+    setOrig(originalOf(text, origChannel, nowRef.current, zoneRef.current, seedPhoto ?? undefined, bestSettled ? bestFor(origChannel) : null));
+  }, [zoneReady, bestSettled, orig, batchParam, origChannel, text, seedPhoto, bestFor]);
+  // ★WHEN THE BEST TIMES ANSWER, every time still on its plain default moves onto the channel's own best time (the original, a hydrated draft and a repurposed version alike): a time somebody
+  // picked, a scheduled or published one, and one that is not the plain default for its place are left alone. Once per business (a switch arms it again).
+  const bestApplied = useRef(false);
+  useEffect(() => {
+    if (!zoneReady || !bestSettled || bestApplied.current) return;
+    const o = orig;
+    const vs = versions;
+    if (!o && vs.length === 0) return; // nothing made yet: whatever is made next is made with the answer in hand
+    bestApplied.current = true;
+    const z = zoneRef.current;
+    const at = nowRef.current;
+    // ★AN EXPLICIT FLAG, not a guess from the wall string: a version is moved only when it is not locked, not scheduled and its time was never touched (picked, or held by the api)
+    const plain = (t: PageVersion) => !isLocked(t.state) && !t.scheduledItemId && !t.timeTouched;
+    const items: PageVersion[] = [...(o ? [o] : []), ...vs];
+    const taken = new Set<string>(items.filter((t) => !plain(t)).map((t) => t.time));
+    const next = new Map<PageVersion, string>();
+    for (const t of items) {
+      if (!plain(t)) continue;
+      const slot = bestFor(t.platform);
+      const time = slot ? nextSlotTime(slot, at, z) : null;
+      if (time && !taken.has(time)) {
+        taken.add(time);
+        next.set(t, time);
+      } else taken.add(t.time);
+    }
+    if (next.size === 0) return;
+    setOrig((cur) => (cur && next.has(cur) ? { ...cur, time: next.get(cur)! } : cur));
+    setVersions((cur) => cur.map((v) => (next.has(v) ? { ...v, time: next.get(v)! } : v)));
+  }, [zoneReady, bestSettled, bestFor, orig, versions]);
   // The team's zone changed after times were typed (its hours were saved elsewhere): each time keeps the INSTANT it named and is shown on the new clock.
   // ★The first answer is ADOPTED, never converted from: times made before it do not exist (nothing is made until the zone is known). Times are reset ONLY when the business really changes
   // (a different real business id), to that business's own first times; a business that is briefly missing and comes back is the same business and keeps every time. A version already
@@ -339,9 +392,24 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     heldZone.current = zone;
     if (resetTimes.current) {
       resetTimes.current = false;
-      const again = (t: PageVersion, i: number): PageVersion => (isLocked(t.state) ? t : { ...t, time: defaultTime(i, new Date(), zone) });
-      setOrig((o) => (o ? again(o, 0) : o));
-      setVersions((vs) => vs.map((v, i) => again(v, i + 1)));
+      bestApplied.current = false;
+      // the reset and the apply read ONE clock: it is refreshed here, so the slots the best times hand out next are measured from the same now as the defaults handed out below
+      nowRef.current = new Date();
+      // ★ONE taken set across the original and every version (the way `toPageVersions` builds it): two versions never get the same best time. The other business's views are not read: the best
+      // times of the new business arrive through the effect above.
+      const taken = new Set<string>();
+      const o0 = orig;
+      const vs0 = versions;
+      for (const t of [...(o0 ? [o0] : []), ...vs0]) if (isLocked(t.state)) taken.add(t.time);
+      const redo = new Map<PageVersion, string>();
+      [...(o0 ? [o0] : []), ...vs0].forEach((t, i) => {
+        if (isLocked(t.state)) return;
+        const time = defaultTime(i, nowRef.current, zone, null, taken);
+        taken.add(time);
+        redo.set(t, time);
+      });
+      setOrig((o) => (o && redo.has(o) ? { ...o, time: redo.get(o)!, timeTouched: false } : o));
+      setVersions((vs) => vs.map((v) => (redo.has(v) ? { ...v, time: redo.get(v)!, timeTouched: false } : v)));
       return;
     }
     if (from === null || from === zone) return;
@@ -352,7 +420,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     };
     setOrig((o) => (o ? move(o) : o));
     setVersions((vs) => vs.map(move));
-  }, [zone, zoneReady, bizKey]);
+  }, [zone, zoneReady, bizKey, bestFor, orig, versions]);
   const original: PageVersion | null = useMemo(() => (orig ? { ...orig, text } : null), [orig, text]);
   const all = useMemo(() => (original ? [original, ...versions] : versions), [original, versions]);
   const curHash = useMemo(() => originalHash(text), [text]);
@@ -417,8 +485,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     else patchVersion(platform, { mediaUrls: urls, dirty: true });
   };
   const setTime = (platform: string, local: string) => {
-    if (orig && platform === orig.platform) patchOrig({ time: local });
-    else patchVersion(platform, { time: local });
+    // ★a time the person set is TOUCHED: the best times never move it
+    if (orig && platform === orig.platform) patchOrig({ time: local, timeTouched: true });
+    else patchVersion(platform, { time: local, timeTouched: true });
   };
   const linkedinReady = !!author;
   const linkedinFailed = identity.isError && !identity.data;
@@ -591,7 +660,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     qc.setQueryData(["content-create-batch", batchBiz, id], dto);
     if (!dto.create) return dto;
     loadedAt.current = dto.create.updatedAt;
-    const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions], zoneRef.current);
+    const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions], zoneRef.current, bestFor);
     const serverOrig = mapped.find((v) => v.original) ?? null;
     setVersions((cur) =>
       mapped
@@ -1083,7 +1152,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     batchId,
     loadError,
     loading: loadingNow,
-    zone: { name: zoneLabel(zone), id: zone, state: zoneState, retry: retryZone },
+    zone: { name: zoneLabel(zone), id: zone, state: zoneState, retry: retryZone, source: zoneSource },
+    best,
     curHash,
     stale,
     fit: { rows, recommendations: fitQuery.data?.recommendations ?? [], platformFitId: fitQuery.data?.platformFitId, pending: fitQuery.isFetching, failed: fitQuery.isError },
