@@ -312,10 +312,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
             setPhase("setup");
             return;
           }
-          // not live: the card stays open with the api's words and a retry (free once charged)
-          if (ls === "not_live" || (!ls && !started && alreadyPaid(r) && (status === "pending" || status === "approved"))) {
+          // a saved row is never charged again: not live and saved, the card stays with a free "Try again". Not saved (no row, nothing created) it stays a normal preview with the api's words.
+          const saved = !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined;
+          if (ls === "not_live" || (!ls && !started && (alreadyPaid(r) || saved) && (status === "pending" || status === "approved"))) {
             if (ls === "not_live" && r.start?.message) setError(r.start.message);
-            setPhase("retry");
+            if (saved || alreadyPaid(r)) setPhase("retry");
             return;
           }
           onDone();
@@ -439,10 +440,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       )}
       {shownPhase !== "setup" && shownPhase !== "failed" && (
         <div className="flex flex-wrap items-center gap-2">
-          {paid ? (
+          {shownPhase === "retry" ? (
             <>
               <Button disabled={!access.canDecide || approve.isPending || busy} onClick={go}>{approve.isPending ? "Trying…" : "Try again"}</Button>
-              <span data-slot="composer-paid" className="text-sm text-muted-foreground">No extra Peaks — you already paid for this offer.</span>
+              <span data-slot="composer-paid" className="text-sm text-muted-foreground">{paid ? "No extra Peaks — you already paid for this offer." : "Trying again costs no Peaks."}</span>
             </>
           ) : (
             <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || approve.isPending || busy} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>

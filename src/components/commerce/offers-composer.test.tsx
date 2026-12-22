@@ -222,16 +222,18 @@ describe("OfferComposer", () => {
     h.polled = { offers: [{ campaignId: "c5", title: "20% off winter coats", state: "scheduled" }] };
     await show();
     expect(toast.success).toHaveBeenLastCalledWith(expect.stringContaining("starts at its time"));
-    // not_live, free: the retry still shows its price
+    // not_live, saved but the charge not yet read: Try again is never priced
     h.polled = undefined;
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview();
     opts = await approveOnce();
-    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: false, liveState: "not_live", message: "Shopify said no." } }));
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: false, liveState: "not_live", recommendationId: "r2", message: "Shopify said no." } }));
     expect(container.textContent).toContain("Shopify said no.");
-    expect(container.textContent).toContain("15 Peaks");
-    expect(container.textContent).not.toContain("No extra Peaks");
+    expect(btn("Try again")).toBeDefined();
+    expect(container.textContent).toContain("Trying again costs no Peaks.");
+    expect(container.textContent).not.toContain("15 Peaks");
+    expect(btn("Approve offer")).toBeUndefined();
     // completed: finished, card closes
     await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "completed" } }));
     expect(toast.success).toHaveBeenLastCalledWith("This offer has already finished.");
