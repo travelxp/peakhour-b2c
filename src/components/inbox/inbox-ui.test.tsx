@@ -187,6 +187,21 @@ describe("Settings: inbox emails", () => {
     for (const other of ["A shopper is waiting for a reply", "A new lead arrives", "A review of two stars or fewer"]) expect(h).not.toContain(other);
     expect(h).not.toContain("These emails go to owners and admins");
   });
+  it("★ONCE AREAS ARE IN USE AN ADMIN'S NOTE SAYS SETTINGS > TEAM DECIDES and which switches reach them; with no area in use it is the old note", () => {
+    try {
+      membersRead.value = { data: [{ userId: "u1", areas: ["sales"] }, { userId: "u2", areas: ["support"] }] };
+      const html = renderToStaticMarkup(<InboxAlertsCard role="admin" />);
+      expect(html).toContain("Settings › Team decides who is told about each kind");
+      expect(html).toContain("a new lead arrives");
+      expect(html).toContain("The others do nothing until you hold that area");
+      membersRead.value = { data: [{ userId: "u1", areas: [] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="admin" />)).toContain("These emails go to owners and admins");
+      membersRead.value = { data: [{ userId: "u1", areas: [] }, { userId: "u2", areas: ["support"] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="owner" />)).toContain("All of these switches reach you");
+    } finally {
+      membersRead.value = {};
+    }
+  });
   it("★A MEMBER LIST THAT COULD NOT BE READ SAYS SO, but a refetch that fails while a list is already held does not hide the switches behind a warning", () => {
     membersRead.value = { isError: true };
     try {

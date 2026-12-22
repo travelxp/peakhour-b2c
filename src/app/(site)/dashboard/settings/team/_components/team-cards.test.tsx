@@ -21,6 +21,17 @@ const answer = (over: Partial<TeamAreasAnswer["areas"][number]> = {}): TeamAreas
   defaultDailyAt: "09:00",
 } as never);
 
+describe("AreasCard time zone", () => {
+  it("★A ZONE THAT COULD NOT BE READ SAYS SO WITH A TRY AGAIN, not 'no zone is set'", () => {
+    const html = renderToStaticMarkup(<AreasCard areas={{ ...answer(), timeZone: null, timeZoneUnreadable: true } as never} failed={false} onRetry={noop} canEdit={false} busyAreas={new Set()} onTell={noop} />);
+    expect(html).toContain("We could not read your business time zone");
+    expect(html).toContain("Try again");
+    expect(html).not.toContain("No business time zone is set yet");
+    const none = renderToStaticMarkup(<AreasCard areas={{ ...answer(), timeZone: null } as never} failed={false} onRetry={noop} canEdit={false} busyAreas={new Set()} onTell={noop} />);
+    expect(none).toContain("No business time zone is set yet");
+  });
+});
+
 describe("AreasCard without a setting", () => {
   it("★CONTENT HAS NO ALERT TO TIME: an area the api sends no tell for gets no choice (and no words about how it is told)", () => {
     const base = answer() as unknown as { areas: Array<Record<string, unknown>> };

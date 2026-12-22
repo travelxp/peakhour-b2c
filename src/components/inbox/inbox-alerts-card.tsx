@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/providers/auth-provider";
 import { updateProfile } from "@/lib/auth";
 import { useOrgMembers } from "@/hooks/use-control-plane";
-import { INBOX_ALERTS_AREA_NOTE, INBOX_ALERTS_EDITOR_NOTE, INBOX_ALERTS_NOTE, alertSwitches, alertsForRole, alertsPatch, canSeeInboxAlerts, type InboxAlertKey } from "@/lib/inbox-alerts";
+import { INBOX_ALERTS_AREA_NOTE, INBOX_ALERTS_EDITOR_NOTE, INBOX_ALERTS_NOTE, alertSwitches, alertsForRole, alertsPatch, canSeeInboxAlerts, inboxAlertsTeamNote, reachingAlerts, type InboxAlertKey } from "@/lib/inbox-alerts";
 
 /**
  * Settings > Preferences: which inbox alert emails you get (Inbox phase 1). Personal, like the rest of that page: the switches are
@@ -21,9 +21,12 @@ export function InboxAlertsCard({ role }: { role: string | null }) {
   const { user, refreshUser } = useAuth();
   const [saving, setSaving] = useState<InboxAlertKey | null>(null);
   // Settings > Team: an editor is also emailed about the queues of the areas they hold, so those switches are theirs too. Read only for an editor; owners and admins already see all four.
-  const members = useOrgMembers({ enabled: role === "editor" });
+  const members = useOrgMembers({ enabled: role === "editor" || canSeeInboxAlerts(role) });
   const myAreas = (members.data ?? []).find((m) => m.userId === user?._id)?.areas ?? [];
   const visible = alertsForRole(role, myAreas);
+  // ★areas in use: an owner's or admin's note says Settings > Team decides, and which of these switches reach them (read from the same member list)
+  const areasInUse = (members.data ?? []).some((m) => (m.areas?.length ?? 0) > 0);
+  const teamNote = canSeeInboxAlerts(role) && members.data && areasInUse ? inboxAlertsTeamNote(reachingAlerts(role, myAreas, areasInUse)) : null;
   // an editor's area switches depend on the member list: say so while it loads, and when it cannot be read, instead of showing a shorter list as if it were the whole one
   const areasPending = role === "editor" && members.isLoading;
   const areasFailed = role === "editor" && members.isError && !members.data;
@@ -78,7 +81,7 @@ export function InboxAlertsCard({ role }: { role: string | null }) {
             <Button type="button" size="sm" variant="outline" onClick={() => void members.refetch()}>Try again</Button>
           </p>
         )}
-        <p className="text-xs text-muted-foreground">{canSeeInboxAlerts(role) ? INBOX_ALERTS_NOTE : visible.length > 1 ? INBOX_ALERTS_AREA_NOTE : INBOX_ALERTS_EDITOR_NOTE}</p>
+        <p className="text-xs text-muted-foreground">{canSeeInboxAlerts(role) ? (teamNote ?? INBOX_ALERTS_NOTE) : visible.length > 1 ? INBOX_ALERTS_AREA_NOTE : INBOX_ALERTS_EDITOR_NOTE}</p>
       </CardContent>
     </Card>
   );

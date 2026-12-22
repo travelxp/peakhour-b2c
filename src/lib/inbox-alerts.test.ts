@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { INBOX_ALERTS, alertIsOn, alertSwitches, alertsForRole, alertsPatch, canSeeAssignedAlert, canSeeInboxAlerts } from "@/lib/inbox-alerts";
+import { INBOX_ALERTS, alertIsOn, alertSwitches, alertsForRole, alertsPatch, canSeeAssignedAlert, canSeeInboxAlerts, inboxAlertsTeamNote, reachingAlerts } from "@/lib/inbox-alerts";
 
 describe("the inbox alert switches", () => {
   it("absent means ON: a person nobody migrated has all four", () => {
@@ -52,5 +52,20 @@ describe("the inbox alert switches", () => {
   it("the copy names no retired product and promises nothing it cannot keep", () => {
     const text = JSON.stringify(INBOX_ALERTS);
     expect(text).not.toMatch(/Peaks|Lens|Growth Council|always|never/i);
+  });
+});
+
+describe("which switches reach an owner or admin once areas are in use", () => {
+  it("the owner, the Owner area and an admin with no area hear everything; an admin with one area hears that queue (and assigned); with no area in use every switch is live", () => {
+    expect(reachingAlerts("owner", ["support"], true)).toHaveLength(4);
+    expect(reachingAlerts("admin", [], true)).toHaveLength(4);
+    expect(reachingAlerts("admin", ["owner"], true)).toHaveLength(4);
+    expect([...reachingAlerts("admin", ["sales"], true)].sort()).toEqual(["assigned", "newLead"]);
+    expect(reachingAlerts("admin", ["sales"], false)).toHaveLength(4);
+    expect(reachingAlerts("viewer", ["sales"], true)).toEqual([]);
+  });
+  it("the note names what reaches them", () => {
+    expect(inboxAlertsTeamNote(["newLead", "assigned"])).toContain("a new lead arrives; a conversation is assigned to me");
+    expect(inboxAlertsTeamNote(["newLead", "assigned", "needsHuman", "badReview"])).toContain("All of these switches reach you");
   });
 });

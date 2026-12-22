@@ -30,6 +30,24 @@ export const INBOX_ALERTS_EDITOR_NOTE = "We email you when a teammate assigns a 
 /** What a member who looks after an area reads under their switches (Settings > Team decides the areas and when each is told). */
 export const INBOX_ALERTS_AREA_NOTE = "We email you when a conversation is assigned to you, and about the queues of the areas you look after. Your team chooses the areas, and when each is told, in Settings > Team.";
 
+/**
+ * ★ONCE AREAS ARE IN USE, Settings > Team decides who is told about each kind of alert, so an owner's or admin's four switches are not all live: only the kinds that reach them do (the org owner and anyone in the Owner area, or an admin who holds no area, hear every queue; an admin who holds only Support or Sales hears that queue). Pure.
+ * `inUse` is whether any member holds an area. Returns the keys of the switches that reach this person.
+ */
+export function reachingAlerts(role: string | null | undefined, areas: readonly string[], inUse: boolean): InboxAlertKey[] {
+  const all = alertsForRole(role, areas).map((a) => a.key);
+  if (!canSeeInboxAlerts(role) || !inUse || role === "owner" || areas.length === 0 || areas.includes("owner")) return all;
+  return alertsForRole("editor", areas).map((a) => a.key);
+}
+
+/** The line under an owner's or admin's switches once areas are in use: who decides, and which switches reach this person. */
+export function inboxAlertsTeamNote(reaching: readonly InboxAlertKey[]): string {
+  const live = INBOX_ALERTS.filter((a) => reaching.includes(a.key));
+  const every = live.length === INBOX_ALERTS.length;
+  const names = live.map((a) => a.label.charAt(0).toLowerCase() + a.label.slice(1));
+  return `Settings › Team decides who is told about each kind. ${every ? "All of these switches reach you." : `These switches reach you: ${names.join("; ")}. The others do nothing until you hold that area.`} If many arrive in an hour we send one email that says several things are waiting.`;
+}
+
 /** Whether an alert is on for a person: anything but an explicit `false`. */
 export function alertIsOn(prefs: InboxAlertPrefs | null | undefined, key: InboxAlertKey): boolean {
   return prefs?.[key] !== false;

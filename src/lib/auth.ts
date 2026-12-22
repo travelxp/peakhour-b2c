@@ -345,6 +345,8 @@ export interface TeamAreasAnswer {
   owner: { userId: string; name: string } | null;
   /** The business time zone a daily summary keeps; null when the business has none (India time then). */
   timeZone: string | null;
+  /** The business zone could not be read (a failed read or a name the runtime does not know): said so, with a retry, never "no zone set". */
+  timeZoneUnreadable?: true;
   defaultDailyAt: string;
 }
 

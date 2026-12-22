@@ -1,5 +1,6 @@
 "use client";
 
+import { needsYouKey } from "@/hooks/use-needs-you";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, UserPlus } from "lucide-react";
@@ -99,14 +100,21 @@ export default function TeamPage() {
     const seq = ++loadSeq.current;
     const [m, a, i] = await Promise.allSettled([getTeamMembers(), getTeamAreas(), isAdmin ? getPendingInvites() : Promise.resolve({ invites: [] as PendingInvite[] })]);
     if (seq !== loadSeq.current) return seq; // a newer read started meanwhile: its answer is the one to show
-    if (m.status === "fulfilled") setMembers(m.value.members.map((x) => (pendingAreas.current.has(busyKey(orgId, x.userId)) ? { ...x, areas: pendingAreas.current.get(busyKey(orgId, x.userId)) } : x)));
-    setMembersFailed(m.status === "rejected");
-    if (a.status === "fulfilled") setAreas({ ...a.value, areas: a.value.areas.map((r) => (pendingTell.current.has(busyKey(orgId, r.area)) ? { ...r, tell: pendingTell.current.get(busyKey(orgId, r.area)) } : r)) });
-    setAreasFailed(a.status === "rejected");
-    if (i.status === "fulfilled") setInvites(i.value.invites);
-    setInvitesFailed(i.status === "rejected");
-    shownSeq.current = Math.max(shownSeq.current, seq);
-    settle();
+    // ★THE APPLY STEP CANNOT STRAND A WAITER: whatever throws while the answer is put on screen, the read still counts as shown and the people waiting for it are let go
+    try {
+      if (m.status === "fulfilled") setMembers(m.value.members.map((x) => (pendingAreas.current.has(busyKey(orgId, x.userId)) ? { ...x, areas: pendingAreas.current.get(busyKey(orgId, x.userId)) } : x)));
+      setMembersFailed(m.status === "rejected");
+      if (a.status === "fulfilled") setAreas({ ...a.value, areas: a.value.areas.map((r) => (pendingTell.current.has(busyKey(orgId, r.area)) ? { ...r, tell: pendingTell.current.get(busyKey(orgId, r.area)) } : r)) });
+      setAreasFailed(a.status === "rejected");
+      if (i.status === "fulfilled") setInvites(i.value.invites);
+      setInvitesFailed(i.status === "rejected");
+    } catch {
+      // an answer that cannot be put on screen is a read that failed: say so, never leave the page on the old list as if it were fresh
+      setMembersFailed(true);
+    } finally {
+      shownSeq.current = Math.max(shownSeq.current, seq);
+      settle();
+    }
     return seq;
   }, [isAdmin, orgId]);
 
@@ -155,8 +163,19 @@ export default function TeamPage() {
     void load();
   }, [load, orgId]);
 
+  // ★leaving the page lets every waiter go (nothing will be shown for them any more)
+  useEffect(
+    () => () => {
+      const waiting = waiters.current;
+      waiters.current = [];
+      for (const w of waiting) w.resolve();
+    },
+    [],
+  );
+
   // other screens (Comments' "Assigned to") read the same member list from the query cache
-  const refreshShared = () => qc.invalidateQueries({ queryKey: [CONTROL_PLANE_MEMBERS_KEY] });
+  // ★a change of areas, role or telling also changes what Needs you shows each person (their queues), so it is read again too (one invalidation: both keys)
+  const refreshShared = () => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === CONTROL_PLANE_MEMBERS_KEY || q.queryKey[0] === needsYouKey(undefined)[0] });
 
   const run = async (userId: string, what: string, act: () => Promise<unknown>, done?: string, undo?: () => void, settleFirst?: () => void) => {
     const startedIn = orgId;
@@ -197,7 +216,7 @@ export default function TeamPage() {
     let before: MemberArea[] | undefined;
     pendingAreas.current.set(key, next);
     setMembers((cur) => cur?.map((m) => (m.userId === userId ? ((before ??= m.areas), { ...m, areas: next }) : m)) ?? cur);
-    // ★a read starts AT ONCE (it carries this choice), so the saves of other people that wait for a shown read are released now, not when this save is answered
+    // ★KEPT, not dropped: the pending overlay keeps the screen right, but a person waiting on a read that a later choice superseded is freed only by a read that is SHOWN, and without this one that is the moment THIS save is answered (a hanging save would hold them)
     void shown(loadRef.current());
     return run(
       userId,
@@ -234,6 +253,7 @@ export default function TeamPage() {
     } finally {
       pendingTell.current.delete(key);
       await followUp(startedIn);
+      void refreshShared();
       if (orgNow.current === startedIn) {
         setBusyAreas((cur) => {
           const next = new Set(cur);

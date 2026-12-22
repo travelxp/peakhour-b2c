@@ -93,7 +93,11 @@ export function AreasCard({ areas, failed, onRetry, canEdit, busyAreas, onTell }
             </ul>
             <p className="mt-3 text-xs text-muted-foreground">
               {AREAS_FALLBACK_LINE} Times are in {zoneLabel(areas.timeZone ?? SUMMARY_FALLBACK_ZONE)}.
-              {areas.timeZone ? null : <> No business time zone is set yet, so this stands in for it. <Link href="/dashboard/settings" className="underline underline-offset-2">Pick your business time zone in Settings › General</Link>.</>}
+              {areas.timeZone ? null : areas.timeZoneUnreadable ? (
+                <> We could not read your business time zone, so this stands in for it. <button type="button" className="underline underline-offset-2" onClick={onRetry}>Try again</button></>
+              ) : (
+                <> No business time zone is set yet, so this stands in for it. <Link href="/dashboard/settings" className="underline underline-offset-2">Pick your business time zone in Settings › General</Link>.</>
+              )}
             </p>
           </>
         )}

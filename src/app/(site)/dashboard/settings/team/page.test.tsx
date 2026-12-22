@@ -275,6 +275,29 @@ describe("Settings > Team page", () => {
     expect(host.textContent).toContain("Joseph");
   });
 
+  it("★A SAVE ALSO REFRESHES NEEDS YOU AND THE SHARED MEMBER LIST: one invalidation whose predicate takes both keys and nothing else", async () => {
+    getTeamMembers.mockResolvedValue({ members: [asha, member("m1", "Joseph", [])] });
+    await act(async () => root.render(<Page />));
+    await flush();
+    invalidate.mockClear();
+    await act(async () => chip("Areas of Joseph", "Sales").click());
+    await flush();
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    const pred = (invalidate.mock.calls[0] as unknown as [{ predicate: (q: { queryKey: unknown[] }) => boolean }])[0].predicate;
+    expect(pred({ queryKey: ["needs-you", "b1"] })).toBe(true);
+    expect(pred({ queryKey: ["something-else"] })).toBe(false);
+  });
+
+  it("★AN ANSWER THAT CANNOT BE PUT ON SCREEN STILL FREES THE PERSON WAITING FOR IT: the read counts as shown, the page says it could not refresh, nobody stays busy", async () => {
+    getTeamMembers.mockResolvedValueOnce({ members: [asha, member("m1", "Joseph", [])] }).mockResolvedValue({}); // no members list: applying it throws
+    await act(async () => root.render(<Page />));
+    await flush();
+    await act(async () => chip("Areas of Joseph", "Sales").click());
+    await flush();
+    expect(chip("Areas of Joseph", "Sales").disabled).toBe(false);
+    expect(host.textContent).toContain("Could not refresh the list");
+  });
+
   it("★WHEN THE ORGANIZATION GOES AWAY NOBODY KEEPS WAITING FOR A READ: a save whose reads never come is let go (it finishes), not left waiting for a read that can never come", async () => {
     const hang = () => new Promise<never>(() => undefined);
     getTeamMembers.mockResolvedValueOnce({ members: [asha, member("m1", "Joseph", []), member("m2", "Priya", [])] });

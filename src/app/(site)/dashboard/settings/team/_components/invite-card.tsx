@@ -27,10 +27,10 @@ export interface InviteCardProps {
   emailId: string;
 }
 
-/** Settings > Team, Invite someone: email, role (Member to start), area or areas (more than one allowed); pending invites with Send again. */
 /** The one word for a send in progress, on both buttons. */
 const SENDING = "Sending…";
 
+/** Settings > Team, Invite someone: email, role (Member to start), area or areas (more than one allowed); pending invites with Send again. */
 export function InviteCard({ invites, invitesFailed, onRetry, onInvite, onResend, onRevoke, resending, formatDate, emailId }: InviteCardProps) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("editor");
