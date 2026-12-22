@@ -111,6 +111,11 @@ describe("CAMPNEW facts: fee notes, ship-by and audience size", () => {
     expect(reachWords({ kind: "unsupported" })).toBe("size known after start");
     expect(reachWords({ kind: "below_floor" })).toBe("too small for the channel to count");
     expect(audienceLine({ id: "a", name: "A", reads: [] })).toBe("A: size known after start.");
+    // ★round 9 (A8): Meta is named by the apps that are ON
+    const meta = { id: "a", name: "Past buyers", reads: [{ channel: "meta", reach: { kind: "count", value: 5400 } }] } as never;
+    expect(audienceLine(meta, ["instagram", "google_search"])).toMatch(/^Past buyers: Instagram about 5,400/);
+    expect(audienceLine(meta, ["instagram", "google_search"])).not.toContain("Facebook");
+    expect(audienceLine(meta, ["instagram", "facebook"])).toContain("Instagram and Facebook");
   });
 });
 

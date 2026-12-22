@@ -6,8 +6,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace:
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1", currency: "INR" }, orgs: [{ _id: "o1", role: "owner" }] }) }));
 
-const insightItems = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
-vi.mock("@/hooks/use-creative-insights", () => ({ useCreativeInsights: () => ({ items: insightItems.current, isError: false, refetch: () => {} }) }));
+const insightItems = vi.hoisted(() => ({ current: {} as Record<string, unknown>, failed: false }));
+vi.mock("@/hooks/use-creative-insights", () => ({ useCreativeInsights: () => ({ items: insightItems.current, isError: insightItems.failed, refetch: () => {} }) }));
 
 const { GoalCard, BudgetCard, LandCard, OfferCard, WhereCard, WhoCard, AdsCard, describeSet, placesWords } = await import("./plan-sections");
 const { draftPlan } = await import("@/lib/api/campaign-plan");
@@ -39,6 +39,10 @@ describe("Goal card: the aim, the most, and the products", () => {
     expect(renderToStaticMarkup(<GoalCard plan={off} update={() => {}} guard={g} money={money} />)).toContain("cuts its daily budget back a step each week");
     const winBack = { ...plan, rebalance: false, brief: { ...plan.brief, goal: "win_back" as const } };
     expect(renderToStaticMarkup(<GoalCard plan={winBack} update={() => {}} guard={g} money={money} />)).toContain("cuts its daily budget back");
+  });
+  it("★round 9 (A11): what is and is not taken off is said even when the answer carries no basis figures", () => {
+    const h = renderToStaticMarkup(<GoalCard plan={plan} update={() => {}} guard={guard({ limitPerOrder: 500, aimPerOrder: 375, currency: "INR" })} money={money} />);
+    expect(h).toContain("Delivery cost is not recorded on your orders");
   });
   it("★a payment fee the merchant set is taken off and named; one not set says it is not taken off", () => {
     const withFee = guard({ limitPerOrder: 500, aimPerOrder: 375, currency: "INR", basis: { windowDays: 30, orders: 20, revenue: 43600, margin: 10000, uncostedShare: 0, averageOrder: 2180, costPerOrder: 1568, paymentFeePct: 2 } });
@@ -88,10 +92,14 @@ describe("Budget card: stock today", () => {
     expect(warns(calm)).toBe(warns(clean));
     expect(clean).toContain("pauses this campaign when a product has fewer than 5 days of stock left.");
   });
-  it("★the goal line names the products only from this plan's own stock read (none chosen, a failed read or the previous list's answer names nothing)", () => {
+  it("★the goal line names the products from this plan's own stock read; none chosen or a failed read names nothing; the kept answer of a re-read is shown DIMMED and marked, never blanked", () => {
     const g = (c: unknown) => renderToStaticMarkup(<GoalCard plan={{ ...plan, brief: { goal: "orders", text: "" } }} update={() => {}} guard={{ data: undefined, isPending: true, isError: false, refetch: () => {} }} money={money} cover={c as never} />);
     expect(g(cover([p("Festive hamper")]))).toContain("of Festive hamper");
-    expect(g(cover([p("Festive hamper")], { isPlaceholderData: true }))).not.toContain("Festive hamper");
+    expect(g(cover([p("Festive hamper")]))).not.toContain("data-stale");
+    const kept = g(cover([p("Festive hamper")], { isPlaceholderData: true }));
+    expect(kept).toContain("of Festive hamper");
+    expect(kept).toContain("data-stale");
+    expect(kept).toContain("opacity-60");
     expect(g(cover([p("Festive hamper")], { hasProducts: false }))).not.toContain("Festive hamper");
   });
   it("★a plan with no products says there is no stock to watch, not a calm stock line", () => {
@@ -103,6 +111,20 @@ describe("Budget card: stock today", () => {
     const h = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A")], { isError: true, data: undefined })} />);
     expect(h).toContain("your stock");
     expect(h).not.toContain("Today:");
+  });
+  it("★round 9 (A6): while the stock is read again the KEPT line stays, dimmed and marked (after save); it is never blanked to Reading", () => {
+    const h = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 41 })], { isPlaceholderData: true })} />);
+    expect(h).toContain("Today: 41 days of A");
+    expect(h).toContain("(after save)");
+    expect(h).toContain("data-stale");
+    expect(h).not.toContain("Reading your stock");
+  });
+  it("★round 9 (A7): the landing page's stock line is dimmed and marked while the stock is read again", () => {
+    const h = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} cover={cover([p("A")], { isPlaceholderData: true })} />);
+    expect(h).toContain("data-stale");
+    expect(h).toContain("(after save)");
+    const fresh = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} cover={cover([p("A")])} />);
+    expect(fresh).not.toContain("data-stale");
   });
   it("says it is reading while it reads", () => {
     const h = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A")], { isPending: true, data: undefined })} />);
@@ -205,6 +227,12 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     const withAud = renderToStaticMarkup(<BudgetCard plan={{ ...xmasPlan, audienceIds: ["a1"] }} update={() => {}} money={money} facts={facts(undefined, { isError: true })} />);
     expect(withAud).toContain("the delivery cut-off");
   });
+  it("★round 9 (A11): the first read says 'Reading', never nothing: the ship-by row and the audience sizes", () => {
+    const pending = facts(undefined, { isPending: true });
+    expect(renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={pending} />)).toContain("Reading the delivery cut-off");
+    const h = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={{ ...plan, audienceIds: ["a1"] }} update={() => {}} facts={pending} /></QueryClientProvider>);
+    expect(h).toContain("Reading the audience sizes");
+  });
   it("★a deleted audience is 'no longer in your library', not 'size known after save'", () => {
     const withAud = { ...plan, audienceIds: ["a1"] };
     const audiences = [{ id: "a1", name: "Old buyers", state: "not_found", reads: [] }];
@@ -280,6 +308,31 @@ describe("Ad card pill follows the policy check", () => {
     // ★round 8 (A10): the ad row names only the Meta apps that are on
     expect(h).not.toContain("Instagram and Facebook");
     insightItems.current = {};
+  });
+  it("★round 9 (A9): when the places could not be read the pill says Not checked, never Approved", () => {
+    insightItems.failed = true;
+    const h = render([ad("a", "allow")]);
+    insightItems.failed = false;
+    expect(h).toContain("Not checked");
+    expect(h).not.toContain(">Approved<");
+  });
+  it("★round 9 (A10): a place with NO apps field (an older api) is kept; one whose apps hold none that are on is dropped", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["growth-creatives", "approved-by-channel"], { creatives: [ad("x", "allow")] });
+    const bare = { placement: "facebook_feed", label: "old place", format: "single_image", shape: "1:1", headline: null, body: null, description: null, fits: true, issues: [] };
+    insightItems.current = { x: { placements: [bare, { ...bare, label: "other app", apps: ["instagram"] }], tired: { state: "unknown" } } };
+    const h = renderToStaticMarkup(<QueryClientProvider client={qc}><AdsCard plan={{ ...plan, apps: { facebook: { on: true } } as never }} /></QueryClientProvider>);
+    insightItems.current = {};
+    expect(h).toContain("old place");
+    expect(h).not.toContain("other app");
+  });
+  it("★round 9 (A11): a TikTok ad row says TikTok, not X", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["growth-creatives", "approved-by-channel"], { creatives: [{ ...ad("t", "allow"), platform: "tiktok" }] });
+    const h = renderToStaticMarkup(<QueryClientProvider client={qc}><AdsCard plan={{ ...plan, apps: { tiktok: { on: true } } as never }} /></QueryClientProvider>);
+    expect(h).toContain("Ad t");
+    expect(h).toContain("TikTok");
+    expect(h).not.toMatch(/<span class="block">X</);
   });
   it("★a warn reads 'Check' and a block reads 'Blocked' in red; only an allow reads 'Approved'", () => {
     const h = render([ad("w", "warn"), ad("b", "block"), ad("a", "allow")]);

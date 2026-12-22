@@ -7,7 +7,6 @@ import { AlertTriangle, Check, CircleHelp, X } from "lucide-react";
 import { ChannelLogo, ChannelLogoStack } from "@/components/console/channel-logo";
 import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
-import { channelName } from "@/lib/channel-catalogue";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input as SdkInput } from "@ui-sdk/react/input";
@@ -23,7 +22,7 @@ import {
   type CampaignPlan, type ConnectionMap, type PlanAppKey, type PlanCoverAnswer, type PlanFactsAnswer, type PreflightCheck, type ProfitGuardAnswer,
 } from "@/lib/api/campaign-plan";
 import { useCreativeInsights } from "@/hooks/use-creative-insights";
-import { CUT_BACK_LINE, audienceLine, coverLine, landingStock, runsPastShipBy, stockTrouble, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
+import { CUT_BACK_LINE, appName, audienceLine, metaAppsWords, coverLine, landingStock, runsPastShipBy, stockTrouble, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
 import { MetaPostRow } from "./meta-post-row";
@@ -71,13 +70,7 @@ interface SectionProps {
   money: (n: number) => string;
 }
 
-const APP_NAME: Record<PlanAppKey, string> = {
-  instagram: "Instagram", facebook: "Facebook", messenger: "Messenger", threads: "Threads", whatsapp_status: "WhatsApp Status",
-  google_search: "Google Search", google_shopping: "Google Shopping", youtube: "YouTube", linkedin: "LinkedIn", x: "X", tiktok: "TikTok",
-};
-export function appName(k: PlanAppKey): string {
-  return channelName(k) || APP_NAME[k];
-}
+export { appName };
 
 /** The plan's products and their stock (`GET /v1/growth/plans/:id/cover`), as the plan page reads it. `hasProducts` is false when the plan names none, so nothing was asked. */
 export interface CoverRead {
@@ -125,11 +118,7 @@ export interface GuardRead {
   refetch: () => void;
 }
 
-/** The Meta apps this plan is on, as the merchant knows them ("Instagram", "Instagram and Facebook"): the ad row names only the apps that are on. */
-export function metaAppsWords(onKeys: readonly string[]): string {
-  const on = (["instagram", "facebook", "messenger", "threads", "whatsapp_status"] as const).filter((k) => onKeys.includes(k));
-  return on.length > 0 ? listWords(on.map((k) => appName(k))) : "Instagram and Facebook";
-}
+export { metaAppsWords };
 
 /**
  * 1. Goal. The aim and the most to pay per order are the profit guard's numbers (CA-4), worked out from the store's own margin; with nothing to work them from it says so, never a made-up figure.
@@ -140,13 +129,15 @@ export function GoalCard({ plan, update, guard, money, cover }: Pick<SectionProp
   const [open, setOpen] = React.useState(() => typeof window !== "undefined" && window.location.hash === "#plan-goal");
   const goal = goalByKey(plan.brief.goal);
   // ★THE PRODUCTS' NAMES ONLY FROM THIS PLAN'S OWN READ (as the stock rows do): none chosen, a read that failed, or the previous list's answer kept while the new one loads names nothing.
-  const names = cover?.hasProducts && !cover.isPlaceholderData && !cover.isError ? productNames(cover.data) : [];
+  // ★A KEPT ANSWER IS SHOWN, DIMMED AND MARKED, WHILE A RE-READ RUNS (as the ship-by row does): it is never blanked on every save. The names are the last read's until this plan's own arrives.
+  const staleCover = !!cover?.isPlaceholderData;
+  const names = cover?.hasProducts && !cover.isError ? productNames(cover.data) : [];
   const words = limitWords(guard.data, money);
   // ★PRODUCT NAMES ONLY FOR AN ORDER GOAL: for any other goal the line is the brief the merchant wrote ("More visits: ..."), not a list of products it has no bearing on.
   const orderGoal = plan.brief.goal === "orders" || plan.brief.goal === "win_back";
   return (
     <PlanCard id="plan-goal" num={1} title="Goal and the most you will pay" right={<ActionButton size="sm" variant="ghost" aria-label="Change the goal" data-agent-free="" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Change</ActionButton>}>
-      <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} title={`More ${goal.result}${orderGoal && names.length > 0 ? ` of ${listWords(names)}` : plan.brief.text ? `: ${plan.brief.text}` : ""}`} note="Counted from your connected accounts" />
+      <div className={cn(staleCover && "opacity-60")} data-stale={staleCover ? "" : undefined}><PlanRow lead={<Check className="size-4 text-success" aria-hidden />} title={`More ${goal.result}${orderGoal && names.length > 0 ? ` of ${listWords(names)}` : plan.brief.text ? `: ${plan.brief.text}` : ""}`} note={staleCover ? "Counted from your connected accounts (updating the products)" : "Counted from your connected accounts"} /></div>
       {open && (
         <div role="group" aria-label="Goal" className="flex flex-wrap gap-2 px-4 py-3">
           {PLAN_GOALS.map((g) => (
@@ -161,7 +152,9 @@ export function GoalCard({ plan, update, guard, money, cover }: Pick<SectionProp
           <div className="space-y-0.5 text-sm">
             <p>{words.aim && <b className="text-base">{words.aim} </b>}<span className="text-muted-foreground">{words.most}</span></p>
             {(plan.brief.goal === "orders" || plan.brief.goal === "win_back") && <p className="text-micro text-muted-foreground">{CUT_BACK_LINE}</p>}
-            {guard.data?.basis && <p className="text-micro text-muted-foreground">Your average margin per order over the last {guard.data.basis.windowDays} days, from {guard.data.basis.orders} {guard.data.basis.orders === 1 ? "order" : "orders"}. {limitNotes(guard.data)}{guard.data.basis.uncostedShare > 0 ? ` ${Math.round(guard.data.basis.uncostedShare * 100)}% of those sales had no product cost recorded, so the real limit may be higher.` : ""}</p>}
+            {/* ★WHAT IS AND IS NOT TAKEN OFF IS SAID WHENEVER A LIMIT IS SHOWN, not only when the basis figures came with it */}
+            <p className="text-micro text-muted-foreground">{limitNotes(guard.data)}</p>
+            {guard.data?.basis && <p className="text-micro text-muted-foreground">Your average margin per order over the last {guard.data.basis.windowDays} days, from {guard.data.basis.orders} {guard.data.basis.orders === 1 ? "order" : "orders"}. {guard.data.basis.uncostedShare > 0 ? ` ${Math.round(guard.data.basis.uncostedShare * 100)}% of those sales had no product cost recorded, so the real limit may be higher.` : ""}</p>}
           </div>
         )}
       </div>
@@ -175,17 +168,20 @@ function StockRows({ plan, cover }: { plan: CampaignPlan; cover?: CoverRead }) {
   if (!cover.hasProducts) {
     return plan.stockGuard ? <PlanRow note="No products are chosen for this plan, so there is no stock to watch. Add them with + Product when you describe the campaign." /> : null;
   }
-  if (cover.isPending || cover.isPlaceholderData) return <PlanRow note="Reading your stock" />;
+  if (cover.isPending) return <PlanRow note="Reading your stock" />;
   if (cover.isError) return <div className="px-4 py-3"><ErrorState what="your stock" onRetry={cover.refetch} /></div>;
   const line = coverLine(cover.data);
   // ★A WARNING WHEN ANY PRODUCT IS OUT OF STOCK, NOT COUNTED, OR GONE FROM THE CATALOG: a green tick would say the stock is fine when the line says it is not.
   const trouble = stockTrouble(cover.data);
-  return line ? <PlanRow lead={trouble ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={line} /> : null;
+  // ★WHILE THE STOCK IS READ AGAIN (a save) the kept answer stays, dimmed and marked: it is never blanked to "Reading".
+  const stale = !!cover.isPlaceholderData;
+  return line ? <div className={cn(stale && "opacity-60")} data-stale={stale ? "" : undefined}><PlanRow lead={trouble ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={stale ? `${line} (after save)` : line} /></div> : null;
 }
 
 /** The occasion line under the dates: the day orders must be in by, or what is missing to say it. Nothing when the plan is near no occasion. */
 function ShipByRow({ plan, facts, stale = false }: { plan: CampaignPlan; facts?: FactsRead; /** The end day has an edit that is not saved: the cut-off was read for the SAVED plan. */ stale?: boolean }) {
-  if (!facts || facts.isPending) return null;
+  if (!facts) return null;
+  if (facts.isPending) return <PlanRow note="Reading the delivery cut-off" />;
   // ANY FAILED READ says the cut-off could not be read: a whole-answer failure hides the occasion too, so a plan near one must not look clear. (With audiences it is also said under their sizes.)
   if (facts.data?.shipByFailed || facts.isError) return <div className="px-4 py-3"><ErrorState what="the delivery cut-off" onRetry={facts.refetch} /></div>;
   const line = shipByLine(facts.data?.shipBy, plan.endDate);
@@ -320,6 +316,7 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
   const initial = sets.data
     ? [...plan.audienceIds, ...choosable.map((s) => s.id).filter((id) => !chosen.has(id))].slice(0, Math.max(WHO_SHOWN, plan.audienceIds.length))
     : [];
+  const onAppKeys = PLAN_APPS.filter((a) => plan.apps[a.key]?.on).map((a) => a.key as string);
   const [frozen, setFrozen] = React.useState<string[] | null>(null);
   const initialKey = initial.join(",");
   React.useEffect(() => { if (frozen === null && sets.data) setFrozen(initialKey ? initialKey.split(",") : []); }, [frozen, sets.data, initialKey]);
@@ -356,9 +353,10 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
             })}
           </ul>
         )}
+        {plan.audienceIds.length > 0 && facts?.isPending && <p className="text-sm text-muted-foreground">Reading the audience sizes</p>}
         {plan.audienceIds.length > 0 && facts && !facts.isPending && (facts.isError || facts.data?.audiencesFailed ? <ErrorState what="the audience sizes" onRetry={facts.refetch} /> : (
           <ul aria-label="How big the chosen audiences are" className="space-y-0.5 text-sm text-muted-foreground">
-            {(facts.data?.audiences ?? []).filter((a) => plan.audienceIds.includes(a.id)).map((a) => <li key={a.id}>{a.state === "not_found" ? `${listed.some((x) => x.id === a.id) ? nameOf(a.id) : a.name} is no longer in your audiences.` : audienceLine(a)}</li>)}
+            {(facts.data?.audiences ?? []).filter((a) => plan.audienceIds.includes(a.id)).map((a) => <li key={a.id}>{a.state === "not_found" ? `${listed.some((x) => x.id === a.id) ? nameOf(a.id) : a.name} is no longer in your audiences.` : audienceLine(a, onAppKeys)}</li>)}
             {/* a set chosen a moment ago has no entry until the plan is saved and read again: while that read runs it says so ("reading"), after it, its size is said to come, never left out */}
             {plan.audienceIds.filter((id) => !(facts.data?.audiences ?? []).some((a) => a.id === id)).map((id) => <li key={id}>{nameOf(id)}: {facts.isFetching || facts.isPlaceholderData ? "reading its size." : "size known after save."}</li>)}
           </ul>
@@ -369,6 +367,9 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
     </PlanCard>
   );
 }
+
+/** The ad row's platform name, for every platform an approved ad can carry. */
+const AD_PLATFORM_NAMES: Record<string, string> = { google_ads: "Google", linkedin: "LinkedIn", x: "X", tiktok: "TikTok" };
 
 /** What a creative shows in, in words: "Feed 1:1, Stories 9:16". Cut at the first four places. */
 export function placesWords(places: ReadonlyArray<{ label: string; shape: string | null }>): string {
@@ -394,9 +395,9 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
       ) : shown.map((c) => {
         // ★ONLY THE PLACES OF THE APPS THAT ARE ON (the api's sizes check says the same): a Facebook-only plan is not told an ad does not fit Instagram Stories.
         // ★THE API SAYS WHICH APPS EACH PLACE BELONGS TO: a place with none (or none that is on) is dropped, so Messenger and Threads places never show on a Facebook-only plan.
-        const places = insights.items[c.id]?.placements?.filter((p) => (p.apps ?? []).some((a) => onKeys.includes(a)));
+        const places = insights.items[c.id]?.placements?.filter((p) => p.apps === undefined || p.apps.some((a) => onKeys.includes(a)));
         const bad = (places ?? []).filter((p) => !p.fits);
-        const app = c.platform === "meta" ? metaAppsWords(onKeys) : c.platform === "google_ads" ? "Google" : c.platform === "linkedin" ? "LinkedIn" : "X";
+        const app = c.platform === "meta" ? metaAppsWords(onKeys) : (AD_PLATFORM_NAMES[c.platform] ?? c.platform);
         return (
           <PlanRow
             key={c.id}
@@ -407,7 +408,7 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
               {c.preflight?.decision === "allow" && <span className="block">Passed the policy check.</span>}
               {bad.length > 0 && <span className="block">Does not fit: {bad.slice(0, 2).map((p) => `${p.label}, ${(p.issues[0] ?? "does not fit").toLowerCase()}`).join("; ")}.</span>}
             </>}
-            action={c.preflight?.decision === "block" ? <StatusPill tone="crit">Blocked</StatusPill> : c.preflight && c.preflight.decision !== "allow" ? <StatusPill tone="high">Check</StatusPill> : bad.length > 0 ? <StatusPill tone="med">Check</StatusPill> : insights.isPending ? undefined : <StatusPill tone="ok">Approved</StatusPill>}
+            action={c.preflight?.decision === "block" ? <StatusPill tone="crit">Blocked</StatusPill> : c.preflight && c.preflight.decision !== "allow" ? <StatusPill tone="high">Check</StatusPill> : bad.length > 0 ? <StatusPill tone="med">Check</StatusPill> : insights.isError ? <StatusPill tone="med">Not checked</StatusPill> : insights.isPending ? undefined : <StatusPill tone="ok">Approved</StatusPill>}
           />
         );
       })}
@@ -435,11 +436,13 @@ export function OfferCard({ plan, update, offerCheck, checkStale = false }: Pick
 export function LandCard({ plan, update, cover, landingCheck, checkStale = false }: Pick<SectionProps, "plan" | "update"> & { cover?: CoverRead; landingCheck?: PreflightCheck; checkStale?: boolean }) {
   const ok = /^https:\/\/[^\s/]+\.[^\s]+$/i.test(plan.landingUrl.trim());
   const stock = cover?.hasProducts && !cover.isPending && !cover.isError ? landingStock(cover.data) : null;
+  // ★A KEPT ANSWER FROM BEFORE THE SAVE IS DIMMED AND MARKED, never shown at full strength while the stock is read again
+  const stockStale = !!cover?.isPlaceholderData;
   return (
     <PlanCard id="plan-landing" num={7} title="Where people land">
       {landingCheck && <CheckRow check={landingCheck} stale={checkStale} />}
       <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} note="Every ad link is tagged with where it came from (the channel and the ad), so an order can be traced back to the ad that brought it. A tag already on your page address is kept." />
-      {stock && <PlanRow lead={stock.state === "ok" ? <Check className="size-4 text-success" aria-hidden /> : <AlertTriangle className={cn("size-4", stock.state === "out" ? "text-destructive" : "text-warning")} aria-hidden />} title={stock.text} note={stock.state === "ok" ? "Every product in this plan is counted and in stock." : stock.state === "out" ? "An ad for it would send shoppers to a product they cannot buy." : "Peakhour cannot say these products are in stock."} />}
+      {stock && <div className={cn(stockStale && "opacity-60")} data-stale={stockStale ? "" : undefined}><PlanRow lead={stock.state === "ok" ? <Check className="size-4 text-success" aria-hidden /> : <AlertTriangle className={cn("size-4", stock.state === "out" ? "text-destructive" : "text-warning")} aria-hidden />} title={stockStale ? `${stock.text} (after save)` : stock.text} note={stock.state === "ok" ? "Every product in this plan is counted and in stock." : stock.state === "out" ? "An ad for it would send shoppers to a product they cannot buy." : "Peakhour cannot say these products are in stock."} /></div>}
       <div className="space-y-1 px-4 py-3 text-sm">
         <Field className="block space-y-1">
           <FieldLabel className="font-medium">Page address</FieldLabel>
