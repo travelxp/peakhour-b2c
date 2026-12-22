@@ -91,6 +91,9 @@ describe("rowDetail: one sync shape (A3-8, A3-9, A3-10)", () => {
   it("orders have their own read time", () => {
     expect(rowDetail({ ...live, syncState: { lastOkAt: "2026-12-20", ordersOkAt: "2026-12-22" } }, fmt)).toBe("synced on 2026-12-20 · orders read on 2026-12-22");
   });
+  it("a failed orders pass is shown beside the orders read time", () => {
+    expect(rowDetail({ ...live, syncState: { lastOkAt: "2026-12-20", ordersOkAt: "2026-12-20", ordersFailedAt: "2026-12-22", ordersError: "2 of 9 orders could not be saved" } }, fmt)).toBe("synced on 2026-12-20 · orders read on 2026-12-20 · orders: last try failed on 2026-12-22 (2 of 9 orders could not be saved)");
+  });
   it("no failure, no word about one", () => {
     expect(rowDetail(live, fmt)).toBe("synced on 2026-12-20");
   });

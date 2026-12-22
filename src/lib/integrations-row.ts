@@ -12,6 +12,9 @@ export interface SyncState {
   lastError?: string;
   /** Shopify: when the orders were last read in full. */
   ordersOkAt?: string;
+  /** Shopify: an orders pass that failed and has not been answered by a later orders read. */
+  ordersFailedAt?: string;
+  ordersError?: string;
 }
 
 /**
@@ -28,7 +31,8 @@ export function syncWords(row: Pick<RowInput, "lastSyncAt" | "syncState">, forma
   } else if (ok) {
     parts.push(`synced ${formatSynced(ok)}`);
   }
-  if (s?.ordersOkAt) parts.push(`orders read ${formatSynced(s.ordersOkAt)}`);
+  if (s?.ordersFailedAt) parts.push(`${s.ordersOkAt ? `orders read ${formatSynced(s.ordersOkAt)} · ` : ""}orders: last try failed ${formatSynced(s.ordersFailedAt)}${s.ordersError ? ` (${s.ordersError})` : ""}`);
+  else if (s?.ordersOkAt) parts.push(`orders read ${formatSynced(s.ordersOkAt)}`);
   return parts;
 }
 
