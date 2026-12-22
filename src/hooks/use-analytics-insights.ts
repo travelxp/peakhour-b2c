@@ -63,6 +63,8 @@ export interface Ga4Compare {
   windowDays: number;
   /** The window before, when `available`. */
   funnel?: { sessions: number; totalUsers: number; engagedSessions: number; engagementRatePct: number; conversions: number };
+  /** Sessions per channel in the window before. Absent on an api that predates it: callers show no change figure then, never zero. */
+  channels?: Array<{ channel: string; sessions: number }>;
   reason?: "no_earlier_data" | "read_failed";
 }
 export interface AnalyticsInsightsResponse {

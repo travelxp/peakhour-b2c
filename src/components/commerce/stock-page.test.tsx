@@ -78,6 +78,9 @@ describe("Stock page (STOCK30)", () => {
     expect(alert).toContain("Couldn't read stock for 25 products");
     expect(alert).toContain("unknown, not zero");
     expect(alert).toContain("Canvas tote, Zip hoodie, and 23 more");
+    // the banner carries its own Try again, which reads the stock again
+    await act(async () => { btn("Try again")?.click(); });
+    expect(h.inv.refetch).toHaveBeenCalledTimes(1);
   });
 
   it("Not now sets the suggestion aside; a set-aside product leaves the restock plan until shown again", async () => {

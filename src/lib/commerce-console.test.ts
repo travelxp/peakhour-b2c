@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   consolePriceOf,
+  needsYouBreakdown,
   coverWords,
   filterProducts,
   filterPromos,
@@ -160,5 +161,14 @@ describe("promos", () => {
   it("never prints 0% for nothing sent", () => {
     expect(rateOf(0, 0)).toBe("?");
     expect(rateOf(97, 100)).toBe("97%");
+  });
+});
+
+describe("the Commerce Needs you header", () => {
+  const price = new Set(["margin_protect"]);
+  it("counts by kind, leaves out a kind with none, and says so when nothing waits", () => {
+    expect(needsYouBreakdown([{ type: "margin_protect" }, { type: "margin_protect" }, { type: "restock" }], price, 4)).toBe("2 price tests · 1 stock or listing job · 4 reviews");
+    expect(needsYouBreakdown([], price, 1)).toBe("1 review");
+    expect(needsYouBreakdown([], price, 0)).toBe("Nothing waiting");
   });
 });

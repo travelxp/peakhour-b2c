@@ -27,7 +27,7 @@ import { useReviewsList } from "@/hooks/use-commerce-reputation";
 import { useWaOverview } from "@/hooks/use-wa-marketing";
 import { agentLabel } from "@/lib/commerce-agents";
 import { statusMeta } from "@/lib/commerce-action-status";
-import { listingBand } from "@/lib/commerce-console";
+import { listingBand, needsYouBreakdown } from "@/lib/commerce-console";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 
@@ -79,7 +79,8 @@ function NeedsYouCard() {
   const items = (recs.data?.items ?? []).filter((r) => !offerIds.has(r.id));
   const waiting = reviews.data?.items.length ?? 0;
 
-  const summary = recs.isError ? "?" : `${recs.data?.total ?? 0} to decide${waiting ? ` · ${waiting} ${waiting === 1 ? "review" : "reviews"}` : ""}`;
+  // by kind, as drawn; offer ideas are one line below and not counted here
+  const summary = recs.isError ? "?" : needsYouBreakdown(items, PRICE_TYPES, waiting);
 
   return (
     <section data-slot="needs-you-list" className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">

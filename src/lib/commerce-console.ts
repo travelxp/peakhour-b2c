@@ -211,3 +211,15 @@ export function productsCsv(rows: readonly CatalogItem[], money: (minor: number 
   const body = rows.map((r) => [r.title || "Untitled product", `${listingPct(r.health.qualityScore)}%`, r.health.issues.join("; "), money(r.priceMinor, r.currency), r.status].map(cell).join(","));
   return [head, ...body].join("\n");
 }
+
+/**
+ * The Needs you header on Commerce: what is waiting, by kind ("2 price tests · 3 stock or listing jobs · 4 reviews"), each kind only when there is one.
+ * The api's recommendation types only separate price work from the rest, so the rest is said as "stock or listing", not guessed into restocks.
+ */
+export function needsYouBreakdown(items: ReadonlyArray<{ type: string }>, priceTypes: ReadonlySet<string>, reviews: number): string {
+  const price = items.filter((r) => priceTypes.has(r.type)).length;
+  const other = items.length - price;
+  const part = (n: number, one: string, many: string) => (n > 0 ? `${n} ${n === 1 ? one : many}` : null);
+  const parts = [part(price, "price test", "price tests"), part(other, "stock or listing job", "stock or listing jobs"), part(reviews, "review", "reviews")].filter((x): x is string => x !== null);
+  return parts.length ? parts.join(" · ") : "Nothing waiting";
+}

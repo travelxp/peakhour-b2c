@@ -241,7 +241,19 @@ export function postVisits(ga: { connected: boolean; pending?: boolean; channels
   if (failed || !ga) return { na: "Couldn't read site visits" };
   if (!ga.connected) return { na: "Connect Google Analytics to count visits from your posts" };
   if (ga.pending || !ga.channels) return { na: "Google Analytics is still reading your site" };
-  return { value: ga.channels.filter((c) => /organic social/i.test(c.channel)).reduce((t, c) => t + c.sessions, 0) };
+  return { value: organicSocialSessions(ga.channels) };
+}
+
+const organicSocialSessions = (channels: ReadonlyArray<{ channel: string; sessions: number }>): number => channels.filter((c) => /organic social/i.test(c.channel)).reduce((t, c) => t + c.sessions, 0);
+
+/**
+ * Organic Social sessions in the window BEFORE the one shown, for the Site visits tile's change figure.
+ * null (so no figure, never a zero) when the comparison was not asked for, is not available, or an older api did not send its channels.
+ */
+export function postVisitsPrior(ga: { compare?: { available: boolean; channels?: Array<{ channel: string; sessions: number }> } } | undefined): number | null {
+  const c = ga?.compare;
+  if (!c || !c.available || !c.channels) return null;
+  return organicSocialSessions(c.channels);
 }
 
 export const SETUP_COPY: Record<HomeSetupWire["steps"][number]["key"], { title: string; text: string; button: string; href: string }> = {

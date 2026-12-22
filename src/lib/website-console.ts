@@ -240,3 +240,13 @@ export function effectiveSearch(raw: string): string {
   const t = clampSearch(raw).trim();
   return t.length >= WEB_PAGES_SEARCH_MIN ? t : "";
 }
+
+/**
+ * The "What to do next" header line: "3 to do · about +640 clicks a month in all". The clicks are the sum of each action's own estimate
+ * and are left out when no action has one (never "+0"). Null when there is nothing to do.
+ */
+export function actionsSummary(actions: ReadonlyArray<{ estMonthlyClicks: number }>, fmt: (n: number) => string = String): string | null {
+  if (actions.length === 0) return null;
+  const clicks = actions.reduce((t, a) => t + (a.estMonthlyClicks > 0 ? a.estMonthlyClicks : 0), 0);
+  return `${fmt(actions.length)} to do${clicks > 0 ? ` · about +${fmt(clicks)} clicks a month in all` : ""}`;
+}
