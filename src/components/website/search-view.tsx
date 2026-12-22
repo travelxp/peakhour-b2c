@@ -22,7 +22,7 @@ import { useLocale } from "@/hooks/use-locale";
 import { describeActionPage, stripUnsafeText } from "@/lib/search-action-page";
 import { BreakdownTable } from "@/components/console/breakdown-table";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
-import { chooseGscSiteBody, clickRatePct, SEARCH_WINDOWS, searchWindow, snapApiWindow, syncedWords } from "@/lib/website-console";
+import { chooseGscSiteBody, SEARCH_WINDOWS, searchWindow, snapApiWindow, syncedWords } from "@/lib/website-console";
 import { useSetAskEntityIds } from "@/providers/ask-context-provider";
 
 interface ConnectionStatus {
@@ -192,13 +192,22 @@ export function SearchView() {
     onError: (e: Error) => toast.error(e.message ?? "Could not choose that site"),
   });
   // Done leaves the suggestion off the list for 90 days (the api keeps it per business); the toast offers the way back for a mistaken press.
+  // The site is captured in the variables when Done is pressed and sent again on undo, so an undo after the property picker moved still reaches the same row (the api resolves the property too).
   const doneMut = useMutation({
-    mutationFn: ({ query, undo }: { query: string; undo?: boolean }) => api.post(undo ? "/v1/content/search-insights/undo-done" : "/v1/content/search-insights/done", { query, siteUrl: insightsQ.data?.siteUrl ?? property }),
+    mutationFn: ({ query, siteUrl, undo }: { query: string; siteUrl?: string; undo?: boolean }) => api.post(undo ? "/v1/content/search-insights/undo-done" : "/v1/content/search-insights/done", { query, siteUrl }),
     onSuccess: (_r, v) => {
       void qc.invalidateQueries({ queryKey: ["search-insights"] });
-      if (!v.undo) toast.success("Marked done.", { action: { label: "Undo", onClick: () => doneMut.mutate({ query: v.query, undo: true }) } });
+      void qc.invalidateQueries({ queryKey: ["search-insights-done"] });
+      if (!v.undo) toast.success("Marked done.", { action: { label: "Undo", onClick: () => doneMut.mutate({ query: v.query, siteUrl: v.siteUrl, undo: true }) } });
     },
     onError: (e: Error) => toast.error(e.message ?? "Could not save that. Try again."),
+  });
+  const [showDone, setShowDone] = useState(false);
+  const doneListQ = useQuery({
+    queryKey: ["search-insights-done", property ?? "default"],
+    queryFn: () => api.get<{ items: Array<{ query: string; headline: string; doneAt: string }> }>(`/v1/content/search-insights/done${property ? `?siteUrl=${encodeURIComponent(property)}` : ""}`),
+    enabled: working && showDone,
+    refetchOnWindowFocus: false,
   });
   useSetAskEntityIds({ siteUrl: insightsQ.data?.siteUrl ?? property });
 
@@ -285,8 +294,29 @@ export function SearchView() {
           {data.actions.length === 0 ? (
             <p className="text-sm text-muted-foreground">No actions right now. Once your pages gather enough search impressions, the highest-impact things to do appear here.</p>
           ) : (
-            <ul className="flex flex-col divide-y">{data.actions.map((a, i) => <ActionRow key={`${a.query}-${i}`} n={i + 1} a={a} property={data.siteUrl ?? property} donePending={doneMut.isPending} onDone={() => doneMut.mutate({ query: a.query })} />)}</ul>
+            <ul className="flex flex-col divide-y">{data.actions.map((a, i) => <ActionRow key={`${a.query}-${i}`} n={i + 1} a={a} property={data.siteUrl ?? property} donePending={doneMut.isPending} onDone={() => doneMut.mutate({ query: a.query, siteUrl: data.siteUrl ?? property })} />)}</ul>
           )}
+          {data.doneCount === null ? (
+            <p className="text-sm text-muted-foreground">Couldn&apos;t read what you marked done, so every suggestion is listed. <button type="button" className="underline" onClick={() => void insightsQ.refetch()}>Try again</button></p>
+          ) : (data.doneCount ?? 0) > 0 ? (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-sm text-muted-foreground">{data.doneCount} marked done · <button type="button" className="underline" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>{showDone ? "Hide them" : "Show them"}</button></p>
+              {showDone ? (
+                doneListQ.isPending ? <p className="text-sm text-muted-foreground">Reading…</p>
+                : doneListQ.isError ? <ErrorState what="what you marked done" onRetry={() => void doneListQ.refetch()} />
+                : (
+                  <ul className="flex flex-col divide-y text-sm">
+                    {doneListQ.data.items.map((i) => (
+                      <li key={i.query} className="flex items-center justify-between gap-3 py-1.5">
+                        <span className="min-w-0 break-words">{i.headline || i.query}</span>
+                        <Button size="sm" variant="outline" disabled={doneMut.isPending} onClick={() => doneMut.mutate({ query: i.query, siteUrl: data.siteUrl ?? property, undo: true })}>Put back</Button>
+                      </li>
+                    ))}
+                  </ul>
+                )
+              ) : null}
+            </div>
+          ) : null}
           {data.locked > 0 ? <p className="text-micro text-muted-foreground"><b>{data.locked} more</b> ranked actions are ready on the Content subscription. <Link className="underline" href="/dashboard/settings/billing">See subscriptions</Link></p> : null}
         </ListCard>
 

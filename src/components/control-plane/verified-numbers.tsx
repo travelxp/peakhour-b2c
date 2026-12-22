@@ -65,6 +65,7 @@ import {
   useRevokeContact,
   useVerifyContact,
 } from "@/hooks/use-control-plane";
+import { useLocale } from "@/hooks/use-locale";
 import { useBusinessZone } from "@/hooks/use-business-zone";
 import { PreferencesDialog } from "./preferences-dialog";
 
@@ -185,6 +186,9 @@ export function VerifiedNumbers({
   const register = useRegisterContact();
   const resend = useResendCode();
   const zone = useBusinessZone();
+  const { locale } = useLocale();
+  // The contact whose code is going out now: one row waiting never greys out another's Send again.
+  const [resendingId, setResendingId] = useState<string | null>(null);
   const verify = useVerifyContact();
   const revoke = useRevokeContact();
 
@@ -330,8 +334,8 @@ export function VerifiedNumbers({
                     {formatWaId(contact.waId)}
                   </span>
                   <StatusBadge contact={contact} now={now} />
-                  {contact.status === "pending" && codeSentLine(contact.codeSentAt, zone) && (
-                    <span className="text-xs text-muted-foreground">{codeSentLine(contact.codeSentAt, zone)}</span>
+                  {contact.status === "pending" && codeSentLine(contact.codeSentAt, zone, locale) && (
+                    <span className="text-xs text-muted-foreground">{codeSentLine(contact.codeSentAt, zone, locale)}</span>
                   )}
                   {contact.locale && (
                     <Badge variant="outline">{contact.locale}</Badge>
@@ -403,13 +407,16 @@ export function VerifiedNumbers({
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={resend.isPending}
+                        disabled={resendingId === contact.id}
                         onClick={async () => {
+                          setResendingId(contact.id);
                           try {
                             await resend.mutateAsync(contact.id);
                             toast.success("Code sent again.");
                           } catch (err) {
                             say(err, "Could not resend the code.");
+                          } finally {
+                            setResendingId(null);
                           }
                         }}
                       >

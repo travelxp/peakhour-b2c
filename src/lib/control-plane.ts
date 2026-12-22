@@ -340,22 +340,6 @@ export function registrationInputFor(
  * controls. 🚫Clamping to "0:00" would leave the page inviting somebody to type
  * a code the api will refuse.
  */
-/**
- * "code sent 10:02 am" for a number waiting for its code: the time the code went out, in the BUSINESS time zone (never the browser's).
- * Null when the api sent no time or the zone is not known yet, so the row says nothing rather than a time in the wrong zone.
- */
-export function codeSentLine(codeSentAt: string | null, zone: string | null | undefined): string | null {
-  if (!codeSentAt || !zone) return null;
-  const at = new Date(codeSentAt);
-  if (Number.isNaN(at.getTime())) return null;
-  try {
-    const t = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: zone }).format(at);
-    return `code sent ${t.replace(/\s?(AM|PM)$/, (_, m: string) => ` ${m.toLowerCase()}`)}`;
-  } catch {
-    return null;
-  }
-}
-
 export function codeCountdown(
   codeExpiresAt: string | null,
   now: number = Date.now(),
@@ -368,6 +352,25 @@ export function codeCountdown(
   const minutes = Math.floor(remaining / 60);
   const seconds = remaining % 60;
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+/**
+ * "code sent 10:02 am" for a number waiting for its code: the time the code went out, in the BUSINESS time zone (never the browser's), in the person's own locale
+ * (`locale` from the shared locale helper; undefined = the browser's). When that moment is not today in the business zone the date goes first ("code sent 1 Dec, 10:02 am"), so an
+ * old code is not read as one sent just now. Null when the api sent no time or the zone is not known yet, so the row says nothing rather than a time in the wrong zone.
+ */
+export function codeSentLine(codeSentAt: string | null, zone: string | null | undefined, locale?: string, now: Date = new Date()): string | null {
+  if (!codeSentAt || !zone) return null;
+  const at = new Date(codeSentAt);
+  if (Number.isNaN(at.getTime())) return null;
+  try {
+    const day = (d: Date) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: zone }).format(d);
+    const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: zone }).format(at).replace(/\s?(AM|PM)$/, (_, m: string) => ` ${m.toLowerCase()}`);
+    const date = day(at) === day(now) ? null : new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: zone }).format(at);
+    return `code sent ${date ? `${date}, ` : ""}${time}`;
+  } catch {
+    return null;
+  }
 }
 
 // ── Quiet hours ───────────────────────────────────────────────────────────

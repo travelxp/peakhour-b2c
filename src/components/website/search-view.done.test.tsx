@@ -43,4 +43,31 @@ describe("Done on a suggestion", () => {
     expect(h.post).toHaveBeenCalledWith("/v1/content/search-insights/done", { query: "hamper", siteUrl: "https://x.com" });
     expect(h.toast.success).toHaveBeenCalledWith("Marked done.", expect.anything());
   });
+
+  it("sends the site captured at Done time again on undo, and says what it could not read when doneCount is null", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    qc.setQueryData(["integration-status", "google_search_console"], { status: "active" });
+    qc.setQueryData(["integration-cap", "google_search_console"], { account: { extra: { sites: [] } }, properties: [] });
+    for (const days of [7, 14, 28, 56, 90]) qc.setQueryData(["search-insights", "default", days], { connected: true, configured: true, pending: false, siteUrl: "https://x.com", actions: [action("hamper")], locked: 0, doneCount: null });
+    await act(async () => root.render(<QueryClientProvider client={qc}><SearchView /></QueryClientProvider>));
+    expect(container.textContent).toContain("Couldn't read what you marked done");
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Done")!.click());
+    const undo = (h.toast.success.mock.calls[0]![1] as { action: { onClick: () => void } }).action.onClick;
+    await act(async () => undo());
+    expect(h.post).toHaveBeenLastCalledWith("/v1/content/search-insights/undo-done", { query: "hamper", siteUrl: "https://x.com" });
+  });
+
+  it("with doneCount above 0 shows 'N marked done' and a way to see them", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    qc.setQueryData(["integration-status", "google_search_console"], { status: "active" });
+    qc.setQueryData(["integration-cap", "google_search_console"], { account: { extra: { sites: [] } }, properties: [] });
+    for (const days of [7, 14, 28, 56, 90]) qc.setQueryData(["search-insights", "default", days], { connected: true, configured: true, pending: false, siteUrl: "https://x.com", actions: [action("hamper")], locked: 0, doneCount: 2 });
+    qc.setQueryData(["search-insights-done", "default"], { items: [{ query: "boots", headline: "Fix boots", doneAt: "2026-12-01T00:00:00Z" }] });
+    await act(async () => root.render(<QueryClientProvider client={qc}><SearchView /></QueryClientProvider>));
+    expect(container.textContent).toContain("2 marked done");
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Show them")!.click());
+    expect(container.textContent).toContain("Fix boots");
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Put back")!.click());
+    expect(h.post).toHaveBeenLastCalledWith("/v1/content/search-insights/undo-done", { query: "boots", siteUrl: "https://x.com" });
+  });
 });

@@ -15,6 +15,7 @@ vi.mock("@/hooks/use-control-plane", () => ({
   useVerifyContact: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ locale: "en-US" }) }));
 vi.mock("sonner", () => ({ toast: h.toast }));
 vi.mock("./preferences-dialog", () => ({ PreferencesDialog: () => null }));
 
@@ -41,10 +42,25 @@ const mount = (isAdmin: boolean, contacts = [pending]) =>
 const sendAgain = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Send again");
 
 describe("a number waiting for its code", () => {
-  it("says when the code was sent, in the business zone", () => {
+  it("says when the code was sent, in the business zone, with the date when it was not today there", () => {
     mount(true);
-    expect(container.textContent).toContain("code sent 10:02 am");
+    expect(container.textContent).toContain("code sent Dec 2, 10:02 am");
     expect(container.textContent).toContain("Waiting for code");
+  });
+  it("a code sent a minute ago is a time alone, no date", () => {
+    mount(true, [{ ...pending, codeSentAt: new Date(Date.now() - 60_000).toISOString() } as never]);
+    expect(container.textContent).toMatch(/code sent \d{1,2}:\d{2} (am|pm)/);
+  });
+  it("Send again waits per number: one number's code going out does not grey out another's button", async () => {
+    let release: () => void = () => undefined;
+    h.resend.mutateAsync.mockImplementationOnce(() => new Promise((res) => { release = () => res({}); }));
+    mount(true, [pending, { ...pending, id: "c2", waId: "919800000000" }] as never);
+    const buttons = () => [...container.querySelectorAll("button")].filter((b) => b.textContent === "Send again") as HTMLButtonElement[];
+    await act(async () => { buttons()[0]!.click(); });
+    expect(buttons()[0]!.disabled).toBe(true);
+    expect(buttons()[1]!.disabled).toBe(false);
+    await act(async () => { release(); });
+    expect(buttons()[0]!.disabled).toBe(false);
   });
   it("an owner or admin sees a Send again button on the row (not only in a menu) and it resends that number's code", async () => {
     mount(true);

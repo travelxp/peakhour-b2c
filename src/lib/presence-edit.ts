@@ -718,25 +718,36 @@ export function requestSteps(c: Pick<ChangeCardData, "status" | "createdAt" | "s
 export interface StandStep {
   title: string;
   note: string | null;
-  pill: "Done" | "Waiting on you" | "After approval" | "After Google" | "With Google" | "Not sent";
+  /** Said from the network's own label (`With <label>`, `After <label>`), never a hard-coded network. */
+  pill: string;
+}
+
+/** Who prepared a request, the one wording the row and "Where this stands" share. Null when the api did not say. */
+export function preparerWords(preparedBy: ChangeCardData["preparedBy"]): string | null {
+  return preparedBy === "peakhour" ? "Prepared by Peakhour" : preparedBy === "assistant" ? "Prepared by Ask Peakhour" : preparedBy === "person" ? "Prepared by your team" : null;
 }
 
 /**
- * "Where this stands" (Presence > Requests): the four stops a change passes, each with where it is. Prepared by Peakhour, Your approval, With Google, Live on Search and Maps.
- * Built only from what the api holds (group, times, who prepared and approved it): a stop is "Done" only when its time or its group says so, and a change that
- * never went (declined, expired, failed) says "Not sent" at the stop it stopped at, never a later stop as done. Times are formatted by the caller in the business zone.
+ * "Where this stands" (Presence > Requests): the four stops a change passes, each with where it is. Prepared by, Your approval, With <network>, Live on <network>.
+ * Built only from what the api holds (group, times, who prepared and approved it): a stop is "Done" only when its time or its group says so.
+ * Every network name and the live wording come from the network's entry (`label`), never a hard-coded one.
+ *
+ * ★A CHANGE THAT NEVER WENT (declined, expired) says "Not sent" at the stop it stopped at. ONE THAT WAS SENT AND THEN REFUSED OR FAILED reached the network stop, so that stop says
+ * "Refused by <label>" (with the network's reason) or "Failed with <label>", never "Not sent"; only the stop after it is "Not live".
  */
 export function standSteps(
-  c: Pick<ChangeCardData, "createdAt" | "preparedBy" | "approvedBy" | "submittedAt" | "liveAt" | "status">,
+  c: Pick<ChangeCardData, "createdAt" | "preparedBy" | "approvedBy" | "submittedAt" | "liveAt" | "status" | "reason" | "notSent">,
   group: RequestGroupId,
   label: string,
   when: (iso: string) => string,
 ): StandStep[] {
   const real = (t: string | null | undefined): t is string => !!t && !Number.isNaN(Date.parse(t));
-  const by = c.preparedBy === "peakhour" ? "Prepared by Peakhour" : c.preparedBy === "assistant" ? "Prepared by the assistant" : "Prepared";
-  const prepared: StandStep = { title: by, note: real(c.createdAt) ? when(c.createdAt) : null, pill: "Done" };
+  const prepared: StandStep = { title: preparerWords(c.preparedBy) ?? "Prepared", note: real(c.createdAt) ? when(c.createdAt) : null, pill: "Done" };
   const approvedAt = c.approvedBy && real(c.approvedBy.at) ? c.approvedBy.at : null;
-  const sent = real(c.submittedAt) || group === "with_network" || group === "live" || group === "network_changed";
+  const wentOut = real(c.submittedAt);
+  const refused = wentOut && (c.reason?.code === "network_rejected" || c.notSent === "network_rejected");
+  const failedAfterSend = wentOut && !refused && (c.status === "failed" || c.notSent === "failed");
+  const sent = wentOut || group === "with_network" || group === "live" || group === "network_changed";
   const approval: StandStep =
     group === "needs_you"
       ? { title: "Your approval", note: null, pill: "Waiting on you" }
@@ -744,15 +755,20 @@ export function standSteps(
         ? { title: "Your approval", note: approvedAt ? when(approvedAt) : null, pill: "Done" }
         : { title: "Your approval", note: null, pill: "Not sent" };
   const googleDone = group === "live" || group === "network_changed";
-  const withNetwork: StandStep = {
-    title: `With ${label}`,
-    note: `${label} checks some changes before it shows them`,
-    pill: googleDone ? "Done" : group === "with_network" ? "With Google" : group === "needs_you" ? "After approval" : "Not sent",
-  };
+  const reasonNote = c.reason?.message?.trim() || null;
+  const withNetwork: StandStep = refused
+    ? { title: `Refused by ${label}`, note: reasonNote, pill: "Refused" }
+    : failedAfterSend
+      ? { title: `Failed with ${label}`, note: reasonNote, pill: "Failed" }
+      : {
+          title: `With ${label}`,
+          note: `${label} checks some changes before it shows them`,
+          pill: googleDone ? "Done" : group === "with_network" ? `With ${label}` : group === "needs_you" ? "After approval" : "Not sent",
+        };
   const live: StandStep = {
-    title: `Live on Search and Maps`,
+    title: `Live on ${label}`,
     note: "Then we compare calls and directions before and after",
-    pill: googleDone ? "Done" : group === "with_network" || group === "needs_you" ? "After Google" : "Not sent",
+    pill: googleDone ? "Done" : refused || failedAfterSend ? "Not live" : group === "with_network" || group === "needs_you" ? `After ${label}` : "Not sent",
   };
   return [prepared, approval, withNetwork, live];
 }
