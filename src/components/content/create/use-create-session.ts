@@ -142,7 +142,7 @@ function writeSent(batch: string, sent: SentMap) {
 /** The api's words for a refused call, else ours. */
 const say = (e: unknown, fallback: string): string => (e instanceof Error && e.message ? e.message.replace(/[.\s]+$/, "") : fallback);
 
-function originalOf(text: string, channel: ComposeChannel | null, now: Date, zone: string): PageVersion | null {
+function originalOf(text: string, channel: ComposeChannel | null, now: Date, zone: string, photo?: string): PageVersion | null {
   if (!channel) return null;
   return {
     platform: channel,
@@ -152,7 +152,7 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date, zon
     whatChanged: null,
     hashtags: [],
     firstComment: null,
-    mediaUrls: [],
+    mediaUrls: photo ? [photo] : [],
     state: "draft",
     writtenFromHash: null,
     edited: false,
@@ -166,7 +166,7 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date, zon
   };
 }
 
-export function useCreateSession({ seedText, batchParam, onBatch, channel }: { seedText: string; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }): Session {
+export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel }: { seedText: string; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
   // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
   const { zone, ready: zoneReady, state: zoneState, retry: retryZone, businessKey: bizKey } = useTeamClock();
@@ -237,7 +237,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   });
   const latest = useQuery({
     queryKey: ["content-create-latest"],
-    enabled: zoneReady && !batchParam && !batchId && seedText === "",
+    enabled: zoneReady && !batchParam && !batchId && seedText === "" && !seedPhoto,
     staleTime: 60_000,
     retry: false,
     queryFn: () => contentCreate.latest(),
@@ -275,8 +275,8 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   const origChannel: ComposeChannel | null = (batchOrigChannel ? asComposeChannel(batchOrigChannel) : null) ?? originalChannel(connected, channel);
   useEffect(() => {
     if (!zoneReady || orig || batchParam || !origChannel) return;
-    setOrig(originalOf(text, origChannel, nowRef.current, zoneRef.current));
-  }, [zoneReady, orig, batchParam, origChannel, text]);
+    setOrig(originalOf(text, origChannel, nowRef.current, zoneRef.current, seedPhoto ?? undefined));
+  }, [zoneReady, orig, batchParam, origChannel, text, seedPhoto]);
   // The team's zone changed after times were typed (its hours were saved elsewhere): each time keeps the INSTANT it named and is shown on the new clock.
   // ★The first answer is ADOPTED, never converted from: times made before it do not exist (nothing is made until the zone is known). Times are reset ONLY when the business really changes
   // (a different real business id), to that business's own first times; a business that is briefly missing and comes back is the same business and keeps every time. A version already

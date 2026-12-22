@@ -1,4 +1,5 @@
 import type { ConsoleTrendPoint } from "@/components/console/trend-chart";
+import { contentChannelKey } from "@/lib/content-console";
 import type { ContentResults, CreditMoney, FollowerSeries, SalesCredit, SalesWeek } from "@/lib/api/content-results";
 
 /**
@@ -77,4 +78,70 @@ export function naFromApi(reason: string): string {
 export function followerTile(s: FollowerSeries | undefined, platformName: string): { value: number; change: number | null } | { na: string } {
   if (!s || s.latest === null) return { na: `Not available yet: ${platformName}'s follower count has not been read yet` };
   return { value: s.latest, change: s.change };
+}
+
+/** Why a figure has no number in a channel's row of the table: said in the cell, never as a 0. */
+export const NOT_COUNTED = "Not counted";
+
+export type ChannelCell = { kind: "number"; value: number } | { kind: "money"; sales: SalesCredit } | { kind: "none"; text: string } | { kind: "loading" } | { kind: "error" };
+
+/**
+ * One channel's Leads cell. A real 0 is said once the api counts leads for that app; an app that does not count them (a newsletter, TikTok, Threads) is "Not counted"; a read that failed
+ * is an error, not a 0.
+ */
+export function leadsCell(r: Pick<ContentResults, "leads" | "leadsFailed"> | undefined, failed: boolean, channel: string): ChannelCell {
+  if (failed) return { kind: "error" };
+  if (!r) return { kind: "loading" };
+  // the api answered, but its leads read failed: an error with a retry, never "Not counted" (that is for an app nothing counts leads for)
+  if (r.leadsFailed) return { kind: "error" };
+  const by = r.leads?.byChannel;
+  if (!r.leads || !by || !(channel in by)) return { kind: "none", text: NOT_COUNTED };
+  return { kind: "number", value: by[channel]! };
+}
+
+/** Two amounts in one currency as decimal strings, added exactly (no floating point), keeping the longer decimals. */
+function addAmount(a: string, b: string): string {
+  const dec = (v: string) => (v.split(".")[1] ?? "").length;
+  const d = Math.max(dec(a), dec(b));
+  // whole minor units as integers (a sales total is far below 2^53), so 0.1 + 0.2 is 0.30, not 0.30000000000000004
+  const minor = (v: string): number => {
+    const [i = "0", f = ""] = v.split(".");
+    return Number(i + f.padEnd(d, "0"));
+  };
+  const n = minor(a) + minor(b);
+  const neg = n < 0;
+  const abs = String(Math.abs(n)).padStart(d + 1, "0");
+  const out = d === 0 ? abs : `${abs.slice(0, -d)}.${abs.slice(-d)}`;
+  return neg ? `-${out}` : out;
+}
+
+/** The credit of one channel, from the api's map re-keyed by the Content channel key so an alias ("twitter") is the channel it means ("x"); aliases of one channel are added. */
+export function salesFor(by: Record<string, SalesCredit>, channel: string): SalesCredit | undefined {
+  let found: SalesCredit | undefined;
+  for (const [raw, credit] of Object.entries(by)) {
+    if ((contentChannelKey(raw) ?? raw) !== channel) continue;
+    if (!found) {
+      found = { orders: credit.orders, money: credit.money.map((m) => ({ ...m })) };
+      continue;
+    }
+    found.orders += credit.orders;
+    for (const m of credit.money) {
+      const same = found.money.find((x) => x.currency === m.currency);
+      if (same) same.amount = addAmount(same.amount, m.amount);
+      else found.money.push({ ...m });
+    }
+  }
+  return found;
+}
+
+/**
+ * One channel's Sales cell: the orders credited to that channel's posts. A channel with none is a real 0 once any order has ever been credited to a post; before that the page
+ * says "None yet" (the Sales tile says why), not a 0 it could not know.
+ */
+export function salesCell(r: Pick<ContentResults, "sales" | "salesByChannel"> | undefined, failed: boolean, channel: string): ChannelCell {
+  if (failed) return { kind: "error" };
+  if (!r) return { kind: "loading" };
+  const mine = salesFor(r.salesByChannel, channel);
+  if (mine) return { kind: "money", sales: mine };
+  return r.sales ? { kind: "number", value: 0 } : { kind: "none", text: "None yet" };
 }

@@ -53,7 +53,6 @@ export interface CustomerPanelData {
 export interface InboxPrices {
   suggestReply: number | null;
   customerSummary: number | null;
-  askInbox: number | null;
 }
 
 // ── price ──────────────────────────────────────────────────────────────────────────────────────────────────────────

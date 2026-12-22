@@ -23,8 +23,8 @@ type Pop = "sch" | "pub" | null;
 const FIXABLE = new Set<ConnectionState>(["needs_page", "needs_instagram", "needs_login_choice", "needs_reconnect"]);
 const NOTICE_TONE = { good: "border-success bg-success/10", info: "border-state-info bg-state-info/10", warn: "border-warning bg-warning/10" } as const;
 
-export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, channel }: { seedText: string; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }) {
-  const s = useCreateSession({ seedText, batchParam, onBatch, channel });
+export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel }: { seedText: string; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }) {
+  const s = useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel });
   const [active, setActive] = useState<string>("original");
   const [pop, setPop] = useState<Pop>(null);
   const [preset, setPreset] = useState<string[]>([]);

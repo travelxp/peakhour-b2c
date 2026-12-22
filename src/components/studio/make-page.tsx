@@ -455,6 +455,10 @@ const CARD_SECTION = "space-y-3 rounded-lg border bg-card p-4";
 export function MakePage() {
   const params = useSearchParams();
   const urlStart = params.get("start");
+  // Drive's "Make variations" opens "Start from scratch" with that file as the reference (`?reference=<file id>&referenceName=`).
+  const referenceId = params.get("reference");
+  const referenceName = params.get("referenceName");
+  const startReference = useMemo(() => (referenceId && urlStart === "scratch" ? { mediaId: referenceId, ...(referenceName ? { name: referenceName } : {}) } : null), [referenceId, referenceName, urlStart]);
   const router = useRouter();
   const pathname = usePathname();
   const ideas = usePostIdeas();
@@ -505,7 +509,7 @@ export function MakePage() {
   // The free brief (product and scratch) stays mounted, hidden, while an idea is shown, so going back keeps the typed plan and its saved copy.
   const free = start !== null && (
     <div hidden={start === "idea"} data-slot="studio-free-brief">
-      <BriefScreen key="free" free scratchFields={start === "scratch"} scratchGone={start === "product"} pendingAction={pending} onActionDone={() => setPending(null)} onProductsChange={setProducts} />
+      <BriefScreen key="free" free scratchFields={start === "scratch"} scratchGone={start === "product"} pendingAction={pending} onActionDone={() => setPending(null)} onProductsChange={setProducts} startReference={startReference} />
     </div>
   );
   let describe: React.ReactNode;

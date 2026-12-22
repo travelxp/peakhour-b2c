@@ -6,8 +6,8 @@
 const LEGACY_TAB_TARGET: Record<string, string> = {
   insights: "/dashboard/inbox/asks",
   questions: "/dashboard/inbox/asks",
-  // "Ask your inbox" is a card on What customers ask about
-  ask: "/dashboard/inbox/asks#ask-your-inbox",
+  // "Ask your inbox" was retired (the Console's Ask replaces it): an old link lands on the topics
+  ask: "/dashboard/inbox/asks",
   leads: "/dashboard/leads",
   // Google reviews are Presence's (one home per job)
   reviews: "/dashboard/presence/reviews",
