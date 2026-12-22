@@ -38,6 +38,8 @@ export interface ChangeEntryValue {
   label: string;
   from?: unknown;
   to?: unknown;
+  /** An action row: the ad, campaign or keyword it was about (its name when the api knew it). */
+  subject?: { kind: "ad" | "campaign" | "keyword"; id: string; name?: string };
 }
 export interface ChangeEntry {
   id: string;

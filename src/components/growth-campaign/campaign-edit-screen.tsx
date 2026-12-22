@@ -17,6 +17,8 @@ import { Tile, TileGrid } from "@/components/console/tile";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { Button } from "@/components/ui/button";
 import { useCanSpend } from "@/hooks/use-can-spend";
+import { useBusinessZone } from "@/hooks/use-business-zone";
+import { actionRows, spentLine, statusLine, tabCount } from "@/lib/campaign-page-words";
 import { googleAdsApi } from "@/lib/api/google-ads";
 import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
 import { metaAdsApi } from "@/lib/api/meta-ads";
@@ -161,6 +163,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
 
   // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
   const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
+  const zone = useBusinessZone();
+  const statusText = statusLine({ running: active, statusWord: detail.status.replace(/^./, (ch) => ch.toUpperCase()), startDate: detail.current.startDate, log: changesLog.data, zone });
   const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data), [fromPlan, changesLog.data]);
   const targetingEdits = Object.fromEntries(Object.entries(extras).filter(([k]) => k.startsWith(TARGETING_PREFIX)).map(([k, e]) => [k.slice(TARGETING_PREFIX.length), e.to]));
   const targetingChange = linkedinTargetingChange(audienceBase.rows, targetingEdits);
@@ -235,12 +239,16 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
     onError: (e) => toast.error(e instanceof Error ? e.message : "The status did not change."),
   });
 
+  // A Google campaign Google never confirmed, or one with no ad account on file, has no settings and no ads Peakhour can read: those tabs are not drawn (the note says why).
+  const loggedChanges = changesLog.data?.length;
   const tabs = [
     { key: "overview", label: "Overview" },
-    { key: "settings", label: "Settings" },
-    { key: "ads", label: "Ads", count: hasAdSets ? undefined : detail.ads.length },
-    { key: "changes", label: "Changes" },
+    ...(detail.pauseOnly ? [] : [{ key: "settings", label: "Settings" }]),
+    ...(detail.channel === "google" && detail.pauseOnly ? [] : [{ key: "ads", label: detail.channel === "google" ? "Google Ads" : "Ads", count: hasAdSets || detail.adsListed === false ? undefined : tabCount(detail.ads.length) }]),
+    { key: "changes", label: "Changes", count: loggedChanges !== undefined && loggedChanges >= 50 ? "50+" : tabCount(loggedChanges) },
   ];
+  // An address that names a tab this campaign does not have opens the Overview.
+  const shown = tabs.some((t) => t.key === tab) ? tab : "overview";
   // A settings write can raise spend, so the api lets only the owner or an admin save (and undo).
   const blockedRaise = canSpend !== true;
   const whatLines = [
@@ -259,7 +267,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
         <PageHeader
           title={detail.name}
-          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{detail.spent !== undefined ? ` · ${money(detail.spent)} spent` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
+          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""} · {statusText}{spentLine(detail.spent, detail.current.lifetimeBudget, money) ? ` · ${spentLine(detail.spent, detail.current.lifetimeBudget, money)}` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>
@@ -271,7 +279,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
           }
         />
       </div>
-      <TabsStrip label="Campaign sections" pinnedTitle={detail.name} tabs={tabs} />
+      <TabsStrip label="Campaign sections" pinnedTitle={detail.name} tabs={tabs} activeKey={shown} />
       {detail.channel === "linkedin" && <LinkedInCampaignNotice id={detail.id} />}
       {detail.pauseOnly && <p role="note" className="rounded-lg border bg-card px-4 py-2.5 text-sm text-muted-foreground" data-slot="pause-only-note">{detail.notCreated ? "Not created in Google yet: Google never confirmed this campaign, so there is nothing to pause." : `Peakhour has no ad account on file for this campaign, so it can only be paused here. To change it, use ${manager.name}.`}</p>}
 
@@ -287,13 +295,13 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         </div>
       )}
 
-      {tab === "overview" && <><Overview detail={detail} money={money} plan={fromPlan} />{detail.channel === "linkedin" && <LinkedInOverviewExtras id={detail.id} />}</>}
-      {tab === "settings" && detail.channel === "linkedin" && <LinkedInAudienceCard id={detail.id} canChange={canSpend === true} />}
-      {tab === "settings" && !detail.pauseOnly && <SettingsTab gt={gt} canSpend={canSpend === true} adSetEdits={adSetEdits} setAdSetEdits={setAdSetEdits} audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
-      {tab === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
-      {tab === "ads" && detail.channel === "google" && !detail.pauseOnly && <GoogleAdsTab detail={detail} canSpend={canSpend === true} manager={manager.name} managerUrl={manager.url} onChanged={refetch} />}
-      {tab === "ads" && detail.channel !== "meta" && detail.channel !== "google" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
-      {tab === "changes" && <ChangesTab detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} plan={fromPlan} />}
+      {shown === "overview" && <><Overview detail={detail} money={money} plan={fromPlan} />{detail.channel === "linkedin" && <LinkedInOverviewExtras id={detail.id} />}</>}
+      {shown === "settings" && detail.channel === "linkedin" && <LinkedInAudienceCard id={detail.id} canChange={canSpend === true} />}
+      {shown === "settings" && !detail.pauseOnly && <SettingsTab gt={gt} canSpend={canSpend === true} adSetEdits={adSetEdits} setAdSetEdits={setAdSetEdits} audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
+      {shown === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
+      {shown === "ads" && detail.channel === "google" && !detail.pauseOnly && <GoogleAdsTab detail={detail} canSpend={canSpend === true} manager={manager.name} managerUrl={manager.url} onChanged={refetch} />}
+      {shown === "ads" && detail.channel !== "meta" && detail.channel !== "google" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
+      {shown === "changes" && <ChangesTab detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} plan={fromPlan} zone={zone} />}
 
       <ConfirmAction
         open={reviewing}
@@ -436,6 +444,7 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
         })}
       </ul>
       {detail.adsMore && <p data-slot="ads-more" className="text-micro text-muted-foreground">Showing the first 100 ads. See the rest in {manager}.</p>}
+      {detail.channel === "linkedin" && <p data-slot="linkedin-no-ad-pause" className="text-micro text-muted-foreground">Pausing or resuming one ad is not available yet for LinkedIn. Pause the whole campaign to stop them, or change one in {manager}.</p>}
       {detail.channel === "x" && <p data-slot="x-no-ad-pause" className="text-micro text-muted-foreground">X pauses ads by the group they sit in, not one by one, so there is no pause for a single ad here. Pause the whole campaign to stop them, or remove one in {manager}.</p>}
       {canAct && !canSpend && <p className="text-micro text-muted-foreground">Resuming an ad spends, so it needs the owner or an admin.</p>}
       {canAct && canPause === false && <p data-slot="role-note" className="text-micro text-muted-foreground">{VIEWER_PAUSE_NOTE}</p>}
@@ -623,7 +632,7 @@ function undoKeywordWords(from: unknown, to: unknown): string {
   ].filter(Boolean).join(" ");
 }
 
-function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined }) {
+function ChangesTab({ detail, money, manager, canUndo, plan, zone }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined; zone: string }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
   const [undoing, setUndoing] = React.useState<ChangeEntry | null>(null);
@@ -635,7 +644,9 @@ function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: Campaig
   if (q.isPending) return <LoadingState shape="list" label="Loading the changes" />;
   if (q.isError) return <ErrorState what="the changes" reason={q.error instanceof Error ? q.error.message : undefined} onRetry={() => void q.refetch()} />;
   const list = q.data;
-  const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  // The business's own day and hour, never the browser's.
+  const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone });
+  const adName = (id: string) => detail.ads.find((a) => a.id === id)?.name;
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
       <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Changes</h2><span className="text-micro text-muted-foreground">who changed what, newest first · a change you made can be undone for 24 hours</span></header>
@@ -657,6 +668,11 @@ function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: Campaig
                 <span className="flex-1" />
                 {e.undoable && <Button size="sm" variant="outline" disabled={!canUndo || undo.isPending} onClick={() => setUndoing(e)}>Undo</Button>}
               </div>
+              {e.kind === "action" && actionRows(e, adName).length > 0 && (
+                <ul className="text-muted-foreground" data-slot="action-rows">
+                  {actionRows(e, adName).map((r) => <li key={r.label}>{r.label}: {r.value}</li>)}
+                </ul>
+              )}
               {e.kind !== "action" && <ul className="text-muted-foreground">
                 {e.changes.map((c) => (c.setting === "targeting" && detail.channel === "google" ? <TargetingEntry key={c.setting} change={c} /> : <li key={c.setting}>{c.label}: {valueText(c.setting, c.from, money)} to {valueText(c.setting, c.to, money)}</li>))}
               </ul>}

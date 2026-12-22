@@ -111,7 +111,7 @@ export function MetaAdsTab({ detail, canSpend, onChanged }: { detail: CampaignDe
         stops="Nothing runs until you switch it on"
         cost="No ad spend until it is switched on"
         confirmLabel="Add the ad"
-        cancelLabel="Keep editing"
+        cancelLabel="Not now"
         pending={add.isPending}
         onConfirm={() => add.mutate()}
       />
