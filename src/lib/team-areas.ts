@@ -81,6 +81,12 @@ export const AREA_TONE: Record<MemberArea, string> = {
 export function linkWords(expiresAt: string | undefined, now: number = Date.now()): string {
   const ms = expiresAt ? new Date(expiresAt).getTime() - now : Number.NaN;
   if (!Number.isFinite(ms) || ms <= 0) return "a link to join";
-  const days = Math.max(1, Math.round(ms / 86_400_000));
+  // whole days that are really left (6.9 days is "6 days", never a promise of 7), and never fewer than one
+  const days = Math.max(1, Math.floor(ms / 86_400_000));
   return `a link that works for ${days} ${days === 1 ? "day" : "days"}`;
+}
+
+/** The time a switch to "Daily summary" starts at: the area's own time when it already has one, else the api's default, else 09:00 (an answer with no default must still save a valid time). */
+export function dailyAtFor(tell: { mode: "now" } | { mode: "daily"; at: string }, defaultDailyAt: string | undefined): string {
+  return tell.mode === "daily" ? tell.at : defaultDailyAt || "09:00";
 }

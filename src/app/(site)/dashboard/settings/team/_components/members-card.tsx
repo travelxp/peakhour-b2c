@@ -84,10 +84,14 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserIds, 
                       ) : mine.length === 0 ? (
                         <span className="text-muted-foreground">{m.role === "viewer" ? "None for a Viewer" : "No area"}</span>
                       ) : (
-                        <span className="flex flex-wrap gap-1">
+                        <span className="flex flex-wrap items-center gap-1">
                           {mine.map((a) => (
                             <span key={a} className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${AREA_TONE[a]}`}>{areaLabel(a)}</span>
                           ))}
+                          {/* a row from before the rule (a Viewer who still holds areas) can be cleared: the api takes an empty list */}
+                          {m.role === "viewer" && canAreas(m) ? (
+                            <Button variant="ghost" size="sm" disabled={busy} aria-label={`Clear areas of ${name}`} onClick={() => onAreas(m.userId, [])}>Clear areas</Button>
+                          ) : null}
                         </span>
                       )}
                     </td>

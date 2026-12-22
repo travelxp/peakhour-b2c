@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AREA_CHOICES, AREAS_FALLBACK_LINE, ROLE_CHOICES, ROLE_LINE, TIME_CHOICES, areaLabel, areasOf, clockWords, linkWords, peopleWords, personName, roleChangedWords, roleLabel, tellingWords } from "@/lib/team-areas";
+import { AREA_CHOICES, AREAS_FALLBACK_LINE, ROLE_CHOICES, ROLE_LINE, TIME_CHOICES, areaLabel, areasOf, clockWords, dailyAtFor, linkWords, peopleWords, personName, roleChangedWords, roleLabel, tellingWords } from "@/lib/team-areas";
 
 describe("Team words", () => {
   it("a stored editor is shown as Member; viewer keeps its name; unknown stays as is", () => {
@@ -49,6 +49,9 @@ describe("linkWords", () => {
     expect(linkWords("2026-12-29T10:00:00Z", now)).toBe("a link that works for 7 days");
     expect(linkWords("2026-12-25T10:00:00Z", now)).toBe("a link that works for 3 days");
     expect(linkWords("2026-12-22T20:00:00Z", now)).toBe("a link that works for 1 day");
+    // whole days really left: 6 days 23 hours is "6 days", never a promise of 7; 20 hours is still "1 day" (the minimum)
+    expect(linkWords("2026-12-29T09:00:00Z", now)).toBe("a link that works for 6 days");
+    expect(linkWords("2026-12-23T08:00:00Z", now)).toBe("a link that works for 1 day");
   });
   it("promises no number without a usable time", () => {
     expect(linkWords(undefined, now)).toBe("a link to join");
@@ -75,5 +78,14 @@ describe("roleChangedWords", () => {
     expect(roleChangedWords("viewer", { ...joseph, areas: [] })).toBe("Role updated");
     expect(roleChangedWords("admin", joseph)).toBe("Role updated");
     expect(roleChangedWords("viewer", undefined)).toBe("Role updated");
+  });
+});
+
+describe("dailyAtFor", () => {
+  it("keeps an area's own time, else the api's default, else 09:00", () => {
+    expect(dailyAtFor({ mode: "daily", at: "17:30" }, "09:00")).toBe("17:30");
+    expect(dailyAtFor({ mode: "now" }, "10:00")).toBe("10:00");
+    expect(dailyAtFor({ mode: "now" }, undefined)).toBe("09:00");
+    expect(dailyAtFor({ mode: "now" }, "")).toBe("09:00");
   });
 });

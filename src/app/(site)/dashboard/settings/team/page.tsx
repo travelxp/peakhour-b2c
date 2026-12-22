@@ -66,6 +66,10 @@ export default function TeamPage() {
   useEffect(() => {
     orgNow.current = orgId;
   }, [orgId]);
+  // a message belongs to the organization the action started in: said in another one, it would be about people who are not on screen
+  const say = (startedIn: string | null, kind: "success" | "error", text: string) => {
+    if (orgNow.current === startedIn) toast[kind](text);
+  };
   const [busyAreas, setBusyAreas] = useState<ReadonlySet<MemberArea>>(new Set());
   const [resending, setResending] = useState<string | null>(null);
 
@@ -106,32 +110,38 @@ export default function TeamPage() {
     });
   };
 
-  // another organization (the switcher) starts clean: the old org's people must never show under the new one's name
+  // another organization (the switcher) starts clean: the old org's people must never show under the new one's name. ★ONLY A CHANGE OF ORGANIZATION CLEARS: a change of role of the signed-in person (`isAdmin`) re-reads
+  // and nothing more, so the page does not blank and a save in flight keeps its place
+  const prevOrg = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    setMembers(null);
-    setAreas(null);
-    setInvites([]);
-    // a save or a resend of the organization just left must not leave a person, an area or an invite "busy" in the next one
-    setBusyUsers(new Set());
-    setBusyAreas(new Set());
-    setResending(null);
-    setMembersFailed(false);
-    setAreasFailed(false);
-    setInvitesFailed(false);
+    if (prevOrg.current !== orgId) {
+      prevOrg.current = orgId;
+      setMembers(null);
+      setAreas(null);
+      setInvites([]);
+      // a save or a resend of the organization just left must not leave a person, an area or an invite "busy" in the next one
+      setBusyUsers(new Set());
+      setBusyAreas(new Set());
+      setResending(null);
+      setMembersFailed(false);
+      setAreasFailed(false);
+      setInvitesFailed(false);
+    }
     void load();
-  }, [load]);
+  }, [load, orgId]);
 
   // other screens (Comments' "Assigned to") read the same member list from the query cache
   const refreshShared = () => qc.invalidateQueries({ queryKey: [CONTROL_PLANE_MEMBERS_KEY] });
 
   const run = async (userId: string, what: string, act: () => Promise<unknown>, done?: string, undo?: () => void) => {
+    const startedIn = orgId;
     setBusyUsers((cur) => new Set(cur).add(userId));
     try {
       await act();
-      if (done) toast.success(done);
+      if (done) say(startedIn, "success", done);
     } catch (err) {
       undo?.();
-      toast.error(failure(err, `Could not ${what}. Try again in a moment.`));
+      say(startedIn, "error", failure(err, `Could not ${what}. Try again in a moment.`));
     } finally {
       // busy until the save's OWN read (or a newer one) has been shown, so a discarded read can never leave the old answer on screen
       await shown(load());
@@ -149,6 +159,7 @@ export default function TeamPage() {
     return run(userId, "change the role", () => updateMemberRole(userId, role), roleChangedWords(role, members?.find((x) => x.userId === userId)));
   };
   // ★SHOWN AT ONCE: the chosen areas are put on the person before the save is answered, and put back if it fails, so a read that is discarded or late cannot show the old ones
+  // The list sent is exactly what was chosen. An area the page does not know (stored by a newer api) is NOT merged back in: the api is strict and refuses an unknown one, so a save that carried it would fail for everyone.
   const onAreas = (userId: string, next: MemberArea[]) => {
     const before = members?.find((m) => m.userId === userId)?.areas;
     const startedIn = orgId;
@@ -172,10 +183,10 @@ export default function TeamPage() {
     put(tell);
     try {
       await updateAreaTelling(area, tell);
-      toast.success("Saved");
+      say(startedIn, "success", "Saved");
     } catch (err) {
       put(before);
-      toast.error(failure(err, "Could not save that. Try again in a moment."));
+      say(startedIn, "error", failure(err, "Could not save that. Try again in a moment."));
     } finally {
       await shown(load());
       setBusyAreas((cur) => {
@@ -187,37 +198,40 @@ export default function TeamPage() {
   };
 
   const onInvite = async (email: string, role: string, picked: MemberArea[]) => {
+    const startedIn = orgId;
     try {
       const res = await inviteTeamMember(email, role, picked);
-      toast.success(`Invitation sent to ${email}, with ${linkWords(res.expiresAt)}.`);
+      say(startedIn, "success", `Invitation sent to ${email}, with ${linkWords(res.expiresAt)}.`);
       await load();
       return true;
     } catch (err) {
-      toast.error(failure(err, "Could not send the invitation. Try again in a moment."));
+      say(startedIn, "error", failure(err, "Could not send the invitation. Try again in a moment."));
       return false;
     }
   };
 
   const onResend = async (email: string) => {
+    const startedIn = orgId;
     setResending(email);
     try {
       const res = await resendInvite(email);
-      toast.success(`Invitation sent again to ${email}, with ${linkWords(res.expiresAt)}.`);
+      say(startedIn, "success", `Invitation sent again to ${email}, with ${linkWords(res.expiresAt)}.`);
       await load();
     } catch (err) {
-      toast.error(failure(err, "Could not send the invitation again."));
+      say(startedIn, "error", failure(err, "Could not send the invitation again."));
     } finally {
       setResending(null);
     }
   };
 
   const onRevoke = async (email: string) => {
+    const startedIn = orgId;
     try {
       await revokeInvite(email);
-      toast.success("Invitation revoked");
+      say(startedIn, "success", "Invitation revoked");
       await load();
     } catch (err) {
-      toast.error(failure(err, "Could not revoke the invitation."));
+      say(startedIn, "error", failure(err, "Could not revoke the invitation."));
     }
   };
 
@@ -270,7 +284,7 @@ export default function TeamPage() {
         <>
           <AreasCard areas={areas} failed={areasFailed} onRetry={() => void load()} canEdit={isAdmin} busyAreas={busyAreas} onTell={onTell} />
 
-          {isAdmin ? <InviteCard invites={invites} invitesFailed={invitesFailed} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={resending} formatDate={formatDate} emailId={emailId} /> : null}
+          {isAdmin ? <InviteCard key={orgId} invites={invites} invitesFailed={invitesFailed} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={resending} formatDate={formatDate} emailId={emailId} /> : null}
         </>
       )}
     </PageShell>

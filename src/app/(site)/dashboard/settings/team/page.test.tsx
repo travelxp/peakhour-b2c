@@ -42,8 +42,8 @@ vi.mock("@/lib/auth", async (orig) => ({
   resendInvite: async () => ({}),
   revokeInvite: async () => ({}),
 }));
-const session = vi.hoisted(() => ({ orgId: "org1" as string | null, loading: false }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: session.orgId ? { _id: session.orgId } : null, orgs: session.orgId ? [{ _id: session.orgId, role: "owner" }] : [], user: { _id: "o" }, isLoading: session.loading }) }));
+const session = vi.hoisted(() => ({ orgId: "org1" as string | null, loading: false, role: "owner" }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: session.orgId ? { _id: session.orgId } : null, orgs: session.orgId ? [{ _id: session.orgId, role: session.role }] : [], user: { _id: "o" }, isLoading: session.loading }) }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: async () => undefined }) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -66,7 +66,9 @@ beforeEach(async () => {
   updateMemberAreas.mockImplementation(async () => ({}));
   session.orgId = "org1";
   session.loading = false;
+  session.role = "owner";
   toast.success.mockClear();
+  toast.error.mockClear();
   inviteTeamMember.mockReset();
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -239,6 +241,72 @@ describe("Settings > Team page", () => {
     await act(async () => root.render(<Page />));
     await flush();
     expect(chip("Areas of Joseph", "Sales").disabled).toBe(false);
+  });
+
+  it("★A CHANGE OF THE SIGNED-IN PERSON'S ROLE ONLY RE-READS: the list stays on screen (it is not blanked) while the new read is out", async () => {
+    getTeamMembers.mockResolvedValue({ members: [asha, member("m1", "Joseph", [])] });
+    await act(async () => root.render(<Page />));
+    await flush();
+    expect(host.textContent).toContain("Joseph");
+    const slow = defer<unknown>();
+    getTeamMembers.mockImplementationOnce(() => slow.promise);
+    session.role = "editor"; // no longer an admin: isAdmin changes, the organization does not
+    await act(async () => root.render(<Page />));
+    expect(getTeamMembers).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain("Joseph");
+  });
+
+  it("★THE INVITE FORM STARTS EMPTY IN ANOTHER ORGANIZATION: an address typed for the first is not carried over", async () => {
+    getTeamMembers.mockResolvedValue({ members: [asha] });
+    await act(async () => root.render(<Page />));
+    await flush();
+    const typeEmail = async () => {
+      const input = host.querySelector<HTMLInputElement>('input[type="email"]')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "new@x.co");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      return input;
+    };
+    expect((await typeEmail()).value).toBe("new@x.co");
+    session.orgId = "org2";
+    await act(async () => root.render(<Page />));
+    await flush();
+    expect(host.querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe("");
+  });
+
+  it("★A MESSAGE FOR A SAVE STARTED IN ANOTHER ORGANIZATION IS NOT SHOWN: neither its success nor its failure", async () => {
+    getTeamMembers.mockResolvedValue({ members: [asha] });
+    const slow = defer<unknown>();
+    inviteTeamMember.mockImplementationOnce(() => slow.promise);
+    await act(async () => root.render(<Page />));
+    await flush();
+    const input = host.querySelector<HTMLInputElement>('input[type="email"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "new@x.co");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    session.orgId = "org2";
+    await act(async () => root.render(<Page />));
+    await flush();
+    await act(async () => slow.resolve({ expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString() }));
+    await flush();
+    expect(toast.success).not.toHaveBeenCalled();
+    // and a failed save too
+    getTeamMembers.mockResolvedValue({ members: [asha, member("m1", "Joseph", [])] });
+    session.orgId = "org1";
+    await act(async () => root.render(<Page />));
+    await flush();
+    const fail = defer<unknown>();
+    updateMemberAreas.mockImplementationOnce(() => fail.promise);
+    await act(async () => chip("Areas of Joseph", "Sales").click());
+    session.orgId = "org2";
+    await act(async () => root.render(<Page />));
+    await flush();
+    await act(async () => fail.reject(new Error("boom")));
+    await flush();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("★THE INVITE TOAST IS WRITTEN HERE from the api's expiresAt, not from the api's message", async () => {

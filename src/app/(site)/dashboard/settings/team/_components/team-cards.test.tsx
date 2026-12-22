@@ -50,6 +50,14 @@ describe("MembersCard, round-1 review", () => {
     expect(html).not.toContain("Role of Joseph");
     expect(html).not.toContain("Remove Joseph");
   });
+  it("★A LEGACY VIEWER THAT STILL HOLDS AREAS CAN BE CLEARED: the areas are read only and a Clear areas action is offered to an admin, never to a member, and never for a Viewer with none", () => {
+    const legacy: TeamMember = { userId: "v", email: "vi@x.co", name: "Vikram", role: "viewer", lastLoginAt: null, isOwner: false, areas: ["support"] };
+    const admin = renderToStaticMarkup(<MembersCard {...props} members={[...members, legacy]} />);
+    expect(admin).toContain("Clear areas of Vikram");
+    expect(admin).not.toContain("Areas of Vikram");
+    expect(renderToStaticMarkup(<MembersCard {...props} members={[...members, legacy]} currentRole="editor" currentUserId="m" />)).not.toContain("Clear areas");
+    expect(renderToStaticMarkup(<MembersCard {...props} members={[...members, { ...legacy, areas: [] }]} />)).not.toContain("Clear areas");
+  });
   it("an admin gets an area chooser next to the owner's pill; a member does not", () => {
     const admin = renderToStaticMarkup(<MembersCard {...props} currentRole="admin" currentUserId="m" />);
     expect(admin).toContain("Owner · all queues");
