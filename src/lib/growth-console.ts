@@ -228,6 +228,12 @@ export interface MoreFilters {
   goal?: CampaignGoalKey;
 }
 
+/** The channel words of a row: a draft's chosen channels ("No channel chosen" when it has none yet), otherwise the one platform's label. One place for the table, search and the CSV. */
+export function channelWords(c: Pick<CampaignRow, "platform" | "waiting">): string {
+  if (c.waiting) return c.waiting.channels.length > 0 ? c.waiting.channels.map((p) => PLATFORM_APPS[p].label).join(", ") : "No channel chosen";
+  return PLATFORM_APPS[c.platform].label;
+}
+
 /** The campaigns the chip, search and "More filters" leave in. `query` is matched against the name and the platform's words. */
 export function filterCampaigns(rows: readonly CampaignRow[], filter: CampaignFilter, query: string, more: MoreFilters = {}): CampaignRow[] {
   const q = query.trim().toLowerCase();
@@ -236,7 +242,7 @@ export function filterCampaigns(rows: readonly CampaignRow[], filter: CampaignFi
     if (filter !== "all" && filter !== "running" && !(c.waiting ? c.waiting.channels.includes(filter) : c.platform === filter)) return false;
     if (more.status && statusGroup(c.status) !== more.status) return false;
     if (more.goal && c.goal?.key !== more.goal) return false;
-    return q === "" || c.name.toLowerCase().includes(q) || PLATFORM_APPS[c.platform].label.toLowerCase().includes(q);
+    return q === "" || c.name.toLowerCase().includes(q) || channelWords(c).toLowerCase().includes(q);
   });
 }
 
@@ -396,7 +402,7 @@ export function campaignsCsv(rows: readonly CampaignRow[], planCurrency = ""): s
     const lead = c.goal?.key === "leads";
     return [
       c.name,
-      PLATFORM_APPS[c.platform].label,
+      channelWords(c),
       c.goal?.label ?? "",
       statusWord(c),
       moneyCurrency(c.spend) || planCurrency,
@@ -492,7 +498,7 @@ export function whatChangedLines(home: HomeResponse, openDecisions: number | und
 // -- Plans waiting for Start ---------------------------------------------------------------------------
 
 /** The goal words the api uses for a campaign's objective (api `goalOfObjective`), so a plan's row and a campaign's row say the same thing. */
-const GOAL_WORDS: Record<CampaignGoalKey, string> = { orders: "More orders", leads: "More leads", visits: "More visits to my site", awareness: "More people know us", engagement: "More engagement", installs: "More app installs" };
+export const GOAL_WORDS: Record<CampaignGoalKey, string> = { orders: "More orders", leads: "More leads", visits: "More visits to my site", awareness: "More people know us", engagement: "More engagement", installs: "More app installs" };
 const PLAN_GOAL_KEY: Record<PlanGoalKey, CampaignGoalKey> = { orders: "orders", win_back: "orders", leads: "leads", visits: "visits", awareness: "awareness", boost_post: "engagement" };
 const SETTINGS_PLATFORM: Record<string, AdPlatform> = { meta: "meta", google: "google_ads", linkedin: "linkedin", x: "x", tiktok: "tiktok" };
 

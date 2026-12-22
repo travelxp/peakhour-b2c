@@ -871,6 +871,8 @@ export interface CreativesSummary {
   running: number;
   /** Retired: the Retired chip. */
   retired: number;
+  /** Status "approved" only: the Approved chip (an older api does not send it, and the chip then shows no number). */
+  approved?: number;
   /** Every creative by where it came from. */
   bySource: Record<CreativeSource, number>;
 }

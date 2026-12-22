@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HomeResponse } from "@/lib/api/growth-v2";
-import { campaignCells, campaignsCsv, filterCampaigns, goalsIn, isRunning, planDraftRows, statusGroup, statusTone, growthWindow, homeTiles, moneyCurrency, spendByPlatform, spendCommitment, spendConfirmLabel, spendPace, statusWord, totalCells, windowRangeWords, type CampaignRow } from "./growth-console";
+import { channelWords, campaignCells, campaignsCsv, filterCampaigns, goalsIn, isRunning, planDraftRows, statusGroup, statusTone, growthWindow, homeTiles, moneyCurrency, spendByPlatform, spendCommitment, spendConfirmLabel, spendPace, statusWord, totalCells, windowRangeWords, type CampaignRow } from "./growth-console";
 
 const pacing = (spent: number, ceiling: number, daysInMonth = 30, daysLeft = 20) =>
   ({
@@ -168,6 +168,15 @@ describe("plans waiting for Start are rows", () => {
     const rows = planDraftRows([plan({})], "INR");
     expect(filterCampaigns(rows, "linkedin", "").length).toBe(1);
     expect(filterCampaigns(rows, "meta", "").length).toBe(0);
+  });
+  it("a draft with no channel chosen says so, and search and the CSV use the same words", () => {
+    const rows = planDraftRows([plan({ apps: {} })], "INR");
+    expect(channelWords(rows[0]!)).toBe("No channel chosen");
+    expect(filterCampaigns(rows, "all", "no channel").length).toBe(1);
+    expect(campaignsCsv(rows, "INR")).toContain("No channel chosen");
+    const two = planDraftRows([plan({ apps: { linkedin: { on: true }, facebook: { on: true } } })], "INR");
+    expect(filterCampaigns(two, "all", "linkedin").length).toBe(1);
+    expect(campaignsCsv(two, "INR")).toContain("LinkedIn");
   });
   it("a draft or saved-paused plan is a row with no spend and nothing started; a started plan is not (its campaigns are the rows)", () => {
     const rows = planDraftRows([plan({}), plan({ id: "p2", status: "saved_paused" }), plan({ id: "p3", status: "started" }), plan({ id: "p4", status: "start_failed" })], "INR");

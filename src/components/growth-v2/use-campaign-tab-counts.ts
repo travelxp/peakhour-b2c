@@ -20,17 +20,21 @@ import type { SignalState } from "@/lib/api/signals";
  * (the audiences total, the creatives summary, the two tag reads); the creatives summary and tag reads share a key with their tab pages, the audiences one does not.
  */
 /** Where the Campaigns page leaves the number of rows it lists, so every other tab shows the SAME number without listing anything itself. */
-export const campaignsCountKey = (businessId: string | undefined, window: string, range: unknown) => ["campaigns-tab-count", businessId, window, range] as const;
+/** Under "growth-v2" so every invalidation of the growth reads (a plan started, a campaign changed) marks it stale; the plan mutations also name it. */
+export const CAMPAIGNS_COUNT_PREFIX = ["growth-v2", "campaigns-tab-count"] as const;
+/** How long a published number is trusted without the page republishing it. */
+export const CAMPAIGNS_COUNT_STALE_MS = 60_000;
+export const campaignsCountKey = (businessId: string | undefined, window: string, range: unknown) => [...CAMPAIGNS_COUNT_PREFIX, businessId, window, range] as const;
 
 export function useCampaignTabCounts(campaigns?: number): Partial<Record<CampaignsTabKey, number>> {
   const gw = growthWindow(useWindow());
   const channels = useGrowthV2Channels(gw.key, gw.range);
   const { business } = useAuth();
   // The page's own count (every row it lists: the channels, the campaigns read live from Meta and X, the plans waiting). Read, never fetched: with no query function it only subscribes to what the page published.
-  const published = useQuery<number>({ queryKey: campaignsCountKey(business?._id, gw.key, gw.range), queryFn: skipToken, staleTime: Infinity });
+  const published = useQuery<number>({ queryKey: campaignsCountKey(business?._id, gw.key, gw.range), queryFn: skipToken, staleTime: CAMPAIGNS_COUNT_STALE_MS });
   // Until the page has published (this is another tab), the same rows without the live Meta and X extras: the channels' list and the plans waiting for Start (the plans read is shared with the page).
   const drafts = usePlanDrafts();
-  const listed = published.data ?? (channels.data && "data" in channels.data && drafts.ready ? channels.data.data.campaigns.length + drafts.drafts.length : undefined);
+  const listed = (published.data !== undefined && !published.isStale ? published.data : undefined) ?? (channels.data && "data" in channels.data && drafts.ready ? channels.data.data.campaigns.length + drafts.drafts.length : undefined);
   const sets = useAudienceSets({ limit: 1 });
   const creatives = useCreativesSummary();
   const signals = useSignals();

@@ -80,6 +80,9 @@ describe("TrackingView", () => {
     expect(html).toContain("LinkedIn");
     expect(html).toContain("Insight tag, not seen yet");
     expect(html).toContain("Never seen");
+    // The row was made up, so what the store sends back was not read: never "No orders sent yet".
+    expect(html).toContain("Could not be read");
+    expect(html).not.toContain("No orders sent yet");
     expect(html).not.toContain("Installed");
     h.site = { state: "firing", lastFiredAt: null };
     expect(renderToStaticMarkup(<TrackingView />)).toContain("Installed");

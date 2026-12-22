@@ -267,11 +267,12 @@ describe("filters and labels", () => {
 
 describe("the chips' counts and sources", () => {
   it("each status chip counts from the business summary; Getting tired has no count", () => {
-    const s = S({ total: 30, awaitingReview: 3, running: 9, retired: 14, inForce: 2, approvedUnusable: 1 });
+    const s = S({ total: 30, awaitingReview: 3, running: 9, retired: 14, inForce: 2, approvedUnusable: 1, approved: 7 });
     expect(filterCount(s, "to_review")).toBe(3);
     expect(filterCount(s, "running")).toBe(9);
     expect(filterCount(s, "retired")).toBe(14);
-    expect(filterCount(s, "approved")).toBe(3);
+    expect(filterCount(s, "approved")).toBe(7);
+    expect(filterCount({ ...s, approved: undefined }, "approved")).toBeUndefined();
     expect(filterCount(s, "all")).toBe(30);
     expect(filterCount(s, "tired")).toBeUndefined();
     expect(filterCount(null, "running")).toBeUndefined();

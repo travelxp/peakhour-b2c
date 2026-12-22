@@ -159,7 +159,10 @@ function TagTable({ site, signals, linkedin, tags, summaryError, loaded, onRetry
             const onSite = isLinkedin
               ? signals.isError ? "Could not be read" : signals.isPending ? "Loading" : linkedin ? (seen(linkedin.state) ? "Insight tag" : "Insight tag, not seen yet") : "No tag"
               : "Not checked";
-            const sent = c.status === "cannot_measure" ? "\u2013" : c.status === "not_connected" ? "Not connected" : c.status === "working" ? "Orders sent" : c.lastSentAt ? "Orders not arriving" : "No orders sent yet";
+            // A LinkedIn row Peakhour made up (the summary left it out or did not come): what the store sends was not read, and says so.
+            const madeUp = isLinkedin && !read.some((r) => r.channel === "linkedin");
+            const cannot = c.status === "cannot_measure" && !isLinkedin;
+            const sent = madeUp ? (summaryError ? "Could not be read" : !loaded ? "Loading" : "Not checked") : cannot ? "\u2013" : c.status === "not_connected" ? "Not connected" : c.status === "working" ? "Orders sent" : c.lastSentAt ? "Orders not arriving" : "No orders sent yet";
             const last = isLinkedin && linkedin?.verification?.lastFiredAt && !c.lastSentAt ? formatDateTime(linkedin.verification.lastFiredAt) : c.lastSentAt ? formatDateTime(c.lastSentAt) : "\u2013";
             return (
               <tr key={c.channel}>
@@ -167,7 +170,7 @@ function TagTable({ site, signals, linkedin, tags, summaryError, loaded, onRetry
                 <td className="px-4 py-2">{onSite}</td>
                 <td className="px-4 py-2">{sent}</td>
                 <td className="px-4 py-2">{last}</td>
-                <td className="px-4 py-2"><StatusPill tone={w.tone}>{c.status === "cannot_measure" ? `Cannot measure ${trackingChannelLabel(c.channel)} yet` : w.word}</StatusPill></td>
+                <td className="px-4 py-2"><StatusPill tone={w.tone}>{cannot ? `Cannot measure ${trackingChannelLabel(c.channel)} yet` : w.word}</StatusPill></td>
               </tr>
             );
           })}

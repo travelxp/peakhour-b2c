@@ -127,11 +127,14 @@ function CreativeReview() {
   const tiredCount = filter.key === "tired" && page.data && !page.hasNextPage && !insights.isPending && !insights.isError ? loaded.length : undefined;
   // ★Getting tired reads EVERY creative's signal, so this filter fetches every page by itself (up to a cap) rather than leaving the rest behind "Show more".
   const pagesLoaded = page.data?.pages.length ?? 0;
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = page;
+  const { hasNextPage, isFetchingNextPage, fetchNextPage, isFetchNextPageError } = page;
+  // ★A failed next page stops the auto-reading (it would loop on the error); the merchant retries by hand.
   useEffect(() => {
-    if (filter.key === "tired" && hasNextPage && !isFetchingNextPage && pagesLoaded < TIRED_MAX_PAGES) void fetchNextPage();
-  }, [filter.key, hasNextPage, isFetchingNextPage, pagesLoaded, fetchNextPage]);
-  const reading = filter.key === "tired" && (insights.isPending || isFetchingNextPage || (hasNextPage === true && pagesLoaded < TIRED_MAX_PAGES));
+    if (filter.key === "tired" && hasNextPage && !isFetchingNextPage && !isFetchNextPageError && pagesLoaded < TIRED_MAX_PAGES) void fetchNextPage();
+  }, [filter.key, hasNextPage, isFetchingNextPage, isFetchNextPageError, pagesLoaded, fetchNextPage]);
+  const reading = filter.key === "tired" && !isFetchNextPageError && (insights.isPending || isFetchingNextPage || (hasNextPage === true && pagesLoaded < TIRED_MAX_PAGES));
+  // Getting tired with nothing found, but not everything read: say what was checked, never "none are tired".
+  const tiredUnread = filter.key === "tired" && hasNextPage === true && !reading && !isFetchNextPageError && pagesLoaded >= TIRED_MAX_PAGES ? `Checked the newest ${everyone.length} creatives; more to read.` : null;
 
   return (
     <div className="space-y-4">
@@ -184,6 +187,8 @@ function CreativeReview() {
         )
       ) : (
         <CreativeList
+          unread={tiredUnread}
+          failed={filter.key === "tired" && insights.isError}
           items={loaded}
           insights={insights.items}
           summary={summary}
@@ -201,6 +206,7 @@ function CreativeReview() {
           }
         />
       )}
+      {isFetchNextPageError && <ErrorState what="the rest of your ad creatives" onRetry={() => void fetchNextPage()} />}
       {insights.isError && <ErrorState what="the placement previews and Getting tired signals" onRetry={insights.refetch} />}
       <WriteNewAds />
       <GoogleCallouts />
@@ -218,7 +224,13 @@ function CreativeList({
   more,
   platform,
   reading,
+  unread,
+  failed,
 }: {
+  /** Getting tired found none, but the newest N were all that were read. */
+  unread: string | null;
+  /** The signals could not be read: an empty list says nothing. */
+  failed: boolean;
   items: CreativeReviewItem[];
   insights: Record<string, CreativeInsight>;
   summary: Parameters<typeof emptyState>[0] | null;
@@ -235,6 +247,18 @@ function CreativeList({
         <CardContent className="space-y-2 p-6" role="status">
           <h3 className="font-medium">Reading how your ads are holding up</h3>
           <p className="text-sm text-muted-foreground">Checking each creative for a fall in clicks. This takes a moment.</p>
+        </CardContent>
+      </Card>
+    );
+  }
+  if (items.length === 0 && failed) return null; // the retry error below says it
+  if (items.length === 0 && unread) {
+    return (
+      <Card>
+        <CardContent className="space-y-2 p-6">
+          <h3 className="font-medium">None of those are getting tired</h3>
+          <p className="text-sm text-muted-foreground">{unread}</p>
+          {more}
         </CardContent>
       </Card>
     );

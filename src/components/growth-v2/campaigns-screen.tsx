@@ -23,6 +23,8 @@ import {
   campaignPageHref,
   campaignsCsv,
   efficiencyText,
+  channelWords,
+  GOAL_WORDS,
   filterCampaigns,
   growthWindow,
   moneyCurrency,
@@ -99,14 +101,16 @@ export function CampaignsScreen() {
   const started = useStartedPlans();
   // Campaigns a plan made sit together under the plan; the table keeps every other campaign.
   const { groups, rest: shown } = useMemo(() => groupByPlan(filtered, started.plans), [filtered, started.plans]);
+  // The chip counts follow the More filters and the ad account too, so a number is what the chip would list (search is not applied: it is the box above the table).
   const chips = useMemo(() => {
-    const platforms = (Object.keys(PLATFORM_APPS) as Array<keyof typeof PLATFORM_APPS>).filter((p) => rows.some((c) => c.platform === p));
+    const platforms = (Object.keys(PLATFORM_APPS) as Array<keyof typeof PLATFORM_APPS>).filter((p) => rows.some((c) => (c.waiting ? c.waiting.channels.includes(p) : c.platform === p)));
+    const n = (key: CampaignFilter) => filterByMetaAccount(filterCampaigns(rows, key, "", more), meta.live, account).length;
     return [
-      { key: "all", label: "All", count: rows.length },
-      ...platforms.map((p) => ({ key: p, label: PLATFORM_APPS[p].label, count: rows.filter((c) => c.platform === p).length })),
-      { key: "running", label: "Running", count: filterCampaigns(rows, "running", "").length },
+      { key: "all", label: "All", count: n("all") },
+      ...platforms.map((p) => ({ key: p, label: PLATFORM_APPS[p].label, count: n(p) })),
+      { key: "running", label: "Running", count: n("running") },
     ];
-  }, [rows]);
+  }, [rows, more, meta.live, account]);
 
   const downloadCsv = () => {
     if (!data) return;
@@ -222,7 +226,7 @@ function MoreFiltersPanel({ rows, more, onMore, accounts, account, onAccount }: 
   return (
     <div className="flex flex-col gap-3" data-slot="more-filters">
       <ChoiceSelect label="Status" items={[{ value: "any", label: "Any status" }, ...STATUS_GROUPS.map((g) => ({ value: g.key, label: g.label }))]} value={more.status ?? "any"} onChange={(v) => onMore({ ...more, status: v === "any" ? undefined : (v as StatusGroup) })} />
-      {goals.length > 0 && <ChoiceSelect label="Goal" items={[{ value: "any", label: "Any goal" }, ...goals.map((g) => ({ value: g.key, label: g.label }))]} value={more.goal ?? "any"} onChange={(v) => onMore({ ...more, goal: v === "any" ? undefined : (v as CampaignGoalKey) })} />}
+      {(goals.length > 0 || more.goal) && <ChoiceSelect label="Goal" items={[{ value: "any", label: "Any goal" }, ...(more.goal && !goals.some((g) => g.key === more.goal) ? [{ value: more.goal, label: GOAL_WORDS[more.goal] }] : []), ...goals.map((g) => ({ value: g.key, label: g.label }))]} value={more.goal ?? "any"} onChange={(v) => onMore({ ...more, goal: v === "any" ? undefined : (v as CampaignGoalKey) })} />}
       {accounts.length > 1 && <ChoiceSelect label="Instagram and Facebook ad account" items={[{ value: "all", label: "All ad accounts" }, ...accounts.map((a) => ({ value: a.id, label: a.name || a.id }))]} value={account || "all"} onChange={(v) => onAccount(v === "all" ? "" : v)} />}
     </div>
   );
@@ -248,7 +252,7 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
       sortValue: (c) => c.name.toLowerCase(),
       render: (c) => (
         <span className="inline-flex flex-col">
-          <Link href={pageHref(c)} className="font-semibold hover:underline" aria-label={`${c.name}: ${c.outside ? "open" : "manage"} on ${PLATFORM_APPS[c.platform].label}`}>
+          <Link href={pageHref(c)} className="font-semibold hover:underline" aria-label={`${c.name}: ${c.outside ? "open" : "manage"} on ${channelWords(c)}`}>
             {c.name}
           </Link>
           {c.outside && <span data-slot="outside-note" className="text-micro text-muted-foreground">{c.platform === "meta" ? `Made in Meta Ads Manager · ${c.outside.accountName}.` : `Made outside Peakhour · ${c.outside.accountName}. Change it in X Ads Manager.`}</span>}
@@ -259,11 +263,12 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
       key: "channel",
       header: "Channel",
       render: (c) => {
-        const platforms = c.waiting && c.waiting.channels.length > 0 ? c.waiting.channels : [c.platform];
+        if (c.waiting && c.waiting.channels.length === 0) return <span className="whitespace-nowrap text-muted-foreground">{channelWords(c)}</span>;
+        const platforms = c.waiting ? c.waiting.channels : [c.platform];
         return (
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
             <ChannelLogoStack channels={[...new Set(platforms.flatMap((p) => PLATFORM_APPS[p].logos))]} size={13} />
-            {platforms.map((p) => PLATFORM_APPS[p].label).join(", ")}
+            {channelWords(c)}
           </span>
         );
       },

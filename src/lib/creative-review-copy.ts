@@ -33,7 +33,7 @@ export function filterCount(summary: CreativesSummary | null | undefined, key: C
   if (!summary) return undefined;
   switch (key) {
     case "to_review": return summary.awaitingReview;
-    case "approved": return summary.inForce + summary.approvedUnusable;
+    case "approved": return summary.approved;
     case "running": return summary.running;
     case "retired": return summary.retired;
     case "all": return summary.total;
