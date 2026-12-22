@@ -76,7 +76,7 @@ describe("TrackingView", () => {
 describe("creative insights", () => {
   it("a placement that does not fit says why; Getting tired says why frequency is missing", () => {
     const insight = {
-      placements: [{ placement: "facebook_feed", label: "Facebook Feed", format: "single_image", shape: "1:1", headline: "Fresh coffee", body: null, description: null, fits: false, issues: ["The headline is 12 characters over"] }],
+      placements: [{ placement: "facebook_feed", label: "Facebook Feed", format: "single_image", shape: "1:1", headline: "Fresh coffee", body: null, description: null, fits: false, apps: ["facebook"], issues: ["The headline is 12 characters over"] }],
       tired: { state: "tired" as const, ctrDropPct: 31, frequency: null, frequencyReason: "How often each person saw the ad is not stored yet, so only the fall in clicks is shown.", reason: null },
     };
     const html = renderToStaticMarkup(<><PlacementPreviews insight={insight} /><TiredLine insight={insight} /></>);

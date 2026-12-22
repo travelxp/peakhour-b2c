@@ -322,7 +322,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const coverQ = usePlanCover(plan.id, plan.productIds ?? [], true, savedStamp);
   const factsQ = usePlanFacts(plan.id, savedStamp);
   const facts: FactsRead = { data: factsQ.data, isPending: factsQ.isPending, isFetching: factsQ.isFetching, isPlaceholderData: factsQ.isPlaceholderData, isError: factsQ.isError, refetch: () => void factsQ.refetch() };
-  const cover: CoverRead = { data: coverQ.data, isPending: coverQ.isPending && (plan.productIds?.length ?? 0) > 0, isError: coverQ.isError, hasProducts: (plan.productIds?.length ?? 0) > 0, refetch: () => void coverQ.refetch() };
+  const cover: CoverRead = { data: coverQ.data, isPending: coverQ.isPending && (plan.productIds?.length ?? 0) > 0, isError: coverQ.isError, hasProducts: (plan.productIds?.length ?? 0) > 0, isPlaceholderData: coverQ.isPlaceholderData, refetch: () => void coverQ.refetch() };
 
   async function runStart() {
     setStartError(null);
@@ -369,7 +369,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="flex min-w-0 flex-col gap-3.5">
           <GoalCard plan={plan} update={update} guard={{ data: guard.data, isPending: guard.isPending, isError: guard.isError, refetch: () => void guard.refetch() }} money={money} cover={cover} />
-          <BudgetCard plan={plan} update={update} money={money} cover={cover} facts={facts} shipByStale={unsaved && plan.endDate !== base.current.endDate} />
+          <BudgetCard plan={plan} update={update} money={money} cover={cover} facts={facts} shipByStale={(unsaved && plan.endDate !== base.current.endDate) || factsQ.isPlaceholderData || factsQ.isFetching} />
           <WhereCard plan={plan} update={update} money={money} connections={planCtx.connections} />
           <WhoCard plan={plan} update={update} facts={facts} />
           <AdsCard plan={plan} />

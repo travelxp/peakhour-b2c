@@ -23,7 +23,7 @@ import {
   type CampaignPlan, type ConnectionMap, type PlanAppKey, type PlanCoverAnswer, type PlanFactsAnswer, type PreflightCheck, type ProfitGuardAnswer,
 } from "@/lib/api/campaign-plan";
 import { useCreativeInsights } from "@/hooks/use-creative-insights";
-import { CUT_BACK_LINE, audienceLine, recentBuyersNote, coverLine, landingStock, placementIsActive, runsPastShipBy, stockTrouble, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
+import { CUT_BACK_LINE, audienceLine, recentBuyersNote, coverLine, landingStock, runsPastShipBy, stockTrouble, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
 import { MetaPostRow } from "./meta-post-row";
@@ -85,6 +85,8 @@ export interface CoverRead {
   isPending: boolean;
   isError: boolean;
   hasProducts: boolean;
+  /** What is shown is the previous product list's answer kept while the new one loads: it is not this plan's stock. */
+  isPlaceholderData?: boolean;
   refetch: () => void;
 }
 
@@ -123,6 +125,12 @@ export interface GuardRead {
   refetch: () => void;
 }
 
+/** The Meta apps this plan is on, as the merchant knows them ("Instagram", "Instagram and Facebook"): the ad row names only the apps that are on. */
+export function metaAppsWords(onKeys: readonly string[]): string {
+  const on = (["instagram", "facebook", "messenger", "threads", "whatsapp_status"] as const).filter((k) => onKeys.includes(k));
+  return on.length > 0 ? listWords(on.map((k) => appName(k))) : "Instagram and Facebook";
+}
+
 /**
  * 1. Goal. The aim and the most to pay per order are the profit guard's numbers (CA-4), worked out from the store's own margin; with nothing to work them from it says so, never a made-up figure.
  * The goal line names the plan's products when the api could read them. For a plan whose result is an order, the weekly check cuts a channel back when an order on it costs more than the limit (api plan-guards/cost-cut), and the page says so.
@@ -131,7 +139,8 @@ export function GoalCard({ plan, update, guard, money, cover }: Pick<SectionProp
   // A Fix link to #plan-goal opens the picker, so the person lands on the goals and not on a closed card.
   const [open, setOpen] = React.useState(() => typeof window !== "undefined" && window.location.hash === "#plan-goal");
   const goal = goalByKey(plan.brief.goal);
-  const names = productNames(cover?.data);
+  // ★THE PRODUCTS' NAMES ONLY FROM THIS PLAN'S OWN READ (as the stock rows do): none chosen, a read that failed, or the previous list's answer kept while the new one loads names nothing.
+  const names = cover?.hasProducts && !cover.isPlaceholderData && !cover.isError ? productNames(cover.data) : [];
   const words = limitWords(guard.data, money);
   // ★PRODUCT NAMES ONLY FOR AN ORDER GOAL: for any other goal the line is the brief the merchant wrote ("More visits: ..."), not a list of products it has no bearing on.
   const orderGoal = plan.brief.goal === "orders" || plan.brief.goal === "win_back";
@@ -166,11 +175,11 @@ function StockRows({ plan, cover }: { plan: CampaignPlan; cover?: CoverRead }) {
   if (!cover.hasProducts) {
     return plan.stockGuard ? <PlanRow note="No products are chosen for this plan, so there is no stock to watch. Add them with + Product when you describe the campaign." /> : null;
   }
-  if (cover.isPending) return <PlanRow note="Reading your stock" />;
+  if (cover.isPending || cover.isPlaceholderData) return <PlanRow note="Reading your stock" />;
   if (cover.isError) return <div className="px-4 py-3"><ErrorState what="your stock" onRetry={cover.refetch} /></div>;
   const line = coverLine(cover.data);
   // ★A WARNING WHEN ANY PRODUCT IS OUT OF STOCK, NOT COUNTED, OR GONE FROM THE CATALOG: a green tick would say the stock is fine when the line says it is not.
-  const trouble = stockTrouble(cover.data, plan.stockGuard ? plan.stockGuardDays : undefined, plan.stockGuard);
+  const trouble = stockTrouble(cover.data);
   return line ? <PlanRow lead={trouble ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={line} /> : null;
 }
 
@@ -202,7 +211,7 @@ export function BudgetCard({ plan, update, money, cover, facts, shipByStale = fa
       />
       <PlanRow
         title="Pause it if products run low on stock"
-        note={plan.stockGuard ? `Peakhour checks stock every day and pauses this campaign when a product has ${plan.stockGuardDays ?? 5} days of stock or fewer left. It pauses; it does not end the campaign, and you can undo it.` : "Off: the campaign keeps running even when a product sells out."}
+        note={plan.stockGuard ? `Peakhour checks stock every day and pauses this campaign when a product has fewer than ${plan.stockGuardDays ?? 5} days of stock left. It pauses; it does not end the campaign, and you can undo it.` : "Off: the campaign keeps running even when a product sells out."}
         action={<SwitchControl label="Pause it if products run low on stock" checked={plan.stockGuard} onChange={(v) => update({ stockGuard: v })} />}
       />
       <StockRows plan={plan} cover={cover} />
@@ -403,9 +412,10 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
         <PlanRow title="No approved ad for these channels yet" note="Approve one in Ad creatives, or make one in Studio. A plan can be drafted without them, but it cannot start." action={<Button asChild size="sm" variant="outline"><Link href="/dashboard/growth/campaigns/creatives">Review ads</Link></Button>} />
       ) : shown.map((c) => {
         // ★ONLY THE PLACES OF THE APPS THAT ARE ON (the api's sizes check says the same): a Facebook-only plan is not told an ad does not fit Instagram Stories.
-        const places = insights.items[c.id]?.placements?.filter((p) => placementIsActive(p.placement, onKeys));
+        // ★THE API SAYS WHICH APPS EACH PLACE BELONGS TO: a place with none (or none that is on) is dropped, so Messenger and Threads places never show on a Facebook-only plan.
+        const places = insights.items[c.id]?.placements?.filter((p) => (p.apps ?? []).some((a) => onKeys.includes(a)));
         const bad = (places ?? []).filter((p) => !p.fits);
-        const app = c.platform === "meta" ? "Instagram and Facebook" : c.platform === "google_ads" ? "Google" : c.platform === "linkedin" ? "LinkedIn" : "X";
+        const app = c.platform === "meta" ? metaAppsWords(onKeys) : c.platform === "google_ads" ? "Google" : c.platform === "linkedin" ? "LinkedIn" : "X";
         return (
           <PlanRow
             key={c.id}

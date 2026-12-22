@@ -263,6 +263,8 @@ export interface PlanExclusion {
 export interface PlanStart {
   at: string;
   outcome: "in_progress" | "all_started" | "rolled_back" | "nothing_created";
+  /** Whether the held-back region was really kept free of ads (the api says so only when no live channel reached it). */
+  holdoutKept?: boolean;
   channels: PlanChannelResult[];
   /** The recent-buyers exclusion, per channel. A plan that opted out gets an "off" row for every channel Start was asked about; absent only when Start did not get that far (or the plan is from before the field). */
   exclusions?: PlanExclusion[];
@@ -646,6 +648,8 @@ export interface PlanCoverProduct {
   inStock: boolean;
   stockKnown: boolean;
   unitsSold: number;
+  /** ★The api's own verdict (the stock guard pauses by it): out of stock, or under the guard's days while the guard is on. The page keeps no rule of its own. */
+  atRisk: boolean;
 }
 
 /** One audience's size on one channel: a count, under the platform's minimum, not published by the channel, or not counted yet. */

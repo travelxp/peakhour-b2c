@@ -766,6 +766,8 @@ export interface PlacementPreview {
   body: string | null;
   description: string | null;
   fits: boolean;
+  /** ★The plan apps this place belongs to, from the api's own table: a place with none is not shown on a plan. */
+  apps: string[];
   issues: string[];
 }
 export interface TiredSignal {
