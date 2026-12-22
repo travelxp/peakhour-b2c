@@ -176,7 +176,7 @@ export function CampaignsScreen() {
           {drafts.isError && <p role="status" className="text-sm text-muted-foreground" data-slot="drafts-failed">Your plans waiting for Start could not be read just now, so they may be missing from this list.</p>}
           {meta.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="meta-live-failed">Some Instagram and Facebook ad accounts could not be read just now, so campaigns made in Meta Ads Manager may be missing from this list.</p>}
           {outside.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="x-outside-failed">Some X ad accounts could not be read just now, so campaigns made outside Peakhour may be missing from this list.</p>}
-          <PlanGroups groups={groups} data={data} />
+          <PlanGroups groups={groups} data={data} now={started.clock} />
           <CampaignTable data={data} rows={shown} listed={filtered.length} live={meta.live} liveReady={meta.ready && !meta.failed} businessId={meta.businessId} />
           <div className="grid gap-3.5 lg:grid-cols-2">
             <SpendByChannel data={data} windowWords={gw.words} />
@@ -194,13 +194,13 @@ export function CampaignsScreen() {
  * Campaigns started from a plan, grouped under the plan (phase 4, G8): its name, whether it is fully started, and one line per channel campaign with its own status and spend.
  * A plan with no campaign in the list is not shown. Spend is summed only when every campaign reports it in one currency.
  */
-export function PlanGroups({ groups, data }: { groups: PlanGroup[]; data: ChannelsResponse }) {
+export function PlanGroups({ groups, data, now }: { groups: PlanGroup[]; data: ChannelsResponse; /** the server's time (`useStartedPlans().clock`) */ now: number }) {
   if (groups.length === 0) return null;
   const planCurrency = moneyCurrency(data.totals.spend, data.pacing.spentThisMonth);
   return (
     <section aria-label="Campaigns started from a plan" className="flex flex-col gap-2" data-slot="plan-groups">
       {groups.map((g) => {
-        const pill = startedPill(g.plan);
+        const pill = startedPill(g.plan, now);
         return (
           <div key={g.plan.id} className="rounded-lg border bg-card" data-plan-id={g.plan.id}>
             <header className="flex flex-wrap items-center gap-2 px-4 py-2.5">

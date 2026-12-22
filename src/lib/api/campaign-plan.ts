@@ -146,6 +146,8 @@ export interface CampaignPlan {
   abandonAt?: string;
   /** What Start did on each channel; absent until Start has run. */
   start?: PlanStart;
+  /** The api's clock when it answered this read (ISO). With the moment the read arrived it gives the page the server's time, whatever the person's own clock says. */
+  serverNow?: string;
   /** How the plan ended (spend, results, and the holdout comparison); absent until it has ended and been counted. */
   result?: PlanResult;
   createdAt: string;
@@ -262,6 +264,8 @@ export interface PlanExclusion {
 
 export interface PlanStart {
   at: string;
+  /** ★The SERVER's cutoff for this Start (server time): the moment the api finalises a Start that never ended. The page judges it on the server's clock (`serverNow` of the same read), never a constant of its own. */
+  deadline?: string;
   outcome: "in_progress" | "all_started" | "rolled_back" | "nothing_created" | "interrupted";
   /** Whether the held-back region was really kept free of ads (the api says so only when no live channel reached it). */
   holdoutKept?: boolean;

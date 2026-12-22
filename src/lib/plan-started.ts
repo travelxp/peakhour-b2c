@@ -24,30 +24,45 @@ export function reviewWords(raw: string | undefined): string | undefined {
   }
 }
 
-/** How long the page keeps asking for a Start that is still running before it says it is taking longer than expected. */
-export const START_POLL_LIMIT_MS = 10 * 60_000;
-export const START_SLOW_LINE = "Start is taking longer than expected. Refresh to check.";
+/** What the page says once the server's cutoff for a Start has passed and the api has not finalised it yet: the page keeps checking, it never calls the Start failed on its own. */
+export const START_SLOW_LINE = "Taking longer than usual. This page keeps checking and updates when Start finishes.";
+
+/** Older api reads carry no `start.deadline`: the cutoff the api uses for a Start is a quarter of an hour from its `at`. Used ONLY when the read carries no deadline. */
+const FALLBACK_DEADLINE_MS = 15 * 60_000;
 
 /**
- * ★THE ONE QUESTION "IS START STILL RUNNING?" (every screen asks this, none re-derives it).
- * A final status (started, start_failed) is checked FIRST: it is never running, whatever the record still says.
- * A record that says in_progress is running while its `at` is within ten minutes; after that the page stops waiting (the api finalises a start stuck for 15 minutes as "interrupted").
- * Any other record (a stale one from an older Start) is NOT trusted for its `at`: only the status "starting" then says it is running.
+ * ★THE SERVER'S TIME (round 9): the api's clock when it answered (`serverNow`) plus the time that has passed here since the read arrived. The person's own clock only measures the gap, so a clock that is
+ * wrong, or a time zone that differs, cannot decide whether a Start is late. A read with no `serverNow` (an older api) falls back to the local time.
  */
-export function startRunning(plan: Pick<CampaignPlan, "status" | "start">, now: number = Date.now()): boolean {
-  if (plan.status === "started" || plan.status === "start_failed") return false;
-  const rec = plan.start;
-  if (rec && rec.outcome !== "in_progress") return plan.status === "starting";
-  if (plan.status !== "starting" && rec?.outcome !== "in_progress") return false;
-  const at = rec?.at ? Date.parse(rec.at) : NaN;
-  return !(Number.isFinite(at) && now - at > START_POLL_LIMIT_MS);
+export function serverTime(plan: Pick<CampaignPlan, "serverNow">, receivedAt: number, localNow: number): number {
+  const s = plan.serverNow ? Date.parse(plan.serverNow) : NaN;
+  return Number.isFinite(s) ? s + Math.max(0, localNow - receivedAt) : localNow;
 }
 
-/** A Start that says it is running but has gone past the limit: the page says it is taking longer, stops asking, and never locks the plan for good. A final status is never stalled. */
-export function startStalled(plan: Pick<CampaignPlan, "status" | "start">, now: number = Date.now()): boolean {
-  if (plan.status === "started" || plan.status === "start_failed") return false;
-  if (plan.status !== "starting" && plan.start?.outcome !== "in_progress") return false;
-  return !startRunning(plan, now);
+/** The moment (server time) the api finalises this Start as interrupted, or undefined when the record has neither a deadline nor a readable `at`. */
+export function startDeadline(plan: Pick<CampaignPlan, "start">): number | undefined {
+  const d = plan.start?.deadline ? Date.parse(plan.start.deadline) : NaN;
+  if (Number.isFinite(d)) return d;
+  const at = plan.start?.at ? Date.parse(plan.start.at) : NaN;
+  return Number.isFinite(at) ? at + FALLBACK_DEADLINE_MS : undefined;
+}
+
+/**
+ * ★THE ONE QUESTION "IS START STILL RUNNING?" (every screen asks this, none re-derives it). It is the plan's STATUS and nothing else: while the status is `starting` the editor and Start stay locked until the api
+ * finalises the plan (`started` or `start_failed`), whatever any clock says. A final status is never running.
+ */
+export function startRunning(plan: Pick<CampaignPlan, "status">): boolean {
+  return plan.status === "starting";
+}
+
+/**
+ * A Start that is running but past the server's cutoff (`now` is SERVER time: `serverTime`): the page says "Taking longer", keeps the plan read-only and keeps asking, slowly, until the api says how it ended.
+ * A record with no deadline and no readable `at` counts as stalled. It is still running: this only changes the words and the pace.
+ */
+export function startStalled(plan: Pick<CampaignPlan, "status" | "start">, now: number): boolean {
+  if (!startRunning(plan)) return false;
+  const deadline = startDeadline(plan);
+  return deadline === undefined || now >= deadline;
 }
 
 /** A campaign the start made may be live or paused-but-present (started, created paused, or a rollback that failed): the audience choice and the plan stay locked for it. ONE rule for the lock and the exclusion lines. */
@@ -140,10 +155,11 @@ export function canRetryChannel(plan: Pick<CampaignPlan, "status">, c: Pick<Plan
  * The headline for what Start left, from the channels themselves: it never says "nothing is spending" while a channel is running (a retry can start one channel at a time).
  * With no channel record it says nothing was started.
  */
-export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">, now: number = Date.now()): string {
-  // ★A START THAT IS RUNNING SAYS SO BEFORE ANYTHING ELSE: its channels are empty until the first one answers, and "nothing has been created" would be wrong. After ten minutes the page stops asking and says so.
-  if (startRunning(plan, now)) return "Starting now. This page updates when each channel answers.";
+/** `now` is SERVER time (`serverTime`); with none given the Start is not yet late. */
+export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">, now: number = 0): string {
+  // ★A START THAT IS RUNNING SAYS SO BEFORE ANYTHING ELSE: its channels are empty until the first one answers, and "nothing has been created" would be wrong. Past the server's cutoff it says it is taking longer.
   if (startStalled(plan, now)) return START_SLOW_LINE;
+  if (startRunning(plan)) return "Starting now. This page updates when each channel answers.";
   const lead = plan.start?.outcome === "interrupted" ? "Start was interrupted before it finished. " : "";
   return lead + channelsHeadline(plan);
 }

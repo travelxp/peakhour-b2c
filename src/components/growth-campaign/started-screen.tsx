@@ -25,10 +25,10 @@ import { useStartClock } from "./use-start-clock";
 import { useCampaignDetail } from "./use-campaign-detail";
 
 /** The status pill for the whole plan: what Start left behind, in a word. */
-export function startedPill(plan: Pick<CampaignPlan, "status" | "start">, now: number = Date.now()): { word: string; tone: "ok" | "med" | "crit" } {
+export function startedPill(plan: Pick<CampaignPlan, "status" | "start">, now: number = 0): { word: string; tone: "ok" | "med" | "crit" } {
   if (plan.status === "started") return { word: "Started", tone: "ok" };
-  if (startRunning(plan, now)) return { word: "Starting", tone: "med" };
   if (startStalled(plan, now)) return { word: "Taking longer", tone: "med" };
+  if (startRunning(plan)) return { word: "Starting", tone: "med" };
   if (plan.status === "start_failed") {
     if (plan.start?.channels.some((c) => c.state === "started")) return { word: "Partly started", tone: "med" };
     return { word: plan.start?.outcome === "rolled_back" ? "Rolled back" : "Not started", tone: "crit" };
@@ -51,7 +51,7 @@ const LOGOS: Record<PlanChannelResult["channel"], string[]> = {
  */
 export function StartedScreen({ id }: { id: string }) {
   const q = usePlan(id);
-  const clock = useStartClock(q.data);
+  const clock = useStartClock(q.data, q.dataUpdatedAt);
   const { money } = usePlanContext();
   const canSpend = useCanSpend();
   const retry = useRetryChannel(id);
@@ -119,7 +119,7 @@ export function StartedScreen({ id }: { id: string }) {
       {plan.result && <PlanResultCard result={plan.result} money={money} />}
       {plan.start && plan.start.channels.some((c) => c.state === "started" || c.state === "created_paused") && <PlanEventsCard id={plan.id} canSpend={canSpend} />}
       <div className="flex flex-wrap gap-2">
-        {plan.status !== "started" && !startRunning(plan, clock) && <Button asChild><Link href={planHref}>Back to the plan</Link></Button>}
+        {plan.status !== "started" && (!startRunning(plan) || startStalled(plan, clock)) && <Button asChild><Link href={planHref}>Back to the plan</Link></Button>}
         <Button asChild variant={plan.status === "started" ? "default" : "outline"}><Link href="/dashboard/growth/campaigns">Back to Campaigns</Link></Button>
       </div>
       <ConfirmAction

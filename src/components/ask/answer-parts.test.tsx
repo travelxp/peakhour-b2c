@@ -252,7 +252,7 @@ describe("progress", () => {
     expect(m.container.textContent).toContain("Done");
     expect(byName("Stop")).toBeNull();
     m.unmount();
-    h.get.mockResolvedValue({ plan: { ...plan, status: "starting" } });
+    h.get.mockResolvedValue({ plan: { ...plan, status: "starting", serverNow: "2026-12-22T10:05:00Z", start: { at: "2026-12-22T10:00:00Z", deadline: "2026-12-22T10:15:00Z", outcome: "in_progress", channels: [] } } });
     m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID }, stoppable: true })));
     expect(m.container.textContent).toContain("Working on it");
     expect(byName("Stop")).toBeNull();
@@ -274,15 +274,22 @@ describe("progress", () => {
     await settle(200);
     expect(h.get.mock.calls.length).toBe(calls);
   });
-  it("★round 8: a plan whose record says in_progress (its status still draft) is Working on it, not Not started yet; one past the limit did not finish", async () => {
-    const start = (ms: number) => ({ at: new Date(Date.now() - ms).toISOString(), outcome: "in_progress", channels: [] });
-    h.get.mockResolvedValue({ plan: { ...plan, status: "draft", start: start(60_000) } });
+  it("★round 9: a starting plan is Working on it; past the SERVER's deadline it says Taking longer than usual and keeps asking (slowly), and NEVER says Did not finish before the api does", async () => {
+    const start = (deadline: string) => ({ at: "2026-12-22T10:00:00Z", deadline, outcome: "in_progress", channels: [] });
+    h.get.mockResolvedValue({ plan: { ...plan, status: "starting", serverNow: "2026-12-22T10:05:00Z", start: start("2026-12-22T10:15:00Z") } });
     m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } })));
     await settle(60);
     expect(m.container.textContent).toContain("Working on it");
     expect(m.container.textContent).not.toContain("Not started yet");
     m.unmount();
-    h.get.mockResolvedValue({ plan: { ...plan, status: "starting", start: start(12 * 60_000) } });
+    h.get.mockResolvedValue({ plan: { ...plan, status: "starting", serverNow: "2026-12-22T10:40:00Z", start: start("2026-12-22T10:15:00Z") } });
+    m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } })));
+    await settle(60);
+    expect(m.container.textContent).toContain("Taking longer than usual");
+    expect(m.container.textContent).not.toContain("Did not finish");
+    // the api's own final answer is what ends it
+    m.unmount();
+    h.get.mockResolvedValue({ plan: { ...plan, status: "start_failed", serverNow: "2026-12-22T10:40:00Z", start: { ...start("2026-12-22T10:15:00Z"), outcome: "interrupted" } } });
     m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } })));
     await settle(60);
     expect(m.container.textContent).toContain("Did not finish");

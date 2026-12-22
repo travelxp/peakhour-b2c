@@ -2,20 +2,36 @@
 
 import * as React from "react";
 import type { CampaignPlan } from "@/lib/api/campaign-plan";
-import { START_POLL_LIMIT_MS } from "@/lib/plan-started";
+import { serverTime, startDeadline, startRunning } from "@/lib/plan-started";
+
+/** The longest a browser timer can wait; a larger number fires at once. */
+export const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /**
- * The time to judge a Start by. It re-renders ONCE when the ten-minute limit passes (`start.at` + the limit), so the "taking longer" line and the unlocked Back to the plan appear
- * without a reload, even when no new read lands. The caller passes the returned time to `startRunning` and friends.
+ * ★THE ONE CLOCK EVERY READER OF A START USES (round 9). It returns the SERVER's time: the `serverNow` of the read plus what has passed here since the read arrived (`receivedAt`, the query's
+ * `dataUpdatedAt`). The caller passes it to `startStalled` and `startedHeadline`. It re-renders once when the soonest deadline of a running Start passes, so "Taking longer" appears without a reload.
+ * A timer longer than a browser can wait is clamped and set again when it fires.
  */
-export function useStartClock(plan: Pick<CampaignPlan, "start"> | undefined): number {
-  const [now, setNow] = React.useState(() => Date.now());
-  const at = plan?.start?.at ? Date.parse(plan.start.at) : NaN;
+export function useServerClock(plans: ReadonlyArray<Pick<CampaignPlan, "serverNow" | "start" | "status">>, receivedAt: number): number {
+  const [local, setLocal] = React.useState(() => Date.now());
+  // the read arrived at `receivedAt`, so the local time is at least that
+  const localNow = Math.max(local, receivedAt);
+  const first = plans.find((p) => p.serverNow);
+  const serverNow = first ? serverTime(first, receivedAt, localNow) : localNow;
+  const next = plans
+    .filter(startRunning)
+    .map(startDeadline)
+    .filter((d): d is number => d !== undefined && d > serverNow)
+    .reduce<number | undefined>((soonest, d) => (soonest === undefined || d < soonest ? d : soonest), undefined);
   React.useEffect(() => {
-    if (!Number.isFinite(at)) return;
-    // one timer per Start: it fires at start.at + the limit (at once when that has passed) and takes the time again, so the page judges the Start by a fresh clock
-    const t = setTimeout(() => setNow(Date.now()), Math.max(0, at + START_POLL_LIMIT_MS - Date.now()) + 50);
+    if (next === undefined) return;
+    const t = setTimeout(() => setLocal(Date.now()), Math.min(MAX_TIMER_MS, Math.max(0, next - serverNow) + 50));
     return () => clearTimeout(t);
-  }, [at]);
-  return now;
+  }, [next, serverNow]);
+  return serverNow;
+}
+
+/** The server's time for one plan's Start; `undefined` plan reads as the local time. */
+export function useStartClock(plan: Pick<CampaignPlan, "serverNow" | "start" | "status"> | undefined, receivedAt: number): number {
+  return useServerClock(plan ? [plan] : [], receivedAt);
 }

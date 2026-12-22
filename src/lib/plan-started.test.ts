@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, reviewWords, startRunning, startStalled, startedHeadline, mayBeLive } from "./plan-started";
+import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, reviewWords, startRunning, startStalled, startedHeadline, mayBeLive, serverTime, startDeadline, START_SLOW_LINE } from "./plan-started";
 import type { PlanChannelResult } from "@/lib/api/campaign-plan";
 import { exclusionLines, nextWords } from "./plan-started";
 
@@ -155,27 +155,40 @@ describe("exclusionLines", () => {
   });
 });
 
-describe("round 8: startRunning, the one running question", () => {
+describe("round 9: startRunning is the status, and the server's clock decides taking longer", () => {
   const T0 = Date.parse("2026-12-22T10:00:00Z");
-  const rec = (outcome: string, at = "2026-12-22T10:00:00Z", channels: unknown[] = []) => ({ at, outcome, channels }) as never;
-  it("★a final status is checked first (never running, whatever the record says)", () => {
-    expect(startRunning({ status: "started", start: rec("in_progress") }, T0 + 1000)).toBe(false);
-    expect(startRunning({ status: "start_failed", start: rec("in_progress") }, T0 + 1000)).toBe(false);
+  const rec = (outcome: string, at = "2026-12-22T10:00:00Z", deadline?: string, channels: unknown[] = []) => ({ at, outcome, ...(deadline ? { deadline } : {}), channels }) as never;
+  const DEADLINE = "2026-12-22T10:15:00Z";
+  it("★a final status is never running or stalled, whatever the record says", () => {
+    expect(startRunning({ status: "started" })).toBe(false);
+    expect(startRunning({ status: "start_failed" })).toBe(false);
+    expect(startStalled({ status: "started", start: rec("in_progress", undefined, DEADLINE) }, T0 + 99 * 60_000)).toBe(false);
+    expect(startStalled({ status: "start_failed", start: rec("in_progress", undefined, DEADLINE) }, T0 + 99 * 60_000)).toBe(false);
   });
-  it("★in_progress is running within ten minutes and not after, whatever the plan's own status reads", () => {
-    expect(startRunning({ status: "draft", start: rec("in_progress") }, T0 + 9 * 60_000)).toBe(true);
-    expect(startRunning({ status: "starting", start: rec("in_progress") }, T0 + 11 * 60_000)).toBe(false);
-    expect(startRunning({ status: "draft", start: rec("in_progress") }, T0 + 11 * 60_000)).toBe(false);
+  it("★while the status is starting the Start is running whatever the clock says; a draft is not running whatever its record says", () => {
+    expect(startRunning({ status: "starting" })).toBe(true);
+    expect(startRunning({ status: "draft" })).toBe(false);
   });
-  it("★a stale record from an older Start is not trusted for its time: status starting is running, a plain draft is not", () => {
-    expect(startRunning({ status: "starting", start: rec("nothing_created", "2026-12-01T10:00:00Z") }, T0)).toBe(true);
-    expect(startRunning({ status: "draft", start: rec("nothing_created") }, T0)).toBe(false);
-    expect(startRunning({ status: "draft", start: undefined }, T0)).toBe(false);
-    expect(startRunning({ status: "starting", start: undefined }, T0)).toBe(true);
+  it("★stalled is the SERVER's deadline: not before it, yes at and after it; a missing or unparseable record counts as stalled", () => {
+    const p = { status: "starting" as const, start: rec("in_progress", undefined, DEADLINE) };
+    expect(startStalled(p, T0 + 14 * 60_000)).toBe(false);
+    expect(startStalled(p, T0 + 15 * 60_000)).toBe(true);
+    expect(startStalled({ status: "starting", start: undefined }, T0)).toBe(true);
+    expect(startStalled({ status: "starting", start: rec("in_progress", "not a date") }, T0)).toBe(true);
+    // an older api sends no deadline: it is the api's quarter of an hour from start.at
+    expect(startDeadline({ start: rec("in_progress") })).toBe(T0 + 15 * 60_000);
+  });
+  it("★serverTime is the server's moment plus what passed here since the read, so a wrong local clock changes nothing", () => {
+    const p = { serverNow: "2026-12-22T10:10:00Z" };
+    // the read arrived at local 5_000_000 and it is now 60 s later: the server's time is 10:11
+    expect(serverTime(p, 5_000_000, 5_060_000)).toBe(Date.parse("2026-12-22T10:11:00Z"));
+    // the same read judged by a clock a day out gives the same answer when the gap is the same
+    expect(serverTime(p, 86_400_000 + 5_000_000, 86_400_000 + 5_060_000)).toBe(Date.parse("2026-12-22T10:11:00Z"));
+    expect(serverTime({}, 1, 77)).toBe(77);
   });
   it("an interrupted start is final: not running, and the headline says it was interrupted before the channels", () => {
     const p = { status: "start_failed" as const, start: { at: "2026-12-22T10:00:00Z", outcome: "interrupted" as const, channels: [{ channel: "meta" as const, state: "created_paused" as const }] } };
-    expect(startRunning(p, T0 + 99 * 60_000)).toBe(false);
+    expect(startRunning(p)).toBe(false);
     expect(startedHeadline(p, T0 + 99 * 60_000)).toMatch(/^Start was interrupted before it finished\. /);
   });
   it("★mayBeLive counts started, created paused and a failed rollback, and nothing else", () => {
@@ -188,14 +201,10 @@ describe("round 8: startRunning, the one running question", () => {
 
 describe("round 7: a Start that is running", () => {
   const T0 = Date.parse("2026-12-22T10:00:00Z");
-  it("★says Starting now BEFORE the empty-channels line (a running start has no channel yet), and after ten minutes says it is taking longer", () => {
-    const running = { status: "draft" as const, start: { at: "2026-12-22T10:00:00Z", outcome: "in_progress" as const, channels: [] } };
+  it("★says Starting now BEFORE the empty-channels line (a running start has no channel yet), and past the server's deadline says it is taking longer", () => {
+    const running = { status: "starting" as const, start: { at: "2026-12-22T10:00:00Z", deadline: "2026-12-22T10:15:00Z", outcome: "in_progress" as const, channels: [] } };
     expect(startedHeadline(running, T0 + 60_000)).toContain("Starting now");
     expect(startedHeadline(running, T0 + 60_000)).not.toContain("Nothing has been created");
-    expect(startedHeadline(running, T0 + 11 * 60_000)).toBe("Start is taking longer than expected. Refresh to check.");
-    expect(startedHeadline({ status: "starting" as const, start: running.start }, T0 + 11 * 60_000)).toBe("Start is taking longer than expected. Refresh to check.");
-    // a final status is never "taking longer"
-    expect(startStalled({ status: "started", start: { ...running.start, outcome: "in_progress" } }, T0 + 99 * 60_000)).toBe(false);
-    expect(startStalled({ status: "start_failed", start: { ...running.start, outcome: "in_progress" } }, T0 + 99 * 60_000)).toBe(false);
+    expect(startedHeadline(running, T0 + 16 * 60_000)).toBe(START_SLOW_LINE);
   });
 });
