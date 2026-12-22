@@ -47,6 +47,13 @@ export function peopleNotGrouped(data: EngagersResponse | undefined): number {
   return (data?.engagers ?? []).filter((e) => e.actorType !== "org").length;
 }
 
+/** Engagements (comments, reactions, shares, mentions) by people whose company is not read: the "aren't counted" line says how many, not how many people. */
+export function peopleEngagements(data: EngagersResponse | undefined): number {
+  return (data?.engagers ?? [])
+    .filter((e) => e.actorType !== "org")
+    .reduce((t, e) => t + e.signals.commentCount + e.signals.totalReactions + (e.signals.repostCount ?? 0) + (e.signals.mentionCount ?? 0), 0);
+}
+
 export function kindsLine(r: Pick<CompanyRow, "comments" | "reactions" | "reposts" | "mentions">): string {
   const part = (n: number | null, one: string, many: string) => (n === null || n === 0 ? null : `${n} ${n === 1 ? one : many}`);
   return [part(r.reactions, "reaction", "reactions"), part(r.comments, "comment", "comments"), part(r.reposts, "share", "shares"), part(r.mentions, "mention", "mentions")].filter(Boolean).join(" · ") || "No engagement counted";
