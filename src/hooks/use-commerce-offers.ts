@@ -170,15 +170,24 @@ export function useComposeRefine() {
   });
 }
 
-/** Approve: the only charge, under the signed quote the preview carried (`x-peaks-quote`), once per press (`Idempotency-Key`). Refreshes the lists when it has answered. */
-/** The approve answer for a card that is gone: a toast naming the Peaks and the outcome. */
+/** The approve answer for a card that is gone: a toast naming the Peaks and the outcome, decided from `start.liveState` first like the card is. */
 export function toastApproveAnswer(r: ComposeApproved) {
   const peaks = r.charged === true && typeof r.peaks === "number" && r.peaks > 0 ? ` ${r.peaks} Peaks used.` : "";
+  const ls = r.start?.liveState;
+  if (ls === "completed") return void toast.success(`This offer has already finished.${peaks}`);
+  if (ls === "setting_up") return void toast.success(`Offer approved.${peaks} Setting up in Shopify… Check Offers › Running to see where it stands.`);
+  if (ls === "live" || ls === "scheduled") return void toast.success(`Offer approved.${peaks} Check Offers › Running to see where it stands.`);
+  if (ls === "not_live") {
+    if (r.start?.retrying === true) return void toast.warning(`Approved, but not set up. ${r.start.message ?? "Check Offers › Running to see where it stands."}${peaks}`);
+    if (r.start?.approved === true) return void toast.warning(`Approved, but Shopify could not set it up. ${r.start.message ?? "Check Offers › Ended to see it."}${peaks}`);
+    return void toast.warning(`${r.start?.message ?? "The offer was saved but not started."}${peaks} Open Offers › Ideas waiting to finish it.`);
+  }
   const started = r.start ? r.start.approved === true : r.approved !== false;
   if (started) toast.success(`Offer approved.${peaks} Check Offers › Running to see where it stands.`);
   else toast.warning(`${r.start?.message ?? "The offer was saved but not started."}${peaks} Open Offers › Ideas waiting to finish it.`);
 }
 
+/** Approve: the only charge, under the signed quote the preview carried (`x-peaks-quote`), once per press (`Idempotency-Key`). Refreshes the lists when it has answered. */
 export function useComposeApprove() {
   const store = useActiveStore();
   const refresh = useRefreshAfterWrite();

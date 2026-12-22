@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
   }
   const status = r.start?.status ?? "pending";
   // the default reason agrees with the card: pending rows finish in Ideas waiting, approved rows are looked up in Offers › Running, rejected and expired rows have nothing to finish
-  const defaultWhy = status === "approved" || r.start?.approved === true ? "Check Offers › Running to see where this offer stands." : status === "rejected" || status === "expired" ? "" : "Open Ideas waiting to finish it.";
+  const defaultWhy = r.start?.approved === true && r.start?.retrying !== true && ls === "not_live" ? "Check Offers › Ended to see it." : status === "approved" || r.start?.approved === true ? "Check Offers › Running to see where this offer stands." : status === "rejected" || status === "expired" ? "" : "Open Ideas waiting to finish it.";
   const why = withMessage ? (r.start?.message ?? defaultWhy) : "";
   const head = status === "approved" || r.start?.approved === true ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
   const later = thisPress && status === "pending" && r.start?.approved !== true ? " Finishing it later costs nothing more." : "";
@@ -115,11 +115,16 @@ function ComposerBody() {
   const abandonRef = useRef(abandon.mutate);
   // an approve in flight when the store or business switches: its session is not abandoned (it may be charged and saved)
   const approvingRef = useRef(false);
+  const onPending = useCallback((p: boolean) => {
+    approvingRef.current = p;
+    setCardPending(p);
+  }, []);
   useEffect(() => {
     abandonRef.current = abandon.mutate;
   });
   const open = (a: ComposeAnswer | null) => {
     openId.current = a ? a.sessionId : null;
+    approvingRef.current = false;
     setCardPending(false);
     setSessionSaved(false);
     setAnswer(a);
@@ -251,7 +256,7 @@ function ComposerBody() {
             refine.mutate({ sessionId: sid, ...input }, { onSuccess: (a) => { if (openId.current === sid) open(a); }, onError: (e) => setError(composeFailure(e)) });
           }}
           onChanged={(p, r) => open({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r, ...(answer.notes ? { notes: answer.notes } : {}) })}
-          onPending={(p) => { approvingRef.current = p; setCardPending(p); }}
+          onPending={onPending}
           onSaved={() => {
             openId.current = null;
             setSessionSaved(true);
@@ -400,7 +405,9 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     setRowStatus((p) => (r.start?.approved === true ? "approved" : r.start?.status ?? p ?? (r.start?.recommendationId ? "pending" : null)));
     // the offer has already finished: the card closes (the toast says so), before any held check
     if (ls === "completed") return null;
-    if (started && startedPending(r)) {
+    // approved but not live and the api does not say it retries: not a held offer; it is polled when a campaign came back, else it failed to set up
+    const notSetUp = ls === "not_live" && r.start?.approved === true && r.start?.retrying !== true && status !== "rejected" && status !== "expired";
+    if ((started && startedPending(r)) || (notSetUp && !!r.start?.campaignId)) {
       setMatchId(r.start?.campaignId ?? null);
       // the api sends `campaignId` whenever an offer campaign exists; with none there is nothing to match, so nothing is polled ("Check Offers › Running in a minute.")
       setWatching(!!r.start?.campaignId);
@@ -414,7 +421,13 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     }
     // approved but not live, or a row that was turned down or lapsed: nothing to retry; the api's words and Close
     // a row whose status is "approved" is held whatever liveState or start.approved say (unless the offer actually started); it never gets Try again
-    if ((ls === "not_live" && (r.start?.approved === true || r.start?.retrying === true)) || (!started && status === "approved") || status === "rejected" || status === "expired") {
+    if (notSetUp) {
+      setFailedNote(r.start?.message ?? null);
+      setPhase("failed");
+      onSaved();
+      return "held";
+    }
+    if ((ls === "not_live" && r.start?.retrying === true) || (!started && status === "approved") || status === "rejected" || status === "expired") {
       setHeldNote(r.start?.message ?? (status === "rejected" ? "This offer was turned down. Nothing was started." : status === "expired" ? "This offer ran out of time. Nothing was started." : fallbackNote));
       setPhase("held");
       setRetrying(r.start?.retrying === true && !/every hour/i.test(r.start?.message ?? ""));
@@ -451,7 +464,6 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // the parent keeps its Start again / Show me the offer off until the request settles
   useEffect(() => {
     onPending(approve.isPending);
-    return () => onPending(false);
   }, [approve.isPending, onPending]);
   // a press in flight: a second click in the same tick must not send a second request
   const inFlight = useRef(false);
@@ -601,7 +613,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         <p className="text-sm" data-slot="composer-what">{said.what}</p>
         {/* the window and the cap are said once: in the terms block when there is one */}
         {!termsRows(preview) && said.window && <p className="text-sm text-muted-foreground">{said.window}</p>}
-        {!termsRows(preview) && said.cap && <p className="text-sm text-muted-foreground">{said.cap}</p>}
+        {(!termsRows(preview) || !preview.terms?.discount?.capSentence || preview.terms.discount.capSource === "derived" || preview.terms.discount.capSource === "none") && said.cap && <p className="text-sm text-muted-foreground">{said.cap}</p>}
       </header>
 
       <OfferCovers preview={preview} />
@@ -686,7 +698,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={onClosed}>Close</Button>
         </p>
       )}
-      {shownPhase !== "setup" && shownPhase !== "failed" && shownPhase !== "held" && shownPhase !== "retry" && (price.available === false || priceDown !== null) && <p role="status" data-slot="composer-unpriced" className="text-sm">{priceDown ?? PRICE_DOWN}</p>}
+      {shownPhase !== "setup" && shownPhase !== "failed" && shownPhase !== "held" && shownPhase !== "retry" && (price.available === false || priceDown !== null) && <p role="status" data-slot="composer-unpriced" className="flex flex-wrap items-center gap-2 text-sm"><span>{priceDown ?? PRICE_DOWN}</span><Button size="sm" variant="outline" disabled={requoting || busy || pending} onClick={() => { setError(null); onRequote((ok) => { if (ok) setPriceDown(null); }); }}>{requoting ? "Updating…" : "Get a fresh price"}</Button></p>}
       {shownPhase !== "setup" && shownPhase !== "failed" && shownPhase !== "held" && (
         <div className="flex flex-wrap items-center gap-2">
           {shownPhase === "retry" ? (

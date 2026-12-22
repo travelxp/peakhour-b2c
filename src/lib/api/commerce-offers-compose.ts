@@ -46,7 +46,7 @@ export interface OfferTerms {
   startsAt?: string | null;
   endsAt?: string | null;
   whenSentence?: string;
-  discount?: { sentence: string; perOrderCapMinor: number | null; budgetMinor: number | null; currency: string; capSentence: string | null; budgetSentence: string | null };
+  discount?: { sentence: string; perOrderCapMinor: number | null; budgetMinor: number | null; currency: string; capSentence: string | null; budgetSentence: string | null; /** `derived`: the cap was set from the budget; `none`: no cash limit. Those two are always said in the header. */ capSource?: "merchant" | "derived" | "none" };
 }
 
 export interface ComposePreview {
@@ -127,7 +127,7 @@ export function termsRows(p: ComposePreview): Array<{ key: string; label: string
   return rows.length > 0 ? rows : null;
 }
 
-/** SO6: has this session already been paid for? True when the api says so (`start.charged`), when THIS press charged (top-level `charged`; `start.charged` can read false for a moment while the usage row lands), It words the retry line and the Discard text; it never decides a price, because a saved row's retry never charges. */
+/** SO6: has this session already been paid for? True when the api says so (`start.charged`) or when THIS press charged (top-level `charged`). A resume with neither field stays neutral. */
 export function alreadyPaid(r: Pick<ComposeApproved, "charged" | "alreadySaved" | "start">): boolean {
   // a session counts as paid only when the api says so (`start.charged`) or THIS press charged; a resume with neither field stays neutral ("Trying again costs no Peaks.")
   return r.start?.charged === true || r.charged === true;

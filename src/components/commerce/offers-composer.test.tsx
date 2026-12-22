@@ -509,7 +509,7 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     const o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => o.onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { start: { liveState: "not_live" } })));
-    expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
+    expect(container.querySelector("[data-slot=composer-setup-failed]")).not.toBeNull();
     expect(btn("Try again")).toBeUndefined();
   });
 
@@ -610,7 +610,7 @@ describe("OfferComposer", () => {
     root = createRoot(container);
     await openPreview();
     const o2 = await approveOnce();
-    await act(() => o2.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", recommendationId: "r9", message: "Shopify is slow." } }));
+    await act(() => o2.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", retrying: true, recommendationId: "r9", message: "Shopify is slow." } }));
     expect(container.querySelector("[data-slot=composer-held]")!.getAttribute("role")).toBe("status");
     expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Shopify is slow.");
     expect(container.querySelector("[role=alert]")).toBeNull();
@@ -630,7 +630,7 @@ describe("OfferComposer", () => {
     root = createRoot(container);
     await openPreview();
     opts = await approveOnce();
-    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", recommendationId: "r9" } }));
+    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", retrying: true, recommendationId: "r9" } }));
     expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Check Offers › Running to see where this offer stands.");
     // a poll-driven close ends the offer: the typed sentence is cleared
     act(() => root.unmount());
@@ -1348,5 +1348,41 @@ describe("OfferComposer", () => {
     h.merchant = "m2";
     await show();
     expect(h.abandon.mutate).not.toHaveBeenCalled();
+  });
+
+  it("SO6 round 27: Get a fresh price clears an unpriced card; a store object that changes identity mid-approve does not abandon; not_live approved without retrying is failed, or polled with a campaign", async () => {
+    await openPreview({ ...preview, price: { ...preview.price, available: false, peaks: null, token: null } });
+    await act(() => btn("Get a fresh price")!.click());
+    expect(h.requote.mutate).toHaveBeenCalledWith({ sessionId: "s1" }, expect.anything());
+    const ro = h.requote.mutate.mock.calls[0]![1] as { onSuccess: (a: unknown) => void };
+    await act(() => ro.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
+    expect(container.querySelector("[data-slot=composer-unpriced]")).toBeNull();
+    expect(btn("Approve offer")!.disabled).toBe(false);
+    // the store object is a new one on every render (same merchant): no abandon while approving
+    await approveOnce();
+    h.approve.isPending = true;
+    await show();
+    h.abandon.mutate.mockClear();
+    await show();
+    await show();
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+    h.approve.isPending = false;
+    // approved, not live, no retrying: failed wording with the Ended link
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    let opts = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", recommendationId: "r1" } }));
+    expect(container.querySelector("[data-slot=composer-setup-failed]")!.textContent).toContain("Ended");
+    expect(container.querySelector("[data-slot=composer-held]")).toBeNull();
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Offers › Ended");
+    // with a campaignId it is polled
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", recommendationId: "r1", campaignId: "c4" } }));
+    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
   });
 });

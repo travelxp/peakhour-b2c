@@ -18,4 +18,13 @@ describe("approve answer with the card gone", () => {
     toastApproveAnswer({ approved: false, charged: true, peaks: 15, start: { approved: false, message: "The profit check moved." } } as never);
     expect(h.warning).toHaveBeenCalledWith(expect.stringContaining("The profit check moved. 15 Peaks used."));
   });
+  it("decides from liveState first: not_live is never a green 'Offer approved'", () => {
+    h.success.mockClear();
+    h.warning.mockClear();
+    toastApproveAnswer({ approved: true, charged: true, peaks: 15, start: { approved: true, liveState: "not_live" } } as never);
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.warning).toHaveBeenCalledWith(expect.stringContaining("15 Peaks used."));
+    toastApproveAnswer({ approved: true, start: { approved: true, liveState: "setting_up" } } as never);
+    expect(h.success).toHaveBeenCalledWith(expect.stringContaining("Setting up in Shopify"));
+  });
 });
