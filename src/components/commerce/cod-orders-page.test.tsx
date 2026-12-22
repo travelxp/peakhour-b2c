@@ -303,13 +303,13 @@ describe("Commerce > Orders (cash on delivery)", () => {
     expect(asked.to).toBe(bizToday);
     expect(asked.to).toBe("2026-12-22");
   });
-  it("while the business zone is unknown the person's zone stands in", () => {
-    h.zone = "Pacific/Kiritimati";
+  it("while the business has no zone the browser's zone stands in (nobody has a personal zone)", () => {
+    h.zone = "Pacific/Kiritimati"; // an old personal preference: ignored
     h.bizZone = null;
     h.params = new URLSearchParams("window=custom&from=2026-12-01&to=2999-01-01");
     show();
     const asked = h.askedDays.at(-1) as { to: string };
-    expect(asked.to).toBe(new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Kiritimati" }).format(new Date()));
+    expect(asked.to).toBe(new Intl.DateTimeFormat("en-CA", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }).format(new Date()));
   });
   it("product names show on a held order and in the recent table", () => {
     h.onHold = { data: { connected: true, rows: [row({ items: "Linen shirt +2 more" })], atLeast: false }, refetch: vi.fn() };
