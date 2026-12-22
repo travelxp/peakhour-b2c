@@ -8,6 +8,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const h = vi.hoisted(() => ({ commit: vi.fn(), publish: vi.fn() }));
 vi.mock("@/lib/api", () => ({ api: {}, ApiError: class extends Error {}, API_BASE_URL: "https://api.example" }));
 vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commit, publishItemNow: h.publish } }));
+const zone = vi.hoisted(() => ({ v: { zone: "Asia/Dubai" as string | null, ready: true, failed: false, unset: false, retry: () => {} } }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "UTC", useBusinessZoneState: () => zone.v }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 vi.mock("@/components/shared/media-image", () => ({ MediaImage: () => null }));
 const h2 = vi.hoisted(() => ({ pick: [] as { id: string; url: string; mime: string; name?: string }[] }));
@@ -29,6 +31,7 @@ let root: Root;
 const btn = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement;
 
 beforeEach(async () => {
+  zone.v = { zone: "Asia/Dubai", ready: true, failed: false, unset: false, retry: () => {} };
   h.commit.mockReset().mockResolvedValue({ planId: "p1", scheduledItemIds: ["i1"], requestId: "r", resolvedTimes: [] });
   h.publish.mockReset();
   host = document.createElement("div");
@@ -80,6 +83,25 @@ describe("TikTokNewPostSheet", () => {
     expect(JSON.stringify(body)).not.toMatch(/privacy/i);
     expect(new Date(body.canonicalScheduledAtUtc).getTime()).toBeGreaterThan(Date.now() + 24 * 3600 * 1000);
     expect(h.publish).not.toHaveBeenCalled();
+  });
+
+  it("is dated on the business zone it read (never a held UTC)", async () => {
+    await type("Fresh loaves today");
+    await pick([{ id: "f1", url: "https://cdn/clip", mime: "video/mp4", name: "clip" }]);
+    await act(async () => btn("Approve and save").click());
+    expect(h.commit.mock.calls[0][0].timezone).toBe("Asia/Dubai");
+  });
+
+  it("★a zone that could not be read says so with a Retry and cannot be saved: nothing is committed under UTC", async () => {
+    zone.v = { zone: null, ready: false, failed: true, unset: false, retry: vi.fn() };
+    await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><TikTokNewPostSheet open onOpenChange={() => {}} /></QueryClientProvider>));
+    await type("Fresh loaves today");
+    await pick([{ id: "f1", url: "https://cdn/clip", mime: "video/mp4", name: "clip" }]);
+    expect(document.body.querySelector('[data-testid="zone-gate-failed"]')).not.toBeNull();
+    expect(btn("Approve and save").disabled).toBe(true);
+    await act(async () => btn("Retry").click());
+    expect(zone.v.retry).toHaveBeenCalled();
+    expect(h.commit).not.toHaveBeenCalled();
   });
 
   it("types photos as photo, by mime and not by the link's extension", async () => {

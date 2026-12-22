@@ -110,6 +110,17 @@ describe("times", () => {
     expect(defaultTime(0, now, IST)).toBe("2026-12-18T09:00");
     expect(defaultTime(2, now, IST)).toBe("2026-12-18T10:00");
   });
+  it("pre-fills the channel's own best slot when it is free (TZONE)", () => {
+    // Thu 15:20 in India: Thu 18:00 is the next time of the slot
+    expect(defaultTime(0, now, IST, { dayOfWeek: 4, hour: 18 })).toBe("2026-12-17T18:00");
+  });
+  it("a slot another version already holds falls back to tomorrow 9:00, and so does a channel with no best slot", () => {
+    expect(defaultTime(0, now, IST, { dayOfWeek: 4, hour: 18 }, new Set(["2026-12-17T18:00"]))).toBe("2026-12-18T09:00");
+    expect(defaultTime(0, now, IST, null)).toBe("2026-12-18T09:00");
+  });
+  it("a slot earlier today has passed: it is next week's", () => {
+    expect(defaultTime(0, now, IST, { dayOfWeek: 4, hour: 9 })).toBe("2026-12-24T09:00");
+  });
   it("tomorrow is tomorrow on the TEAM's calendar, not the browser's", () => {
     // 23:30 UTC on the 17th is already 05:00 on the 18th in India: tomorrow there is the 19th
     expect(defaultTime(0, new Date("2026-12-17T23:30:00Z"), IST)).toBe("2026-12-19T09:00");
@@ -171,6 +182,21 @@ describe("reading the api's rows", () => {
     const before = toPageVersions([dto()], now, [], IST);
     const edited = [{ ...before[0]!, time: "2026-12-30T08:00" }];
     expect(toPageVersions([dto()], now, edited, IST)[0]!.time).toBe("2026-12-30T08:00");
+  });
+  it("★a best time is not handed to a row when ANY row of the batch already holds it (a later row's committed time included)", () => {
+    // Thursday 2026-12-17 in India; the best slot is Friday 09:00 India; the LATER row is already scheduled at exactly that instant
+    const slot = { dayOfWeek: 5, hour: 9 };
+    const held = new Date("2026-12-18T03:30:00Z").toISOString();
+    const rows = toPageVersions([dto({ platform: "facebook" }), dto({ platform: "x", state: "scheduled", scheduledItemId: "i1", scheduledAt: held })], now, [], IST, () => slot);
+    expect(rows[1]!.time).toBe("2026-12-18T09:00");
+    expect(rows[0]!.time).not.toBe("2026-12-18T09:00");
+    expect(rows[1]!.timeTouched).toBe(true);
+  });
+  it("a time kept from before stays touched", () => {
+    const before = toPageVersions([dto()], now, [], IST);
+    const picked = [{ ...before[0]!, time: "2026-12-30T08:00", timeTouched: true }];
+    expect(toPageVersions([dto()], now, picked, IST)[0]!.timeTouched).toBe(true);
+    expect(before[0]!.timeTouched).toBeUndefined();
   });
   it("shows a scheduled version at the time it was scheduled for", () => {
     const at = new Date("2026-12-25T04:00:00Z"); // 09:30 on the team clock (India time unless the business has set its own zone)

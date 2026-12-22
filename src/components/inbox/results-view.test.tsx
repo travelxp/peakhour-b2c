@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({ results: vi.fn() }));
 vi.mock("@/components/console/window-picker", () => ({ useWindow: () => ({ days: 28, from: "2026-11-10", to: "2026-12-07", prevFrom: null, prevTo: null, compare: false, compareLabel: "", label: "Last 28 days" }) }));
 vi.mock("@/hooks/use-support-results", () => ({ useSupportResults: (p: { channel: string }) => h.results(p), useCsatSetting: () => ({ isPending: false, mutate: vi.fn(), error: null }) }));
 vi.mock("@/hooks/use-wa-analytics", () => ({ useWaAnalytics: () => ({ data: { windowDays: 28, resolved: { count: 5 }, assisted: { count: 999 } }, isError: false }) }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "UTC" }));
 vi.mock("@/hooks/use-inbox-desk", () => ({ useWaOrderOnlyOn: () => false }));
 
 const { ResultsView } = await import("./results-view");

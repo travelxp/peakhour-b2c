@@ -1,6 +1,8 @@
 "use client";
 
 import { useRoleNote } from "@/hooks/use-role-abilities";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { ZoneGateNote } from "@/components/shared/zone-gate-note";
 import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -234,6 +236,7 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
   const source = useMemo(() => ({ sourceType: "ad_hoc" as const, sourceTextHash: sourceTextHash(text.trim()) }), [text]);
   const title = useMemo(() => metaPostTitle(text), [text]);
 
+  const zoneState = useBusinessZoneState(); // TZONE: "Publish now" is dated on the business zone, never a held UTC
   const nowKeys = useRef(createKeyKeeper());
   const scheduleKeys = useRef(createKeyKeeper());
   const publishNow = useMutation({
@@ -242,8 +245,9 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
       // between the commit and the send) re-sends that same item instead of committing a second one that would post the text twice.
       let target = sentRef.current;
       if (!target) {
+        if (!zoneState.zone) return { failed: "Your business time zone is not known yet. Try again in a moment." };
         // One key and one first body per post: if the reply is lost, pressing again repeats this same commit instead of making a second post.
-        const { key, body } = nowKeys.current.claim(JSON.stringify({ title, source, entry }), () => nowBody({ title, source, channels: [entry] }));
+        const { key, body } = nowKeys.current.claim(JSON.stringify({ title, source, entry }), () => nowBody({ title, source, channels: [entry], timezone: zoneState.zone! }));
         const plan = await scheduler.commitPlan(body, { idempotencyKey: key });
         nowKeys.current.clear();
         const created = plan.scheduledItemIds[0];
@@ -348,10 +352,11 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
       actionsBordered
       actionsSlot={
         <>
+          {!zoneState.ready && !sent ? <ZoneGateNote zone={zoneState} /> : null}
           <Button type="button" variant="outline" size="sm" onClick={() => setMode("schedule")} disabled={blocked || locked || adding} className="gap-1.5">
             <CalendarClock className="size-4" /> Schedule
           </Button>
-          <Button onClick={() => publishNow.mutate()} disabled={blocked || adding || publishNow.isPending || (locked && !resend) || viewerNote !== null} aria-busy={publishNow.isPending} className="gap-1.5">
+          <Button onClick={() => publishNow.mutate()} disabled={blocked || adding || publishNow.isPending || (locked && !resend) || viewerNote !== null || (!zoneState.ready && !sent)} aria-busy={publishNow.isPending} className="gap-1.5">
             {publishNow.isPending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
             {publishNow.isPending ? "Publishing…" : locked && resend ? "Try again" : "Publish now"}
           </Button>

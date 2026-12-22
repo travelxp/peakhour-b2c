@@ -29,6 +29,9 @@
  *   - Esc: close drawer
  */
 
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { teamTimeZone } from "@/lib/team-time-zone";
+import { ZoneGateNote } from "@/components/shared/zone-gate-note";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -51,7 +54,6 @@ import { cn } from "@/lib/utils";
 import { scheduler } from "@/lib/scheduler/client";
 import {
   channelDisplayName,
-  detectTimezone,
   formatScheduleLabel,
 } from "@/lib/scheduler/format";
 import type {
@@ -188,16 +190,18 @@ function CalendarPageBody() {
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
   const queryClient = useQueryClient();
-  // SSR-safe init: both `tz` and `anchor` are hydrated on mount.
+  // SSR-safe init: `anchor` is set on mount (the calendar's zone is the business's, below, never the browser's).
   // Initialising `new Date()` directly in useState runs on the
   // server too, causing hydration mismatch when the server's "now"
   // differs from the client's "now" by even a second — and the
   // resulting queryKey would differ across the boundary, firing
   // two queries.
-  const [tz, setTz] = useState("UTC");
+  // TZONE (A1-6): the calendar days, drags and labels are on the BUSINESS zone, the same clock Create schedules on, never the browser's
+  // ★The days and labels read the held zone (UTC, said by name, until the business's is known); a DRAG writes a time, so it waits for the zone itself (ZoneGateNote says why) and never reschedules under a guess.
+  const zoneState = useBusinessZoneState();
+  const tz = zoneState.zone ?? teamTimeZone();
   const [anchor, setAnchor] = useState<Date | null>(null);
   useEffect(() => {
-    setTz(detectTimezone());
     setAnchor(new Date());
     /**
      * ?compose=1 opens the composer on arrival; ?compose=<channel> opens it on that channel (parseComposeParam).
@@ -449,6 +453,10 @@ function CalendarPageBody() {
       toDayLocal: Date;
       mode: "bundle" | "item";
     }) => {
+      if (!zoneState.ready) {
+        toast.error("Your business time zone is not known yet, so nothing can be rescheduled.");
+        return;
+      }
       // Preserve the item's original local time-of-day on the new day —
       // dragging Mon 09:00 → Wed should land on Wed 09:00, not Wed
       // midnight.
@@ -489,7 +497,7 @@ function CalendarPageBody() {
         );
       }
     },
-    [queryClient, tz],
+    [queryClient, tz, zoneState.ready],
   );
 
   const headlineLabel = useMemo(() => {
@@ -725,6 +733,8 @@ function CalendarPageBody() {
           </div>
         </div>
       ) : (
+        <>
+        <ZoneGateNote zone={zoneState} />
         <CalendarView
           items={data?.items ?? []}
           rangeStart={rangeStart}
@@ -735,8 +745,9 @@ function CalendarPageBody() {
             setDrawerItemId(item._id);
             setDrawerWindow(windowKey);
           }}
-          onItemMove={onItemMove}
+          {...(zoneState.ready ? { onItemMove } : {})}
         />
+        </>
       )}
 
       {/* This week and Gaps: read from the week on screen, so they are shown only for an unfiltered week */}
