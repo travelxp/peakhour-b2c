@@ -8,27 +8,15 @@ import { StatusPill } from "@/components/console/status-pill";
 import { PriceButton } from "@/components/console/price-button";
 import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
-import { hasOwnEdits, isLocked, isStale, type PageVersion, versionName } from "@/lib/content-create-versions";
+import { hasOwnEdits, isLocked, isStale, type PageVersion, versionName, versionWords } from "@/lib/content-create-versions";
 import { OneVersionConfirm, RetryButton } from "./confirm-box";
 import { PhotosRow } from "./photos-row";
 import { PostCheckCard } from "./post-check-card";
+import { VersionPreview } from "./version-preview";
 import type { Session } from "./use-create-session";
 
 const X_LIMIT = PLATFORM_LIMITS.x.maxChars;
 const limitOf = (platform: string): number | null => (platform in PLATFORM_LIMITS ? PLATFORM_LIMITS[platform as keyof typeof PLATFORM_LIMITS].maxChars : null);
-
-/** The words the version will say, as the channel will show them: the preview. */
-function Preview({ v, name }: { v: PageVersion; name: string }) {
-  return (
-    <div className="space-y-2 rounded-lg border bg-card p-3" aria-label={`${name} preview`}>
-      <p className="whitespace-pre-wrap text-sm">{v.text}</p>
-      {(v.thread ?? []).filter((t) => t.trim()).map((t, i) => (
-        <p key={i} className="whitespace-pre-wrap border-l-2 pl-3 text-sm text-muted-foreground">{t}</p>
-      ))}
-      {v.mediaUrls.length > 0 && <p className="text-xs text-muted-foreground">{v.mediaUrls.length} photo{v.mediaUrls.length === 1 ? "" : "s"} attached</p>}
-    </div>
-  );
-}
 
 /** The article as it will read: the title, then the body in paragraphs. Plain text only: the words are never run as markup here. */
 function ArticlePreview({ v }: { v: PageVersion }) {
@@ -129,7 +117,7 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
   const quote = useRepurposeQuote([v.platform], !v.original && !locked);
   const peaks = quote.quote?.channels.find((c) => c.channel === v.platform)?.peaks;
   const limit = limitOf(v.platform);
-  const count = v.text.trim().length;
+  const count = versionWords(v.platform, v).text.trim().length;
   const busy = s.busy !== "idle" || s.viewerNote !== null;
   // The non-empty parts of an X thread (the first post is `v.text`).
   const threadParts = v.platform === "x" && !v.original && v.thread ? v.thread.filter((t) => t.trim()) : [];
@@ -183,7 +171,7 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
       )}
 
       {mode === "preview" && !locked ? (
-        <Preview v={v} name={name} />
+        <VersionPreview s={s} v={v} />
       ) : v.original ? (
         <Textarea
           aria-label="Your post"
@@ -226,8 +214,9 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
         </fieldset>
       )}
 
+      {/* Preview shows the pictures inside the post as the channel draws them; the box to add or remove them is Edit's */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <PhotosRow channel={v.platform} name={name} urls={v.mediaUrls} locked={locked} onChange={(urls) => s.setVersionMedia(v.platform, urls)} />
+        {mode === "edit" || locked ? <PhotosRow channel={v.platform} name={name} urls={v.mediaUrls} locked={locked} onChange={(urls) => s.setVersionMedia(v.platform, urls)} /> : <span />}
         {limit && <span className={`text-xs ${count > limit ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{count.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}</span>}
       </div>
 

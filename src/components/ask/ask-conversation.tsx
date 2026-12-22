@@ -23,6 +23,10 @@ import { routeKeyFromPath } from "@/providers/ask-context-provider";
 import { MessageView, type Feedback } from "@/components/ask/ask-message";
 import { answeredParts, type AnswerMeta } from "@/lib/api/ask-parts";
 import { AREA_EXAMPLES, AREA_NAMES, askAreaOf } from "@/lib/ask-examples";
+import { hasContent, restorableMessages } from "@/lib/ask-open-thread";
+
+/** How long a reopened, possibly mid-answer thread waits before it is read once more. */
+const ARRIVING_REFETCH_MS = 20_000;
 
 /** The feedback a saved message already carries: the api puts it on the message itself (`{ ...message, feedback }`), not in its metadata. */
 function savedFeedback(m: UIMessage): Feedback | null {
@@ -38,6 +42,8 @@ export function AskConversation({
   sendInitial = false,
   usePage = true,
   initialMessages,
+  reopened,
+  onStarted,
 }: {
   threadId: string;
   className?: string;
@@ -50,8 +56,12 @@ export function AskConversation({
   usePage?: boolean;
   /** Re-opens a saved thread. */
   initialMessages?: UIMessage[];
+  /** A saved thread reopened after a refresh. The api saves a turn only when it ends, so an answer may still be arriving: `arriving` says so, `refetch` reads the thread again. */
+  reopened?: { arriving: boolean; refetch: () => Promise<UIMessage[] | undefined>; /** The wait before the second read; about 20 s unless a test shortens it. */ refetchAfterMs?: number };
+  /** The first question of this conversation went out (the conversation now exists on the server, so its address can be remembered). */
+  onStarted?: () => void;
 }) {
-  const { messages, sendMessage, sendChecked, status, error, stop, regenerate } = useAsk(threadId, { initialMessages });
+  const { messages, setMessages, sendMessage, sendChecked, status, error, stop, regenerate } = useAsk(threadId, { initialMessages });
   const routeKey = routeKeyFromPath(usePathname() ?? "");
   // With the page chip off the question is whole-org, so the examples are the general ones.
   const area = usePage ? askAreaOf(routeKey) : "home";
@@ -66,6 +76,44 @@ export function AskConversation({
   const [feedback, setFeedback] = useState<Record<string, Feedback>>({});
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const busy = status === "submitted" || status === "streaming";
+  // Sending anything puts the view back on the end and makes it follow again (stickToEnd lets go once the person scrolls up, and nothing else takes it back). The
+  // "Jump to the latest message" control does exactly that (it also honours reduced motion), so a send presses it. (A ScrollArea `controller` does the same, but made
+  // every render of the thread several times slower in the render-count test, so it is not used.)
+  const jumpRef = useRef<HTMLButtonElement>(null);
+  const followEnd = useCallback(() => jumpRef.current?.click(), []);
+  // How many messages the thread was opened with: a reopened thread whose last message is the question has no answer yet (the reply failed or was cut off).
+  const openedWith = useRef(initialMessages?.length ?? 0);
+  // A reopened thread may be mid-answer on the server: say so, read it again once after about 20 s (a longer transcript replaces the old one while nothing has been sent
+  // here), and read it again on the next send so the saved copy is fresh.
+  const [arrived, setArrived] = useState(false);
+  const sentHere = useRef(false);
+  const reopenedRef = useRef(reopened);
+  // Held in a ref: a caller that passes a new function each render must not make `send` (and the memoised messages that get it) change on every token.
+  const startedRef = useRef(onStarted);
+  useEffect(() => {
+    reopenedRef.current = reopened;
+    startedRef.current = onStarted;
+  });
+  const readAgain = useCallback(() => {
+    sentHere.current = true;
+    void reopenedRef.current?.refetch().catch(() => undefined);
+  }, []);
+  const arrivingNow = Boolean(reopened?.arriving);
+  const refetchAfterMs = reopened?.refetchAfterMs ?? ARRIVING_REFETCH_MS;
+  useEffect(() => {
+    if (!arrivingNow) return;
+    const t = setTimeout(() => {
+      void reopenedRef.current?.refetch().then((fresh) => {
+        if (!fresh || sentHere.current) return;
+        if (fresh.length > (openedWith.current ?? 0)) {
+          openedWith.current = fresh.length;
+          setMessages?.(restorableMessages(fresh));
+        }
+        setArrived(true);
+      }).catch(() => undefined);
+    }, refetchAfterMs);
+    return () => clearTimeout(t);
+  }, [arrivingNow, refetchAfterMs, setMessages]);
 
   // True from the moment a queued question is handed to the chat until the chat is busy with it (or the send failed), so the effect below
   // cannot hand over a second one in the gap before `status` changes.
@@ -76,12 +124,15 @@ export function AskConversation({
   const send = useCallback(
     (text: string) => {
       setStopped(false);
+      followEnd();
+      startedRef.current?.();
+      readAgain();
       void Promise.resolve(sendMessage({ text }, { body: { usePage } })).catch(() => {
         inflight.current = false;
         setRetry((n) => n + 1);
       });
     },
-    [sendMessage, usePage],
+    [sendMessage, usePage, followEnd, readAgain],
   );
 
   // A question typed elsewhere is sent once, as the conversation opens (the ref keeps a StrictMode double mount from asking twice).
@@ -146,13 +197,15 @@ export function AskConversation({
   const onAnswer = useCallback(
     (text: string, meta: AnswerMeta, key: string) => {
       setStopped(false);
+      followEnd();
+      startedRef.current?.();
       // The api remembers the answer (a reload shows it read-only) only once the send went through: a failed send leaves the part open to answer again.
       void sendChecked({ text, metadata: meta }, { body: { usePage } }).then((sent) => {
         if (sent) markPart(key);
         else setRetry((n) => n + 1);
       });
     },
-    [sendChecked, usePage, markPart],
+    [sendChecked, usePage, markPart, followEnd],
   );
 
   const onFeedback = useCallback(
@@ -178,11 +231,18 @@ export function AskConversation({
   );
   const onRetry = useCallback(() => {
     setStopped(false);
+    followEnd();
     void regenerate();
-  }, [regenerate]);
+  }, [regenerate, followEnd]);
 
-  const lastIndex = messages.length - 1;
-  const lastIsUser = messages[lastIndex]?.role === "user";
+  // What is drawn: a reply that failed or was stopped before any text leaves an empty assistant message, which is not drawn. Ordinals, "last" and "the question has no
+  // answer" all count over the drawn messages, so a stopped question keeps its Stopped note and Retry.
+  const drawn = messages.filter((m, i) => hasContent(m) || (busy && i === messages.length - 1));
+  const lastIndex = drawn.length - 1;
+  const lastIsUser = drawn[lastIndex]?.role === "user";
+  // Shown until the second read has landed, and only while nothing has been sent here and no answer is on screen.
+  const arriving = arrivingNow && !arrived && !busy && messages.length === openedWith.current;
+  const interrupted = lastIsUser && !busy && !error && !stopped && messages.length === openedWith.current && openedWith.current > 0;
 
   return (
     <div className={cn("flex flex-col", className)}>
@@ -208,7 +268,7 @@ export function AskConversation({
           </div>
         )}
 
-        {messages.map((m, i) => (
+        {drawn.map((m, i) => (
           <MessageView
             key={m.id}
             ordinal={i + 1}
@@ -245,9 +305,28 @@ export function AskConversation({
         )}
 
         {stopped && !busy && lastIsUser && (
-          <span data-slot="stopped" className="px-1 text-micro text-muted-foreground">
-            Stopped before an answer came.
-          </span>
+          <div className="flex items-center gap-2">
+            <span data-slot="stopped" className="px-1 text-micro text-muted-foreground">
+              Stopped before an answer came.
+            </span>
+            <AskButton size="xs" onClick={onRetry}>
+              <RotateCcw className="size-3" aria-hidden /> Retry answer
+            </AskButton>
+          </div>
+        )}
+        {arriving && (
+          <p data-slot="ask-arriving" aria-live="polite" className="px-1 text-micro text-muted-foreground">
+            An answer may still be arriving.
+          </p>
+        )}
+
+        {interrupted && (
+          <div data-slot="ask-unanswered" className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            <span className="flex-1">This question has no answer yet.</span>
+            <AskButton size="xs" onClick={onRetry}>
+              <RotateCcw className="size-3" aria-hidden /> Retry answer
+            </AskButton>
+          </div>
         )}
 
         {error && !busy && (
@@ -265,7 +344,7 @@ export function AskConversation({
         <ScrollAreaScrollbar orientation="vertical" className="w-2 p-0.5">
           <ScrollAreaThumb className="rounded-full bg-border" />
         </ScrollAreaScrollbar>
-        <ScrollAreaScrollToEnd aria-label="Jump to the latest message" className="absolute bottom-2 left-1/2 hidden size-8 -translate-x-1/2 items-center justify-center rounded-full border bg-background shadow data-visible:flex">
+        <ScrollAreaScrollToEnd ref={jumpRef} aria-label="Jump to the latest message" className="absolute bottom-2 left-1/2 hidden size-8 -translate-x-1/2 items-center justify-center rounded-full border bg-background shadow data-visible:flex">
           <ChevronDown className="size-4" aria-hidden />
         </ScrollAreaScrollToEnd>
       </ScrollArea>

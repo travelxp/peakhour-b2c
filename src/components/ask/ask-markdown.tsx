@@ -3,8 +3,10 @@
 import { memo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { isSameSitePath } from "@/lib/same-site-path";
+import { askActionAllowed } from "@/lib/ask-action-links";
 
 /**
  * An Ask answer's text as markdown: tables, lists, bold, code and links. Safe by construction: no `rehype-raw`, `skipHtml` drops any HTML the
@@ -20,9 +22,63 @@ export function safeUrl(url: string): string {
   return /^(https?:|mailto:)/i.test(u) ? u : "";
 }
 
+/**
+ * SAFETY NET: a Console path the model printed as plain words ("open /dashboard/commerce/products") becomes a link, so it is never a path to type. The prompt tells the model to
+ * point at the answer's buttons instead; this catches the slip. It works on the markdown TREE (text nodes only), so a path inside a link's text or address, inline code, a code
+ * block (fenced with ``` or ~~~, indented, or one still open while the answer streams) is left exactly as written. A path becomes a link ONLY when it is on the action allowlist
+ * (`askActionAllowed`): anything else stays plain text, so there is no link that 404s.
+ */
+const BARE_DASHBOARD_PATH = /\/dashboard(?:\/[A-Za-z0-9_-]+)*(?:\?[A-Za-z0-9_=&.:~%-]+)?/g;
+const TRAILING_PUNCTUATION = /[.:~,;!)\]]+$/;
+const SKIP = new Set(["link", "linkReference", "inlineCode", "code", "definition", "image", "imageReference", "html", "yaml"]);
+
+type MdNode = { type: string; value?: string; url?: string; children?: MdNode[] };
+
+function splitText(value: string): MdNode[] | null {
+  const out: MdNode[] = [];
+  let last = 0;
+  for (const m of value.matchAll(BARE_DASHBOARD_PATH)) {
+    const start = m.index ?? 0;
+    const before = start > 0 ? value[start - 1]! : "";
+    if (/[\w/.-]/.test(before)) continue;
+    const path = m[0].replace(TRAILING_PUNCTUATION, "");
+    // only a path on the allowlist is linked; anything else stays the words the model wrote
+    if (!askActionAllowed(path)) continue;
+    if (start > last) out.push({ type: "text", value: value.slice(last, start) });
+    out.push({ type: "link", url: path, children: [{ type: "text", value: path }] });
+    last = start + path.length;
+  }
+  if (out.length === 0) return null;
+  if (last < value.length) out.push({ type: "text", value: value.slice(last) });
+  return out;
+}
+
+function linkPaths(node: MdNode): void {
+  if (!node.children || SKIP.has(node.type)) return;
+  const next: MdNode[] = [];
+  for (const child of node.children) {
+    if (child.type === "text" && typeof child.value === "string") {
+      next.push(...(splitText(child.value) ?? [child]));
+    } else {
+      linkPaths(child);
+      next.push(child);
+    }
+  }
+  node.children = next;
+}
+
+/** The remark plugin: links allowed Console paths the model wrote as plain words. */
+export function remarkDashboardLinks() {
+  return (tree: MdNode) => linkPaths(tree);
+}
+
 const components: Components = {
   a: ({ href, children }) =>
-    href ? (
+    href && href.startsWith("/") ? (
+      <Link href={href} className="font-medium text-primary underline underline-offset-2">
+        {children}
+      </Link>
+    ) : href ? (
       <a href={href} target={href.startsWith("/") || href.startsWith("#") ? undefined : "_blank"} rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-2">
         {children}
       </a>
@@ -49,7 +105,7 @@ const components: Components = {
 function AskMarkdownImpl({ text, className }: { text: string; className?: string }) {
   return (
     <div data-slot="ask-markdown" className={cn("min-w-0 break-words", className)}>
-      <Markdown remarkPlugins={[remarkGfm]} skipHtml disallowedElements={["img"]} unwrapDisallowed urlTransform={safeUrl} components={components}>
+      <Markdown remarkPlugins={[remarkGfm, remarkDashboardLinks]} skipHtml disallowedElements={["img"]} unwrapDisallowed urlTransform={safeUrl} components={components}>
         {text}
       </Markdown>
     </div>

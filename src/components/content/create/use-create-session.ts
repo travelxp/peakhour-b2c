@@ -202,7 +202,10 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState<Session["busy"]>("idle");
   const [authorKey, setAuthorKey] = useState<string | null>(null);
-  const hydrated = useRef(false);
+  /** WHICH draft was taken into the page (not only that one was): a link to another draft is read, a re-render of this one is not. */
+  const hydratedFor = useRef<string | null>(null);
+  /** Bumped whenever the draft on screen is left (a new post, a business switch): an action that started before it drops its results instead of writing them onto the page that replaced it. */
+  const epoch = useRef(0);
   const busyRef = useRef(false);
   const scheduleKeys = useRef(new Map<string, ReturnType<typeof createKeyKeeper>>());
   const nowKeys = useRef(new Map<string, ReturnType<typeof createKeyKeeper>>());
@@ -241,17 +244,23 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   );
 
   // ── an existing draft ──
+  // ★The draft belongs to the business it was opened under. Its read is keyed by THAT business, held in a ref: a business that drops out for a moment (null) never changes the key, so a draft
+  // already on screen is never turned into a loading or an error state. A REAL switch (a different business id) leaves the draft on purpose (below), and it is never read under the other business.
+  const draftBiz = useRef<string | null>(null);
+  if (draftBiz.current === null && bizKey) draftBiz.current = bizKey;
+  const batchBiz = draftBiz.current;
   const batchQuery = useQuery({
-    queryKey: ["content-create-batch", batchParam],
+    queryKey: ["content-create-batch", batchBiz, batchParam],
     enabled: zoneReady && !!batchParam && madeHere !== batchParam && left !== batchParam,
     staleTime: 0,
     gcTime: 0,
     retry: false,
     queryFn: () => contentCreate.get(batchParam!),
   });
+  // ★Every read here is KEYED BY THE BUSINESS: a business switch must never offer the other business's draft, price or fit from the cache (the keys share a prefix, so invalidating by it still reaches them all).
   const latest = useQuery({
-    queryKey: ["content-create-latest"],
-    enabled: zoneReady && !batchParam && !batchId && seedText === "" && !seedPhoto,
+    queryKey: ["content-create-latest", bizKey],
+    enabled: zoneReady && !!bizKey && !batchParam && !batchId && seedText === "" && !seedPhoto,
     staleTime: 60_000,
     retry: false,
     queryFn: () => contentCreate.latest(),
@@ -276,8 +285,19 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   }, [orig, versions, bestFor]);
 
   useEffect(() => {
-    if (!zoneReady || hydrated.current || !batchQuery.data || batchQuery.data.id === left) return;
-    hydrated.current = true;
+    if (!zoneReady || !batchQuery.data || batchQuery.data.id === left || hydratedFor.current === batchQuery.data.id) return;
+    // ★A link to ANOTHER draft while one is on screen: the first draft's keys, sends and times are not the second's
+    if (hydratedFor.current !== null) {
+      sent.current.clear();
+      pressKeys.current.clear();
+      scheduleKeys.current.clear();
+      nowKeys.current.clear();
+      unconfirmed.current.clear();
+      pendingWritten.current = [];
+      loadedAt.current = null;
+      epoch.current += 1;
+    }
+    hydratedFor.current = batchQuery.data.id;
     // this page wrote the batch itself (the address only caught up): what is on screen is newer than the read
     if (orig && batchId === batchQuery.data.id) return;
     if (batchQuery.data.create) hydrate(batchQuery.data, false);
@@ -339,8 +359,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   }, [text]);
   const origMedia = orig?.mediaUrls ?? [];
   const fitQuery = useQuery({
-    queryKey: ["content-create-fit", fitText, origMedia.join("|")],
-    enabled: fitText.length >= 20 && connected.length > 0,
+    queryKey: ["content-create-fit", bizKey, fitText, origMedia.join("|")],
+    enabled: !!bizKey && fitText.length >= 20 && connected.length > 0,
     staleTime: 5 * 60_000,
     retry: false,
     queryFn: () => recommendPlatforms({ type: "ad_hoc", title: fitText.slice(0, 80), text: fitText, hasMedia: origMedia.length > 0, ...(origMedia.length > 0 ? { mediaUrls: origMedia } : {}) }),
@@ -351,8 +371,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const xVersion = all.find((v) => v.platform === "x" && !isLocked(v.state));
   const xTexts = xVersion ? [xVersion.text.trim(), ...(xVersion.thread ?? []).map((t) => t.trim())].filter(Boolean) : [];
   const xQuote = useQuery({
-    queryKey: ["content-create-x-quote", xTexts],
-    enabled: xTexts.length > 0,
+    queryKey: ["content-create-x-quote", bizKey, xTexts],
+    enabled: !!bizKey && xTexts.length > 0,
     staleTime: 60_000,
     retry: false,
     queryFn: () => xApi.quote(xTexts),
@@ -453,6 +473,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     };
     try {
       const r = await contentCreate.save(id, body);
+      if (batchRef.current !== id) return false;
       loadedAt.current = r.updatedAt;
       const same = (a: string[] | null, b: string[] | null) => JSON.stringify(a) === JSON.stringify(b);
       setOrig((cur) => (cur && cur.mediaUrls.join() === o.mediaUrls.join() && live.current.text === sentText ? { ...cur, dirty: false, savedText: sentText } : cur));
@@ -473,6 +494,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       if (e instanceof ApiError && e.code === "CHANGED") {
         // ★ANOTHER WINDOW WROTE THIS DRAFT: nothing was saved and nothing is sent. The page reads the draft again (keeping what is typed here) and says so.
         await reloadQuietly(id);
+        if (batchRef.current !== id) return false;
         setNotice({ tone: "warn", bold: "This draft changed in another window.", rest: "We loaded the newest version and kept what you typed here. Look it over, then press again. Nothing was saved or sent." });
         return false;
       }
@@ -515,8 +537,11 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     const o = live.current.orig;
     const t = live.current.text;
     if (!o || !t.trim()) return null;
+    const ep = epoch.current;
     try {
       const r = await contentCreate.create({ originalChannel: o.platform, originalText: t.trim(), originalHash: originalHash(t), ...(o.mediaUrls.length > 0 ? { originalMediaUrls: o.mediaUrls } : {}) });
+      // the page was left while the draft was being made (a business switch): the draft belongs to where it was made, and is not taken in here
+      if (epoch.current !== ep) return null;
       loadedAt.current = r.updatedAt;
       adoptBatch(r.id);
       void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
@@ -532,8 +557,11 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
    * and so does the original. The read also seeds the batch query's cache, so the page's own address change does not read it again.
    */
   async function refetchBatch(id: string, replace: Set<string>) {
+    // ★only the draft ON SCREEN is read or taken in: after the page was left (a business switch) a read could only be refused, and its answer must never fill the page that replaced it
+    if (batchRef.current !== id) return null;
     const dto = await contentCreate.get(id);
-    qc.setQueryData(["content-create-batch", id], dto);
+    if (batchRef.current !== id) return null;
+    qc.setQueryData(["content-create-batch", batchBiz, id], dto);
     if (!dto.create) return dto;
     loadedAt.current = dto.create.updatedAt;
     const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions], zoneRef.current, bestFor);
@@ -584,6 +612,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     busyRef.current = true;
     setBusy("writing");
     setNotice(null);
+    const ep = epoch.current;
     try {
       // the words on the server are the words the writers see: the draft is made (or saved) first, so an edit is not lost to the write
       const id = await ensureBatch();
@@ -612,9 +641,12 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         await refetchBatch(id, new Set(written));
         pendingWritten.current = [];
       } catch {
+        if (epoch.current !== ep) return written;
         setNotice({ tone: "warn", bold: `The ${written.length === 1 ? "version was" : "versions were"} written and charged.`, rest: "We could not load them just now. Your draft is safe.", reload: true });
         return written;
       }
+      // the draft was left while it was written (a business switch): the versions are written and charged on THAT draft, and nothing is said on this page
+      if (epoch.current !== ep) return written;
       void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
       toast.success(how === "add" ? `${written.length} version${written.length === 1 ? "" : "s"} written` : how === "again" ? `${versionName(written[0]!)} written again` : `${versionName(written[0]!)} updated from the original`);
       return written;
@@ -649,6 +681,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setBusy("saving");
     try {
       await contentCreate.remove(id, platform);
+      if (batchRef.current !== id) return;
       setVersions((vs) => vs.filter((v) => v.platform !== platform));
       toast.success(`${versionName(platform)} version removed. The others are unchanged.`);
       // the draft is READ again (what is typed here is kept): the page's time is the time of what it has read, never a guess
@@ -670,6 +703,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     try {
       if (!(await persist())) return;
       await contentCreate.sendForApproval(id, platform);
+      if (batchRef.current !== id) return;
       setVersions((vs) => vs.filter((v) => v.platform !== platform));
       toast.success(`The ${versionName(platform)} article is waiting in Needs your OK.`);
       await reloadQuietly(id);
@@ -693,7 +727,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const sourceFor = (v: PageVersion, id: string): CommitPlanRequest["source"] => ({ sourceType: "social_post", sourceRef: id, sourceTextHash: sourceTextHash(`${v.platform}|${v.text}|${(v.thread ?? []).join("|")}|${v.mediaUrls.join(",")}`) });
 
   /** Record what the scheduler item says about a version, on the batch and on the page. */
-  async function recordFor(v: PageVersion, state: "scheduled" | "published" | "failed", itemId: string, reason?: string, when?: string) {
+  async function recordFor(v: PageVersion, state: "scheduled" | "published" | "failed", itemId: string, reason?: string, when?: string, ep = epoch.current) {
+    // the draft this press belonged to was left: its mark is not put on the page that replaced it
+    if (epoch.current !== ep) return;
     const patch: Partial<PageVersion> = { state, scheduledItemId: itemId, failReason: state === "failed" ? (reason ?? null) : null, ...(when ? { scheduledAt: when } : {}) };
     if (v.original) patchOrig(patch);
     else patchVersion(v.platform, patch);
@@ -714,6 +750,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     busyRef.current = true;
     setBusy("scheduling");
     setNotice(null);
+    const ep = epoch.current;
     try {
       const id = await ensureBatch();
       if (!id || !(await persist())) return;
@@ -736,7 +773,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
             keeper.clear();
             const itemId = plan.scheduledItemIds[0];
             if (!itemId) return void failed.push({ name, why: "The calendar did not return the post. Check the calendar before you try again." });
-            await recordFor(v, "scheduled", itemId, undefined, when);
+            await recordFor(v, "scheduled", itemId, undefined, when, ep);
             done.push(name);
           } catch (e) {
             // Only an answer from the api (a 4xx) proves nothing was scheduled. After a network error it may have been; the same key makes a second press safe.
@@ -746,6 +783,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       );
       void qc.invalidateQueries({ queryKey: ["scheduler:items"] });
       void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
+      if (epoch.current !== ep) return;
       await syncRecorded();
       if (failed.length === 0) {
         toast.success(`${done.length} version${done.length === 1 ? "" : "s"} scheduled. They are on your calendar.`);
@@ -773,6 +811,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setBusy("publishing");
     if (!again) setNotice(null);
     pollTries.current = 0;
+    const ep = epoch.current;
     try {
       const id = await ensureBatch();
       if (!id || !(await persist())) return false;
@@ -784,9 +823,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         try {
           const next = await sendNow(held.planId, held.entry);
           pressKeys.current.add(v.platform);
-          await settleEntries([v], held.planId, [next]);
+          await settleEntries([v], held.planId, [next], ep);
         } catch (e) {
-          setNotice({ tone: "warn", bold: `${versionName(v.platform)} did not go out.`, rest: `${say(e, "The calendar did not accept it")}. Nothing was posted there.`, retry: [v.platform] });
+          if (epoch.current === ep) setNotice({ tone: "warn", bold: `${versionName(v.platform)} did not go out.`, rest: `${say(e, "The calendar did not accept it")}. Nothing was posted there.`, retry: [v.platform] });
         }
       }
       const targets = all.filter((v) => !open.includes(v));
@@ -809,6 +848,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         plan = await commitNow({ fingerprint: JSON.stringify(channels), keeper: keeperFor(nowKeys, key), title: postTitle(targets[0]!.text), source: sourceFor(targets[0]!, id), channels, timezone: zoneRef.current });
       } catch (e) {
         // ★A commit whose reply was lost may have been made: its key is KEPT (here and for any retry of one of these channels), so the same press again replays that commit and never makes a second post
+        if (epoch.current !== ep) return false;
         if (isRefusal(e)) unconfirmed.current.delete(key);
         else unconfirmed.current.set(key, targets.map((v) => v.platform));
         setNotice({
@@ -823,7 +863,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       if (!again) pressKeys.current = new Set(targets.map((v) => v.platform));
       else for (const v of targets) pressKeys.current.add(v.platform);
       const result = await sendAllNow(plan);
-      await settleEntries(targets, result.planId, result.entries);
+      await settleEntries(targets, result.planId, result.entries, ep);
       return true;
     } finally {
       busyRef.current = false;
@@ -832,18 +872,22 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   }
 
   /** Put what each entry said on its version and on the batch, and say it in one line. */
-  async function settleEntries(targets: PageVersion[], planId: string, entries: NowEntry[]) {
+  async function settleEntries(targets: PageVersion[], planId: string, entries: NowEntry[], ep = epoch.current) {
+    // the draft was left while the posts were going out (a business switch): they went out, and what they said is not written onto the page that replaced it
+    if (epoch.current !== ep) return;
     for (const e of entries) {
+      if (epoch.current !== ep) return;
       const key = versionKeyOfChannel(e.channel);
       const v = targets.find((t) => t.platform === key);
       if (!v) continue;
       sent.current.set(key, { planId, entry: e });
       // ★ONLY WHAT THE SCHEDULER SAID IS RECORDED. Published and failed are its word; a post still going out (queued) is on the calendar and will be sent, so it is scheduled. An item that was never
       // confirmed sent (unsent) or is waiting for someone's approval is NOT marked: the version stays a draft, so it is not locked and can be sent again.
-      if (e.state === "published") await recordFor(v, "published", e.itemId);
-      else if (e.state === "failed") await recordFor(v, "failed", e.itemId, e.message);
-      else if (e.state === "queued") await recordFor(v, "scheduled", e.itemId);
+      if (e.state === "published") await recordFor(v, "published", e.itemId, undefined, undefined, ep);
+      else if (e.state === "failed") await recordFor(v, "failed", e.itemId, e.message, undefined, ep);
+      else if (e.state === "queued") await recordFor(v, "scheduled", e.itemId, undefined, undefined, ep);
     }
+    if (epoch.current !== ep) return;
     if (batchRef.current) writeSent(batchRef.current, sent.current);
     await syncRecorded();
     // a post that went out on Facebook or Instagram is on that channel's posts list now
@@ -956,9 +1000,10 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     const leaving = batchRef.current ?? batchParam;
     if (leaving) {
       setLeft(leaving);
-      qc.removeQueries({ queryKey: ["content-create-batch", leaving] });
+      qc.removeQueries({ queryKey: ["content-create-batch", batchBiz, leaving] });
     }
-    hydrated.current = false;
+    hydratedFor.current = null;
+    epoch.current += 1;
     loadedAt.current = null;
     setMadeHere(null);
     setBatch(null);
@@ -980,11 +1025,19 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setTextState("");
   }
 
-  const loadingNow = zoneState === "loading" || (!!batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isPending);
+  // a REAL business switch: leave the draft and start empty (it is the other business's; reading it here could only fail)
+  useEffect(() => {
+    if (!bizKey || draftBiz.current === null || draftBiz.current === bizKey) return;
+    draftBiz.current = bizKey;
+    if (batchRef.current ?? batchParam) startNew();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on the business change only; startNew reads refs and the latest state through its closure
+  }, [bizKey]);
+
+  const loadingNow = zoneState === "loading" || (!!batchParam && madeHere !== batchParam && left !== batchParam && hydratedFor.current !== batchParam && batchQuery.isPending);
   // the actions read this ref (their closures are older than the render that finished loading)
   loadingRef.current = loadingNow;
   const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, versions: latest.data.draft.versions } : null;
-  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : null;
+  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && hydratedFor.current !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : null;
 
   return {
     text,
