@@ -200,6 +200,8 @@ export function toastApproveAnswer(r: ComposeApproved) {
   if (ls === "setting_up") return void toast.success(say("Offer approved.", paid, "Setting up in Shopify…", RUNNING));
   if (ls === "live" || ls === "scheduled") return void toast.success(say("Offer approved.", paid, RUNNING));
   const st = r.start?.status;
+  // in the order the card places an answer: approved but not live and not retrying is the failed card, before any status
+  if (ls === "not_live" && r.start?.approved === true && r.start?.retrying !== true && st !== "rejected" && st !== "expired") return void toast.warning(say("Approved, but Shopify could not set it up.", sentence ?? (r.start.campaignId ? "Check Offers › Ended to see it." : thisPress || resumed ? "" : "Nothing more is charged."), paid));
   if (st === "rejected" || st === "expired") return void toast.warning(say("Not started.", sentence, paid));
   if (st === "approved") return void toast.warning(say("Approved, but not set up.", sentence ?? RUNNING, paid));
   if (ls === "not_live") {

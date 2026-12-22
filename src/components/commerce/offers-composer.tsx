@@ -148,6 +148,9 @@ function ComposerBody({ business }: { business: string | null }) {
     setSessionSaved(true);
   };
   const reopenSession = (sid: string) => {
+    // reached after QUOTE_REQUIRED, QUOTE_EXPIRED or PRICE_UNAVAILABLE on a retry: no row exists, so nothing is possibly saved any more
+    maybeSavedRef.current = false;
+    knownSavedRef.current = false;
     openId.current = sid;
     setSessionSaved(false);
   };
@@ -165,7 +168,15 @@ function ComposerBody({ business }: { business: string | null }) {
   };
   const sessionClosedFor = (sid: string, e: unknown): boolean => {
     // the api answers SESSION_CLOSED for an abandoned session too: only when an earlier press may have approved it is it a saved offer
-    if (!(e instanceof ApiError) || e.code !== "SESSION_CLOSED" || !(maybeSavedRef.current || knownSavedRef.current)) return false;
+    if (!(e instanceof ApiError) || e.code !== "SESSION_CLOSED") return false;
+    const st = (e.details as { status?: string } | undefined)?.status;
+    if (st === "abandoned") {
+      maybeSavedRef.current = false;
+      knownSavedRef.current = false;
+      return false;
+    }
+    // "composed" says the session was approved; an older api says nothing, so an earlier press that may have approved it decides
+    if (st !== "composed" && !(maybeSavedRef.current || knownSavedRef.current)) return false;
     knownSavedRef.current = true;
     setSavedState();
     setClosed((c) => ({ sid, n: c.n + 1 }));
@@ -443,7 +454,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     setPhase("failed");
   }
   // held is final for this offer: the card says why, with Close
-  if (mine?.state === "held" && phase === "setup") {
+  if (mine?.state === "held" && !mine.closing && phase === "setup") {
     setHeldNote(consoleSentence(mine.holdReason) ?? "Shopify is holding this offer for now. Check Offers › Running to see where it stands.");
     // the hourly line follows the offer row's `retrying` alone; it is hidden only when the reason already says "every hour"
     setRetrying(mine.retrying === true && !/every hour/i.test(consoleSentence(mine.holdReason) ?? ""));

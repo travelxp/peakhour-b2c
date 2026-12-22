@@ -111,4 +111,9 @@ describe("approve answer with the card gone", () => {
     goneApproveError(new ApiError("ALREADY_APPROVED", "Already.", 409, undefined, { start: { liveState: "not_live", approved: true, campaignId: "c1" }, charged: true }), "s1", abandon);
     expect(String(h.warning.mock.calls.at(-1)![0])).toContain("saved earlier; nothing more was charged");
   });
+  it("approved, not live and not retrying points to Ended before any status branch", () => {
+    h.warning.mockClear();
+    toastApproveAnswer({ approved: true, start: { approved: true, liveState: "not_live", status: "approved", campaignId: "c1" } } as never);
+    expect(String(h.warning.mock.calls.at(-1)![0])).toContain("Offers › Ended");
+  });
 });

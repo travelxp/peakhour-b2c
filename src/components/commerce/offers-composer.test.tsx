@@ -1745,7 +1745,7 @@ describe("OfferComposer", () => {
     await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
     expect(btn("Approve offer")).toBeDefined();
     const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
-    await act(() => rq.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
+    await act(() => rq.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed" })));
     expect(btn("Try again")).toBeDefined();
     expect(btn("Approve offer")).toBeUndefined();
     // the closing row points to Ended
@@ -1766,5 +1766,40 @@ describe("OfferComposer", () => {
     vi.mocked(toast.warning).mockClear();
     await act(() => o3.onSuccess({ approved: false, start: { approved: false, status: "approved", message: "Shopify is still working on it." } }));
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Offers › Running");
+  });
+
+  it("SO6 round 38: a reopened session forgets the marks; SESSION_CLOSED reads details.status; the gone toast places not-set-up before the status", async () => {
+    // lost press, then a requote answered SESSION_CLOSED (older api: saved), Try again gets QUOTE_REQUIRED, then another SESSION_CLOSED is an error
+    await openPreview();
+    const o1 = await approveOnce();
+    await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
+    await act(() => btn("30%")!.click());
+    const r1 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
+    await act(() => btn("Try again")!.click());
+    const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
+    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => rq.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
+    expect(btn("Try again")).toBeUndefined();
+    expect(btn("Start again")).toBeDefined();
+    // details.status: composed is saved even with no earlier press, abandoned is not even after a lost press
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    await act(() => btn("30%")!.click());
+    const r2 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => r2.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed" })));
+    expect(btn("Try again")).toBeDefined();
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const o3 = await approveOnce();
+    await act(() => (o3 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
+    await act(() => btn("30%")!.click());
+    const r3 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => r3.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "abandoned" })));
+    expect(btn("Try again")).toBeUndefined();
+    expect(btn("Start again")).toBeDefined();
   });
 });
