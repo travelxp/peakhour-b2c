@@ -1649,4 +1649,36 @@ describe("OfferComposer", () => {
     expect(btn("Approve offer")!.disabled).toBe(true);
     expect(container.querySelector("[data-slot=composer-unpriced]")).not.toBeNull();
   });
+
+  it("SO6 round 35: a first-press 500 is a lost reply (free note, same key, session held); a compose turn answering after a business switch abandons nothing", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    const key1 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].actionKey;
+    await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("INTERNAL", "Something broke.", 500)));
+    expect(btn("Approve offer")!.textContent).toContain("(free if your earlier press went through)");
+    await act(() => btn("Approve offer")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => confirm.click());
+    expect(h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].actionKey).toBe(key1);
+    const o2 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => o2.onError(new ApiError("INTERNAL", "Something broke.", 500)));
+    h.abandon.mutate.mockClear();
+    await act(() => btn("Start again")!.click());
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+    // a turn that answers after the merchant switched business
+    act(() => root.unmount());
+    root = createRoot(container);
+    let answer!: (a: unknown) => void;
+    h.turn.mutateAsync = vi.fn(() => new Promise((r) => { answer = r; }));
+    await show();
+    const box = container.querySelector("textarea") as HTMLTextAreaElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(() => { set.call(box, "x"); box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => btn("Show me the offer")!.click());
+    h.business = "b2";
+    act(() => root.unmount());
+    h.abandon.mutate.mockClear();
+    await act(async () => { answer({ kind: "preview", sessionId: "s9", preview, refine }); await Promise.resolve(); });
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+  });
 });

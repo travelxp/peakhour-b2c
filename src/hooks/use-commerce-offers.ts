@@ -191,22 +191,25 @@ export function toastApproveAnswer(r: ComposeApproved) {
   // worded as the card does: this press charged ("N Peaks used."), or a saved row answered again ("saved earlier; nothing more was charged")
   const thisPress = r.charged === true && typeof r.peaks === "number" && r.peaks > 0;
   const resumed = r.charged !== true && r.alreadySaved === true;
-  const peaks = thisPress ? ` ${r.peaks} Peaks used.` : resumed ? " This offer was saved earlier; nothing more was charged." : "";
+  const paid = thisPress ? `${r.peaks} Peaks used.` : resumed ? "This offer was saved earlier; nothing more was charged." : "";
+  const say = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(" ");
+  const sentence = consoleSentence(r.start?.message);
+  const RUNNING = "Check Offers › Running to see where it stands.";
   const ls = r.start?.liveState;
-  if (ls === "completed") return void toast.success(`This offer has already finished.${peaks}`);
-  if (ls === "setting_up") return void toast.success(`Offer approved.${peaks} Setting up in Shopify… Check Offers › Running to see where it stands.`);
-  if (ls === "live" || ls === "scheduled") return void toast.success(`Offer approved.${peaks} Check Offers › Running to see where it stands.`);
+  if (ls === "completed") return void toast.success(say("This offer has already finished.", paid));
+  if (ls === "setting_up") return void toast.success(say("Offer approved.", paid, "Setting up in Shopify…", RUNNING));
+  if (ls === "live" || ls === "scheduled") return void toast.success(say("Offer approved.", paid, RUNNING));
   const st = r.start?.status;
-  if (st === "rejected" || st === "expired") return void toast.warning(`Not started. ${consoleSentence(r.start?.message) ?? ""}${peaks}`.replace(/\s+/g, " ").trim());
-  if (st === "approved") return void toast.warning(`Approved, but not set up. ${consoleSentence(r.start?.message) ?? "Check Offers › Running to see where it stands."}${peaks}`);
+  if (st === "rejected" || st === "expired") return void toast.warning(say("Not started.", sentence, paid));
+  if (st === "approved") return void toast.warning(say("Approved, but not set up.", sentence ?? RUNNING, paid));
   if (ls === "not_live") {
-    if (r.start?.retrying === true) return void toast.warning(`Approved, but not set up. ${consoleSentence(r.start.message) ?? "Check Offers › Running to see where it stands."}${peaks}`);
-    if (r.start?.approved === true) return void toast.warning(`Approved, but Shopify could not set it up. ${consoleSentence(r.start.message) ?? (r.start.campaignId ? "Check Offers › Ended to see it." : thisPress || resumed ? "" : "Nothing more is charged.")}${peaks}`);
-    return void toast.warning(`${consoleSentence(r.start?.message) ?? "The offer was saved but not started."}${peaks} Open Offers › Ideas waiting to finish it.`);
+    if (r.start?.retrying === true) return void toast.warning(say("Approved, but not set up.", sentence ?? RUNNING, paid));
+    if (r.start?.approved === true) return void toast.warning(say("Approved, but Shopify could not set it up.", sentence ?? (r.start.campaignId ? "Check Offers › Ended to see it." : thisPress || resumed ? "" : "Nothing more is charged."), paid));
+    return void toast.warning(say(sentence ?? "The offer was saved but not started.", paid, "Open Offers › Ideas waiting to finish it."));
   }
   const started = r.start ? r.start.approved === true : r.approved !== false;
-  if (started) toast.success(`Offer approved.${peaks} Check Offers › Running to see where it stands.`);
-  else toast.warning(`${consoleSentence(r.start?.message) ?? "The offer was saved but not started."}${peaks} Open Offers › Ideas waiting to finish it.`);
+  if (started) toast.success(say("Offer approved.", paid, RUNNING));
+  else toast.warning(say(sentence ?? "The offer was saved but not started.", paid, "Open Offers › Ideas waiting to finish it."));
 }
 
 /** The card is gone and the answer is in: the toast, and the session is closed when nothing was saved. */
@@ -263,13 +266,17 @@ export function useComposeApprove() {
   return useMutation<ComposeApproved, Error, { sessionId: string; quoteToken: string | null; seenConflictIds: string[]; /** SO6: a retry reuses its own key so the press is one press */ actionKey?: Record<string, string> }>({
     mutationFn: ({ sessionId, quoteToken, seenConflictIds, actionKey }) =>
       api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...(actionKey ?? newActionKey()), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
-    onSuccess: (r, v) => {
-      if (!alive.current) goneApproveSuccess(r, v.sessionId, abandon, sameScope());
+    // decided AFTER the lists are refreshed: a card that unmounts during the refresh is gone too, and this is the one place the gone case is handled (exactly once)
+    onSettled: async (r, e, v) => {
+      try {
+        await refresh();
+      } finally {
+        if (!alive.current) {
+          if (e) goneApproveError(e, v.sessionId, abandon, sameScope());
+          else if (r) goneApproveSuccess(r, v.sessionId, abandon, sameScope());
+        }
+      }
     },
-    onError: (e, v) => {
-      if (!alive.current) goneApproveError(e, v.sessionId, abandon, sameScope());
-    },
-    onSettled: refresh,
   });
 }
 

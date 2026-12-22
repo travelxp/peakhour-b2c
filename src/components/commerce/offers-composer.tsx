@@ -173,7 +173,8 @@ function ComposerBody({ business }: { business: string | null }) {
       (a) => {
         // the merchant left while it was being read: close the session it opened
         if (!mounted.current) {
-          if (a.sessionId) abandonRef.current({ sessionId: a.sessionId });
+          // not after a business switch or any scope change: the close would go to the other business
+          if (a.sessionId && currentBusiness() === business && scopeEpoch() === mountEpoch) abandonRef.current({ sessionId: a.sessionId });
           return;
         }
         // the session it was for was closed meanwhile: its answer is dropped

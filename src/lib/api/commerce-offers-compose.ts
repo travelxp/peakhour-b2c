@@ -208,9 +208,12 @@ export function previewFromError(e: unknown): { preview: ComposePreview; refine:
   return d?.preview && d.refine ? { preview: d.preview, refine: d.refine } : null;
 }
 
-/** A reply that was lost: no ApiError at all, a parse error, no status (0) or a 408. The press may have been saved, so its key is kept and its session is never abandoned. */
+/** A reply that was lost: no ApiError at all, a parse error, no status (0), a 408, or a server error other than the two 503s that say nothing was done. The press may have been saved, so its key is kept and its session is never abandoned. */
 export function lostReply(e: unknown): boolean {
-  return !(e instanceof ApiError) || e.code === "PARSE_ERROR" || e.status === 0 || e.status === 408;
+  if (!(e instanceof ApiError)) return true;
+  // a server error may come after the row was written and the charge taken: only the two 503s that say nothing was done are definitive
+  if (e.status >= 500 && e.code !== "TRY_AGAIN" && e.code !== "PRICE_UNAVAILABLE") return true;
+  return e.code === "PARSE_ERROR" || e.status === 0 || e.status === 408;
 }
 
 /** A row exists for this approve answer's session (so a retry of it can never charge, and the session must not be abandoned). */
