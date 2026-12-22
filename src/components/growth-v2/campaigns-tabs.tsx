@@ -26,11 +26,12 @@ export function CampaignsTabs({
   counts,
   pinnedTitle = "Campaigns",
 }: {
-  counts?: Partial<Record<CampaignsTabKey, number | string>>;
+  /** A number overrides the strip's own; `null` is "no number" on purpose (a failed read), even when another page published one. */
+  counts?: Partial<Record<CampaignsTabKey, number | string | null>>;
   pinnedTitle?: string;
 }) {
   const read = useCampaignTabCounts();
-  const all: Partial<Record<CampaignsTabKey, number | string>> = { ...read, ...counts };
-  const tabs = CAMPAIGNS_TABS.map((t) => (all[t.key] !== undefined ? { ...t, count: all[t.key] } : t));
+  const all: Partial<Record<CampaignsTabKey, number | string | null>> = { ...read, ...counts };
+  const tabs = CAMPAIGNS_TABS.map((t) => (all[t.key] !== undefined && all[t.key] !== null ? { ...t, count: all[t.key] as number | string } : t));
   return <TabsStrip tabs={tabs} pinnedTitle={pinnedTitle} label="Campaigns sections" />;
 }

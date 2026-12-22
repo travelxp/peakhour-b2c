@@ -55,7 +55,7 @@ import { CampaignsNoClock } from "./campaigns-no-clock";
 import { useXOutsideCampaigns } from "./use-x-outside-campaigns";
 import { LinkedInCampaignsNotice } from "@/components/growth-campaign/linkedin-campaign-parts";
 import { CampaignsTabs } from "./campaigns-tabs";
-import { campaignsCountKey } from "./use-campaign-tab-counts";
+import { CAMPAIGNS_COUNT_WINDOW, campaignsCountKey } from "./use-campaign-tab-counts";
 import { useAuth } from "@/providers/auth-provider";
 import { ChoiceSelect } from "@/components/growth-campaign/setting-editors/parts";
 import { filterByMetaAccount, metaLiveKey, type MetaLive } from "@/lib/meta-live-campaigns";
@@ -101,10 +101,14 @@ export function CampaignsScreen() {
   const metaDone = !metaConnected || (meta.ready && !meta.failed);
   const xDone = !xConnected || (outside.ready && !outside.failed);
   const listedCount = data && drafts.ready && !drafts.isError && metaDone && xDone ? rows.length : undefined;
+  // ★ONLY ON THE DEFAULT WINDOW: a count over 7 days (rows that spent in it) would stand on the other tabs as "the number of campaigns". It is published under one window-free key.
+  const onDefaultWindow = gw.key === CAMPAIGNS_COUNT_WINDOW;
   useEffect(() => {
-    if (listedCount !== undefined) queryClient.setQueryData(campaignsCountKey(business?._id, gw.key, gw.range), listedCount);
+    if (listedCount !== undefined && onDefaultWindow) queryClient.setQueryData(campaignsCountKey(business?._id), listedCount);
     // Republished on every refetch of the list (the dataUpdatedAt moves), so the strip on the other tabs follows what this page last listed.
-  }, [listedCount, q.dataUpdatedAt, queryClient, business?._id, gw.key, gw.range]);
+  }, [listedCount, onDefaultWindow, q.dataUpdatedAt, queryClient, business?._id]);
+  // ★A FAILED READ OVERRIDES THE CACHED NUMBER on this page: the strip shows no number, not the last one another visit published.
+  const anyReadFailed = q.isError || drafts.isError || meta.failed || outside.failed;
   const started = useStartedPlans();
   // Campaigns a plan made sit together under the plan; the table keeps every other campaign.
   const { groups, rest: shown } = useMemo(() => groupByPlan(filtered, started.plans), [filtered, started.plans]);
@@ -150,7 +154,7 @@ export function CampaignsScreen() {
           </>
         }
       />
-      <CampaignsTabs counts={listedCount !== undefined ? { campaigns: listedCount } : undefined} />
+      <CampaignsTabs counts={listedCount !== undefined ? { campaigns: listedCount } : anyReadFailed ? { campaigns: null } : undefined} />
       <AdvertisingDeclarationSection />
       <LinkedInCampaignsNotice />
 
@@ -222,10 +226,13 @@ export function PlanGroups({ groups, data }: { groups: PlanGroup[]; data: Channe
   );
 }
 
-/** Lead rows sort apart from order rows (below them, in leads order): a lead and an order are different units, never ranked against each other. A missing figure sorts last of its kind. */
+/**
+ * Lead rows sort apart from order rows: a lead and an order are different units, never ranked against each other. The column's `group` keeps the lead rows BELOW the order rows in both
+ * sort directions (a value offset would put them on top when ascending); `sortApart` orders within a group. A missing figure sorts last of its kind.
+ */
+export const leadGroup = (c: CampaignRow): number => (c.goal?.key === "leads" ? 1 : 0);
 function sortApart(c: CampaignRow, orderValue: number | undefined, leadValue: number | undefined): number {
-  if (c.goal?.key === "leads") return -1e9 + (leadValue ?? -1);
-  return orderValue ?? -1;
+  return (c.goal?.key === "leads" ? leadValue : orderValue) ?? -1;
 }
 
 /** What "More filters" holds: status, goal and, with more than one Instagram and Facebook ad account, the account. Each is a plain choice; nothing here changes a campaign. */
@@ -297,9 +304,9 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
       ),
     },
     { key: "sales", header: "Sales", numeric: true, sortValue: (c) => figureValue(c.sales) ?? -1, render: (c) => cell(cells(c).sales) },
-    { key: "orders", header: resultHeader(data), numeric: true, sortValue: (c) => sortApart(c, plan && plan.kind !== "sales" ? figureValue(c.outcomes) : figureValue(c.orders), figureValue(c.leads)), render: (c) => cell(cells(c).orders) },
+    { key: "orders", header: resultHeader(data), numeric: true, group: leadGroup, sortValue: (c) => sortApart(c, plan && plan.kind !== "sales" ? figureValue(c.outcomes) : figureValue(c.orders), figureValue(c.leads)), render: (c) => cell(cells(c).orders) },
     { key: "return", header: "Return", numeric: true, sortValue: (c) => figureValue(c.roas) ?? -1, render: (c) => cell(cells(c).ret) },
-    { key: "cost", header: "Cost per result", numeric: true, sortValue: (c) => sortApart(c, plan && plan.kind !== "sales" ? figureValue(c.efficiency) : figureValue(c.costPerOrder), figureValue(c.costPerLead)), render: (c) => cell(cells(c).cost) },
+    { key: "cost", header: "Cost per result", numeric: true, group: leadGroup, sortValue: (c) => sortApart(c, plan && plan.kind !== "sales" ? figureValue(c.efficiency) : figureValue(c.costPerOrder), figureValue(c.costPerLead)), render: (c) => cell(cells(c).cost) },
     {
       key: "manage",
       header: "Manage",

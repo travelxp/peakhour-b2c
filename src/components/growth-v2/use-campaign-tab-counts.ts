@@ -3,8 +3,6 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth-provider";
 import { usePlanDrafts } from "@/components/growth-campaign/use-plan-drafts";
-import { useWindow } from "@/components/console/window-picker";
-import { growthWindow } from "@/lib/growth-console";
 import { useAudienceSets } from "@/hooks/use-audience-library";
 import { useCreativesSummary } from "@/components/ads/creatives-review-entry";
 import { useSignals, useSiteTag } from "@/hooks/use-signals";
@@ -23,14 +21,16 @@ import type { SignalState } from "@/lib/api/signals";
 export const CAMPAIGNS_COUNT_PREFIX = ["growth-v2", "campaigns-tab-count"] as const;
 /** Kept for the query options; a published number is never dropped for being old (the page republishes it on every refetch). */
 export const CAMPAIGNS_COUNT_STALE_MS = 60_000;
-export const campaignsCountKey = (businessId: string | undefined, window: string, range: unknown) => [...CAMPAIGNS_COUNT_PREFIX, businessId, window, range] as const;
+/** ★ONE WINDOW-FREE KEY per business: the Campaigns page publishes only while it is on the default window, so every other tab reads the one number whatever window it is set to. */
+export const campaignsCountKey = (businessId: string | undefined) => [...CAMPAIGNS_COUNT_PREFIX, businessId] as const;
+/** The window the published number is for: the page's default. A number counted over another window (rows spent in it) is never published. */
+export const CAMPAIGNS_COUNT_WINDOW = "28d";
 
 export function useCampaignTabCounts(campaigns?: number): Partial<Record<CampaignsTabKey, number>> {
-  const gw = growthWindow(useWindow());
   const { business } = useAuth();
   // The page's own count (every row it lists: the channels, the campaigns read live from Meta and X, the plans waiting). Read, never fetched: with no query function it only subscribes to what the page published.
   // ★The LAST value the page published stays until the page publishes again (it does on every refetch): a sub-tab never asks for the full channels read just to draw a badge, and never shows a number that leaves out rows.
-  const published = useQuery<number>({ queryKey: campaignsCountKey(business?._id, gw.key, gw.range), queryFn: skipToken, staleTime: CAMPAIGNS_COUNT_STALE_MS, gcTime: 30 * 60_000 });
+  const published = useQuery<number>({ queryKey: campaignsCountKey(business?._id), queryFn: skipToken, staleTime: CAMPAIGNS_COUNT_STALE_MS, gcTime: 30 * 60_000 });
   // The plans waiting for Start are rows of that count: when their read failed the number is unknown, so no number (the plans read is the cheap one the page shares).
   const drafts = usePlanDrafts();
   const listed = drafts.isError ? undefined : published.data;

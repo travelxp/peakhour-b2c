@@ -670,8 +670,8 @@ export const growthApi = {
 
   // ── Creative review (D-05c) ────────────────────────────────────────────
 
-  /** One page of the business's ad creatives, newest first, with a summary
-   *  of the whole business (whatever the filter). */
+  /** One page of the business's ad creatives, newest first. The first page also carries a summary: its gate figures are for the whole business whatever the filter, and its
+   *  chip counts (`viewTotal`, running, retired, approved) are for the channel and source asked for. */
   listCreatives: (q: { status?: readonly CreativeStatus[]; platform?: string; source?: CreativeSource; before?: string; limit?: number } = {}) => {
     const p = new URLSearchParams();
     if (q.status?.length) p.set("status", q.status.join(","));
@@ -852,10 +852,16 @@ export interface CreativeReviewItem {
   createdAt: string | null;
 }
 
-/** The whole business's creatives, whatever the page's filter. */
+/**
+ * The first page's summary. ★Two kinds of figure (api#2693): the business-wide ones, whatever channel or source the page is filtered to (`total`, `inForce`, `inForceByPlatform`,
+ * `approvedUnusable`, `approvable`, `awaitingReview`, `changedSinceApproved`), and the chip counts, which follow the view (`viewTotal`, `running`, `retired`, `approved`). `bySource`
+ * follows the channel only, so choosing one source leaves the other source chips' counts in place.
+ */
 export interface CreativesSummary {
-  /** 0 = Peakhour has never generated a creative for this business. */
+  /** Every creative the business has, whatever the view: 0 = Peakhour has never generated a creative for this business (the empty states read this). */
   total: number;
+  /** The creatives in the asked-for view (channel and/or source): the All chip. Absent from an older api, which sent `total` for the view. */
+  viewTotal?: number;
   /** Approved as they read now, and usable in an ad — what the engine may use. */
   inForce: number;
   /** `inForce` by platform: an approved creative covers ads on its own platform only. */

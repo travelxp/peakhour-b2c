@@ -13,6 +13,11 @@ export interface BreakdownColumn<R> {
   render?: (row: R) => React.ReactNode;
   /** Sort value; the column is sortable when this is set (or when `numeric`, which reads `row[key]`). */
   sortValue?: (row: R) => number | string;
+  /**
+   * A group of rows that never mix in this column's sort: groups are kept in this order (lower first) in BOTH directions, and `sortValue` orders rows only inside a group
+   * (a lead and an order are different units: a lead row stays below the order rows whether the column is ascending or descending).
+   */
+  group?: (row: R) => number;
 }
 
 export interface BreakdownSeg {
@@ -26,8 +31,9 @@ export function sortRows<R>(rows: R[], col: BreakdownColumn<R> | undefined, dir:
   const get = col.sortValue ?? ((r: R) => (r as Record<string, unknown>)[col.key] as number | string);
   const sign = dir === "asc" ? 1 : -1;
   return rows
-    .map((r, i) => ({ r, i, v: get(r) as number | string | null | undefined }))
+    .map((r, i) => ({ r, i, v: get(r) as number | string | null | undefined, g: col.group ? col.group(r) : 0 }))
     .sort((a, b) => {
+      if (a.g !== b.g) return a.g - b.g;
       const an = a.v == null, bn = b.v == null;
       if (an || bn) return an === bn ? a.i - b.i : an ? 1 : -1;
       if (a.v === b.v) return a.i - b.i;

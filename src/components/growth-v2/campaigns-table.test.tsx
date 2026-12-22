@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const h = vi.hoisted(() => ({
   drafts: [] as unknown[],
   draftsError: false,
+  search: "",
   channels: { data: undefined as unknown, isError: false, refetch: vi.fn() },
   integrations: vi.fn(),
   metaAccounts: vi.fn(),
@@ -23,7 +24,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz-1" } }), useOptionalAuth: () => ({ business: { _id: "biz-1" } }) }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/growth/campaigns", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/growth/campaigns", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams(h.search) }));
 vi.mock("@/lib/api/growth-v2", async (orig) => ({ ...(await orig<typeof import("@/lib/api/growth-v2")>()), useGrowthV2Channels: () => h.channels }));
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: { get: (url: string) => (url === "/v1/integrations" ? h.integrations() : Promise.reject(new Error(`unexpected ${url}`))) } }));
 vi.mock("@/lib/api/meta-ads", async (orig) => ({ ...(await orig<typeof import("@/lib/api/meta-ads")>()), metaAdsApi: { listAdAccounts: h.metaAccounts, listCampaigns: h.metaCampaigns, insights: vi.fn().mockResolvedValue([]) } }));
@@ -35,7 +36,7 @@ vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectR
 vi.mock("@/components/ads/advertising-declaration-section", () => ({ AdvertisingDeclarationSection: () => null }));
 vi.mock("@/components/growth-campaign/linkedin-campaign-parts", () => ({ LinkedInCampaignsNotice: () => null }));
 vi.mock("@/components/growth-campaign/use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [] }), usePlanDrafts: () => ({ drafts: h.drafts, ready: true, isError: h.draftsError, refetch: vi.fn() }) }));
-vi.mock("./campaigns-tabs", () => ({ CampaignsTabs: () => null }));
+vi.mock("./campaigns-tabs", () => ({ CampaignsTabs: ({ counts }: { counts?: Record<string, unknown> }) => <nav data-slot="tabs-strip" data-counts={JSON.stringify(counts ?? null)} /> }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("./lead-form-card", () => ({ LeadFormCard: () => <section data-testid="lead-form-card">LEAD-FORM-CARD</section> }));
 
@@ -50,6 +51,7 @@ beforeEach(() => {
   root = createRoot(container);
   h.drafts = [];
   h.draftsError = false;
+  h.search = "";
   h.channels = { data: undefined, isError: false, refetch: vi.fn() };
   h.integrations.mockReset().mockResolvedValue({ integrations: [] });
   for (const f of [h.metaAccounts, h.metaCampaigns, h.googleCampaigns, h.linkedinCampaigns, h.xAccounts, h.xCampaigns, h.tiktokCampaigns]) f.mockReset();
@@ -187,6 +189,35 @@ describe("The Campaigns table, as drawn", () => {
     await again();
     h.xAccounts.mockReset().mockReturnValue(new Promise(() => undefined));
     expect(counts(await mount())).toEqual([]);
+  });
+
+  it("★the number is published under one window-free key, and only on the default window", async () => {
+    h.channels = { data: { data: DATA, preview: false }, isError: false, refetch: vi.fn() };
+    h.search = "window=7d";
+    const week = await mount();
+    expect(week.getQueriesData({ queryKey: ["growth-v2", "campaigns-tab-count"] })).toEqual([]);
+    act(() => root.unmount());
+    container.replaceChildren();
+    root = createRoot(container);
+    h.search = "";
+    const def = await mount();
+    expect(def.getQueriesData({ queryKey: ["growth-v2", "campaigns-tab-count"] })).toEqual([[["growth-v2", "campaigns-tab-count", "biz-1"], 3]]);
+  });
+
+  it("★a failed read on the Campaigns page shows no number even when a number was published before", async () => {
+    h.channels = { data: { data: DATA, preview: false }, isError: false, refetch: vi.fn() };
+    h.draftsError = true;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["growth-v2", "campaigns-tab-count", "biz-1"], 9);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <CampaignsScreen />
+        </QueryClientProvider>,
+      );
+    });
+    // the page tells its strip "no number" on purpose (null), over the 9 another visit published
+    expect(JSON.parse(container.querySelector('[data-slot="tabs-strip"]')!.getAttribute("data-counts")!)).toEqual({ campaigns: null });
   });
 
   it("a business with no Growth plan sees its campaigns with dashes that say why, not a 0", async () => {

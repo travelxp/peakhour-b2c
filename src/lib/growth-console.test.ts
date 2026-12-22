@@ -171,6 +171,10 @@ describe("status groups: whole words, one source for the tone, the Running chip 
     expect(filterCampaigns([camp({ id: "9", name: "Odd", status: "something_new" })], "running", "")).toEqual([]);
     expect(filterCampaigns([camp({ id: "9", name: "Odd", status: "something_new" })], "all", "", { status: "other" }).map((r) => r.name)).toEqual(["Odd"]);
   });
+  it("★a billing status is a problem (it needs the merchant), and expired is an end", () => {
+    for (const x of ["PENDING_BILLING_INFO", "pending billing info", "billing_issue"]) expect(g(x), x).toBe("problem");
+    for (const x of ["expired", "EXPIRED"]) expect(g(x), x).toBe("ended");
+  });
   it("★the live statuses Meta sends run (in_process, preapproved), and a negation is never Running", () => {
     for (const x of ["IN_PROCESS", "PREAPPROVED", "enabled", "ENABLE"]) expect(g(x), x).toBe("running");
     for (const x of ["not delivering", "no delivery", "inactive", "Not running", "not active", "not approved"]) expect(g(x), x).toBe("other");

@@ -8,12 +8,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ listCreatives: vi.fn(), search: { value: "source=studio" } }));
+const h = vi.hoisted(() => ({ listCreatives: vi.fn(), search: { value: "source=studio" }, insights: { items: {} as Record<string, unknown> } }));
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), warning: vi.fn() }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/dashboard/growth/campaigns/creatives", useSearchParams: () => new URLSearchParams(h.search.value) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" } }), useOptionalAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1" }, orgs: [{ _id: "o1", role: "owner" }] }) }));
-vi.mock("@/hooks/use-creative-insights", () => ({ useCreativeInsights: () => ({ items: {}, isPending: false, isError: false }) }));
+vi.mock("@/hooks/use-creative-insights", () => ({ useCreativeInsights: () => ({ items: h.insights.items, isPending: false, isError: false }) }));
 vi.mock("./creative-insights-panels", () => ({ BestAdsTraits: () => null, PlacementPreviews: () => null, TiredLine: () => null, WriteNewAds: () => null }));
 vi.mock("./google-callouts", () => ({ GoogleCallouts: () => null }));
 vi.mock("@/lib/api/growth", async (orig) => {
@@ -30,8 +30,42 @@ beforeAll(() => {
   (globalThis as Record<string, unknown>).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
 afterEach(() => {
+  h.listCreatives.mockReset();
   act(() => root.unmount());
   container.remove();
+});
+
+const mount = async () => {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <CreativesView />
+      </QueryClientProvider>,
+    );
+  });
+  // the tired scan reads page after page by itself: let it run to its cap
+  for (let i = 0; i < 14; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, 15)); });
+};
+
+describe("Getting tired scan", () => {
+  it("★says it checked only the newest N when the scan stopped at its page cap, also when it found some", async () => {
+    h.search.value = "filter=tired";
+    let n = 0;
+    h.listCreatives.mockImplementation(async () => {
+      n += 1;
+      const item = { id: `c${n}`, source: "peakhour", platform: "google_ads", format: null, status: "deployed", angle: null, landingUrl: null, headlines: ["H"], bodyTexts: [], descriptions: [], ctas: [], imageBriefs: [], videoUrl: null, preflight: null, rationale: null, retiredReason: null, approvalState: "not_approved", assetsHash: "x", coverageGap: null, approval: null, canApprove: false, canWithdraw: false, createdAt: null };
+      return { creatives: [item], nextCursor: `n${n}`, summary: n === 1 ? { total: 50, viewTotal: 50, inForce: 0, inForceByPlatform: {}, approvedUnusable: 0, approvable: 0, awaitingReview: 0, changedSinceApproved: 0, running: 50, retired: 0, bySource: { studio: 0, post: 0, peakhour: 50 } } : null };
+    });
+    h.insights.items = { c1: { placements: [], tired: { state: "tired" } } };
+    await mount();
+    expect(h.listCreatives.mock.calls.length).toBe(10);
+    expect(container.querySelector('[data-slot="tired-unread"]')?.textContent).toContain("Checked the newest 10 creatives");
+    h.insights.items = {};
+    h.search.value = "source=studio";
+  });
 });
 
 describe("source chips", () => {

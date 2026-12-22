@@ -184,9 +184,9 @@ export const STATUS_GROUPS: ReadonlyArray<{ key: StatusGroup; label: string }> =
 
 /** The words of a status, whole ("with_issues" is "with" and "issues"; "suspended" is never "ended"). */
 const wordsOf = (status: string): string[] => status.toLowerCase().split(/[^a-z]+/).filter(Boolean);
-const PROBLEM = /^(suspend|disabl|reject|fail|disapprov|issue|problem|error|unavailabl|expired)/;
+const PROBLEM = /^(suspend|disabl|reject|fail|disapprov|issue|problem|error|unavailabl|billing)/;
 /** The words of a campaign that is over: ended, removed, cancelled, stopped, deleted (or on its way to it). */
-const ENDED = /^(ended|complete|completed|archived|finished|removed|cancel+ed|stopped|deleted|deletion)$/;
+const ENDED = /^(ended|expired|complete|completed|archived|finished|removed|cancel+ed|stopped|deleted|deletion)$/;
 /** The words of a campaign the platform is serving or could serve. A status with none of these is `other`, never Running. */
 const RUNNING = /^(active|running|enabl|live|serving|delivering|learning|limited|reduc|over|process|preapproved)/;
 

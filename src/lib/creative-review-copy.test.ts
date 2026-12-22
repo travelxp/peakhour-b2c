@@ -274,6 +274,8 @@ describe("the chips' counts and sources", () => {
     expect(filterCount(s, "approved")).toBe(7);
     expect(filterCount({ ...s, approved: undefined }, "approved")).toBeUndefined();
     expect(filterCount(s, "all")).toBe(30);
+    // the All chip counts the VIEW (viewTotal); the business total is for the empty states
+    expect(filterCount({ ...s, viewTotal: 4 }, "all")).toBe(4);
     expect(filterCount(s, "tired")).toBeUndefined();
     expect(filterCount(null, "running")).toBeUndefined();
   });

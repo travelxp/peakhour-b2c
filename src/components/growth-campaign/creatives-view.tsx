@@ -285,6 +285,8 @@ function CreativeList({
           <CreativeCard key={item.id} item={item} insight={insights[item.id]} onChanged={onChanged} />
         ))}
       </div>
+      {/* ★Whenever the Getting tired scan stopped at its page cap, the list is the newest N only: say so beside what it found, not just when it found nothing. */}
+      {unread && <p role="status" data-slot="tired-unread" className="text-sm text-muted-foreground">{unread}</p>}
       {more}
     </div>
   );

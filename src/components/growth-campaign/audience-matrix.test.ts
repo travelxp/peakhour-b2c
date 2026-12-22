@@ -40,6 +40,10 @@ describe("the per-audience channel panel", () => {
     expect(meta.pushed).toBe("Not on the channel");
   });
   it("an audience on a campaign says so on the channels it was worked out for", () => {
-    expect(channelPanel({ channels: [ch({})], status: "applied" }).find((x) => x.key === "linkedin")!.pushed).toBe("In use on a campaign");
+    expect(channelPanel({ channels: [ch({})], status: "applied" }).find((x) => x.key === "linkedin")!.pushed).toBe("On a campaign (channel not recorded)");
+    // ★no channel is named as the one it runs on: every built channel says the same, and a channel it was not built for stays "Not on the channel"
+    const panel = channelPanel({ channels: [ch({})], status: "applied" });
+    expect(panel.find((x) => x.key === "meta")!.pushed).toBe("Not on the channel");
+    expect(panel.some((x) => /In use on/.test(x.pushed))).toBe(false);
   });
 });

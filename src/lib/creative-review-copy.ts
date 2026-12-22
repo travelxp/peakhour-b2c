@@ -28,7 +28,7 @@ export const CREATIVE_FILTERS: ReadonlyArray<{ key: CreativeFilterKey; label: st
   { key: "all", label: "All", statuses: [] },
 ];
 
-/** The count on a status chip, from the business summary; none for a chip the summary cannot count (Getting tired, All). */
+/** The count on a status chip, from the summary (over the view being looked at); none for a chip the summary cannot count (Getting tired, All). */
 export function filterCount(summary: CreativesSummary | null | undefined, key: CreativeFilterKey): number | undefined {
   if (!summary) return undefined;
   switch (key) {
@@ -36,7 +36,7 @@ export function filterCount(summary: CreativesSummary | null | undefined, key: C
     case "approved": return summary.approved;
     case "running": return summary.running;
     case "retired": return summary.retired;
-    case "all": return summary.total;
+    case "all": return summary.viewTotal ?? summary.total;
     default: return undefined;
   }
 }
