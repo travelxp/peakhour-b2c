@@ -16,7 +16,7 @@ import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { buildAuthorOptions } from "@/lib/linkedin-composer";
-import { channelConnections, postableChannels, type ChannelConnection, type ChannelKey } from "@/lib/channel-connection";
+import { channelConnections, postableChannels, providerConnection, type ChannelConnection, type ChannelKey, type ConnectionState } from "@/lib/channel-connection";
 import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
 import { postTitle, fitRows, type FitRow } from "@/lib/content-create";
 import {
@@ -85,6 +85,8 @@ export interface Session {
   linkedin: { options: ReturnType<typeof buildAuthorOptions>; active: string | null; set: (k: string) => void; ready: boolean; /** Who LinkedIn posts as could not be read. */ failed: boolean; retry: () => void };
   /** Blog channels (WordPress, Shopify) that are connected: an article can be written for them and published to them. */
   blogConnected: string[];
+  /** Each blog channel's state under the one connection rule (connected, needs_reconnect, not_connected). */
+  blogStates: Record<string, ConnectionState>;
   xPeaks: number | null | undefined;
   setText: (t: string) => void;
   /** "Write for": the channel the original goes out on. The words stay; the channel checks run again on them. */
@@ -229,7 +231,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     return CREATE_ORDER.filter((c) => can.has(c));
   }, [integrations.data, identity.data]);
   const connections = useMemo(() => channelConnections(integrations.data), [integrations.data]);
-  const blogConnected = useMemo(() => BLOG_CHANNELS.filter((c) => (integrations.data?.integrations ?? []).some((r) => r.provider === c && r.connected === true)), [integrations.data]);
+  // ★ A3-12: a blog site's state comes from the one connection rule, so a WordPress login that needs reconnecting reads "Needs reconnecting" here too, never "not connected".
+  const blogStates = useMemo(() => Object.fromEntries(BLOG_CHANNELS.map((c) => [c, providerConnection(integrations.data, c)])) as Record<string, ConnectionState>, [integrations.data]);
+  const blogConnected = useMemo(() => BLOG_CHANNELS.filter((c) => blogStates[c] === "connected"), [blogStates]);
   const liIdentity = identity.data;
   const authorOptions = useMemo(() => (liIdentity ? buildAuthorOptions(liIdentity) : []), [liIdentity]);
   const activeAuthor = authorKey ?? (liIdentity?.activePageId ? `org:${liIdentity.activePageId}` : authorOptions[0]?.value) ?? null;
@@ -1083,6 +1087,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     linkedin: { options: authorOptions, active: activeAuthor, set: setAuthorKey, ready: linkedinReady, failed: linkedinFailed && connected.includes("linkedin"), retry: () => void identity.refetch() },
     xPeaks,
     blogConnected,
+    blogStates,
     setText,
     setOriginalChannel,
     unsaved: batchId ? !!orig?.dirty || versions.some((v) => v.dirty) : text.trim() !== "",

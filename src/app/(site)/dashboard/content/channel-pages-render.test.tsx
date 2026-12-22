@@ -23,6 +23,7 @@ vi.mock("@/lib/nav-queries", async (orig) => {
   const real = await orig<typeof import("@/lib/nav-queries")>();
   return { ...real, contentHubIntegrationsQuery: (o: string | undefined, b: string | undefined) => ({ ...real.contentHubIntegrationsQuery(o, b), queryFn: h.integrations }) };
 });
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("@/components/console/trend-chart", () => ({ TrendChart: ({ ariaLabel }: { ariaLabel: string }) => <div role="img" aria-label={ariaLabel} /> }));
 vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
 vi.mock("./linkedin/_components/learn-voice-button", () => ({ LearnVoiceButton: () => <button type="button">Learn again</button> }));
@@ -221,6 +222,22 @@ describe("states", () => {
     expect(text()).toContain("LinkedIn is not connected");
     expect(link(/Connect LinkedIn/)?.getAttribute("href")).toBe("/dashboard/integrations");
     expect(text()).not.toContain("Views by week");
+  });
+
+  it("A3-18: a connected Instagram whose numbers stopped updating says since when and why, in the business's zone, and keeps the page", async () => {
+    h.integrations.mockResolvedValue(connected("facebook", { account: { extra: { pages: [{ pageId: "pa", pageName: "Page A", instagramAccountId: "iga" }], selectedPageId: "pa" } }, syncState: { metrics: { instagram: { lastOkAt: "2026-12-12T20:00:00Z", lastFailedAt: "2026-12-20T05:00:00Z", lastError: "the app is rate limited, retrying" } } } }));
+    h.read.mockResolvedValue(data("instagram"));
+    await mount("instagram");
+    // 12 Dec 20:00 UTC is already 13 Dec in India: the business's day, not the browser's
+    expect(text()).toContain("Your Instagram numbers have not updated since 13 Dec: the app is rate limited, retrying.");
+    expect(text()).toContain("Posts");
+  });
+
+  it("A3-18: nothing is said while the numbers read fine, and another channel's failure is not this channel's", async () => {
+    h.integrations.mockResolvedValue(connected("facebook", { account: { extra: { pages: [{ pageId: "pa", pageName: "Page A", instagramAccountId: "iga" }], selectedPageId: "pa" } }, syncState: { metrics: { facebook: { lastOkAt: "2026-12-20T05:00:00Z" }, instagram: { lastFailedAt: "2026-12-20T05:00:00Z", lastError: "a permission is missing" } } } }));
+    h.read.mockResolvedValue(data("facebook"));
+    await mount("facebook");
+    expect(text()).not.toContain("numbers have not");
   });
 
   it("a broken login says so with Reconnect, and keeps the page", async () => {

@@ -15,6 +15,8 @@ export interface SyncState {
   /** Shopify: an orders pass that failed and has not been answered by a later orders read. */
   ordersFailedAt?: string;
   ordersError?: string;
+  /** The metric syncs (post figures), per channel, each answered by its own last good read (api `integrations/metrics-sync-status.ts`). */
+  metrics?: Record<string, { lastOkAt?: string; lastFailedAt?: string; lastError?: string }>;
 }
 
 /**
@@ -35,6 +37,17 @@ export function syncWords(row: Pick<RowInput, "lastSyncAt" | "syncState">, forma
   if (s?.ordersFailedAt) parts.push(`${s.ordersOkAt ? `orders read ${formatSynced(s.ordersOkAt)} · ` : ""}orders: last try failed ${formatSynced(s.ordersFailedAt)}${s.ordersError ? ` (${s.ordersError})` : ""}`);
   else if (s?.ordersOkAt) parts.push(`orders read ${formatSynced(s.ordersOkAt)}`);
   return parts;
+}
+
+/**
+ * A3-18: what a channel page says beside its figures when the last try to read them failed: "Your Instagram numbers have not updated since 12 Dec: the app is rate limited, retrying."
+ * Null while the figures are fine or no read has been tried (the api sends a failure only while it is newer than that channel's last good read). Dates are the BUSINESS's (`formatSynced`).
+ */
+export function metricsWords(state: SyncState | undefined, channel: string, name: string, formatSynced: (iso: string) => string): string | null {
+  const m = state?.metrics?.[channel];
+  if (!m?.lastFailedAt) return null;
+  const since = m.lastOkAt ? `have not updated since ${formatSynced(m.lastOkAt)}` : "have not been read yet";
+  return `Your ${name} numbers ${since}${m.lastError ? `: ${m.lastError}` : ""}.`;
 }
 
 /** A day in the BUSINESS's time zone ("12 Dec"), never the person's or the browser's. Pure. */

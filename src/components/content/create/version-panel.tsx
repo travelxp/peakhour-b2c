@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { CONNECTION_WORDS } from "@/lib/channel-connection";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { ChannelLogo } from "@/components/console/channel-logo";
@@ -86,7 +88,14 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
           {bestTime && <p className="text-xs text-muted-foreground">{bestTime}</p>}
         </div>
       )}
-      {!locked && !connected && <p role="status" className="text-sm text-muted-foreground">{name} is not connected, so this article cannot be published from here. Send it to Needs your OK to keep it, or connect the site first.</p>}
+      {/* ★ A3-12: a site whose login needs renewing says so, in the one connection rule's words, and offers Reconnect; only a site never connected reads "not connected". */}
+      {!locked && !connected && s.blogStates[v.platform] === "needs_reconnect" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {name}: {CONNECTION_WORDS.needs_reconnect}, so this article cannot be published from here. Send it to Needs your OK to keep it, or{" "}
+          <Link href="/dashboard/settings/integrations" className="font-medium text-foreground underline">Reconnect</Link> the site first.
+        </p>
+      )}
+      {!locked && !connected && s.blogStates[v.platform] !== "needs_reconnect" && <p role="status" className="text-sm text-muted-foreground">{name} is not connected, so this article cannot be published from here. Send it to Needs your OK to keep it, or connect the site first.</p>}
       {!locked && (
         <div className="flex flex-wrap gap-2 border-t pt-3">
           {hasOwnEdits(v) && <p className="basis-full text-xs text-muted-foreground">You edited this version, so writing it again replaces your words.</p>}

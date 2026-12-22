@@ -867,6 +867,19 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(tab(/WordPress/)).toBeUndefined();
   });
 
+  it("A3-12: a WordPress site that needs reconnecting reads Needs reconnecting with a Reconnect link, never not connected", async () => {
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: false, status: "needs_reauth" }]);
+    h.get.mockResolvedValue(batch([article()]));
+    await mount("b1");
+    expect(button(/^Schedule 2$/)).toBeUndefined();
+    await click(tab(/WordPress/));
+    expect(document.body.textContent).toContain("Needs reconnecting");
+    expect(document.body.textContent).not.toContain("not connected");
+    const link = [...host.querySelectorAll("a")].find((a) => /Reconnect/.test(a.textContent ?? ""));
+    expect(link?.getAttribute("href")).toBe("/dashboard/settings/integrations");
+    expect(button(/Schedule only this/)).toBeUndefined();
+  });
+
   it("a connected blog site is offered in Repurpose as an article, priced, and never ticked for the merchant", async () => {
     h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
     await mount();

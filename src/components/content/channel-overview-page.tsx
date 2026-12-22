@@ -40,6 +40,9 @@ import { CHANNEL_PAGES, CONNECT_A_CHANNEL, CONTENT_CALENDAR, CONTENT_HOME } from
 import { figure } from "@/lib/content-console";
 import { reconnectHref } from "@/lib/integrations-connect";
 import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
+import { useBusinessZone } from "@/hooks/use-business-zone";
+import { flattenMetaIntegration } from "@/lib/integrations-meta";
+import { formatSyncedInZone, metricsWords } from "@/lib/integrations-row";
 import { useAuth } from "@/providers/auth-provider";
 
 /** Posts shown before "Show all". */
@@ -80,6 +83,10 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
   // The shared connection rule (`lib/channel-connection.ts`): the same words and states as Create and Connected accounts.
   const conn = hub.data ? providerConnection(hub.data, provider) : null;
   const data = read.data;
+  // ★A3-18: the schedule can report success while THIS business's numbers did not update; the api keeps a record per business and channel, shown as text beside the figures, in the business's zone.
+  const zone = useBusinessZone();
+  const syncRow = hub.data ? flattenMetaIntegration(Array.isArray(hub.data.integrations) ? hub.data.integrations : []).find((r) => r.provider === provider) : undefined;
+  const stale = conn === "not_connected" ? null : metricsWords(syncRow?.syncState, channel, view.name, (iso) => formatSyncedInZone(iso, zone));
 
   return (
     <>
@@ -118,6 +125,7 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
           {conn === "needs_page" || conn === "needs_instagram" || conn === "needs_login_choice" ? <SetupBanner name={view.name} words={CONNECTION_WORDS[conn]} /> : null}
           {/* the login has no Pages permission: the fix is a fresh Meta sign-in that asks for Pages, started from Connected accounts (that row has a Connect button) and returning here */}
           {conn === "needs_pages_login" ? <SetupBanner name={view.name} words={CONNECTION_WORDS[conn]} href={reconnectHref(`/dashboard/content/${channel}`, provider)} cta={CONNECTION_WORDS.needs_pages_login} /> : null}
+          {stale ? <p role="status" className="text-sm text-muted-foreground">{stale}</p> : null}
           {read.isError ? (
             <ErrorState what={`${view.name} numbers`} reason="Peakhour could not read them just now. Nothing has changed." onRetry={() => void read.refetch()} />
           ) : !data ? (
