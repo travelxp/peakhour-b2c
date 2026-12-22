@@ -9,15 +9,18 @@ const h = vi.hoisted(() => ({
   preview: { data: undefined as unknown, isPending: false, mutate: () => {} },
   refresh: { data: undefined as unknown, isPending: false, mutate: () => {} },
   role: "admin" as string | null,
+  signals: { signals: [] as unknown[] },
+  site: { state: "firing", lastFiredAt: null as string | null },
 }));
 
 vi.mock("@/hooks/use-signals", () => ({
-  useSignals: () => ({ data: { signals: [] }, isPending: false, isError: false, refetch: () => {} }),
-  useSiteTag: () => ({ data: { state: "firing", lastFiredAt: null }, isPending: false, isError: false, refetch: () => {} }),
+  useSignals: () => ({ data: h.signals, isPending: false, isError: false, refetch: () => {} }),
+  useSiteTag: () => ({ data: h.site, isPending: false, isError: false, refetch: () => {} }),
 }));
 vi.mock("@/hooks/use-tracking-summary", () => ({ useTrackingSummary: () => h.summary }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDateTime: (s: string) => s, formatCurrency: (n: number) => String(n) }) }));
 vi.mock("@/components/growth/measurement-health-panel", () => ({ MeasurementHealthPanel: () => null }));
+vi.mock("./test-order-button", () => ({ TestOrderButton: () => "TEST-ORDER-STUB" }));
 vi.mock("./signals-panel", () => ({ SignalsPanel: () => null }));
 vi.mock("./conversion-setup", () => ({ ConversionSetup: () => "CONVERSION-SETUP-STUB" }));
 vi.mock("@/hooks/use-autonomy-page", () => ({ useOrgRole: () => h.role }));
@@ -59,8 +62,32 @@ describe("TrackingView", () => {
     expect(html).toContain("Events could not be counted");
     expect(html).toContain("The order came with no ad click saved");
     expect(html).toContain("None of 12 orders");
-    expect(html).toContain("Cannot be checked");
+    expect(html).toContain("Cannot measure X yet");
+    // ★One table, the drawn columns, every channel a row.
+    for (const col of ["Channel", "On your site", "Sent from your store", "Last event", "Status"]) expect(html).toContain(`>${col}</th>`);
+    expect(html).toContain("Peakhour site tag");
+    expect(html).toContain("TEST-ORDER-STUB");
+    expect(html).toContain("Why 10 orders could not be placed");
+    expect(html).not.toContain("Orders sent back to each channel");
     expect(html).not.toContain("Not available yet");
+  });
+  it("★the LinkedIn row stays when the summary failed, and says the Insight tag's own state (what the tab badge says); the site tag is 'Installed' only once seen", () => {
+    h.summary.data = undefined;
+    h.summary.isError = true;
+    h.signals = { signals: [{ provider: "linkedin_insight", state: "never_fired", verification: null }] };
+    h.site = { state: "never_fired", lastFiredAt: null };
+    const html = renderToStaticMarkup(<TrackingView />);
+    expect(html).toContain("LinkedIn");
+    expect(html).toContain("Insight tag, not seen yet");
+    expect(html).toContain("Never seen");
+    // The row was made up, so what the store sends back was not read: never "No orders sent yet".
+    expect(html).toContain("Could not be read");
+    expect(html).not.toContain("No orders sent yet");
+    expect(html).not.toContain("Installed");
+    h.site = { state: "firing", lastFiredAt: null };
+    expect(renderToStaticMarkup(<TrackingView />)).toContain("Installed");
+    h.summary.isError = false;
+    h.signals = { signals: [] };
   });
   it("while it loads or fails, no number is invented", () => {
     h.summary.data = undefined;
