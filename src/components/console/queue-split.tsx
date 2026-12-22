@@ -42,9 +42,11 @@ export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeh
   const wanted = controlledKey !== undefined ? controlledKey : (params?.get(itemParam) ?? null);
   const named = items.find((i) => itemKey(i) === wanted);
   // strict: a key that was in the list earlier (the row was just acted on) may fall to the next row; one that never was is a stale link
-  const seen = React.useRef(new Set<string>());
-  if (named && wanted) seen.current.add(wanted);
-  const stale = strict && Boolean(wanted) && !named && !seen.current.has(wanted as string);
+  const [seen, setSeen] = React.useState<ReadonlySet<string>>(() => new Set());
+  React.useEffect(() => {
+    if (named && wanted) setSeen((s) => (s.has(wanted) ? s : new Set(s).add(wanted)));
+  }, [named, wanted]);
+  const stale = strict && Boolean(wanted) && !named && !seen.has(wanted as string);
   const selected = named ?? (selectFirst && !stale ? items[0] : undefined);
   const selectedKey = selected ? itemKey(selected) : undefined;
   const pick = (key: string) => {
