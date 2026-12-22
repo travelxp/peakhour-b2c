@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { CONNECTION_WORDS } from "@/lib/channel-connection";
+import { CONNECT_A_CHANNEL } from "@/lib/content-nav";
+import { reconnectHref } from "@/lib/integrations-connect";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { ChannelLogo } from "@/components/console/channel-logo";
@@ -88,14 +90,23 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
           {bestTime && <p className="text-xs text-muted-foreground">{bestTime}</p>}
         </div>
       )}
-      {/* ★ A3-12: a site whose login needs renewing says so, in the one connection rule's words, and offers Reconnect; only a site never connected reads "not connected". */}
+      {/* ★ A3-12: a site whose login needs renewing says so in the one connection rule's words and offers Reconnect (back to Create); only a site read as never connected says "not connected"; a list not read yet says so, never "not connected". */}
+      {!locked && !connected && s.blogStates[v.platform] === "unknown" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {s.integrationsFailed ? (
+            <>Could not read whether {name} is connected. <Button type="button" size="sm" variant="outline" className="ml-1 h-7 px-2 text-xs" onClick={s.retryIntegrations}>Try again</Button></>
+          ) : (
+            <>Reading whether {name} is connected.</>
+          )}
+        </p>
+      )}
       {!locked && !connected && s.blogStates[v.platform] === "needs_reconnect" && (
         <p role="status" className="text-sm text-muted-foreground">
           {name}: {CONNECTION_WORDS.needs_reconnect}, so this article cannot be published from here. Send it to Needs your OK to keep it, or{" "}
-          <Link href="/dashboard/settings/integrations" className="font-medium text-foreground underline">Reconnect</Link> the site first.
+          <Link href={reconnectHref("/dashboard/content/create", v.platform)} className="font-medium text-foreground underline">Reconnect</Link> the site first.
         </p>
       )}
-      {!locked && !connected && s.blogStates[v.platform] !== "needs_reconnect" && <p role="status" className="text-sm text-muted-foreground">{name} is not connected, so this article cannot be published from here. Send it to Needs your OK to keep it, or connect the site first.</p>}
+      {!locked && !connected && s.blogStates[v.platform] !== "unknown" && s.blogStates[v.platform] !== "needs_reconnect" && <p role="status" className="text-sm text-muted-foreground">{name} is not connected, so this article cannot be published from here. Send it to Needs your OK to keep it, or <Link href={CONNECT_A_CHANNEL} className="font-medium text-foreground underline">connect the site</Link> first.</p>}
       {!locked && (
         <div className="flex flex-wrap gap-2 border-t pt-3">
           {hasOwnEdits(v) && <p className="basis-full text-xs text-muted-foreground">You edited this version, so writing it again replaces your words.</p>}

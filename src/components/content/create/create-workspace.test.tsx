@@ -876,8 +876,16 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(document.body.textContent).toContain("Needs reconnecting");
     expect(document.body.textContent).not.toContain("not connected");
     const link = [...host.querySelectorAll("a")].find((a) => /Reconnect/.test(a.textContent ?? ""));
-    expect(link?.getAttribute("href")).toBe("/dashboard/settings/integrations");
+    expect(link?.getAttribute("href")).toBe("/dashboard/integrations?returnTo=%2Fdashboard%2Fcontent%2Fcreate&returnFor=wordpress");
     expect(button(/Schedule only this/)).toBeUndefined();
+  });
+
+  it("A3-12: a blog site never connected says so with a link to Connected accounts (a real page); the list not read yet never says 'not connected'", async () => {
+    h.get.mockResolvedValue(batch([article()]));
+    await mount("b1");
+    await click(tab(/WordPress/));
+    const link = [...host.querySelectorAll("a")].find((a) => /connect the site/.test(a.textContent ?? ""));
+    expect(link?.getAttribute("href")).toBe("/dashboard/integrations");
   });
 
   it("a connected blog site is offered in Repurpose as an article, priced, and never ticked for the merchant", async () => {

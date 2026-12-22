@@ -58,6 +58,8 @@ export type Notice = { tone: "good" | "info" | "warn"; bold: string; rest: strin
 
 export type LiveText = { kind: "text"; text: string } | { kind: "left" } | { kind: "gone" } | { kind: "locked" };
 
+export type BlogState = ConnectionState | "unknown";
+
 export interface Session {
   text: string;
   versions: PageVersion[];
@@ -85,8 +87,12 @@ export interface Session {
   linkedin: { options: ReturnType<typeof buildAuthorOptions>; active: string | null; set: (k: string) => void; ready: boolean; /** Who LinkedIn posts as could not be read. */ failed: boolean; retry: () => void };
   /** Blog channels (WordPress, Shopify) that are connected: an article can be written for them and published to them. */
   blogConnected: string[];
-  /** Each blog channel's state under the one connection rule (connected, needs_reconnect, not_connected). */
-  blogStates: Record<string, ConnectionState>;
+  /** Each blog channel's state under the one connection rule (connected, needs_reconnect, not_connected), or "unknown" until the connections list has been read. */
+  blogStates: Record<string, BlogState>;
+  /** Reads the connections list again (the retry for an "unknown" blog state that failed to load). */
+  retryIntegrations: () => void;
+  /** The connections list could not be read. */
+  integrationsFailed: boolean;
   xPeaks: number | null | undefined;
   setText: (t: string) => void;
   /** "Write for": the channel the original goes out on. The words stay; the channel checks run again on them. */
@@ -232,7 +238,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   }, [integrations.data, identity.data]);
   const connections = useMemo(() => channelConnections(integrations.data), [integrations.data]);
   // ★ A3-12: a blog site's state comes from the one connection rule, so a WordPress login that needs reconnecting reads "Needs reconnecting" here too, never "not connected".
-  const blogStates = useMemo(() => Object.fromEntries(BLOG_CHANNELS.map((c) => [c, providerConnection(integrations.data, c)])) as Record<string, ConnectionState>, [integrations.data]);
+  // Until the connections list has been read a blog site's state is "unknown" (never "not connected": that would claim what nobody has read).
+  const blogStates = useMemo(() => Object.fromEntries(BLOG_CHANNELS.map((c) => [c, integrations.data ? providerConnection(integrations.data, c) : "unknown"])) as Record<string, BlogState>, [integrations.data]);
   const blogConnected = useMemo(() => BLOG_CHANNELS.filter((c) => blogStates[c] === "connected"), [blogStates]);
   const liIdentity = identity.data;
   const authorOptions = useMemo(() => (liIdentity ? buildAuthorOptions(liIdentity) : []), [liIdentity]);
@@ -1088,6 +1095,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     xPeaks,
     blogConnected,
     blogStates,
+    retryIntegrations: () => void integrations.refetch(),
+    integrationsFailed: !integrations.isPending && integrations.isError && !integrations.data,
     setText,
     setOriginalChannel,
     unsaved: batchId ? !!orig?.dirty || versions.some((v) => v.dirty) : text.trim() !== "",
