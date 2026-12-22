@@ -18,7 +18,7 @@ describe("listWords", () => {
 
 describe("coverLine", () => {
   it("says the days of stock each product has, as the prototype does", () => {
-    expect(coverLine(cover([p("Festive hamper", { daysOfCover: 41.2 }), p("Corporate box", { daysOfCover: 26 })]))).toBe("Today: 41 days of Festive hamper, 26 of Corporate box.");
+    expect(coverLine(cover([p("Festive hamper", { daysOfCover: 41.2 }), p("Corporate box", { daysOfCover: 26 })]))).toBe("Today: 26 days of Corporate box, 41 of Festive hamper.");
   });
   it("★no products is no line (nothing to say), not 'zero days'", () => {
     expect(coverLine(cover([]))).toBeNull();
@@ -30,6 +30,12 @@ describe("coverLine", () => {
   });
   it("★a product the catalog no longer holds is named as gone, not dropped", () => {
     expect(coverLine(cover([p("A", { daysOfCover: 5 })], ["x"]))).toBe("Today: 5 days of A. 1 chosen product is no longer in your catalog.");
+  });
+  it("★the products that run out first are the ones named, and 'under a day' stays whole after the first", () => {
+    const line = coverLine(cover([p("Plenty", { daysOfCover: 90 }), p("Mid", { daysOfCover: 20 }), p("Low", { daysOfCover: 0.4 }), p("Lowish", { daysOfCover: 3 }), p("Lots", { daysOfCover: 70 })]));
+    expect(line).toBe("Today: under a day of Low, 3 of Lowish, 20 of Mid and 2 more.");
+    expect(coverLine(cover([p("A", { daysOfCover: 5 }), p("B", { daysOfCover: 0.3 })]))).toBe("Today: under a day of B, 5 of A.");
+    expect(coverLine(cover([p("A", { daysOfCover: 0.2 }), p("B", { daysOfCover: 0.3 })]))).toBe("Today: under a day of A, under a day of B.");
   });
   it("under a day is said as under a day", () => {
     expect(coverLine(cover([p("A", { daysOfCover: 0.4 })]))).toBe("Today: under a day of A.");
@@ -89,6 +95,9 @@ describe("CAMPNEW facts: fee notes, ship-by and audience size", () => {
     const o = { key: "christmas", name: "Christmas", date: "2026-12-25" };
     expect(shipByLine({ occasion: o, shipBy: "2026-12-19", dispatchDays: 1, deliveryDays: 5, runsPastShipBy: false }, "2026-12-18")).toBe("Christmas is on 25 December. Orders placed after 19 December may not arrive in time (dispatch 1 day, delivery up to 5 days).");
     expect(shipByLine({ occasion: o, shipBy: null, dispatchDays: null, deliveryDays: null, runsPastShipBy: false }, "2026-12-18")).toContain("Add your delivery days in Policies");
+    // ★a value the api did not have is left out, not shown as 0
+    expect(shipByLine({ occasion: o, shipBy: "2026-12-19", dispatchDays: null, deliveryDays: 5, runsPastShipBy: false }, "2026-12-18")).toContain("(delivery up to 5 days)");
+    expect(shipByLine({ occasion: o, shipBy: "2026-12-19", dispatchDays: null, deliveryDays: 5, runsPastShipBy: false }, "2026-12-18")).not.toContain("dispatch");
     expect(shipByLine(null, "2026-12-18")).toBeNull();
   });
   it("sizes an audience, or says it is known after start (never a zero)", () => {

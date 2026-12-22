@@ -122,9 +122,9 @@ export function usePlanCover(id: string | undefined, productIds: readonly string
 }
 
 /** The occasion's ship-by day and each chosen audience's size, from the api (two reads that fail on their own: the answer says which). */
-export function usePlanFacts(id: string | undefined, audienceIds: readonly string[], endDate: string, enabled = true) {
+export function usePlanFacts(id: string | undefined, savedStamp: number, enabled = true) {
   const businessId = useBusinessKey();
-  return useQuery({ queryKey: [PLANS_KEY, businessId, "facts", id, [...audienceIds].sort().join(","), endDate], queryFn: () => planApi.facts(id!), enabled: enabled && !!businessId && !!id, staleTime: 60_000, retry: false });
+  return useQuery({ queryKey: [PLANS_KEY, businessId, "facts", id, savedStamp], queryFn: () => planApi.facts(id!), enabled: enabled && !!businessId && !!id, staleTime: 60_000, retry: false });
 }
 
 /** What Start would find, from the api. It reads the SAVED plan, so `savedStamp` (a count that moves with every save) is part of the key: a save asks again. */

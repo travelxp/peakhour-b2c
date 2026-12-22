@@ -620,8 +620,8 @@ export interface ProfitGuardAnswer {
   /** What Peakhour aims to pay for one order (75% of the limit); absent or null where the limit is. */
   aimPerOrder?: number | null;
   currency: string;
-  reason?: "no_store" | "no_orders" | "no_costs";
-  basis?: { windowDays: number; orders: number; revenue: number; margin: number; uncostedShare: number; /** Revenue per order. */ averageOrder?: number | null; /** What the products on an average order cost. */ costPerOrder?: number | null; /** The store's payment fee in percent, taken off the limit; null when the merchant has not set it. */ paymentFeePct?: number | null };
+  reason?: "no_store" | "no_orders" | "no_costs" | "fees_exceed_margin";
+  basis?: { windowDays: number; orders: number; revenue: number; /** The product margin before the payment fee. */ margin: number; /** The margin after the payment fee; the limit comes from this. */ netMargin?: number; /** The payment fee over the window, in money; 0 when unset. */ feeTotal?: number; uncostedShare: number; /** Revenue per order. */ averageOrder?: number | null; /** What the products on an average order cost. */ costPerOrder?: number | null; /** The store's payment fee in percent, taken off the limit; null when the merchant has not set it. */ paymentFeePct?: number | null };
 }
 
 /** One of the plan's products and its days of stock left (`GET /v1/growth/plans/:id/cover`). `daysOfCover` is null with no sales to measure by; `stockKnown` false means the store does not count it. */
@@ -668,6 +668,7 @@ export function profitGuardReason(r: ProfitGuardAnswer["reason"]): string {
   switch (r) {
     case "no_store": return "Connect your store, and Peakhour works the limit out from your own margin.";
     case "no_orders": return "Your store has no recent orders to work it out from.";
+    case "fees_exceed_margin": return "Your payment fees take all of what is left after what your products cost, so there is no limit per order to work out.";
     case "no_costs": return "Your products have no cost recorded, so the margin per order cannot be worked out.";
     default: return "It cannot be worked out just now.";
   }

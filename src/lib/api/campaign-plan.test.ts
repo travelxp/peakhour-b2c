@@ -182,7 +182,9 @@ describe("a plan that starts from one channel", () => {
 
 describe("reads with nothing to say", () => {
   it("gives a sentence for every reason, never a number", () => {
-    for (const r of ["no_store", "no_orders", "no_costs", undefined] as const) expect(profitGuardReason(r)).not.toMatch(/\d/);
+    for (const r of ["no_store", "no_orders", "no_costs", "fees_exceed_margin", undefined] as const) expect(profitGuardReason(r)).not.toMatch(/\d/);
+    // ★the fee eating the margin is not "no cost recorded"
+    expect(profitGuardReason("fees_exceed_margin")).toMatch(/payment fees/);
     expect(forecastReason("no_budget")).toContain("budget");
     expect(forecastReason("no_history")).toContain("past campaigns");
   });

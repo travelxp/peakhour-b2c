@@ -23,6 +23,9 @@ export function productNames(cover: PlanCoverAnswer | undefined): string[] {
 
 const daysWord = (n: number): string => (n < 1 ? "under a day" : `${Math.round(n)} ${Math.round(n) === 1 ? "day" : "days"}`);
 
+/** The days after the first product, with the unit dropped ("26 of ...") but "under a day" kept whole. */
+const laterDays = (n: number): string => (n < 1 ? "under a day" : String(Math.round(n)));
+
 /** One product's stock in words. */
 export function coverWords(p: PlanCoverProduct): string {
   if (!p.stockKnown) return `${p.title}: stock is not counted`;
@@ -32,17 +35,18 @@ export function coverWords(p: PlanCoverProduct): string {
 }
 
 /**
- * "Today: 41 days of Festive hamper, 26 of Corporate box": the products whose cover is a number, shortest first named last, then the ones with no number said apart.
+ * "Today: 26 days of Corporate box, 41 of Festive hamper": the products whose cover is a number, the lowest first (so the ones that run out first are the ones named), then the ones with no number said apart.
  * Null when there is nothing to say (no products).
  */
 export function coverLine(cover: PlanCoverAnswer | undefined): string | null {
   const products = cover?.products ?? [];
   if (products.length === 0 && (cover?.missing.length ?? 0) === 0) return null;
-  const counted = products.filter((p) => p.stockKnown && p.inStock && p.daysOfCover !== null);
+  // ★THE LOWEST ARE NAMED: sorted by days of cover, so a long list says the products that run out first, not the first three in the plan.
+  const counted = products.filter((p) => p.stockKnown && p.inStock && p.daysOfCover !== null).sort((a, b) => a.daysOfCover! - b.daysOfCover!);
   const other = products.filter((p) => !counted.includes(p));
   const parts: string[] = [];
   if (counted.length > 0) {
-    const shown = counted.slice(0, MAX_NAMED).map((p, i) => (i === 0 ? coverWords(p) : `${daysWord(p.daysOfCover!).replace(/ days?$/, "")} of ${p.title}`));
+    const shown = counted.slice(0, MAX_NAMED).map((p, i) => (i === 0 ? coverWords(p) : `${laterDays(p.daysOfCover!)} of ${p.title}`));
     const more = counted.length - shown.length;
     parts.push(`Today: ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}`);
   }
@@ -71,7 +75,7 @@ export interface LimitWords {
 
 /**
  * The goal card's limit. The aim is the api's (75% of the limit, rounded down) and is said only when it came; the most is the limit itself. The average order and the cost are the same orders
- * the limit was worked from. Delivery and payment fees are not read, so they are not claimed. Null when there is no limit (the page then says why instead).
+ * the limit was worked from. The payment fee is named only when the merchant has set it (see `limitNotes`); delivery cost is never recorded, so it is never claimed. Null when there is no limit (the page then says why instead).
  */
 export function limitWords(guard: ProfitGuardAnswer | undefined, money: (n: number) => string): LimitWords | null {
   if (!guard || guard.limitPerOrder == null) return null;
@@ -113,9 +117,14 @@ export function shipByLine(shipBy: PlanShipBy | null | undefined, endDate: strin
   if (!shipBy) return null;
   const on = `${shipBy.occasion.name} is on ${dayWords(shipBy.occasion.date)}.`;
   if (shipBy.shipBy === null) return `${on} ${shipBy.missing ?? "Add your delivery days in Policies to see when orders must be in."}`;
-  const lead = `dispatch ${shipBy.dispatchDays ?? 0} ${(shipBy.dispatchDays ?? 0) === 1 ? "day" : "days"}, delivery up to ${shipBy.deliveryDays} ${shipBy.deliveryDays === 1 ? "day" : "days"}`;
+  // ★A VALUE THE API DID NOT HAVE IS LEFT OUT, not shown as 0.
+  const lead = [
+    shipBy.dispatchDays != null ? `dispatch ${shipBy.dispatchDays} ${shipBy.dispatchDays === 1 ? "day" : "days"}` : null,
+    shipBy.deliveryDays != null ? `delivery up to ${shipBy.deliveryDays} ${shipBy.deliveryDays === 1 ? "day" : "days"}` : null,
+  ].filter((x): x is string => x !== null).join(", ");
+  const inBrackets = lead ? ` (${lead})` : "";
   const tail = shipBy.runsPastShipBy ? ` Your plan runs to ${dayWords(endDate)}, past that day: end it sooner or say on the page that late orders miss ${shipBy.occasion.name}.` : "";
-  return `${on} Orders placed after ${dayWords(shipBy.shipBy)} may not arrive in time (${lead}).${tail}`;
+  return `${on} Orders placed after ${dayWords(shipBy.shipBy)} may not arrive in time${inBrackets}.${tail}`;
 }
 
 /** One channel's audience size in words. A channel that publishes no count, or a set not counted yet, is "size known after start": never a zero. */

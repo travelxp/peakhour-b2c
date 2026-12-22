@@ -133,7 +133,7 @@ export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">): s
  * "What happens next" for a plan Start left behind, in plain words and only what is true of the record: the end date it runs to, what watches it, and where its results land.
  * A plan with no channel running says nothing is running (never promises a result for a start that did not happen).
  */
-export function nextWords(plan: Pick<CampaignPlan, "status" | "endDate" | "stockGuard" | "rebalance" | "start"> & { holdout?: boolean }): string[] {
+export function nextWords(plan: Pick<CampaignPlan, "status" | "endDate" | "stockGuard" | "rebalance" | "start"> & { holdout?: boolean; holdoutRegion?: unknown }): string[] {
   const running = plan.start?.channels.some((c) => c.state === "started") ?? false;
   const paused = plan.start?.channels.some((c) => c.state === "created_paused") ?? false;
   if (!running && !paused) return [];
@@ -143,6 +143,6 @@ export function nextWords(plan: Pick<CampaignPlan, "status" | "endDate" | "stock
   if (paused) out.push("A campaign made paused stays paused until you switch it on.");
   if (running && plan.stockGuard) out.push("Peakhour pauses it if the products run low on stock, and tells you here with an Undo for 24 hours.");
   if (running && plan.rebalance) out.push("Each week Peakhour moves budget toward the channel that brings results at the lower cost, and records every move.");
-  if (running) out.push(`When it ends, how it did shows here and on each campaign's Overview${plan.holdout ? ", with the region you held back as the comparison, so you see the orders the ads caused" : ""}.`);
+  if (running) out.push(`When it ends, how it did shows here and on each campaign's Overview${plan.holdout && plan.holdoutRegion ? ", with the region you held back as the comparison, so you see the orders the ads caused" : ""}.`);
   return out;
 }

@@ -40,6 +40,11 @@ describe("Goal card: the aim, the most, and the products", () => {
   it("names the plan's products in the goal line, and falls back to the sentence without them", () => {
     const named = renderToStaticMarkup(<GoalCard plan={plan} update={() => {}} guard={g} money={money} cover={cover([p("Festive hamper"), p("Corporate box")])} />);
     expect(named).toContain("More orders of Festive hamper and Corporate box");
+    // ★for a goal that is not an order, the products are not named: the brief is
+    const visits = { ...plan, brief: { ...plan.brief, goal: "visits" as const } };
+    const v = renderToStaticMarkup(<GoalCard plan={visits} update={() => {}} guard={g} money={money} cover={cover([p("Festive hamper")])} />);
+    expect(v).not.toContain("Festive hamper");
+    expect(v).toContain("Sell hampers");
     const none = renderToStaticMarkup(<GoalCard plan={plan} update={() => {}} guard={g} money={money} cover={cover([])} />);
     expect(none).toContain("More orders: Sell hampers");
   });
@@ -49,7 +54,17 @@ describe("Budget card: stock today", () => {
   const upd = () => {};
   it("says the days of stock each product has today", () => {
     const h = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("Festive hamper", { daysOfCover: 41 }), p("Corporate box", { daysOfCover: 26 })])} />);
-    expect(h).toContain("Today: 41 days of Festive hamper, 26 of Corporate box.");
+    expect(h).toContain("Today: 26 days of Corporate box, 41 of Festive hamper.");
+  });
+  it("★a warning, not a tick, when a product is out of stock, not counted or gone from the catalog", () => {
+    const clean = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A")])} />);
+    const out = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A"), p("B", { inStock: false })])} />);
+    const unknown = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { stockKnown: false })])} />);
+    const gone = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={{ ...(cover([p("A")]) as object), data: { thresholdDays: 5, guardOn: true, products: [p("A")], missing: ["x"] } } as never} />);
+    const warns = (h: string) => (h.match(/text-warning/g) ?? []).length;
+    expect(warns(out)).toBeGreaterThan(warns(clean));
+    expect(warns(unknown)).toBeGreaterThan(warns(clean));
+    expect(warns(gone)).toBeGreaterThan(warns(clean));
   });
   it("★a plan with no products says there is no stock to watch, not a calm stock line", () => {
     const h = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([], { hasProducts: false })} />);
@@ -128,6 +143,17 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     const h = renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={facts({ shipBy, shipByFailed: false, audiences: [], audiencesFailed: false })} />);
     expect(h).toContain("Your shipping policy has no delivery days for this country yet.");
     expect(h).not.toContain("Orders placed after");
+  });
+  it("★a whole-answer failure shows the ship-by error nowhere (the audience row shows it once); only a failed policy read shows it", () => {
+    const h = renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={facts(undefined, { isError: true })} />);
+    expect(h).not.toContain("the delivery cut-off");
+  });
+  it("★only the audiences this plan chose are sized, not a stale one from an older save", () => {
+    const withAud = { ...plan, audienceIds: ["a1"] };
+    const audiences = [{ id: "a1", name: "Past buyers", reads: [{ channel: "meta", reach: { kind: "count", value: 5400 } }] }, { id: "a2", name: "Old list", reads: [{ channel: "meta", reach: { kind: "count", value: 10 } }] }];
+    const h = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={withAud} update={() => {}} facts={facts({ shipBy: null, shipByFailed: false, audiences, audiencesFailed: false })} /></QueryClientProvider>);
+    expect(h).toContain("Past buyers: ");
+    expect(h).not.toContain("Old list");
   });
   it("★a ship-by read that failed is an error, not a missing line", () => {
     const h = renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={facts({ shipBy: null, shipByFailed: true, audiences: [], audiencesFailed: false })} />);

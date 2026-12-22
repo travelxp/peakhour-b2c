@@ -126,9 +126,11 @@ export function GoalCard({ plan, update, guard, money, cover }: Pick<SectionProp
   const goal = goalByKey(plan.brief.goal);
   const names = productNames(cover?.data);
   const words = limitWords(guard.data, money);
+  // ★PRODUCT NAMES ONLY FOR AN ORDER GOAL: for any other goal the line is the brief the merchant wrote ("More visits: ..."), not a list of products it has no bearing on.
+  const orderGoal = plan.brief.goal === "orders" || plan.brief.goal === "win_back";
   return (
     <PlanCard id="plan-goal" num={1} title="Goal and the most you will pay" right={<ActionButton size="sm" variant="ghost" aria-label="Change the goal" data-agent-free="" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Change</ActionButton>}>
-      <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} title={`More ${goal.result}${names.length > 0 ? ` of ${listWords(names)}` : plan.brief.text ? `: ${plan.brief.text}` : ""}`} note="Counted from your connected accounts" />
+      <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} title={`More ${goal.result}${orderGoal && names.length > 0 ? ` of ${listWords(names)}` : plan.brief.text ? `: ${plan.brief.text}` : ""}`} note="Counted from your connected accounts" />
       {open && (
         <div role="group" aria-label="Goal" className="flex flex-wrap gap-2 px-4 py-3">
           {PLAN_GOALS.map((g) => (
@@ -160,13 +162,16 @@ function StockRows({ plan, cover }: { plan: CampaignPlan; cover?: CoverRead }) {
   if (cover.isPending) return <PlanRow note="Reading your stock" />;
   if (cover.isError) return <div className="px-4 py-3"><ErrorState what="your stock" onRetry={cover.refetch} /></div>;
   const line = coverLine(cover.data);
-  return line ? <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} note={line} /> : null;
+  // ★A WARNING WHEN ANY PRODUCT IS OUT OF STOCK, NOT COUNTED, OR GONE FROM THE CATALOG: a green tick would say the stock is fine when the line says it is not.
+  const trouble = (cover.data?.products ?? []).some((p) => !p.stockKnown || !p.inStock) || (cover.data?.missing.length ?? 0) > 0;
+  return line ? <PlanRow lead={trouble ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={line} /> : null;
 }
 
 /** The occasion line under the dates: the day orders must be in by, or what is missing to say it. Nothing when the plan is near no occasion. */
 function ShipByRow({ plan, facts }: { plan: CampaignPlan; facts?: FactsRead }) {
   if (!facts || facts.isPending) return null;
-  if (facts.isError || facts.data?.shipByFailed) return <div className="px-4 py-3"><ErrorState what="the delivery cut-off" onRetry={facts.refetch} /></div>;
+  // ★THE ERROR ONLY WHERE A CUT-OFF COULD EXIST: the api reads the shipping policy only for a plan that ends near an occasion, so `shipByFailed` is that read failing; a plan near no occasion shows nothing here, and a whole-answer failure is shown once, under the audience sizes.
+  if (facts.data?.shipByFailed) return <div className="px-4 py-3"><ErrorState what="the delivery cut-off" onRetry={facts.refetch} /></div>;
   const line = shipByLine(facts.data?.shipBy, plan.endDate);
   if (!line) return null;
   const late = facts.data?.shipBy?.runsPastShipBy === true;
@@ -335,7 +340,7 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
         )}
         {plan.audienceIds.length > 0 && facts && !facts.isPending && (facts.isError || facts.data?.audiencesFailed ? <ErrorState what="the audience sizes" onRetry={facts.refetch} /> : (
           <ul aria-label="How big the chosen audiences are" className="space-y-0.5 text-sm text-muted-foreground">
-            {(facts.data?.audiences ?? []).map((a) => <li key={a.id}>{audienceLine(a)}</li>)}
+            {(facts.data?.audiences ?? []).filter((a) => plan.audienceIds.includes(a.id)).map((a) => <li key={a.id}>{audienceLine(a)}</li>)}
           </ul>
         ))}
         {moreLine && <p className="text-micro text-muted-foreground">{moreLine}</p>}
