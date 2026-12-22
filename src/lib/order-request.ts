@@ -19,8 +19,10 @@ export interface OrderRequestView {
   askedAt: string;
   why: string | null;
   orderLabel: string;
-  /** The order's id in Commerce > Orders; null from an older api (the label then stays plain text). */
+  /** The order's id in Commerce > Orders, or null when the api sent none or one that is not an id (an older api, a Shopify gid, "123"): the link is then the plain Orders page. */
   orderId: string | null;
+  /** The store the order belongs to (the link opens Orders on it); null from an older api. */
+  storeId: string | null;
   approveLabel: string;
   confirm: string;
   can: { approve: boolean; always: boolean; decline: boolean };
@@ -54,6 +56,7 @@ export function readOrderRequest(v: unknown): OrderRequestView | null {
     why: strOrNull(r.why),
     orderLabel: r.orderLabel,
     orderId: typeof r.orderId === "string" && /^[0-9a-f]{24}$/i.test(r.orderId) ? r.orderId : null,
+    storeId: typeof r.storeId === "string" && /^[0-9a-f]{24}$/i.test(r.storeId) ? r.storeId : null,
     approveLabel: r.approveLabel,
     confirm: r.confirm,
     // anything but an explicit true is "no": a button is never offered on a guess

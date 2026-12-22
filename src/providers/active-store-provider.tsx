@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "@/providers/auth-provider";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
 import { resolveActiveStore, storeKeyFor, withStore, type CommerceStore } from "@/lib/commerce-store";
@@ -41,7 +41,11 @@ export function ActiveStoreProvider({ children }: { children: ReactNode }) {
   // in localStorage (a per-viewer convenience: it can be empty or throw, and the
   // primary store is then the answer).
   const [picked, setPicked] = useState<Record<string, string>>({});
-  const saved = businessId ? (picked[businessId] ?? readSaved(businessId)) : null;
+  // ★A LINK NAMES ITS STORE (`?store=<merchantId>`: Home reads every store of the business, an Inbox order belongs to one). Read once on arrival; when it names one of this business's
+  // stores it is the pick (and is kept as the pick), so the page shows that store's rows. A name that is not one of the stores is ignored.
+  const [linkedStore] = useState<string | null>(() => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("store")));
+  const linked = linkedStore && stores.some((x) => x.merchantId === linkedStore) ? linkedStore : null;
+  const saved = businessId ? (picked[businessId] ?? linked ?? readSaved(businessId)) : null;
 
   const pick = useCallback(
     (merchantId: string) => {
@@ -55,6 +59,11 @@ export function ActiveStoreProvider({ children }: { children: ReactNode }) {
     },
     [businessId],
   );
+
+  useEffect(() => {
+    if (linked && businessId && picked[businessId] !== linked) pick(linked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the link's store is known to be one of ours
+  }, [linked, businessId]);
 
   const value = useMemo<ActiveStore>(() => {
     const { store, merchantId } = resolveActiveStore(stores, saved);

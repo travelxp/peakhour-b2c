@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useContext, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,9 @@ import { useOrdersZone } from "@/components/commerce/orders-window-picker";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
-import { useCodOnHold, useCodOrderAction, useCodOrdersPage, useCodOrdersTable, useCodWritesStatus, useMakePayOnlineLink, useSaveCodSettings } from "@/hooks/use-commerce-cod-orders";
+import { ItemGone } from "@/components/console/item-gone";
+import { ApiError } from "@/lib/api";
+import { useCodOnHold, useCodOrder, useCodOrderAction, useCodOrdersPage, useCodOrdersTable, useCodWritesStatus, useMakePayOnlineLink, useSaveCodSettings } from "@/hooks/use-commerce-cod-orders";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { NOTIFY_CANCEL_LABEL, cancelNotifyLine } from "@/lib/inbox-order-actions";
 import { orderMoney, pageRefusal, parseReturnCost, percentOf, placedWords, recentFilter, statusTone, statusWords, type CodOrderRow, type CodOrdersPage as PageData, type CodWriteAnswer, type CodWritesStatus } from "@/lib/api/commerce-cod-orders";
@@ -70,12 +72,15 @@ const LinksContext = createContext<{ links: Record<string, NonNullable<CodWriteA
 
 function Loaded({ data, win, stale, rangeProblem }: { data: PageData; win: OrdersWindow; stale: (() => void) | null; rangeProblem?: string }) {
   const [links, setLinks] = useState<Record<string, NonNullable<CodWriteAnswer["link"]>>>({});
+  const params = useSearchParams();
+  const [wanted] = useState<string | null>(() => params?.get("order") || null);
   if (!data.connected) {
     return <EmptyState title="Your store isn't connected" text="Connect a Shopify store to this business to see its cash-on-delivery orders." action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect a store</Link></Button>} />;
   }
   const recent = recentFilter(data.table?.filters ?? []);
   return (
     <LinksContext.Provider value={{ links, keep: (id, l) => setLinks((p) => ({ ...p, [id]: l })) }}>
+      <FocusOrderProvider id={wanted}>
       <div className="flex flex-col gap-6" data-cod-orders="ready">
         {stale && <StaleNotice what="your orders" onRetry={stale} />}
         {data.whatsapp?.state === "not_connected" && (
@@ -86,10 +91,12 @@ function Loaded({ data, win, stale, rangeProblem }: { data: PageData; win: Order
           />
         )}
         <Tiles report={data.report} win={win} problem={rangeProblem} />
+        {wanted && <LinkedOrder id={wanted} recent={recent} showHeld={data.whatsapp?.state !== "not_connected"} />}
         {data.whatsapp?.state !== "not_connected" && <OnHold />}
         {recent && <Recent filter={recent} />}
         <Settings />
       </div>
+      </FocusOrderProvider>
     </LinksContext.Provider>
   );
 }
@@ -167,16 +174,68 @@ const noEditor = "Only an editor, admin or owner can do this.";
 const chatHref = (conversationId: string) => `/dashboard/inbox?tab=conversations&thread=${encodeURIComponent(conversationId)}`;
 
 /**
- * `?order=<id>` (an Inbox request's order label links here): the row with that id is marked and scrolled into view. The page lists recent orders, so an order that is not on it is simply not marked.
- * Nothing else changes on the page and no other row is selected.
+ * `?order=<id>` (an Inbox request's order label links here). The id is read ONCE on arrival and kept for the visit: the row with that id is marked wherever it is drawn (held or recent),
+ * and the page scrolls to it once, then drops `order` from the address so a refresh or Back does not scroll again. See {@link LinkedOrder}.
  */
+const FocusContext = createContext<string | null>(null);
+export function FocusOrderProvider({ id, children }: { id: string | null; children: React.ReactNode }) {
+  return <FocusContext.Provider value={id}>{children}</FocusContext.Provider>;
+}
 export function useFocusedOrder(id: string): boolean {
+  return useContext(FocusContext) === id;
+}
+
+/** Where the page scrolls: the row (or the linked order's card) marked with that id. */
+const markedElement = (id: string) => document.querySelector<HTMLElement>(`[data-order-id="${id.replace(/[^0-9A-Za-z_-]/g, "")}"]`);
+
+/**
+ * The order the link names, shown MARKED AT THE TOP when neither list holds it (a prepaid refund order, an older order behind Show more, a list that has not loaded the row): read by id (one order,
+ * scoped to this store), so the link always lands on the order. While either list is still loading nothing is decided; a read that fails says so with a retry; an order that is gone or not this
+ * store's is an ItemGone. ★ONE SCROLL, ONCE THE HELD AND RECENT SECTIONS HAVE BOTH SETTLED (and the one-order read, when it is needed); then `order` leaves the address.
+ */
+export function LinkedOrder({ id, recent, showHeld }: { id: string; recent: ReturnType<typeof recentFilter>; showHeld: boolean }) {
+  const held = useCodOnHold(showHeld);
+  const table = useCodOrdersTable(recent);
+  const router = useRouter();
+  const pathname = usePathname();
   const params = useSearchParams();
-  const on = params?.get("order") === id;
+  const heldRows = showHeld ? (held.data?.rows ?? []) : [];
+  const recentRows = table.data?.pages.flatMap((p) => p.rows) ?? [];
+  // settled: each section has answered (rows or an error); a section that is not drawn (no recent chip) is settled
+  const settled = (!showHeld || !held.isPending) && (!recent || !table.isPending);
+  const listed = [...heldRows, ...recentRows].some((r) => r.id === id);
+  const needOne = settled && !listed;
+  const one = useCodOrder(id, needOne);
+  const answered = settled && (listed || one.isSuccess || one.isError);
+  const scrolled = useRef(false);
   useEffect(() => {
-    if (on) document.querySelector<HTMLElement>(`[data-order-id="${id.replace(/[^0-9A-Za-z_-]/g, "")}"]`)?.scrollIntoView?.({ block: "center" });
-  }, [on, id]);
-  return on;
+    if (!answered || scrolled.current) return;
+    scrolled.current = true;
+    markedElement(id)?.scrollIntoView?.({ block: "center" });
+    const next = new URLSearchParams(params?.toString() ?? "");
+    if (next.has("order")) {
+      next.delete("order");
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname ?? "", { scroll: false });
+    }
+  }, [answered, id, params, pathname, router]);
+  if (!needOne) return null;
+  const gone = one.error instanceof ApiError && one.error.status === 404;
+  return (
+    <section aria-label="The order from your link" className="flex flex-col gap-2">
+      {one.isPending ? (
+        <LoadingState shape="list" label="Loading that order" />
+      ) : gone ? (
+        <ItemGone title="This order is gone or not this store's" text="It may have been removed, or it belongs to another store." back={{ href: pathname ?? "", label: "Back to Orders" }} />
+      ) : one.isError ? (
+        <ErrorState what="that order" reason="It could not be read just now. Nothing was changed." onRetry={() => void one.refetch()} />
+      ) : (
+        <ul className="rounded-lg border bg-card p-4">
+          <HeldItem row={one.data.row} />
+        </ul>
+      )}
+    </section>
+  );
 }
 
 /** One recent order in the table; marked and scrolled into view when `?order=` names it. */
@@ -463,3 +522,6 @@ export function SettingsForm({ status }: { status: CodWritesStatus }) {
     </section>
   );
 }
+
+// the two row renderers, for the page's own test (they need the real marks, not copies)
+export { HeldItem as HeldItemForTest, RecentOrderRow as RecentOrderRowForTest };

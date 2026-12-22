@@ -16,12 +16,14 @@ import { OffersEngineCard } from "@/components/commerce/offers-engine-card";
 import { OfferComposer } from "@/components/commerce/offers-composer";
 import { WaitingIdeas } from "@/components/commerce/offers-ideas";
 import { OfferList } from "@/components/commerce/offers-running";
-import { useGetCampaignIdeas, useOffers } from "@/hooks/use-commerce-offers";
+import { useGetCampaignIdeas, useOffers, useWaitingIdea } from "@/hooks/use-commerce-offers";
+import { ItemGone } from "@/components/console/item-gone";
 import { useOffersEngine } from "@/hooks/use-offers-engine";
-import { useCommerceRecommendations } from "@/hooks/use-commerce-recommendations";
+import { useCommerceRecommendations, useRecommendation } from "@/hooks/use-commerce-recommendations";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
+import { ApiError } from "@/lib/api";
 import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 import { CAMPAIGN_IDEA_TYPES, IDEAS_NOT_AVAILABLE, endedWithin, ideasAnswerNotice, ideasFailureNotice, isEndedOffer, parseTab, skipHeadline, skipNotice, type IdeasNotice, type OffersData } from "@/lib/api/commerce-offers";
 
@@ -157,6 +159,18 @@ function Loaded({ data }: { data: OffersData }) {
     () => (recs.data?.items ?? []).filter((r) => CAMPAIGN_IDEA_TYPES.has(r.type) && !waitingIds.has(r.id)),
     [recs.data, waitingIds],
   );
+  // ★A LINK NAMES ITS IDEA (`?item=`): Ideas waiting and Campaign ideas both open it. The lists hold the newest ones only, so an idea outside them is read by id and shown MARKED AT THE TOP;
+  // while that read is out nothing says "gone"; a read that fails says so with a retry; an idea that is not there (decided, or another store's) is the ItemGone of Needs your OK.
+  const itemParam = params?.get("item") ?? null;
+  const wantedWaiting = tab === "waiting" ? itemParam : null;
+  const missingWaiting = !!wantedWaiting && !data.waiting.some((w) => w.id === wantedWaiting);
+  const oneWaiting = useWaitingIdea(wantedWaiting, missingWaiting);
+  const waitingIdeas = missingWaiting && oneWaiting.data?.idea ? [oneWaiting.data.idea, ...data.waiting] : data.waiting;
+  const wantedCampaign = tab === "campaign" ? itemParam : null;
+  const missingCampaign = !!wantedCampaign && !recs.isPending && !recs.isError && !campaignIdeas.some((c) => c.id === wantedCampaign);
+  const oneCampaign = useRecommendation(wantedCampaign, missingCampaign);
+  const foundCampaign = missingCampaign ? oneCampaign.data?.items.find((r) => r.id === wantedCampaign) : undefined;
+  const campaignList = foundCampaign ? [foundCampaign, ...campaignIdeas] : campaignIdeas;
   const running = data.offers.filter((o) => !isEndedOffer(o));
   const allEnded = data.offers.filter(isEndedOffer);
   // Ended starts with the last 30 days; the rest is one press away, never hidden
@@ -176,7 +190,14 @@ function Loaded({ data }: { data: OffersData }) {
     <div className="flex flex-col gap-4">
       <SkipBanner skip={data.engineSkip} timezone={data.timezone} />
       <TabsStrip tabs={tabs} pinnedTitle="Offers" label="Offers sections" />
-      {tab === "waiting" && <WaitingIdeas ideas={data.waiting} codeWriting={data.codeWriting} canDecide={canDecide} timezone={data.timezone} />}
+      {tab === "waiting" &&
+        (missingWaiting && oneWaiting.isPending ? (
+          <LoadingState shape="list" label="Loading that idea" />
+        ) : missingWaiting && oneWaiting.isError && !(oneWaiting.error instanceof ApiError && oneWaiting.error.status === 404) ? (
+          <ErrorState what="that idea" reason="It could not be read just now. Nothing was changed." onRetry={() => void oneWaiting.refetch()} />
+        ) : (
+          <WaitingIdeas ideas={waitingIdeas} codeWriting={data.codeWriting} canDecide={canDecide} timezone={data.timezone} />
+        ))}
       {tab === "running" && <OfferList offers={running} ended={false} canDecide={canDecide} codeWriting={data.codeWriting} timezone={data.timezone} />}
       {tab === "ended" && (
         <>
@@ -195,8 +216,15 @@ function Loaded({ data }: { data: OffersData }) {
           <ErrorState what="campaign ideas" reason="This is a problem reading them, not an empty list." onRetry={() => void recs.refetch()} />
         ) : recs.isPending ? (
           <LoadingState shape="list" label="Loading campaign ideas" />
+        ) : missingCampaign && oneCampaign.isPending ? (
+          <LoadingState shape="list" label="Loading that idea" />
+        ) : missingCampaign && oneCampaign.isError ? (
+          <ErrorState what="that idea" reason="It could not be read just now. Nothing was changed." onRetry={() => void oneCampaign.refetch()} />
         ) : (
-          <CampaignIdeas ideas={campaignIdeas} />
+          <>
+            {missingCampaign && !foundCampaign ? <ItemGone what="idea" /> : null}
+            <CampaignIdeas ideas={campaignList} focusId={foundCampaign || campaignIdeas.some((c) => c.id === wantedCampaign) ? wantedCampaign : null} />
+          </>
         ))}
     </div>
   );

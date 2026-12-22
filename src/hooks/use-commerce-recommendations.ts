@@ -64,6 +64,19 @@ export function useCommerceRecommendations() {
   });
 }
 
+/** The ONE pending recommendation a link names (`?item=`), by id, so one beyond the first page of Campaign ideas still opens. An empty answer is "not pending / not this store's", not a failure. */
+export function useRecommendation(id: string | null, enabled: boolean) {
+  const store = useActiveStore();
+  const { isAuthenticated, org } = useAuth();
+  return useQuery<RecommendationPage>({
+    queryKey: [RECS_KEY, org?._id ?? null, store.merchantId ?? null, "one", id],
+    queryFn: () => api.get<RecommendationPage>(store.path(`/v1/commerce/recommendations?status=pending&id=${encodeURIComponent(id as string)}`)),
+    enabled: enabled && !!id && isAuthenticated && !!org?._id,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
 export type RecommendationDecision = "approve" | "reject";
 
 export function useDecideRecommendation() {
