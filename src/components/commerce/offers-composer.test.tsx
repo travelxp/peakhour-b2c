@@ -469,7 +469,7 @@ describe("OfferComposer", () => {
     await openPreview();
     const opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
-    h.dismiss.mutate = vi.fn((_i, o: { onError: () => void }) => o.onError());
+    h.dismiss.mutate = vi.fn((_i, o: { onError: (e: unknown) => void }) => o.onError(new ApiError("NOT_FOUND", "gone", 404)));
     await act(() => btn("Discard this offer")!.click());
     const ok = [...document.querySelectorAll("button")].find((b) => b.textContent === "Discard offer") as HTMLButtonElement;
     await act(() => ok.click());
@@ -561,6 +561,40 @@ describe("OfferComposer", () => {
     const o2 = await approveOnce();
     await act(() => o2.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true, liveState: "completed" } }));
     expect(vi.mocked(toast.success).mock.calls[0]![0]).toContain("15 Peaks for writing it.");
+  });
+
+  it("SO6 round 10: a still-running or throttled press keeps its key; a retry answer that did not start stays on retry; an unconfirmed discard does not say nothing changed; a held reason is a status, not an alert", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const c = h.approve.mutate.mock.calls;
+    await act(() => (c[1]![1] as { onError: (e: unknown) => void }).onError(new ApiError("DUPLICATE_REQUEST", "Still running.", 409)));
+    await act(() => btn("Try again")!.click());
+    expect(c[2]![0].actionKey).toBe(c[1]![0].actionKey);
+    await act(() => (c[2]![1] as { onError: (e: unknown) => void }).onError(new ApiError("RATE_LIMITED", "Slow down.", 429)));
+    await act(() => btn("Try again")!.click());
+    expect(c[3]![0].actionKey).toBe(c[1]![0].actionKey);
+    // an answer that did not start the offer stays on retry, with its message
+    await act(() => (c[3]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: false, start: { approved: false, status: "pending", message: "Still not set up." } }));
+    expect(btn("Try again")).toBeDefined();
+    expect(container.textContent).toContain("Still not set up.");
+    // a discard that could not be confirmed
+    h.dismiss.mutate = vi.fn((_i, o: { onError: (e: unknown) => void }) => o.onError(new ApiError("PARSE_ERROR", "bad", 502)));
+    await act(() => btn("Discard this offer")!.click());
+    const ok = [...document.querySelectorAll("button")].find((b) => b.textContent === "Discard offer") as HTMLButtonElement;
+    await act(() => ok.click());
+    expect(container.textContent).toContain("We couldn't confirm the discard.");
+    expect(container.textContent).not.toContain("nothing was changed");
+    // held reason is a status
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const o2 = await approveOnce();
+    await act(() => o2.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", message: "Shopify is slow." } }));
+    expect(container.querySelector("[data-slot=composer-held]")!.getAttribute("role")).toBe("status");
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Shopify is slow.");
+    expect(container.querySelector("[role=alert]")).toBeNull();
   });
 
   it("an editor cannot approve", async () => {

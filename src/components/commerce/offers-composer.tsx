@@ -254,6 +254,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // SO6: where the one press left the offer. `retry`: a saved row that did not start (a retry never charges). `setup`: started, Shopify still creating it. `failed`: Shopify could not set it up. `held`: nothing more to do here, the api's words and Close.
   const [phase, setPhase] = useState<null | "retry" | "setup" | "failed" | "held">(null);
   const [retryingByApi, setRetrying] = useState(false);
+  // the held card's reason: a status line, not an error
+  const [heldNote, setHeldNote] = useState<string | null>(null);
   const [paid, setPaid] = useState(false);
   const [matchId, setMatchId] = useState<string | null>(null);
   // an answer with no way to match the offer: no polling; the merchant is told where to look
@@ -305,7 +307,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   if (mine?.state === "failed" && phase === "setup") setPhase("failed");
   // held is final for this offer: the card says why, with Close
   if (mine?.state === "held" && phase === "setup") {
-    setError(mine.holdReason ?? "Shopify is holding this offer for now. Check Promotions to see where it stands.");
+    setHeldNote(mine.holdReason ?? "Shopify is holding this offer for now. Check Promotions to see where it stands.");
     setRetrying(false);
     setPhase("held");
   }
@@ -336,9 +338,14 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       onSaved();
       return "setup";
     }
+    // a card on retry whose answer did not start the offer (and did not approve it) stays on retry, whatever else the answer carries, with its message
+    if (phase === "retry" && !started && r.start?.approved !== true) {
+      if (r.start?.message) setError(r.start.message);
+      return "retry";
+    }
     // approved but not live, or a row that was turned down or lapsed: nothing to retry; the api's words and Close
     if ((ls === "not_live" && r.start?.approved === true) || (!ls && !started && (status === "approved" || r.start?.starting === true)) || status === "rejected" || status === "expired") {
-      if (r.start?.message) setError(r.start.message);
+      if (r.start?.message) setHeldNote(r.start.message);
       setPhase("held");
       setRetrying(r.start?.retrying === true);
       onSaved();
@@ -397,7 +404,9 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           setConfirming(false);
           // a definitive answer is a JSON error with a real code and a 4xx; a parse error, a 5xx or no answer at all (status 0) may hide a reply that was lost
           const definitive = e instanceof ApiError && !!e.code && e.code !== "PARSE_ERROR" && e.status >= 400 && e.status < 500;
-          if (definitive) pressKey.current = null;
+          // a still-running or throttled press (409 DUPLICATE_REQUEST, 429) has not been answered: the key stays
+          const pending = e instanceof ApiError && (e.code === "DUPLICATE_REQUEST" || e.status === 429);
+          if (definitive && !pending) pressKey.current = null;
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
             const dd = e.details as { approvalStatus?: string; liveState?: string; campaignId?: string; start?: ComposeApproved["start"] } | undefined;
             const start = { ...(dd?.start ?? {}), ...(dd?.start?.liveState === undefined && dd?.liveState ? { liveState: dd.liveState as NonNullable<ComposeApproved["start"]>["liveState"] } : {}) };
@@ -417,7 +426,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               // already approved: a not_live answer here is held (never a retry), with the api's sentence
               const placed = place({ approved: true, start: { ...start, approved: true } });
               if (placed !== null) {
-                if (placed === "held" && !start.message) setError(e.message || "This offer was already approved. Check Promotions to see where it stands.");
+                if (placed === "held" && !start.message) setHeldNote(e.message || "This offer was already approved. Check Promotions to see where it stands.");
                 return;
               }
             } else if (["approved", "executing", "completed"].includes(dd?.approvalStatus ?? "")) {
@@ -429,7 +438,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           }
           // already approved and nothing above placed it: never leave a priced Approve for an approved session
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
-            setError(e.message || "This offer was already approved. Check Promotions to see where it stands.");
+            setHeldNote(e.message || "This offer was already approved. Check Promotions to see where it stands.");
             setRetrying(false);
             setPhase("held");
             onSaved();
@@ -548,7 +557,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         </p>
       )}
       {shownPhase === "held" && (
-        <p data-slot="composer-held" className="flex flex-wrap items-center gap-2 text-sm">
+        <p data-slot="composer-held" role="status" className="flex flex-wrap items-center gap-2 text-sm">
+          {heldNote && <span>{heldNote}</span>}
           {retryingByApi && <span>We try again every hour by ourselves.</span>}
           <Button size="sm" variant="outline" onClick={onDone}>Close</Button>
         </p>
@@ -577,7 +587,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         confirmLabel="Discard offer"
         destructive
         pending={dismiss.isPending}
-        onConfirm={() => rowId && dismiss.mutate({ id: rowId }, { onSuccess: () => { setDiscarding(false); toast.success(paid ? "Offer discarded. Your Peaks for it are not returned." : "Offer discarded."); onDone(); }, onError: () => { setDiscarding(false); setError("This offer could not be discarded, and nothing was changed."); } })}
+        onConfirm={() => rowId && dismiss.mutate({ id: rowId }, { onSuccess: () => { setDiscarding(false); toast.success(paid ? "Offer discarded. Your Peaks for it are not returned." : "Offer discarded."); onDone(); }, onError: (e) => { setDiscarding(false); setError(e instanceof ApiError && !!e.code && e.code !== "PARSE_ERROR" && e.status >= 400 && e.status < 500 ? "This offer could not be discarded, and nothing was changed." : "We couldn't confirm the discard. Check Waiting for your OK."); } })}
       />
       <ConfirmAction
         open={confirming}
