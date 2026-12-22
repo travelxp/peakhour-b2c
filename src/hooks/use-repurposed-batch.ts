@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { needsOkKeys } from "@/hooks/use-needs-ok";
 import { homeSummaryKey } from "@/hooks/use-home-summary";
 
@@ -50,6 +50,8 @@ export interface RepurposedBatch {
   approveEffect: VariantEffect[];
   mediaUrls: string[];
   variants: RepurposedVariant[];
+  /** Present only for a Create batch (the api sends null for an approval batch). */
+  create?: unknown | null;
 }
 
 export interface RepurposedDecision {
@@ -66,12 +68,22 @@ export const repurposedKeys = {
 };
 
 export function useRepurposedBatch(id: string) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: repurposedKeys.detail(id),
     queryFn: () => api.get<RepurposedBatch>(`/v1/content/repurposed/${encodeURIComponent(id)}`),
     staleTime: 15_000,
+    // A 404/403 is an answer ("gone or not yours"), not a failure to try again.
+    retry: (n, e) => {
+      if (repurposedGone(e)) return false;
+      const base = queryClient.getDefaultOptions().queries?.retry; // everything else retries as the app's default says
+      return typeof base === "function" ? base(n, e) : typeof base === "number" ? n < base : base === false ? false : n < 3;
+    },
   });
 }
+
+/** The api says this batch is not there, or not this business's: a fact to show, never a retry. */
+export const repurposedGone = (e: unknown): boolean => e instanceof ApiError && (e.status === 404 || e.status === 403);
 
 /** A decision, with (for an approval) the first comments the person left different from what was suggested: channel -> text, blank to clear. */
 export type RepurposedDecisionInput = { decision: "approve"; firstComments?: Record<string, string> } | { decision: "reject" };

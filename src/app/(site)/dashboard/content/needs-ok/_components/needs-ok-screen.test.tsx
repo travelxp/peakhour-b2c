@@ -194,6 +194,47 @@ describe("the page", () => {
     expect(list.textContent).not.toContain("Christmas hamper teaser");
   });
 
+  it("a link to a post that is not in the list selects nothing: never row 1 with its Approve", async () => {
+    h.params = new URLSearchParams("item=batch%3Agone");
+    serve(queue([hamper, pepper]));
+    await mount();
+    expect(text()).toContain("This post is gone or not yours");
+    expect(text()).not.toContain("Approve and schedule");
+  });
+
+  it("with more pages to load, a missing post is 'further down' with Show more, never 'gone'", async () => {
+    h.params = new URLSearchParams("item=batch%3Aelsewhere");
+    serve(queue([hamper], { nextCursor: "c2", total: 30 }));
+    await mount();
+    expect(text()).toContain("further down the list");
+    expect(text()).not.toContain("gone or not yours");
+    expect(button("Show more")).toBeTruthy();
+  });
+
+  it("a post the channel chip hides still opens from its link", async () => {
+    h.params = new URLSearchParams("channel=linkedin&item=batch%3Ab1");
+    serve(queue([hamper, pepper]));
+    await mount();
+    expect(text()).toContain("Christmas hamper teaser");
+    expect(text()).not.toContain("gone or not yours");
+  });
+
+  it("a post the chosen channel shows NONE of still opens when its link names it (empty chip, more pages to load)", async () => {
+    h.params = new URLSearchParams("channel=tiktok&item=batch%3Ab1");
+    serve(queue([hamper, pepper], { nextCursor: "c2", total: 30 }));
+    await mount();
+    expect(text()).toContain("Christmas hamper teaser");
+    expect(text()).not.toContain("None for");
+    expect(text()).not.toContain("gone or not yours");
+  });
+
+  it("an old ?item=repurposed:<id> link opens that batch", async () => {
+    h.params = new URLSearchParams("item=repurposed%3Ab1");
+    serve(queue([pepper, hamper]));
+    await mount();
+    expect(container.querySelector('[data-slot="queue-detail"]')?.textContent).toContain("Christmas hamper teaser");
+  });
+
   it("shows the Automatic writing summary from the api's channels, and without them says where to choose, with no error", async () => {
     serve(queue([hamper]));
     h.autoWrite = { channels: [
