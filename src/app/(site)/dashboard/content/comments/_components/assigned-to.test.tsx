@@ -32,7 +32,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  document.body.innerHTML = "";
+  document.body.replaceChildren();
 });
 
 describe("Assigned to", () => {
