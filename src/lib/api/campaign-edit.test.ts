@@ -23,7 +23,11 @@ describe("campaignEditApi", () => {
   });
   it("reads the log as a list, and undoes by the change's id", async () => {
     vi.spyOn(api, "get").mockResolvedValue({ changes: [{ id: "c1" }] });
-    expect(await campaignEditApi.changes("google", "77")).toEqual([{ id: "c1" }]);
+    const list = await campaignEditApi.changes("google", "77");
+    expect([...list]).toEqual([{ id: "c1" }]);
+    expect(list.more).toBe(false);
+    vi.spyOn(api, "get").mockResolvedValue({ changes: [{ id: "c1" }], more: true });
+    expect((await campaignEditApi.changes("google", "77")).more).toBe(true);
     const post = vi.spyOn(api, "post").mockResolvedValue({});
     await campaignEditApi.undo("google", "77", "c1");
     expect(post.mock.calls[0]![0]).toBe("/v1/growth/campaign-edit/google/77/changes/c1/undo");
