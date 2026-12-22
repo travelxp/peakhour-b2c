@@ -280,7 +280,7 @@ describe("inboxTabFromParam — where the call to action lands", () => {
     expect(inboxTabFromParam("reviews")).toBe("reviews");
   });
 
-  it("opens the new lanes by name: Insights, and Ask your inbox", () => {
+  it("an old tab name still opens its lane: Insights, and the retired Ask tab", () => {
     expect(inboxTabFromParam("insights")).toBe("insights");
     expect(inboxTabFromParam("ask")).toBe("ask");
   });

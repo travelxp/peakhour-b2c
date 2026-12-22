@@ -17,8 +17,10 @@ import {
   CSAT_SWITCH_HELP,
   CSAT_SWITCH_LABEL,
   DEFINITIONS,
+  ORDER_CHANNELS,
   barWidths,
   busiestHour,
+  channelOrders,
   csatSwitchFailure,
   firstReplyNote,
   formatPercent,
@@ -28,6 +30,7 @@ import {
   paramsOfWindow,
   personTarget,
   rangeProblem,
+  ordersHelpedTile,
   ratingNote,
   reasonLine,
   resolvedNote,
@@ -36,6 +39,7 @@ import {
   supportExportPath,
   targetTile,
   whatChanged,
+  type OrderChannelKey,
   type PersonResult,
   type SupportMetrics,
 } from "@/lib/support-results";
@@ -51,20 +55,26 @@ const browserZone = (): string => {
 interface ChannelRow {
   key: string;
   channel: string;
-  conversations: number;
+  /** Null for a channel whose conversations the api does not measure yet (the DMs): shown as "Not measured", never 0. */
+  conversations: number | null;
   resolved: number | null;
   firstReplyMs: number | null;
   rating: number | null;
+  /** Null when the api did not read the channel's orders. */
+  orders: number | null;
 }
 
-const rowOf = (key: string, channel: string, m: SupportMetrics): ChannelRow => ({
+const rowOf = (key: OrderChannelKey, channel: string, m: SupportMetrics, orders: number | null): ChannelRow => ({
   key,
   channel,
   conversations: key === "whatsapp" ? m.conversations.whatsapp : m.conversations.storefront,
   resolved: m.aiResolved.share,
   firstReplyMs: m.firstReply.medianMs,
   rating: m.csat.average,
+  orders,
 });
+
+const NOT_MEASURED = "Not measured";
 
 const PEOPLE_COLUMNS: BreakdownColumn<PersonResult>[] = [
   { key: "name", header: "Teammate" },
@@ -83,16 +93,17 @@ const TARGET_COLUMN: BreakdownColumn<PersonResult> = {
 
 const COLUMNS: BreakdownColumn<ChannelRow>[] = [
   { key: "channel", header: "Channel" },
-  { key: "conversations", header: "Conversations", numeric: true, render: (r) => r.conversations.toLocaleString() },
-  { key: "resolved", header: "Resolved by the assistant", numeric: true, render: (r) => formatPercent(r.resolved) },
-  { key: "firstReply", header: "First reply by a person", numeric: true, sortValue: (r) => r.firstReplyMs ?? Number.POSITIVE_INFINITY, render: (r) => (r.firstReplyMs === null ? "None yet" : formatWait(r.firstReplyMs)) },
-  { key: "rating", header: "Rating", numeric: true, render: (r) => (r.rating === null ? "None yet" : r.rating.toFixed(1)) },
+  { key: "conversations", header: "Conversations", numeric: true, sortValue: (r) => r.conversations ?? -1, render: (r) => (r.conversations === null ? NOT_MEASURED : r.conversations.toLocaleString()) },
+  { key: "resolved", header: "Resolved by the assistant", numeric: true, render: (r) => (r.conversations === null ? NOT_MEASURED : formatPercent(r.resolved)) },
+  { key: "firstReply", header: "First reply by a person", numeric: true, sortValue: (r) => r.firstReplyMs ?? Number.POSITIVE_INFINITY, render: (r) => (r.conversations === null ? NOT_MEASURED : r.firstReplyMs === null ? "None yet" : formatWait(r.firstReplyMs)) },
+  { key: "rating", header: "Rating", numeric: true, render: (r) => (r.conversations === null ? NOT_MEASURED : r.rating === null ? "None yet" : r.rating.toFixed(1)) },
+  { key: "orders", header: "Orders from chats", numeric: true, sortValue: (r) => r.orders ?? -1, render: (r) => (r.orders === null ? NOT_MEASURED : r.orders.toLocaleString()) },
 ];
 
 /**
  * Inbox › Support results (T3). One window picker for the whole page; every figure is the api's (`/v1/meta/whatsapp/support-analytics`,
- * read for this window, the window before it, and each channel). "Orders the assistant helped with" is an order count from the WhatsApp
- * analytics, never money. A channel that cannot be read says so and offers Try again, so the table is never quietly low.
+ * read for this window, the window before it, and each channel). "Orders the assistant helped with" is an order count, never money: the orders behind the
+ * sales card, on every channel (WhatsApp, website chat, Instagram, Messenger, X), estimated. A channel that cannot be read says so and offers Try again, so the table is never quietly low.
  */
 export function ResultsView() {
   const w = useWindow();
@@ -138,13 +149,19 @@ export function ResultsView() {
   const channelRows: ChannelRow[] = [];
   const failed: Array<{ name: string; retry: () => void }> = [];
   for (const [key, name, q] of [["whatsapp", "WhatsApp", wa], ["storefront", "Website chat", sf]] as const) {
-    if (q.data) channelRows.push(rowOf(key, name, q.data.metrics));
+    if (q.data) channelRows.push(rowOf(key, name, q.data.metrics, channelOrders(revenue, key)));
     else if (q.isError) failed.push({ name, retry: () => void q.refetch() });
+  }
+  // The DM channels: only when an order came through one. Their conversations are not measured here yet, and the row says so rather than showing zeros.
+  for (const c of ORDER_CHANNELS) {
+    const n = c.key === "whatsapp" || c.key === "storefront" ? null : channelOrders(revenue, c.key);
+    if (n !== null && n > 0) channelRows.push({ key: c.key, channel: c.label, conversations: null, resolved: null, firstReplyMs: null, rating: null, orders: n });
   }
   const changes = whatChanged(m, pm);
   const target = targetTile(m);
   const pt = pm ? targetTile(pm) : null;
   const split = salesSplit(revenue);
+  const ordersTile = ordersHelpedTile(revenue);
   const ratingBars = barWidths([5, 4, 3, 2, 1].map((s) => m.csat.distribution[String(s) as "1"]));
 
   return (
@@ -193,13 +210,7 @@ export function ResultsView() {
             source={target.source ?? undefined}
           />
         )}
-        {outcomes.isError ? (
-          <Tile label="Orders the assistant helped with" na="Couldn't load this number. Try again from the page menu." />
-        ) : outcomes.data ? (
-          <Tile label="Orders the assistant helped with" value={outcomes.data.assisted.count.toLocaleString()} unit="orders" source={`WhatsApp conversations, last ${outcomes.data.windowDays} days`} />
-        ) : (
-          <Tile label="Orders the assistant helped with" na="Loading…" />
-        )}
+        <Tile label="Orders the assistant helped with" value={ordersTile.value} unit="orders" source={ordersTile.source} />
       </TileGrid>
 
       <section className="rounded-lg border bg-card p-4" aria-label="Messages by hour of day">

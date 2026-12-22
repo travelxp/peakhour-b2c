@@ -37,7 +37,7 @@ describe("MessageView", () => {
     expect(byName("Copy answer")).toBeNull();
   });
 
-  it("draws tool chips from the output label, with the running, done, error and not-available states", async () => {
+  it("draws tool chips from the output label, with the done, error (also a read that never finished) and not-available states", async () => {
     m = await mount(
       <MessageView
         {...base}
@@ -51,11 +51,16 @@ describe("MessageView", () => {
       />,
     );
     const chips = [...m.container.querySelectorAll('[data-slot="tool-chip"]')];
-    expect(chips.map((c) => c.getAttribute("data-state"))).toEqual(["done", "running", "error", "na"]);
+    expect(chips.map((c) => c.getAttribute("data-state"))).toEqual(["done", "error", "error", "na"]);
     expect(chips[0].textContent).toBe("Read sales");
-    expect(chips[1].textContent).toBe("b");
+    expect(chips[1].textContent).toBe("Could not read: b");
     expect(chips[2].textContent).toBe("Could not read: c helper");
     expect(chips[3].textContent).toBe("GA4: not available");
+  });
+
+  it("shows a read still waiting for its result as running only while the answer streams", async () => {
+    m = await mount(<MessageView {...base} busy isLast message={msg([tool("b", undefined, "input-available")])} />);
+    expect(m.container.querySelector('[data-slot="tool-chip"]')?.getAttribute("data-state")).toBe("running");
   });
 
   it("draws a designed notice for not-available with the reason and a Connect link", async () => {
