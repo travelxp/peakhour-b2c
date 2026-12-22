@@ -92,6 +92,8 @@ function ComposerBody() {
   const [text, setText] = useState("");
   const [answer, setAnswer] = useState<ComposeAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // an approved session is never offered "Start again" and is never abandoned
+  const [sessionSaved, setSessionSaved] = useState(false);
 
   // the open session, for the best-effort close when the merchant leaves. Set where it changes (never read in render), so an answer that arrives for a session that is no longer the open one is told apart and dropped.
   const store = useActiveStore();
@@ -103,6 +105,7 @@ function ComposerBody() {
   });
   const open = (a: ComposeAnswer | null) => {
     openId.current = a ? a.sessionId : null;
+    setSessionSaved(false);
     setAnswer(a);
   };
   useEffect(() => {
@@ -171,7 +174,7 @@ function ComposerBody() {
         <p className="text-micro text-muted-foreground">{locked ? "Only an editor, admin or owner can describe an offer." : COMPOSER_FREE_LINE}</p>
         <div className="flex flex-wrap gap-1.5">
           <PriceButton price={0} disabled={locked || text.trim() === "" || busyAny} onClick={start}>{turn.isPending ? "Reading…" : answer?.kind === "ask" ? "Send" : "Show me the offer"}</PriceButton>
-          {answer && <Button variant="ghost" onClick={reset} disabled={busyAny}>Start again</Button>}
+          {answer && !sessionSaved && <Button variant="ghost" onClick={reset} disabled={busyAny}>Start again</Button>}
         </div>
       </div>
       {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
@@ -219,6 +222,10 @@ function ComposerBody() {
             refine.mutate({ sessionId: sid, ...input }, { onSuccess: (a) => { if (openId.current === sid) open(a); }, onError: (e) => setError(composeFailure(e)) });
           }}
           onChanged={(p, r) => open({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r, ...(answer.notes ? { notes: answer.notes } : {}) })}
+          onSaved={() => {
+            openId.current = null;
+            setSessionSaved(true);
+          }}
           onDone={() => {
             open(null);
             setText("");
@@ -229,7 +236,7 @@ function ComposerBody() {
   );
 }
 
-function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void }) {
+function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onSaved }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onSaved: () => void }) {
   const money = useCommerceMoney();
   const access = useCommerceAccess();
   const approve = useComposeApprove();
@@ -278,7 +285,9 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     return () => clearTimeout(t);
   }, [phase, watching, setupRun]);
   const mine = phase === "setup" && watching && polled ? polled.offers.find((o) => (campaignId.current ? o.campaignId === campaignId.current : o.title === preview.title && !before.current?.has(o.campaignId)) && ["live", "scheduled", "failed"].includes(o.state)) : undefined;
-  const shownPhase = mine?.state === "failed" ? "failed" : phase;
+  // a failed offer is sticky: moved to its own phase while rendering (stops polling; the two-minute timer cannot revert it)
+  if (mine?.state === "failed" && phase === "setup") setPhase("failed");
+  const shownPhase = phase;
   const settledState = mine && mine.state !== "failed" ? mine.state : null;
   useEffect(() => {
     if (!settledState) return;
@@ -289,10 +298,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
 
   const go = () => {
     setError(null);
+    // a saved row's retry is resumed by the api WITHOUT runChargedTask (api#2691): it can never charge (top-level charged:false, peaks:0), so it sends no price token and ignores `lapsed`
     const retrying = phase === "retry";
     if (retrying && !retryKey.current) retryKey.current = newActionKey();
     approve.mutate(
-      { sessionId: preview.sessionId, quoteToken: price.token, seenConflictIds: seenConflictIds(conflicts), ...(retrying && retryKey.current ? { actionKey: retryKey.current } : {}) },
+      { sessionId: preview.sessionId, quoteToken: retrying ? null : price.token, seenConflictIds: seenConflictIds(conflicts), ...(retrying && retryKey.current ? { actionKey: retryKey.current } : {}) },
       {
         onSuccess: (r) => {
           announceApproval(r, price.peaks);
@@ -300,23 +310,28 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           const ls = r.start?.liveState;
           const started = ls ? ls === "live" || ls === "scheduled" || ls === "setting_up" : r.start ? r.start.approved === true : r.approved !== false;
           const status = r.start?.status ?? "pending";
-          setPaid(alreadyPaid(r));
-          setRowId(r.start?.recommendationId ?? null);
-          setRowStatus(r.start?.status ?? null);
+          setPaid((p) => p || alreadyPaid(r));
+          setRowId((p) => r.start?.recommendationId ?? p);
+          setRowStatus((p) => r.start?.status ?? p);
           if (started && startedPending(r)) {
             campaignId.current = r.start?.campaignId ?? null;
             // with liveState the id is always there and is the only match; without it only the older flags decide whether to watch
-            setWatching(ls ? !!r.start?.campaignId : !(r.start?.settingUp === true && !r.start?.campaignId && !r.start?.shipPending && !r.start?.codesPending));
+            // without an id the title fallback needs the offers list that was loaded before the press (to tell the new offer from older ones)
+            setWatching(ls ? !!r.start?.campaignId : !!r.start?.campaignId || (known !== undefined && !(r.start?.settingUp === true && !r.start?.shipPending && !r.start?.codesPending)));
             before.current = new Set((known?.offers ?? []).filter((o) => o.title === preview.title).map((o) => o.campaignId));
             setSetupRun((n) => n + 1);
             setPhase("setup");
+            onSaved();
             return;
           }
           // a saved row is never charged again: not live and saved, the card stays with a free "Try again". Not saved (no row, nothing created) it stays a normal preview with the api's words.
           const saved = !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined;
           if (ls === "not_live" || (!ls && !started && (alreadyPaid(r) || saved) && (status === "pending" || status === "approved"))) {
             if (ls === "not_live" && r.start?.message) setError(r.start.message);
-            if (saved || alreadyPaid(r)) setPhase("retry");
+            if (saved || alreadyPaid(r)) {
+              setPhase("retry");
+              onSaved();
+            }
             return;
           }
           onDone();
@@ -326,6 +341,14 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           // paid and finished already: the answer is "finished", not a failure
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
             const d = e.details as { liveState?: string; start?: { liveState?: string } } | undefined;
+            const dd = e.details as { approvalStatus?: string } | undefined;
+            if (dd?.approvalStatus === "completed" && !(d?.start?.liveState ?? d?.liveState)) {
+              // the recommendation's own "completed" means the offer was CREATED, not that it finished: approved, not yet confirmed
+              setWatching(false);
+              setPhase("setup");
+              onSaved();
+              return;
+            }
             if ((d?.start?.liveState ?? d?.liveState) === "completed") {
               toast.success("This offer has already finished.");
               onDone();
@@ -416,16 +439,16 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         </details>
       )}
 
-      <RefineControls refine={refine} preview={preview} busy={busy || approve.isPending} onRefine={(i) => { setError(null); onRefine(i); }} />
+      <RefineControls refine={refine} preview={preview} busy={busy || approve.isPending || phase !== null} onRefine={(i) => { setError(null); onRefine(i); }} />
 
       {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
-      {lapsed && (
+      {lapsed && phase === null && (
         <p role="status" data-slot="composer-lapsed" className="flex flex-wrap items-center gap-2 text-sm">
           <span>The price shown has lapsed. Get a fresh one before you approve. It is free and does not use up a change.</span>
           <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || approve.isPending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
         </p>
       )}
-      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="text-sm">Setting up in Shopify… {watching ? "This shows as live once Shopify confirms it." : "Check Promotions in a minute."}</p>}
+      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="text-sm">Setting up in Shopify… {watching ? "This shows as live once Shopify confirms it." : "Check Promotions in a minute."}{!watching && <> <Button size="sm" variant="outline" onClick={onDone}>Close</Button></>}</p>}
       {shownPhase === "failed" && (
         <p role="alert" data-slot="composer-setup-failed" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
           <span>Shopify could not set this offer up. Nothing more is charged.</span>

@@ -95,7 +95,7 @@ export interface ComposeApproved {
    * stands (`pending`: waiting for your OK; `approved`: approved but not set up, see Promotions; `rejected`, `expired`). `starting`: another press is starting it right now.
    * `codesPending`: the discount is still being created, so its codes are not known yet. Absent on an older api.
    */
-  start?: { approved?: boolean; message?: string; status?: "pending" | "approved" | "rejected" | "expired"; starting?: boolean; codesPending?: boolean; /** SO6: the session's charge was taken (first press, and every resume). Never a price on the retry once true. */ charged?: boolean; shipPending?: boolean; /** SO6: Shopify has not confirmed yet (pending ship, codes pending, or a row-status-only answer). */ settingUp?: boolean; /** SO6: the offer this start created; the Live rule matches the polled offer by it. */ campaignId?: string; /** SO6: where the offer really is. When present it alone decides Live / Scheduled / Setting up; the older flags are fallbacks only when it is absent. */ liveState?: "live" | "scheduled" | "setting_up" | "not_live" | "completed"; /** The saved row a Discard declines (`start.recommendationId`; an action id is not a recommendation id). */ recommendationId?: string };
+  start?: { approved?: boolean; message?: string; status?: "pending" | "approved" | "rejected" | "expired"; starting?: boolean; codesPending?: boolean; /** SO6: the session's charge was taken (first press, and every resume). Never a price on the retry once true. */ charged?: boolean; shipPending?: boolean; /** SO6: Shopify has not confirmed yet (pending ship, codes pending, or a row-status-only answer). */ settingUp?: boolean; /** SO6: the offer this start created; the Live rule matches the polled offer by it. */ campaignId?: string; /** SO6: where the offer really is. When present it alone decides Live / Scheduled / Setting up; the older flags are fallbacks only when it is absent. */ liveState?: "live" | "scheduled" | "setting_up" | "not_live" | "completed"; /** The saved row a Discard declines (`start.recommendationId`; an action id is not a recommendation id). */ recommendationId?: string; /** SO6: a not_live answer the hourly sweep will retry by itself; the api's message is shown. */ retrying?: boolean };
   /** A retry that finished an offer written earlier: nothing was charged by this press. */
   alreadySaved?: boolean;
 }
@@ -121,9 +121,9 @@ export function termsRows(p: ComposePreview): Array<{ key: string; label: string
   ];
 }
 
-/** SO6: the retry rule. Once the session's charge was taken (or the offer was saved earlier) a second press costs nothing, so no Peaks price is shown on it. */
+/** SO6: has the session already been paid for? `start.charged` is the session's real charge (it can briefly read false right after the first press). Used only for the retry LINE and the Discard wording, never to price a retry: a saved row's retry never charges. */
 export function alreadyPaid(r: Pick<ComposeApproved, "charged" | "alreadySaved" | "start">): boolean {
-  // `start.charged` is the real charge (false when free, so a priced retry is allowed); only `alreadySaved` is the fallback when it is absent (top-level `charged` means this press charged)
+  // `start.charged` first; when it is absent only `alreadySaved` stands in (top-level `charged` means THIS press charged, so it says nothing about earlier presses)
   if (typeof r.start?.charged === "boolean") return r.start.charged;
   return r.alreadySaved === true;
 }

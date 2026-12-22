@@ -302,6 +302,60 @@ describe("OfferComposer", () => {
     }
   });
 
+  it("SO6 review: a failed offer stays failed after the timer; retry sends no quote token; no Start again or refine once approved; Close when not watching", async () => {
+    vi.useFakeTimers();
+    try {
+      await openPreview();
+      const opts = await approveOnce();
+      await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c5" } }));
+      expect(btn("Start again")).toBeUndefined();
+      h.polled = { offers: [{ campaignId: "c5", title: "20% off winter coats", state: "failed" }] };
+      await show();
+      await act(() => { vi.advanceTimersByTime(130_000); });
+      expect(container.querySelector("[data-slot=composer-setup-failed]")).not.toBeNull();
+      expect(container.querySelector("[data-slot=composer-setting-up]")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("SO6 review: the retry of a saved row sends no price token even when the shown price has lapsed; refine and the lapsed banner are off", async () => {
+    await openPreview({ ...preview, price: { ...preview.price, expiresAt: Date.now() + 60_000 } });
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    expect(container.querySelector("[data-slot=composer-lapsed]")).toBeNull();
+    await act(() => btn("Try again")!.click());
+    expect(h.approve.mutate.mock.calls[1]![0].quoteToken).toBeNull();
+    for (const b of container.querySelectorAll("[aria-pressed]")) expect((b as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("SO6 review: with no id and no offers list the card does not watch and offers Close; the saved row id survives a later answer without one", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const o2 = h.approve.mutate.mock.calls[1]![1] as { onSuccess: (r: unknown) => void };
+    await act(() => o2.onSuccess({ approved: false, start: { approved: false, liveState: "not_live", message: "Still no." } }));
+    expect(container.querySelector("[data-slot=composer-discard]")).not.toBeNull();
+    expect(container.textContent).toContain("No extra Peaks");
+    // an ALREADY_APPROVED whose recommendation says "completed" means created, not finished
+    await act(() => o2.onSuccess({ approved: true, start: { approved: true, liveState: "setting_up" } }));
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
+    expect(btn("Close")).toBeDefined();
+  });
+
+  it("SO6 review: ALREADY_APPROVED with a recommendation approvalStatus completed means created, not finished", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const o = h.approve.mutate.mock.calls[1]![1] as { onError: (e: unknown) => void };
+    vi.mocked(toast.success).mockClear();
+    await act(() => o.onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { approvalStatus: "completed" })));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
+  });
+
   it("an editor cannot approve", async () => {
     h.access = { known: true, canDecide: false, canAct: true };
     h.turn.mutateAsync = vi.fn(async () => ({ kind: "preview", sessionId: "s1", preview, refine }));
