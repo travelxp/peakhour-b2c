@@ -9,7 +9,7 @@ import { PriceButton } from "@/components/console/price-button";
 import { LoadingState } from "@/components/console/page-states";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
-import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeRefine, useComposeRequote, useComposeTurn, useOffers, useOffersWhileSettingUp } from "@/hooks/use-commerce-offers";
+import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeRefine, useComposeRequote, useComposeTurn, useDismissOfferIdea, useOffers, useOffersWhileSettingUp } from "@/hooks/use-commerce-offers";
 import { useOfferDate } from "@/components/commerce/offers-running";
 import { useOffersEngine } from "@/hooks/use-offers-engine";
 import { api, whileKeepalive } from "@/lib/api";
@@ -29,7 +29,12 @@ export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only w
 function announceApproval(r: ComposeApproved, quotedPeaks: number | null): void {
   const peaks = r.peaks ?? quotedPeaks;
   const paid = r.alreadySaved ? "This offer was saved earlier; nothing more was charged." : r.charged ? `${peaks} Peaks for writing it.` : "";
-  const started = r.start ? r.start.approved === true : r.approved !== false;
+  const ls = r.start?.liveState;
+  if (ls === "completed") {
+    toast.success("This offer has already finished.");
+    return;
+  }
+  const started = ls ? ls === "live" || ls === "scheduled" || ls === "setting_up" : r.start ? r.start.approved === true : r.approved !== false;
   if (started) {
     // SO6: never "live" until the offer state says so: a discount still being created is "setting up"
     const note = [r.start?.message, startedPending(r) ? "Setting up in Shopify…" : ""].filter(Boolean).join(" ");
@@ -232,8 +237,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const [paid, setPaid] = useState(false);
   const before = useRef<Set<string> | null>(null);
   const campaignId = useRef<string | null>(null);
-  // settingUp with no campaignId: nothing to match, so no polling; the merchant is told where to look
+  // an answer with no way to match the offer: no polling; the merchant is told where to look
   const [watching, setWatching] = useState(true);
+  const [rowId, setRowId] = useState<string | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const dismiss = useDismissOfferIdea();
   const known = useOffers().data;
   const polled = useOffersWhileSettingUp(phase === "setup" && watching).data;
   const price = preview.price;
@@ -274,18 +282,22 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         onSuccess: (r) => {
           announceApproval(r, price.peaks);
           setConfirming(false);
-          const started = r.start ? r.start.approved === true : r.approved !== false;
+          const ls = r.start?.liveState;
+          const started = ls ? ls === "live" || ls === "scheduled" || ls === "setting_up" : r.start ? r.start.approved === true : r.approved !== false;
           const status = r.start?.status ?? "pending";
-          if (alreadyPaid(r)) setPaid(true);
+          setPaid(alreadyPaid(r));
+          setRowId(r.start?.recommendationId ?? r.start?.actionId ?? null);
           if (started && startedPending(r)) {
             campaignId.current = r.start?.campaignId ?? null;
-            setWatching(!(r.start?.settingUp === true && !r.start?.campaignId && !r.start?.shipPending && !r.start?.codesPending));
+            // with liveState the id is always there and is the only match; without it only the older flags decide whether to watch
+            setWatching(ls ? !!r.start?.campaignId : !(r.start?.settingUp === true && !r.start?.campaignId && !r.start?.shipPending && !r.start?.codesPending));
             before.current = new Set((known?.offers ?? []).filter((o) => o.title === preview.title).map((o) => o.campaignId));
             setPhase("setup");
             return;
           }
-          // paid but not started, and still startable: the card stays with a free "Try again"
-          if (!started && alreadyPaid(r) && (status === "pending" || status === "approved")) {
+          // not live: the card stays open with the api's words and a retry (free once charged)
+          if (ls === "not_live" || (!ls && !started && alreadyPaid(r) && (status === "pending" || status === "approved"))) {
+            if (ls === "not_live" && r.start?.message) setError(r.start.message);
             setPhase("retry");
             return;
           }
@@ -388,6 +400,12 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={onDone}>Close</Button>
         </p>
       )}
+      {(shownPhase === "failed" || shownPhase === "retry") && rowId && access.canDecide && (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-slot="composer-discard">
+          <Button size="sm" variant="ghost" disabled={dismiss.isPending || approve.isPending} onClick={() => setDiscarding(true)}>Discard this offer</Button>
+          <span>Your Peaks for this offer are not returned.</span>
+        </p>
+      )}
       {shownPhase !== "setup" && shownPhase !== "failed" && (
         <div className="flex flex-wrap items-center gap-2">
           {paid ? (
@@ -403,6 +421,16 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           {!access.canDecide && <span className="text-micro text-muted-foreground">{DECIDER_REASON}</span>}
         </div>
       )}
+      <ConfirmAction
+        open={discarding}
+        onOpenChange={setDiscarding}
+        title="Discard this offer?"
+        what="The saved offer is declined and nothing is set up in your store. Your Peaks for this offer are not returned."
+        confirmLabel="Discard offer"
+        destructive
+        pending={dismiss.isPending}
+        onConfirm={() => rowId && dismiss.mutate({ id: rowId }, { onSuccess: () => { setDiscarding(false); onDone(); }, onError: (e) => { setDiscarding(false); setError(composeFailure(e)); } })}
+      />
       <ConfirmAction
         open={confirming}
         onOpenChange={setConfirming}

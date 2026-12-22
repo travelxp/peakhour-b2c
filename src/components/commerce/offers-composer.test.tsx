@@ -13,11 +13,12 @@ const h = vi.hoisted(() => ({
   abandon: { mutate: vi.fn() },
   requote: { mutate: vi.fn(), isPending: false },
   polled: undefined as unknown,
+  dismiss: { mutate: vi.fn(), isPending: false },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
-vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useOffersWhileSettingUp: () => ({ data: h.polled }) }));
+vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useOffersWhileSettingUp: () => ({ data: h.polled }), useDismissOfferIdea: () => h.dismiss }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p }) }));
@@ -54,6 +55,7 @@ beforeEach(() => {
   h.abandon = { mutate: vi.fn() };
   h.requote = { mutate: vi.fn(), isPending: false };
   h.polled = undefined;
+  h.dismiss = { mutate: vi.fn(), isPending: false };
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -207,6 +209,43 @@ describe("OfferComposer", () => {
     h.polled = { offers: [{ campaignId: "c9", title: "20% off winter coats", state: "live" }] };
     await show();
     expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+  });
+
+  it("SO6: liveState decides: setting_up polls by campaignId only, not_live keeps the card with the api's words, free start allows a priced retry", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    // a same-title offer that is not this one never closes the card
+    await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c5" } }));
+    h.polled = { offers: [{ campaignId: "c1", title: "20% off winter coats", state: "live" }] };
+    await show();
+    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+    h.polled = { offers: [{ campaignId: "c5", title: "20% off winter coats", state: "scheduled" }] };
+    await show();
+    expect(toast.success).toHaveBeenLastCalledWith(expect.stringContaining("starts at its time"));
+    // not_live, free: the retry still shows its price
+    h.polled = undefined;
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: false, liveState: "not_live", message: "Shopify said no." } }));
+    expect(container.textContent).toContain("Shopify said no.");
+    expect(container.textContent).toContain("15 Peaks");
+    expect(container.textContent).not.toContain("No extra Peaks");
+    // completed: finished, card closes
+    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "completed" } }));
+    expect(toast.success).toHaveBeenLastCalledWith("This offer has already finished.");
+  });
+
+  it("SO6: a failed start offers Discard with the no-refund line, and confirming declines the saved row", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", message: "No.", recommendationId: "r1" } }));
+    expect(container.querySelector("[data-slot=composer-discard]")!.textContent).toContain("Your Peaks for this offer are not returned.");
+    await act(() => btn("Discard this offer")!.click());
+    const ok = [...document.querySelectorAll("button")].find((b) => b.textContent === "Discard offer") as HTMLButtonElement;
+    await act(() => ok.click());
+    expect(h.dismiss.mutate).toHaveBeenCalledWith({ id: "r1" }, expect.anything());
   });
 
   it("an editor cannot approve", async () => {
