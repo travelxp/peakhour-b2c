@@ -7,9 +7,11 @@ import { AskButton } from "@/components/ask/ask-ui";
 import { cn } from "@/lib/utils";
 import { AskText } from "@/components/ask/ask-markdown-lazy";
 import { LazyBoundary } from "@/components/ask/lazy-boundary";
+import Link from "next/link";
 import { ActionCardView } from "@/components/ask/action-card";
 import { SwitchBusinessCardView, switchCardsFrom } from "@/components/ask/switch-business-card";
 import { readOutput, toolNameOf, type AskSource } from "@/lib/api/ask";
+import { ASK_ACTIONS_SHOWN, type AskActionLink } from "@/lib/ask-action-links";
 import { UI_TOOL, readUiParts, type AnswerMeta, type KeyedPart } from "@/lib/api/ask-parts";
 import { FOLLOWUPS_TOOL, toolChipLabel } from "@/lib/ask-tool-label";
 
@@ -101,6 +103,36 @@ export function sourcesOf(parts: AskPart[]): Array<AskSource & { asOf: string | 
     if (o.type === "answer" && o.source && !seen.has(o.source.href)) seen.set(o.source.href, { ...o.source, asOf: o.asOf, window: o.window });
   }
   return [...seen.values()];
+}
+
+/** The action buttons of the message: every tool output's own, one per link, at most `ASK_ACTIONS_SHOWN`. Each was checked against the allowlist when the output was read. */
+export function actionsOf(parts: AskPart[]): AskActionLink[] {
+  const seen = new Map<string, AskActionLink>();
+  for (const p of parts) {
+    if (!isToolPart(p) || p.state !== "output-available") continue;
+    const o = readOutput(p.output);
+    if (o.type === "answer") for (const a of o.actions) if (!seen.has(a.href)) seen.set(a.href, a);
+  }
+  return [...seen.values()].slice(0, ASK_ACTIONS_SHOWN);
+}
+
+/** Buttons under the answer that open the page on the record the answer is about. They navigate inside the app (the docked panel stays open) and change nothing. */
+export function ActionButtons({ actions }: { actions: AskActionLink[] }) {
+  if (actions.length === 0) return null;
+  // Two buttons with one label are told apart by the record they are about.
+  const named = new Set(actions.map((a) => a.about).filter(Boolean)).size > 1;
+  return (
+    <ul data-slot="ask-action-buttons" aria-label="Actions" className="flex max-w-[92%] flex-wrap items-center gap-1.5 px-1">
+      {actions.map((a) => (
+        <li key={a.href}>
+          <AskButton size="sm" variant="primary" aria-label={a.about ? `${a.label}: ${a.about}` : a.label} title={a.about ?? undefined} render={<Link href={a.href} />}>
+            {a.label}
+            {named && a.about ? <span className="ml-1 max-w-40 truncate font-normal opacity-75">· {a.about}</span> : null}
+          </AskButton>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** The follow-up questions of the message, from its `followups` tool output. At most 3, no repeats. */
@@ -213,6 +245,7 @@ function MessageViewImpl({
   });
   const answerParts: KeyedPart[] = isUser ? [] : done.flatMap((p) => (toolNameOf(p) === UI_TOOL ? readUiParts(p.toolCallId, p.output) : []));
   const sources = sourcesOf(parts);
+  const actions = isUser ? [] : actionsOf(parts);
   const followups = isLast && !busy ? followupsOf(parts) : [];
   const text = messageText(message);
   const finished = !isUser && textParts.length > 0 && !(isLast && busy);
@@ -252,6 +285,7 @@ function MessageViewImpl({
           <AskText key={i} text={p.text ?? ""} className="max-w-[92%] rounded-2xl rounded-bl-md bg-muted px-3.5 py-2 text-sm leading-relaxed" />
         ),
       )}
+      {!isUser && textParts.length > 0 && actions.length > 0 && <ActionButtons actions={actions} />}
       {answerParts.length > 0 && onAnswer && (
         <Suspense fallback={<div aria-hidden className="h-24 w-full max-w-[92%] animate-pulse rounded-lg bg-muted" />}>
           <AnswerParts parts={answerParts} answered={answered ?? EMPTY_ANSWERED} {...(answeredBy ? { answeredBy } : {})} env={{ ordinal, busy: threadBusy, onSend: onAnswer, onAnswered: (key) => onPartAnswered?.(key) }} />

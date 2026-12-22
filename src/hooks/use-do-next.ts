@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getDoNext, getHomeIdeas, getHomeSetup, postIdeasShown, setIdeaState, type DoNextJobWire, type DoNextView, type DoNextWire, type HomeIdeaWire, type IdeaReason, } from "@/lib/api/do-next";
+import { getDoNext, getHomeIdeas, getHomeSetup, postIdeasShown, setIdeaState, type DoNextJobWire, type DoNextView, type DoNextWire, type HomeIdeasWire, type IdeaReason } from "@/lib/api/do-next";
+import { readableUnlock, withoutIdea } from "@/lib/home-v2";
 import { useAuth } from "@/providers/auth-provider";
 
 /** The header polls Home's list every minute. The Presence page's list reads every place's listing score, so it is read when the page opens and after an action, never on a timer. */
@@ -63,10 +64,10 @@ export function useHomeIdeas() {
     fresh.forEach((k) => reported.current.add(k));
     void postIdeasShown(fresh).catch(() => fresh.forEach((k) => reported.current.delete(k)));
   }, [ideas]);
-  const drop = React.useCallback((key: string) => qc.setQueryData<{ ideas: HomeIdeaWire[]; generatedAt: string }>(homeIdeasKey(business?._id), (d) => (d ? { ...d, ideas: d.ideas.filter((i) => i.key !== key) } : d)), [qc, business?._id]);
+  const drop = React.useCallback((key: string) => qc.setQueryData<HomeIdeasWire>(homeIdeasKey(business?._id), (d) => withoutIdea(d, key)), [qc, business?._id]);
   const restore = React.useCallback(() => void qc.invalidateQueries({ queryKey: homeIdeasKey(business?._id) }), [qc, business?._id]);
   const act = useMutation({
     mutationFn: (v: { key: string; action: "ignore" | "open" | "clear" | "later"; reason?: IdeaReason }) => setIdeaState(v.key, v.action, v.reason),
   });
-  return { ideas: ideas ?? [], status: (q.data ? "ok" : q.isError ? "error" : "loading") as "ok" | "error" | "loading", refetch: () => void q.refetch(), drop, restore, send: act.mutateAsync };
+  return { ideas: ideas ?? [], failed: Array.isArray(q.data?.failed) ? q.data.failed : [], watching: Array.isArray(q.data?.watching) ? q.data.watching : [], unlock: readableUnlock(q.data?.unlock), status: (q.data ? "ok" : q.isError ? "error" : "loading") as "ok" | "error" | "loading", refetch: () => void q.refetch(), drop, restore, send: act.mutateAsync };
 }

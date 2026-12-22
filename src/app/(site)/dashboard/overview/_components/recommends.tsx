@@ -7,13 +7,18 @@ import { MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
-import type { HomeIdeaWire, IdeaReason } from "@/lib/api/do-next";
-import { ideaPrice } from "@/lib/home-v2";
+import type { HomeIdeaWire, IdeaReason, IdeaUnlockWire } from "@/lib/api/do-next";
+import { checkingLine, ideaPrice } from "@/lib/home-v2";
 
 const REASONS: Array<[IdeaReason, string]> = [["already_done", "Already done"], ["not_for_us", "Not for us"], ["not_now", "Not now"]];
 
 interface Props {
   ideas: HomeIdeaWire[];
+  /** What Peakhour checks and what would unlock more ideas. Both optional: an older api omits them. */
+  watching?: string[];
+  unlock?: IdeaUnlockWire[];
+  /** Names of reads that failed. With no ideas, this shows the error instead of the empty lines. */
+  failed?: string[];
   status: "ok" | "error" | "loading";
   onRetry: () => void;
   drop: (key: string) => void;
@@ -25,7 +30,7 @@ interface Props {
  * Peakhour recommends: at most three chances to grow, each from something real. "Why this?" shows the facts. Ignore saves at once and asks one short
  * question, so the next ideas fit better; skipping the question is fine, and Undo brings the idea back.
  */
-export function Recommends({ ideas, status, onRetry, drop, restore, send }: Props) {
+export function Recommends({ ideas, watching = [], unlock = [], failed = [], status, onRetry, drop, restore, send }: Props) {
   const [why, setWhy] = React.useState<string | null>(null);
   const [asking, setAsking] = React.useState<string | null>(null);
 
@@ -79,7 +84,7 @@ export function Recommends({ ideas, status, onRetry, drop, restore, send }: Prop
         <ErrorState what="ideas" onRetry={onRetry} />
       ) : (
         <div className="flex flex-col">
-          {ideas.length === 0 && !asking ? <p className="text-sm">New ideas come as your customers and the season change.</p> : null}
+          {ideas.length === 0 && !asking ? (failed.length > 0 ? <ErrorState what="ideas" onRetry={onRetry} /> : <EmptyIdeas watching={watching} unlock={unlock} />) : null}
           {ideas.map((idea) =>
             asking === idea.key ? (
               <div key={idea.key} className="flex flex-col gap-1.5 border-t py-3 text-sm first:border-t-0 first:pt-0.5">
@@ -138,5 +143,27 @@ export function Recommends({ ideas, status, onRetry, drop, restore, send }: Prop
         </div>
       )}
     </section>
+  );
+}
+
+/** No ideas: say what would bring more, then what Peakhour checks. Both empty keeps the plain line. */
+function EmptyIdeas({ watching, unlock }: { watching: string[]; unlock: IdeaUnlockWire[] }) {
+  const checking = checkingLine(watching);
+  if (unlock.length === 0 && !checking) return <p className="text-sm">New ideas come as your customers and the season change.</p>;
+  return (
+    <>
+      {unlock.map((u) => (
+        <div key={u.key} data-slot="idea-unlock" className="flex flex-col gap-1.5 border-t py-3 text-sm first:border-t-0 first:pt-0.5">
+          <b className="font-semibold">{u.title}</b>
+          <span className="text-micro text-muted-foreground">{u.line}</span>
+          <div className="flex flex-wrap items-center gap-1">
+            <Button asChild size="sm" variant="outline">
+              <Link href={u.href}>{u.verb}</Link>
+            </Button>
+          </div>
+        </div>
+      ))}
+      {checking ? <p className="border-t pt-3 text-micro text-muted-foreground first:border-t-0 first:pt-0.5">{checking}</p> : null}
+    </>
   );
 }
