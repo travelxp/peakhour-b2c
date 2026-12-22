@@ -39,6 +39,6 @@ describe("Content redirects", () => {
 
   it("a reuse set goes to its place in Needs your OK", async () => {
     const mod = await import("./repurposed/[id]/page");
-    await expect((mod.default as Page)({ params: Promise.resolve({ id: "abc" }) })).rejects.toThrow(/REDIRECT \/dashboard\/content\/needs-ok\?item=repurposed(:|%3A)abc/);
+    await expect((mod.default as Page)({ params: Promise.resolve({ id: "abc" }) })).rejects.toThrow(/REDIRECT \/dashboard\/content\/needs-ok\?item=batch(:|%3A)abc/);
   });
 });

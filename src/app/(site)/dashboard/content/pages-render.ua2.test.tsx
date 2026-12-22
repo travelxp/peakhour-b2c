@@ -79,7 +79,7 @@ const redirects: Array<{ route: string; load: () => Promise<PageModule>; props: 
   { route: "/dashboard/content/sources", load: () => import("./sources/page"), props: { searchParams: Promise.resolve({}) }, to: "/dashboard/content/plan/sources" },
   { route: "/dashboard/content/facebook/comments", load: () => import("./facebook/comments/page"), props: {}, to: "/dashboard/content/comments?channel=facebook" },
   { route: "/dashboard/content/instagram/comments", load: () => import("./instagram/comments/page"), props: {}, to: "/dashboard/content/comments?channel=instagram" },
-  { route: "/dashboard/content/repurposed/[id]", load: () => import("./repurposed/[id]/page"), props: { params: Promise.resolve({ id: "r1" }) }, to: "/dashboard/content/needs-ok?item=repurposed%3Ar1" },
+  { route: "/dashboard/content/repurposed/[id]", load: () => import("./repurposed/[id]/page"), props: { params: Promise.resolve({ id: "r1" }) }, to: "/dashboard/content/needs-ok?item=batch%3Ar1" },
   { route: "/dashboard/strategist", load: () => import("../strategist/page"), props: { searchParams: Promise.resolve({}) }, to: "/dashboard/content/plan" },
 ];
 
