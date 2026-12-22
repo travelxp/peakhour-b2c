@@ -11,16 +11,16 @@ import { absentReason, figureValue, formatCount, formatMoney, formatPercent, uni
 // -- The window ---------------------------------------------------------------------------
 
 /**
- * The Growth api reads the picker's own windows: 7d, 28d, 90d and Custom (`from` and `to`, both days inside). They all follow the
+ * The Growth api reads the picker's own windows: 7d, 30d, 90d and Custom (`from` and `to`, both days inside). They all follow the
  * picker, so `follows` is always true; it stays in the shape so callers that state a window of their own keep working (rule A1).
  * The api's windows end yesterday (today is never in one), so "last 7 days" is the 7 whole days before today.
  */
 export function growthWindow(w: Pick<ConsoleWindow, "window"> & Partial<Pick<ConsoleWindow, "from" | "to">>): { key: HomeWindowKey; follows: boolean; words: string; range?: WindowRange } {
   if (w.window === "7d") return { key: "7d", follows: true, words: "last 7 days" };
-  if (w.window === "28d") return { key: "28d", follows: true, words: "last 28 days" };
+  if (w.window === "30d") return { key: "30d", follows: true, words: "last 30 days" };
   if (w.window === "90d") return { key: "90d", follows: true, words: "last 90 days" };
   if (w.from && w.to) return { key: "custom", follows: true, words: `${w.from} to ${w.to}`, range: { from: w.from, to: w.to } };
-  return { key: "28d", follows: true, words: "last 28 days" };
+  return { key: "30d", follows: true, words: "last 30 days" };
 }
 
 // -- Tiles ---------------------------------------------------------------------------------

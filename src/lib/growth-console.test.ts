@@ -10,10 +10,10 @@ const pacing = (spent: number, ceiling: number, daysInMonth = 30, daysLeft = 20)
     series: { daysInMonth },
   }) as unknown as HomeResponse["pacing"];
 
-describe("growthWindow: the api reads 7d, 28d, 90d and Custom", () => {
+describe("growthWindow: the api reads 7d, 30d, 90d and Custom", () => {
   it("follows every preset exactly", () => {
     expect(growthWindow({ window: "7d" })).toEqual({ key: "7d", follows: true, words: "last 7 days" });
-    expect(growthWindow({ window: "28d" })).toEqual({ key: "28d", follows: true, words: "last 28 days" });
+    expect(growthWindow({ window: "30d" })).toEqual({ key: "30d", follows: true, words: "last 30 days" });
     expect(growthWindow({ window: "90d" })).toEqual({ key: "90d", follows: true, words: "last 90 days" });
   });
   it("Custom carries its two days to the api, and says them", () => {
@@ -24,8 +24,8 @@ describe("growthWindow: the api reads 7d, 28d, 90d and Custom", () => {
       range: { from: "2026-10-01", to: "2026-10-09" },
     });
   });
-  it("a Custom window with no days reads the default 28 days, never an open range", () => {
-    expect(growthWindow({ window: "custom" })).toEqual({ key: "28d", follows: true, words: "last 28 days" });
+  it("a Custom window with no days reads the default 30 days, never an open range", () => {
+    expect(growthWindow({ window: "custom" })).toEqual({ key: "30d", follows: true, words: "last 30 days" });
   });
 });
 

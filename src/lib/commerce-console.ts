@@ -72,8 +72,8 @@ export function stockFilterOf(item: InventoryItem): Exclude<StockFilter, "all">[
 export type StockExtra = "any" | "selling" | "not_selling" | "not_counted";
 export const STOCK_EXTRAS: ReadonlyArray<{ key: StockExtra; label: string }> = [
   { key: "any", label: "Any" },
-  { key: "selling", label: `Sold in the last ${COMMERCE_WINDOW_DAYS} days` },
-  { key: "not_selling", label: `Not sold in the last ${COMMERCE_WINDOW_DAYS} days` },
+  { key: "selling", label: `Sold in the last ${COMMERCE_WINDOW_DAYS} days (paid orders)` },
+  { key: "not_selling", label: `Not sold in the last ${COMMERCE_WINDOW_DAYS} days (paid orders only)` },
   { key: "not_counted", label: "Stock not counted" },
 ];
 export function matchesStockExtra(item: InventoryItem, extra: StockExtra): boolean {

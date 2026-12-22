@@ -6,6 +6,7 @@ import { deltaOf, type TileDelta } from "@/components/console/tile";
 import type { DoNextJobWire, HomeIdeasWire, HomeSetupWire, IdeaUnlockWire } from "@/lib/api/do-next";
 import type { HomeTilesWire } from "@/lib/api/console-home";
 import { formatStoreMoney } from "@/lib/home-overview";
+import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -73,6 +74,8 @@ export interface TileModel {
   delta?: TileDelta;
   /** Plain words after the delta: "from ₹1,57,000". */
   from?: string;
+  /** The days the figure covers, printed on the tile ("1–30 Dec"; a source that cannot read today says "to yesterday"). */
+  dates?: string;
   series?: number[];
   /** This tile alone is still being read: it shows a placeholder while the other tiles are already drawn. */
   pending?: boolean;
@@ -90,6 +93,8 @@ export interface GaInput {
 }
 
 export interface TileInput {
+  /** The page window as a query string ("" for the default), so a tile's link opens its page on the SAME window. */
+  windowQuery?: string;
   tiles: HomeTilesWire | undefined;
   tilesFailed: boolean;
   ga: GaInput | null | undefined;
@@ -108,6 +113,38 @@ const nf = (n: number, locale?: string) => n.toLocaleString(locale);
 const arrowless = (d: TileDelta | undefined, from: string | undefined) => ({ ...(d ? { delta: d } : {}), ...(from ? { from } : {}) });
 const hasSeries = (s: number[] | null | undefined): s is number[] => !!s && s.length >= 2;
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * The days a figure covers, both inclusive, as the tile prints them: "1–30 Dec", "24 Nov – 23 Dec", or with the year when the two days are in different years. Pure: it reads the written dates, never a zone.
+ */
+export function formatDayRange(from: string | undefined | null, to: string | undefined | null): string | undefined {
+  const m = (s: string | undefined | null) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? { y: Number(s.slice(0, 4)), m: Number(s.slice(5, 7)), d: Number(s.slice(8, 10)) } : null);
+  const a = m(from);
+  const b = m(to);
+  if (!a || !b || a.m < 1 || a.m > 12 || b.m < 1 || b.m > 12) return undefined;
+  if (a.y !== b.y) return `${a.d} ${MONTHS[a.m - 1]} ${a.y} – ${b.d} ${MONTHS[b.m - 1]} ${b.y}`;
+  if (a.m === b.m) return a.d === b.d ? `${a.d} ${MONTHS[a.m - 1]}` : `${a.d}–${b.d} ${MONTHS[a.m - 1]}`;
+  return `${a.d} ${MONTHS[a.m - 1]} – ${b.d} ${MONTHS[b.m - 1]}`;
+}
+
+/** The query string that opens a page on the window Home shows: "" for the default (30 days), `?window=7d` / `90d`, or the custom days. Compare off is carried. */
+export function windowQueryOf(rawDays: number | undefined, compare: boolean, now: Date = new Date()): string {
+  const days = rawDays === undefined ? undefined : Math.min(Math.max(Math.floor(rawDays), 1), 90);
+  const q = new URLSearchParams();
+  if (days === 7) q.set("window", "7d");
+  else if (days === 90) q.set("window", "90d");
+  else if (days !== undefined && days !== COMMERCE_WINDOW_DAYS) {
+    const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    q.set("window", "custom");
+    q.set("from", new Date(to.getTime() - (days - 1) * 86_400_000).toISOString().slice(0, 10));
+    q.set("to", to.toISOString().slice(0, 10));
+  }
+  if (!compare) q.set("compare", "off");
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
 /** Content Results for the window Home shows, in Results' own window parameters, so the figure there is the one on Home. */
 export function resultsHref(rawDays: number | undefined, compare: boolean, now: Date = new Date()): string {
   // the same 1 to 90 clamp as Home's channel window
@@ -115,7 +152,7 @@ export function resultsHref(rawDays: number | undefined, compare: boolean, now: 
   const q = new URLSearchParams();
   if (days === 7) q.set("window", "7d");
   else if (days === 90) q.set("window", "90d");
-  else if (days !== undefined && days !== 28) {
+  else if (days !== undefined && days !== COMMERCE_WINDOW_DAYS) {
     const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
     q.set("window", "custom");
     q.set("from", new Date(to.getTime() - (days - 1) * 86_400_000).toISOString().slice(0, 10));
@@ -143,23 +180,34 @@ export function selectTiles(i: TileInput): TileModel[] {
   const storeConnected = !!t && t.currency !== null;
   const money = (minor: number) => formatStoreMoney(minor, t!.currency!, i.locale);
   const cmp = i.compare;
+  const wq = i.windowQuery ?? "";
+  const commerceHref = `/dashboard/commerce${wq}`;
+  // FIGS: every figure tile prints the days it covers (the business zone's days, from the api)
+  const dates = formatDayRange(t?.days?.from, t?.days?.to);
 
   if (i.tilesFailed) {
-    out.push({ key: "sales", label: "Sales", href: "/dashboard/commerce", value: null, na: "Couldn't load", note: "Trying again" });
+    out.push({ key: "sales", label: "Sales", href: commerceHref, value: null, na: "Couldn't load", note: "Trying again" });
   } else if (t && storeConnected) {
     if (hasStore) {
       const d = cmp ? deltaOf(store!.now!.valueMinor, store!.prev?.valueMinor, { vs: undefined }) : undefined;
-      out.push({ key: "sales", label: "Sales", href: "/dashboard/commerce", value: money(store!.now!.valueMinor), ...arrowless(d, cmp && store!.prev ? `from ${money(store!.prev.valueMinor)}` : undefined), ...(hasSeries(t.series?.sales) ? { series: t.series!.sales! } : {}) });
+      // FIGS: sales value is PAID orders only, and says so
+      out.push({ key: "sales", label: "Sales", href: commerceHref, value: money(store!.now!.valueMinor), note: "Paid orders only", ...(dates ? { dates } : {}), ...arrowless(d, cmp && store!.prev ? `from ${money(store!.prev.valueMinor)}` : undefined), ...(hasSeries(t.series?.sales) ? { series: t.series!.sales! } : {}) });
       if (t.orders?.now != null) {
         const od = cmp ? deltaOf(t.orders.now, t.orders.prev, {}) : undefined;
-        out.push({ key: "orders", label: "Orders", href: "/dashboard/commerce", value: nf(t.orders.now, i.locale), ...arrowless(od, cmp && t.orders.prev != null ? `from ${nf(t.orders.prev, i.locale)}` : undefined), ...(hasSeries(t.series?.orders) ? { series: t.series!.orders! } : {}) });
+        // FIGS: placed and paid orders are both shown ("11 orders · 3 paid"); cancelled and test orders are in neither
+        const placed = t.ordersPlaced?.now ?? null;
+        const prevPlaced = t.ordersPlaced?.prev ?? null;
+        const shown = placed ?? t.orders.now;
+        const prevShown = placed !== null ? prevPlaced : t.orders.prev;
+        const od2 = cmp ? deltaOf(shown, prevShown, {}) : od;
+        out.push({ key: "orders", label: "Orders", href: commerceHref, value: nf(shown, i.locale), ...(placed !== null ? { note: `${nf(t.orders.now, i.locale)} paid` } : {}), ...(dates ? { dates } : {}), ...arrowless(od2, cmp && prevShown != null ? `from ${nf(prevShown, i.locale)}` : undefined), ...(hasSeries(t.series?.orders) ? { series: t.series!.orders! } : {}) });
       }
       if (t.avgOrderMinor?.now != null) {
         const ad = cmp ? deltaOf(t.avgOrderMinor.now, t.avgOrderMinor.prev, {}) : undefined;
-        out.push({ key: "avg", label: "Average order", href: "/dashboard/commerce", value: money(t.avgOrderMinor.now), ...arrowless(ad, cmp && t.avgOrderMinor.prev != null ? `from ${money(t.avgOrderMinor.prev)}` : undefined) });
+        out.push({ key: "avg", label: "Average order", href: commerceHref, value: money(t.avgOrderMinor.now), note: "Paid orders only", ...(dates ? { dates } : {}), ...arrowless(ad, cmp && t.avgOrderMinor.prev != null ? `from ${money(t.avgOrderMinor.prev)}` : undefined) });
       }
     } else {
-      out.push({ key: "sales", label: "Sales", href: "/dashboard/commerce", value: null, na: store?.reason ?? "Store sales are not readable yet" });
+      out.push({ key: "sales", label: "Sales", href: commerceHref, value: null, na: store?.reason ?? "Store sales are not readable yet" });
     }
   }
 
@@ -170,7 +218,8 @@ export function selectTiles(i: TileInput): TileModel[] {
     const sameWindow = i.days !== undefined && g.windowDays === i.days;
     const d = cmp && sameWindow ? deltaOf(g.sessions, g.prevSessions, {}) : undefined;
     const from = d && g.prevSessions != null ? `from ${nf(g.prevSessions, i.locale)}` : g.period ? `Google Analytics · ${g.period}` : undefined;
-    out.push({ key: "visits", label: "Site visits", href: "/dashboard/website/traffic", value: nf(g.sessions, i.locale), ...arrowless(d, from) });
+    // Google Analytics reads complete days up to yesterday: the tile says so
+    out.push({ key: "visits", label: "Site visits", href: "/dashboard/website/traffic", value: nf(g.sessions, i.locale), note: "To yesterday", ...arrowless(d, from) });
   } else if (g && g.connected && g.pending) {
     out.push({ key: "visits", label: "Site visits", href: "/dashboard/website/traffic", value: null, na: "Google Analytics is still reading your site" });
   } else if (g && g.connected && !g.pending) {
@@ -184,7 +233,7 @@ export function selectTiles(i: TileInput): TileModel[] {
     const quiet = t.leads.now === 0 && t.leads.prev === 0;
     // A business with nothing at all counted (no store, no analytics, no leads) has no numbers yet: the page says so instead of a row of zeros.
     if (out.length > 0 || !quiet) {
-      out.push({ key: "leads", label: storeConnected ? "Leads" : "Enquiries", href: "/dashboard/leads", value: nf(t.leads.now, i.locale), ...(t.leads.now === 0 ? { note: "None in these " + t.windowDays + " days" } : {}), ...arrowless(ld, cmp ? `from ${nf(t.leads.prev, i.locale)}` : undefined), ...(hasSeries(t.series?.leads) ? { series: t.series!.leads } : {}) });
+      out.push({ key: "leads", label: "Leads", href: "/dashboard/leads", value: nf(t.leads.now, i.locale), ...(dates ? { dates } : {}), ...(t.leads.now === 0 ? { note: "None in these " + t.windowDays + " days" } : {}), ...arrowless(ld, cmp ? `from ${nf(t.leads.prev, i.locale)}` : undefined), ...(hasSeries(t.series?.leads) ? { series: t.series!.leads } : {}) });
     }
     // Post views = the channels' own reported views, never a sum of per-post measurements (that read is empty for most businesses). No sparkline: the channel reads give no daily series.
     const pv = i.views;

@@ -133,7 +133,7 @@ export interface MandateView {
 // -- Home (H1) ---------------------------------------------------------------------
 
 /** `28d` and `custom` are the Console picker's; `custom` carries a `from`..`to` range (see `WindowRange`). */
-export type HomeWindowKey = "7d" | "28d" | "month" | "90d" | "custom";
+export type HomeWindowKey = "7d" | "28d" | "30d" | "month" | "90d" | "custom";
 /** The two local days (`YYYY-MM-DD`, both inclusive) of a `custom` window. */
 export interface WindowRange {
   from: string;

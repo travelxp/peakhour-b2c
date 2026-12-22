@@ -37,7 +37,7 @@ describe("commerce console adapter", () => {
     expect(leadTimeWords(1, false)).toBe("1 day");
     expect(leadTimeWords(14, true)).toBe("14 days (default)");
     expect(windowWords({ window: "custom", days: 10, from: "2026-11-01", to: "2026-11-10" })).toBe("2026-11-01 to 2026-11-10");
-    expect(windowWords({ window: "28d", days: 28, from: "a", to: "b" })).toBe("last 28 days");
+    expect(windowWords({ window: "30d", days: 30, from: "a", to: "b" })).toBe("last 30 days");
     expect(weekLabel("2026-12-07")).toBe("7 Dec");
   });
 

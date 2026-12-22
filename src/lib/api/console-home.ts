@@ -169,8 +169,12 @@ export interface ActivityQuery {
 
 
 export interface SalesFigureWire {
+  /** Paid orders only. */
   valueMinor: number;
+  /** Paid orders. */
   orders: number;
+  /** Placed orders: not cancelled, not a test order, paid or not. */
+  placed?: number;
 }
 
 export interface SalesPartWire {
@@ -183,6 +187,9 @@ export interface SalesPartWire {
 
 export interface HomeTilesWire {
   windowDays: number;
+  /** The business zone the days are cut in, and the local days the window covers (both inclusive). Absent on an older api. */
+  zone?: string;
+  days?: { from: string; to: string };
   window: { from: string; to: string };
   prior: { from: string; to: string };
   currency: string | null;
@@ -200,6 +207,8 @@ export interface HomeTilesWire {
   leads: { now: number; prev: number };
   /** Home V2 additions (absent on an older api). */
   orders?: { now: number | null; prev: number | null };
+  /** Placed orders beside the paid count in `orders`. */
+  ordersPlaced?: { now: number | null; prev: number | null };
   avgOrderMinor?: { now: number | null; prev: number | null };
   /** Daily, oldest first, `windowDays` entries ending today; `sales` and `orders` are null when there is no readable store. */
   series?: { sales: number[] | null; orders: number[] | null; leads: number[] };

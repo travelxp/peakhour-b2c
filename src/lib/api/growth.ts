@@ -694,7 +694,7 @@ export const growthApi = {
   // ── Tracking and creative insights (Console phase 3, lane a8) ──────────
 
   /** Order attribution, Shopify click capture and each channel's tag, for the session's business. Free. */
-  trackingSummary: (window: TrackingWindow = "28d") => api.get<TrackingSummary>(`/v1/growth/tracking?window=${window}`),
+  trackingSummary: (window: TrackingWindow = "30d") => api.get<TrackingSummary>(`/v1/growth/tracking?window=${window}`),
 
   /** Per creative: how its copy shows in each place it can run, and whether it is getting tired. Free. At most 50 ids. */
   creativeInsights: (ids: readonly string[]) => api.get<CreativeInsights>(`/v1/growth/creatives/insights?ids=${ids.join(",")}`),
@@ -714,7 +714,7 @@ export type AdsReviewResult =
   | { created: false; reason: "already_ran" | "already_running" | "optimizer_disabled" | "no_data" }
   | { created: true; runId: string; proposalCount: number; deferredCount: number; councilUnavailable: number };
 
-export type TrackingWindow = "7d" | "28d" | "90d";
+export type TrackingWindow = "7d" | "28d" | "30d" | "90d";
 export type Unavailable = { available: false; reason: string };
 export interface AttributionSummary {
   available: true;

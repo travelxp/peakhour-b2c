@@ -52,7 +52,7 @@ function ContentHome() {
   const { user } = useAuth();
   const locale = user?.preferences?.numberFormat || undefined;
   // visits from posts: Google Analytics' Organic Social channel, asked for the page's window when it is one GA offers
-  const gaDays = [7, 28, 90].includes(w.days) ? w.days : undefined;
+  const gaDays = [7, 30, 90].includes(w.days) ? w.days : undefined;
   const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: false });
 
   const widgets = useMemo(() => {

@@ -55,8 +55,12 @@ export interface WindowView {
 }
 
 export interface SalesFigures {
+  /** Paid orders only. */
   gmvMinor: number;
+  /** Paid orders. */
   orderCount: number;
+  /** Placed orders: not cancelled, not a test order, paid or not. Absent on an older api. */
+  placedCount?: number;
   aovMinor: number;
 }
 

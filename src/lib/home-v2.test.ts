@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { firstUnavailableReason, ENGAGEMENT_CAPABLE, shortReason, completeWindow, engagementRateOf, contentEngagements, contentViews, sumPair, summaryDown, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { TIKTOK_VIDEO_LIST_MAX, videosMayBeCut } from "@/lib/content-console";
 import { canReportViews, homeChannelWindow } from "@/hooks/use-content-views";
-import { homeLoading, postVisits, setupPlace, onlyPending, resultsHref, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
+import { homeLoading, postVisits, setupPlace, onlyPending, resultsHref, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD, formatDayRange, windowQueryOf } from "./home-v2";
 import type { HomeSetupWire } from "./api/do-next";
 import type { HomeTilesWire } from "./api/console-home";
 
@@ -64,15 +64,15 @@ const tiles = (o: Partial<HomeTilesWire> = {}): HomeTilesWire => ({
   generatedAt: "",
   ...o,
 });
-const base = { tilesFailed: false, gaFailed: false, compare: true, days: 28, ga: { connected: true, sessions: 9860, prevSessions: 8883, windowDays: 28 } };
+const base = { tilesFailed: false, gaFailed: false, compare: true, days: 30, ga: { connected: true, sessions: 9860, prevSessions: 8883, windowDays: 30 } };
 
 describe("site visits tile", () => {
   const visits = (o: Parameters<typeof selectTiles>[0]) => selectTiles(o).find((t) => t.key === "visits");
   it("shows Google Analytics' change only when it covers the page's days; otherwise its own period and no change", () => {
     expect(visits(base as never)).toMatchObject({ value: "9,860", delta: expect.anything(), from: "from 8,883" });
-    const other = visits({ ...base, ga: { ...base.ga, windowDays: 30, period: "last 30 days" } } as never)!;
+    const other = visits({ ...base, ga: { ...base.ga, windowDays: 7, period: "last 7 days" } } as never)!;
     expect(other.delta).toBeUndefined();
-    expect(other.from).toBe("Google Analytics · last 30 days");
+    expect(other.from).toBe("Google Analytics · last 7 days");
   });
   it("a connected Google Analytics with no visits figure says so instead of dropping the tile", () => {
     expect(visits({ ...base, ga: { connected: true, sessions: null, prevSessions: null } } as never)).toMatchObject({ value: null, na: "No visits reported yet" });
@@ -110,10 +110,10 @@ describe("selectTiles", () => {
   const channel = (key: ChannelNumbers["key"], views: number | null, prevViews: number | null): ChannelNumbers => ({ key, status: "ok", views, prevViews, engagements: null, prevEngagements: null, followers: null });
   const devNumbers = [channel("facebook", 14, 10), channel("instagram", 4, 5), channel("linkedin", 0, 0)];
   const names = (k: string) => k;
-  it("calls leads Enquiries and offers post views when there is no store", () => {
+  it("calls leads Leads (never Enquiries) and offers post views when there is no store", () => {
     const views = contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names });
     const m = selectTiles({ ...base, tiles: tiles(noStore), views });
-    expect(m.map((t) => [t.key, t.label])).toEqual([["visits", "Site visits"], ["leads", "Enquiries"], ["views", "Post views"]]);
+    expect(m.map((t) => [t.key, t.label])).toEqual([["visits", "Site visits"], ["leads", "Leads"], ["views", "Post views"]]);
   });
   it("Home's Post views is the headline figure Results and Content home show, not the per-post sum", () => {
     // what Results and Content home compute for the tile: sumPair over the channel numbers
@@ -194,7 +194,7 @@ describe("selectTiles", () => {
     expect(contentEngagements([withEng("instagram", 5, 4), withEng("facebook", 3, 2)], opts)).toEqual({ now: 8, prev: 6, note: null, atLeast: false });
   });
   it("every channel is read over the same complete days: the window ends yesterday and the previous one is shortened to the same length", () => {
-    const w = { window: "28d", compare: true, from: "2026-11-21", to: "2026-12-18", prevFrom: "2026-10-24", prevTo: "2026-11-20", label: "", compareLabel: "", days: 28 } as const;
+    const w = { window: "30d", compare: true, from: "2026-11-21", to: "2026-12-18", prevFrom: "2026-10-24", prevTo: "2026-11-20", label: "", compareLabel: "", days: 28 } as const;
     const m = completeWindow(w, "2026-12-17");
     const len = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000) + 1;
     expect([m.from, m.to, m.prevFrom, m.prevTo, m.days]).toEqual(["2026-11-21", "2026-12-17", "2026-10-25", "2026-11-20", 27]);
@@ -213,7 +213,7 @@ describe("selectTiles", () => {
     expect(onlyPending([...only, { key: "leads", label: "Leads", href: "/y", value: "3" }])).toBe(false);
   });
   it("the Post views tile opens Results for the window Home shows", () => {
-    expect(resultsHref(28, true)).toBe("/dashboard/content/results");
+    expect(resultsHref(30, true)).toBe("/dashboard/content/results");
     expect(resultsHref(7, true)).toBe("/dashboard/content/results?window=7d");
     expect(resultsHref(90, false)).toBe("/dashboard/content/results?window=90d&compare=off");
     expect(resultsHref(14, true, new Date("2026-12-18T10:00:00Z"))).toBe("/dashboard/content/results?window=custom&from=2026-12-05&to=2026-12-18");
@@ -306,7 +306,7 @@ describe("selectTiles", () => {
     expect(firstUnavailableReason([rows[0]!], ENGAGEMENT_CAPABLE)).toBeNull();
   });
   it("compare label says the real length of a cut window; the Post views tile says it runs to yesterday with that real length", () => {
-    const w = { window: "28d", compare: true, from: "2026-11-21", to: "2026-12-18", prevFrom: "2026-10-24", prevTo: "2026-11-20", label: "", compareLabel: "vs prior 28 days", days: 28 } as const;
+    const w = { window: "30d", compare: true, from: "2026-11-21", to: "2026-12-18", prevFrom: "2026-10-24", prevTo: "2026-11-20", label: "", compareLabel: "vs prior 28 days", days: 28 } as const;
     expect(completeWindow(w, "2026-12-17").compareLabel).toBe("vs prior 27 days");
     expect(completeWindow({ ...w, compare: false }, "2026-12-17").compareLabel).toBe("");
     const m = selectTiles({ ...base, tiles: tiles(noStore), views: contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names }) });
@@ -436,5 +436,28 @@ describe("quick actions, greeting, trend", () => {
   it("draws no line for fewer than two days", () => {
     expect(sparkPoints([3])).toBeNull();
     expect(sparkPoints([1, 3])!.split(" ")).toHaveLength(2);
+  });
+});
+
+describe("FIGS: one definition per figure on Home", () => {
+  const noStore = { currency: null, orders: undefined, avgOrderMinor: undefined } as const;
+  it("prints the dates a tile covers, in the business's own days", () => {
+    expect(formatDayRange("2026-12-01", "2026-12-30")).toBe("1–30 Dec");
+    expect(formatDayRange("2026-11-24", "2026-12-23")).toBe("24 Nov – 23 Dec");
+    expect(formatDayRange("2026-12-20", "2027-01-18")).toBe("20 Dec 2026 – 18 Jan 2027");
+    expect(formatDayRange(undefined, "2026-12-30")).toBeUndefined();
+  });
+  it("a tile link carries the window Home shows; the 30-day default stays clean", () => {
+    expect(windowQueryOf(30, true)).toBe("");
+    expect(windowQueryOf(7, true)).toBe("?window=7d");
+    expect(windowQueryOf(90, false)).toBe("?window=90d&compare=off");
+  });
+  it("Orders shows placed with the paid count beside it; Sales says paid only; Leads is never called Enquiries", () => {
+    const t = tiles({ ordersPlaced: { now: 11, prev: 9 }, orders: { now: 3, prev: 2 }, days: { from: "2026-12-01", to: "2026-12-30" }, zone: "America/New_York" } as Partial<HomeTilesWire>);
+    const m = selectTiles({ ...base, windowQuery: "?window=7d", tiles: t });
+    const orders = m.find((x) => x.key === "orders")!;
+    expect([orders.value, orders.note, orders.dates, orders.href]).toEqual(["11", "3 paid", "1–30 Dec", "/dashboard/commerce?window=7d"]);
+    expect(m.find((x) => x.key === "sales")!.note).toBe("Paid orders only");
+    expect(selectTiles({ ...base, tiles: tiles(noStore) }).find((x) => x.key === "leads")!.label).toBe("Leads");
   });
 });

@@ -20,7 +20,7 @@ export function ActivityTiles({ days }: { days: number }) {
         label="Peaks spent"
         value={spent.data ? `${spent.data.partial ? "at least " : ""}${spent.data.peaks.toLocaleString("en-US")}` : undefined}
         na={spent.isError ? "Could not load" : undefined}
-        source="charged, after refunds · see Peaks"
+        source="this business, charged after refunds · see Peaks"
         href="/dashboard/peaks"
       />
     </TileGrid>
