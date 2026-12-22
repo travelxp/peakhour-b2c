@@ -199,6 +199,16 @@ describe("OfferComposer", () => {
     expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
   });
 
+  it("SO6: settingUp with no campaignId says Check Promotions in a minute and never goes live by itself", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, settingUp: true } }));
+    expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
+    h.polled = { offers: [{ campaignId: "c9", title: "20% off winter coats", state: "live" }] };
+    await show();
+    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+  });
+
   it("an editor cannot approve", async () => {
     h.access = { known: true, canDecide: false, canAct: true };
     h.turn.mutateAsync = vi.fn(async () => ({ kind: "preview", sessionId: "s1", preview, refine }));

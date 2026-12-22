@@ -232,8 +232,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const [paid, setPaid] = useState(false);
   const before = useRef<Set<string> | null>(null);
   const campaignId = useRef<string | null>(null);
+  // settingUp with no campaignId: nothing to match, so no polling; the merchant is told where to look
+  const [watching, setWatching] = useState(true);
   const known = useOffers().data;
-  const polled = useOffersWhileSettingUp(phase === "setup").data;
+  const polled = useOffersWhileSettingUp(phase === "setup" && watching).data;
   const price = preview.price;
   const priced = typeof price.peaks === "number";
   const floor = preview.limits?.lowestMarginPct;
@@ -254,7 +256,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   }, [expiresAt]);
   const lapsed = quoteLapsed(price, now);
 
-  const mine = phase === "setup" && polled ? polled.offers.find((o) => (campaignId.current ? o.campaignId === campaignId.current : o.title === preview.title && !before.current?.has(o.campaignId)) && ["live", "scheduled", "failed"].includes(o.state)) : undefined;
+  const mine = phase === "setup" && watching && polled ? polled.offers.find((o) => (campaignId.current ? o.campaignId === campaignId.current : o.title === preview.title && !before.current?.has(o.campaignId)) && ["live", "scheduled", "failed"].includes(o.state)) : undefined;
   const shownPhase = mine?.state === "failed" ? "failed" : phase;
   const settledState = mine && mine.state !== "failed" ? mine.state : null;
   useEffect(() => {
@@ -277,6 +279,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           if (alreadyPaid(r)) setPaid(true);
           if (started && startedPending(r)) {
             campaignId.current = r.start?.campaignId ?? null;
+            setWatching(!(r.start?.settingUp === true && !r.start?.campaignId && !r.start?.shipPending && !r.start?.codesPending));
             before.current = new Set((known?.offers ?? []).filter((o) => o.title === preview.title).map((o) => o.campaignId));
             setPhase("setup");
             return;
@@ -378,7 +381,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || approve.isPending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
         </p>
       )}
-      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="text-sm">Setting up in Shopify… This shows as live once Shopify confirms it.</p>}
+      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="text-sm">Setting up in Shopify… {watching ? "This shows as live once Shopify confirms it." : "Check Promotions in a minute."}</p>}
       {shownPhase === "failed" && (
         <p role="alert" data-slot="composer-setup-failed" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
           <span>Shopify could not set this offer up. Nothing more is charged.</span>
