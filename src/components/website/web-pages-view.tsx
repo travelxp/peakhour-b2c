@@ -335,8 +335,8 @@ export function WebPagesView() {
         <>
           <QueueSplit
             strict
- renderUnlisted={() => <ItemGone what="page" />}
- listLabel="Pages"
+            renderUnlisted={() => <ItemGone what="page" />}
+            listLabel="Pages"
             items={rows}
             itemKey={(d) => d._id}
             renderItem={(d) => {

@@ -37,8 +37,10 @@ describe("Content redirects", () => {
     await expect((mod.default as Page)({ searchParams: Promise.resolve({ add: "1" }) })).rejects.toThrow("REDIRECT /dashboard/content/plan/sources?add=1");
   });
 
-  it("a reuse set goes to its place in Needs your OK", async () => {
-    const mod = await import("./repurposed/[id]/page");
-    await expect((mod.default as Page)({ params: Promise.resolve({ id: "abc" }) })).rejects.toThrow(/REDIRECT \/dashboard\/content\/needs-ok\?item=batch(:|%3A)abc/);
+  it("a reuse set goes to where it is dealt with now: Needs your OK while waiting, the Calendar once approved, Results once published", async () => {
+    const { repurposedDestination } = await import("@/lib/needs-ok-link");
+    expect(repurposedDestination("pending_approval", "abc")).toBe("/dashboard/content/needs-ok?item=batch%3Aabc");
+    expect(repurposedDestination("approved", "abc")).toBe("/dashboard/calendar");
+    expect(repurposedDestination("published", "abc")).toBe("/dashboard/content/results");
   });
 });

@@ -121,8 +121,9 @@ function Body({ scope }: { scope: PresenceScope }) {
       ) : (
         <QueueSplit
           strict
- renderUnlisted={() => <ItemGone what="request" />}
- listLabel="Requests"
+          renderUnlisted={() => <ItemGone what="request" />}
+          held={rows}
+          listLabel="Requests"
           items={shown}
           itemKey={(r) => r.c.id}
           renderItem={(r) => (

@@ -232,8 +232,9 @@ export function Suggested({ plan, query }: { plan: PricingPlan; query: string })
           ) : (
             <QueueSplit
               strict
- renderUnlisted={() => <ItemGone what="price test" />}
- listLabel="Suggested price tests"
+              renderUnlisted={() => <ItemGone what="price test" />}
+              held={all}
+              listLabel="Suggested price tests"
               items={proposals}
               itemKey={(p: PricingProposal) => p.sourceProductId}
               renderItem={(p: PricingProposal) => (

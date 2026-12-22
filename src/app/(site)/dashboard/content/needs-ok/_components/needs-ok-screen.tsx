@@ -9,6 +9,8 @@ import { ItemGone } from "@/components/console/item-gone";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
+import { useSearchParams } from "next/navigation";
+import { needsOkItemFromOld } from "@/lib/needs-ok-link";
 import { useUrlParam } from "@/hooks/use-url-param";
 import { useNeedsOkQueue, type NeedsOkRow } from "@/hooks/use-needs-ok";
 import { useNeedsOkActions, type PageToast } from "@/hooks/use-needs-ok-actions";
@@ -43,6 +45,9 @@ function useNow(everyMs = 60_000): Date {
 export function NeedsOkScreen() {
   const query = useNeedsOkQueue();
   const [channel, setChannel] = useUrlParam("channel", "all");
+  // an old link names a batch `repurposed:<id>`; the row key is `batch:<id>`
+  const rawItem = useSearchParams()?.get("item") ?? null;
+  const wantedKey = rawItem ? needsOkItemFromOld(rawItem) : null;
   const [toast, setToast] = useState<PageToast | null>(null);
   const notify = useCallback((t: PageToast) => setToast(t), []);
   const dismissToast = useCallback((id: number) => setToast((t) => (t && t.id === id ? null : t)), []);
@@ -108,10 +113,19 @@ export function NeedsOkScreen() {
               itemKey={rowKey}
               listLabel="Waiting for your OK"
               strict
-              renderUnlisted={(key) => {
-                const hidden = rows.some((r) => rowKey(r) === key);
-                return <ItemGone what="post" extra={hidden && active !== "all" ? <Button type="button" size="sm" onClick={() => setChannel("all")}>Show all channels</Button> : undefined} />;
-              }}
+              held={rows}
+              selectedKey={wantedKey}
+              renderUnlisted={() =>
+                hasMore ? (
+                  <ItemGone
+                    title="This post may be further down the list"
+                    text="Only the first posts are loaded. Show more to look further."
+                    extra={<Button type="button" size="sm" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? "Loading…" : "Show more"}</Button>}
+                  />
+                ) : (
+                  <ItemGone what="post" />
+                )
+              }
               renderItem={(r) => <ListRow row={r} zone={zone} now={now} />}
               renderDetail={(r) => <NeedsOkDetail key={rowKey(r)} row={r} zone={zone} now={now} actions={actions} accountName={auth?.business?.name ?? "Your business"} />}
               listFooter={

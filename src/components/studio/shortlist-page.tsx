@@ -390,8 +390,8 @@ function ShortlistBody() {
           items={rows}
           itemKey={(r) => r.item.previewId}
           strict
- renderUnlisted={() => <ItemGone what="preview" />}
- listLabel="Shortlisted previews, grouped by post"
+          renderUnlisted={() => <ItemGone what="preview" />}
+          listLabel="Shortlisted previews, grouped by post"
           groupHeading={(r) => (r.first ? <PostHeading item={r.item} kept={r.siblings} /> : null)}
           renderItem={(r) => (
             <span className="flex min-w-0 flex-1 items-center gap-2.5">

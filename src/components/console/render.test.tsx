@@ -98,6 +98,10 @@ describe("small parts", () => {
     expect(strict).not.toContain('aria-current="true"');
     // not strict keeps the old behaviour for pages that want it
     expect(renderToStaticMarkup(<QueueSplit selectedKey="9" items={items} itemKey={(i) => i.id} renderItem={(i) => <b>row {i.id}</b>} renderDetail={(i) => <p>detail {i.id}</p>} />)).toContain("detail 1");
+    // a row a filter hides (`held`) opens from its link instead of reading as gone
+    const heldSplit = renderToStaticMarkup(<QueueSplit strict selectedKey="3" held={[{ id: "3" }]} items={items} itemKey={(i) => i.id} renderItem={(i) => <b>row {i.id}</b>} renderDetail={(i) => <p>detail {i.id}</p>} renderUnlisted={(k) => <p>gone {k}</p>} />);
+    expect(heldSplit).toContain("detail 3");
+    expect(heldSplit).not.toContain("gone 3");
     // a listed row is still selected
     expect(renderToStaticMarkup(<QueueSplit strict selectedKey="2" items={items} itemKey={(i) => i.id} renderItem={(i) => <b>row {i.id}</b>} renderDetail={(i) => <p>detail {i.id}</p>} />)).toContain("detail 2");
   });

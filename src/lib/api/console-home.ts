@@ -54,6 +54,8 @@ export interface NeedsYouWire {
   alsoWaiting: AlsoWaitingWire;
   /** Rows on Content › Needs your OK (the queue's own total), when the api sends it. */
   needsOkCount?: number;
+  /** Everything in Content that waits on the merchant: the queue plus the fixes and other decision rows outside it. Null when the queue could not be read. */
+  contentWaiting?: number | null;
   alsoWaitingReasons: Partial<Record<keyof AlsoWaitingWire, string>>;
   alsoWaitingAtLeast: Partial<Record<keyof AlsoWaitingWire, true>>;
   sources: { summary: boolean; attention: boolean; needsOk: boolean };

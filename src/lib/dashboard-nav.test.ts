@@ -381,8 +381,9 @@ describe("which pillar is active, the crumb, and the counts", () => {
       byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [1], commerce: [1] },
       alsoWaiting: { inbox: 4, leads: null, comments: 5 },
     };
-    const withList = { ...needs, needsOkCount: 20, byPillar: { ...needs.byPillar, content: [{ kind: "decision" }, { kind: "fix" }] } };
-    expect(navBadgeCount("content", withList)).toBe(26); // 20 drafts (the list's own count, not 1 grouped row) + 1 fix + 5 comments
+    const withList = { ...needs, needsOkCount: 20, contentWaiting: 22 };
+    expect(navBadgeCount("content", withList)).toBe(27); // the api's ONE content count (22: the 20-row queue + 2 fixes outside it) + 5 comments
+    expect(navBadgeCount("content", { ...needs, needsOkCount: 20, contentWaiting: null })).toBeNull(); // unreadable: no number, never the part we have
     expect(navBadgeCount("content-needs-ok", withList)).toBe(20);
     expect(navBadgeCount("content-comments", needs)).toBe(5);
     expect(navBadgeCount("growth", needs)).toBe(2);

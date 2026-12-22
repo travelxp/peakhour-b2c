@@ -77,8 +77,8 @@ export function WaitingIdeas({ ideas, codeWriting, canDecide, timezone = null }:
         items={ideas}
         itemKey={(i) => i.id}
         strict
- renderUnlisted={() => <ItemGone what="offer idea" />}
- listLabel="Offer ideas waiting"
+        renderUnlisted={() => <ItemGone what="offer idea" />}
+        listLabel="Offer ideas waiting"
         renderItem={(i) => (
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex items-baseline justify-between gap-2">

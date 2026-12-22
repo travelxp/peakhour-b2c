@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
  * No item selected shows the first one (when `selectFirst`, default) or `placeholder`.
  * Example: `<QueueSplit items={threads} itemKey={(t) => t.id} renderItem={(t) => <b>{t.name}</b>} renderDetail={(t) => <Thread t={t} />} />`
  */
-export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeholder = "Pick an item from the list.", selectFirst = true, listLabel = "Queue", className, listHeader, listFooter, listClassName, detailClassName, selectedKey: controlledKey, renderUnlisted, groupHeading, itemParam = "item", strict = false }: {
+export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeholder = "Pick an item from the list.", selectFirst = true, listLabel = "Queue", className, listHeader, listFooter, listClassName, detailClassName, selectedKey: controlledKey, renderUnlisted, groupHeading, itemParam = "item", strict = false, held }: {
   items: T[];
   itemKey: (item: T) => string;
   renderItem: (item: T, selected: boolean) => React.ReactNode;
@@ -35,12 +35,14 @@ export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeh
   itemParam?: string;
   /** Additive (LINKS): a named `?item=` that is not in `items` selects NOTHING (shows `renderUnlisted`) and never falls back to the first row, so a stale link cannot act on a different item. */
   strict?: boolean;
+  /** Additive (LINKS): rows a filter or search hides from `items`. A link that names one of them opens it (its detail shows) instead of reading as gone. */
+  held?: T[];
 }) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname() ?? "";
   const wanted = controlledKey !== undefined ? controlledKey : (params?.get(itemParam) ?? null);
-  const named = items.find((i) => itemKey(i) === wanted);
+  const named = items.find((i) => itemKey(i) === wanted) ?? held?.find((i) => itemKey(i) === wanted);
   // strict: a key that was in the list earlier (the row was just acted on) may fall to the next row; one that never was is a stale link
   const [seen, setSeen] = React.useState<ReadonlySet<string>>(() => new Set());
   React.useEffect(() => {

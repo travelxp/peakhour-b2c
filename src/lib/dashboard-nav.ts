@@ -346,7 +346,7 @@ export function crumbFor(pathname: string, groups: NavGroup[]): string[] {
  */
 export function navBadgeCount(
   key: NavBadgeKey,
-  needs: { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null } },
+  needs: { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; contentWaiting?: number | null; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null } },
 ): number | null {
   const n = (v: number | null | undefined) => (v && v > 0 ? v : null);
   const len = (p: string) => needs.byPillar[p]?.length ?? 0;
@@ -356,8 +356,8 @@ export function navBadgeCount(
     case "leads":
       return n(needs.alsoWaiting.leads);
     case "content":
-      // ONE unit: drafts waiting for an OK (the Needs your OK list's own count) + fixes + comments. Never grouped rows beside drafts.
-      return n((needs.needsOkCount ?? 0) + (needs.byPillar.content ?? []).filter((i) => (i as { kind?: string }).kind === "fix").length + (needs.alsoWaiting.comments ?? 0));
+      // The api's ONE content count (the queue plus fixes and other decisions) and the comments. Unreadable (null): no badge, never a number made of the part we have.
+      return needs.contentWaiting == null ? null : n(needs.contentWaiting + (needs.alsoWaiting.comments ?? 0));
     case "content-needs-ok":
       // the page's own list length (one count, read from one list). Without it there is no honest count of drafts: no badge, never a row count.
       return n(needs.needsOkCount);
