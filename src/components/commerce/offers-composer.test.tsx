@@ -1258,11 +1258,17 @@ describe("OfferComposer", () => {
     await openPreview();
     opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c2" } }));
-    h.polled = { offers: [{ campaignId: "c2", title: "x", state: "failed", closing: true }] };
+    h.polled = { offers: [{ campaignId: "c2", title: "x", state: "failed", closing: true, reason: "We are closing this offer. It will show under Ended soon." }] };
     await twoReads();
-    const t = container.querySelector("[data-slot=composer-setup-failed]")!.textContent!;
+    // still being closed: the watch goes on, with the reason and no failure wording or charge tail
+    expect(container.querySelector("[data-slot=composer-setup-failed]")).toBeNull();
+    const t = container.querySelector("[data-slot=composer-setting-up]")!.textContent!;
     expect(t).toContain("We are closing this offer.");
     expect(t).not.toContain("Nothing more is charged");
+    expect(t).not.toContain("live once");
+    h.polled = { offers: [{ campaignId: "c2", title: "x", state: "failed", reason: "Shopify did not confirm it." }] };
+    await twoReads();
+    expect(container.querySelector("[data-slot=composer-setup-failed]")).not.toBeNull();
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview();
@@ -1272,5 +1278,24 @@ describe("OfferComposer", () => {
     expect(container.querySelector("[data-slot=composer-discard]")).toBeNull();
     expect(btn("Try again")).toBeUndefined();
     expect(btn("Approve offer")).toBeUndefined();
+  });
+
+  it("SO6 round 25: a charged answer is never unsaved: free retry card, paid toast, no priced Approve", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: false, message: "The profit check moved." } }));
+    expect(btn("Try again")).toBeDefined();
+    expect(btn("Approve offer")).toBeUndefined();
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("15 Peaks");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => opts.onSuccess({ approved: false, charged: true, peaks: 15 }));
+    expect(btn("Try again")).toBeDefined();
+    expect(btn("Approve offer")).toBeUndefined();
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("15 Peaks");
   });
 });

@@ -58,7 +58,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
 }
 
 /** A row exists for this session (so a retry of it can never charge). */
-const savedRow = (r: ComposeApproved): boolean => !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined;
+const savedRow = (r: ComposeApproved): boolean => !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined || alreadyPaid(r);
 
 export function OfferComposer() {
   const blockers = useComposeBlockers();
@@ -356,8 +356,9 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const believed = matched !== undefined && (matched.state === "failed" || matched.state === "held" ? reads.working || reads.terminal >= 2 : ["live", "scheduled", "stopped", "ended"].includes(matched.state));
   const mine = believed ? matched : undefined;
   // a failed offer is sticky: moved to its own phase while rendering (stops polling; the two-minute timer cannot revert it)
-  if (mine?.state === "failed" && phase === "setup") {
-    setFailedNote({ reason: mine.reason ?? null, closing: mine.closing === true });
+  // a failed row that is still being closed is not final: the watch goes on until it settles or gives up
+  if (mine?.state === "failed" && !mine.closing && phase === "setup") {
+    setFailedNote({ reason: mine.reason ?? null, closing: false });
     setPhase("failed");
   }
   // held is final for this offer: the card says why, with Close
@@ -415,7 +416,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     }
     // a saved row is never charged again: not live and saved, the card stays with a free "Try again". Not saved (no row, nothing created) it stays a normal preview with the api's words.
     const saved = savedRow(r);
-    if (ls === "not_live" || (!ls && !started && saved && status === "pending")) {
+    if (ls === "not_live" || (!ls && !started && saved && (status === "pending" || status === undefined))) {
       if (r.start?.message) setError(r.start.message);
       // a card already on retry stays on retry whatever this answer carries
       if (saved || phase === "retry") {
@@ -428,7 +429,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     return null;
   };
 
-  // one key per press attempt (the first priced press and every retry): the api honours it (the charge is idempotent), so a resend after a lost, still-running or throttled reply reuses it and cannot charge twice; a definitive answer, or a changed offer or price, starts a new one
+  // one key per press attempt (the first priced press and every retry): the api honours it (the charge is idempotent), so a resend after a lost or still-running reply reuses it and cannot charge twice; a definitive answer, or a changed offer or price, starts a new one
   const pressKey = useRef<Record<string, string> | null>(null);
   // a changed offer or a new price is a new press: its key is not reused
   useEffect(() => {
@@ -646,7 +647,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || pending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
         </p>
       )}
-      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">Setting up in Shopify… {watching ? "This shows as live once Shopify confirms it." : "Check Offers › Running in a minute."}<Link href="/dashboard/commerce/offers?tab=running" className="underline underline-offset-2">Running</Link><Button size="sm" variant="outline" onClick={onClosed}>Close</Button></p>}
+      {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">{matched?.closing ? (matched.reason ?? "We are closing this offer.") : <>Setting up in Shopify… {" "}{watching ? "This shows as live once Shopify confirms it." : "Check Offers › Running in a minute."}</>}<Link href="/dashboard/commerce/offers?tab=running" className="underline underline-offset-2">Running</Link><Button size="sm" variant="outline" onClick={onClosed}>Close</Button></p>}
       {shownPhase === "failed" && (
         <p role="alert" data-slot="composer-setup-failed" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
           <span>{failedNote.closing ? "We are closing this offer." : <>{failedNote.reason ?? "Shopify could not set this offer up."} Nothing more is charged. Open Ended to see it.</>} <Link href="/dashboard/commerce/offers?tab=ended" className="underline underline-offset-2">Ended</Link></span>
