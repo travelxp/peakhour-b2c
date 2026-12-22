@@ -120,7 +120,7 @@ function ComposerBody({ business }: { business: string | null }) {
   // an approved session is never offered "Start again" and is never abandoned
   const [sessionSaved, setSessionSaved] = useState(false);
   // a requote or a refine was answered SESSION_CLOSED: the lost press had approved the session, so the card moves to its saved state
-  const [closed, setClosed] = useState<{ sid: string; n: number }>({ sid: "", n: 0 });
+  const [closed, setClosed] = useState<{ sid: string; n: number; rec: string | null }>({ sid: "", n: 0, rec: null });
   const [cardPending, setCardPending] = useState(false);
 
   // the open session, for the best-effort close when the merchant leaves. Set where it changes (never read in render), so an answer that arrives for a session that is no longer the open one is told apart and dropped.
@@ -176,7 +176,8 @@ function ComposerBody({ business }: { business: string | null }) {
   const sessionClosedFor = (sid: string, e: unknown): boolean => {
     // the api answers SESSION_CLOSED for an abandoned session too: only when an earlier press may have approved it is it a saved offer
     if (!(e instanceof ApiError) || e.code !== "SESSION_CLOSED") return false;
-    const st = (e.details as { status?: string } | undefined)?.status;
+    const d = e.details as { status?: string; recommendationId?: string } | undefined;
+    const st = d?.status;
     if (st === "abandoned") {
       maybeSavedRef.current = false;
       knownSavedRef.current = false;
@@ -186,7 +187,8 @@ function ComposerBody({ business }: { business: string | null }) {
     if (st !== "composed" && !(maybeSavedRef.current || knownSavedRef.current)) return false;
     knownSavedRef.current = true;
     setSavedState();
-    setClosed((c) => ({ sid, n: c.n + 1 }));
+    // "composed" always names its row (api round 23): the card can resume it free and read or poll it; an older api names none
+    setClosed((c) => ({ sid, n: c.n + 1, rec: st === "composed" && typeof d?.recommendationId === "string" ? d.recommendationId : null }));
     setError(null);
     return true;
   };
@@ -326,6 +328,7 @@ function ComposerBody({ business }: { business: string | null }) {
           onPending={onPending}
           onMaybeSaved={onMaybeSaved}
           sessionClosed={closed.sid === answer.sessionId ? closed.n : 0}
+          closedRowId={closed.sid === answer.sessionId ? closed.rec : null}
           onSaved={setSavedState}
           onClosed={() => {
             open(null);
@@ -342,7 +345,7 @@ function ComposerBody({ business }: { business: string | null }) {
   );
 }
 
-function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onClosed, onSaved, onPending, onMaybeSaved, sessionClosed }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void, reopen?: boolean) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void; onMaybeSaved: (m: boolean) => void; sessionClosed: number }) {
+function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onClosed, onSaved, onPending, onMaybeSaved, sessionClosed, closedRowId }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void, reopen?: boolean) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void; onMaybeSaved: (m: boolean) => void; sessionClosed: number; closedRowId?: string | null }) {
   const money = useCommerceMoney();
   const access = useCommerceAccess();
   const approve = useComposeApprove();
@@ -367,7 +370,9 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     if (!sessionClosed) return;
     setPhase((p) => p ?? "retry");
     setRowStatus((r) => r ?? "pending");
+    if (closedRowId) setRowId((r) => r ?? closedRowId);
     setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionClosed]);
   const markMaybeSaved = (m: boolean) => {
     setMaybeSaved(m);

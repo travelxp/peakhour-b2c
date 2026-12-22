@@ -1883,4 +1883,15 @@ describe("OfferComposer", () => {
     await act(() => rq.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
     expect(container.querySelector("[data-slot=composer-earlier]")?.textContent).toBe("Your earlier press did not save this offer. Nothing was charged. Approve it at the price shown.");
   });
+
+  it("SO6 round 42: SESSION_CLOSED composed names its row, so a retry sends the shown token for that row", async () => {
+    await openPreview();
+    const o1 = await approveOnce();
+    await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
+    await act(() => btn("30%")!.click());
+    const r1 = lastCall(h.refine.mutate)[1] as { onError: (e: unknown) => void };
+    await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed", recommendationId: "rec9" })));
+    await act(() => btn("Try again")!.click());
+    expect((lastCall(h.approve.mutate)[0] as { quoteToken: string | null }).quoteToken).toBe("tok");
+  });
 });
