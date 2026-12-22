@@ -98,7 +98,7 @@ describe("buildGeneralUpdate: only what changed", () => {
     name: "Table Story · Kochi", businessType: "Spice shop", websiteUrl: "https://tablestory.in", taxonomy: { sectors: ["Kerala spices", "spice gift boxes"] }, location: { country: "IN" },
     address: { line1: "14/220 Panampilly Avenue", city: "Kochi", region: "Kerala", postalCode: "682036", country: "IN" }, canEditGeneral: true,
     contact: { phone: "+91 484 5550 210", phoneMasked: "+91 484 •••• 210", email: "hello@tablestory.in" },
-    billing: { legalName: "Table Story Foods Pvt Ltd", taxNumber: "32AAKCT4417M1Z6", taxLabel: "GSTIN", billingEmail: null },
+    invoiceDetails: { legalName: "Table Story Foods Pvt Ltd", taxNumber: "32AAKCT4417M1Z6", taxLabel: "GSTIN", billingEmail: null },
   });
   it("the form opens on the saved values, the website without its https://", () => {
     expect(saved).toEqual(base);

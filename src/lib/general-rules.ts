@@ -196,7 +196,7 @@ export interface GeneralSource {
   address?: { line1: string; line2?: string; city: string; region?: string; postalCode?: string; country: string } | null;
   canEditGeneral?: boolean;
   contact?: { phone: string | null; phoneMasked: string | null; email: string | null };
-  billing?: { legalName: string | null; taxNumber: string | null; taxLabel: string | null; billingEmail: string | null };
+  invoiceDetails?: { legalName: string | null; taxNumber: string | null; taxLabel: string | null; billingEmail: string | null };
 }
 
 /** The values the form opens with. The website is shown without its https:// (the way the design draws it). */
@@ -204,8 +204,8 @@ export function initialGeneralValues(o: GeneralSource): GeneralFormValues {
   return {
     name: o.name ?? "",
     businessType: o.businessType ?? "",
-    legalName: o.billing?.legalName ?? "",
-    taxNumber: o.billing?.taxNumber ?? "",
+    legalName: o.invoiceDetails?.legalName ?? "",
+    taxNumber: o.invoiceDetails?.taxNumber ?? "",
     phone: o.contact?.phone ?? "",
     email: o.contact?.email ?? "",
     website: (o.websiteUrl ?? "").replace(/^https?:\/\//i, "").replace(/\/$/, ""),

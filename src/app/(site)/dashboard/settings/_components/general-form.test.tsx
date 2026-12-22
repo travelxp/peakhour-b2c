@@ -22,7 +22,7 @@ const org = (over: Partial<DashboardOrgPlanSummary> = {}): DashboardOrgPlanSumma
   ({
     name: "Table Story · Kochi", websiteUrl: null, taxonomy: { sectors: [] }, location: { country: "IN" }, address: { line1: "14 Avenue", city: "Kochi", region: "Kerala", postalCode: "682036", country: "IN" },
     canEditGeneral: true, contact: { phone: "+91 484 555 0210", phoneMasked: "+91 484 •••• 210", email: null },
-    billing: { legalName: "Table Story Foods Pvt Ltd", taxNumber: "32AAKCT4417M1Z6", taxLabel: "GSTIN", billingEmail: null },
+    invoiceDetails: { legalName: "Table Story Foods Pvt Ltd", taxNumber: "32AAKCT4417M1Z6", taxLabel: "GSTIN", billingEmail: null },
     businessTimeZone: { timeZone: "Asia/Kolkata", chosen: true }, ...over,
   }) as DashboardOrgPlanSummary;
 
@@ -46,7 +46,7 @@ describe("GeneralForm", () => {
   it("names the tax number and the postal code the country's own way, and has none for the USA", () => {
     expect(render(org())).toContain("GSTIN");
     expect(render(org())).toContain("PIN code");
-    const us = render(org({ location: { country: "US" }, address: { line1: "1 Main", city: "Austin", region: "Texas", postalCode: "73301", country: "US" }, billing: { legalName: null, taxNumber: null, taxLabel: null, billingEmail: null } }));
+    const us = render(org({ location: { country: "US" }, address: { line1: "1 Main", city: "Austin", region: "Texas", postalCode: "73301", country: "US" }, invoiceDetails: { legalName: null, taxNumber: null, taxLabel: null, billingEmail: null } }));
     expect(us).toContain("ZIP code");
     expect(us).not.toContain("GSTIN");
   });

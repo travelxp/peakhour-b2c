@@ -30,7 +30,7 @@ const IN: GeneralCountryRule = {
 const org = (over: Partial<DashboardOrgPlanSummary> = {}): DashboardOrgPlanSummary =>
   ({
     name: "Table Story", websiteUrl: null, taxonomy: { sectors: [] }, location: { country: "IN" }, address: { line1: "14 Avenue", city: "Kochi", region: "Kerala", postalCode: "682036", country: "IN" },
-    canEditGeneral: true, contact: { phone: null, phoneMasked: null, email: null }, billing: { legalName: null, taxNumber: null, taxLabel: "GSTIN", billingEmail: null },
+    canEditGeneral: true, contact: { phone: null, phoneMasked: null, email: null }, invoiceDetails: { legalName: null, taxNumber: null, taxLabel: "GSTIN", billingEmail: null },
     businessTimeZone: { timeZone: "Asia/Kolkata", chosen: true }, ...over,
   }) as DashboardOrgPlanSummary;
 
@@ -81,7 +81,7 @@ describe("a refetch", () => {
     const m = mount(org());
     type(nameInput(), "My edit");
     expect(save().disabled).toBe(false);
-    m.rerender(org({ name: "Someone else", billing: { legalName: "Their Ltd", taxNumber: null, taxLabel: "GSTIN", billingEmail: null } }));
+    m.rerender(org({ name: "Someone else", invoiceDetails: { legalName: "Their Ltd", taxNumber: null, taxLabel: "GSTIN", billingEmail: null } }));
     expect(nameInput().value).toBe("My edit");
     expect(save().disabled).toBe(false);
     act(() => save().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));

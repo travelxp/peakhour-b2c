@@ -79,7 +79,7 @@ export interface DashboardOrgPlanSummary {
   businessTimeZone?: { timeZone: string | null; chosen: boolean };
   contact?: { phone: string | null; phoneMasked: string | null; email: string | null };
   /** The buyer's billing profile as General shows it: the legal name and the ONE tax number for the address country, with its label. */
-  billing?: { legalName: string | null; taxNumber: string | null; taxLabel: string | null; billingEmail: string | null };
+  invoiceDetails?: { legalName: string | null; taxNumber: string | null; taxLabel: string | null; billingEmail: string | null };
 }
 
 export interface TrialExtendResponse {
