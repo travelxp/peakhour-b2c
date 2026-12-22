@@ -53,7 +53,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
   const defaultWhy = status === "approved" || r.start?.approved === true ? "Check Offers › Running to see where this offer stands." : status === "rejected" || status === "expired" ? "" : "Open Ideas waiting to finish it.";
   const why = withMessage ? (r.start?.message ?? defaultWhy) : "";
   const head = status === "approved" || r.start?.approved === true ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
-  const later = thisPress && status === "pending" ? " Finishing it later costs nothing more." : "";
+  const later = thisPress && status === "pending" && r.start?.approved !== true ? " Finishing it later costs nothing more." : "";
   toast.warning([head, why, paid ? `${paid}${later}` : ""].filter(Boolean).join(" "));
 }
 
@@ -225,9 +225,14 @@ function ComposerBody() {
           notes={answer.notes}
           busy={busyAny}
           requoting={requote.isPending}
-          onRequote={(done) => {
+          onRequote={(done, reopen) => {
             setError(null);
             const sid = answer.sessionId;
+            // a retry that was refused for want of a price saved and charged nothing: the session opens again as a priced preview
+            if (reopen) {
+              openId.current = sid;
+              setSessionSaved(false);
+            }
             requote.mutate({ sessionId: sid }, {
               onSuccess: (a) => {
                 if (openId.current !== sid) return;
@@ -263,7 +268,7 @@ function ComposerBody() {
   );
 }
 
-function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onClosed, onSaved, onPending }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void }) {
+function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onClosed, onSaved, onPending }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void, reopen?: boolean) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void }) {
   const money = useCommerceMoney();
   const access = useCommerceAccess();
   const approve = useComposeApprove();
@@ -355,8 +360,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // held is final for this offer: the card says why, with Close
   if (mine?.state === "held" && phase === "setup") {
     setHeldNote(mine.holdReason ?? "Shopify is holding this offer for now. Check Offers › Running to see where it stands.");
-    // the hourly line shows only when the offer row says the sweep retries it, and the api gave no reason of its own
-    setRetrying(mine.retrying === true && !mine.holdReason);
+    // the hourly line follows the offer row's `retrying` alone; it is hidden only when the reason already says "every hour"
+    setRetrying(mine.retrying === true && !/every hour/i.test(mine.holdReason ?? ""));
     setPhase("held");
   }
   const shownPhase = phase;
@@ -396,7 +401,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     if ((ls === "not_live" && (r.start?.approved === true || r.start?.retrying === true)) || (!started && status === "approved") || status === "rejected" || status === "expired") {
       setHeldNote(r.start?.message ?? (status === "rejected" ? "This offer was turned down. Nothing was started." : status === "expired" ? "This offer ran out of time. Nothing was started." : fallbackNote));
       setPhase("held");
-      setRetrying(r.start?.retrying === true && !r.start?.message);
+      setRetrying(r.start?.retrying === true && !/every hour/i.test(r.start?.message ?? ""));
       onSaved();
       return "held";
     }
@@ -467,11 +472,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         onError: (e) => {
           inFlight.current = false;
           setConfirming(false);
-          // a definitive answer is a JSON error with a real code and a 4xx; a parse error, a 5xx or no answer at all (status 0) may hide a reply that was lost
-          const definitive = e instanceof ApiError && !!e.code && e.code !== "PARSE_ERROR" && e.status >= 400 && e.status < 500;
           // a still-running or throttled press (409 DUPLICATE_REQUEST, 429) has not been answered: the key stays
-          const unanswered = e instanceof ApiError && (e.code === "DUPLICATE_REQUEST" || e.code === "APPROVAL_IN_PROGRESS" || e.status === 429 || e.status === 408);
-          if (definitive && !unanswered) pressKey.current = null;
+          const unanswered = !(e instanceof ApiError) || e.code === "DUPLICATE_REQUEST" || e.code === "PARSE_ERROR" || e.status === 0 || e.status === 408;
+          // the key stays only for a still-running duplicate and a lost reply; a definitive answer, a 5xx, a throttle or "still starting" gets a new key (the session's charge id stops a double charge)
+          if (!unanswered) pressKey.current = null;
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
             const dd = e.details as { approvalStatus?: string; liveState?: string; campaignId?: string; recommendationId?: string; charged?: boolean; start?: ComposeApproved["start"] } | undefined;
             // the campaign id may sit at the top level of the details: it joins `start` so the poll can run
@@ -528,8 +532,17 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           // a retry stays on the free retry card: no new quote, no priced preview; its error is shown
           if (retrying) {
             if (quoteNotHonoured(e) || ["QUOTE_REQUIRED", "QUOTE_EXPIRED"].includes(e instanceof ApiError ? e.code : "")) {
-              setNeedsPrice(true);
-              setError(null);
+              // an api quote error means no row was written and nothing was charged: back to the priced preview with a fresh quote
+              setPhase(null);
+              setRowId(null);
+              setRowStatus(null);
+              setPaid(false);
+              setStarting(false);
+              setHeldNote(null);
+              setRetrying(false);
+              setNeedsPrice(false);
+              setError("The price needs refreshing.");
+              onRequote(undefined, true);
               return;
             }
             // the clashes or numbers moved: the card takes the current preview (so the next Try again sends the current ids) and stays on retry

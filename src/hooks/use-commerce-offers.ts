@@ -42,7 +42,7 @@ export function useOffers() {
 export function useOffersWhileSettingUp(enabled: boolean) {
   const store = useActiveStore();
   const { isAuthenticated, org, business } = useAuth();
-  const key = useOffersKey();
+  const key = [...useOffersKey(), "setup-watch"] as const;
   return useQuery<OffersData>({
     queryKey: key,
     queryFn: () => api.get<OffersData>(store.path(offerPaths.list)),

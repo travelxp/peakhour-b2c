@@ -398,7 +398,7 @@ describe("OfferComposer", () => {
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).not.toContain("Saved, but not started");
     expect(btn("Try again")).toBeUndefined();
     expect(container.querySelector("[data-slot=composer-discard]")).toBeNull();
-    expect(container.querySelector("[data-slot=composer-held]")!.textContent).not.toContain("We try again every hour by ourselves.");
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("We try again every hour by ourselves.");
     expect(container.textContent).toContain("Shopify is slow.");
     expect(btn("Close")).toBeDefined();
   });
@@ -592,7 +592,8 @@ describe("OfferComposer", () => {
     expect(c[2]![0].actionKey).toBe(c[1]![0].actionKey);
     await act(() => (c[2]![1] as { onError: (e: unknown) => void }).onError(new ApiError("RATE_LIMITED", "Slow down.", 429)));
     await act(() => btn("Try again")!.click());
-    expect(c[3]![0].actionKey).toBe(c[1]![0].actionKey);
+    // a throttled press is not a lost reply: it gets a new key
+    expect(c[3]![0].actionKey).not.toBe(c[1]![0].actionKey);
     // an answer that did not start the offer stays on retry, with its message
     await act(() => (c[3]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: false, start: { approved: false, status: "pending", message: "Still not set up." } }));
     expect(btn("Try again")).toBeDefined();
@@ -679,14 +680,15 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => q.onError(new ApiError("QUOTE_NOT_HONOURED", "A price is needed.", 409, undefined, { reason: "expired" })));
-    // nothing to try again: the merchant is sent to Ideas waiting, with Close and Discard kept, and no price
+    // an api quote error means no row was written: back to the priced preview, session re-opened, fresh quote asked
     expect(btn("Try again")).toBeUndefined();
-    expect(container.querySelector("[data-slot=composer-needs-price]")!.textContent).toContain("This offer needs a fresh price. Open Ideas waiting to approve it there.");
-    expect(container.querySelector("[data-slot=composer-needs-price] a")).not.toBeNull();
-    expect(btn("Close")).toBeDefined();
-    expect(btn("Discard this offer")).toBeDefined();
-    expect(container.textContent).not.toContain("· 15 Peaks");
-    expect(h.requote.mutate).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-slot=composer-needs-price]")).toBeNull();
+    expect(container.textContent).toContain("The price needs refreshing.");
+    expect(h.requote.mutate).toHaveBeenCalledWith({ sessionId: "s1" }, expect.anything());
+    const ro = h.requote.mutate.mock.calls[0]![1] as { onSuccess: (a: unknown) => void };
+    await act(() => ro.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
+    expect(btn("Approve offer")).toBeDefined();
+    expect(btn("Show me the offer")!.disabled).toBe(false);
     // a 408 keeps the key
     act(() => root.unmount());
     root = createRoot(container);
@@ -823,8 +825,9 @@ describe("OfferComposer", () => {
     await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
     await act(() => btn("Try again")!.click());
     const o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
-    await act(() => o.onError(new ApiError("QUOTE_NOT_HONOURED", "Price.", 409)));
-    expect(container.querySelector("[data-slot=composer-needs-price] a")!.getAttribute("href")).toBe("/dashboard/commerce/offers?tab=waiting");
+    await act(() => o.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
+    expect(h.requote.mutate).toHaveBeenCalled();
+    expect(container.querySelector("[data-slot=composer-needs-price]")).toBeNull();
   });
 
   it("SO6 round 16: an old failed read does not end a setup that is really live; a retry answer with no message has a default line; closing a saved session clears the sentence; a charge with alreadySaved names the Peaks; a BOGO without a discount still shows its rows", async () => {
@@ -963,7 +966,7 @@ describe("OfferComposer", () => {
     await openPreview();
     opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", retrying: true, recommendationId: "r1", message: "Shopify is slow." } }));
-    expect(container.querySelector("[data-slot=composer-held]")!.textContent).not.toContain("We try again every hour by ourselves.");
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("We try again every hour by ourselves.");
     expect(btn("Try again")).toBeUndefined();
     // a store switch drops the card
     expect(container.querySelector("[data-slot=composer-preview]")).not.toBeNull();
@@ -1219,5 +1222,26 @@ describe("OfferComposer", () => {
     h.polled = { offers: [{ campaignId: "c9", title: "x", state: "live" }] };
     await show();
     expect(toast.success).toHaveBeenLastCalledWith("Your offer is live in Shopify.");
+  });
+
+  it("SO6 round 23: the hourly line follows retrying unless the reason says every hour; APPROVAL_IN_PROGRESS and 5xx mint a new key, a lost reply keeps it", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", retrying: true, recommendationId: "r1", message: "We retry every hour." } }));
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).not.toContain("We try again every hour by ourselves.");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const c = h.approve.mutate.mock.calls;
+    const n = c.length;
+    await act(() => (c[n - 1]![1] as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Bad.", 200)));
+    await act(() => btn("Try again")!.click());
+    expect(c[n]![0].actionKey).toBe(c[n - 1]![0].actionKey);
+    await act(() => (c[n]![1] as { onError: (e: unknown) => void }).onError(new ApiError("TRY_AGAIN", "Oops.", 503)));
+    await act(() => btn("Try again")!.click());
+    expect(c[n + 1]![0].actionKey).not.toBe(c[n]![0].actionKey);
   });
 });
