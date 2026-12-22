@@ -104,7 +104,7 @@ export function StartedScreen({ id }: { id: string }) {
       </PlanCard>
       {exclusionLines(plan).length > 0 && (
         <PlanCard title="People who bought recently">
-          <ul aria-label="People who bought recently" className="space-y-1 px-4 py-3 text-sm text-muted-foreground">{exclusionLines(plan).map((w) => <li key={w}>{w}</li>)}</ul>
+          <ul aria-label="People who bought recently" className="space-y-1 px-4 py-3 text-sm text-muted-foreground">{exclusionLines(plan).map((w) => <li key={w.channel}>{w.message}</li>)}</ul>
         </PlanCard>
       )}
       {nextWords(plan).length > 0 && (

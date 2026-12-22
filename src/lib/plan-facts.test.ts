@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlanCoverAnswer, ProfitGuardAnswer } from "@/lib/api/campaign-plan";
-import { recentBuyersNote, audienceLine, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, reachWords, shipByLine } from "./plan-facts";
+import { recentBuyersNote, stockTrouble, runsPastShipBy, audienceLine, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, reachWords, shipByLine } from "./plan-facts";
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const p = (title: string, over: Partial<PlanCoverAnswer["products"][number]> = {}) => ({ id: title, title, daysOfCover: 10, inStock: true, stockKnown: true, unitsSold: 30, ...over });
@@ -55,6 +55,8 @@ describe("landingStock", () => {
   });
   it("no products, no line", () => {
     expect(landingStock(cover([]))).toBeNull();
+    // ★every chosen product gone from the catalog: an unknown state with a sentence, not nothing
+    expect(landingStock(cover([], ["gone"]))).toEqual({ state: "unknown", text: "1 chosen product is no longer in your catalog" });
   });
 });
 
@@ -115,5 +117,20 @@ describe("recentBuyersNote", () => {
   });
   it("★off says they will see the ads, and names no channel", () => {
     expect(recentBuyersNote(false, ["Google"])).toBe("People who bought recently will see these ads too.");
+  });
+});
+
+describe("stockTrouble and runsPastShipBy", () => {
+  it("a product at or under the guard's days is trouble; the plan's number wins over the api's", () => {
+    expect(stockTrouble(cover([p("A", { daysOfCover: 5 })]))).toBe(true);
+    expect(stockTrouble(cover([p("A", { daysOfCover: 6 })]))).toBe(false);
+    expect(stockTrouble(cover([p("A", { daysOfCover: 6 })]), 10)).toBe(true);
+    expect(stockTrouble(cover([p("A", { daysOfCover: null })]))).toBe(false);
+  });
+  it("runs past the ship-by day only when the end day is after it", () => {
+    const s = { occasion: { key: "x", name: "X", date: "2026-12-25" }, shipBy: "2026-12-19", dispatchDays: 1, deliveryDays: 5, runsPastShipBy: false };
+    expect(runsPastShipBy(s, "2026-12-20")).toBe(true);
+    expect(runsPastShipBy(s, "2026-12-19")).toBe(false);
+    expect(runsPastShipBy({ ...s, shipBy: null }, "2027-01-01")).toBe(false);
   });
 });

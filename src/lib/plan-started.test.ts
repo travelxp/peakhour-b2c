@@ -131,10 +131,16 @@ describe("fixHref for a connection", () => {
 });
 
 describe("exclusionLines", () => {
-  it("★says each channel's answer in the api's words, and nothing for a plan with none", () => {
-    const start = { at: "x", outcome: "all_started" as const, channels: [], exclusions: [{ channel: "meta" as const, state: "applied" as const, message: "2 people who bought in the last 30 days are left out of the ads." }, { channel: "google" as const, state: "not_built" as const, message: "Customer lists for Google are not built yet. People who bought recently are not left out on Google." }] };
-    expect(exclusionLines({ start })).toEqual([start.exclusions[0]!.message, start.exclusions[1]!.message]);
+  const ex = [{ channel: "meta" as const, state: "applied" as const, message: "2 people who bought in the last 30 days are left out of the ads." }, { channel: "google" as const, state: "not_built" as const, message: "Customer lists for Google are not built yet. People who bought recently are not left out on Google." }];
+  const started = [ch({ channel: "meta", state: "started" })];
+  it("\u2605says each channel's answer in the api's words, keyed by channel, and nothing for a plan with none", () => {
+    const start = { at: "x", outcome: "all_started" as const, channels: started, exclusions: ex };
+    expect(exclusionLines({ start })).toEqual([{ channel: "meta", message: ex[0]!.message }, { channel: "google", message: ex[1]!.message }]);
     expect(exclusionLines({ start: { ...start, exclusions: undefined } })).toEqual([]);
     expect(exclusionLines({ start: undefined })).toEqual([]);
+  });
+  it("\u2605says nothing unless a channel started: a rollback or nothing-created start leaves exclusions out", () => {
+    expect(exclusionLines({ start: { at: "x", outcome: "rolled_back" as const, channels: [ch({ channel: "meta", state: "rolled_back" })], exclusions: ex } })).toEqual([]);
+    expect(exclusionLines({ start: { at: "x", outcome: "nothing_created" as const, channels: [], exclusions: ex } })).toEqual([]);
   });
 });

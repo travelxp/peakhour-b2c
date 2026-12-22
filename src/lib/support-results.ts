@@ -58,7 +58,8 @@ export interface ChatRevenue {
   currency: string | null;
   mixedCurrency: boolean;
   truncated: boolean;
-  byChannel: { whatsapp: ChatRevenueSide | null; storefront: ChatRevenueSide | null };
+  /** Absent on an older api: the three DM channels (INBOXR). A channel the read was not asked about is null. */
+  byChannel: { whatsapp: ChatRevenueSide | null; storefront: ChatRevenueSide | null; instagram?: ChatRevenueSide | null; messenger?: ChatRevenueSide | null; x?: ChatRevenueSide | null };
   /** Absent on an older api. The same orders by who handled the conversation; `unsplit` could not be joined to one. */
   byHandler?: { assistant: ChatRevenueSide; person: ChatRevenueSide; unsplit: ChatRevenueSide };
 }
@@ -208,6 +209,35 @@ export function salesSideLine(s: ChatRevenueSide): string {
   return s.value === null || s.currency === null ? orders : `${orders}, ${formatMoney(s.value, s.currency)}`;
 }
 
+/** The channels orders can come through, in the order the By channel table lists them. */
+export const ORDER_CHANNELS = [
+  { key: "whatsapp", label: "WhatsApp" },
+  { key: "storefront", label: "Website chat" },
+  { key: "instagram", label: "Instagram" },
+  { key: "messenger", label: "Messenger" },
+  { key: "x", label: "X" },
+] as const;
+export type OrderChannelKey = (typeof ORDER_CHANNELS)[number]["key"];
+
+/** Orders helped through one channel, or null when the api did not read that channel (never a made-up zero). */
+export function channelOrders(r: ChatRevenue, key: OrderChannelKey): number | null {
+  const side = r.byChannel[key];
+  return side ? side.orders : null;
+}
+
+/**
+ * The "Orders the assistant helped with" tile: the orders the assistant ITSELF handled (`byHandler.assistant.orders`) when the api sends the split, else every order behind the sales card.
+ * "On every channel" is said only when the Instagram, Messenger and X keys are present (an older api reads two channels, and the line then says nothing about the rest). Always Estimated.
+ */
+export function ordersHelpedTile(r: ChatRevenue): { value: string; source: string } {
+  const split = r.byHandler?.assistant;
+  const count = split ? split.orders : r.orders;
+  const everyChannel = (["instagram", "messenger", "x"] as const).every((k) => k in r.byChannel);
+  const where = everyChannel ? "on every channel" : "on WhatsApp and website chat";
+  if (count === 0) return { value: "0", source: split && r.orders > 0 ? `No order was handled by the assistant alone yet (${r.orders.toLocaleString()} had a person in the chat or could not be matched). Estimated.` : "No order with an item from the assistant's chats yet. Estimated." };
+  return { value: count.toLocaleString(), source: split ? `Orders the assistant handled without a person, ${where}. Estimated.` : `Orders with an item from the assistant's chats, ${where}. Estimated.` };
+}
+
 /** The "Sales from conversations" card: assistant alone against with a person, plus the orders that could not be split. Null on an older api, or with no order at all. */
 export function salesSplit(r: ChatRevenue): { assistant: string; person: string; unsplit: string | null; note: string } | null {
   const h = r.byHandler;
@@ -215,7 +245,7 @@ export function salesSplit(r: ChatRevenue): { assistant: string; person: string;
   return {
     assistant: salesSideLine(h.assistant),
     person: salesSideLine(h.person),
-    unsplit: h.unsplit.orders > 0 ? `${salesSideLine(h.unsplit)} could not be matched to a conversation.` : null,
+    unsplit: h.unsplit.orders > 0 ? `Not split: ${salesSideLine(h.unsplit)} could not be matched to a conversation.` : null,
     note: "Estimated: shoppers might have bought these anyway.",
   };
 }

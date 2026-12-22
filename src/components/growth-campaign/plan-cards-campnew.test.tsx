@@ -6,7 +6,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace:
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1", currency: "INR" }, orgs: [{ _id: "o1", role: "owner" }] }) }));
 
-const { GoalCard, BudgetCard, LandCard, OfferCard, WhereCard, WhoCard, describeSet, placesWords } = await import("./plan-sections");
+vi.mock("@/hooks/use-creative-insights", () => ({ useCreativeInsights: () => ({ items: {}, isError: false, refetch: () => {} }) }));
+
+const { GoalCard, BudgetCard, LandCard, OfferCard, WhereCard, WhoCard, AdsCard, describeSet, placesWords } = await import("./plan-sections");
 const { draftPlan } = await import("@/lib/api/campaign-plan");
 
 const plan = draftPlan({ goal: "orders", text: "Sell hampers", budget: 30000 }, { id: "p", now: new Date("2026-12-05T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "connected", linkedin: "connected" } as never });
@@ -30,6 +32,12 @@ describe("Goal card: the aim, the most, and the products", () => {
     expect(h).toContain("cuts its daily budget back a step each week");
     const other = { ...plan, brief: { ...plan.brief, goal: "awareness" as const } };
     expect(renderToStaticMarkup(<GoalCard plan={other} update={() => {}} guard={g} money={money} />)).not.toMatch(/cuts its daily budget back/);
+  });
+  it("★the cut-back line is shown whether or not the weekly move between channels is on (the cut is profit protection)", () => {
+    const off = { ...plan, rebalance: false };
+    expect(renderToStaticMarkup(<GoalCard plan={off} update={() => {}} guard={g} money={money} />)).toContain("cuts its daily budget back a step each week");
+    const winBack = { ...plan, rebalance: false, brief: { ...plan.brief, goal: "win_back" as const } };
+    expect(renderToStaticMarkup(<GoalCard plan={winBack} update={() => {}} guard={g} money={money} />)).toContain("cuts its daily budget back");
   });
   it("★a payment fee the merchant set is taken off and named; one not set says it is not taken off", () => {
     const withFee = guard({ limitPerOrder: 500, aimPerOrder: 375, currency: "INR", basis: { windowDays: 30, orders: 20, revenue: 43600, margin: 10000, uncostedShare: 0, averageOrder: 2180, costPerOrder: 1568, paymentFeePct: 2 } });
@@ -65,6 +73,14 @@ describe("Budget card: stock today", () => {
     expect(warns(out)).toBeGreaterThan(warns(clean));
     expect(warns(unknown)).toBeGreaterThan(warns(clean));
     expect(warns(gone)).toBeGreaterThan(warns(clean));
+  });
+  it("★a product at or under the days the guard pauses at is trouble (a warning), by the plan's own number else the api's", () => {
+    const warns = (h: string) => (h.match(/text-warning/g) ?? []).length;
+    const clean = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 20 })])} />);
+    const atLimit = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 5 })])} />);
+    expect(warns(atLimit)).toBeGreaterThan(warns(clean));
+    const ownDays = renderToStaticMarkup(<BudgetCard plan={{ ...plan, stockGuardDays: 30 }} update={upd} money={money} cover={cover([p("A", { daysOfCover: 20 })])} />);
+    expect(warns(ownDays)).toBeGreaterThan(warns(clean));
   });
   it("★a plan with no products says there is no stock to watch, not a calm stock line", () => {
     const h = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([], { hasProducts: false })} />);
@@ -144,9 +160,21 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     expect(h).toContain("Your shipping policy has no delivery days for this country yet.");
     expect(h).not.toContain("Orders placed after");
   });
-  it("★a whole-answer failure shows the ship-by error nowhere (the audience row shows it once); only a failed policy read shows it", () => {
-    const h = renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={facts(undefined, { isError: true })} />);
-    expect(h).not.toContain("the delivery cut-off");
+  it("★a whole-answer failure is said once: under the audience sizes when the plan has audiences, and on the ship-by row when it has none (so it is never said nowhere)", () => {
+    const none = renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={facts(undefined, { isError: true })} />);
+    expect(none).toContain("the delivery cut-off");
+    const withAud = renderToStaticMarkup(<BudgetCard plan={{ ...xmasPlan, audienceIds: ["a1"] }} update={() => {}} money={money} facts={facts(undefined, { isError: true })} />);
+    expect(withAud).not.toContain("the delivery cut-off");
+  });
+  it("★'runs past ship-by' is worked out from the plan's own end day, not the api's stored flag", () => {
+    const shipBy = { occasion: { key: "christmas", name: "Christmas", date: "2026-12-25" }, shipBy: "2026-12-19", dispatchDays: 1, deliveryDays: 5, runsPastShipBy: true };
+    const early = renderToStaticMarkup(<BudgetCard plan={{ ...xmasPlan, endDate: "2026-12-18" }} update={() => {}} money={money} facts={facts({ shipBy, shipByFailed: false, audiences: [], audiencesFailed: false })} />);
+    expect(early).not.toContain("past that day");
+  });
+  it("★a newly chosen audience with no size entry yet says its size is known after save", () => {
+    const withAud = { ...plan, audienceIds: ["a1"] };
+    const h = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={withAud} update={() => {}} facts={facts({ shipBy: null, shipByFailed: false, audiences: [], audiencesFailed: false })} /></QueryClientProvider>);
+    expect(h).toContain("size known after save");
   });
   it("★only the audiences this plan chose are sized, not a stale one from an older save", () => {
     const withAud = { ...plan, audienceIds: ["a1"] };
@@ -178,8 +206,32 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     const off = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={{ ...plan, excludeRecentBuyers: false }} update={() => {}} /></QueryClientProvider>);
     expect(off).toContain("People who bought recently will see these ads too.");
   });
+  it("\u2605after Start the switch is locked and says why; before Start it is free", () => {
+    const html = (p: unknown) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={p as never} update={() => {}} /></QueryClientProvider>);
+    const started = html({ ...plan, status: "started", start: { at: "x", outcome: "all_started", channels: [] } });
+    expect(started).toContain("Applies at Start; this plan has started.");
+    expect(started).toMatch(/data-disabled/);
+    const draft = html(plan);
+    expect(draft).not.toContain("Applies at Start; this plan has started.");
+    expect(draft).not.toMatch(/data-disabled/);
+  });
   it("says every ad link is tagged on the landing card", () => {
     const h = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} />);
     expect(h).toContain("Every ad link is tagged");
+  });
+});
+
+describe("Ad card pill follows the policy check", () => {
+  const ad = (id: string, decision: "allow" | "warn" | "block") => ({ id, platform: "meta", approvalState: "approved", headlines: [`Ad ${id}`], bodyTexts: [], preflight: { decision, summary: decision === "allow" ? null : "Some wording needs a look" } });
+  const render = (creatives: unknown[]) => {
+    const qc = new QueryClient();
+    qc.setQueryData(["growth-creatives", "approved-by-channel"], { creatives });
+    return renderToStaticMarkup(<QueryClientProvider client={qc}><AdsCard plan={plan} /></QueryClientProvider>);
+  };
+  it("★a warn reads 'Check' and a block reads 'Blocked' in red; only an allow reads 'Approved'", () => {
+    const h = render([ad("w", "warn"), ad("b", "block"), ad("a", "allow")]);
+    expect(h).toMatch(/data-tone="high"[^>]*>Check</);
+    expect(h).toMatch(/data-tone="crit"[^>]*>Blocked</);
+    expect(h.match(/>Approved</g)).toHaveLength(1);
   });
 });

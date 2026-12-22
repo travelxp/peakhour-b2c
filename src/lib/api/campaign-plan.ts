@@ -123,7 +123,7 @@ export interface CampaignPlan {
   startedByName?: string;
   /** Hold out a region to measure what the ads caused. */
   holdout: boolean;
-  /** Leave out people who bought in the last 30 days. Absent reads as on (the api's default for a new campaign). Applied by Start only, for shoppers who agreed to marketing. */
+  /** Leave out people who bought in the last 30 days. Absent reads as on (the api's default for a new campaign). Applied by Start only, for shoppers who agreed to marketing; today only Instagram and Facebook (Meta) take the customer list, and every other channel says so. Sent only when off. */
   excludeRecentBuyers?: boolean;
   overlap: OverlapChoice;
   /** Typed per-channel settings the merchant set, `channelSettings[channel][rowKey]`; the shape of a value is the row's `type` (channel-settings-spec.ts). */
@@ -262,7 +262,7 @@ export interface PlanExclusion {
 
 export interface PlanStart {
   at: string;
-  outcome: "all_started" | "rolled_back" | "nothing_created";
+  outcome: "in_progress" | "all_started" | "rolled_back" | "nothing_created";
   channels: PlanChannelResult[];
   /** The recent-buyers exclusion, per channel; absent when the plan opted out or Start did not get that far. */
   exclusions?: PlanExclusion[];
@@ -620,6 +620,7 @@ export function channelStateWord(state: ChannelState): { word: string; tone: "ok
 /** The headline for what Start did: what exists and what spends, in one sentence. */
 export function startHeadline(outcome: PlanStart["outcome"]): string {
   switch (outcome) {
+    case "in_progress": return "Your campaign is being started. This page updates when each channel answers.";
     case "all_started": return "Your campaign is created on every channel you chose.";
     case "rolled_back": return "One channel could not start, so everything made was paused. Nothing is spending.";
     case "nothing_created": return "Nothing was created and nothing is spending. Fix what each channel needs, then start again.";
@@ -719,7 +720,8 @@ export function planToBody(plan: CampaignPlan): PlanBody {
     stockGuard: plan.stockGuard,
     ...(plan.stockGuardDays !== undefined ? { stockGuardDays: plan.stockGuardDays } : {}),
     holdout: plan.holdout,
-    excludeRecentBuyers: plan.excludeRecentBuyers !== false,
+    // Only an explicit off is sent: on is the api's own default, so a save never writes a field the plan did not choose.
+    ...(plan.excludeRecentBuyers === false ? { excludeRecentBuyers: false } : {}),
     overlap: plan.overlap,
     channelSettings: plan.channelSettings,
     productIds: plan.productIds,

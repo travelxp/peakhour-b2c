@@ -7,14 +7,17 @@ import { GROWTH_HOME } from "@/lib/growth-v2-nav";
 import { commerceStoresQuery } from "@/hooks/use-commerce-stores";
 import { jobsListQuery } from "@/hooks/use-jobs";
 import { growthV2HomeQuery } from "@/lib/api/growth-v2";
+import { resolveWindow } from "@/components/console/window";
 import { INTENT_DELAY_MS, createIntentScheduler, shouldSkipPrefetch, type PrefetchContext } from "@/lib/nav-intent-scheduler";
 import {
   contentHubIntegrationsQuery,
   deskTagsQuery,
-  insightsQuery,
+  asksQuery,
   integrationsListQuery,
   planIdeasQuery,
 } from "@/lib/nav-queries";
+
+/** The days the asks page reads before the merchant picks a window (the console's default window). */
 
 /**
  * Prefetch on intent: a pointer resting on a nav link, keyboard focus on it, or
@@ -57,7 +60,8 @@ export const INTENT_QUERIES: Record<string, (ctx: PrefetchContext, search: URLSe
     c.businessId && !legacyInboxTarget(search.get("tab"))
       ? [waConversationsOptions(c.businessId, inboxViewFromParams(search)), storefrontChatsOptions(c.businessId, inboxViewFromParams(search)), deskTagsQuery(c.businessId)]
       : [],
-  "/dashboard/inbox/asks": (c) => (c.orgId && c.businessId ? [insightsQuery(c.orgId, c.businessId)] : []),
+  // the page reads asksQuery for the window the link's own address names (or its default): warm that exact key, or the click starts a second read
+  "/dashboard/inbox/asks": (c, search) => (c.orgId && c.businessId ? [asksQuery(c.orgId, c.businessId, resolveWindow(search).days)] : []),
   "/dashboard/content/create": (c) => (c.orgId && c.businessId ? [contentHubIntegrationsQuery(c.orgId, c.businessId)] : []),
   "/dashboard/content/plan": () => [planIdeasQuery],
   [GROWTH_HOME]: (c) => (c.businessId ? [growthV2HomeQuery(c.businessId)] : []),

@@ -52,4 +52,10 @@ describe("the draft calls", () => {
     expect(body.channelShares).toEqual({ meta: 100 });
     expect(body).not.toHaveProperty("draftedBy");
   });
+  it("\u2605a save leaves excludeRecentBuyers out when it is on, and sends false only when the merchant turned it off", () => {
+    const base = draftPlan({ goal: "orders", text: "x", budget: 100 }, { id: "p", now: new Date("2026-12-07T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "absent", linkedin: "absent", x: "absent" } });
+    expect(planToBody({ ...base, excludeRecentBuyers: true })).not.toHaveProperty("excludeRecentBuyers");
+    expect(planToBody({ ...base, excludeRecentBuyers: undefined })).not.toHaveProperty("excludeRecentBuyers");
+    expect((planToBody({ ...base, excludeRecentBuyers: false }) as Record<string, unknown>).excludeRecentBuyers).toBe(false);
+  });
 });

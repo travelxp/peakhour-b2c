@@ -59,11 +59,27 @@ export function coverLine(cover: PlanCoverAnswer | undefined): string | null {
 /** What the landing page's stock line says: true only when every product is counted and in stock; names the first one that is out of stock; null when nothing can be said. */
 export function landingStock(cover: PlanCoverAnswer | undefined): { state: "ok" | "out" | "unknown"; text: string } | null {
   const products = cover?.products ?? [];
-  if (products.length === 0) return null;
+  // every chosen product gone from the catalog: nothing is counted, and the line says why
+  const gone = cover?.missing.length ?? 0;
+  if (products.length === 0) return gone > 0 ? { state: "unknown", text: `${gone} chosen ${gone === 1 ? "product is" : "products are"} no longer in your catalog` } : null;
   const out = products.find((p) => p.stockKnown && !p.inStock);
   if (out) return { state: "out", text: `${out.title} is out of stock` };
   if (products.every((p) => p.stockKnown) && (cover?.missing.length ?? 0) === 0) return { state: "ok", text: "In stock" };
   return { state: "unknown", text: "Stock is not counted for every product" };
+}
+
+/**
+ * ★TROUBLE ON THE STOCK LINE: a product that is out of stock, not counted, gone from the catalog, or whose cover is AT OR UNDER the days the guard pauses at (the plan's own number, else the api's threshold),
+ * because the guard would pause this plan today.
+ */
+export function stockTrouble(cover: PlanCoverAnswer | undefined, guardDays?: number): boolean {
+  const limit = guardDays ?? cover?.thresholdDays;
+  return (cover?.products ?? []).some((p) => !p.stockKnown || !p.inStock || (p.daysOfCover !== null && limit !== undefined && p.daysOfCover <= limit)) || (cover?.missing.length ?? 0) > 0;
+}
+
+/** Whether the plan keeps taking orders past the ship-by day: worked out here from the plan's end day and the ship-by day, so a plan edited since the read is judged on its own dates. */
+export function runsPastShipBy(shipBy: PlanShipBy | null | undefined, endDate: string): boolean {
+  return !!shipBy && shipBy.shipBy !== null && endDate > shipBy.shipBy;
 }
 
 export interface LimitWords {
@@ -123,7 +139,7 @@ export function shipByLine(shipBy: PlanShipBy | null | undefined, endDate: strin
     shipBy.deliveryDays != null ? `delivery up to ${shipBy.deliveryDays} ${shipBy.deliveryDays === 1 ? "day" : "days"}` : null,
   ].filter((x): x is string => x !== null).join(", ");
   const inBrackets = lead ? ` (${lead})` : "";
-  const tail = shipBy.runsPastShipBy ? ` Your plan runs to ${dayWords(endDate)}, past that day: end it sooner or say on the page that late orders miss ${shipBy.occasion.name}.` : "";
+  const tail = runsPastShipBy(shipBy, endDate) ? ` Your plan runs to ${dayWords(endDate)}, past that day: end it sooner or say on the page that late orders miss ${shipBy.occasion.name}.` : "";
   return `${on} Orders placed after ${dayWords(shipBy.shipBy)} may not arrive in time${inBrackets}.${tail}`;
 }
 
