@@ -8,7 +8,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { ME_KEY } from "@/lib/auth-session";
 import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
-import { composeFailure, lostReply, savedRow } from "@/lib/api/commerce-offers-compose";
+import { composeFailure, consoleSentence, possiblySaved, savedRow } from "@/lib/api/commerce-offers-compose";
 import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
 import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type IdeaCheck, type OfferReach, type OffersData } from "@/lib/api/commerce-offers";
 
@@ -185,16 +185,16 @@ export function toastApproveAnswer(r: ComposeApproved) {
   if (ls === "setting_up") return void toast.success(`Offer approved.${peaks} Setting up in Shopify… Check Offers › Running to see where it stands.`);
   if (ls === "live" || ls === "scheduled") return void toast.success(`Offer approved.${peaks} Check Offers › Running to see where it stands.`);
   const st = r.start?.status;
-  if (st === "rejected" || st === "expired") return void toast.warning(`Not started. ${r.start?.message ?? ""}${peaks}`.replace(/\s+/g, " ").trim());
-  if (st === "approved") return void toast.warning(`Approved, but not set up. ${r.start?.message ?? "Check Offers › Running to see where it stands."}${peaks}`);
+  if (st === "rejected" || st === "expired") return void toast.warning(`Not started. ${consoleSentence(r.start?.message) ?? ""}${peaks}`.replace(/\s+/g, " ").trim());
+  if (st === "approved") return void toast.warning(`Approved, but not set up. ${consoleSentence(r.start?.message) ?? "Check Offers › Running to see where it stands."}${peaks}`);
   if (ls === "not_live") {
-    if (r.start?.retrying === true) return void toast.warning(`Approved, but not set up. ${r.start.message ?? "Check Offers › Running to see where it stands."}${peaks}`);
-    if (r.start?.approved === true) return void toast.warning(`Approved, but Shopify could not set it up. ${r.start.message ?? (r.start.campaignId ? "Check Offers › Ended to see it." : "Nothing more is charged.")}${peaks}`);
-    return void toast.warning(`${r.start?.message ?? "The offer was saved but not started."}${peaks} Open Offers › Ideas waiting to finish it.`);
+    if (r.start?.retrying === true) return void toast.warning(`Approved, but not set up. ${consoleSentence(r.start.message) ?? "Check Offers › Running to see where it stands."}${peaks}`);
+    if (r.start?.approved === true) return void toast.warning(`Approved, but Shopify could not set it up. ${consoleSentence(r.start.message) ?? (r.start.campaignId ? "Check Offers › Ended to see it." : "Nothing more is charged.")}${peaks}`);
+    return void toast.warning(`${consoleSentence(r.start?.message) ?? "The offer was saved but not started."}${peaks} Open Offers › Ideas waiting to finish it.`);
   }
   const started = r.start ? r.start.approved === true : r.approved !== false;
   if (started) toast.success(`Offer approved.${peaks} Check Offers › Running to see where it stands.`);
-  else toast.warning(`${r.start?.message ?? "The offer was saved but not started."}${peaks} Open Offers › Ideas waiting to finish it.`);
+  else toast.warning(`${consoleSentence(r.start?.message) ?? "The offer was saved but not started."}${peaks} Open Offers › Ideas waiting to finish it.`);
 }
 
 /** The card is gone and the answer is in: the toast, and the session is closed when nothing was saved. */
@@ -206,7 +206,7 @@ export function goneApproveSuccess(r: ComposeApproved, sessionId: string, abando
 /** The card is gone and the press failed: the sentence, and the session is closed after a definitive refusal (a lost reply, a press still starting or an approved session may be saved, so those are left alone). */
 export function goneApproveError(e: unknown, sessionId: string, abandon: (sessionId: string) => void, sameBusiness = true) {
   toast.error(composeFailure(e));
-  const refused = !lostReply(e) && e instanceof ApiError && e.status >= 400 && e.status < 500 && !["ALREADY_APPROVED", "APPROVAL_IN_PROGRESS"].includes(e.code ?? "");
+  const refused = !possiblySaved(e) && e instanceof ApiError && e.status >= 400 && e.status < 500 && !["ALREADY_APPROVED", "APPROVAL_IN_PROGRESS"].includes(e.code ?? "");
   if (sameBusiness && refused) abandon(sessionId);
 }
 

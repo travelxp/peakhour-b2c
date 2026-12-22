@@ -217,3 +217,21 @@ export function lostReply(e: unknown): boolean {
 export function savedRow(r: ComposeApproved): boolean {
   return !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined || r.start?.approved === true || alreadyPaid(r);
 }
+
+/**
+ * The press may have been saved and the answer is not definitive: a lost reply, "still starting" (APPROVAL_IN_PROGRESS), a throttle (429) or a server error (5xx, such as 503 TRY_AGAIN).
+ * Only a 2xx or a definitive 4xx lifts the "possibly saved" mark. PRICE_UNAVAILABLE is a 503 that says nothing was charged, so it is definitive.
+ */
+export function possiblySaved(e: unknown): boolean {
+  if (lostReply(e)) return true;
+  if (!(e instanceof ApiError)) return true;
+  return e.code === "APPROVAL_IN_PROGRESS" || e.status === 429 || (e.status >= 500 && e.code !== "PRICE_UNAVAILABLE");
+}
+
+/** The words the api's sentences must not carry to be shown as they are: places of the Shopify app that do not exist in the Console. */
+const SHOPIFY_ONLY_PLACES = ["Promotions", "Waiting for your OK", "Growth page", "Running"];
+/** An api sentence for the Console: itself when it names none of the Shopify app's places, else null (the card says it in its own words). */
+export function consoleSentence(msg: string | null | undefined): string | null {
+  if (typeof msg !== "string" || msg.trim() === "") return null;
+  return SHOPIFY_ONLY_PLACES.some((w) => msg.includes(w)) ? null : msg;
+}

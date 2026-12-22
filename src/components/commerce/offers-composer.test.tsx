@@ -132,7 +132,7 @@ describe("OfferComposer", () => {
     await act(() => confirm.click());
     const opts = h.approve.mutate.mock.calls[0]![1] as { onSuccess: (r: unknown) => void };
     vi.mocked(toast.success).mockClear();
-    await act(() => opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: false, recommendationId: "r1", message: "The profit check moved. The offer is saved under Waiting for your OK." } }));
+    await act(() => opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: false, recommendationId: "r1", message: "The profit check moved." } }));
     expect(toast.success).not.toHaveBeenCalled();
     // the card stays open on its free retry and carries the api's words inline, so the toast does not repeat them
     expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("Saved, but not started."));
@@ -928,10 +928,10 @@ describe("OfferComposer", () => {
     await openPreview();
     opts = await approveOnce();
     vi.mocked(toast.warning).mockClear();
-    await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "approved", message: "Check Offers › Running." } }));
-    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Check Offers › Running.");
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "approved", message: "Shopify is still working on it." } }));
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Shopify is still working on it.");
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Approved, but not set up.");
-    expect(vi.mocked(toast.warning).mock.calls[0]![0]).not.toContain("Check Offers › Running.");
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).not.toContain("Shopify is still working on it.");
   });
 
   it("SO6 round 19: no Discard while another press is starting; Try again and Close wait for a discard; completed closes the card; retrying not_live is held; a store switch drops the card", async () => {
@@ -1534,5 +1534,59 @@ describe("OfferComposer", () => {
     const o2 = await approveOnce();
     await act(() => (o2 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
     expect(btn("Approve offer")!.textContent).not.toContain("(free if");
+  });
+
+  it("SO6 round 32: api sentences that name Shopify-only places fall back to the Console's own words; a lost reply then 503 TRY_AGAIN keeps the free note; a business switch does not abandon", async () => {
+    // the current api tails
+    await openPreview();
+    let opts = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => opts.onSuccess({ approved: false, status: "approved", start: { approved: false, status: "approved", message: "It was not set up. Open Promotions on your Growth page." } }));
+    const heldText = container.querySelector("[data-slot=composer-held]")!.textContent!;
+    expect(heldText).not.toContain("Promotions");
+    expect(heldText).not.toContain("Growth page");
+    expect(heldText).toContain("Running");
+    const w = vi.mocked(toast.warning).mock.calls[0]![0] as string;
+    expect(w).not.toContain("Promotions");
+    expect(w).toContain("Offers › Running");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, status: "pending", recommendationId: "r1", message: "Saved under Waiting for your OK." } }));
+    expect(container.textContent).not.toContain("Waiting for your OK");
+    expect(container.querySelector("a[href='/dashboard/commerce/offers?tab=waiting']")).not.toBeNull();
+    // setting up says it once
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    vi.mocked(toast.success).mockClear();
+    await act(() => opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true, liveState: "setting_up", settingUp: true, campaignId: "c1", message: "Setting up in Shopify." } }));
+    const sTxt = vi.mocked(toast.success).mock.calls[0]![0] as string;
+    expect(sTxt.match(/Setting up in Shopify/g)!.length).toBe(1);
+    // lost reply, then a 503 TRY_AGAIN: still possibly saved
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const o1 = await approveOnce();
+    await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
+    await act(() => btn("Approve offer")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => confirm.click());
+    const o2 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => o2.onError(new ApiError("TRY_AGAIN", "Try again.", 503)));
+    expect(btn("Approve offer")!.textContent).toContain("(free if your earlier press went through)");
+    h.abandon.mutate.mockClear();
+    await act(() => btn("Start again")!.click());
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+    // a business switch: the close would go to the other business
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    h.abandon.mutate.mockClear();
+    h.business = "b2";
+    await show();
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
   });
 });
