@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, reviewWords, startStalled, startedHeadline } from "./plan-started";
+import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, reviewWords, startRunning, startStalled, startedHeadline, mayBeLive } from "./plan-started";
 import type { PlanChannelResult } from "@/lib/api/campaign-plan";
 import { exclusionLines, nextWords } from "./plan-started";
 
@@ -152,6 +152,37 @@ describe("exclusionLines", () => {
   it("\u2605says nothing unless a channel started: a rollback or nothing-created start leaves exclusions out", () => {
     expect(exclusionLines({ start: { at: "x", outcome: "rolled_back" as const, channels: [ch({ channel: "meta", state: "rolled_back" })], exclusions: ex } })).toEqual([]);
     expect(exclusionLines({ start: { at: "x", outcome: "nothing_created" as const, channels: [], exclusions: ex } })).toEqual([]);
+  });
+});
+
+describe("round 8: startRunning, the one running question", () => {
+  const T0 = Date.parse("2026-12-22T10:00:00Z");
+  const rec = (outcome: string, at = "2026-12-22T10:00:00Z", channels: unknown[] = []) => ({ at, outcome, channels }) as never;
+  it("★a final status is checked first (never running, whatever the record says)", () => {
+    expect(startRunning({ status: "started", start: rec("in_progress") }, T0 + 1000)).toBe(false);
+    expect(startRunning({ status: "start_failed", start: rec("in_progress") }, T0 + 1000)).toBe(false);
+  });
+  it("★in_progress is running within ten minutes and not after, whatever the plan's own status reads", () => {
+    expect(startRunning({ status: "draft", start: rec("in_progress") }, T0 + 9 * 60_000)).toBe(true);
+    expect(startRunning({ status: "starting", start: rec("in_progress") }, T0 + 11 * 60_000)).toBe(false);
+    expect(startRunning({ status: "draft", start: rec("in_progress") }, T0 + 11 * 60_000)).toBe(false);
+  });
+  it("★a stale record from an older Start is not trusted for its time: status starting is running, a plain draft is not", () => {
+    expect(startRunning({ status: "starting", start: rec("nothing_created", "2026-12-01T10:00:00Z") }, T0)).toBe(true);
+    expect(startRunning({ status: "draft", start: rec("nothing_created") }, T0)).toBe(false);
+    expect(startRunning({ status: "draft", start: undefined }, T0)).toBe(false);
+    expect(startRunning({ status: "starting", start: undefined }, T0)).toBe(true);
+  });
+  it("an interrupted start is final: not running, and the headline says it was interrupted before the channels", () => {
+    const p = { status: "start_failed" as const, start: { at: "2026-12-22T10:00:00Z", outcome: "interrupted" as const, channels: [{ channel: "meta" as const, state: "created_paused" as const }] } };
+    expect(startRunning(p, T0 + 99 * 60_000)).toBe(false);
+    expect(startedHeadline(p, T0 + 99 * 60_000)).toMatch(/^Start was interrupted before it finished\. /);
+  });
+  it("★mayBeLive counts started, created paused and a failed rollback, and nothing else", () => {
+    const m = (state: string) => mayBeLive({ start: { at: "x", outcome: "rolled_back", channels: [{ channel: "meta", state }] } } as never);
+    expect([m("started"), m("created_paused"), m("rollback_failed")]).toEqual([true, true, true]);
+    expect([m("refused"), m("rolled_back"), m("skipped")]).toEqual([false, false, false]);
+    expect(mayBeLive({ start: undefined })).toBe(false);
   });
 });
 

@@ -24,6 +24,8 @@ import { ActionButton } from "./sdk-controls";
 import { openAsk } from "@/lib/dashboard-events";
 import { BackLink, Steps } from "./ui-bits";
 import { usePlanContext } from "./use-plan-context";
+import { startRunning } from "@/lib/plan-started";
+import { useStartClock } from "./use-start-clock";
 import { usePlan, usePlanCover, usePlanFacts, usePlanForecast, usePlanPreflight, useProfitGuard, useSavePlan, useStartPlan } from "./use-plan-drafts";
 
 /** What the estimate depends on. The forecast reads the SAVED plan, so it is asked again after a save that changed any of these. */
@@ -60,6 +62,7 @@ function changedLine(conflicts: string[]): string {
 export function PlanScreen() {
   const draftId = useSearchParams()?.get("draft") ?? "";
   const q = usePlan(draftId);
+  const clock = useStartClock(q.data);
   if (q.isPending) return <PageShell width="wide"><h1 className="sr-only">Campaign plan</h1><LoadingState shape="form" label="Loading the plan" /></PageShell>;
   if (q.isError && !(q.error instanceof ApiError && q.error.status === 404)) {
     return (
@@ -80,7 +83,7 @@ export function PlanScreen() {
     );
   }
   // ★A START THAT IS STILL RUNNING locks the plan like a started one (its record says in_progress while the plan may still read draft): the editor is never opened under it
-  if (q.data.status === "started" || q.data.status === "starting" || q.data.start?.outcome === "in_progress") {
+  if (q.data.status === "started" || startRunning(q.data, clock)) {
     return (
       <PageShell width="narrow">
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>

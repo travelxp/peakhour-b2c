@@ -28,12 +28,31 @@ export function reviewWords(raw: string | undefined): string | undefined {
 export const START_POLL_LIMIT_MS = 10 * 60_000;
 export const START_SLOW_LINE = "Start is taking longer than expected. Refresh to check.";
 
-/** True for a Start that is still running (`starting`, or its record says `in_progress`) and began more than ten minutes ago. A final status is never stalled. */
+/**
+ * ★THE ONE QUESTION "IS START STILL RUNNING?" (every screen asks this, none re-derives it).
+ * A final status (started, start_failed) is checked FIRST: it is never running, whatever the record still says.
+ * A record that says in_progress is running while its `at` is within ten minutes; after that the page stops waiting (the api finalises a start stuck for 15 minutes as "interrupted").
+ * Any other record (a stale one from an older Start) is NOT trusted for its `at`: only the status "starting" then says it is running.
+ */
+export function startRunning(plan: Pick<CampaignPlan, "status" | "start">, now: number = Date.now()): boolean {
+  if (plan.status === "started" || plan.status === "start_failed") return false;
+  const rec = plan.start;
+  if (rec && rec.outcome !== "in_progress") return plan.status === "starting";
+  if (plan.status !== "starting" && rec?.outcome !== "in_progress") return false;
+  const at = rec?.at ? Date.parse(rec.at) : NaN;
+  return !(Number.isFinite(at) && now - at > START_POLL_LIMIT_MS);
+}
+
+/** A Start that says it is running but has gone past the limit: the page says it is taking longer, stops asking, and never locks the plan for good. A final status is never stalled. */
 export function startStalled(plan: Pick<CampaignPlan, "status" | "start">, now: number = Date.now()): boolean {
   if (plan.status === "started" || plan.status === "start_failed") return false;
   if (plan.status !== "starting" && plan.start?.outcome !== "in_progress") return false;
-  const at = plan.start?.at ? Date.parse(plan.start.at) : NaN;
-  return Number.isFinite(at) && now - at > START_POLL_LIMIT_MS;
+  return !startRunning(plan, now);
+}
+
+/** A campaign the start made may be live or paused-but-present (started, created paused, or a rollback that failed): the audience choice and the plan stay locked for it. ONE rule for the lock and the exclusion lines. */
+export function mayBeLive(plan: Pick<CampaignPlan, "start">): boolean {
+  return (plan.start?.channels ?? []).some((c) => c.state === "started" || c.state === "created_paused" || c.state === "rollback_failed");
 }
 
 /**
@@ -123,7 +142,13 @@ export function canRetryChannel(plan: Pick<CampaignPlan, "status">, c: Pick<Plan
  */
 export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">, now: number = Date.now()): string {
   // ★A START THAT IS RUNNING SAYS SO BEFORE ANYTHING ELSE: its channels are empty until the first one answers, and "nothing has been created" would be wrong. After ten minutes the page stops asking and says so.
-  if (plan.status === "starting" || plan.start?.outcome === "in_progress") return startStalled(plan, now) ? START_SLOW_LINE : "Starting now. This page updates when each channel answers.";
+  if (startRunning(plan, now)) return "Starting now. This page updates when each channel answers.";
+  if (startStalled(plan, now)) return START_SLOW_LINE;
+  const lead = plan.start?.outcome === "interrupted" ? "Start was interrupted before it finished. " : "";
+  return lead + channelsHeadline(plan);
+}
+
+function channelsHeadline(plan: Pick<CampaignPlan, "start">): string {
   const ch = plan.start?.channels ?? [];
   const running = ch.filter((c) => c.state === "started");
   const wait = ch.filter((c) => c.state !== "started");
@@ -165,6 +190,6 @@ export function nextWords(plan: Pick<CampaignPlan, "status" | "endDate" | "stock
  * A plan that opted out shows its "off" line (the api records one on every channel it was asked about). Nothing unless a campaign was made and may be live (started, created paused or a failed rollback): a rolled-back or nothing-created start says nothing about exclusions.
  */
 export function exclusionLines(plan: Pick<CampaignPlan, "start">): Array<{ channel: string; message: string }> {
-  if (!plan.start?.channels.some((c) => c.state === "started" || c.state === "created_paused" || c.state === "rollback_failed")) return [];
-  return (plan.start.exclusions ?? []).filter((e) => e.message.trim() !== "").map((e) => ({ channel: e.channel, message: e.message }));
+  if (!mayBeLive(plan)) return [];
+  return (plan.start?.exclusions ?? []).filter((e) => e.message.trim() !== "").map((e) => ({ channel: e.channel, message: e.message }));
 }

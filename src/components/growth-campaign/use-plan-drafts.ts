@@ -5,7 +5,7 @@ import { planApi, type CampaignPlan, type PlanDraftAnswer, type PlanDraftRequest
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
 import { CREDITS_KEY } from "@/hooks/use-credits";
 import { useAuth } from "@/providers/auth-provider";
-import { START_POLL_LIMIT_MS } from "@/lib/plan-started";
+import { START_POLL_LIMIT_MS, startRunning } from "@/lib/plan-started";
 
 /**
  * The plans saved on the server for the signed-in business (CA-1). The key carries the business, so switching business never shows another's plans.
@@ -22,7 +22,8 @@ function useBusinessKey(): string | undefined {
 export function usePlanDrafts(): { drafts: CampaignPlan[]; ready: boolean; isError: boolean; refetch: () => void } {
   const businessId = useBusinessKey();
   const q = useQuery({ queryKey: [PLANS_KEY, businessId, "list"], queryFn: () => planApi.list(), enabled: !!businessId, staleTime: 15_000 });
-  const drafts = (q.data?.plans ?? []).filter((p) => p.status === "draft" || p.status === "saved_paused");
+  // ★a plan whose Start is running is not a draft (its status can still read draft while the record says in_progress): it is listed with the started plans, as Starting
+  const drafts = (q.data?.plans ?? []).filter((p) => (p.status === "draft" || p.status === "saved_paused") && !startRunning(p));
   return { drafts, ready: !!businessId && !q.isPending, isError: q.isError, refetch: () => void q.refetch() };
 }
 
@@ -30,7 +31,7 @@ export function usePlanDrafts(): { drafts: CampaignPlan[]; ready: boolean; isErr
 export function useStartedPlans(): { plans: CampaignPlan[]; ready: boolean } {
   const businessId = useBusinessKey();
   const q = useQuery({ queryKey: [PLANS_KEY, businessId, "list"], queryFn: () => planApi.list(), enabled: !!businessId, staleTime: 15_000 });
-  return { plans: (q.data?.plans ?? []).filter((p) => p.status === "started" || p.status === "start_failed"), ready: !!businessId && !q.isPending };
+  return { plans: (q.data?.plans ?? []).filter((p) => p.status === "started" || p.status === "start_failed" || startRunning(p)), ready: !!businessId && !q.isPending };
 }
 
 /** How often a plan that is still starting is read again. */

@@ -262,7 +262,7 @@ export interface PlanExclusion {
 
 export interface PlanStart {
   at: string;
-  outcome: "in_progress" | "all_started" | "rolled_back" | "nothing_created";
+  outcome: "in_progress" | "all_started" | "rolled_back" | "nothing_created" | "interrupted";
   /** Whether the held-back region was really kept free of ads (the api says so only when no live channel reached it). */
   holdoutKept?: boolean;
   channels: PlanChannelResult[];
@@ -626,6 +626,7 @@ export function startHeadline(outcome: PlanStart["outcome"]): string {
     case "all_started": return "Your campaign is created on every channel you chose.";
     case "rolled_back": return "One channel could not start, so everything made was paused. Nothing is spending.";
     case "nothing_created": return "Nothing was created and nothing is spending. Fix what each channel needs, then start again.";
+    case "interrupted": return "Start was interrupted before it finished. What was made is listed below; start again to finish the rest.";
   }
 }
 

@@ -274,6 +274,19 @@ describe("progress", () => {
     await settle(200);
     expect(h.get.mock.calls.length).toBe(calls);
   });
+  it("★round 8: a plan whose record says in_progress (its status still draft) is Working on it, not Not started yet; one past the limit did not finish", async () => {
+    const start = (ms: number) => ({ at: new Date(Date.now() - ms).toISOString(), outcome: "in_progress", channels: [] });
+    h.get.mockResolvedValue({ plan: { ...plan, status: "draft", start: start(60_000) } });
+    m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } })));
+    await settle(60);
+    expect(m.container.textContent).toContain("Working on it");
+    expect(m.container.textContent).not.toContain("Not started yet");
+    m.unmount();
+    h.get.mockResolvedValue({ plan: { ...plan, status: "starting", start: start(12 * 60_000) } });
+    m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } })));
+    await settle(60);
+    expect(m.container.textContent).toContain("Did not finish");
+  });
   it("a draft plan is Not started: no polling and no Stop", async () => {
     h.get.mockResolvedValue({ plan: { ...plan, status: "saved_paused" } });
     m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID }, stoppable: true })));

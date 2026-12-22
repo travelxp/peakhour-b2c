@@ -89,4 +89,13 @@ describe("round 7: a start that is still running locks the plan", () => {
     expect(document.querySelector("[data-testid=edit]")).toBeNull();
     expect(host.textContent).toContain("See what was created");
   });
+  it("★round 8 (B10): a Start that has run past ten minutes no longer locks the plan: the editor opens again (a stale in_progress never locks it for good)", async () => {
+    h.plan = { ...draftPlan({ goal: "leads", text: "Sell hampers", budget: 30000 }, { id: "p1", now: new Date("2026-12-05T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "absent", linkedin: "absent", x: "absent", tiktok: "absent" } as never }), status: "starting", start: { at: new Date(Date.now() - 12 * 60_000).toISOString(), outcome: "in_progress", channels: [] } };
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<PlanScreen />); });
+    expect(host.textContent).not.toContain("See what was created");
+    expect(document.querySelector("[data-testid=edit]")).not.toBeNull();
+  });
 });

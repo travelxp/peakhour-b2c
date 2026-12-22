@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { mayBeLive, startRunning } from "@/lib/plan-started";
 import Link from "next/link";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Check, CircleHelp, X } from "lucide-react";
@@ -329,7 +330,7 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
   const chosen = new Set(plan.audienceIds);
   // The recent-buyers choice is applied once, at Start: after that the switch only shows what was chosen.
   // Locked while a start is under way or done, or after a failed start that left a campaign that may be live (the api's mayBeLive rule); a start that made nothing can be edited and started again.
-  const startedAlready = plan.status === "starting" || plan.status === "started" || plan.start?.outcome === "in_progress" || (plan.status === "start_failed" && (plan.start?.channels ?? []).some((c) => c.state === "started" || c.state === "created_paused" || c.state === "rollback_failed"));
+  const startedAlready = plan.status === "started" || startRunning(plan) || (plan.status === "start_failed" && mayBeLive(plan));
   const flip = (id: string) => update({ audienceIds: chosen.has(id) ? plan.audienceIds.filter((x) => x !== id) : [...plan.audienceIds, id] });
   const listed = sets.data?.sets ?? [];
   const choosable = listed.filter(isChoosable);

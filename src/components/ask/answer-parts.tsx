@@ -15,6 +15,7 @@
  */
 
 import * as React from "react";
+import { startRunning, startStalled } from "@/lib/plan-started";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ExternalLink, Loader2 } from "lucide-react";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
@@ -337,6 +338,9 @@ function useProgressState(part: ProgressPart): ProgressNow {
     queryFn: async (): Promise<ProgressNow> => {
       if (job?.kind === "plan_start") {
         const { plan } = await planApi.get(job.planId);
+        // ★a Start that is running is running, whatever the plan's own status reads (it can still say draft while the record says in_progress); one past the limit did not finish
+        if (startRunning(plan)) return { state: "running", percent: null, cancelled: false };
+        if (startStalled(plan)) return { state: "failed", percent: null, cancelled: false };
         // A plan that is still a draft was never started (or was put back): that is a state, not progress, so it does not poll.
         if (plan.status === "draft" || plan.status === "saved_paused") return { state: "running", percent: null, cancelled: false, notStarted: true };
         return { state: plan.status === "started" ? "done" : plan.status === "start_failed" ? "failed" : "running", percent: null, cancelled: false };

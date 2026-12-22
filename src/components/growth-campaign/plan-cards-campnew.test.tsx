@@ -86,7 +86,7 @@ describe("Budget card: stock today", () => {
     // the same days with the api saying no is no warning
     const calm = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 4, atRisk: false })])} />);
     expect(warns(calm)).toBe(warns(clean));
-    expect(clean).toContain("pauses this campaign when a product has fewer than 5 days of stock left.");
+    expect(clean).toContain("Peakhour checks stock every day and pauses this campaign when a product has fewer than 5 days of stock left. It pauses; it does not end the campaign, and you can undo it.");
   });
   it("★the goal line names the products only from this plan's own stock read (none chosen, a failed read or the previous list's answer names nothing)", () => {
     const g = (c: unknown) => renderToStaticMarkup(<GoalCard plan={{ ...plan, brief: { goal: "orders", text: "" } }} update={() => {}} guard={{ data: undefined, isPending: true, isError: false, refetch: () => {} }} money={money} cover={c as never} />);

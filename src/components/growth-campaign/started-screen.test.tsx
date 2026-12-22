@@ -82,6 +82,14 @@ describe("the started page", () => {
     expect(html).toContain("Starting now");
     expect(html).not.toContain("Nothing has been created");
   });
+  it("★round 8: a Start past the ten minutes shows the taking-longer line and UNLOCKS Back to the plan (a stale in_progress never locks the plan for good)", () => {
+    const at = new Date(Date.now() - 12 * 60_000).toISOString();
+    const html = render({ ...base, status: "starting", start: { at, outcome: "in_progress", channels: [] } } as never);
+    expect(html).toContain("Start is taking longer than expected");
+    expect(html).toContain("Back to the plan");
+    expect(html).toContain("Taking longer");
+    expect(html).not.toContain("Starting now");
+  });
   it("★asks again every few seconds only while Start is running", () => {
     expect(planRefetchMs("starting")).toBe(PLAN_POLL_MS);
     for (const st of ["started", "start_failed", "draft", undefined]) expect(planRefetchMs(st)).toBe(false);
