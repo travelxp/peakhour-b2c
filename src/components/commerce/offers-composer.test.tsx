@@ -398,7 +398,7 @@ describe("OfferComposer", () => {
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).not.toContain("Saved, but not started");
     expect(btn("Try again")).toBeUndefined();
     expect(container.querySelector("[data-slot=composer-discard]")).toBeNull();
-    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("We try again every hour by ourselves.");
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).not.toContain("We try again every hour by ourselves.");
     expect(container.textContent).toContain("Shopify is slow.");
     expect(btn("Close")).toBeDefined();
   });
@@ -963,7 +963,7 @@ describe("OfferComposer", () => {
     await openPreview();
     opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", retrying: true, recommendationId: "r1", message: "Shopify is slow." } }));
-    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("We try again every hour by ourselves.");
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).not.toContain("We try again every hour by ourselves.");
     expect(btn("Try again")).toBeUndefined();
     // a store switch drops the card
     expect(container.querySelector("[data-slot=composer-preview]")).not.toBeNull();
@@ -1003,6 +1003,47 @@ describe("OfferComposer", () => {
     expect(toast.warning).not.toHaveBeenCalled();
     expect(container.querySelector("[data-slot=composer-preview]")).not.toBeNull();
     expect(btn("Approve offer")).toBeDefined();
+  });
+
+  it("SO6 round 21: the api's real shapes: rejected row on ALREADY_APPROVED, a resume with no charged field, APPROVAL_IN_PROGRESS on a first press, the hourly line only without a message", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    let o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => o.onError(new ApiError("ALREADY_APPROVED", "This offer was already approved.", 409, undefined, { recommendationId: "r1", approvalStatus: "rejected" })));
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("This offer was turned down. Nothing was started.");
+    expect(btn("Try again")).toBeUndefined();
+    // a resume with no charged field: neutral line, and Discard says nothing about Peaks
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, alreadySaved: true, start: { approved: false, status: "pending", recommendationId: "r1", message: "No." } }));
+    expect(container.textContent).toContain("Trying again costs no Peaks.");
+    expect(container.querySelector("[data-slot=composer-discard]")!.textContent).not.toContain("Peaks");
+    // APPROVAL_IN_PROGRESS on a first press: a saved row, free retry, no priced Approve
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    await act(() => btn("Approve offer")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => confirm.click());
+    o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => o.onError(new ApiError("APPROVAL_IN_PROGRESS", "This offer is being approved.", 409, undefined, { sessionId: "s1" })));
+    expect(container.textContent).toContain("Still starting from your earlier press. Nothing more is charged.");
+    expect(btn("Try again")).toBeDefined();
+    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Show me the offer")!.disabled).toBe(true);
+    await act(() => btn("Try again")!.click());
+    expect(h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].quoteToken).toBeNull();
+    // the hourly line only when the api gave no message
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", retrying: true, recommendationId: "r1" } }));
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("We try again every hour by ourselves.");
   });
 
   it("an editor cannot approve", async () => {

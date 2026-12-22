@@ -348,7 +348,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // held is final for this offer: the card says why, with Close
   if (mine?.state === "held" && phase === "setup") {
     setHeldNote(mine.holdReason ?? "Shopify is holding this offer for now. Check Promotions to see where it stands.");
-    setRetrying(false);
+    // a held offer is retried by the hourly sweep, like a start answer that says so; the line is added only when the api gave no reason of its own
+    setRetrying(!mine.holdReason);
     setPhase("held");
   }
   const shownPhase = phase;
@@ -388,7 +389,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     if ((ls === "not_live" && (r.start?.approved === true || r.start?.retrying === true)) || (!started && status === "approved") || (!ls && !started && r.start?.starting === true) || status === "rejected" || status === "expired") {
       setHeldNote(r.start?.message ?? (status === "rejected" ? "This offer was turned down. Nothing was started." : status === "expired" ? "This offer ran out of time. Nothing was started." : fallbackNote));
       setPhase("held");
-      setRetrying(r.start?.retrying === true);
+      setRetrying(r.start?.retrying === true && !r.start?.message);
       onSaved();
       return "held";
     }
@@ -462,10 +463,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           // a definitive answer is a JSON error with a real code and a 4xx; a parse error, a 5xx or no answer at all (status 0) may hide a reply that was lost
           const definitive = e instanceof ApiError && !!e.code && e.code !== "PARSE_ERROR" && e.status >= 400 && e.status < 500;
           // a still-running or throttled press (409 DUPLICATE_REQUEST, 429) has not been answered: the key stays
-          const unanswered = e instanceof ApiError && (e.code === "DUPLICATE_REQUEST" || e.status === 429 || e.status === 408);
+          const unanswered = e instanceof ApiError && (e.code === "DUPLICATE_REQUEST" || e.code === "APPROVAL_IN_PROGRESS" || e.status === 429 || e.status === 408);
           if (definitive && !unanswered) pressKey.current = null;
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
-            const dd = e.details as { approvalStatus?: string; liveState?: string; campaignId?: string; start?: ComposeApproved["start"] } | undefined;
+            const dd = e.details as { approvalStatus?: string; liveState?: string; campaignId?: string; recommendationId?: string; charged?: boolean; start?: ComposeApproved["start"] } | undefined;
             // the campaign id may sit at the top level of the details: it joins `start` so the poll can run
             const start = { ...(dd?.start ?? {}), ...(dd?.start?.campaignId === undefined && dd?.campaignId ? { campaignId: dd.campaignId } : {}), ...(dd?.start?.liveState === undefined && dd?.liveState ? { liveState: dd.liveState as NonNullable<ComposeApproved["start"]>["liveState"] } : {}) };
             const ls = start.liveState;
@@ -487,6 +488,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
                 if (placed === "setup") toast.success("Offer approved. Setting up in Shopify…");
                 return;
               }
+            } else if (dd?.approvalStatus === "rejected" || dd?.approvalStatus === "expired") {
+              // the row was turned down or ran out of time: its own wording, held
+              place({ approved: false, start: { approved: false, status: dd.approvalStatus, ...(dd.recommendationId ? { recommendationId: dd.recommendationId } : {}), ...(typeof dd.charged === "boolean" ? { charged: dd.charged } : {}) } });
+              return;
             } else if (dd?.approvalStatus === "approved") {
               // approved but nothing says it was set up: the same as a normal answer with that status (held, no poll)
               toast.warning("Approved, but not set up. Check Promotions to see where it stands.");
@@ -498,6 +503,13 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               place({ approved: true, start: { approved: true, liveState: "setting_up", ...(dd?.start?.campaignId ?? dd?.campaignId ? { campaignId: (dd?.start?.campaignId ?? dd?.campaignId)! } : {}) } });
               return;
             }
+          }
+          // another press of this session is still starting it: the card is a saved row now, on the free retry (no price token, no priced Approve)
+          if (e instanceof ApiError && e.code === "APPROVAL_IN_PROGRESS" && !retrying) {
+            setError("Still starting from your earlier press. Nothing more is charged.");
+            setPhase("retry");
+            onSaved();
+            return;
           }
           // already approved and nothing above placed it: never leave a priced Approve for an approved session
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
