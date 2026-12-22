@@ -22,7 +22,7 @@ import { usePathname } from "next/navigation";
 import { routeKeyFromPath } from "@/providers/ask-context-provider";
 import { MessageView, type Feedback } from "@/components/ask/ask-message";
 import { answeredParts, type AnswerMeta } from "@/lib/api/ask-parts";
-import { AREA_EXAMPLES, AREA_NAMES, AREA_READS, askAreaOf } from "@/lib/ask-examples";
+import { AREA_EXAMPLES, AREA_NAMES, askAreaOf } from "@/lib/ask-examples";
 
 /** The feedback a saved message already carries: the api puts it on the message itself (`{ ...message, feedback }`), not in its metadata. */
 function savedFeedback(m: UIMessage): Feedback | null {
@@ -35,6 +35,7 @@ export function AskConversation({
   className,
   autoFocus = true,
   initialInput,
+  sendInitial = false,
   usePage = true,
   initialMessages,
 }: {
@@ -43,6 +44,8 @@ export function AskConversation({
   autoFocus?: boolean;
   /** Seed the composer (e.g. from an "Ask about this" deep-link). */
   initialInput?: string;
+  /** Send `initialInput` as the first question on arrival (a question typed on Home or in the header box), so the person does not have to submit it again. */
+  sendInitial?: boolean;
   /** The "Using: this page" chip: send the current page as a hint (default), or ask the whole org. */
   usePage?: boolean;
   /** Re-opens a saved thread. */
@@ -55,7 +58,6 @@ export function AskConversation({
   // The api serves the page's example questions and what this member's role and plan let Ask read; the local lists only cover the wait and a failed read.
   const served = useAskExamples(usePage ? routeKey : "dashboard").data;
   const examples = served?.questions?.length ? served.questions : AREA_EXAMPLES[area];
-  const reads = served?.reads?.length ? served.reads.map((r) => r.text).join("; ") : AREA_READS[area];
   const labels = useAskLabels().data?.labels;
   const sendFeedback = useAskFeedback().mutateAsync;
   const [input, setInput] = useState(initialInput ?? "");
@@ -81,6 +83,18 @@ export function AskConversation({
     },
     [sendMessage, usePage],
   );
+
+  // A question typed elsewhere is sent once, as the conversation opens (the ref keeps a StrictMode double mount from asking twice).
+  const sentInitial = useRef(false);
+  useEffect(() => {
+    if (!sendInitial || sentInitial.current || initialMessages?.length) return;
+    const text = initialInput?.trim();
+    if (!text) return;
+    sentInitial.current = true;
+    setInput("");
+    send(text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!autoFocus) return;
@@ -178,23 +192,14 @@ export function AskConversation({
         {messages.length === 0 && !busy && (
           <div data-slot="ask-empty" className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
             <Bot className="size-8 opacity-30" aria-hidden />
-            <p className="max-w-xs text-sm">
-              {area === "presence"
-                ? "Ask about your listings and reviews, or ask for a change. You approve every change before anything is sent."
-                : `Ask about your business. Ask Peakhour reads ${reads}. Answers come from your real data.`}
-            </p>
-            <p className="max-w-xs text-micro">It never changes anything on its own: you confirm every action.</p>
             <p className="mt-1 text-micro font-medium uppercase tracking-wide">{AREA_NAMES[area]}: try asking</p>
             <div className="flex flex-wrap justify-center gap-1.5">
-              {examples.map((q) => (
+              {examples.slice(0, 4).map((q) => (
                 <AskButton
                   key={q}
                   size="xs"
                   className="h-auto rounded-full px-3 py-1 text-xs font-normal whitespace-normal"
-                  onClick={() => {
-                    setInput(q);
-                    inputRef.current?.focus();
-                  }}
+                  onClick={() => send(q)}
                 >
                   {q}
                 </AskButton>

@@ -60,26 +60,25 @@ const composer = () => byName("Ask Peakhour", document) as HTMLTextAreaElement;
 const view = (p: Partial<React.ComponentProps<typeof AskConversation>> = {}) => <AskConversation threadId="t1" autoFocus={false} {...p} />;
 
 describe("empty state", () => {
-  it("names the area, what Ask reads, and its three example questions, which fill the composer", async () => {
+  it("shows only the area's name and a few example questions, and a pressed one is asked at once", async () => {
     h.path = "/dashboard/commerce/stock";
     m = await mount(view());
     const empty = m.container.querySelector('[data-slot="ask-empty"]')!;
     expect(empty.textContent).toContain("Commerce: try asking");
-    expect(empty.textContent).toContain("your products, stock, pricing");
-    expect(empty.textContent).toContain("you confirm every action");
+    expect(empty.textContent).not.toContain("Ask Peakhour reads");
+    expect(empty.textContent).not.toContain("you confirm every action");
     const chips = [...empty.querySelectorAll("button")];
     expect(chips).toHaveLength(3);
     await click(chips[0]);
-    expect(composer().value).toBe("Which products sold the most this month?");
+    expect(h.sendMessage).toHaveBeenCalledWith({ text: "Which products sold the most this month?" }, { body: { usePage: true } });
   });
-  it("uses the api's example questions and what-Ask-reads lines when it has them, the local ones while loading or on failure", async () => {
+  it("uses the api's example questions when it has them, the local ones while loading or on failure", async () => {
     h.path = "/dashboard/commerce/stock";
     h.examples = { area: "commerce", questions: ["Served one?", "Served two?"], reads: [{ area: "commerce", text: "your stock" }, { area: "home", text: "your sales" }] };
     m = await mount(view());
     const empty = m.container.querySelector('[data-slot="ask-empty"]')!;
     expect(h.get).toHaveBeenCalledWith("/v1/ask/examples?routeKey=commerce.stock");
     expect([...empty.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Served one?", "Served two?"]);
-    expect(empty.textContent).toContain("reads your stock; your sales");
     m.unmount();
     h.get.mockImplementation(async () => {
       throw new Error("down");
@@ -93,17 +92,26 @@ describe("empty state", () => {
     m = await mount(view());
     expect(m.container.querySelector('[data-slot="tool-chip"]')?.textContent).toBe("Reading your sales");
   });
-  it("uses the Presence wording on Presence pages and the general examples when the page chip is off", async () => {
+  it("uses the general examples when the page chip is off", async () => {
     h.path = "/dashboard/presence/reviews";
-    m = await mount(view());
-    expect(m.container.textContent).toContain("You approve every change");
-    m.unmount();
     m = await mount(view({ usePage: false }));
     expect(m.container.textContent).toContain("Home: try asking");
   });
   it("seeds the composer", async () => {
     m = await mount(view({ initialInput: "Why did Instagram fall?" }));
     expect(composer().value).toBe("Why did Instagram fall?");
+    expect(h.sendMessage).not.toHaveBeenCalled();
+  });
+  it("sends a question typed elsewhere as soon as the conversation opens, once, with nothing left in the composer", async () => {
+    m = await mount(view({ initialInput: "What happened in my store in the last 7 days?", sendInitial: true }));
+    expect(h.sendMessage).toHaveBeenCalledTimes(1);
+    expect(h.sendMessage).toHaveBeenCalledWith({ text: "What happened in my store in the last 7 days?" }, { body: { usePage: true } });
+    expect(composer().value).toBe("");
+  });
+  it("shows a read that never finished, in an answer that is no longer streaming, as not read and not as a spinner", async () => {
+    h.chat = { messages: [user("u1", "q"), ai("a1", [{ type: "tool-snapshot", toolCallId: "c1", state: "input-available" }])], status: "ready", error: undefined };
+    m = await mount(view());
+    expect(m.container.querySelector('[data-slot="tool-chip"]')?.getAttribute("data-state")).toBe("error");
   });
 });
 

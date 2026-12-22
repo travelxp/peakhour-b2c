@@ -125,9 +125,10 @@ export function ToolChip({ label, state }: { label: string; state: "running" | "
   );
 }
 
-function chipState(p: AskPart): "running" | "done" | "error" | "na" {
+/** `live`: this message is still streaming. A read with no result in a message that is no longer streaming never finished (a failed or reloaded turn): it is shown as not read, not as a spinner that never ends. */
+function chipState(p: AskPart, live: boolean): "running" | "done" | "error" | "na" {
   if (p.state === "output-error") return "error";
-  if (p.state !== "output-available") return "running";
+  if (p.state !== "output-available") return live ? "running" : "error";
   return readOutput(p.output).type === "notAvailable" ? "na" : "done";
 }
 
@@ -233,7 +234,7 @@ function MessageViewImpl({
           {toolParts
             .filter((p) => toolNameOf(p) !== FOLLOWUPS_TOOL && toolNameOf(p) !== UI_TOOL && readOutput(p.output).type !== "action_card")
             .map((p, i) => (
-              <ToolChip key={p.toolCallId ?? `chip:${i}`} label={toolChipLabel(toolNameOf(p), p.output, labels)} state={chipState(p)} />
+              <ToolChip key={p.toolCallId ?? `chip:${i}`} label={toolChipLabel(toolNameOf(p), p.output, labels)} state={chipState(p, busy)} />
             ))}
         </div>
       )}
