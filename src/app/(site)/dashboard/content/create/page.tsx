@@ -11,7 +11,7 @@ import { CONTENT_HOME, CONTENT_NEEDS_OK } from "@/lib/content-nav";
 
 /**
  * Content > Create: write the post once, repurpose it for other channels (each priced first), and schedule or publish each version at its own time.
- * `?text=` seeds the box (a Plan idea or a Studio idea passes its words), `?label=` names where it came from, `?batch=` opens a saved draft.
+ * `?text=` seeds the box (a Plan idea or a Studio idea passes its words), `?label=` names where it came from, `?photo=` is a Drive file's public link to attach (Drive's "Use in a post"), `?batch=` opens a saved draft.
  * `?channel=<key>` (a channel page's New post or Reuse) starts with that channel as the original's channel. TikTok has its own step, which opens over Create: `?channel=tiktok`
  * for a new post, `?item=<id>` for the choices of a saved one (see `TikTokStep`).
  */
@@ -29,6 +29,9 @@ function Create() {
   const path = usePathname();
   const text = params?.get("text") ?? "";
   const label = params?.get("label") ?? undefined;
+  // Drive's "Use in a post": the file's public link, attached to the post from the start. Anything but an https link is ignored.
+  const photoParam = params?.get("photo") ?? null;
+  const photo = photoParam && /^https:\/\//i.test(photoParam) ? photoParam : null;
   const batch = params?.get("batch") ?? null;
   const channel = params?.get("channel") ?? null;
   const item = params?.get("item") ?? null;
@@ -57,7 +60,7 @@ function Create() {
         <ArrowLeft className="size-4" aria-hidden /> Content
       </Link>
       <PageHeader title="Create" description="Write once, then repurpose it for the channels where it will do well. Every version has its own words and its own time." />
-      <CreateWorkspace seedText={text} seedLabel={label} batchParam={batch} onBatch={onBatch} channel={channel} />
+      <CreateWorkspace seedText={text} seedPhoto={photo} seedLabel={label} batchParam={batch} onBatch={onBatch} channel={channel} />
       <TikTokStep channel={channel} item={item} onItem={(id) => setTikTok(id ? { item: id } : {})} onNew={() => setTikTok({ channel: "tiktok" })} />
       <p className="text-sm text-muted-foreground">
         Drafts Peakhour wrote are in <Link href={CONTENT_NEEDS_OK} className="font-medium text-foreground underline underline-offset-4">Needs your OK</Link>. Web pages are made in{" "}

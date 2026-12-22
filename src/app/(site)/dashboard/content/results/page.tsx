@@ -29,7 +29,7 @@ import {
 } from "@/lib/content-console";
 import { reauthNotice } from "@/lib/content-comments";
 import { bestPosts, resultsCsv, type PostRow } from "@/lib/content-results";
-import { moneyLabel, naFromApi, ordersLabel, salesTile, salesTrend } from "@/lib/content-results-view";
+import { NOT_COUNTED, leadsCell, moneyLabel, naFromApi, ordersLabel, salesCell, salesTile, salesTrend, type ChannelCell } from "@/lib/content-results-view";
 
 /**
  * Content Results (template T3): window and compare, five tiles, a table by channel or by post, best posts, what changed.
@@ -113,6 +113,10 @@ function ContentResults() {
     { key: "views", header: "Views", numeric: true, render: (r) => (r.status === "ok" ? (r.views == null ? "—" : figure(r.views) + (r.cut ? "+" : "")) : <span className="text-muted-foreground">{r.status === "loading" ? "…" : r.reason}{r.reauth ? <> <Link className="underline" href={reauthNotice(r.key as "facebook" | "instagram", channelName(r.key), "/dashboard/content/results").href}>Reconnect {channelName(r.key)}</Link></> : null}</span>), sortValue: (r) => r.views ?? -1 },
     { key: "engagements", header: "Engagements", numeric: true, render: (r) => (r.engagements == null ? "—" : figure(r.engagements) + (r.cut ? "+" : "")), sortValue: (r) => r.engagements ?? -1 },
     { key: "rate", header: "Eng. rate", numeric: true, render: (r) => { const v = engagementRate(r.engagements, r.views); return v == null ? "—" : `${v}%`; }, sortValue: (r) => engagementRate(r.engagements, r.views) ?? -1 },
+    // nothing counts a visit from a post's link yet (the api says so): every row says it, never 0
+    { key: "visits", header: "Site visits", numeric: true, render: () => <span className="text-muted-foreground">{NOT_COUNTED}</span>, sortValue: () => -1 },
+    { key: "leads", header: "Leads", numeric: true, render: (r) => <Cell cell={leadsCell(res.data, res.isError, r.key)} retry={() => void res.refetch()} />, sortValue: (r) => cellSort(leadsCell(res.data, res.isError, r.key)) },
+    { key: "sales", header: "Sales", numeric: true, render: (r) => <Cell cell={salesCell(res.data, res.isError, r.key)} retry={() => void res.refetch()} />, sortValue: (r) => cellSort(salesCell(res.data, res.isError, r.key)) },
   ];
   const postCols: BreakdownColumn<PostRow>[] = [
     { key: "title", header: "Post", render: (r) => <span className="line-clamp-1">{r.title || "Post with no text"}</span>, sortValue: (r) => r.title },
@@ -257,4 +261,26 @@ function ChannelLink({ k }: { k: ContentChannelKey }) {
       <ChannelLogo channel={k} showName />
     </Link>
   );
+}
+
+const cellSort = (c: ChannelCell): number => (c.kind === "number" ? c.value : c.kind === "money" ? c.sales.orders : -1);
+
+/** A channel row's Leads or Sales figure; a read that failed says so and offers a retry (never a 0), and a figure nobody counts says "Not counted". */
+function Cell({ cell, retry }: { cell: ChannelCell; retry: () => void }) {
+  switch (cell.kind) {
+    case "number":
+      return <>{figure(cell.value)}</>;
+    case "money":
+      return <>{moneyLabel(cell.sales.money)} · {ordersLabel(cell.sales.orders)}</>;
+    case "none":
+      return <span className="text-muted-foreground">{cell.text}</span>;
+    case "loading":
+      return <span className="text-muted-foreground">…</span>;
+    case "error":
+      return (
+        <button type="button" className="text-muted-foreground underline" onClick={retry}>
+          Couldn&apos;t read. Try again
+        </button>
+      );
+  }
 }
