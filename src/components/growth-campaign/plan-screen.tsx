@@ -79,7 +79,8 @@ export function PlanScreen() {
       </PageShell>
     );
   }
-  if (q.data.status === "started" || q.data.status === "starting") {
+  // ★A START THAT IS STILL RUNNING locks the plan like a started one (its record says in_progress while the plan may still read draft): the editor is never opened under it
+  if (q.data.status === "started" || q.data.status === "starting" || q.data.start?.outcome === "in_progress") {
     return (
       <PageShell width="narrow">
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>

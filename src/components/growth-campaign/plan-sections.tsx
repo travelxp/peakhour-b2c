@@ -296,12 +296,15 @@ export function describeSet(set: { description?: string; explanation?: string } 
 /** The most pills Who sees it opens with (a chosen set is never left off, so it can grow past this). */
 const WHO_SHOWN = 12;
 
-/** Whether the Instagram or Facebook app is on in the plan: the only apps said to take a customer list today (Messenger, Threads and the like are not named). */
+/** ★A NEW PLAN LEAVES RECENT BUYERS OUT: a plan with no value yet (the field is sent only once there is one) reads ON, as the api creates it; a saved plan always carries its own boolean. */
+export const recentBuyersOn = (plan: Pick<CampaignPlan, "excludeRecentBuyers">): boolean => plan.excludeRecentBuyers ?? true;
+
+/** Whether any Meta app is on in the plan (by the channel the app belongs to): the exclusion is an ad-set targeting field, so it applies to every Meta placement. */
 function metaIsOn(plan: CampaignPlan): boolean {
-  return !plan.apps || activeApps(plan).some((k) => k === "instagram" || k === "facebook");
+  return !plan.apps || activeApps(plan).some((k) => settingsChannelForApp(k) === "meta");
 }
 
-/** The channels of the plan, by name, that cannot take a customer list yet (everything but Instagram and Facebook). */
+/** The channels of the plan, by name, that cannot take a customer list yet (everything that is not Meta, by the same channel rule). */
 function recentBuyerOthers(plan: CampaignPlan): string[] {
   if (!plan.apps) return [];
   return [...new Set(activeApps(plan).map((k) => settingsChannelForApp(k)).filter((c): c is NonNullable<typeof c> => c !== null && c !== "meta").map((c) => channelName(c)))];
@@ -369,7 +372,7 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
           </ul>
         ))}
         {moreLine && <p className="text-micro text-muted-foreground">{moreLine}</p>}
-        <PlanRow title="Leave out people who bought in the last 30 days" note={recentBuyersNote(plan.excludeRecentBuyers === true, recentBuyerOthers(plan), metaIsOn(plan))} action={<SwitchControl label="Leave out recent buyers" checked={plan.excludeRecentBuyers === true} disabled={startedAlready} onChange={(v) => update({ excludeRecentBuyers: v })} />} />
+        <PlanRow title="Leave out people who bought in the last 30 days" note={recentBuyersNote(recentBuyersOn(plan), recentBuyerOthers(plan), metaIsOn(plan))} action={<SwitchControl label="Leave out recent buyers" checked={recentBuyersOn(plan)} disabled={startedAlready} onChange={(v) => update({ excludeRecentBuyers: v })} />} />
         {startedAlready && <p className="text-micro text-muted-foreground">Start has already run for this plan.</p>}
         <p className="text-sm text-muted-foreground">One description, turned into each channel&rsquo;s own audience. Customer lists are used only for customers who agreed to marketing, and are scrambled before they leave Peakhour.</p>
       </div>
@@ -411,7 +414,7 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
               <span className="block">{app}{places && places.length > 0 ? ` · ${placesWords(places)}` : ""}</span>
               {c.preflight && c.preflight.decision !== "allow" && <span className="block">Policy check: {c.preflight.summary || (c.preflight.decision === "block" ? "This ad cannot run as written." : "Some wording needs a look before this ad runs.")}</span>}
               {c.preflight?.decision === "allow" && <span className="block">Passed the policy check.</span>}
-              {(c.policyChanges ?? []).map((p) => <span key={`${p.field}:${p.before}:${p.after}`} className="block">{p.sentence}</span>)}
+              {(c.policyChanges ?? []).map((p, i) => <span key={`${p.field}:${p.before}:${p.after}:${i}`} className="block">{p.sentence}</span>)}
               {bad.length > 0 && <span className="block">Does not fit: {bad.slice(0, 2).map((p) => `${p.label}, ${(p.issues[0] ?? "does not fit").toLowerCase()}`).join("; ")}.</span>}
             </>}
             action={c.preflight?.decision === "block" ? <StatusPill tone="crit">Blocked</StatusPill> : c.preflight && c.preflight.decision !== "allow" ? <StatusPill tone="high">Check</StatusPill> : bad.length > 0 ? <StatusPill tone="med">Check</StatusPill> : insights.isPending ? undefined : <StatusPill tone="ok">Approved</StatusPill>}

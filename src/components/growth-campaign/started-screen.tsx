@@ -117,7 +117,7 @@ export function StartedScreen({ id }: { id: string }) {
       {plan.result && <PlanResultCard result={plan.result} money={money} />}
       {plan.start && plan.start.channels.some((c) => c.state === "started" || c.state === "created_paused") && <PlanEventsCard id={plan.id} canSpend={canSpend} />}
       <div className="flex flex-wrap gap-2">
-        {plan.status !== "started" && plan.status !== "starting" && <Button asChild><Link href={planHref}>Back to the plan</Link></Button>}
+        {plan.status !== "started" && plan.status !== "starting" && plan.start?.outcome !== "in_progress" && <Button asChild><Link href={planHref}>Back to the plan</Link></Button>}
         <Button asChild variant={plan.status === "started" ? "default" : "outline"}><Link href="/dashboard/growth/campaigns">Back to Campaigns</Link></Button>
       </div>
       <ConfirmAction

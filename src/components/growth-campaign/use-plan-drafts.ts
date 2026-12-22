@@ -5,6 +5,7 @@ import { planApi, type CampaignPlan, type PlanDraftAnswer, type PlanDraftRequest
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
 import { CREDITS_KEY } from "@/hooks/use-credits";
 import { useAuth } from "@/providers/auth-provider";
+import { START_POLL_LIMIT_MS } from "@/lib/plan-started";
 
 /**
  * The plans saved on the server for the signed-in business (CA-1). The key carries the business, so switching business never shows another's plans.
@@ -36,7 +37,14 @@ export function useStartedPlans(): { plans: CampaignPlan[]; ready: boolean } {
 export const PLAN_POLL_MS = 3000;
 
 /** How long until a plan is read again: every few seconds while Start is running (the plan says `starting`, or its start record says `in_progress`), never otherwise. */
-export const planRefetchMs = (status: string | undefined, outcome?: string): number | false => (status === "starting" || outcome === "in_progress" ? PLAN_POLL_MS : false);
+export function planRefetchMs(status: string | undefined, outcome?: string, startedAt?: string, now: number = Date.now()): number | false {
+  // a final status ends it, whatever the record still says; and a Start that has run for ten minutes is not asked again (the page says it is taking longer, and a refresh checks)
+  if (status === "started" || status === "start_failed") return false;
+  if (status !== "starting" && outcome !== "in_progress") return false;
+  const at = startedAt ? Date.parse(startedAt) : NaN;
+  if (Number.isFinite(at) && now - at > START_POLL_LIMIT_MS) return false;
+  return PLAN_POLL_MS;
+}
 
 /** One plan by id; `error` is set for a plan that is not this business's (404) and for any failed read. */
 export function usePlan(id: string) {
@@ -48,7 +56,7 @@ export function usePlan(id: string) {
     enabled: !!businessId && !!id,
     staleTime: 0,
     retry: false,
-    refetchInterval: (q) => planRefetchMs(q.state.data?.status, q.state.data?.start?.outcome),
+    refetchInterval: (q) => planRefetchMs(q.state.data?.status, q.state.data?.start?.outcome, q.state.data?.start?.at),
   });
 }
 

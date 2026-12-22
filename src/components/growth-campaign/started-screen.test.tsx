@@ -76,12 +76,24 @@ describe("the started page", () => {
     expect(html).toContain("Pune had too few orders to say.");
     expect(html).not.toContain("added about");
   });
+  it("★round 7: a start whose record says in_progress has no Back to the plan link (the plan is locked), and says it is starting even before a channel has answered", () => {
+    const html = render({ ...base, status: "draft", start: { at: new Date().toISOString(), outcome: "in_progress", channels: [] } } as never);
+    expect(html).not.toContain("Back to the plan");
+    expect(html).toContain("Starting now");
+    expect(html).not.toContain("Nothing has been created");
+  });
   it("★asks again every few seconds only while Start is running", () => {
     expect(planRefetchMs("starting")).toBe(PLAN_POLL_MS);
     for (const st of ["started", "start_failed", "draft", undefined]) expect(planRefetchMs(st)).toBe(false);
     // the start record says it is still running while the plan's own status has not caught up
     expect(planRefetchMs("draft", "in_progress")).toBe(PLAN_POLL_MS);
     expect(planRefetchMs("started", "all_started")).toBe(false);
+    // ★a final status stops it even if the record still says in_progress; and ten minutes after Start began it stops (the page says so)
+    expect(planRefetchMs("started", "in_progress")).toBe(false);
+    expect(planRefetchMs("start_failed", "in_progress")).toBe(false);
+    const at = "2026-12-22T10:00:00Z";
+    expect(planRefetchMs("starting", "in_progress", at, Date.parse(at) + 9 * 60_000)).toBe(PLAN_POLL_MS);
+    expect(planRefetchMs("starting", "in_progress", at, Date.parse(at) + 11 * 60_000)).toBe(false);
   });
   it("shows who started it and the daily amount, and what happens next", () => {
     const html = render({ ...base, status: "started", startedByName: "Asha Rao", start: { at: "x", outcome: "all_started", channels: [{ channel: "meta", state: "started", campaignId: "c1" }] } });

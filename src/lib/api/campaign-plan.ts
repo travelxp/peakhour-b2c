@@ -123,7 +123,7 @@ export interface CampaignPlan {
   startedByName?: string;
   /** Hold out a region to measure what the ads caused. */
   holdout: boolean;
-  /** Leave out people who bought in the last 30 days. ABSENT READS AS OFF (an older plan keeps what it was built with); a new plan is created with true, and every save sends the boolean. Applied by Start only, for shoppers who agreed to marketing; today only Instagram and Facebook (Meta) take the customer list, and every other channel says so. */
+  /** Leave out people who bought in the last 30 days. The api's view always carries the boolean (an older plan reads false: it keeps what it was built with); a new plan has true, and a plan with no value yet sends none, so the api's default (on) stands. Applied by Start only, for shoppers who agreed to marketing; today only Instagram and Facebook (Meta) take the customer list, and every other channel says so. */
   excludeRecentBuyers?: boolean;
   overlap: OverlapChoice;
   /** Typed per-channel settings the merchant set, `channelSettings[channel][rowKey]`; the shape of a value is the row's `type` (channel-settings-spec.ts). */
@@ -264,7 +264,7 @@ export interface PlanStart {
   at: string;
   outcome: "in_progress" | "all_started" | "rolled_back" | "nothing_created";
   channels: PlanChannelResult[];
-  /** The recent-buyers exclusion, per channel; absent when the plan opted out or Start did not get that far. */
+  /** The recent-buyers exclusion, per channel. A plan that opted out gets an "off" row for every channel Start was asked about; absent only when Start did not get that far (or the plan is from before the field). */
   exclusions?: PlanExclusion[];
 }
 
@@ -720,8 +720,8 @@ export function planToBody(plan: CampaignPlan): PlanBody {
     stockGuard: plan.stockGuard,
     ...(plan.stockGuardDays !== undefined ? { stockGuardDays: plan.stockGuardDays } : {}),
     holdout: plan.holdout,
-    // ALWAYS THE BOOLEAN: a missing value means OFF (a plan built before the field keeps what it was built with), so the page says which it is on every save.
-    excludeRecentBuyers: plan.excludeRecentBuyers === true,
+    // ★SENT ONLY WHEN THE PLAN HAS A VALUE (the person's choice, or the api's own boolean): a draft the api made without the field is not turned OFF by a save, the api's default (on for a new plan) stands.
+    ...(plan.excludeRecentBuyers !== undefined ? { excludeRecentBuyers: plan.excludeRecentBuyers } : {}),
     overlap: plan.overlap,
     channelSettings: plan.channelSettings,
     productIds: plan.productIds,

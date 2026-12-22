@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, reviewWords, startedHeadline } from "./plan-started";
+import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, reviewWords, startStalled, startedHeadline } from "./plan-started";
 import type { PlanChannelResult } from "@/lib/api/campaign-plan";
 import { exclusionLines, nextWords } from "./plan-started";
 
@@ -147,5 +147,19 @@ describe("exclusionLines", () => {
   it("\u2605says nothing unless a channel started: a rollback or nothing-created start leaves exclusions out", () => {
     expect(exclusionLines({ start: { at: "x", outcome: "rolled_back" as const, channels: [ch({ channel: "meta", state: "rolled_back" })], exclusions: ex } })).toEqual([]);
     expect(exclusionLines({ start: { at: "x", outcome: "nothing_created" as const, channels: [], exclusions: ex } })).toEqual([]);
+  });
+});
+
+describe("round 7: a Start that is running", () => {
+  const T0 = Date.parse("2026-12-22T10:00:00Z");
+  it("★says Starting now BEFORE the empty-channels line (a running start has no channel yet), and after ten minutes says it is taking longer", () => {
+    const running = { status: "draft" as const, start: { at: "2026-12-22T10:00:00Z", outcome: "in_progress" as const, channels: [] } };
+    expect(startedHeadline(running, T0 + 60_000)).toContain("Starting now");
+    expect(startedHeadline(running, T0 + 60_000)).not.toContain("Nothing has been created");
+    expect(startedHeadline(running, T0 + 11 * 60_000)).toBe("Start is taking longer than expected. Refresh to check.");
+    expect(startedHeadline({ status: "starting" as const, start: running.start }, T0 + 11 * 60_000)).toBe("Start is taking longer than expected. Refresh to check.");
+    // a final status is never "taking longer"
+    expect(startStalled({ status: "started", start: { ...running.start, outcome: "in_progress" } }, T0 + 99 * 60_000)).toBe(false);
+    expect(startStalled({ status: "start_failed", start: { ...running.start, outcome: "in_progress" } }, T0 + 99 * 60_000)).toBe(false);
   });
 });

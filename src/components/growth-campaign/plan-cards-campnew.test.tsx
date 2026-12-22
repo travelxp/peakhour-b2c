@@ -269,16 +269,21 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     // ★a start record that says it is still running locks the switch even when the plan's own status has not caught up
     expect(switchLocked(html({ ...plan, status: "draft", start: { at: "x", outcome: "in_progress", channels: [] } }))).toBe(true);
   });
-  it("\u2605only the Instagram and Facebook apps count as able to take a customer list (a Messenger-only plan says nobody is left out)", () => {
+  it("\u2605every Meta app counts as able to take a customer list (the exclusion is an ad-set field, so a Messenger-only plan is covered); a plan with no Meta app says nobody is left out", () => {
     const html = (p: unknown) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={p as never} update={() => {}} /></QueryClientProvider>);
     const only = (key: string) => ({ ...plan, excludeRecentBuyers: true, apps: Object.fromEntries(Object.entries(plan.apps).map(([k, v]) => [k, { ...(v as object), on: k === key }])) });
-    expect(html(only("messenger"))).toContain("Nobody is left out");
+    expect(html(only("messenger"))).not.toContain("Nobody is left out");
     expect(html(only("facebook"))).not.toContain("Nobody is left out");
+    expect(html(only("google_search"))).toContain("Nobody is left out");
+    // and a Meta app that is not Instagram or Facebook is not named as one that cannot take a list
+    expect(html({ ...only("instagram"), apps: { ...only("instagram").apps, messenger: { ...(plan.apps.messenger as object), on: true } } })).not.toContain("Messenger cannot");
   });
-  it("\u2605a missing excludeRecentBuyers reads as OFF, and with no Instagram or Facebook on the note says nobody is left out", () => {
+  it("\u2605a plan with no excludeRecentBuyers value reads ON (a new plan's default), a saved false reads off, and with no Meta app on the note says nobody is left out", () => {
     const html = (p: unknown) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={p as never} update={() => {}} /></QueryClientProvider>);
     const { excludeRecentBuyers: _gone, ...bare } = { ...plan } as Record<string, unknown>;
-    expect(html(bare)).toContain("People who bought recently will see these ads too.");
+    expect(html(bare)).not.toContain("People who bought recently will see these ads too.");
+    expect(html(bare)).toContain("are left out");
+    expect(html({ ...plan, excludeRecentBuyers: false })).toContain("People who bought recently will see these ads too.");
     const noMeta = { ...plan, excludeRecentBuyers: true, apps: Object.fromEntries(Object.entries(plan.apps).map(([k, v]) => [k, { ...(v as object), on: k === "google_search" }])) };
     expect(html(noMeta)).toContain("Nobody is left out: none of this plan&#x27;s channels can take a customer list yet.");
   });

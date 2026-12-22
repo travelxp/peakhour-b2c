@@ -24,6 +24,18 @@ export function reviewWords(raw: string | undefined): string | undefined {
   }
 }
 
+/** How long the page keeps asking for a Start that is still running before it says it is taking longer than expected. */
+export const START_POLL_LIMIT_MS = 10 * 60_000;
+export const START_SLOW_LINE = "Start is taking longer than expected. Refresh to check.";
+
+/** True for a Start that is still running (`starting`, or its record says `in_progress`) and began more than ten minutes ago. A final status is never stalled. */
+export function startStalled(plan: Pick<CampaignPlan, "status" | "start">, now: number = Date.now()): boolean {
+  if (plan.status === "started" || plan.status === "start_failed") return false;
+  if (plan.status !== "starting" && plan.start?.outcome !== "in_progress") return false;
+  const at = plan.start?.at ? Date.parse(plan.start.at) : NaN;
+  return Number.isFinite(at) && now - at > START_POLL_LIMIT_MS;
+}
+
 /**
  * The channel's refusal line. Only a refusal the platform itself sent ("source: platform") is put in the platform's mouth: "Instagram and Facebook says: ...". Peakhour's own checks
  * (a missing ad, a limit, a declaration) are Peakhour's sentence as it stands, and a record with no source is read as Peakhour's. Undefined when the record has no message.
@@ -109,12 +121,13 @@ export function canRetryChannel(plan: Pick<CampaignPlan, "status">, c: Pick<Plan
  * The headline for what Start left, from the channels themselves: it never says "nothing is spending" while a channel is running (a retry can start one channel at a time).
  * With no channel record it says nothing was started.
  */
-export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">): string {
+export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">, now: number = Date.now()): string {
+  // ★A START THAT IS RUNNING SAYS SO BEFORE ANYTHING ELSE: its channels are empty until the first one answers, and "nothing has been created" would be wrong. After ten minutes the page stops asking and says so.
+  if (plan.status === "starting" || plan.start?.outcome === "in_progress") return startStalled(plan, now) ? START_SLOW_LINE : "Starting now. This page updates when each channel answers.";
   const ch = plan.start?.channels ?? [];
   const running = ch.filter((c) => c.state === "started");
   const wait = ch.filter((c) => c.state !== "started");
   if (ch.length === 0) return "Nothing has been created from this plan.";
-  if (plan.status === "starting") return "Starting now. This page updates when each channel answers.";
   if (wait.length === 0) return "Your campaign is created on every channel you chose.";
   const live = ch.some((c) => c.state === "rollback_failed");
   const names = (list: PlanChannelResult[]) => list.map((c) => CHANNEL_WORDS[c.channel]).join(" and ");

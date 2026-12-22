@@ -162,7 +162,7 @@ export function audienceLine(a: PlanAudienceRead): string {
 
 /**
  * The recent-buyers switch's words under "Who sees it". Before Start: which of the plan's channels cannot take a customer list, so the page says so up front; it never claims a count (the list is made at Start).
- * `others` are the plan's channel names other than Instagram and Facebook, which are the only channel that takes a customer list today.
+ * `others` are the plan's channel names other than Meta (Instagram, Facebook and Meta's other apps), the only channel that takes a customer list today.
  */
 export function recentBuyersNote(on: boolean, others: readonly string[], metaOn = true): string {
   if (!on) return "People who bought recently will see these ads too.";
