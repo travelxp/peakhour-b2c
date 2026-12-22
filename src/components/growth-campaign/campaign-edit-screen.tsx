@@ -166,7 +166,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
   // The business's zone is unknown until it is read: no day is shown from a guessed zone, and the Changes tab's times wait for it.
   const zone = useBusinessZoneOrUnknown();
-  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, startMoment: detail.current.startMoment, log: changesLog.data, more: changesLog.data?.more, known: changesLog.isSuccess && zone !== undefined, zone: zone ?? "UTC" });
+  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, startMoment: detail.current.startMoment, log: changesLog.data, more: changesLog.data?.more, modifiedAt: detail.modifiedAt, known: changesLog.isSuccess && zone !== undefined, zone: zone ?? "UTC" });
   const spentText = spentLine(detail.spent, detail.current.lifetimeBudget, money);
   const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data), [fromPlan, changesLog.data]);
   const targetingEdits = Object.fromEntries(Object.entries(extras).filter(([k]) => k.startsWith(TARGETING_PREFIX)).map(([k, e]) => [k.slice(TARGETING_PREFIX.length), e.to]));

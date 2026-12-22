@@ -1,6 +1,6 @@
 import { api, ApiError } from "@/lib/api";
 import type { SettingChangeBody } from "@/lib/campaign-edit";
-import { statusWord } from "@/lib/campaign-page-words";
+import { STATUS_SETTINGS, statusWord } from "@/lib/campaign-page-words";
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
 
 /**
@@ -40,7 +40,7 @@ export interface ChangeEntryValue {
   from?: unknown;
   to?: unknown;
   /** An action row: the ad, campaign or keyword it was about (its name when the api knew it). */
-  subject?: { kind: "ad" | "campaign" | "keyword"; id: string; name?: string };
+  subject?: { kind: "ad" | "ad_set" | "line_item" | "campaign" | "keyword"; id: string; name?: string };
 }
 /** The Changes list the api sent, with whether older changes exist than it sent. */
 export type ChangeList = ChangeEntry[] & { more?: boolean };
@@ -92,9 +92,6 @@ export function whoOf(e: Pick<ChangeEntry, "source" | "mine">): string {
 }
 
 /** A change's value in words. `format` words a number as money. */
-/** The settings whose values are a channel's own status word (ENABLED, DISABLE, PAUSED ...): shown in the merchant's word on every row, edit, undo or action alike. */
-const STATUS_SETTINGS = new Set(["campaignStatus", "adStatus", "keywordStatus"]);
-
 export function valueText(setting: string, v: unknown, format: (n: number) => string): string {
   if (STATUS_SETTINGS.has(setting) && typeof v === "string" && v) return statusWord(v) ?? v;
   if (v === undefined || v === null || v === "") return setting === "endDate" ? "Runs until stopped" : "Not set";

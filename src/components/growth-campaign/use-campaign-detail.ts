@@ -56,6 +56,8 @@ export interface CampaignDetail {
   /** The channel's own currency, or undefined when it did not report one (amounts then show without a symbol). */
   currency?: string;
   current: CampaignCurrent;
+  /** When the channel says the campaign last changed (Meta's updated_time), so the header shows a logged day only when no later change is possible. Channels that report none leave it out. */
+  modifiedAt?: string;
   spent?: number;
   /** Instagram and Facebook: every ad set of the campaign. Its ads are read by the Ads tab, per ad set, when opened. */
   adSets?: MetaAdSetRow[];
@@ -117,7 +119,7 @@ export async function loadMeta(id: string, account: string | undefined): Promise
     };
   });
   return {
-    channel: "meta", id, account: acct, adSetId: adSet?.id, adSets: adSetRows, ...(budgetOnAdSets ? { budgetOnAdSets: true as const } : {}), ...(adSetsTruncated ? { adSetsMore: true } : {}), ...(adAccount?.timezone ? { timezone: adAccount.timezone } : {}), name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency,
+    channel: "meta", id, account: acct, adSetId: adSet?.id, adSets: adSetRows, ...(budgetOnAdSets ? { budgetOnAdSets: true as const } : {}), ...(adSetsTruncated ? { adSetsMore: true } : {}), ...(adAccount?.timezone ? { timezone: adAccount.timezone } : {}), name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency, ...(c.updatedTime ? { modifiedAt: c.updatedTime } : {}),
     current: {
       name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(adSet?.startTime ?? c.startTime), endDate: day(adSet?.endTime ?? c.stopTime) ?? null,
       countries: geo, ageMin: adSet?.targeting?.age_min as number | undefined, ageMax: adSet?.targeting?.age_max as number | undefined,

@@ -22,6 +22,9 @@ export function dayWords(iso: string | undefined, zone: string, now: Date = new 
   }
 }
 
+/** The settings whose values are a channel's own status word (ENABLED, DISABLE, PAUSED ...): shown in the merchant's word on every row, edit, undo or action alike. */
+export const STATUS_SETTINGS = new Set(["campaignStatus", "adStatus", "adSetStatus", "lineItemStatus", "keywordStatus"]);
+
 /** A status the channel or the api reports, in the merchant's word ("ACTIVE", "enable", "paused" ...). */
 export function statusWord(raw: unknown): string | undefined {
   const k = typeof raw === "string" ? raw.toLowerCase() : "";
@@ -29,7 +32,9 @@ export function statusWord(raw: unknown): string | undefined {
   if (["active", "enabled", "enable", "status_enable", "campaign_status_enable", "adgroup_status_enable"].includes(k)) return "Running";
   if (["paused", "pause", "disable", "disabled", "campaign_paused", "adset_paused", "ad_paused", "status_disable", "campaign_status_disable", "adgroup_status_disable"].includes(k)) return "Paused";
   if (["removed", "deleted", "archived"].includes(k)) return "Removed";
-  if (["draft", "review"].includes(k)) return "Not started";
+  if (k === "draft") return "Not started";
+  // A campaign Peakhour sent for review (our own `review` status) is waiting on the channel, like Meta's in_process: it is not offered Resume.
+  if (k === "review") return "In review";
   if (k === "completed") return "Finished";
   // Meta's and LinkedIn's own words for a status that is neither running nor paused.
   const known: Record<string, string> = { in_process: "In review", pending_review: "In review", with_issues: "Has issues", disapproved: "Not approved", pending_billing_info: "Waiting for payment details", scheduled: "Scheduled", canceled: "Cancelled", cancelled: "Cancelled", ended: "Ended", draft_review: "Not started" };
@@ -72,6 +77,23 @@ export function canResume(status: unknown): boolean {
   return word === "Paused" || word === "Not started";
 }
 
+/** How far a logged entry may sit before the channel's own last-change time and still count as at least as new: our clock and the channel's are two clocks. */
+const CLOCK_ALLOWANCE_MS = 2 * 60_000;
+
+/** Whether the day of the newest logged change into the current status can be trusted (see `statusLine`). */
+function confirmed(loggedAt: string, args: { log?: readonly ChangeEntry[]; more?: boolean; modifiedAt?: string }): boolean {
+  const at = Date.parse(loggedAt);
+  const modified = args.modifiedAt ? Date.parse(args.modifiedAt) : Number.NaN;
+  if (!Number.isNaN(modified)) return !Number.isNaN(at) && at >= modified - CLOCK_ALLOWANCE_MS;
+  if (args.more) return false;
+  let statusChanges = 0;
+  for (const e of args.log ?? []) {
+    if ((e.kind !== "action" && e.kind !== "undo") || e.undone) continue;
+    statusChanges += e.changes.filter((c) => c.setting === "campaignStatus").length;
+  }
+  return statusChanges === 1;
+}
+
 /** Today as a calendar day in the business's zone ("2026-12-22"), to tell a start date still ahead from one already passed. */
 function todayIn(zone: string, now: Date): string | undefined {
   try {
@@ -82,19 +104,25 @@ function todayIn(zone: string, now: Date): string | undefined {
 }
 
 /**
- * The status line of the header: "paused 3 Dec" or "running since 20 Nov". The words come from `statusWord` of the campaign's own status, whatever the channel calls it. A day is
- * shown only when the log is COMPLETE (`more` false) and its newest status change is the one into the status the campaign has now; a log that has a pause or resume but a newer
- * unlogged change, or one cut short, gives just the word (never a guessed day, and no start date in its place). With no status change logged at all, a running campaign says
- * "running since <its start>" when the channel gave one that is not in the future.
+ * The status line of the header: "paused 3 Dec" or "running since 20 Nov". The words come from `statusWord` of the campaign's own status, whatever the channel calls it.
+ *
+ * ★A LOGGED DAY IS SHOWN ONLY WHEN IT CAN BE CONFIRMED. The log holds what people did through Peakhour; the manager's own pause or resume is not in it, and a day from an older entry
+ * would then be the wrong one. So the newest logged change into the status the campaign has now gives its day only when
+ *   - the channel reported when the campaign last changed (`modifiedAt`: Meta's updated_time) and the entry is at least that new (a small allowance for the two clocks), or
+ *   - the channel reports none (Google, TikTok's page read, X, LinkedIn) and that entry is the ONLY status change in a complete log (`more` false).
+ * Otherwise just the word: never a guessed day, and no start date in its place. `more` (the api holds older changes than it sent) only stops the start-date fallback below, because
+ * "no status change on this page" does not mean none ever happened. With no status change logged at all, a running campaign says "running since <its start>" when the channel
+ * gave one that is not in the future.
  */
-export function statusLine(args: { status: string; startDate?: string; /** A start that is a moment (X, TikTok, LinkedIn): kept whole and put on the business's day, never cut to a UTC date. */ startMoment?: string; log?: readonly ChangeEntry[]; /** The api holds older changes than it sent. */ more?: boolean; /** The log was read (not loading, not failed): a log that is not known says only the status word. */ known: boolean; zone: string; now?: Date }): string {
+export function statusLine(args: { status: string; startDate?: string; /** A start that is a moment (X, TikTok, LinkedIn): kept whole and put on the business's day, never cut to a UTC date. */ startMoment?: string; log?: readonly ChangeEntry[]; /** The api holds older changes than it sent. */ more?: boolean; /** When the channel says the campaign last changed (any change), as a moment: a logged day is shown only if the entry is at least this new. */ modifiedAt?: string; /** The log was read (not loading, not failed): a log that is not known says only the status word. */ known: boolean; zone: string; now?: Date }): string {
   const word = statusWord(args.status) ?? "";
   const text = word.toLowerCase();
   // A log that was not read (loading or failed) says nothing about the days.
   if (!args.known) return text;
   const newest = newestCampaignStatusEntry(args.log);
   const now = args.now ?? new Date();
-  const logged = dayWords(lastStatusChangeAt(args.log, args.status), args.zone, now);
+  const loggedAt = lastStatusChangeAt(args.log, args.status);
+  const logged = loggedAt !== undefined && confirmed(loggedAt, args) ? dayWords(loggedAt, args.zone, now) : undefined;
   if (word !== "Running") return logged ? `${text} ${logged}` : text;
   if (logged) return `running since ${logged}`;
   // The page holds only the newest changes: with older ones beyond it, "no status change here" does not mean none ever happened, so no start date is guessed.
@@ -148,11 +176,15 @@ export function actionRows(entry: Pick<ChangeEntry, "changes">, nameOf: (id: str
       const name = c.subject.name?.trim() || nameOf(c.subject.id);
       if (name) rows.push({ label: "Ad", value: name });
     }
+    if (c.subject?.kind === "ad_set" || c.subject?.kind === "line_item") {
+      const name = c.subject.name?.trim();
+      if (name) rows.push({ label: "Ad group", value: name });
+    }
     if (c.subject?.kind === "keyword") {
       const name = c.subject.name?.trim();
       if (name) rows.push({ label: "Keyword", value: name });
     }
-    if (c.setting === "adStatus" || c.setting === "campaignStatus" || c.setting === "keywordStatus") {
+    if (STATUS_SETTINGS.has(c.setting)) {
       const to = statusWord(c.to);
       const from = statusWord(c.from);
       if (to) rows.push({ label: "Status", value: from && from !== to ? `${from} to ${to}` : to });
