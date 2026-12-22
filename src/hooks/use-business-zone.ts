@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
@@ -24,11 +24,11 @@ export function useBusinessZoneOrUnknown(): string | undefined {
   });
   // ★UNKNOWN ONLY UNTIL THE ANSWER IS FINAL, AND NEVER AGAIN. The page must not guess a day and then flip it: while the first read is still being tried (a failed try that will be
   // retried counts as still being tried) the zone is unknown. It is settled once there is data, or the failure is final (isError), or the read is paused (the device is offline), or
-  // there is no business. A settled page never goes back to unknown (a refetch keeps the zone it had), so the ref remembers it.
-  const settled = useRef(false);
+  // there is no business. A settled page never goes back to unknown (a refetch keeps the zone it had), so state remembers it.
+  const [settled, setSettled] = useState(false);
   const final = !enabled || q.data !== undefined || q.isError || (q.isPending && q.fetchStatus === "paused");
-  if (final) settled.current = true;
-  if (!final && !settled.current) return undefined;
+  if (final && !settled) setSettled(true);
+  if (!final && !settled) return undefined;
   return (q.data ? teamZoneFrom(q.data.hoursTimeZone, q.data.businessTimeZone) : null) ?? teamTimeZone();
 }
 
