@@ -13,6 +13,7 @@ import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { intervalSuffix } from "@/lib/billing-terms";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * On-site payment overlay for native subscription checkout. The API's
@@ -134,7 +135,7 @@ function SummaryLine({ summary }: { summary: CheckoutSummary }) {
           {summary.credits ? (
             <span className="text-muted-foreground font-normal">
               {" "}
-              · {summary.credits.toLocaleString()} Peaks
+              · {fmtNum(summary.credits)} Peaks
             </span>
           ) : null}
         </span>

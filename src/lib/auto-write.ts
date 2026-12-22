@@ -7,6 +7,7 @@
  */
 import { formatDateLabel } from "@/lib/scheduler/format";
 import { parseCap, peaksWord } from "@/lib/wordpress-ai-images";
+import { fmtNum } from "@/lib/number-format";
 
 export { parseCap, peaksWord };
 
@@ -241,7 +242,7 @@ export function pauseLine(p: Pick<AutoWritePause, "since" | "skipped">, timeZone
 
 /** "Used this month: 450 of 5,000 Peaks." */
 export function usageLine(s: Pick<AutoWriteStatus, "usedPeaks" | "monthlyCapPeaks">): string | null {
-  return s.monthlyCapPeaks === null ? null : `Used this month: ${s.usedPeaks.toLocaleString("en-US")} of ${peaksWord(s.monthlyCapPeaks)}.`;
+  return s.monthlyCapPeaks === null ? null : `Used this month: ${fmtNum(s.usedPeaks)} of ${peaksWord(s.monthlyCapPeaks)}.`;
 }
 
 /** The one plain sentence in the confirmation: the job, the price, the limit, and that nothing posts without an OK. */

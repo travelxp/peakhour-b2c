@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 /**
  * X messages (Inbox lane I3g): the X panel's data and wording.
  * The api is `GET /v1/x/dm/status` (a 404 while the platform switch is off: the panel then renders NOTHING),
@@ -44,14 +45,14 @@ export function priceLine(price: number | null): string | null {
 }
 
 export const usageLine = (s: Pick<XDmStatus, "usedThisMonth" | "monthlyCap">): string =>
-  `${s.usedThisMonth.toLocaleString("en-US")} of ${s.monthlyCap.toLocaleString("en-US")} X messages used this month.`;
+  `${fmtNum(s.usedThisMonth)} of ${fmtNum(s.monthlyCap)} X messages used this month.`;
 
 /** The banner for a reached limit, naming the date it starts again. */
 export function capReachedLine(s: Pick<XDmStatus, "monthlyCap" | "resumesAt">): string {
   const at = s.resumesAt ? new Date(s.resumesAt) : null;
   // an unreadable date reads as the plain fallback, never "Invalid Date"
   const when = at && !Number.isNaN(at.getTime()) ? at.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "the start of next month";
-  return `You reached your limit of ${s.monthlyCap.toLocaleString("en-US")} X messages this month, so Peakhour has stopped reading them. It starts again on ${when}. Raise the limit to carry on now.`;
+  return `You reached your limit of ${fmtNum(s.monthlyCap)} X messages this month, so Peakhour has stopped reading them. It starts again on ${when}. Raise the limit to carry on now.`;
 }
 
 /** A whole number from 1 to 100,000, or null. */
@@ -63,7 +64,7 @@ export function parseCap(raw: string): number | null {
   return n >= X_DM_CAP_MIN && n <= X_DM_CAP_MAX ? n : null;
 }
 
-export const CAP_RANGE_ERROR = `Enter a whole number from ${X_DM_CAP_MIN} to ${X_DM_CAP_MAX.toLocaleString("en-US")}.`;
+export const CAP_RANGE_ERROR = `Enter a whole number from ${X_DM_CAP_MIN} to ${fmtNum(X_DM_CAP_MAX)}.`;
 
 export const REFRESH_FAILED = "Your change was saved, but this page could not refresh. Reload it to see the current state.";
 export const LOAD_FAILED = "X messages could not be loaded.";

@@ -33,8 +33,12 @@ import {
   meShouldRetry,
   primeMe,
   removeScopedQueries,
+  broadcastScopeChange,
+  listenScopeChange,
 } from "@/lib/auth-session";
 import { Button } from "@/components/ui/button";
+import { setNumberLocale } from "@/lib/number-format";
+import { numberLocaleForCountry } from "@/lib/locale";
 import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "@/lib/plan-stash";
 
 // Start /me as soon as this chunk is evaluated -- before React hydrates and
@@ -109,6 +113,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [data, me.isPending]
   );
   const isUnreachable = me.isError;
+  // ★Set DURING render, before any child formats a number (an effect would run after the first paint of every figure). See lib/number-format.ts.
+  setNumberLocale(data?.user?.preferences?.numberFormat || numberLocaleForCountry(data?.business?.country));
 
   // No session (signed out, expired, a 401, a failed refresh that left nothing): no unsaved plan edit may stay for the next person in this tab.
   const noSession = me.isSuccess && me.data === null; // an answer of "signed out", never a failed or pending load (an outage must not wipe the edits)
@@ -121,6 +127,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Errors land in the query state (isUnreachable), never thrown to callers.
     await refetch();
   }, [refetch]);
+  // Another tab switched org/business: drop what this tab cached under the old scope and re-read /me (no re-broadcast: no echo).
+  useEffect(
+    () =>
+      listenScopeChange(() => {
+        removeScopedQueries(queryClient);
+        void refetch();
+      }),
+    [queryClient, refetch],
+  );
   const retry = useCallback(() => {
     void refetch();
   }, [refetch]);
@@ -249,6 +264,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       autoResolveAttempted.current = false;
       await refreshUser();
       clearAllPlanStashes(); // again, after the page that was open has unmounted
+      broadcastScopeChange();
       if (opts?.announce) announceWorkspace({ orgId });
     },
     [refreshUser, queryClient, announceWorkspace]
@@ -272,6 +288,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       autoResolveAttempted.current = false;
       await refreshUser();
       clearAllPlanStashes();
+      broadcastScopeChange();
       if (opts?.announce) announceWorkspace({ businessId });
     },
     [refreshUser, queryClient, announceWorkspace]

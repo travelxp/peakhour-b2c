@@ -24,6 +24,8 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart";
+import { fmtNum } from "@/lib/number-format";
+
 interface ChartCard15Props {
   title?: string;
   description?: string;
@@ -110,7 +112,7 @@ const ChartCard15 = ({
                   formatter={(value) => {
                     const num = Number(value);
                     if (num === 0) return null;
-                    return `$${Math.abs(num).toLocaleString()}${num < 0 ? " (decrease)" : num > 0 ? " (increase)" : ""}`;
+                    return `$${fmtNum(Math.abs(num))}${num < 0 ? " (decrease)" : num > 0 ? " (increase)" : ""}`;
                   }}
                 />
               }

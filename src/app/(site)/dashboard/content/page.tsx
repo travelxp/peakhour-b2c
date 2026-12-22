@@ -23,6 +23,7 @@ import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type Con
 import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
 import { channelName } from "@/lib/channel-catalogue";
 import { moneyLabel, naFromApi, ordersLabel, salesTile } from "@/lib/content-results-view";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * Content home (template T1): what needs you, four totals, what Peakhour did, and the channels at full width.
@@ -110,7 +111,7 @@ function ContentHome() {
         ) : (
           <Tile label="Leads" na={results.data ? naFromApi(results.data.leadsReason) : results.isError ? "Couldn't read leads from posts" : "…"} source="LinkedIn forms and buying comments" />
         )}
-        <VisitsTile ga={ga.data} loading={ga.isPending} failed={ga.isError} locale={locale} />
+        <VisitsTile ga={ga.data} loading={ga.isPending} failed={ga.isError} />
         {stillLoading ? (
           <Tile label="Views" value="…" source="channels that report views" />
         ) : views.now === null ? (
@@ -138,12 +139,12 @@ function ContentHome() {
 }
 
 /** Site visits from posts: Google Analytics' Organic Social sessions. A reason only when Google Analytics is not connected or could not be read. */
-function VisitsTile({ ga, loading, failed, locale }: { ga: AnalyticsInsightsResponse | undefined; loading: boolean; failed: boolean; locale?: string }) {
+function VisitsTile({ ga, loading, failed }: { ga: AnalyticsInsightsResponse | undefined; loading: boolean; failed: boolean }) {
   const source = "Organic social visits in Google Analytics";
   if (loading) return <Tile label="Site visits" value="…" source={source} />;
   const v = postVisits(ga, failed);
   if ("na" in v) return <Tile label="Site visits" na={v.na} source={source} />;
-  return <Tile label="Site visits" value={v.value.toLocaleString(locale)} source={`${source} · ${ga?.period ?? "its own period"}`} />;
+  return <Tile label="Site visits" value={fmtNum(v.value)} source={`${source} · ${ga?.period ?? "its own period"}`} />;
 }
 
 function ChannelTile({ channelKey, row, sales, health }: { channelKey: ContentChannelKey; row?: ChannelNumbers; sales?: { money: readonly { amount: string; currency: string }[]; orders: number }; health: ChannelHealth }) {

@@ -8,6 +8,7 @@
  */
 
 import type { PostFormat, PostIdeaKind } from "@/lib/api/creative";
+import { fmtNum } from "@/lib/number-format";
 
 export const STUDIO_COPY = {
   /** The page title. The nav label, tab names and description live in nav-copy.ts, the one place the navigation is named. */
@@ -600,17 +601,17 @@ export const STUDIO_COPY = {
     bulk: {
       select: "Select",
       done: "Done selecting",
-      selected: (n: number) => (n === 1 ? "1 selected" : `${n.toLocaleString()} selected`),
+      selected: (n: number) => (n === 1 ? "1 selected" : `${fmtNum(n)} selected`),
       selectLabel: (title: string) => `Select: ${title}`,
       deleteSelected: "Delete selected",
       archiveSelected: "Put away selected",
       clear: "Clear selection",
-      deleteTitle: (n: number) => (n === 1 ? "Delete 1 post?" : `Delete ${n.toLocaleString()} posts?`),
-      archiveTitle: (n: number) => (n === 1 ? "Put away 1 post?" : `Put away ${n.toLocaleString()} posts?`),
+      deleteTitle: (n: number) => (n === 1 ? "Delete 1 post?" : `Delete ${fmtNum(n)} posts?`),
+      archiveTitle: (n: number) => (n === 1 ? "Put away 1 post?" : `Put away ${fmtNum(n)} posts?`),
       deleteBody: "They leave your Library and any pictures go to your Drive's trash. Pictures that a scheduled or posted post uses stay where they are.",
       archiveBody: "They move to Archived. Their pictures stay.",
       archiveConfirm: "Put away",
-      result: (done: number, skipped: number) => (skipped === 0 ? (done === 1 ? "Done: 1 post." : `Done: ${done.toLocaleString()} posts.`) : `Done: ${done.toLocaleString()}. Left as they were: ${skipped.toLocaleString()}.`),
+      result: (done: number, skipped: number) => (skipped === 0 ? (done === 1 ? "Done: 1 post." : `Done: ${fmtNum(done)} posts.`) : `Done: ${fmtNum(done)}. Left as they were: ${fmtNum(skipped)}.`),
       failed: "We couldn't do that. Nothing was changed.",
     },
     untitled: "Untitled post",
@@ -631,7 +632,7 @@ export const STUDIO_COPY = {
       missing: "We can't make that file yet. Try again in a moment.",
     },
     pastEnd: "There is nothing on this page. Go back to see your posts.",
-    total: (n: number) => (n === 1 ? "1 post" : `${n.toLocaleString()} posts`),
+    total: (n: number) => (n === 1 ? "1 post" : `${fmtNum(n)} posts`),
     pageOf: (page: number, pages: number) => `Page ${page} of ${pages}`,
     previous: "Previous page",
     next: "Next page",
@@ -648,7 +649,7 @@ export const STUDIO_COPY = {
       description: "Your store photos are added here automatically. You can also upload your own.",
       action: "Upload a photo",
     },
-    photoCount: (n: number) => (n === 1 ? "1 photo" : `${n.toLocaleString()} photos`),
+    photoCount: (n: number) => (n === 1 ? "1 photo" : `${fmtNum(n)} photos`),
     photoAlt: (title: string) => `Photo of ${title}`,
     photoFallbackTitle: "Product",
     noPhotosYet: "No photos yet",
@@ -728,27 +729,27 @@ export const STUDIO_COPY = {
     trendsTitle: "Is it getting better?",
     trendsError: "We couldn't read how it is doing for these dates. Pick other dates or try again.",
     trendsNeed: (n: number) => `Needs about ${n} posts to show a trend.`,
-    trendsPosts: (n: number) => (n === 1 ? "1 approved post so far." : `${n.toLocaleString()} approved posts so far.`),
-    trendsReady: (n: number) => `Based on ${n.toLocaleString()} approved posts.`,
+    trendsPosts: (n: number) => (n === 1 ? "1 approved post so far." : `${fmtNum(n)} approved posts so far.`),
+    trendsReady: (n: number) => `Based on ${fmtNum(n)} approved posts.`,
     trendsBuilding: "Still comparing with your first month. Each part needs a few approved posts of its own.",
     trendTitles: { liked_first_try: "Liked on the first try", changes_per_post: "Changes per approved post", peaks_per_post: "Peaks per approved post" },
     // Peaks are shown to the nearest 5, like every Peaks figure.
-    trendValue: (unit: "percent" | "count" | "peaks", n: number) => (unit === "percent" ? `${n}%` : unit === "peaks" ? `${(Math.round(n / 5) * 5).toLocaleString()} Peaks` : n.toLocaleString(undefined, { maximumFractionDigits: 1 })),
+    trendValue: (unit: "percent" | "count" | "peaks", n: number) => (unit === "percent" ? `${n}%` : unit === "peaks" ? `${fmtNum((Math.round(n / 5) * 5))} Peaks` : fmtNum(n, { maximumFractionDigits: 1 })),
     // The window mode (GROWTHW): the picked window against the window of the same length before it.
     trendsSubtitle: (days: number, custom: boolean) => (custom ? `these ${days} days vs the ${days} before` : `last ${days} days vs the ${days} before`),
     trendsStillComparing: (days: number) => `Still comparing with the ${days} days before. Each window needs a few approved posts of its own.`,
     trendSource: { liked_first_try: "posts where you hearted a preview from the first batch", changes_per_post: "\u201cmake more like this\u201d and edits before the final", peaks_per_post: "previews plus the final" } as const,
-    trendWindowEvidence: (now: number, before: number) => `${now.toLocaleString()} ${now === 1 ? "post" : "posts"} in this window, ${before.toLocaleString()} in the one before`,
+    trendWindowEvidence: (now: number, before: number) => `${fmtNum(now)} ${now === 1 ? "post" : "posts"} in this window, ${fmtNum(before)} in the one before`,
     trendWindowSummary: (title: string, now: string, before: string) => `${title}: ${now} in this window, ${before} in the window before`,
     // "14 more in every 100": the share rose by 14 of every 100 posts (the Bible has no "points").
-    trendPoints: (n: number) => `${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${n < 0 ? "fewer" : "more"} in every 100`,
+    trendPoints: (n: number) => `${fmtNum(Math.abs(n), { maximumFractionDigits: 1 })} ${n < 0 ? "fewer" : "more"} in every 100`,
     trendFrom: (from: string) => `from ${from}`,
     trendFewerBetter: ", fewer is better",
     trendSummary: (title: string, now: string, first: string) => `${title}: ${now} now, ${first} in your first month`,
     trendFirst: (first: string) => `${first} in your first month`,
-    trendEvidence: (now: number, first: number) => `Based on ${now.toLocaleString()} recent ${now === 1 ? "post" : "posts"} and ${first.toLocaleString()} from your first month.`,
+    trendEvidence: (now: number, first: number) => `Based on ${fmtNum(now)} recent ${now === 1 ? "post" : "posts"} and ${fmtNum(first)} from your first month.`,
     trendDirection: { better: "Better than your first month", worse: "Not better than your first month yet", same: "The same as your first month" },
-    shownOf: (shown: number, total: number) => `Showing ${shown.toLocaleString()} of ${total.toLocaleString()}`,
+    shownOf: (shown: number, total: number) => `Showing ${fmtNum(shown)} of ${fmtNum(total)}`,
     moreLines: "Show more",
     loadingMoreLines: "Loading more",
     moreLinesFailed: "We couldn't load more. Try again.",

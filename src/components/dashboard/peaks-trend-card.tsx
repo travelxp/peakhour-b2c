@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TrendChart } from "@/components/viz/trend-chart-lazy";
 import { useCreditsHistory } from "@/hooks/use-credits";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * Peaks spent, last 30 days.
@@ -61,14 +62,14 @@ export function PeaksTrendCard({ className }: { className?: string }) {
           <CardTitle className="text-base font-semibold">Peaks spent</CardTitle>
           <span className="text-xs text-muted-foreground">
             <span className="font-mono font-semibold tabular-nums text-foreground">
-              {total.toLocaleString()}
+              {fmtNum(total)}
             </span>{" "}
             in 30 days
             {spentToday > 0 && (
               <>
                 {" · "}
                 <span className="font-mono font-semibold tabular-nums text-foreground">
-                  {spentToday.toLocaleString()}
+                  {fmtNum(spentToday)}
                 </span>{" "}
                 today
               </>

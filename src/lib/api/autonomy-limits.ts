@@ -10,6 +10,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
+import { fmtNum } from "@/lib/number-format";
 
 export type BudgetAgent = "pricing" | "merchandising" | "inbox";
 
@@ -49,7 +50,7 @@ export function parseMoneyLimit(raw: string): { ok: true; value: number | null }
   if (t === "") return { ok: true, value: null };
   if (!/^\d+(\.\d{1,2})?$/.test(t)) return { ok: false, message: "Enter an amount like 500 or 500.50, or leave it empty for no limit." };
   const n = Number(t);
-  if (n < 0.01 || n > MONEY_MAX) return { ok: false, message: `Enter an amount from 0.01 to ${MONEY_MAX.toLocaleString("en-US")}, or leave it empty for no limit.` };
+  if (n < 0.01 || n > MONEY_MAX) return { ok: false, message: `Enter an amount from 0.01 to ${fmtNum(MONEY_MAX)}, or leave it empty for no limit.` };
   return { ok: true, value: n };
 }
 
@@ -59,7 +60,7 @@ export function parsePeaksBudget(raw: string): { ok: true; value: number | null 
   if (t === "") return { ok: true, value: null };
   if (!/^\d+$/.test(t)) return { ok: false, message: "Enter a whole number of Peaks, like 2000, or leave it empty for no limit." };
   const n = Number(t);
-  if (n < 1 || n > BUDGET_MAX) return { ok: false, message: `Enter a number from 1 to ${BUDGET_MAX.toLocaleString("en-US")}, or leave it empty for no limit.` };
+  if (n < 1 || n > BUDGET_MAX) return { ok: false, message: `Enter a number from 1 to ${fmtNum(BUDGET_MAX)}, or leave it empty for no limit.` };
   return { ok: true, value: n };
 }
 
@@ -76,8 +77,8 @@ export function parseRuleLines(raw: string, max: number, lineMax: number): { ok:
 /** The sentence for an agent budget: what is used, or that there is no limit. */
 export function budgetStatus(b: AgentBudgetView): string {
   if (b.budget === null) return "No limit. It can use any of your Peaks.";
-  const used = Math.round(b.used ?? 0).toLocaleString("en-US");
-  const cap = b.budget.toLocaleString("en-US");
+  const used = fmtNum(Math.round(b.used ?? 0));
+  const cap = fmtNum(b.budget);
   return b.reached ? `It has used ${used} of ${cap} Peaks this month, so it has stopped. It starts again next month, or when you raise the limit.` : `It has used ${used} of ${cap} Peaks this month.`;
 }
 

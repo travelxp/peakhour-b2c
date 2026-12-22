@@ -53,6 +53,7 @@ import { XEngagementTiles, useXAnalytics } from "./x-overview-tiles";
 import { MetaAdSetSettings } from "./meta-adset-settings";
 import { AD_SET_LEVEL_EXTRAS, adSetExtraKey, adSetOfExtraKey, adSetsBudgetWords, afterLanded, reviewAdSets, type AdSetEdits } from "./meta-adset-edit";
 import { LinkedInAudienceCard, LinkedInCampaignNotice, LinkedInOverviewExtras, LinkedInStatusActions } from "./linkedin-campaign-parts";
+import { fmtNum } from "@/lib/number-format";
 
 function moneyIn(currency: string | undefined) {
   // Unknown currency: the number alone, never a guessed symbol.
@@ -369,13 +370,13 @@ function Overview({ detail, money, plan }: { detail: CampaignDetail; money: (n: 
       <div className="flex items-center justify-end gap-2">{source && <span className="mr-auto text-micro text-muted-foreground" data-slot="overview-source">{source}</span>}<WindowPicker /></div>
       <TileGrid>
         <Tile label="Ad spend" value={spend !== undefined ? fmt(spend) : undefined} na={spend === undefined ? why("Spend") : undefined} source={w.label} />
-        <Tile label="Impressions" value={impressions?.toLocaleString()} na={impressions === undefined ? why("Impressions") : undefined} />
-        <Tile label="Clicks" value={clicks?.toLocaleString()} na={clicks === undefined ? why("Clicks") : undefined} />
+        <Tile label="Impressions" value={impressions === undefined ? undefined : fmtNum(impressions)} na={impressions === undefined ? why("Impressions") : undefined} />
+        <Tile label="Clicks" value={clicks === undefined ? undefined : fmtNum(clicks)} na={clicks === undefined ? why("Clicks") : undefined} />
         <Tile label="Click rate" value={t?.ctr !== undefined ? `${(t.ctr * 100).toFixed(2)}%` : m?.ctr !== undefined ? `${m.ctr.toFixed(2)}%` : undefined} na={t?.ctr === undefined && m?.ctr === undefined ? why("Click rate") : undefined} />
         <Tile label="Cost per click" value={t?.cpc !== undefined ? fmt(t.cpc) : m?.cpc !== undefined ? fmt(m.cpc) : undefined} na={t?.cpc === undefined && m?.cpc === undefined ? why("Cost per click") : undefined} />
-        <Tile label="Results" value={t?.conversions !== undefined ? t.conversions.toLocaleString() : m?.results?.toLocaleString()} na={t?.conversions === undefined && m?.results === undefined ? (t ? `${CHANNEL_WORDS[detail.channel]} does not report results for this campaign` : why("Results")) : undefined}  source={resultsSource}/>
+        <Tile label="Results" value={t?.conversions !== undefined ? fmtNum(t.conversions) : m?.results === undefined ? undefined : fmtNum(m.results)} na={t?.conversions === undefined && m?.results === undefined ? (t ? `${CHANNEL_WORDS[detail.channel]} does not report results for this campaign` : why("Results")) : undefined}  source={resultsSource}/>
         <Tile label="Cost per result" value={costPerResult !== undefined ? fmt(costPerResult) : undefined} na={costPerResult === undefined ? (t || m ? "Needs results to work out" : why("Cost per result")) : undefined}  source={resultsSource}/>
-        {detail.channel === "meta" && <Tile label="Reach" value={m?.reach?.toLocaleString()} na={m?.reach === undefined ? (live.isPending ? "Loading" : live.isError ? "Reach could not be read just now" : "Meta did not report reach for this window") : undefined} source="Meta, read just now" />}
+        {detail.channel === "meta" && <Tile label="Reach" value={m?.reach === undefined ? undefined : fmtNum(m.reach)} na={m?.reach === undefined ? (live.isPending ? "Loading" : live.isError ? "Reach could not be read just now" : "Meta did not report reach for this window") : undefined} source="Meta, read just now" />}
         {detail.channel === "meta" && <Tile label="Frequency" value={frequency !== undefined ? frequency.toFixed(2) : undefined} na={frequency === undefined ? (live.isPending ? "Loading" : "Needs reach to work out") : undefined} source="Impressions per person reached" />}
         {detail.channel === "x" && <XEngagementTiles read={xRead} money={fmt} windowLabel={w.label} />}
         <Tile label="Budget" value={detail.budgetOnAdSets ? adSetsBudgetWords(detail.adSets ?? [], money) : detail.current.dailyBudget !== undefined ? `${money(detail.current.dailyBudget)} a day` : detail.current.lifetimeBudget !== undefined ? `${money(detail.current.lifetimeBudget)} in all` : undefined} na={!detail.budgetOnAdSets && detail.current.dailyBudget === undefined && detail.current.lifetimeBudget === undefined ? "The channel reported no budget" : undefined} />

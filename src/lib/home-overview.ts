@@ -9,6 +9,7 @@ import { capabilitySwitchedOff, flattenMetaIntegration, META_VIRTUAL_CARDS, isMe
 import { minorToMajor } from "@/lib/money";
 import { waitingFor, type NeedsYouGroup, type NeedsYouItem, type Pillar } from "@/hooks/use-needs-you";
 import type { NeedsYouRow } from "@/components/console/needs-you-list";
+import { fmtNum } from "@/lib/number-format";
 
 // ── Connected accounts ─────────────────────────────────────
 
@@ -121,7 +122,7 @@ export function formatStoreMoney(minor: number, currency: string, locale?: strin
   try {
     return new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: major % 1 === 0 ? 0 : 2 }).format(major);
   } catch {
-    return `${major.toLocaleString(locale)} ${currency}`;
+    return `${fmtNum(major)} ${currency}`;
   }
 }
 

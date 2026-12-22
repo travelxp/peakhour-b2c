@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Brain, Zap, Clock, AlertTriangle, Activity, type LucideIcon } from "lucide-react";
+import { fmtNum } from "@/lib/number-format";
 
 interface UsageSummary {
   period: { days: number; since: string };
@@ -98,7 +99,7 @@ export default function AiUsagePage() {
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <KpiCard icon={Zap} label="Total Calls" value={totals?.totalCalls?.toLocaleString() || "0"} />
+          <KpiCard icon={Zap} label="Total Calls" value={fmtNum(totals?.totalCalls ?? 0)} />
           <KpiCard icon={Brain} label="Total Tokens" value={formatTokens(totals?.totalTokens || 0)} sub={`${formatTokens(totals?.totalInputTokens || 0)} in / ${formatTokens(totals?.totalOutputTokens || 0)} out`} />
           <KpiCard icon={Clock} label="Avg Duration" value={formatMs(totals?.avgDuration || 0)} />
           <KpiCard icon={AlertTriangle} label="Error Rate" value={`${errorRate}%`} sub={`${totals?.errorCount || 0} errors`} variant={Number(errorRate) > 5 ? "destructive" : "default"} />
@@ -129,7 +130,7 @@ export default function AiUsagePage() {
                     <TableCell className="font-medium">
                       <Badge variant="outline" className="text-xs">{row.useCase}</Badge>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{row.calls.toLocaleString()}</TableCell>
+                    <TableCell className="text-right tabular-nums">{fmtNum(row.calls)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatTokens(row.totalTokens)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatMs(row.avgDuration)}</TableCell>
                     <TableCell className="text-right tabular-nums">{row.errors || "—"}</TableCell>
@@ -162,7 +163,7 @@ export default function AiUsagePage() {
                 {data?.byModel?.map((row) => (
                   <TableRow key={row.modelId}>
                     <TableCell className="font-mono text-xs">{row.modelId}</TableCell>
-                    <TableCell className="text-right tabular-nums">{row.calls.toLocaleString()}</TableCell>
+                    <TableCell className="text-right tabular-nums">{fmtNum(row.calls)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatTokens(row.inputTokens)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatTokens(row.outputTokens)}</TableCell>
                   </TableRow>
@@ -198,7 +199,7 @@ export default function AiUsagePage() {
                   <TableCell>
                     <Badge variant="secondary" className="text-xs capitalize">{row.plan || "none"}</Badge>
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{row.calls.toLocaleString()}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtNum(row.calls)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatTokens(row.totalTokens)}</TableCell>
                 </TableRow>
               )) || (
@@ -232,7 +233,7 @@ export default function AiUsagePage() {
                 {data.byDay.slice(-14).map((row) => (
                   <TableRow key={row.date}>
                     <TableCell className="tabular-nums">{row.date}</TableCell>
-                    <TableCell className="text-right tabular-nums">{row.calls.toLocaleString()}</TableCell>
+                    <TableCell className="text-right tabular-nums">{fmtNum(row.calls)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatTokens(row.totalTokens)}</TableCell>
                     <TableCell className="text-right tabular-nums">{row.errors || "—"}</TableCell>
                   </TableRow>

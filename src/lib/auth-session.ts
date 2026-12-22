@@ -110,3 +110,54 @@ export function cancelScopedQueries(qc: QueryClient): Promise<void> {
 export function removeScopedQueries(qc: QueryClient): void {
   qc.removeQueries({ predicate: notMe });
 }
+
+// ── Cross-tab scope change (A1-21) ─────────────────────────────────────────
+// ★The business lives in the shared cookie/JWT, so a switch in tab A changes what tab B's NEXT request is scoped to while tab B still
+// shows the old business name (`me` is trusted for minutes) and files the answers under keys that name no business. The switching tab
+// therefore tells the others; each drops its scoped queries and refetches /me. The receiver never re-posts (no echo loop).
+
+export const SCOPE_CHANNEL = "peakhour:scope-change";
+const SCOPE_STORAGE_KEY = "peakhour:scope-change";
+
+/** A random id per tab, so a tab can tell its own message from another's (the `storage` fallback never fires in the writer, BroadcastChannel never delivers to the poster, this is belt and braces). */
+const TAB_ID = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random());
+
+/** Tell the other tabs this one switched org or business. Best-effort: a browser with neither mechanism just keeps the old behaviour. */
+export function broadcastScopeChange(): void {
+  const msg = JSON.stringify({ tab: TAB_ID, at: Date.now() });
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      const ch = new BroadcastChannel(SCOPE_CHANNEL);
+      ch.postMessage(msg);
+      ch.close();
+      return;
+    }
+    if (typeof localStorage !== "undefined") localStorage.setItem(SCOPE_STORAGE_KEY, msg); // fires `storage` in the OTHER tabs only
+  } catch {
+    /* private mode / quota: nothing to tell */
+  }
+}
+
+/** Listen for another tab's switch; `onChange` runs for foreign messages only. Returns the unsubscribe. */
+export function listenScopeChange(onChange: () => void): () => void {
+  const foreign = (raw: unknown): boolean => {
+    try {
+      return JSON.parse(String(raw)).tab !== TAB_ID;
+    } catch {
+      return false;
+    }
+  };
+  if (typeof BroadcastChannel !== "undefined") {
+    const ch = new BroadcastChannel(SCOPE_CHANNEL);
+    ch.onmessage = (e: MessageEvent) => {
+      if (foreign(e.data)) onChange();
+    };
+    return () => ch.close();
+  }
+  if (typeof window === "undefined") return () => {};
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === SCOPE_STORAGE_KEY && e.newValue && foreign(e.newValue)) onChange();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}

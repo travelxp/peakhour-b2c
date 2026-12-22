@@ -21,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { fmtNum } from "@/lib/number-format";
 
 const SOURCE_LABELS: Record<string, string> = {
   ai_generated: "AI generated",
@@ -99,7 +100,7 @@ function Dashboard({ data }: { data: StorageIntelligence }) {
           icon={HardDrive}
           label="Total stored"
           value={gbStr(data.totals.totalGb)}
-          sub={`${data.totals.fileCount.toLocaleString()} assets · ${data.totals.orgCount} orgs`}
+          sub={`${fmtNum(data.totals.fileCount)} assets · ${data.totals.orgCount} orgs`}
         />
         <Kpi
           icon={DollarSign}
@@ -110,7 +111,7 @@ function Dashboard({ data }: { data: StorageIntelligence }) {
         <Kpi
           icon={TrendingUp}
           label="Pack revenue"
-          value={`${(data.pnl.latestPackRevenuePeaks ?? 0).toLocaleString("en-US")} Peaks`}
+          value={`${fmtNum((data.pnl.latestPackRevenuePeaks ?? 0))} Peaks`}
           sub={
             data.pnl.packRevenuePeriod
               ? `about ${usd(data.pnl.latestPackRevenueUsdAtListPrice)} at the $${data.pnl.peakValueUsd}/Peak list price · ${data.pnl.packRevenuePeriod}${data.pnl.packRevenuePartialMonth ? " so far (month not closed)" : ""}`
@@ -141,7 +142,7 @@ function Dashboard({ data }: { data: StorageIntelligence }) {
                 <ProportionRow
                   key={s.source}
                   label={SOURCE_LABELS[s.source] ?? s.source}
-                  right={`${gbStr(s.gb)} · ${s.count.toLocaleString()}`}
+                  right={`${gbStr(s.gb)} · ${fmtNum(s.count)}`}
                   value={(s.bytes / maxSourceBytes) * 100}
                 />
               ))
@@ -193,7 +194,7 @@ function Dashboard({ data }: { data: StorageIntelligence }) {
                     <Badge variant="secondary" className="capitalize">{t.plan}</Badge>
                   </TableCell>
                   <TableCell className="text-right">{gbStr(t.gb)}</TableCell>
-                  <TableCell className="text-right">{t.fileCount.toLocaleString()}</TableCell>
+                  <TableCell className="text-right">{fmtNum(t.fileCount)}</TableCell>
                   <TableCell className="text-right text-muted-foreground">
                     {typeof t.storageOverrideGb === "number" ? `${t.storageOverrideGb} GB` : "—"}
                   </TableCell>
@@ -228,7 +229,7 @@ function Dashboard({ data }: { data: StorageIntelligence }) {
                 <div key={r.kind} className="flex items-center justify-between text-sm">
                   <span>{RECLAIM_LABELS[r.kind] ?? r.kind}</span>
                   <span className="text-muted-foreground">
-                    {gbStr(r.gb)} · {r.count.toLocaleString()} assets
+                    {gbStr(r.gb)} · {fmtNum(r.count)} assets
                   </span>
                 </div>
               ))

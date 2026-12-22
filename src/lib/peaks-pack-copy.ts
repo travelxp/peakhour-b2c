@@ -1,4 +1,5 @@
 import type { PackBlockedReason, PeaksPack } from "@/hooks/use-peaks-packs";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * What the Peaks page says when a pack can't be bought. Moved out of the page
@@ -120,7 +121,7 @@ export function packRefusalShownAsIs(code: string): boolean {
  * (`used <= cap`): past that the window is overdrawn, the new pack first covers what was already used, and "from X to X + pack" would be a number the balance never shows.
  */
 export function buyConfirmCopy(pack: { credits: number }, price: string, balance: { remaining: number; used: number; cap: number } | undefined): { title: string; what: string; confirm: string } {
-  const n = (v: number) => v.toLocaleString("en-US");
+  const n = (v: number) => fmtNum(v);
   const says = balance !== undefined && balance.used <= balance.cap;
   return {
     title: `Buy ${n(pack.credits)} Peaks for ${price}?`,

@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 /**
  * The support results page (Inbox CSAT and support analytics, I3c): what the page says about the numbers the API computes.
  *
@@ -164,7 +165,7 @@ export function formatMoney(value: number, currency: string): string {
   try {
     return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
   } catch {
-    return `${currency} ${value.toLocaleString()}`;
+    return `${currency} ${fmtNum(value)}`;
   }
 }
 
@@ -172,9 +173,9 @@ export function formatMoney(value: number, currency: string): string {
 export function revenueHeadline(r: ChatRevenue): { value: string; note: string } {
   const estimate = "Orders that included items from the assistant's chats. Shoppers might have bought them anyway, so this is an estimate.";
   if (r.orders === 0) return { value: "No orders yet", note: "No order has come through a chat in this range." };
-  if (r.truncated) return { value: `${r.orders.toLocaleString()} orders`, note: "There were too many orders to add up in one go, so no total is shown." };
-  if (r.mixedCurrency) return { value: `${r.orders.toLocaleString()} orders`, note: "These orders are in more than one currency, so no total is shown." };
-  if (r.value === null || r.currency === null) return { value: `${r.orders.toLocaleString()} orders`, note: "Some items had no usable price, so no total is shown." };
+  if (r.truncated) return { value: `${fmtNum(r.orders)} orders`, note: "There were too many orders to add up in one go, so no total is shown." };
+  if (r.mixedCurrency) return { value: `${fmtNum(r.orders)} orders`, note: "These orders are in more than one currency, so no total is shown." };
+  if (r.value === null || r.currency === null) return { value: `${fmtNum(r.orders)} orders`, note: "Some items had no usable price, so no total is shown." };
   return { value: formatMoney(r.value, r.currency), note: estimate };
 }
 
@@ -194,18 +195,18 @@ export function targetTile(m: SupportMetrics): { label: string; value: string | 
   if (!t) return null;
   const label = `First replies within your ${formatTarget(t.minutes)} target`;
   if (t.of === 0 || t.share === null) return { label, value: null, na: "No conversation handed over in this range has settled yet.", source: null };
-  return { label, value: formatPercent(t.share), na: null, source: `${t.within.toLocaleString()} of ${t.of.toLocaleString()} handed-over conversations` };
+  return { label, value: formatPercent(t.share), na: null, source: `${fmtNum(t.within)} of ${fmtNum(t.of)} handed-over conversations` };
 }
 
 /** A person's "x of y" within the target, or "None yet". */
 export function personTarget(p: { firstReplyTarget?: TargetAttainment | null }): string {
   const t = p.firstReplyTarget;
-  return !t || t.of === 0 ? "None yet" : `${t.within.toLocaleString()} of ${t.of.toLocaleString()}`;
+  return !t || t.of === 0 ? "None yet" : `${fmtNum(t.within)} of ${fmtNum(t.of)}`;
 }
 
 /** One side of the sales split as a line: "31 orders, ₹38,600", or the count alone when no total can be stated. */
 export function salesSideLine(s: ChatRevenueSide): string {
-  const orders = `${s.orders.toLocaleString()} ${s.orders === 1 ? "order" : "orders"}`;
+  const orders = `${fmtNum(s.orders)} ${s.orders === 1 ? "order" : "orders"}`;
   return s.value === null || s.currency === null ? orders : `${orders}, ${formatMoney(s.value, s.currency)}`;
 }
 
@@ -234,8 +235,8 @@ export function ordersHelpedTile(r: ChatRevenue): { value: string; source: strin
   const count = split ? split.orders : r.orders;
   const everyChannel = (["instagram", "messenger", "x"] as const).every((k) => k in r.byChannel);
   const where = everyChannel ? "on every channel" : "on WhatsApp and website chat";
-  if (count === 0) return { value: "0", source: split && r.orders > 0 ? `No order was handled by the assistant alone yet (${r.orders.toLocaleString()} had a person in the chat or could not be matched). Estimated.` : "No order with an item from the assistant's chats yet. Estimated." };
-  return { value: count.toLocaleString(), source: split ? `Orders the assistant handled without a person, ${where}. Estimated.` : `Orders with an item from the assistant's chats, ${where}. Estimated.` };
+  if (count === 0) return { value: "0", source: split && r.orders > 0 ? `No order was handled by the assistant alone yet (${fmtNum(r.orders)} had a person in the chat or could not be matched). Estimated.` : "No order with an item from the assistant's chats yet. Estimated." };
+  return { value: fmtNum(count), source: split ? `Orders the assistant handled without a person, ${where}. Estimated.` : `Orders with an item from the assistant's chats, ${where}. Estimated.` };
 }
 
 /** The "Sales from conversations" card: assistant alone against with a person, plus the orders that could not be split. Null on an older api, or with no order at all. */
@@ -253,18 +254,18 @@ export function salesSplit(r: ChatRevenue): { assistant: string; person: string;
 /** The sub-line under the AI-resolved share. */
 export function resolvedNote(m: SupportMetrics): string {
   if (m.aiResolved.settled === 0) return "No conversation has settled in this range yet.";
-  return `${m.aiResolved.count.toLocaleString()} of ${m.aiResolved.settled.toLocaleString()} settled conversations were resolved by the assistant.`;
+  return `${fmtNum(m.aiResolved.count)} of ${fmtNum(m.aiResolved.settled)} settled conversations were resolved by the assistant.`;
 }
 
 export function firstReplyNote(s: Spread): string {
   if (s.count === 0 || s.p90Ms === null) return "No conversation in this range was answered by a person.";
-  return `9 in 10 first replies came within ${formatWait(s.p90Ms)} (${s.count.toLocaleString()} measured).`;
+  return `9 in 10 first replies came within ${formatWait(s.p90Ms)} (${fmtNum(s.count)} measured).`;
 }
 
 export function ratingNote(m: SupportMetrics, csatEnabled: boolean): string {
-  if (m.csat.responses > 0) return `From ${m.csat.responses.toLocaleString()} ${m.csat.responses === 1 ? "rating" : "ratings"}${m.csat.asked > m.csat.responses ? ` out of ${m.csat.asked.toLocaleString()} asked` : ""}.`;
+  if (m.csat.responses > 0) return `From ${fmtNum(m.csat.responses)} ${m.csat.responses === 1 ? "rating" : "ratings"}${m.csat.asked > m.csat.responses ? ` out of ${fmtNum(m.csat.asked)} asked` : ""}.`;
   if (!csatEnabled) return "Customers are not being asked to rate. Turn it on below.";
-  return m.csat.asked > 0 ? `${m.csat.asked.toLocaleString()} asked, none answered yet.` : "No one has been asked in this range yet.";
+  return m.csat.asked > 0 ? `${fmtNum(m.csat.asked)} asked, none answered yet.` : "No one has been asked in this range yet.";
 }
 
 /** The label for an hour bucket: "09:00". */
@@ -298,7 +299,7 @@ export const DEFINITIONS: ReadonlyArray<{ term: string; text: string }> = [
 
 /** The reason line for a hand-over: the API's label, with the count. */
 export function reasonLine(r: { label: string; count: number }): string {
-  return `${r.label}: ${r.count.toLocaleString()}`;
+  return `${r.label}: ${fmtNum(r.count)}`;
 }
 
 /** Bar widths (percent of the biggest) for a list of counts; 0 when everything is 0. */

@@ -23,6 +23,7 @@ import { Button as SdkButton } from "@ui-sdk/react/button";
 import { SMALL_BTN_CLS } from "./setting-editors/parts";
 import { TargetingDialog, editorTargeting } from "./linkedin-targeting-dialog";
 import { useOptionalAuth } from "@/providers/auth-provider";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * LinkedIn parts of the campaign page and the Campaigns page, carried over from the old "Manage a channel" LinkedIn panel: refresh the figures now, the two alarms
@@ -277,7 +278,7 @@ export function LinkedInOverviewExtras({ id }: { id: string }) {
   return (
     <div className="space-y-2" data-slot="linkedin-overview-extras">
       <TileGrid>
-        <Tile label="Qualified leads" value={q ? q.toLocaleString() : undefined} na={q ? undefined : "No lead has been scored as qualified yet"} source="Scored by Peakhour, never charged · leads land in your Inbox" />
+        <Tile label="Qualified leads" value={q ? fmtNum(q) : undefined} na={q ? undefined : "No lead has been scored as qualified yet"} source="Scored by Peakhour, never charged · leads land in your Inbox" />
         <Tile label="Cost per qualified lead" value={q && spent !== undefined ? moneyText(spent / q, row.currency) : undefined} na={q && spent !== undefined ? undefined : "Needs a qualified lead to work out"} source="Ad spend divided by qualified leads" />
       </TileGrid>
       <p className="text-micro text-muted-foreground">

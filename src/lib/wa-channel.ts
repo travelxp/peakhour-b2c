@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 /**
  * WhatsApp channel pages (Content > WhatsApp): the shapes of `GET /v1/meta/whatsapp/message-list` and `/results`, and the words and filters the
  * three pages (the page, the message list, one message) draw from them. Pure, so every state is asserted without a screen.
@@ -193,7 +194,7 @@ export function windowText(w: { from: string; to: string }): string {
   return `${d(f, !sameMonth)} to ${d(t, true)}`;
 }
 
-export const countText = (n: number): string => n.toLocaleString("en-IN");
+export const countText = (n: number): string => fmtNum(n);
 
 
 /** `GET /v1/meta/whatsapp/number-health`: Meta's view of the business's own number, read at most every 6 hours and kept on the connection. */
