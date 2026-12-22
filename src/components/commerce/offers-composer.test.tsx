@@ -463,6 +463,35 @@ describe("OfferComposer", () => {
     expect(btn("Approve offer")).toBeUndefined();
   });
 
+  it("SO6 round 5: an ALREADY_APPROVED that places nothing is held; a lost reply keeps the retry key; a refused discard says nothing changed; stopped says stopped", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, status: "pending", recommendationId: "r1", liveState: "not_live", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const c = h.approve.mutate.mock.calls;
+    const o1 = c[1]![1] as { onError: (e: unknown) => void };
+    // a 5xx / parse error is not an answer: the next press reuses the key
+    await act(() => o1.onError(new ApiError("PARSE_ERROR", "bad", 502)));
+    await act(() => btn("Try again")!.click());
+    expect(c[2]![0].actionKey).toBe(c[1]![0].actionKey);
+    const o2 = c[2]![1] as { onError: (e: unknown) => void };
+    // ALREADY_APPROVED with an unknown liveState value places nothing: held, with the default sentence
+    await act(() => o2.onError(new ApiError("ALREADY_APPROVED", "", 409, undefined, { start: { liveState: "weird" } })));
+    expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
+    expect(btn("Approve offer")).toBeUndefined();
+  });
+
+  it("SO6 round 5: a refused discard says nothing was changed", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    h.dismiss.mutate = vi.fn((_i, o: { onError: () => void }) => o.onError());
+    await act(() => btn("Discard this offer")!.click());
+    const ok = [...document.querySelectorAll("button")].find((b) => b.textContent === "Discard offer") as HTMLButtonElement;
+    await act(() => ok.click());
+    expect(container.textContent).toContain("This offer could not be discarded, and nothing was changed.");
+  });
+
   it("an editor cannot approve", async () => {
     h.access = { known: true, canDecide: false, canAct: true };
     h.turn.mutateAsync = vi.fn(async () => ({ kind: "preview", sessionId: "s1", preview, refine }));

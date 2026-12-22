@@ -304,13 +304,13 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const settledState = mine && mine.state !== "failed" && mine.state !== "held" ? mine.state : null;
   useEffect(() => {
     if (!settledState) return;
-    toast.success(settledState === "live" ? "Your offer is live in Shopify." : settledState === "scheduled" ? "Your offer is set up in Shopify and starts at its time." : "This offer has already finished.");
+    toast.success(settledState === "live" ? "Your offer is live in Shopify." : settledState === "scheduled" ? "Your offer is set up in Shopify and starts at its time." : settledState === "stopped" ? "This offer was stopped." : "This offer has already finished.");
     onDone();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settledState]);
 
   // where an answer about the saved offer leaves the card; true when it was placed (setting up, held or retry), false when the caller closes the card
-  const place = (r: ComposeApproved): boolean => {
+  const place = (r: ComposeApproved): "setup" | "held" | "retry" | null => {
     const ls = r.start?.liveState;
     const started = ls ? ls === "live" || ls === "scheduled" || ls === "setting_up" : r.start ? r.start.approved === true : r.approved !== false;
     const status = r.start?.status ?? "pending";
@@ -325,7 +325,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       setSetupRun((n) => n + 1);
       setPhase("setup");
       onSaved();
-      return true;
+      return "setup";
     }
     // approved but not live, or a row that was turned down or lapsed: nothing to retry; the api's words and Close
     if ((ls === "not_live" && r.start?.approved === true) || status === "rejected" || status === "expired") {
@@ -333,19 +333,21 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       setPhase("held");
       setRetrying(r.start?.retrying === true);
       onSaved();
-      return true;
+      return "held";
     }
     // a saved row is never charged again: not live and saved, the card stays with a free "Try again". Not saved (no row, nothing created) it stays a normal preview with the api's words.
     const saved = !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined;
     if (ls === "not_live" || (!ls && !started && (alreadyPaid(r) || saved) && (status === "pending" || status === "approved"))) {
       if (ls === "not_live" && r.start?.message) setError(r.start.message);
-      if (saved || alreadyPaid(r)) {
+      // a card already on retry stays on retry whatever this answer carries
+      if (saved || alreadyPaid(r) || phase === "retry") {
         setPhase("retry");
         onSaved();
+        return "retry";
       }
-      return true;
+      return null;
     }
-    return false;
+    return null;
   };
 
   // one key per retry attempt: kept until the api has answered (a resend after a lost reply reuses it), new after any definitive answer
@@ -356,8 +358,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     const retrying = phase === "retry";
     if (retrying && !retryKey.current) retryKey.current = newActionKey();
     // the same-title offers already in the list, noted at the FIRST press so a later answer cannot count the new offer as an old one
-    // every campaign already listed (no title filter), only from a loaded list; retaken on each press until the row is saved, and taken at the next press if the list was not loaded yet
-    if (known && (phase === null || before.current === null)) before.current = new Set(known.offers.map((o) => o.campaignId));
+    // every campaign already listed (no title filter), only from a loaded list; kept across presses; cleared only when an answer confirms nothing was saved, and taken at the next press if the list was not loaded yet
+    if (known && before.current === null) before.current = new Set(known.offers.map((o) => o.campaignId));
     approve.mutate(
       { sessionId: preview.sessionId, quoteToken: retrying ? null : price.token, seenConflictIds: seenConflictIds(conflicts), ...(retrying && retryKey.current ? { actionKey: retryKey.current } : {}) },
       {
@@ -370,7 +372,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         },
         onError: (e) => {
           setConfirming(false);
-          if (e instanceof ApiError) retryKey.current = null;
+          // a definitive answer is a JSON error with a real code and a 4xx; a parse error, a 5xx or no answer at all (status 0) may hide a reply that was lost
+          const definitive = e instanceof ApiError && !!e.code && e.code !== "PARSE_ERROR" && e.status >= 400 && e.status < 500;
+          if (definitive) retryKey.current = null;
+          // a definitive refusal before anything was saved: the snapshot is retaken at the next press
+          if (definitive && phase === null && (e as ApiError).code !== "ALREADY_APPROVED") before.current = null;
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
             const dd = e.details as { approvalStatus?: string; liveState?: string; campaignId?: string; start?: ComposeApproved["start"] } | undefined;
             const start = { ...(dd?.start ?? {}), ...(dd?.start?.liveState === undefined && dd?.liveState ? { liveState: dd.liveState as NonNullable<ComposeApproved["start"]>["liveState"] } : {}) };
@@ -387,7 +393,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
                 onDone();
                 return;
               }
-              if (place({ approved: ls !== "not_live", start: { ...start, approved: start.approved ?? ls === "setting_up" } })) return;
+              if (place({ approved: ls !== "not_live", start: { ...start, approved: start.approved ?? ls === "setting_up" } }) !== null) return;
             } else if (["approved", "executing", "completed"].includes(dd?.approvalStatus ?? "")) {
               // the recommendation's own status means the offer was approved or CREATED, not that it finished: setting up, not confirmed
               place({ approved: true, start: { approved: true, liveState: "setting_up", ...(dd?.start?.campaignId ?? dd?.campaignId ? { campaignId: (dd?.start?.campaignId ?? dd?.campaignId)! } : {}) } });
@@ -539,7 +545,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         confirmLabel="Discard offer"
         destructive
         pending={dismiss.isPending}
-        onConfirm={() => rowId && dismiss.mutate({ id: rowId }, { onSuccess: () => { setDiscarding(false); toast.success(paid ? "Offer discarded. Your Peaks for it are not returned." : "Offer discarded."); onDone(); }, onError: (e) => { setDiscarding(false); setError(composeFailure(e)); } })}
+        onConfirm={() => rowId && dismiss.mutate({ id: rowId }, { onSuccess: () => { setDiscarding(false); toast.success(paid ? "Offer discarded. Your Peaks for it are not returned." : "Offer discarded."); onDone(); }, onError: () => { setDiscarding(false); setError("This offer could not be discarded, and nothing was changed."); } })}
       />
       <ConfirmAction
         open={confirming}
