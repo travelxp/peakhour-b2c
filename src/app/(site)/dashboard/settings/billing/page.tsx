@@ -51,8 +51,10 @@ export default function BillingPage() {
 
 function BillingPageBody() {
   const queryClient = useQueryClient();
-  const { formatDate, formatNumber } = useLocale();
+  const { formatDate, formatDateOrNull, formatNumber } = useLocale();
   const date = (iso: string | null | undefined) => (iso ? formatDate(iso, DATE) : "");
+  // for a SENTENCE: null when the date cannot be shown, so the clause is dropped (never "until Zone not set")
+  const dateIn = (iso: string | null | undefined) => formatDateOrNull(iso, DATE);
   const { org: authOrg, business: authBusiness, isLoading: authLoading } = useAuth();
   const cardQ = useSubscriptionCard();
   const summaryQ = useBillingSummary();
@@ -274,7 +276,7 @@ function BillingPageBody() {
                       <p className="text-sm font-medium">{o.lines.map((l) => l.name).join(" + ") || o.tier}</p>
                       <p className="text-xs text-muted-foreground">
                         {date(o.issuedAt)} · {o.orderNumber}
-                        {o.firstChargeAt ? ` · first charge ${date(o.firstChargeAt)}` : ""}
+                        {o.firstChargeAt && dateIn(o.firstChargeAt) ? ` · first charge ${dateIn(o.firstChargeAt)}` : ""}
                       </p>
                     </div>
                     <span className="text-sm font-medium tabular-nums">
@@ -312,10 +314,10 @@ function BillingPageBody() {
             : "This line ends and Peakhour pauses what it covers: nothing more is charged, the shopper assistant stops answering and nothing new is published. Your data and settings are kept."
         }
         stops={
-          cancelEnd
+          cancelEnd && dateIn(cancelEnd)
             ? cancelAddOn
-              ? `You keep the add-on until ${date(cancelEnd)}, the end of what you have paid for. Then it stops.`
-              : `You keep everything until ${date(cancelEnd)}, the end of what you have paid for. Then it stops.`
+              ? `You keep the add-on until ${dateIn(cancelEnd)}, the end of what you have paid for. Then it stops.`
+              : `You keep everything until ${dateIn(cancelEnd)}, the end of what you have paid for. Then it stops.`
             : "At the end of the period you have paid for."
         }
         cost="Nothing more is charged after that date."
@@ -326,7 +328,7 @@ function BillingPageBody() {
         onConfirm={() =>
           cancel.mutate(undefined, {
             onSuccess: (r) => {
-              toast.success(cancelAddOn ? "Your add-on is cancelled" : "Your subscription is cancelled", { description: r.endsAt ? `You keep it until ${date(r.endsAt)}.` : "It ends at the end of the period you have paid for." });
+              toast.success(cancelAddOn ? "Your add-on is cancelled" : "Your subscription is cancelled", { description: r.endsAt && dateIn(r.endsAt) ? `You keep it until ${dateIn(r.endsAt)}.` : "It ends at the end of the period you have paid for." });
               refreshBilling();
             },
             // The api's sentence says why (billed by Shopify, a payment still settling) and where to go.

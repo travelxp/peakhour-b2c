@@ -77,7 +77,7 @@ export interface Session {
   loadError: { message: string; retry: () => void } | null;
   loading: boolean;
   /** The team clock every time on the page is on: the business zone, said by name ("London time") and by id. `state` "unset" = the business has no zone and nothing here can be made. */
-  zone: { name: string; id: string; state: "loading" | "ready" | "failed" | "no-business" | "unset"; retry: () => void; /** Where the zone came from ("chosen" in Settings, "store" or "owner" derived, null unknown): Create says so when it is derived. */ source: "chosen" | "store" | "owner" | null };
+  zone: { name: string; id: string; state: "loading" | "ready" | "failed" | "no-business" | "unset"; retry: () => void; /** Where the zone came from ("chosen" in Settings, "store" or "owner" derived, null unknown): Create says so when it is derived. */ source: "chosen" | "store" | "owner" | "country" | null };
   /** The business's best time per channel (the same read the page's lines use). */
   best: Record<string, BestTimeView>;
   curHash: string;

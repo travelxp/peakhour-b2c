@@ -34,7 +34,9 @@ export function useWhenZoneState(): WhenZoneState {
     // ★ONE RETRY, NOT THREE: a failed zone read says so after one more try rather than holding date text on a placeholder for many seconds
     retry: 1,
   });
-  const orgQ = useDashboardOrg();
+  // ★THE ORG IS READ ONLY WHEN `/team-zone` ANSWERED WITH NO ZONE (8b): a business whose zone the api resolved (chosen, store, owner, or its single-zone country) never waits on, nor pays for, /dashboard/org. The country decides the default only for an answer that carries none.
+  const needsCountry = Boolean(business?._id) && Boolean(q.data) && !isReadableZone(q.data?.businessTimeZone);
+  const orgQ = useDashboardOrg({ enabled: needsCountry });
   const { refetch: refetchZone } = q;
   const { refetch: refetchOrg, isError: orgFailed } = orgQ;
   const retry = useCallback(() => {

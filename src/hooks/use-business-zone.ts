@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { deskKeys } from "@/hooks/use-desk-settings";
-import { isKnownZone, teamTimeZone, teamZoneFrom } from "@/lib/team-time-zone";
+import { useBusinessZoneValue } from "@/providers/business-zone-provider";
+import { isKnownZone, teamZoneFrom } from "@/lib/team-time-zone";
 import type { TeamZoneResponse } from "@/lib/inbox-desk";
 
 /**
@@ -27,9 +28,13 @@ export function useBusinessZoneState(): { zone: string | null; ready: boolean; f
 }
 
 /**
- * The business's own time zone for DISPLAY (Drive's "Made ..."): the same answer, without the Inbox weight. Until it arrives, or if it fails, the held zone (UTC when none is known, which the screens name) is used.
+ * The business's own time zone for DISPLAY (Drive's "Made ..."): the dashboard provider's answer (its own zone, else its country's single zone), or null while it is read, when it failed, or when the business has none.
  * ★Do not WRITE a time from this: use `useBusinessZoneState`.
  */
-export function useBusinessZone(): string {
-  return useBusinessZoneState().zone ?? teamTimeZone();
+export function useBusinessZone(): string | null {
+  // ★THE ONE RESOLVED ZONE (the dashboard's provider): the business's own, else its single-zone country's, else null. NEVER UTC, never the browser's, and no zone of its own to guess: a caller with null shows no date, or the "Zone not set" mark.
+  // /team-zone answers it itself (the api already resolves a single-zone country); the provider adds the country default when that answer is empty
+  const own = useBusinessZoneState().zone;
+  const resolved = useBusinessZoneValue();
+  return own ?? resolved;
 }

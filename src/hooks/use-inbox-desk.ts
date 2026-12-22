@@ -25,7 +25,7 @@ const threadPath = (threadId: string) => `${BASE}/threads/${encodeURIComponent(t
  * "no-business" when there is no business to ask about. A zone is only set from an ANSWER, never from "not loaded yet"; a different business drops the held zone first.
  */
 export type TeamClockState = "loading" | "ready" | "failed" | "no-business";
-export function useTeamClock(): { zone: string; ready: boolean; state: TeamClockState; /** Where the zone came from: "chosen" (Settings), "store" or "owner" (derived), null when unknown or not answered. */ source: "chosen" | "store" | "owner" | null; /** The api answered and the business has NO zone (none chosen, none derived): `zone` is then only the held placeholder, and a screen that writes a time must ask for one. */ unset: boolean; /** The real business this clock is for, null when none is picked. */ businessKey: string | null; retry: () => void } {
+export function useTeamClock(): { zone: string; ready: boolean; state: TeamClockState; /** Where the zone came from: "chosen" (Settings), "store" or "owner" (derived), null when unknown or not answered. */ source: "chosen" | "store" | "owner" | "country" | null; /** The api answered and the business has NO zone (none chosen, none derived): `zone` is then only the held placeholder, and a screen that writes a time must ask for one. */ unset: boolean; /** The real business this clock is for, null when none is picked. */ businessKey: string | null; retry: () => void } {
   const { business, isLoading: authLoading } = useAuth();
   const biz = business?._id ?? "none";
   // ★ONLY the zone is read here (`/team-zone`), never the WhatsApp half of the settings: a failed Inbox read must not stop Create. Its own key, so the settings and the zone fail apart.

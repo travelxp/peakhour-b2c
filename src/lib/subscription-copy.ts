@@ -6,7 +6,8 @@ import type { InvoiceRow, SubscriptionCardView } from "@/lib/api/billing-setting
 
 type Plan = SubscriptionCardView["plan"];
 
-export type DateText = (iso: string | null | undefined) => string;
+/** A date in words, or null when it cannot be shown (the business zone is still being read, is unreadable or is not set): the sentence then drops or rewords the clause. */
+export type DateText = (iso: string | null | undefined) => string | null;
 export type MoneyText = (amount: number, currency: string) => string;
 
 /** Peaks as the page shows them: the nearest 5. */
@@ -33,21 +34,29 @@ export function includesLine(inc: SubscriptionCardView["includes"], number: (n: 
 /** "renews 1 Jan 2027", "ends 1 Jan 2027 and does not renew", or "billed after your trial"; null when no date is known. */
 export function renewalText(plan: Plan, date: DateText): string | null {
   if (plan.status === "none") return null;
-  if (plan.endsAt || plan.cancelAtPeriodEnd) return plan.endsAt ? `ends ${date(plan.endsAt)} and does not renew` : "ends at the end of this period and does not renew";
-  if (plan.status === "trial") return plan.trialEndsAt ? `billed from ${date(plan.trialEndsAt)}` : null;
-  return plan.renewsAt ? `renews ${date(plan.renewsAt)}` : null;
+  if (plan.endsAt || plan.cancelAtPeriodEnd) {
+    const d = plan.endsAt ? date(plan.endsAt) : null;
+    return d ? `ends ${d} and does not renew` : "ends at the end of this period and does not renew";
+  }
+  if (plan.status === "trial") return plan.trialEndsAt ? (date(plan.trialEndsAt) ? `billed from ${date(plan.trialEndsAt)}` : "billed after your trial") : null;
+  const renews = plan.renewsAt ? date(plan.renewsAt) : null;
+  return renews ? `renews ${renews}` : null;
 }
 
 /** The trial note, in Billing and in the account menu: what the dates say, and nothing else. */
 export function trialNote(card: Pick<SubscriptionCardView, "plan" | "trialEndedAt" | "startedAt">, date: DateText): string | null {
   const { plan } = card;
   if (plan.status === "trial") {
-    return plan.trialEndsAt ? `Free trial ends on ${date(plan.trialEndsAt)}. Your subscription starts after it.` : "You are on the free trial.";
+    const ends = plan.trialEndsAt ? date(plan.trialEndsAt) : null;
+    // ★NO DATE, NO "ends on": a date that cannot be shown is left out of the sentence, never printed as "Zone not set"
+    return ends ? `Free trial ends on ${ends}. Your subscription starts after it.` : "You are on the free trial. Your subscription starts after it.";
   }
   const ended = plan.trialEndedAt ?? card.trialEndedAt;
   if (!ended) return null;
-  if (plan.status === "active") return `Free trial ended on ${date(ended)}.${card.startedAt ? ` Your subscription started on ${date(card.startedAt)}.` : ""}`;
-  return `Free trial ended on ${date(ended)}. You have no subscription now.`;
+  const endedOn = date(ended);
+  const startedOn = card.startedAt ? date(card.startedAt) : null;
+  if (plan.status === "active") return `${endedOn ? `Free trial ended on ${endedOn}.` : "Your free trial has ended."}${startedOn ? ` Your subscription started on ${startedOn}.` : ""}`;
+  return `${endedOn ? `Free trial ended on ${endedOn}.` : "Your free trial has ended."} You have no subscription now.`;
 }
 
 export type PillTone = "ok" | "info" | "crit" | "high";
@@ -70,7 +79,8 @@ export function taxNote(rows: ReadonlyArray<Pick<InvoiceRow, "tax">>): string | 
   const seen: string[] = [];
   for (const r of rows) {
     if (!r.tax) continue;
-    const text = `${r.tax.ratePct}% ${r.tax.name}`;
+    // ★A MISSING RATE IS NEVER PRINTED AS "null%": the note names the tax alone ("Amounts include GST.")
+    const text = typeof r.tax.ratePct === "number" && Number.isFinite(r.tax.ratePct) ? `${r.tax.ratePct}% ${r.tax.name}` : r.tax.name;
     if (!seen.includes(text)) seen.push(text);
   }
   if (seen.length === 0) return null;

@@ -48,7 +48,8 @@ export interface InvoiceRow {
   /** What it was for, the line descriptions joined. */
   description: string;
   /** The tax it charged, or null when none was charged. */
-  tax: { name: string; ratePct: number } | null;
+  /** `ratePct` is null when the api did not hold a rate for the invoice: the note then names the tax without a percentage. */
+  tax: { name: string; ratePct: number | null } | null;
   paid: boolean;
 }
 

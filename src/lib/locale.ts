@@ -21,10 +21,16 @@ const DATE_FORMAT_LOCALE: Record<DateFormatToken, string> = {
 
 // ── Resolve effective settings ──────────────────────────────────
 
+/**
+ * ★THE ZONE OF A DATE WITH NO BUSINESS ZONE IS THE TEAM'S OWN, NEVER THE BROWSER'S (owner 2026-12-23). A screen for Peakhour's staff (the CMS) has no business, and the team keeps India time: it reads IST only.
+ * A dashboard screen never reaches this: with no business open `useLocale` shows the "Zone not set" mark instead of formatting.
+ */
+export const STAFF_TIME_ZONE = "Asia/Kolkata";
+
 function getSettings(prefs: UserPreferences | null | undefined) {
   return {
     dateFormat: prefs?.dateFormat as DateFormatToken | undefined,
-    timezone: prefs?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timezone: prefs?.timezone || STAFF_TIME_ZONE,
     currency: prefs?.currency || undefined,
     numberLocale: prefs?.numberFormat || undefined, // undefined = browser default
   };
@@ -38,7 +44,7 @@ export function localeOf(prefs: UserPreferences | null | undefined): string | un
 
 /**
  * The preferences the formatters read, with the time zone the BUSINESS's (nobody has a personal zone: Settings > General sets the one). Whatever zone sits in the person's
- * own preferences (an old save) is ignored; with no business zone the browser's applies.
+ * own preferences (an old save) is ignored; with no business zone the staff zone (IST) applies, never the browser's.
  */
 export function withBusinessZone(prefs: UserPreferences | null | undefined, zone: string | null | undefined): UserPreferences | null {
   if (!prefs && !zone) return null;

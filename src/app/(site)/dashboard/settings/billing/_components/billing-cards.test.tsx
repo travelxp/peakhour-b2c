@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { SubscriptionCardView } from "@/lib/api/billing-settings";
 
 const h = vi.hoisted(() => ({ method: { isError: false, data: undefined as unknown, refetch: vi.fn() } }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d, formatNumber: (n: number) => String(n) }) }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d, formatDateOrNull: (d: string | null) => d || null, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-role-abilities", () => ({ useRoleAbilities: () => ({ canManage: true, canEdit: true }) }));
 vi.mock("@/hooks/use-billing-summary", () => ({ useCancelProduct: () => ({ isPending: false, mutate: vi.fn() }) }));
 vi.mock("@/hooks/use-dashboard-org", () => ({ useExtendTrial: () => ({ isPending: false, mutate: vi.fn() }) }));

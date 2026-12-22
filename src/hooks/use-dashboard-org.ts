@@ -114,12 +114,12 @@ export function dashboardOrgKey(orgId: string | null | undefined, businessId: st
  * — the auth context's business is the gate for "we know which business
  * to fetch for" (the endpoint answers for the signed-in business).
  */
-export function useDashboardOrg() {
+export function useDashboardOrg(opts?: { enabled?: boolean }) {
   const { org, business, isAuthenticated } = useAuth();
   return useQuery<DashboardOrgPlanSummary>({
     queryKey: dashboardOrgKey(org?._id, business?._id),
     queryFn: () => api.get<DashboardOrgPlanSummary>("/v1/dashboard/org"),
-    enabled: isAuthenticated && !!org?._id && !!business?._id,
+    enabled: isAuthenticated && !!org?._id && !!business?._id && (opts?.enabled ?? true),
     // 60s staleTime — plan/trial state changes infrequently. Banner +
     // badge re-render against the cached value; the extend mutation
     // invalidates the cache to force a fresh fetch immediately after

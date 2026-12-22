@@ -82,8 +82,27 @@ describe("the tax note", () => {
     expect(taxNote([{ tax: null }, { tax: null }])).toBeNull();
     expect(taxNote([])).toBeNull();
   });
+  it("★a tax with no stored rate reads 'Amounts include GST.', never 'null% GST'", () => {
+    expect(taxNote([{ tax: { name: "GST", ratePct: null } }])).toBe("Amounts include GST.");
+    expect(taxNote([{ tax: { name: "GST", ratePct: null } }, { tax: { name: "GST", ratePct: 18 } }])).toMatch(/GST, 18% GST/);
+  });
   it("lists the rates when they differ", () => {
     expect(taxNote([{ tax: { name: "GST", ratePct: 18 } }, { tax: { name: "VAT", ratePct: 20 } }, { tax: null }])).toMatch(/18% GST, 20% VAT/);
+  });
+});
+
+describe("a date that cannot be shown is left out of the sentence", () => {
+  const none = () => null;
+  const card = (plan: object) => ({ plan: plan as never, trialEndedAt: null, startedAt: null });
+  it("★the trial note never says 'ends on' with no date", () => {
+    expect(trialNote(card({ status: "trial", trialEndsAt: "2027-01-01" }), none)).toBe("You are on the free trial. Your subscription starts after it.");
+    expect(trialNote(card({ status: "trial", trialEndsAt: "2027-01-01" }), () => "1 Jan 2027")).toBe("Free trial ends on 1 Jan 2027. Your subscription starts after it.");
+    expect(trialNote(card({ status: "active", trialEndedAt: "2026-12-01" }), none)).toBe("Your free trial has ended.");
+  });
+  it("★the renewal text drops the date, never 'until -'", () => {
+    expect(renewalText({ status: "active", renewsAt: "2027-01-01" } as never, none)).toBeNull();
+    expect(renewalText({ status: "active", endsAt: "2027-01-01" } as never, none)).toBe("ends at the end of this period and does not renew");
+    expect(renewalText({ status: "trial", trialEndsAt: "2027-01-01" } as never, none)).toBe("billed after your trial");
   });
 });
 

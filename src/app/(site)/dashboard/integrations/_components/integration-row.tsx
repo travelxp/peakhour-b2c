@@ -111,7 +111,7 @@ export function IntegrationRow({
   const isRecoverable = isRecoverableStatus(integration.status);
   const status = rowStatus(integration, metaPublish);
   const action = rowAction(integration, metaPublish);
-  const detail = rowDetail(integration, (iso) => formatSyncedInZone(iso, businessZone));
+  const detail = rowDetail(integration, (iso) => (businessZone ? formatSyncedInZone(iso, businessZone) : ""));
   const isShopify = resolveProvider(integration.provider) === "shopify";
   // Manage holds what a working connection has; a broken row also gets it when it carries cards of its own (TikTok's pixel and feed, paused).
   const hasManage = integration.connected || (isRecoverable && !!manageExtras);

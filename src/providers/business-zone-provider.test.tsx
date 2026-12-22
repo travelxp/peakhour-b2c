@@ -34,6 +34,27 @@ function draw(node: React.ReactNode) {
   return { host, done: () => act(() => root.unmount()) };
 }
 
+describe("★no business open, and no provider (round 12)", () => {
+  function Sentence() {
+    const { formatDateOrNull, formatDateTime } = useLocale();
+    return <span data-testid="s">{`${formatDateTime(AT)}|${String(formatDateOrNull(AT))}`}</span>;
+  }
+  it("a dashboard with no business open (ready, no zone, not unset) shows the 'Zone not set' mark, and a sentence helper gives null", () => {
+    h.zone = null;
+    h.status = "ready";
+    h.unset = false;
+    const { host, done } = draw(<BusinessZoneProvider><Sentence /></BusinessZoneProvider>);
+    expect(host.querySelector("[data-testid=s]")?.textContent).toBe("Zone not set|null");
+    done();
+    h.zone = "Asia/Kolkata";
+  });
+  it("with no provider (the CMS) dates read in IST, never the browser's or UTC", () => {
+    const { host, done } = draw(<Sentence />);
+    expect(host.querySelector("[data-testid=s]")?.textContent).toMatch(/^.*12:10.*\|/);
+    done();
+  });
+});
+
 describe("useLocale under the provider", () => {
   it("formats in the business zone, not the person's old preference, and resolves the zone once for many components", () => {
     h.calls = 0;

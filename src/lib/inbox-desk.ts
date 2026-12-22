@@ -108,8 +108,8 @@ export interface TeamZoneResponse {
   /** The same value as `businessTimeZone` (the team hours are hours on the business zone; kept for an older client). */
   hoursTimeZone: string | null;
   businessTimeZone: string | null;
-  /** Where the zone came from: "chosen" (Settings > General, the Shopify app), "store" or "owner" (derived), null when none is known. Absent on an older api. */
-  zoneSource?: "chosen" | "store" | "owner" | null;
+  /** Where the zone came from: "chosen" (Settings > General, the Shopify app), "store", "owner" or "country" (derived), null when none is known. Absent on an older api. */
+  zoneSource?: "chosen" | "store" | "owner" | "country" | null;
 }
 
 export interface DeskSettingsResponse {

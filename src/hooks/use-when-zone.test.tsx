@@ -6,9 +6,9 @@ import { describe, expect, it, vi } from "vitest";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
 
-const h = vi.hoisted(() => ({ zone: { isPending: false, isError: false, refetch: () => undefined, data: undefined as { businessTimeZone?: string | null } | undefined }, org: { isPending: false, data: undefined as { address?: { country?: string } } | undefined }, business: { _id: "b1" } as { _id: string } | null, options: undefined as { retry?: number; enabled?: boolean } | undefined }));
+const h = vi.hoisted(() => ({ zone: { isPending: false, isError: false, refetch: () => undefined, data: undefined as { businessTimeZone?: string | null } | undefined }, org: { isPending: false, data: undefined as { address?: { country?: string } } | undefined }, business: { _id: "b1" } as { _id: string } | null, options: undefined as { retry?: number; enabled?: boolean } | undefined, orgOptions: undefined as { enabled?: boolean } | undefined }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: (o: { retry?: number; enabled?: boolean }) => { h.options = o; return h.zone; } }));
-vi.mock("@/hooks/use-dashboard-org", () => ({ useDashboardOrg: () => h.org }));
+vi.mock("@/hooks/use-dashboard-org", () => ({ useDashboardOrg: (o?: { enabled?: boolean }) => { h.orgOptions = o; return h.org; } }));
 vi.mock("@/hooks/use-desk-settings", () => ({ deskKeys: { zone: (id: string) => ["zone", id] } }));
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn() } }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.business }) }));
@@ -111,10 +111,22 @@ describe("useWhenZone", () => {
     expect(host.textContent).toBe("ready|null|true");
     act(() => root.unmount());
   });
-  it("a country with several zones answers its default, not the browser's", () => {
+  it("a country with several zones is not guessed: unset, never the browser's zone", () => {
     h.zone = { isPending: false, isError: false, refetch: () => undefined, data: { businessTimeZone: null } };
     h.org = { isPending: false, data: { address: { country: "US" } } };
-    expect(read()).toBe("America/New_York");
+    expect(read()).toBeNull();
+  });
+  it("★the org is read ONLY when /team-zone answered with no zone: a readable zone never waits on /dashboard/org", () => {
+    h.zone = { isPending: false, isError: false, refetch: () => undefined, data: { businessTimeZone: "Europe/London" } };
+    read();
+    expect(h.orgOptions?.enabled).toBe(false);
+    h.zone = { isPending: false, isError: false, refetch: () => undefined, data: { businessTimeZone: null } };
+    h.org = { isPending: false, data: { address: { country: "IN" } } };
+    read();
+    expect(h.orgOptions?.enabled).toBe(true);
+    h.zone = { isPending: true, isError: false, refetch: () => undefined, data: undefined };
+    read();
+    expect(h.orgOptions?.enabled).toBe(false);
   });
   it("★the zone query retries once, not three times", () => {
     h.zone = { isPending: false, isError: false, refetch: () => undefined, data: { businessTimeZone: "Europe/London" } };

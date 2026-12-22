@@ -10,9 +10,9 @@ describe("the one zone for 'when'", () => {
     expect(resolveBusinessZone("", "DE")).toBeNull();
     expect(resolveBusinessZone(undefined, null)).toBeNull();
   });
-  it("a business with no zone gets the country's default even for a country with several zones: the browser's zone is never used for a business", () => {
-    expect(resolveBusinessZone(null, "US")).toBe("America/New_York");
-    expect(resolveBusinessZone(null, "CA")).toBe("America/Toronto");
+  it("★a country with SEVERAL zones is never guessed (the US, Canada): the business is asked to pick one; the browser's zone is never used for a business", () => {
+    expect(resolveBusinessZone(null, "US")).toBeNull();
+    expect(resolveBusinessZone(null, "CA")).toBeNull();
     expect(resolveBusinessZone("America/Chicago", "US")).toBe("America/Chicago");
     expect(resolveBusinessZone.length).toBe(2);
   });

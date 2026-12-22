@@ -2,7 +2,7 @@
 
 import { Suspense, useState } from "react";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
-import { ErrorState } from "@/components/console/page-states";
+import { EmptyState, ErrorState } from "@/components/console/page-states";
 import { IntegrationFitAttention } from "@/components/integrations/integration-fit-attention";
 import { DrivePrivacyCard } from "@/components/drive/drive-privacy-card";
 import { driveAbilities } from "@/lib/drive/files-state";
@@ -37,7 +37,7 @@ function SettingsLoading() {
 }
 
 function SettingsContent() {
-  const { org, orgs, business } = useAuth();
+  const { org, orgs, business, isLoading: authLoading } = useAuth();
   const orgQ = useDashboardOrg();
   const rulesQ = useGeneralRules();
   // the category in words, with a way to change it for an owner or admin (it has its own page)
@@ -53,7 +53,16 @@ function SettingsContent() {
   const failed = orgQ.isError && !orgQ.data;
   const rulesFailed = rulesQ.isError && !rulesQ.data;
   const loading = !failed && (!orgQ.data || (!rulesQ.data && !rulesFailed));
-  if (loading) return <SettingsLoading />;
+  // ★NO BUSINESS OR ORG OPEN (once sign-in has settled): the org read is disabled and would stay "loading" for ever. Say so, as Billing does, instead of a spinner.
+  if (!authLoading && (!org?._id || !business?._id)) {
+    return (
+      <PageShell width="narrow">
+        <PageHeader title="General" description="Details that Peakhour uses in posts, replies, invoices and reports." />
+        <EmptyState title="Pick a business" text="These details belong to a business. Open one to see and change them." />
+      </PageShell>
+    );
+  }
+  if (loading || authLoading) return <SettingsLoading />;
 
   return (
     <PageShell width="narrow">

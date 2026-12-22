@@ -35,7 +35,9 @@ export function useLocale() {
   //  at all (a banner links to Settings > General to pick one). ★NEVER UTC and never the browser's zone (owner rule).
   const pending = zoneState?.status === "pending";
   const failed = zoneState?.status === "error";
-  const unset = zoneState?.unset === true;
+  // ★A DASHBOARD WITH NO BUSINESS OPEN (a provider, ready, with no zone and not "unset") has no zone to format in: it reads the same "Zone not set" mark, never UTC and never the browser's zone.
+  //  With NO provider (the CMS, which has no business) dates are formatted in the staff zone (IST) by `lib/locale`.
+  const unset = zoneState?.unset === true || (zoneState !== undefined && zoneState.status === "ready" && zone === null);
   const userPrefs = user?.preferences ?? null;
   // the business zone, never the person's own saved one
   const prefs = useMemo(() => withBusinessZone(userPrefs, zone), [userPrefs, zone]);
@@ -50,6 +52,12 @@ export function useLocale() {
 
   const formatDateTime = useCallback(
     (date: string | Date | null | undefined) => (date && pending ? ZONE_PENDING : date && failed ? ZONE_FAILED : date && unset ? ZONE_UNSET : _formatDateTime(date, prefs)),
+    [prefs, pending, failed, unset],
+  );
+
+  // ★FOR A SENTENCE: the date, or null when it cannot be shown (zone still being read, unreadable, unset, or no date), so the sentence drops or rewords the clause instead of reading "ends on Zone not set."
+  const formatDateOrNull = useCallback(
+    (date: string | Date | null | undefined, options?: Intl.DateTimeFormatOptions): string | null => (!date || pending || failed || unset ? null : _formatDate(date, prefs, options)),
     [prefs, pending, failed, unset],
   );
 
@@ -71,5 +79,5 @@ export function useLocale() {
 
   const locale = localeOf(prefs);
 
-  return { formatDate, formatDateTime, formatCurrency, formatNumber, formatRelativeTime, locale };
+  return { formatDate, formatDateOrNull, formatDateTime, formatCurrency, formatNumber, formatRelativeTime, locale };
 }

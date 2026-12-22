@@ -26,7 +26,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api", () => ({ api: { post: (...a: unknown[]) => h.confirm(...a) }, ApiError: class extends Error {} }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d, formatNumber: (n: number) => String(n) }) }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d, formatDateOrNull: (d: string | null) => d || null, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/components/dashboard/page-shell", () => ({ PageShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, PageHeader: () => null }));
 vi.mock("@/components/console/confirm-action", () => ({
   ConfirmAction: (p: { open: boolean; title: string; what: string; stops: string; cancelLabel: string }) =>

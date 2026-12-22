@@ -27,12 +27,13 @@ type Pop = "sch" | "pub" | null;
  * TZONE: when the zone every time here is on was DERIVED (nobody chose it) the page says where it came from and links to where it is chosen:
  * "New York time · from your store · Change". A zone somebody chose (Settings > General, the Shopify app) needs no note.
  */
-export function zoneNoteWords(zone: { name: string; source: "chosen" | "store" | "owner" | null }): string | null {
+export function zoneNoteWords(zone: { name: string; source: "chosen" | "store" | "owner" | "country" | null }): string | null {
   if (zone.source === "store") return `${zone.name} · from your store`;
   if (zone.source === "owner") return `${zone.name} · from your account`;
+  if (zone.source === "country") return `${zone.name} · from your business country`;
   return null;
 }
-function ZoneNote({ zone }: { zone: { name: string; source: "chosen" | "store" | "owner" | null } }) {
+function ZoneNote({ zone }: { zone: { name: string; source: "chosen" | "store" | "owner" | "country" | null } }) {
   const words = zoneNoteWords(zone);
   if (!words) return null;
   return (

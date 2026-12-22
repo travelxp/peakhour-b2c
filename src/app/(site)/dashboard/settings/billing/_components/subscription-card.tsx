@@ -39,8 +39,8 @@ export function SubscriptionCard({
   /** After an add-on cancel: refresh every billing read together. */
   onChanged: () => void;
 }) {
-  const { formatDate, formatNumber } = useLocale();
-  const date = (iso: string | null | undefined) => (iso ? formatDate(iso, DATE) : "");
+  const { formatDateOrNull, formatNumber } = useLocale();
+  const date = (iso: string | null | undefined) => formatDateOrNull(iso, DATE);
   // never throws on a missing or odd currency: it falls back to "<code> <amount>", or the bare number
   const money = (amount: number, currency: string) => safeMoney(amount, currency, formatNumber);
   const { plan } = card;
@@ -60,7 +60,7 @@ export function SubscriptionCard({
 
   const extendTrial = () =>
     extend.mutate(undefined, {
-      onSuccess: (res) => toast.success(`Trial extended by ${res.addedDays} days`, { description: `New end date: ${date(res.trialEndsAt)}` }),
+      onSuccess: (res) => toast.success(`Trial extended by ${res.addedDays} days`, { description: date(res.trialEndsAt) ? `New end date: ${date(res.trialEndsAt)}` : undefined }),
       onError: (err: ApiError) => {
         if (err.code === "EXTENSION_ALREADY_USED") toast.error("Extension already used", { description: "Reach out to hello@peakhour.ai for further help." });
         else if (err.code === "NOT_TRIALING") toast.error("Trial ended", { description: "Contact hello@peakhour.ai to discuss next steps." });
@@ -130,7 +130,8 @@ export function SubscriptionCard({
                 {card.addOns.map((a) => {
                   const priced = priceByKey.get(lineOf(a));
                   const cost = lineCostText(priced, (amount) => money(amount, priced?.currency ?? ""));
-                  const ending = a.endsAt ? `ends ${date(a.endsAt)}` : null;
+                  const endsOn = a.endsAt ? date(a.endsAt) : null;
+                  const ending = endsOn ? `ends ${endsOn}` : null;
                   return (
                     <li key={lineOf(a) + "|" + a.name} className="flex items-center justify-between gap-2 text-sm">
                       <span>
