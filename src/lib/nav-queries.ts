@@ -36,6 +36,7 @@ export interface ContentHubIntegration {
   connected?: boolean;
   status?: string;
   lastSyncAt?: string;
+  syncState?: { lastOkAt?: string; lastFailedAt?: string; lastError?: string; ordersOkAt?: string; ordersFailedAt?: string; ordersError?: string };
   lastError?: string;
   account?: {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
