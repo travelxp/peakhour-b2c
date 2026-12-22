@@ -13,6 +13,13 @@ describe("Ask action allowlist (ASKACT)", () => {
       "/dashboard/inbox?channel=whatsapp&status=needs_you",
       "/dashboard/content/needs-ok",
       "/dashboard/presence/requests",
+      "/dashboard/settings/billing",
+      "/dashboard/website/traffic",
+      "/dashboard/studio/learned",
+      "/dashboard/content",
+      "/dashboard/inbox/asks",
+      "/dashboard/growth",
+      "/dashboard/growth/campaigns/c1/started",
     ]) expect(askActionAllowed(ok), ok).toBe(true);
   });
   it("drops everything else", () => {
@@ -21,6 +28,11 @@ describe("Ask action allowlist (ASKACT)", () => {
       "//evil.example",
       "/\\evil.com",
       "/dashboard/settings/danger",
+      "/dashboard/settings/feedback-admin",
+      "/dashboard/settings/tickets",
+      "/dashboard/content/repurposed",
+      "/dashboard/growth/campaigns/audiences/started",
+      "/dashboard/growth/campaigns/new/started",
       "/dashboard/../admin",
       "/dashboard/commerce/products?fix=delete",
       "/dashboard/commerce/products?item=a&fix=seo&tab=x&filter=y",
