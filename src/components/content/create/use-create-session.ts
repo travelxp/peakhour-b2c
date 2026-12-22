@@ -18,12 +18,16 @@ import { useRoleNote } from "@/hooks/use-role-abilities";
 import { buildAuthorOptions } from "@/lib/linkedin-composer";
 import { channelConnections, postableChannels, type ChannelConnection, type ChannelKey } from "@/lib/channel-connection";
 import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
+import { useBestTimesState } from "@/components/scheduler/use-best-times";
+import type { BestTimeView } from "@/lib/scheduler/best-times";
 import { postTitle, fitRows, type FitRow } from "@/lib/content-create";
 import {
   asComposeChannel,
   blogChannelEntry,
   blogProblems,
+  CREATE_ORDER,
   defaultTime,
+  type BestSlotRef,
   isLocked,
   isStale,
   originalChannel,
@@ -39,7 +43,7 @@ import {
   type PageVersion,
   versionName,
 } from "@/lib/content-create-versions";
-import { BLOG_CHANNELS, CREATE_ORDER } from "@/lib/content-create-versions";
+import { BLOG_CHANNELS } from "@/lib/content-create-versions";
 import { useLinkedInIdentity } from "@/app/(site)/dashboard/content/linkedin/_components/composer-identity";
 import type { ComposeChannel } from "@/lib/compose-channel";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
@@ -71,7 +75,9 @@ export interface Session {
   loadError: { message: string; retry: () => void } | null;
   loading: boolean;
   /** The team clock every time on the page is on: "India time" and its zone name. */
-  zone: { name: string; id: string; state: "loading" | "ready" | "failed" | "no-business"; retry: () => void };
+  zone: { name: string; id: string; state: "loading" | "ready" | "failed" | "no-business"; retry: () => void; /** Where the zone came from ("chosen" in Settings, "store" or "owner" derived, null unknown): Create says so when it is derived. */ source: "chosen" | "store" | "owner" | null };
+  /** The business's best time per channel (the same read the page's lines use). */
+  best: Record<string, BestTimeView>;
   curHash: string;
   stale: PageVersion[];
   fit: { rows: FitRow[]; recommendations: PlatformRecommendation[]; platformFitId: string | undefined; pending: boolean; failed: boolean };
@@ -142,7 +148,7 @@ function writeSent(batch: string, sent: SentMap) {
 /** The api's words for a refused call, else ours. */
 const say = (e: unknown, fallback: string): string => (e instanceof Error && e.message ? e.message.replace(/[.\s]+$/, "") : fallback);
 
-function originalOf(text: string, channel: ComposeChannel | null, now: Date, zone: string, photo?: string): PageVersion | null {
+function originalOf(text: string, channel: ComposeChannel | null, now: Date, zone: string, photo?: string, own?: BestSlotRef | null): PageVersion | null {
   if (!channel) return null;
   return {
     platform: channel,
@@ -162,14 +168,22 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date, zon
     blog: null,
     dirty: false,
     savedText: text,
-    time: defaultTime(0, now, zone),
+    time: defaultTime(0, now, zone, own),
   };
 }
 
 export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel }: { seedText: string; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
   // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
-  const { zone, ready: zoneReady, state: zoneState, retry: retryZone, businessKey: bizKey } = useTeamClock();
+  const { zone, ready: zoneReady, state: zoneState, retry: retryZone, businessKey: bizKey, source: zoneSource } = useTeamClock();
+  // ★THE CHANNEL'S OWN BEST TIME BECOMES THE TIME OFFERED (TZONE, A2-20): read once for every Create channel, and waited for (it settles on an answer or a failure), so the first time is made once
+  const { views: best, settled: bestSettled } = useBestTimesState(CREATE_ORDER);
+  const bestRef = useRef(best);
+  bestRef.current = best;
+  const bestFor = useCallback((platform: string): BestSlotRef | null => {
+    const v = bestRef.current[platform];
+    return v?.source === "own" && v.best ? { dayOfWeek: v.best.dayOfWeek, hour: v.best.hour } : null;
+  }, []);
   // ★THIS page's own zone, handed to everything that turns a time into an instant (Schedule, Publish, the commit body). It is never read back from the shared holder, which a sibling
   // rendering with no business could reset: a time is committed in the zone this page was shown it in.
   const zoneRef = useRef(zone);
@@ -245,7 +259,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
 
   const hydrate = useCallback((dto: CreateBatchDto, keepTimes: boolean) => {
     if (!dto.create) return;
-    const mapped = toPageVersions(dto.create.versions, nowRef.current, keepTimes ? [...(orig ? [orig] : []), ...versions] : [], zoneRef.current);
+    const mapped = toPageVersions(dto.create.versions, nowRef.current, keepTimes ? [...(orig ? [orig] : []), ...versions] : [], zoneRef.current, bestFor);
     const o = mapped.find((v) => v.original) ?? null;
     setOrig(o);
     setVersions(mapped.filter((v) => !v.original));
@@ -259,7 +273,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     }
     setBatch(dto.id);
     if (restored.size > 0) describeNow();
-  }, [orig, versions]);
+  }, [orig, versions, bestFor]);
 
   useEffect(() => {
     if (!zoneReady || hydrated.current || !batchQuery.data || batchQuery.data.id === left) return;
@@ -274,9 +288,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const batchOrigChannel = orig && batchId ? orig.platform : null;
   const origChannel: ComposeChannel | null = (batchOrigChannel ? asComposeChannel(batchOrigChannel) : null) ?? originalChannel(connected, channel);
   useEffect(() => {
-    if (!zoneReady || orig || batchParam || !origChannel) return;
-    setOrig(originalOf(text, origChannel, nowRef.current, zoneRef.current, seedPhoto ?? undefined));
-  }, [zoneReady, orig, batchParam, origChannel, text, seedPhoto]);
+    if (!zoneReady || !bestSettled || orig || batchParam || !origChannel) return;
+    setOrig(originalOf(text, origChannel, nowRef.current, zoneRef.current, seedPhoto ?? undefined, bestFor(origChannel)));
+  }, [zoneReady, bestSettled, orig, batchParam, origChannel, text, seedPhoto, bestFor]);
   // The team's zone changed after times were typed (its hours were saved elsewhere): each time keeps the INSTANT it named and is shown on the new clock.
   // ★The first answer is ADOPTED, never converted from: times made before it do not exist (nothing is made until the zone is known). Times are reset ONLY when the business really changes
   // (a different real business id), to that business's own first times; a business that is briefly missing and comes back is the same business and keeps every time. A version already
@@ -298,7 +312,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     heldZone.current = zone;
     if (resetTimes.current) {
       resetTimes.current = false;
-      const again = (t: PageVersion, i: number): PageVersion => (isLocked(t.state) ? t : { ...t, time: defaultTime(i, new Date(), zone) });
+      const again = (t: PageVersion, i: number): PageVersion => (isLocked(t.state) ? t : { ...t, time: defaultTime(i, new Date(), zone, bestFor(t.platform)) });
       setOrig((o) => (o ? again(o, 0) : o));
       setVersions((vs) => vs.map((v, i) => again(v, i + 1)));
       return;
@@ -311,7 +325,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     };
     setOrig((o) => (o ? move(o) : o));
     setVersions((vs) => vs.map(move));
-  }, [zone, zoneReady, bizKey]);
+  }, [zone, zoneReady, bizKey, bestFor]);
   const original: PageVersion | null = useMemo(() => (orig ? { ...orig, text } : null), [orig, text]);
   const all = useMemo(() => (original ? [original, ...versions] : versions), [original, versions]);
   const curHash = useMemo(() => originalHash(text), [text]);
@@ -522,7 +536,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     qc.setQueryData(["content-create-batch", id], dto);
     if (!dto.create) return dto;
     loadedAt.current = dto.create.updatedAt;
-    const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions], zoneRef.current);
+    const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions], zoneRef.current, bestFor);
     const serverOrig = mapped.find((v) => v.original) ?? null;
     setVersions((cur) =>
       mapped
@@ -984,7 +998,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     batchId,
     loadError,
     loading: loadingNow,
-    zone: { name: zoneLabel(zone), id: zone, state: zoneState, retry: retryZone },
+    zone: { name: zoneLabel(zone), id: zone, state: zoneState, retry: retryZone, source: zoneSource },
+    best,
     curHash,
     stale,
     fit: { rows, recommendations: fitQuery.data?.recommendations ?? [], platformFitId: fitQuery.data?.platformFitId, pending: fitQuery.isFetching, failed: fitQuery.isError },

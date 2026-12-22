@@ -88,7 +88,7 @@ vi.mock("@/lib/api/content", () => ({ createDraft: vi.fn(), checkPost: h.checkPo
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => ({ state: "priced", peaks: 25, upTo: false }) }));
 vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan } }));
 vi.mock("@/lib/scheduler/publish-now", async (orig) => ({ ...(await orig<typeof import("@/lib/scheduler/publish-now")>()), commitNow: h.commitNow, sendAllNow: h.sendAllNow, sendNow: h.sendNow, refreshQueued: h.refresh }));
-vi.mock("@/components/scheduler/use-best-times", () => ({ useBestTimes: () => ({}) }));
+vi.mock("@/components/scheduler/use-best-times", () => ({ useBestTimes: () => ({}), useBestTimesState: () => ({ views: {}, settled: true }) }));
 vi.mock("@/components/composer", () => ({ DrivePicker: () => null }));
 vi.mock("@/app/(site)/dashboard/content/linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => h.identity() }));
 vi.mock("@/lib/nav-queries", () => ({
@@ -378,7 +378,7 @@ describe("Schedule", () => {
     // what a sibling rendering `useTeamClock()` with no business does to the shared holder: it drops back to India time
     holdTeamZoneFor("none");
     setTeamTimeZoneForTest(null);
-    expect(teamTimeZone()).toBe("Asia/Kolkata");
+    expect(teamTimeZone()).toBe("UTC");
     await click(button(/^Schedule 2$/));
     await click(all("button").filter((b) => b.textContent === "Schedule 2").pop());
     const times = h.commitPlan.mock.calls.map((c) => c[0].canonicalScheduledAtUtc);

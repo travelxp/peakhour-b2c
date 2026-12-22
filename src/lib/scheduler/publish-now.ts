@@ -1,6 +1,6 @@
 import { ApiError } from "@/lib/api";
 import { channelName } from "@/lib/channel-catalogue";
-import { detectTimezone } from "./format";
+import { teamTimeZone } from "../team-time-zone";
 import { scheduler } from "./client";
 import type { KeyKeeper } from "./idempotency-key";
 import type { CommitPlanRequest, ScheduledItemDto } from "./types";
@@ -172,14 +172,14 @@ export async function sendNow(planId: string, entry: NowEntry): Promise<NowEntry
 }
 
 /** The commit body for "now": this minute. Built once per post and reused on a retry, so the time never moves. */
-export function nowBody(args: { title?: string | undefined; source: CommitPlanRequest["source"]; channels: CommitPlanRequest["channels"]; /** The zone of the caller's own team clock; this browser's zone when the page has none. */ timezone?: string | undefined }): CommitPlanRequest {
+export function nowBody(args: { title?: string | undefined; source: CommitPlanRequest["source"]; channels: CommitPlanRequest["channels"]; /** The zone of the caller's own team clock; the business zone held by the open page (never the browser's) when the page has none. */ timezone?: string | undefined }): CommitPlanRequest {
   return {
     ...(args.title ? { title: args.title } : {}),
     source: args.source,
     channels: args.channels,
     staggerStrategy: "synchronized",
     canonicalScheduledAtUtc: new Date().toISOString(),
-    timezone: args.timezone ?? detectTimezone(),
+    timezone: args.timezone ?? teamTimeZone(),
   };
 }
 

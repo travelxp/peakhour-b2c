@@ -110,6 +110,17 @@ describe("times", () => {
     expect(defaultTime(0, now, IST)).toBe("2026-12-18T09:00");
     expect(defaultTime(2, now, IST)).toBe("2026-12-18T10:00");
   });
+  it("pre-fills the channel's own best slot when it is free (TZONE)", () => {
+    // Thu 15:20 in India: Thu 18:00 is the next time of the slot
+    expect(defaultTime(0, now, IST, { dayOfWeek: 4, hour: 18 })).toBe("2026-12-17T18:00");
+  });
+  it("a slot another version already holds falls back to tomorrow 9:00, and so does a channel with no best slot", () => {
+    expect(defaultTime(0, now, IST, { dayOfWeek: 4, hour: 18 }, new Set(["2026-12-17T18:00"]))).toBe("2026-12-18T09:00");
+    expect(defaultTime(0, now, IST, null)).toBe("2026-12-18T09:00");
+  });
+  it("a slot earlier today has passed: it is next week's", () => {
+    expect(defaultTime(0, now, IST, { dayOfWeek: 4, hour: 9 })).toBe("2026-12-24T09:00");
+  });
   it("tomorrow is tomorrow on the TEAM's calendar, not the browser's", () => {
     // 23:30 UTC on the 17th is already 05:00 on the 18th in India: tomorrow there is the 19th
     expect(defaultTime(0, new Date("2026-12-17T23:30:00Z"), IST)).toBe("2026-12-19T09:00");

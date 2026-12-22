@@ -29,6 +29,7 @@
  *   - Esc: close drawer
  */
 
+import { useBusinessZone } from "@/hooks/use-business-zone";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -51,7 +52,6 @@ import { cn } from "@/lib/utils";
 import { scheduler } from "@/lib/scheduler/client";
 import {
   channelDisplayName,
-  detectTimezone,
   formatScheduleLabel,
 } from "@/lib/scheduler/format";
 import type {
@@ -194,10 +194,10 @@ function CalendarPageBody() {
   // differs from the client's "now" by even a second — and the
   // resulting queryKey would differ across the boundary, firing
   // two queries.
-  const [tz, setTz] = useState("UTC");
+  // TZONE (A1-6): the calendar days, drags and labels are on the BUSINESS zone, the same clock Create schedules on, never the browser's
+  const tz = useBusinessZone();
   const [anchor, setAnchor] = useState<Date | null>(null);
   useEffect(() => {
-    setTz(detectTimezone());
     setAnchor(new Date());
     /**
      * ?compose=1 opens the composer on arrival; ?compose=<channel> opens it on that channel (parseComposeParam).

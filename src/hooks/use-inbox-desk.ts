@@ -19,13 +19,13 @@ const BASE = "/v1/inbox-desk";
 const threadPath = (threadId: string) => `${BASE}/threads/${encodeURIComponent(threadId)}`;
 
 /**
- * The team's clock: the zone every Inbox and Create time is shown in, and whether the answer is in. Order: the team-hours zone, the business's own saved zone, else India time.
+ * The team's clock: the zone every Inbox and Create time is shown in, and whether the answer is in. The business's own zone (the team hours are hours on it), else UTC, said by name.
  * ★SET DURING RENDER on purpose: it is a derived constant the formatters read, and children of the pane must see the new zone in the same pass that learns it.
  * ★`state` says what is known: "loading" until the settings answered, "failed" when they could not be read (a screen that makes a time out of a typed one must not guess the zone),
  * "no-business" when there is no business to ask about. A zone is only set from an ANSWER, never from "not loaded yet"; a different business drops the held zone first.
  */
 export type TeamClockState = "loading" | "ready" | "failed" | "no-business";
-export function useTeamClock(): { zone: string; ready: boolean; state: TeamClockState; /** The real business this clock is for, null when none is picked. */ businessKey: string | null; retry: () => void } {
+export function useTeamClock(): { zone: string; ready: boolean; state: TeamClockState; /** Where the zone came from: "chosen" (Settings), "store" or "owner" (derived), null when unknown or not answered. */ source: "chosen" | "store" | "owner" | null; /** The real business this clock is for, null when none is picked. */ businessKey: string | null; retry: () => void } {
   const { business, isLoading: authLoading } = useAuth();
   const biz = business?._id ?? "none";
   // ★ONLY the zone is read here (`/team-zone`), never the WhatsApp half of the settings: a failed Inbox read must not stop Create. Its own key, so the settings and the zone fail apart.
@@ -41,7 +41,7 @@ export function useTeamClock(): { zone: string; ready: boolean; state: TeamClock
   if (own) setTeamTimeZone(own);
   // while auth is still resolving there is no business YET: that is loading, not "no business"
   const state: TeamClockState = !business?._id ? (authLoading ? "loading" : "no-business") : q.data ? "ready" : q.isError ? "failed" : "loading";
-  return { zone: own ?? teamTimeZone(), ready: state === "ready", state, businessKey: business?._id ?? null, retry: () => void q.refetch() };
+  return { zone: own ?? teamTimeZone(), ready: state === "ready", state, source: q.data?.zoneSource ?? null, businessKey: business?._id ?? null, retry: () => void q.refetch() };
 }
 
 /** The zone every Inbox time is shown in (see `useTeamClock`). */

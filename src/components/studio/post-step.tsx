@@ -1,5 +1,6 @@
 "use client";
 
+import { useBusinessZone } from "@/hooks/use-business-zone";
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,7 +14,6 @@ import { SchedulerComposer } from "@/components/scheduler/scheduler-composer";
 import { FLOW_KEYS } from "@/hooks/use-studio-flow";
 import { studioApi, type AdHandoff, type OrganicHandoff, type ShortenedFor } from "@/lib/api/creative-studio";
 import { scheduler } from "@/lib/scheduler/client";
-import { detectTimezone } from "@/lib/scheduler/format";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
@@ -308,6 +308,7 @@ export function PostStep({
             if (words) void qc.invalidateQueries({ queryKey: [FLOW_KEYS.shortlist] });
           });
 
+  const businessZone = useBusinessZone(); // TZONE: the plan is on the business zone, never the browser's
   const postNow = useMutation({
     mutationFn: async () => {
       const alreadyPosted = channels.filter((c) => postedRef.current.has(c)).map((c) => ({ channel: c, published: true }));
@@ -322,7 +323,7 @@ export function PostStep({
           channels: entries.filter((e) => !postedRef.current.has(e.channel)),
           staggerStrategy: "synchronized",
           canonicalScheduledAtUtc: new Date().toISOString(),
-          timezone: detectTimezone(),
+          timezone: businessZone,
         });
         planId = plan.planId;
         planRef.current = { planId, hash: source.sourceTextHash };

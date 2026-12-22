@@ -25,6 +25,7 @@
  *   7. Commit button + auto-approve checkbox (gated by plan tier)
  */
 
+import { useBusinessZone } from "@/hooks/use-business-zone";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -34,7 +35,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { scheduler } from "@/lib/scheduler/client";
-import { detectTimezone } from "@/lib/scheduler/format";
 import type {
   ChannelKey,
   CommitPlanRequest,
@@ -194,10 +194,12 @@ export function SchedulerComposer({
   // then hydrate to the user's real tz after mount. Avoids the hydration
   // mismatch where the server renders "UTC" and the client renders
   // "Asia/Kolkata".
-  const [timezone, setTimezone] = useState<string>(initialTimezone ?? "UTC");
+  // TZONE (A1-6): the zone is the BUSINESS's (the one Create and the calendar are on), never the browser's
+  const businessZone = useBusinessZone();
+  const [timezone, setTimezone] = useState<string>(initialTimezone ?? businessZone);
   useEffect(() => {
-    if (!initialTimezone) setTimezone(detectTimezone());
-  }, [initialTimezone]);
+    if (!initialTimezone) setTimezone(businessZone);
+  }, [initialTimezone, businessZone]);
   const [strategy, setStrategy] = useState<StaggerStrategy>("smart");
   const [autoApprove, setAutoApprove] = useState(false);
   const [submitting, setSubmitting] = useState(false);

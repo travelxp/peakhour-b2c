@@ -1,5 +1,6 @@
 "use client";
 
+import { useBusinessZone } from "@/hooks/use-business-zone";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -11,7 +12,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { PostMedia, dropOutline, usePostMedia } from "@/components/composer/post-media";
 import { ApiError } from "@/lib/api";
 import { scheduler } from "@/lib/scheduler/client";
-import { detectTimezone } from "@/lib/scheduler/format";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { needsOkKeys } from "@/hooks/use-needs-ok";
 import { TIKTOK_CHANNEL, mediaRefusal, mediaTypeOf } from "@/lib/tiktok-content-view";
@@ -52,6 +52,7 @@ function Composer({ onDone, onSaved }: { onDone: () => void; onSaved?: ((itemId:
   if (refusal) problems.push(refusal);
   if (text.length > TIKTOK_CAPTION_LIMIT) problems.push(`The caption is ${text.length} characters. TikTok takes up to ${TIKTOK_CAPTION_LIMIT}.`);
 
+  const businessZone = useBusinessZone(); // TZONE: the plan is on the business zone, never the browser's
   const save = useMutation({
     mutationFn: ({ urls, kinds }: { urls: string[]; kinds: string[] }) =>
       scheduler.commitPlan({
@@ -61,7 +62,7 @@ function Composer({ onDone, onSaved }: { onDone: () => void; onSaved?: ((itemId:
         channels: [{ channel: TIKTOK_CHANNEL, payload: { text: text.trim(), mediaUrls: urls, channelOptions: { mediaType: mediaTypeOf(kinds) } } }],
         staggerStrategy: "synchronized",
         canonicalScheduledAtUtc: new Date(Date.now() + SAVE_AHEAD_MS).toISOString(),
-        timezone: detectTimezone(),
+        timezone: businessZone,
       }),
     onSuccess: (res) => {
       // ["scheduler:items"] covers the TikTok list under it and the calendar; "Needs your OK" lists the new post too

@@ -42,10 +42,10 @@ beforeEach(() => {
 afterEach(() => act(() => root.unmount()));
 
 describe("the team clock", () => {
-  it("team hours zone first, then the business's own zone, then India time", async () => {
+  it("the business's own zone first (the team hours sit on it), then the hours' zone, then UTC", async () => {
     answer({ hoursTimeZone: "Europe/London", businessTimeZone: "America/New_York" });
     await render();
-    expect(box.seen).toMatchObject({ zone: "Europe/London", ready: true, state: "ready" });
+    expect(box.seen).toMatchObject({ zone: "America/New_York", ready: true, state: "ready" });
     qc.clear();
     h.biz = { _id: "b2" };
     answer({ businessTimeZone: "America/New_York" });

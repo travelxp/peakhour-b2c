@@ -57,6 +57,7 @@ vi.mock("next/dynamic", () => ({
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
 }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Europe/London" }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/scheduler/client", () => ({
   scheduler: { listItems: h.listItems, rescheduleItem: vi.fn() },

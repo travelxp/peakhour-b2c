@@ -9,7 +9,7 @@ import type { TeamZoneResponse } from "@/lib/inbox-desk";
 
 /**
  * The business's own time zone, read from the same answer (and the same cache entry) `useTeamClock` reads, without that hook's Inbox weight: for a page that only
- * needs to date a line in the business's zone (Drive's "Made …"). Until the answer arrives, or if it fails, the held zone (India time by default) is used.
+ * needs to date a line in the business's zone (Drive's "Made …"). Until the answer arrives, or if it fails, the held zone (UTC when none is known, which the screens name) is used.
  */
 export function useBusinessZone(): string {
   const { business } = useAuth();

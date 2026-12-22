@@ -15,10 +15,12 @@ export interface BestTimeView {
   timezone: string;
   /** "Tue 7 pm" for own, "8 am" for typical; null when the channel has neither. */
   label: string | null;
-  /** How many of the business's own posts the figure comes from. */
+  /** How many of the business's own posts the figure comes from (all the posts that have results; NOT the slot's). */
   scoredPosts: number;
+  /** How many posts the CHOSEN slot rests on ("from 2 posts at this time"). Absent on an older api, which then says the total. */
+  bestPosts?: number;
   /** The own best slot (0 = Sunday) on `timezone`'s clock; null for a typical figure. The api sends it; it lets the page show the time on the team's clock. */
-  best?: { dayOfWeek: number; hour: number } | null;
+  best?: { dayOfWeek: number; hour: number; posts?: number } | null;
   /** The channel's typical times of day on `timezone`'s clock, in the api's order. */
   typical?: Array<{ hour: number; minute: number }>;
 }
@@ -53,6 +55,11 @@ export function bestTimeLine(view: BestTimeView | undefined, shownZone?: string,
   if (nameZone && shownZone && !clock) label = `${label} ${zoneLabel(shownZone)}`;
   const name = channelDisplayName(view.channel);
   if (view.source === "own") {
+    // ★THE SLOT'S OWN EVIDENCE (TZONE, A2-18): "from your last 50 posts" overclaimed when the winning slot rested on 2 of them
+    if (Number.isInteger(view.bestPosts) && (view.bestPosts as number) >= 1) {
+      const n = view.bestPosts as number;
+      return `Your best time on ${name}: ${label} (from ${n === 1 ? "1 post" : `${n} posts`} at this time${clock})`;
+    }
     if (!Number.isInteger(view.scoredPosts) || view.scoredPosts < 1) return `Your best time on ${name}: ${label}${clock}`;
     const posts = view.scoredPosts === 1 ? "your last post" : `your last ${view.scoredPosts} posts`;
     return `Your best time on ${name}: ${label} (from ${posts}${clock})`;
