@@ -19,6 +19,8 @@ export interface OrderRequestView {
   askedAt: string;
   why: string | null;
   orderLabel: string;
+  /** The order's id in Commerce > Orders; null from an older api (the label then stays plain text). */
+  orderId: string | null;
   approveLabel: string;
   confirm: string;
   can: { approve: boolean; always: boolean; decline: boolean };
@@ -51,6 +53,7 @@ export function readOrderRequest(v: unknown): OrderRequestView | null {
     askedAt: typeof r.askedAt === "string" ? r.askedAt : "",
     why: strOrNull(r.why),
     orderLabel: r.orderLabel,
+    orderId: typeof r.orderId === "string" && /^[0-9a-f]{24}$/i.test(r.orderId) ? r.orderId : null,
     approveLabel: r.approveLabel,
     confirm: r.confirm,
     // anything but an explicit true is "no": a button is never offered on a guess

@@ -17,6 +17,8 @@ import { channelLine, confirmWords, needsConfirm, stateLine, type OrderRequestDe
 
 type Tone = "plain" | "warn" | "bad";
 const ORDERS_HREF = "/dashboard/commerce/orders";
+/** The order itself: Commerce > Orders marks that row (`?order=`). Without the id (an older api) the link is the page. */
+const orderHref = (id: string | null) => (id ? `${ORDERS_HREF}?order=${encodeURIComponent(id)}` : ORDERS_HREF);
 
 const TONE: Record<Tone, string> = { plain: "bg-background", warn: "bg-warning/10", bad: "bg-destructive/10" };
 
@@ -155,7 +157,7 @@ export function RequestLine({ threadId, request, onDecided }: { threadId: string
         {from && <p className="text-xs text-muted-foreground">{from}</p>}
         {note && <p className="text-xs">{note}</p>}
         {/* only once the request names an order (readOrderRequest never builds a card without one, so this holds for every card; it stays a guard against a looser reader later) */}
-        {r.orderLabel.trim() !== "" && <p className="text-xs"><Link className="underline" href={ORDERS_HREF}>Open orders in Commerce</Link></p>}
+        {r.orderLabel.trim() !== "" && <p className="text-xs"><Link className="underline" href={orderHref(r.orderId)}>{r.orderId ? `Open order ${r.orderLabel} in Commerce` : "Open orders in Commerce"}</Link></p>}
       </LineShell>
       {words && (
         <ConfirmAction

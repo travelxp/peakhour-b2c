@@ -60,7 +60,7 @@ describe("the sidebar", () => {
     // Content (3 drafts + 5 comments = 8) is hidden on Content; its sub-items carry 3 and 5; Inbox shows 4.
     expect(inContent).not.toContain("waiting in Content");
     expect(inContent).toContain("3 drafts are waiting for your OK");
-    expect(inContent).toContain("5 comments are waiting for a reply");
+    expect(inContent).toContain("5 unread X mentions are waiting for a reply");
     expect(inContent).toContain("4 conversations are waiting on you");
     const onHome = nav("/dashboard/overview");
     expect(onHome).toContain("8 things waiting in Content");

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -166,11 +166,43 @@ const noEditor = "Only an editor, admin or owner can do this.";
 /** The chat with the shopper, in the Inbox. */
 const chatHref = (conversationId: string) => `/dashboard/inbox?tab=conversations&thread=${encodeURIComponent(conversationId)}`;
 
+/**
+ * `?order=<id>` (an Inbox request's order label links here): the row with that id is marked and scrolled into view. The page lists recent orders, so an order that is not on it is simply not marked.
+ * Nothing else changes on the page and no other row is selected.
+ */
+export function useFocusedOrder(id: string): boolean {
+  const params = useSearchParams();
+  const on = params?.get("order") === id;
+  useEffect(() => {
+    if (on) document.querySelector<HTMLElement>(`[data-order-id="${id.replace(/[^0-9A-Za-z_-]/g, "")}"]`)?.scrollIntoView?.({ block: "center" });
+  }, [on, id]);
+  return on;
+}
+
+/** One recent order in the table; marked and scrolled into view when `?order=` names it. */
+function RecentOrderRow({ r }: { r: CodOrderRow }) {
+  const focused = useFocusedOrder(r.id);
+  return (
+    <TableRow data-order-id={r.id} aria-current={focused ? "true" : undefined} className={focused ? "ring-2 ring-primary/40" : undefined}>
+      <TableCell>
+        {r.label}{r.customerName ? <span className="text-muted-foreground"> · {r.customerName}</span> : null}
+        {r.items && <span className="block text-sm text-muted-foreground">{r.items}</span>}
+        {r.holdNote?.state === "held" && <span className="block text-sm text-muted-foreground">{r.holdNote.why}</span>}
+        <RowActions row={r} />
+      </TableCell>
+      <TableCell className="text-right tabular-nums">{orderMoney(r.total)}</TableCell>
+      <TableCell>{placedWords(r.placedAt)}</TableCell>
+      <TableCell><StatusPill tone={statusTone(r.status)}>{statusWords(r.status)}</StatusPill></TableCell>
+    </TableRow>
+  );
+}
+
 /** One held order: what it is, why it is held, and the buttons the api offers it (the same flags the Shopify app's table uses). */
 function HeldItem({ row }: { row: CodOrderRow }) {
   const asked = !!row.request && !!row.conversationId;
+  const focused = useFocusedOrder(row.id);
   return (
-    <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
+    <li data-order-id={row.id} aria-current={focused ? "true" : undefined} className={`flex flex-col gap-2 py-3 first:pt-0 last:pb-0${focused ? " rounded-md ring-2 ring-primary/40" : ""}`}>
       <div className="flex flex-col gap-0.5">
         <span className="font-medium">{row.label}{row.customerName ? <span className="font-normal text-muted-foreground"> · {row.customerName}</span> : null} · {orderMoney(row.total)}</span>
         {row.items && <span className="text-sm">{row.items}</span>}
@@ -305,17 +337,7 @@ function Recent({ filter }: { filter: NonNullable<ReturnType<typeof recentFilter
                 </TableHeader>
                 <TableBody>
                   {rows.map((r) => (
-                    <TableRow key={r.id}>
-                      <TableCell>
-                        {r.label}{r.customerName ? <span className="text-muted-foreground"> · {r.customerName}</span> : null}
-                        {r.items && <span className="block text-sm text-muted-foreground">{r.items}</span>}
-                        {r.holdNote?.state === "held" && <span className="block text-sm text-muted-foreground">{r.holdNote.why}</span>}
-                        <RowActions row={r} />
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{orderMoney(r.total)}</TableCell>
-                      <TableCell>{placedWords(r.placedAt)}</TableCell>
-                      <TableCell><StatusPill tone={statusTone(r.status)}>{statusWords(r.status)}</StatusPill></TableCell>
-                    </TableRow>
+                    <RecentOrderRow key={r.id} r={r} />
                   ))}
                 </TableBody>
               </Table>

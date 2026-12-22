@@ -65,9 +65,9 @@ export function NavCountBadge({ count, description, atLeast = false }: { count: 
 export const BADGE_DESCRIPTION: Partial<Record<NavBadgeKey, (n: number) => string>> = {
   inbox: (n) => `${n} ${n === 1 ? "conversation is" : "conversations are"} waiting on you`,
   leads: (n) => `${n} new ${n === 1 ? "lead" : "leads"} to follow up`,
-  content: (n) => `${n} ${n === 1 ? "thing" : "things"} waiting in Content: drafts to approve and comments to answer`,
+  content: (n) => `${n} ${n === 1 ? "thing" : "things"} waiting in Content: drafts to approve and X mentions to answer`,
   "content-needs-ok": (n) => `${n} ${n === 1 ? "draft is" : "drafts are"} waiting for your OK`,
-  "content-comments": (n) => `${n} ${n === 1 ? "comment is" : "comments are"} waiting for a reply`,
+  "content-comments": (n) => `${n} unread ${n === 1 ? "X mention is" : "X mentions are"} waiting for a reply. Instagram, Facebook and LinkedIn comments are read live on the Comments page and are not in this count`,
   studio: (n) => `${n} ${n === 1 ? "preview is" : "previews are"} waiting in Studio`,
   growth: (n) => `${n} ${n === 1 ? "decision is" : "decisions are"} waiting on you`,
   "growth-decisions": (n) => `${n} ${n === 1 ? "decision is" : "decisions are"} waiting on you`,

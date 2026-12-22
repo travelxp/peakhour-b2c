@@ -415,3 +415,17 @@ describe("times are India time", () => {
     expect(host.textContent).toContain("5:44 pm");
   });
 });
+
+describe("the order label opens the order", () => {
+  const ORDER_ID = "a1b2c3d4e5f60718293a4b5c";
+  const link = () => [...host.querySelectorAll("[data-testid=\"order-request\"] a")].find((a) => /in Commerce/.test(a.textContent ?? "")) as HTMLAnchorElement | undefined;
+  it("links to that order's row in Commerce > Orders when the api sends the order id", async () => {
+    await open(wa({ orderRequest: req({ orderId: ORDER_ID }) }));
+    expect(link()?.getAttribute("href")).toBe(`/dashboard/commerce/orders?order=${ORDER_ID}`);
+    expect(link()?.textContent).toBe("Open order #1007 in Commerce");
+  });
+  it("an older api without the id keeps the plain link to the Orders page", async () => {
+    await open(wa({ orderRequest: req() }));
+    expect(link()?.getAttribute("href")).toBe("/dashboard/commerce/orders");
+  });
+});
