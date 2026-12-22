@@ -98,6 +98,17 @@ describe("a campaign's page header and tabs", () => {
     expect(tabs()).toEqual(["Overview", "Settings", "Google Ads 2", "Changes"]);
   });
 
+  it("★Changes says N+ only when the api says older changes exist, never from a hard-coded count", async () => {
+    const many = (n: number, more: boolean) => Object.assign(Array.from({ length: n }, (_, i) => log({ id: `m${i}`, changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED" }] })), { more });
+    h.changes.mockResolvedValue(many(50, false));
+    await mount();
+    expect(tabs()).toContain("Changes 50");
+    act(() => root?.unmount()); document.body.replaceChildren();
+    h.changes.mockResolvedValue(many(50, true));
+    await mount();
+    expect(tabs()).toContain("Changes 50+");
+  });
+
   it("★a paused campaign says the day it was paused, in the business's zone, and what it spent of its total budget", async () => {
     h.changes.mockResolvedValue([log({ changes: [{ setting: "campaignStatus", label: "Paused the campaign", from: "active", to: "paused", subject: { kind: "campaign", id: "g9" } }] })]);
     await mount();
@@ -137,6 +148,14 @@ describe("the Changes tab names what an action was", () => {
     await mount();
     expect(text()).toContain("Status: Paused");
     expect(text()).not.toContain("Ad:");
+  });
+  it("an ad the channel listed with no name (the placeholder \"Ad\") is not named in the entry", async () => {
+    h.tab = "changes";
+    h.getAdGroups.mockResolvedValue({ adGroups: [], ads: [{ id: "1~2", adGroupId: "1", headlines: [], status: "ENABLED", finalUrls: [] }] });
+    h.changes.mockResolvedValue([log({ changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED", subject: { kind: "ad", id: "1~2" } }] })]);
+    await mount();
+    expect(text()).toContain("Status: Paused");
+    expect(text()).not.toMatch(/Ad: Ad\b/);
   });
   it("an empty log says No changes yet; a failed read is an error, not that", async () => {
     h.tab = "changes";

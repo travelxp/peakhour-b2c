@@ -18,25 +18,46 @@ describe("dayWords", () => {
 });
 
 describe("statusLine", () => {
-  const pausedLog = [entry({ changes: [{ setting: "campaignStatus", label: "Paused the campaign", from: "active", to: "paused" }] })];
+  const log = (to: string, at: string, over: Partial<ChangeEntry> = {}) => entry({ at, changes: [{ setting: "campaignStatus", label: "x", to }], ...over });
+  const pausedLog = [log("paused", "2026-12-03T20:00:00Z")];
+  const NOW = new Date("2026-12-22T10:00:00Z");
   it("paused names the day it was paused, from the log", () => {
-    expect(statusLine({ running: false, statusWord: "Paused", log: pausedLog, zone: "America/New_York" })).toBe("paused 3 Dec");
+    expect(statusLine({ status: "paused", log: pausedLog, zone: "America/New_York" })).toBe("paused 3 Dec");
   });
   it("paused with nothing logged does not guess a day", () => {
-    expect(statusLine({ running: false, statusWord: "Paused", log: [], zone: "UTC" })).toBe("paused");
-    expect(statusLine({ running: false, statusWord: "Paused", log: undefined, zone: "UTC" })).toBe("paused");
+    expect(statusLine({ status: "paused", log: [], zone: "UTC" })).toBe("paused");
+    expect(statusLine({ status: "paused", log: undefined, zone: "UTC" })).toBe("paused");
   });
   it("an undone or an ad-level pause is not the campaign's pause", () => {
     const ad = [entry({ changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED" }] })];
-    expect(statusLine({ running: false, statusWord: "Paused", log: ad, zone: "UTC" })).toBe("paused");
-    expect(lastStatusChangeAt([entry({ undone: true, changes: pausedLog[0]!.changes })], "paused")).toBeUndefined();
+    expect(statusLine({ status: "paused", log: ad, zone: "UTC" })).toBe("paused");
+    expect(lastStatusChangeAt([log("paused", "2026-12-03T20:00:00Z", { undone: true })], "paused")).toBeUndefined();
+  });
+  it("★archived after a pause names no day: the pause is not when it was archived", () => {
+    expect(statusLine({ status: "archived", log: pausedLog, zone: "UTC" })).toBe("removed");
+  });
+  it("★paused on the channel after a logged resume names no day: the resume is not when it was paused", () => {
+    expect(statusLine({ status: "paused", log: [log("active", "2026-12-05T09:00:00Z")], zone: "UTC" })).toBe("paused");
+  });
+  it("★a logged resume after the start date is the day it has been running since; the newest of several wins", () => {
+    const l = [log("active", "2026-12-05T09:00:00Z"), log("active", "2026-12-10T09:00:00Z")];
+    expect(statusLine({ status: "active", startDate: "2026-11-20", log: l, zone: "UTC", now: NOW })).toBe("running since 10 Dec");
+    expect(statusLine({ status: "active", startDate: "2026-11-20", log: [], zone: "UTC", now: NOW })).toBe("running since 20 Nov");
+  });
+  it("★a channel's own word (ENABLED, disable) is read as the same status the log used", () => {
+    expect(statusLine({ status: "enabled", log: [log("active", "2026-12-05T09:00:00Z")], zone: "UTC", now: NOW })).toBe("running since 5 Dec");
+    expect(statusLine({ status: "disable", log: pausedLog, zone: "UTC" })).toBe("paused 3 Dec");
+    expect(statusLine({ status: "ENABLE", startDate: "2026-11-20", zone: "UTC", now: NOW })).toBe("running since 20 Nov");
+  });
+  it("★a start date still ahead is not 'since': it is just running", () => {
+    expect(statusLine({ status: "active", startDate: "2027-01-05", zone: "UTC", now: NOW })).toBe("running");
   });
   it("running says since its start day, read as that calendar day in every zone", () => {
-    expect(statusLine({ running: true, statusWord: "Running", startDate: "2026-11-20", zone: "Pacific/Auckland" })).toBe("running since 20 Nov");
-    expect(statusLine({ running: true, statusWord: "Running", startDate: "2026-11-20", zone: "America/Los_Angeles" })).toBe("running since 20 Nov");
+    expect(statusLine({ status: "active", startDate: "2026-11-20", zone: "Pacific/Auckland", now: NOW })).toBe("running since 20 Nov");
+    expect(statusLine({ status: "active", startDate: "2026-11-20", zone: "America/Los_Angeles", now: NOW })).toBe("running since 20 Nov");
   });
   it("running with no start date and no log is just running", () => {
-    expect(statusLine({ running: true, statusWord: "Running", zone: "UTC" })).toBe("running");
+    expect(statusLine({ status: "active", zone: "UTC" })).toBe("running");
   });
 });
 
@@ -69,6 +90,10 @@ describe("statusWord and actionRows", () => {
     const e = entry({ changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED", subject: { kind: "ad", id: "9" } }] });
     expect(actionRows(e, (id) => (id === "9" ? "Carousel" : undefined))).toEqual([{ label: "Ad", value: "Carousel" }, { label: "Status", value: "Paused" }]);
     expect(actionRows(e, () => undefined)).toEqual([{ label: "Status", value: "Paused" }]);
+  });
+  it("an empty subject name falls through to what the page has loaded", () => {
+    const e = entry({ changes: [{ setting: "adStatus", label: "Paused an ad", to: "PAUSED", subject: { kind: "ad", id: "9", name: " " } }] });
+    expect(actionRows(e, () => "Carousel")[0]).toEqual({ label: "Ad", value: "Carousel" });
   });
   it("an old action row with no subject still shows its status", () => {
     expect(actionRows(entry({ changes: [{ setting: "adStatus", label: "Turned on an ad", to: "ENABLED" }] }), () => undefined)).toEqual([{ label: "Status", value: "Running" }]);

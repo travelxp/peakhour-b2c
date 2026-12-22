@@ -164,7 +164,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
   const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
   const zone = useBusinessZone();
-  const statusText = statusLine({ running: active, statusWord: detail.status.replace(/^./, (ch) => ch.toUpperCase()), startDate: detail.current.startDate, log: changesLog.data, zone });
+  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, log: changesLog.data, zone });
+  const spentText = spentLine(detail.spent, detail.current.lifetimeBudget, money);
   const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data), [fromPlan, changesLog.data]);
   const targetingEdits = Object.fromEntries(Object.entries(extras).filter(([k]) => k.startsWith(TARGETING_PREFIX)).map(([k, e]) => [k.slice(TARGETING_PREFIX.length), e.to]));
   const targetingChange = linkedinTargetingChange(audienceBase.rows, targetingEdits);
@@ -244,8 +245,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const tabs = [
     { key: "overview", label: "Overview" },
     ...(detail.pauseOnly ? [] : [{ key: "settings", label: "Settings" }]),
-    ...(detail.channel === "google" && detail.pauseOnly ? [] : [{ key: "ads", label: detail.channel === "google" ? "Google Ads" : "Ads", count: hasAdSets || detail.adsListed === false ? undefined : tabCount(detail.ads.length) }]),
-    { key: "changes", label: "Changes", count: loggedChanges !== undefined && loggedChanges >= 50 ? "50+" : tabCount(loggedChanges) },
+    ...(detail.channel === "google" && detail.pauseOnly ? [] : [{ key: "ads", label: detail.channel === "google" ? "Google Ads" : "Ads", count: hasAdSets || detail.adsListed === false ? undefined : detail.adsMore ? "100+" : tabCount(detail.ads.length) }]),
+    { key: "changes", label: "Changes", count: loggedChanges !== undefined && changesLog.data?.more ? `${loggedChanges}+` : tabCount(loggedChanges) },
   ];
   // An address that names a tab this campaign does not have opens the Overview.
   const shown = tabs.some((t) => t.key === tab) ? tab : "overview";
@@ -267,7 +268,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
         <PageHeader
           title={detail.name}
-          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""} · {statusText}{spentLine(detail.spent, detail.current.lifetimeBudget, money) ? ` · ${spentLine(detail.spent, detail.current.lifetimeBudget, money)}` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
+          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""} · {statusText}{spentText ? ` · ${spentText}` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>
@@ -646,7 +647,8 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone }: { detail: C
   const list = q.data;
   // The business's own day and hour, never the browser's.
   const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone });
-  const adName = (id: string) => detail.ads.find((a) => a.id === id)?.name;
+  // An ad the channel listed with no name comes back as the placeholder "Ad": that is not a name.
+  const adName = (id: string) => { const n = detail.ads.find((a) => a.id === id)?.name; return n && n !== "Ad" ? n : undefined; };
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
       <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Changes</h2><span className="text-micro text-muted-foreground">who changed what, newest first · a change you made can be undone for 24 hours</span></header>
@@ -657,7 +659,9 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone }: { detail: C
         <EmptyState title="No changes yet" text={`Changes saved here, and the ones Peakhour makes on its own, are listed. Changes made in ${manager} are not shown.`} />
       ) : (
         <ul className="divide-y rounded-lg border">
-          {list.map((e) => (
+          {list.map((e) => {
+            const rows = e.kind === "action" ? actionRows(e, adName) : [];
+            return (
             <li key={e.id} className="space-y-1 px-3 py-2.5 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <b>{e.kind === "undo" ? `${whoOf(e)} undid a change` : e.kind === "action" ? `${whoOf(e)} ${(e.changes[0]?.label ?? "made a change").replace(/^./, (ch) => ch.toLowerCase())}` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}${e.adSetId ? ` on ad set ${detail.adSets?.find((s) => s.id === e.adSetId)?.name ?? "(not listed here)"}` : ""}`}</b>
@@ -668,9 +672,9 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone }: { detail: C
                 <span className="flex-1" />
                 {e.undoable && <Button size="sm" variant="outline" disabled={!canUndo || undo.isPending} onClick={() => setUndoing(e)}>Undo</Button>}
               </div>
-              {e.kind === "action" && actionRows(e, adName).length > 0 && (
+              {rows.length > 0 && (
                 <ul className="text-muted-foreground" data-slot="action-rows">
-                  {actionRows(e, adName).map((r) => <li key={r.label}>{r.label}: {r.value}</li>)}
+                  {rows.map((r, i) => <li key={`${i}-${r.label}`}>{r.label}: {r.value}</li>)}
                 </ul>
               )}
               {e.kind !== "action" && <ul className="text-muted-foreground">
@@ -678,7 +682,8 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone }: { detail: C
               </ul>}
               {e.undoable && e.undoExpiresAt && <span className="block text-micro text-muted-foreground">Can be undone until {when(e.undoExpiresAt)}.</span>}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       <ConfirmAction

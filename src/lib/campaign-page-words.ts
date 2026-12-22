@@ -28,23 +28,47 @@ export function statusWord(raw: unknown): string | undefined {
   return k ? k.charAt(0).toUpperCase() + k.slice(1) : undefined;
 }
 
-/** The newest logged status change of the campaign itself that left it in `status` (not an ad's, not an edit): the day it was paused or started. */
-export function lastStatusChangeAt(log: readonly ChangeEntry[] | undefined, status: "paused" | "active"): string | undefined {
-  const hit = (log ?? []).filter((e) => e.kind === "action" && !e.undone).find((e) => e.changes.some((c) => c.setting === "campaignStatus" && String(c.to).toLowerCase() === status));
-  return hit?.at;
+/**
+ * The day of the newest logged status change of the campaign itself (not an ad's, not an edit, not an undone one) whose new status is the one the campaign has NOW, compared
+ * in the merchant's words (so "enable", "ENABLED" and "active" are one). A status the log never put it in (archived after a pause, paused on the channel after a logged
+ * resume) has no day.
+ */
+export function lastStatusChangeAt(log: readonly ChangeEntry[] | undefined, status: unknown): string | undefined {
+  const want = statusWord(status);
+  if (!want) return undefined;
+  let best: string | undefined;
+  for (const e of log ?? []) {
+    if (e.kind !== "action" || e.undone) continue;
+    if (!e.changes.some((c) => c.setting === "campaignStatus" && statusWord(c.to) === want)) continue;
+    if (best === undefined || e.at > best) best = e.at;
+  }
+  return best;
+}
+
+/** Today as a calendar day in the business's zone ("2026-12-22"), to tell a start date still ahead from one already passed. */
+function todayIn(zone: string, now: Date): string | undefined {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: zone }).format(now);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
- * The status line of the header: "paused 3 Dec" or "running since 20 Nov". The day comes from the log of who paused or started it; with none logged, a running campaign says
- * "running since <its start date>" when the channel gave one, and a paused one just says "paused" (never a guessed day).
+ * The status line of the header: "paused 3 Dec" or "running since 20 Nov". The words come from `statusWord` of the campaign's own status, whatever the channel calls it. The day
+ * is that of the newest logged change INTO the status it has now; with none, a running campaign says "running since <its start date>" when the channel gave one that is not in
+ * the future, and any other status says just its word (never a guessed day). A logged resume wins over the first start date: it is when it last began running.
  */
-export function statusLine(args: { running: boolean; statusWord: string; startDate?: string; log?: readonly ChangeEntry[]; zone: string }): string {
-  if (!args.running) {
-    const day = dayWords(lastStatusChangeAt(args.log, "paused"), args.zone);
-    return day ? `${args.statusWord.toLowerCase()} ${day}` : args.statusWord.toLowerCase();
-  }
-  // The channel's start date is a calendar day with no zone: it is read as that day, never shifted by one.
-  const day = args.startDate ? dayWords(`${args.startDate.slice(0, 10)}T12:00:00Z`, "UTC") : dayWords(lastStatusChangeAt(args.log, "active"), args.zone);
+export function statusLine(args: { status: string; startDate?: string; log?: readonly ChangeEntry[]; zone: string; now?: Date }): string {
+  const word = statusWord(args.status) ?? "";
+  const text = word.toLowerCase();
+  const logged = dayWords(lastStatusChangeAt(args.log, args.status), args.zone);
+  if (word !== "Running") return logged ? `${text} ${logged}` : text;
+  if (logged) return `running since ${logged}`;
+  // The channel's start date is a calendar day with no zone: it is read as that day, never shifted by one, and a day still ahead is not "since".
+  const start = args.startDate?.slice(0, 10);
+  const today = todayIn(args.zone, args.now ?? new Date());
+  const day = start && (today === undefined || start <= today) ? dayWords(`${start}T12:00:00Z`, "UTC") : undefined;
   return day ? `running since ${day}` : "running";
 }
 
@@ -75,7 +99,7 @@ export function actionRows(entry: Pick<ChangeEntry, "changes">, nameOf: (id: str
   const rows: ActionRow[] = [];
   for (const c of entry.changes) {
     if (c.subject?.kind === "ad") {
-      const name = c.subject.name ?? nameOf(c.subject.id);
+      const name = c.subject.name?.trim() || nameOf(c.subject.id);
       if (name) rows.push({ label: "Ad", value: name });
     }
     if (c.setting === "adStatus" || c.setting === "campaignStatus" || c.setting === "keywordStatus") {
