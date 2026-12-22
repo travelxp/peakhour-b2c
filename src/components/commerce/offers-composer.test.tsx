@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { ApiError, api as apiClient } from "@/lib/api";
+import { beginScopeChange, abortScopeChange } from "@/lib/plan-stash";
 
 const h = vi.hoisted(() => ({
   curBiz: (() => "") as () => string,
@@ -1618,5 +1619,34 @@ describe("OfferComposer", () => {
     h.business = "b2";
     act(() => root.unmount());
     expect(h.abandon.mutate).not.toHaveBeenCalled();
+  });
+
+  it("SO6 round 34: a scope change that began since mount forbids the abandon; a failed background refetch keeps the card; a retry 503 PRICE_UNAVAILABLE with a failed requote keeps Approve off", async () => {
+    await openPreview();
+    h.abandon.mutate.mockClear();
+    const change = beginScopeChange();
+    act(() => root.unmount());
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+    abortScopeChange(change);
+    root = createRoot(container);
+    // a refetch failed in the background: the data is still there, so the card stays
+    await openPreview();
+    h.blockers = { data: { canDescribe: true, blockers: [] }, isPending: false, isError: true, error: new Error("net") };
+    await show();
+    expect(container.querySelector("[data-slot=composer-preview]")).not.toBeNull();
+    h.blockers = { data: { canDescribe: true, blockers: [] }, isPending: false };
+    // retry refused with PRICE_UNAVAILABLE, then the requote fails too
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    const o1 = await approveOnce();
+    await act(() => o1.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => q.onError(new ApiError("PRICE_UNAVAILABLE", "We can't price this offer right now. Nothing was charged.", 503)));
+    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => rq.onError(new ApiError("SERVER", "Down.", 500)));
+    expect(btn("Approve offer")!.disabled).toBe(true);
+    expect(container.querySelector("[data-slot=composer-unpriced]")).not.toBeNull();
   });
 });

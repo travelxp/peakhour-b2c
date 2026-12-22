@@ -89,4 +89,17 @@ describe("approve answer with the card gone", () => {
     expect(h.error).not.toHaveBeenCalled();
     expect(abandon).not.toHaveBeenCalled();
   });
+  it("ALREADY_APPROVED without a liveState reads the row's status as the card does; the toast words the Peaks as the card does", () => {
+    h.warning.mockClear();
+    const abandon = vi.fn();
+    goneApproveError(new ApiError("ALREADY_APPROVED", "Already.", 409, undefined, { approvalStatus: "rejected" }), "s1", abandon);
+    expect(h.warning).toHaveBeenLastCalledWith(expect.stringContaining("Not started."));
+    expect(String(h.warning.mock.calls.at(-1)![0])).not.toContain("Running");
+    goneApproveError(new ApiError("ALREADY_APPROVED", "Already.", 409, undefined, { approvalStatus: "approved" }), "s1", abandon);
+    expect(h.warning).toHaveBeenLastCalledWith(expect.stringContaining("Approved, but not set up"));
+    toastApproveAnswer({ approved: true, charged: true, peaks: 15, start: { approved: true, liveState: "not_live" } } as never);
+    const t = String(h.warning.mock.calls.at(-1)![0]);
+    expect(t).toContain("15 Peaks used.");
+    expect(t).not.toContain("Nothing more is charged");
+  });
 });

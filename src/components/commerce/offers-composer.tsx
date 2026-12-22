@@ -19,6 +19,7 @@ import { offerPaths } from "@/lib/api/commerce-offers";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { useAuth } from "@/providers/auth-provider";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
+import { scopeEpoch } from "@/lib/plan-stash";
 import { alreadyPaid, blockersFailure, consoleSentence, lostReply, possiblySaved, savedRow, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, startedPending, termsRows, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
 
 export const COMPOSER_INTRO = "Say what to discount, by how much and for how long. For example: 20% off winter coats this weekend, keep a 25% margin.";
@@ -70,7 +71,8 @@ export function OfferComposer() {
   const { business } = useAuth();
   // a disabled query (no business yet) stays pending forever, so loading is shown only while it is really fetching
   if (blockers.isPending && blockers.fetchStatus !== "idle") return <LoadingState shape="list" label="Checking your store" />;
-  if (blockers.isError) {
+  // the error screen only when there is nothing to show: a failed background refetch must not unmount a saved card
+  if (blockers.isError && !blockers.data) {
     const f = blockersFailure(blockers.error);
     return (
       <section data-slot="composer-error" role="alert" className="flex flex-col items-start gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
@@ -101,6 +103,8 @@ export function OfferComposer() {
 function ComposerBody({ business }: { business: string | null }) {
   // the business the page is on now, read from the auth cache when asked (the layout may have unmounted this card on a loading screen, so no effect of a parent can be relied on)
   const currentBusiness = useCurrentBusinessId();
+  // a scope change (a business switch) moves the cookie before ["me"] refreshes: one that began since this card mounted also forbids the close
+  const [mountEpoch] = useState(() => scopeEpoch());
   const turn = useComposeTurn();
   const refine = useComposeRefine();
   const requote = useComposeRequote();
@@ -148,16 +152,16 @@ function ComposerBody({ business }: { business: string | null }) {
     const path = abandonPath;
     // leaving the page: the browser is asked to finish the close even as the tab goes (keepalive)
     const onHide = () => {
-      if (openId.current && !holdsSession() && currentBusiness() === business) void whileKeepalive(() => api.post(path, { sessionId: openId.current })).catch(() => undefined);
+      if (openId.current && !holdsSession() && currentBusiness() === business && scopeEpoch() === mountEpoch) void whileKeepalive(() => api.post(path, { sessionId: openId.current })).catch(() => undefined);
     };
     window.addEventListener("pagehide", onHide);
     return () => {
       window.removeEventListener("pagehide", onHide);
       mounted.current = false;
       // after a business switch the close would go to the other business: left to the stale sweep
-      if (openId.current && !holdsSession() && currentBusiness() === business) abandonRef.current({ sessionId: openId.current });
+      if (openId.current && !holdsSession() && currentBusiness() === business && scopeEpoch() === mountEpoch) abandonRef.current({ sessionId: openId.current });
     };
-  }, [abandonPath, business, currentBusiness]);
+  }, [abandonPath, business, currentBusiness, mountEpoch]);
 
   const engineCard = useOffersEngine().data !== undefined;
   const busyAny = turn.isPending || refine.isPending || requote.isPending || cardPending;
@@ -385,7 +389,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const matched = phase === "setup" && watching && polled && matchId !== null ? polled.offers.find((o) => o.campaignId === matchId) : undefined;
   // the last read that said the offer is being closed: kept after the watch gives up, so the card never goes back to "Setting up"
   const [closingNote, setClosingNote] = useState<string | null>(null);
-  const seenClosing = matched ? (matched.closing ? (matched.reason ?? "We are closing this offer.") : null) : closingNote;
+  const seenClosing = matched ? (matched.closing ? (consoleSentence(matched.reason) ?? "We are closing this offer.") : null) : closingNote;
   if (seenClosing !== closingNote) setClosingNote(seenClosing);
   const [reads, setReads] = useState<{ at: number; terminal: number; last: string | null; working: boolean }>({ at: 0, terminal: 0, last: null, working: false });
   // the count including this very render's read (state set while rendering is only seen by the next pass, so the decision below uses the value computed here)
@@ -402,14 +406,14 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // a failed offer is sticky: moved to its own phase while rendering (stops polling; the two-minute timer cannot revert it)
   // a failed row that is still being closed is not final: the watch goes on until it settles or gives up
   if (mine?.state === "failed" && !mine.closing && phase === "setup") {
-    setFailedNote({ text: mine.reason ?? null, ended: true });
+    setFailedNote({ text: consoleSentence(mine.reason), ended: true });
     setPhase("failed");
   }
   // held is final for this offer: the card says why, with Close
   if (mine?.state === "held" && phase === "setup") {
-    setHeldNote(mine.holdReason ?? "Shopify is holding this offer for now. Check Offers › Running to see where it stands.");
+    setHeldNote(consoleSentence(mine.holdReason) ?? "Shopify is holding this offer for now. Check Offers › Running to see where it stands.");
     // the hourly line follows the offer row's `retrying` alone; it is hidden only when the reason already says "every hour"
-    setRetrying(mine.retrying === true && !/every hour/i.test(mine.holdReason ?? ""));
+    setRetrying(mine.retrying === true && !/every hour/i.test(consoleSentence(mine.holdReason) ?? ""));
     setPhase("held");
   }
   const shownPhase = phase;
@@ -548,8 +552,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
             setStarting(false);
             setHeldNote(null);
             setRetrying(false);
-            setError(e.message || PRICE_DOWN);
-            onRequote((ok) => { if (ok) setError(null); }, true);
+            // priced down like the first press: if the fresh price cannot be had either, Approve stays off with the unpriced line
+            setPriceDown(e.message || PRICE_DOWN);
+            setError(null);
+            onRequote((ok) => { if (ok) setPriceDown(null); }, true);
             return;
           }
           if (e instanceof ApiError && e.code === "PRICE_UNAVAILABLE") {

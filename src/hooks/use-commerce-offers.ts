@@ -7,6 +7,7 @@ import { ApiError, api, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { ME_KEY } from "@/lib/auth-session";
+import { scopeEpoch } from "@/lib/plan-stash";
 import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
 import { composeFailure, consoleSentence, possiblySaved, savedRow } from "@/lib/api/commerce-offers-compose";
 import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
@@ -187,7 +188,10 @@ export function useCurrentBusinessId(): () => string | null {
 
 /** The approve answer for a card that is gone: a toast naming the Peaks and the outcome, decided from `start.liveState` first like the card is. */
 export function toastApproveAnswer(r: ComposeApproved) {
-  const peaks = r.charged === true && typeof r.peaks === "number" && r.peaks > 0 ? ` ${r.peaks} Peaks used.` : "";
+  // worded as the card does: this press charged ("N Peaks used."), or a saved row answered again ("saved earlier; nothing more was charged")
+  const thisPress = r.charged === true && typeof r.peaks === "number" && r.peaks > 0;
+  const resumed = r.charged !== true && r.alreadySaved === true;
+  const peaks = thisPress ? ` ${r.peaks} Peaks used.` : resumed ? " This offer was saved earlier; nothing more was charged." : "";
   const ls = r.start?.liveState;
   if (ls === "completed") return void toast.success(`This offer has already finished.${peaks}`);
   if (ls === "setting_up") return void toast.success(`Offer approved.${peaks} Setting up in Shopify… Check Offers › Running to see where it stands.`);
@@ -197,7 +201,7 @@ export function toastApproveAnswer(r: ComposeApproved) {
   if (st === "approved") return void toast.warning(`Approved, but not set up. ${consoleSentence(r.start?.message) ?? "Check Offers › Running to see where it stands."}${peaks}`);
   if (ls === "not_live") {
     if (r.start?.retrying === true) return void toast.warning(`Approved, but not set up. ${consoleSentence(r.start.message) ?? "Check Offers › Running to see where it stands."}${peaks}`);
-    if (r.start?.approved === true) return void toast.warning(`Approved, but Shopify could not set it up. ${consoleSentence(r.start.message) ?? (r.start.campaignId ? "Check Offers › Ended to see it." : "Nothing more is charged.")}${peaks}`);
+    if (r.start?.approved === true) return void toast.warning(`Approved, but Shopify could not set it up. ${consoleSentence(r.start.message) ?? (r.start.campaignId ? "Check Offers › Ended to see it." : thisPress || resumed ? "" : "Nothing more is charged.")}${peaks}`);
     return void toast.warning(`${consoleSentence(r.start?.message) ?? "The offer was saved but not started."}${peaks} Open Offers › Ideas waiting to finish it.`);
   }
   const started = r.start ? r.start.approved === true : r.approved !== false;
@@ -217,7 +221,13 @@ export function goneApproveError(e: unknown, sessionId: string, abandon: (sessio
     // it did go through: told as the outcome it has, not as an error
     const d = e.details as { liveState?: NonNullable<ComposeApproved["start"]>["liveState"]; campaignId?: string; recommendationId?: string; charged?: boolean; start?: ComposeApproved["start"] } | undefined;
     const start = { ...(d?.start ?? {}), approved: true, ...(d?.liveState ? { liveState: d.liveState } : {}), ...(d?.campaignId ? { campaignId: d.campaignId } : {}), ...(d?.recommendationId ? { recommendationId: d.recommendationId } : {}) };
+    const as = (e.details as { approvalStatus?: string } | undefined)?.approvalStatus;
     if (start.liveState) toastApproveAnswer({ approved: true, start } as ComposeApproved);
+    // no liveState: read the row's own status as the card does
+    else if (as === "rejected") toast.warning("Not started. This offer was turned down. Nothing was started.");
+    else if (as === "expired") toast.warning("Not started. This offer ran out of time. Nothing was started.");
+    else if (as === "executing" || as === "completed") toast.success("Offer approved. Setting up in Shopify…");
+    else if (as === "approved") toast.warning("Approved, but not set up. Check Offers › Running to see where it stands.");
     else toast.info("This offer was already approved. Check Offers › Running to see where it stands.");
     return;
   }
@@ -239,6 +249,9 @@ export function useComposeApprove() {
   const { business } = useAuth();
   const pressBusiness = business?._id ?? null;
   const qc = useQueryClient();
+  // a business switch moves the cookie before ["me"] refreshes: a scope change that began since this card mounted also forbids the close
+  const mountEpoch = useRef(scopeEpoch());
+  const sameScope = () => scopeEpoch() === mountEpoch.current && sameBusinessNow(qc, pressBusiness);
   const abandon = (sessionId: string) => void api.post(store.path(offerPaths.composeAbandon), { sessionId }).catch(() => undefined);
   const alive = useRef(true);
   useEffect(() => {
@@ -251,10 +264,10 @@ export function useComposeApprove() {
     mutationFn: ({ sessionId, quoteToken, seenConflictIds, actionKey }) =>
       api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...(actionKey ?? newActionKey()), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
     onSuccess: (r, v) => {
-      if (!alive.current) goneApproveSuccess(r, v.sessionId, abandon, sameBusinessNow(qc, pressBusiness));
+      if (!alive.current) goneApproveSuccess(r, v.sessionId, abandon, sameScope());
     },
     onError: (e, v) => {
-      if (!alive.current) goneApproveError(e, v.sessionId, abandon, sameBusinessNow(qc, pressBusiness));
+      if (!alive.current) goneApproveError(e, v.sessionId, abandon, sameScope());
     },
     onSettled: refresh,
   });

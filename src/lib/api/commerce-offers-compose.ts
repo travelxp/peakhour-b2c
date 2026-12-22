@@ -232,7 +232,7 @@ export function possiblySaved(e: unknown, already: boolean): boolean {
 }
 
 /** The words the api's sentences must not carry to be shown as they are: places of the Shopify app that do not exist in the Console. */
-const SHOPIFY_ONLY_PLACES = ["Promotions", "Waiting for your OK", "Growth page", "Running"];
+const SHOPIFY_ONLY_PLACES = ["Promotions", "Waiting for your OK", "Growth page"];
 /** An api sentence for the Console: itself when it names none of the Shopify app's places, else null (the card says it in its own words). */
 export function consoleSentence(msg: string | null | undefined): string | null {
   if (typeof msg !== "string" || msg.trim() === "") return null;
