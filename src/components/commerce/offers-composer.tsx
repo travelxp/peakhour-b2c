@@ -33,13 +33,16 @@ export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only w
 function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retrying = false, withMessage = true): void {
   const peaks = r.peaks ?? quotedPeaks;
   // top-level `charged` with Peaks above 0 means THIS press charged, whatever `alreadySaved` says; a resume otherwise never says "N Peaks"
-  const thisPress = r.charged === true && (r.peaks ?? quotedPeaks ?? 0) > 0;
+  // one rule with the gone-card toast: a charge with a figure names it, a charge with none says "Peaks were used."
+  const thisPress = r.charged === true && (typeof peaks !== "number" || peaks > 0);
+  const usedWords = typeof peaks === "number" ? `${peaks} Peaks used.` : "Peaks were used.";
+  const writingWords = typeof peaks === "number" ? `${peaks} Peaks for writing it.` : "Peaks were used for writing it.";
   // a resume is a saved row answered again: the api says so (alreadySaved), or a Try again on a row that is already paid; an answer that says THIS press charged is never a resume, even with no Peaks figure
   const resumed = r.charged !== true && (r.alreadySaved === true || (retrying && alreadyPaid(r)));
-  const paid = resumed ? "This offer was saved earlier; nothing more was charged." : thisPress ? `${peaks} Peaks for writing it.` : "";
+  const paid = resumed ? "This offer was saved earlier; nothing more was charged." : thisPress ? writingWords : "";
   const ls = r.start?.liveState;
   if (ls === "completed") {
-    toast.success(["This offer has already finished.", thisPress ? `${peaks} Peaks for writing it.` : ""].filter(Boolean).join(" "));
+    toast.success(["This offer has already finished.", thisPress ? writingWords : ""].filter(Boolean).join(" "));
     return;
   }
   const started = ls ? ls === "live" || ls === "scheduled" || ls === "setting_up" : r.start ? r.start.approved === true : r.approved !== false;
@@ -47,7 +50,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
     // SO6: never "live" until the offer state says so: a discount still being created is "setting up"
     // setting up says it once: the api's words are left out while the offer is still being created
     const note = startedPending(r) ? "Setting up in Shopify…" : (consoleSentence(r.start?.message) ?? "");
-    const used = resumed ? paid : thisPress ? `${peaks} Peaks used.` : "";
+    const used = resumed ? paid : thisPress ? usedWords : "";
     toast.success(["Offer approved.", used, note].filter(Boolean).join(" "));
     return;
   }
@@ -303,7 +306,8 @@ function ComposerBody({ business }: { business: string | null }) {
             requote.mutate({ sessionId: sid }, {
               onSuccess: (a) => {
                 if (openId.current !== sid) return;
-                if (reopen && a.kind === "preview") forgetKnownSaved();
+                // any preview answer for this session proves it is not a saved row
+                if (a.kind === "preview") forgetKnownSaved();
                 open(a.kind === "preview" && answer.notes ? { ...a, notes: answer.notes } : a);
                 done?.(a.kind === "preview");
               },
@@ -316,7 +320,7 @@ function ComposerBody({ business }: { business: string | null }) {
           onRefine={(input) => {
             setError(null);
             const sid = answer.sessionId;
-            refine.mutate({ sessionId: sid, ...input }, { onSuccess: (a) => { if (openId.current === sid) open(a); }, onError: (e) => { if (!sessionClosedFor(sid, e)) setError(composeFailure(e)); } });
+            refine.mutate({ sessionId: sid, ...input }, { onSuccess: (a) => { if (openId.current === sid) { if (a.kind === "preview") forgetKnownSaved(); open(a); } }, onError: (e) => { if (!sessionClosedFor(sid, e)) setError(composeFailure(e)); } });
           }}
           onChanged={(p, r) => open({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r, ...(answer.notes ? { notes: answer.notes } : {}) })}
           onPending={onPending}
@@ -554,12 +558,13 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     if (inFlight.current) return;
     inFlight.current = true;
     setError(null);
-    // a saved row's retry is resumed by the api WITHOUT runChargedTask (api#2691): it can never charge (top-level charged:false, peaks:0), so it sends no price token and ignores `lapsed`
+    // What is sent: a retry of a row we KNOW exists (rowId or paid) sends the shown token (the api ignores it for a saved row, which is resumed WITHOUT runChargedTask and can never charge) and ignores `lapsed`.
+    // A retry with no known row sends NO token: if the session has no row the api answers QUOTE_REQUIRED, the card is priced again and the merchant sees the priced Approve before anything is charged, so "Trying again costs no Peaks." stays true.
     const retrying = phase === "retry";
     if (!pressKey.current) pressKey.current = newActionKey();
     const key = pressKey.current;
     approve.mutate(
-      { sessionId: preview.sessionId, quoteToken: price.token, quotedPeaks: retrying ? undefined : (price.peaks ?? undefined), seenConflictIds: seenConflictIds(conflicts), actionKey: key },
+      { sessionId: preview.sessionId, quoteToken: retrying && !(rowId || paid) ? null : price.token, quotedPeaks: retrying ? undefined : (price.peaks ?? undefined), seenConflictIds: seenConflictIds(conflicts), actionKey: key },
       {
         onSuccess: (r) => {
           inFlight.current = false;

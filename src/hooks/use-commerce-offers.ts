@@ -264,9 +264,9 @@ export function useComposeApprove() {
   const sameScope = () => scopeEpoch() === mountEpoch.current && sameBusinessNow(qc, pressBusiness);
   const abandon = (sessionId: string) => void api.post(store.path(offerPaths.composeAbandon), { sessionId }).catch(() => undefined);
   const alive = useRef(true);
-  // the card's own per-call callbacks ran (they are dropped when it unmounts between this hook's settle and their call), and the gone case ran once
-  const handled = useRef(false);
-  const goneDone = useRef(false);
+  // per press (keyed by its variables object): did the card's own per-call callbacks run, and was the gone case told. react-query's query-core runs the per-call callbacks synchronously in its #dispatch,
+  // right after this hook's onSettled resolves; they are dropped only if the card unmounted before that. Each press has its own entry, so a later press never reads an earlier one's flags.
+  const presses = useRef(new WeakMap<object, { handled: boolean; done: boolean }>());
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -278,9 +278,10 @@ export function useComposeApprove() {
       api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...(actionKey ?? newActionKey()), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
     // decided AFTER the lists are refreshed: a card that unmounts during the refresh is gone too
     onSettled: async (r, e, v) => {
+      const mine = presses.current.get(v) ?? { handled: false, done: false };
       const gone = () => {
-        if (goneDone.current) return;
-        goneDone.current = true;
+        if (mine.done) return;
+        mine.done = true;
         if (e) goneApproveError(e, v.sessionId, abandon, sameScope());
         else if (r) goneApproveSuccess(r, v.sessionId, abandon, sameScope(), v.quotedPeaks);
       };
@@ -289,23 +290,22 @@ export function useComposeApprove() {
       } finally {
         if (!alive.current) gone();
         // the card was here at the check but unmounted before its own callbacks ran: they are dropped, so the answer is told here, once
-        // (react-query tells its observers on a timer scheduled after this settle, so the check waits one timer more)
-        else setTimeout(() => setTimeout(() => { if (!handled.current) gone(); }, 0), 0);
+        else setTimeout(() => { if (!mine.handled) gone(); }, 0);
       }
     },
   });
   const baseMutate = mutation.mutate;
   const mutate = useCallback<typeof baseMutate>((vars, opts) => {
-    handled.current = false;
-    goneDone.current = false;
+    const mine = { handled: false, done: false };
+    presses.current.set(vars, mine);
     baseMutate(vars, {
       ...opts,
       onSuccess: (...a) => {
-        handled.current = true;
+        mine.handled = true;
         opts?.onSuccess?.(...a);
       },
       onError: (...a) => {
-        handled.current = true;
+        mine.handled = true;
         opts?.onError?.(...a);
       },
     });

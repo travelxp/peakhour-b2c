@@ -64,4 +64,36 @@ describe("approve settled after the card unmounted during the refresh", () => {
     expect(h.success).not.toHaveBeenCalled();
     await act(async () => { root.unmount(); });
   });
+  it("press 1 refused, press 2 starting inside the timer window: no duplicate toast and no abandon", async () => {
+    h.success.mockClear();
+    h.error.mockClear();
+    const { ApiError } = await import("@/lib/api");
+    h.post.mockRejectedValueOnce(new ApiError("QUOTE_NOT_HONOURED", "Price moved.", 409));
+    h.post.mockResolvedValueOnce({ approved: true, charged: true, peaks: 15, start: { approved: true, liveState: "live" } });
+    const qc = new QueryClient();
+    vi.spyOn(qc, "invalidateQueries").mockResolvedValue(undefined as never);
+    let mutate!: (v: { sessionId: string; quoteToken: string | null; seenConflictIds: string[] }, o?: { onSuccess?: () => void; onError?: () => void }) => void;
+    function Probe() {
+      const m = useComposeApprove().mutate;
+      useEffect(() => {
+        mutate = m;
+      }, [m]);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => { root.render(<QueryClientProvider client={qc}><Probe /></QueryClientProvider>); });
+    const e1 = vi.fn();
+    const s2 = vi.fn();
+    await act(async () => {
+      mutate({ sessionId: "s1", quoteToken: "t", seenConflictIds: [] }, { onError: e1 });
+      await new Promise((r) => setTimeout(r, 0));
+      mutate({ sessionId: "s1", quoteToken: "t", seenConflictIds: [] }, { onSuccess: s2 });
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(e1).toHaveBeenCalled();
+    expect(s2).toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+    await act(async () => { root.unmount(); });
+  });
 });
