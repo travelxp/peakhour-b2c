@@ -28,13 +28,15 @@ export function DraftLink({ id, onBatch, onSeed, onGo }: { id: string; onBatch: 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per link: the callbacks only rewrite the address
   }, [data, id]);
 
+  // no business chosen: nothing can be read, so say so (the same words as the workspace) instead of loading for ever
+  if (!businessId) return <EmptyState title="Choose a business" text="Create writes and schedules posts for one business. Pick one to start." />;
   if (q.isPending) return <LoadingState shape="list" label="Opening your draft" />;
   if (q.isError) {
-    const gone = q.error instanceof ApiError && q.error.status === 404;
+    const gone = q.error instanceof ApiError && q.error.code === "DRAFT_NOT_FOUND";
     if (!gone) return <ErrorState what="this draft" reason={q.error instanceof Error ? q.error.message : "It could not be read."} onRetry={() => void q.refetch()} />;
     return <Gone title="That draft is gone" text="It was deleted, or it belongs to another business. Nothing was opened." />;
   }
-  if (data && (data.open === "elsewhere")) return <Gone title="This draft is not a Create post" text={(data as Extract<DraftOpening, { open: "elsewhere" }>).message} />;
+  if (data && (data.open === "elsewhere")) return <Gone title="Nothing to open in Create" text={(data as Extract<DraftOpening, { open: "elsewhere" }>).message} />;
   return <LoadingState shape="list" label="Opening your draft" />;
 }
 

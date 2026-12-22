@@ -8,8 +8,8 @@ import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 
-const h = vi.hoisted(() => ({ opens: vi.fn() }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz-1" } }) }));
+const h = vi.hoisted(() => ({ opens: vi.fn(), business: { _id: "biz-1" } as { _id: string } | null }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.business }) }));
 vi.mock("@/lib/api/content-create", () => ({ contentCreate: { opens: h.opens } }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
@@ -29,6 +29,7 @@ beforeEach(() => {
   document.body.appendChild(host);
   root = createRoot(host);
   for (const m of [h.opens, go.batch, go.seed, go.go]) m.mockReset();
+  h.business = { _id: "biz-1" };
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
@@ -60,6 +61,21 @@ describe("DraftLink", () => {
     expect(host.querySelector('a[href="/dashboard/content/create?drafts=1"]')).toBeTruthy();
     expect(go.batch).not.toHaveBeenCalled();
     expect(go.seed).not.toHaveBeenCalled();
+  });
+
+  it("★'gone' is only the api's DRAFT_NOT_FOUND: any other 404 is an error with Try again", async () => {
+    h.opens.mockRejectedValue(new ApiError("NOT_FOUND", "Route not found", 404));
+    await mount();
+    expect(host.textContent).not.toContain("That draft is gone");
+    expect(host.querySelector('[role="alert"]')).toBeTruthy();
+    expect([...host.querySelectorAll("button")].some((b) => /try again|retry/i.test(b.textContent ?? ""))).toBe(true);
+  });
+
+  it("★with no business chosen it says so (the workspace's own words) and reads nothing", async () => {
+    h.business = null;
+    await mount();
+    expect(host.textContent).toContain("Choose a business");
+    expect(h.opens).not.toHaveBeenCalled();
   });
 
   it("a draft that lives somewhere else says where; a failed read is an error with Try again, not 'gone'", async () => {

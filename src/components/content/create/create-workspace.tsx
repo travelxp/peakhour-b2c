@@ -27,6 +27,13 @@ type Pop = "sch" | "pub" | null;
 const FIXABLE = new Set<ConnectionState>(["needs_page", "needs_instagram", "needs_login_choice", "needs_reconnect"]);
 const NOTICE_TONE = { good: "border-success bg-success/10", info: "border-state-info bg-state-info/10", warn: "border-warning bg-warning/10" } as const;
 
+/** The first six words of a draft's first line, with an ellipsis ONLY when more words were cut. */
+export function continueWords(title: string | null | undefined): string {
+  const words = (title ?? "").split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "Untitled post";
+  return words.length > 6 ? `${words.slice(0, 6).join(" ")}…` : words.join(" ");
+}
+
 export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel, draftsOpen = false, onDrafts }: { seedText: string; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null; /** The Drafts list is open (`?drafts=1`: the Needs your OK tile links there). */ draftsOpen?: boolean; onDrafts?: (open: boolean) => void }) {
   const s = useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel });
   // the count on the Drafts button is the list's own first page (Everyone), the same number Needs your OK's tile shows
@@ -79,9 +86,13 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
     return (
       <div className="space-y-4">
         <DraftsPanel
-          onOpen={(id) => { setActive("original"); s.openDraft(id); onDrafts?.(false); }}
-          onNew={() => { s.startNew(); setActive("original"); onDrafts?.(false); }}
+          onOpen={(id) => { setActive("original"); s.openDraft(id); }}
+          onNew={() => { s.startNew(); setActive("original"); }}
           onBack={() => onDrafts?.(false)}
+          unsaved={s.unsaved}
+          busy={s.busy !== "idle"}
+          onSaveDraft={s.saveDraft}
+          onDeleted={(id) => { if (id === s.batchId || id === batchParam) s.startNew({ keepDrafts: true }); }}
         />
       </div>
     );
@@ -99,14 +110,14 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
       {s.continueDraft && (
         <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
           Continue{" "}
-          <button type="button" className="text-foreground underline underline-offset-4" onClick={() => s.adoptDraft(s.continueDraft!.id)}>“{(s.continueDraft.title ?? "").split(/\s+/).filter(Boolean).slice(0, 6).join(" ") || "Untitled post"}…”</button>
-          {" "}· saved {formatRelativeTime(s.continueDraft.updatedAt, null)} ·{" "}
+          <button type="button" className="text-foreground underline underline-offset-4" onClick={() => s.adoptDraft(s.continueDraft!.id)}>“{continueWords(s.continueDraft.title)}”</button>
+          {s.continueDraft.updatedAt ? <>{" "}· saved {formatRelativeTime(s.continueDraft.updatedAt, null)}</> : null}{" "}·{" "}
           <button type="button" className="text-foreground underline underline-offset-4" onClick={() => onDrafts?.(true)}>All drafts</button>
         </p>
       )}
 
       <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Post actions">
-        <Button variant="outline" onClick={() => onDrafts?.(true)}>Drafts{draftList.counts ? <span className="ml-1.5 tabular-nums text-muted-foreground">{draftList.counts.all}</span> : null}</Button>
+        <Button variant="outline" disabled={busy} onClick={() => onDrafts?.(true)}>Drafts{draftList.counts ? <span className="ml-1.5 tabular-nums text-muted-foreground">{draftList.counts.all}</span> : null}</Button>
         <Button variant="outline" disabled={busy || !s.text.trim()} onClick={() => void s.saveDraft()}>Save draft</Button>
         <Button variant="outline" disabled={busy || !s.text.trim()} onClick={() => openRepurpose()}>Repurpose</Button>
         <div className="ml-auto flex flex-wrap gap-2">

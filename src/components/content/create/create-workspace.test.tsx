@@ -1108,7 +1108,7 @@ describe("the Drafts list", () => {
 
   it("★lists the business's drafts with who saved them and the channels, and Open loads one straight away", async () => {
     h.list.mockResolvedValue(page([row(), row({ id: "d2", title: "Boxing Day", mine: false, savedBy: { userId: "u2", name: "Arjun" }, canWrite: false, channels: ["instagram"] })]));
-    extra = { draftsOpen: true };
+    extra = { draftsOpen: true, seedText: "" };
     await mount();
     expect(host.textContent).toContain("2 drafts · this business");
     expect(host.textContent).toContain("Plum cake");
@@ -1119,6 +1119,108 @@ describe("the Drafts list", () => {
     expect((button(/Delete Boxing Day/) as HTMLButtonElement).disabled).toBe(true);
     await click(button(/^Open Plum cake$/));
     expect(onBatch).toHaveBeenLastCalledWith("d1");
+  });
+
+  it("★Open and New post with unsaved words ask first, under the button: Open without saving opens, Save draft and open saves then opens, nothing opens before", async () => {
+    h.list.mockResolvedValue(page([row()]));
+    const onDrafts = vi.fn();
+    extra = { draftsOpen: true, onDrafts }; // a new post holding TEXT: nothing saved
+    await mount();
+    await click(button(/^Open Plum cake$/));
+    expect(host.textContent).toContain("Your changes here are not saved.");
+    expect(onBatch).not.toHaveBeenCalled();
+    await click(button(/^Open without saving$/));
+    expect(h.save).not.toHaveBeenCalled();
+    expect(onBatch).toHaveBeenCalledTimes(1);
+    expect(onBatch).toHaveBeenLastCalledWith("d1");
+    expect(onDrafts).not.toHaveBeenCalled(); // the address moves ONCE, in onBatch
+    expect(host.textContent).not.toContain("Your changes here are not saved.");
+  });
+
+  it("★Save draft and open saves first and only then opens; a save that fails opens nothing and says so", async () => {
+    h.list.mockResolvedValue(page([row()]));
+    extra = { draftsOpen: true };
+    await mount();
+    await click(button(/^New post$/));
+    expect(host.textContent).toContain("Your changes here are not saved.");
+    h.create.mockRejectedValueOnce(new Error("down"));
+    await click(button(/^Save draft and open$/));
+    expect(host.textContent).toContain("could not be saved, so nothing was opened");
+    expect(onBatch).not.toHaveBeenCalled();
+    await click(button(/^Save draft and open$/));
+    expect(h.create).toHaveBeenCalled();
+    expect(onBatch).toHaveBeenLastCalledWith(null);
+  });
+
+  it("with nothing unsaved, Open goes straight there (no question)", async () => {
+    h.list.mockResolvedValue(page([row()]));
+    extra = { draftsOpen: true, seedText: "" };
+    await mount();
+    await click(button(/^Open Plum cake$/));
+    expect(host.textContent).not.toContain("Your changes here are not saved.");
+    expect(onBatch).toHaveBeenLastCalledWith("d1");
+  });
+
+  it("★while a save is running the Drafts button is off, so the page cannot be left under it", async () => {
+    h.get.mockResolvedValue(batch());
+    await mount("b1");
+    h.save.mockReturnValue(new Promise(() => {}));
+    typeInto(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!, `${TEXT} More.`);
+    await click(button(/^Save draft$/));
+    expect((button(/^Drafts/) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("★deleting the draft that is open leaves it: the batch goes off the address (the list stays) and its cached read is dropped", async () => {
+    h.get.mockResolvedValue(batch());
+    h.list.mockResolvedValue(page([row({ id: "b1" })]));
+    h.discard.mockResolvedValue({ id: "b1", discarded: true });
+    extra = { draftsOpen: true, seedText: "" };
+    await mount("b1");
+    expect(qcCurrent.getQueryCache().findAll({ queryKey: ["content-create-batch"] }).filter((q) => q.state.data !== undefined).length).toBeGreaterThan(0);
+    await click(button(/^Delete Plum cake$/));
+    await click(all("button").find((b) => b.textContent === "Delete draft"));
+    expect(h.discard).toHaveBeenCalledWith("b1");
+    expect(onBatch).toHaveBeenLastCalledWith(null, { keepDrafts: true });
+    expect(qcCurrent.getQueryCache().findAll({ queryKey: ["content-create-batch"] }).filter((q) => q.state.data !== undefined)).toHaveLength(0);
+  });
+
+  it("deleting another draft does not touch the one on screen", async () => {
+    h.get.mockResolvedValue(batch());
+    h.list.mockResolvedValue(page([row({ id: "other" })]));
+    h.discard.mockResolvedValue({ id: "other", discarded: true });
+    extra = { draftsOpen: true, seedText: "" };
+    await mount("b1");
+    await click(button(/^Delete Plum cake$/));
+    await click(all("button").find((b) => b.textContent === "Delete draft"));
+    expect(onBatch).not.toHaveBeenCalled();
+  });
+
+  it("★a draft with every version posted has no Delete button, and says why", async () => {
+    h.list.mockResolvedValue(page([row({ deletable: 0, scheduled: 0 })]));
+    extra = { draftsOpen: true, seedText: "" };
+    await mount();
+    expect(button(/^Delete Plum cake/)).toBeUndefined();
+    expect(host.textContent).toContain("Every version is already posted; nothing to delete.");
+  });
+
+  it("★every save of a draft makes the Drafts list and its count read again", async () => {
+    h.get.mockResolvedValue(batch());
+    await mount("b1");
+    const before = h.list.mock.calls.length;
+    typeInto(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!, `${TEXT} More.`);
+    await click(button(/^Save draft$/));
+    await settle();
+    expect(h.list.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it("★the Continue line leaves out 'saved' when the time is unknown, and shows an ellipsis only when the words were cut", async () => {
+    h.latest.mockResolvedValue({ draft: { id: "dS", updatedAt: null, versions: 1, title: "Short title" } });
+    extra = { seedText: "" };
+    await mount();
+    const line = host.querySelector('p[role="status"]')?.textContent ?? "";
+    expect(line).toContain("Continue “Short title”");
+    expect(line).not.toContain("saved");
+    expect(line).not.toContain("…");
   });
 
   it("Mine asks the api for the viewer's own and says the counts", async () => {

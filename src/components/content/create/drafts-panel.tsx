@@ -14,7 +14,7 @@ import { useCreateDrafts, useDiscardDraft } from "./use-create-drafts";
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** What Delete says under its button: how many versions go, and that scheduled and posted ones are never touched. A draft with a scheduled version stays: the api refuses it, so the box says so and offers no button. */
-export function DeleteBox({ d, onDone }: { d: CreateDraftRow; onDone: () => void }) {
+export function DeleteBox({ d, onDone, onDeleted }: { d: CreateDraftRow; onDone: () => void; onDeleted?: (id: string) => void }) {
   const discard = useDiscardDraft();
   if (d.scheduled > 0) {
     return (
@@ -28,17 +28,17 @@ export function DeleteBox({ d, onDone }: { d: CreateDraftRow; onDone: () => void
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-semibold">Delete this draft?</h3>
-      <p className="text-xs text-muted-foreground">{d.deletable > 1 ? `Its ${d.deletable} versions go too.` : "Its 1 version goes too."} Scheduled and posted versions are not touched.</p>
+      <p className="text-xs text-muted-foreground">Its {plural(d.deletable, "version")} {d.deletable === 1 ? "goes" : "go"} too. Scheduled and posted versions are not touched.</p>
       {discard.isError && <p role="alert" className="text-xs text-destructive-on-tint">{discard.error instanceof Error ? discard.error.message : "The draft could not be deleted."} It is still here.</p>}
       <div className="flex gap-2">
-        <Button size="sm" variant="destructive" disabled={discard.isPending} onClick={() => discard.mutate(d.id, { onSuccess: onDone })}>{discard.isPending ? "Deleting" : "Delete draft"}</Button>
+        <Button size="sm" variant="destructive" disabled={discard.isPending} onClick={() => discard.mutate(d.id, { onSuccess: () => { onDeleted?.(d.id); onDone(); } })}>{discard.isPending ? "Deleting" : "Delete draft"}</Button>
         <Button size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
       </div>
     </div>
   );
 }
 
-function Row({ d, onOpen }: { d: CreateDraftRow; onOpen: (id: string) => void }) {
+function Row({ d, onOpen, onDeleted, disabled }: { d: CreateDraftRow; onOpen: (id: string) => void; onDeleted: (id: string) => void; disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const names = d.channels.map(versionName).join(", ");
   return (
@@ -51,13 +51,15 @@ function Row({ d, onOpen }: { d: CreateDraftRow; onOpen: (id: string) => void })
         {d.channels.map((c) => <ChannelLogo key={c} channel={c} size={16} />)}
       </span>
       <span className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={() => onOpen(d.id)} aria-label={`Open ${d.title}`}>Open</Button>
-        {d.canWrite ? (
+        <Button size="sm" variant="outline" disabled={disabled} onClick={() => onOpen(d.id)} aria-label={`Open ${d.title}`}>Open</Button>
+        {d.canWrite && d.deletable === 0 && d.scheduled === 0 ? (
+          <span className="self-center text-xs text-muted-foreground">Every version is already posted; nothing to delete.</span>
+        ) : d.canWrite ? (
           <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
-              <Button size="sm" variant="ghost" aria-label={`Delete ${d.title}`}>Delete</Button>
+              <Button size="sm" variant="ghost" disabled={disabled} aria-label={`Delete ${d.title}`}>Delete</Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-72"><DeleteBox d={d} onDone={() => setOpen(false)} /></PopoverContent>
+            <PopoverContent align="end" className="w-72"><DeleteBox d={d} onDone={() => setOpen(false)} onDeleted={onDeleted} /></PopoverContent>
           </Popover>
         ) : (
           <Button size="sm" variant="ghost" disabled title="Only its author, an owner or an admin can delete this draft." aria-label={`Delete ${d.title} (only its author, an owner or an admin can)`}>Delete</Button>
@@ -71,8 +73,13 @@ function Row({ d, onOpen }: { d: CreateDraftRow; onOpen: (id: string) => void })
  * The Drafts list: every saved draft of this business (first line, the channels it has versions for, when it was saved and by whom). Open loads it straight away, with no banner. Mine / Everyone
  * share the api's counts, which are the numbers on Needs your OK's "Your drafts" tile. Scheduled and posted versions are on the Calendar, not here.
  */
-export function DraftsPanel({ onOpen, onNew, onBack }: { onOpen: (id: string) => void; onNew: () => void; onBack: () => void }) {
+export function DraftsPanel({ onOpen, onNew, onBack, unsaved = false, busy = false, onSaveDraft, onDeleted }: { onOpen: (id: string) => void; onNew: () => void; onBack: () => void; /** Words on the page that no saved draft holds: Open and New post ask first. */ unsaved?: boolean; /** A save, a schedule, a publish or a write is running: nothing here may move the page. */ busy?: boolean; onSaveDraft?: () => Promise<boolean>; onDeleted?: (id: string) => void }) {
   const [mine, setMine] = useState(false);
+  const [ask, setAsk] = useState<{ kind: "open"; id: string } | { kind: "new" } | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const go = (a: NonNullable<typeof ask>) => { setAsk(null); setSaveFailed(false); if (a.kind === "open") onOpen(a.id); else onNew(); };
+  // ★Unsaved words are never dropped without a say: a small confirm under the buttons, the draft opens only after "Save draft and open" worked or "Open without saving" was pressed
+  const request = (a: NonNullable<typeof ask>) => { if (busy) return; if (unsaved) { setAsk(a); setSaveFailed(false); } else go(a); };
   const list = useCreateDrafts(mine);
   const counts = list.counts;
   const chip = (on: boolean) => cn("inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs", on ? "border-foreground bg-foreground text-background" : "hover:border-muted-foreground");
@@ -88,9 +95,20 @@ export function DraftsPanel({ onOpen, onNew, onBack }: { onOpen: (id: string) =>
           <button type="button" className={chip(!mine)} aria-pressed={!mine} onClick={() => setMine(false)}>Everyone{counts ? <em className="not-italic opacity-70">{counts.all}</em> : null}</button>
         </div>
         <span className="flex-1" />
-        <Button size="sm" variant="outline" onClick={onNew}>New post</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => request({ kind: "new" })}>New post</Button>
         <Button size="sm" variant="ghost" onClick={onBack}>← Back to Create</Button>
       </div>
+      {ask && (
+        <div role="group" aria-label="Unsaved changes" className="space-y-2 rounded-lg border bg-muted/50 p-3">
+          <p className="text-sm font-semibold">Your changes here are not saved.</p>
+          {saveFailed && <p role="alert" className="text-xs text-destructive-on-tint">The draft could not be saved, so nothing was opened.</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy} onClick={() => void (async () => { if (onSaveDraft && (await onSaveDraft())) go(ask); else setSaveFailed(true); })()}>Save draft and open</Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => go(ask)}>Open without saving</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setAsk(null); setSaveFailed(false); }}>Cancel</Button>
+          </div>
+        </div>
+      )}
       {list.loading ? (
         <LoadingState shape="list" label="Loading drafts" />
       ) : list.error ? (
@@ -98,7 +116,7 @@ export function DraftsPanel({ onOpen, onNew, onBack }: { onOpen: (id: string) =>
       ) : list.drafts.length === 0 ? (
         <EmptyState title={mine && counts && counts.all > 0 ? "None of the drafts are yours" : "No drafts"} text={mine && counts && counts.all > 0 ? "Switch to Everyone to see your team’s." : "Posts you start and do not schedule are kept here."} />
       ) : (
-        <ul className="divide-y">{list.drafts.map((d) => <Row key={d.id} d={d} onOpen={onOpen} />)}</ul>
+        <ul className="divide-y">{list.drafts.map((d) => <Row key={d.id} d={d} onOpen={(id) => request({ kind: "open", id })} onDeleted={(id) => onDeleted?.(id)} disabled={busy} />)}</ul>
       )}
       {list.more && <Button size="sm" variant="outline" disabled={list.loadingMore} onClick={list.loadMore}>{list.loadingMore ? "Loading" : "Show more"}</Button>}
       <p className="text-xs text-muted-foreground">Scheduled and posted versions are on the Calendar, not here.</p>
