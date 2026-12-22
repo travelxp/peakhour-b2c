@@ -26,4 +26,11 @@ describe("the one zone for 'when'", () => {
       expect(source, file).not.toMatch(/preferences\??\.timezone/);
     }
   });
+  it("★the WhatsApp ledger and conversation wait on the business zone and never fall back to the browser's", () => {
+    const source = readFileSync(resolve(process.cwd(), "src/app/(site)/dashboard/settings/whatsapp/page.tsx"), "utf8");
+    expect(source).toMatch(/useWhenZoneState\(\)/);
+    expect(source).toMatch(/\{zoneGate \?\? \(\s*<ActivityLedger/);
+    expect(source).toMatch(/\{zoneGate \?\? \(\s*<ConversationThread/);
+    expect(source).not.toMatch(/useWhenZone\(\)/);
+  });
 });

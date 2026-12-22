@@ -18,5 +18,8 @@ export function useOrdersZoneState() {
 
 /** The Orders page's picker: Custom allowed, no future dates, no compare. */
 export function OrdersWindowPicker() {
-  return <WindowPicker compare={false} noFuture timeZone={useOrdersZone()} />;
+  const { zone, status } = useOrdersZoneState();
+  // ★NO PICKER UNTIL THE BUSINESS ZONE IS KNOWN: "today" and the future cap would be built from a guess (the browser's), exactly what the page's Body refuses to do
+  if (status !== "ready" || !zone) return null;
+  return <WindowPicker compare={false} noFuture timeZone={zone} />;
 }

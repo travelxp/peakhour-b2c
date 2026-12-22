@@ -53,7 +53,7 @@ export function InvoiceDetailsCard({
   notice = null,
   readOnly,
 }: {
-  query: { isLoading: boolean; isError: boolean; refetch: () => unknown };
+  query: { isLoading: boolean; isError: boolean; data?: unknown; refetch: () => unknown };
   value: InvoiceDetailsValues;
   onChange: (next: InvoiceDetailsValues) => void;
   errors: Partial<Record<keyof InvoiceDetailsValues, string>>;
@@ -67,7 +67,8 @@ export function InvoiceDetailsCard({
   readOnly: boolean;
 }) {
   const uid = useId();
-  if (query.isError) {
+  // ★AN ERROR ONLY WHEN THERE IS NOTHING TO SHOW: a failed background refetch keeps the details already read
+  if (query.isError && !query.data) {
     return (
       <Card>
         <CardHeader>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { deskKeys } from "@/hooks/use-desk-settings";
 import { useDashboardOrg } from "@/hooks/use-dashboard-org";
@@ -34,10 +35,12 @@ export function useWhenZoneState(): WhenZoneState {
     retry: 1,
   });
   const orgQ = useDashboardOrg();
-  const retry = () => {
-    void q.refetch();
-    if (orgQ.isError) void orgQ.refetch();
-  };
+  const { refetch: refetchZone } = q;
+  const { refetch: refetchOrg, isError: orgFailed } = orgQ;
+  const retry = useCallback(() => {
+    void refetchZone();
+    if (orgFailed) void refetchOrg();
+  }, [refetchZone, refetchOrg, orgFailed]);
   // ★NO BUSINESS, NOTHING TO WAIT FOR: the query is disabled (it would stay "pending" for ever), so say "ready, no zone" and let the page draw its own "pick a business" state.
   if (!business?._id) return { zone: null, status: "ready", unset: false, retry };
   const org = orgQ.data;

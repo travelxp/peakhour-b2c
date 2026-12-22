@@ -224,7 +224,7 @@ function BillingPageBody() {
         ) : null}
         {card ? (
           <>
-            <SubscriptionCard card={card} summary={summaryQ.data} selfServeExtensionUsed={orgQ.data?.subscription?.selfServeExtensionUsed === true} onChange={() => setUpgradeOpen(true)} onChanged={refreshBilling} />
+            <SubscriptionCard card={card} summary={summaryQ.data} selfServeExtensionUsed={!orgQ.data || orgQ.data.subscription?.selfServeExtensionUsed === true /* ★UNKNOWN UNTIL THE ORG READ LOADS: the button stays hidden rather than offering an extension that may already be used */} onChange={() => setUpgradeOpen(true)} onChanged={refreshBilling} />
             <PaymentMethodCard fallbackGateway={summaryQ.data?.paymentMethod?.gateway ?? null} fallbackStatus={summaryQ.data?.paymentMethod?.status ?? null} shopify={card.billedBy === "shopify"} />
           </>
         ) : (

@@ -121,4 +121,15 @@ describe("useWhenZone", () => {
     read();
     expect(h.options?.retry).toBe(1);
   });
+  it("★retry keeps ONE identity across renders, so the provider's useMemo holds", () => {
+    h.zone = { isPending: false, isError: false, refetch: () => undefined, data: { businessTimeZone: "Europe/London" } };
+    const seen: Array<() => void> = [];
+    const Probe = () => { seen.push(useWhenZoneState().retry); return null; };
+    const root = createRoot(document.createElement("div"));
+    act(() => root.render(<Probe />));
+    act(() => root.render(<Probe />));
+    act(() => root.unmount());
+    expect(seen.length).toBeGreaterThan(1);
+    expect(new Set(seen).size).toBe(1);
+  });
 });
