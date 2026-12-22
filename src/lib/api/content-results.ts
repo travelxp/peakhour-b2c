@@ -47,8 +47,10 @@ export interface ContentResults {
   /** Credited sales per channel the tagged post was published to. A channel with none is absent. */
   salesByChannel: Record<string, SalesCredit>;
   /** Leads from content (a lead form on a social app, a buying question in a comment). Null with `leadsReason` when no social account is connected or the read failed. */
-  leads: { now: number; prev: number | null } | null;
+  leads: { now: number; prev: number | null; /** This window's leads by the app they came from, 0 included, for every app that counts leads. */ byChannel?: Record<string, number> } | null;
   leadsReason: string;
+  /** True when `leads` is null because the read failed, not because no account is connected. Absent on an api that predates it. */
+  leadsFailed?: boolean;
   visits: null;
   visitsReason: string;
   x: { views: number | null; prevViews: number | null; measuredPosts: number; posts: number };

@@ -316,7 +316,7 @@ function PostRow({ channel, post, cols, days, numbers }: { channel: ChannelPageK
         </span>
         <span className="block text-xs text-muted-foreground">{postMeta(post, view.name)}</span>
         {post.boostWhy ? <span className="block text-xs text-brand-ink">{post.boostWhy}</span> : null}
-        {post.figuresNote === "not_read_on_x" ? <span className="block text-xs text-muted-foreground">Views aren&apos;t read for posts made on X</span> : !numbers ? <span className="block text-xs text-muted-foreground">Not shared yet</span> : !post.measured ? <span className="block text-xs text-muted-foreground">Numbers not read yet</span> : null}
+        {post.figuresNote === "not_read_on_x" ? <span className="block text-xs text-muted-foreground">Views aren&apos;t read for posts made on X</span> : post.figuresNote === "views_after_2_days" ? <span className="block text-xs text-muted-foreground">Views are read 2 days after posting</span> : !numbers ? <span className="block text-xs text-muted-foreground">Not shared yet</span> : !post.measured ? <span className="block text-xs text-muted-foreground">Numbers not read yet</span> : null}
       </td>
       {cols.map((c) => {
         const cell = cellOf(c, post);

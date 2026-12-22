@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/molecules/confirm-dialog";
 import { FileThumb } from "@/components/drive/file-tile";
 import { ShareLinksPanel } from "./share-links-panel";
+import { FileActions, MadeLine } from "./file-actions";
 import { ReplaceFileDialog } from "./replace-file";
 import { VersionHistory } from "./version-history";
 import { getMedia, getMediaUrl, type MediaItem, type MediaPatch } from "@/lib/api/media";
@@ -266,6 +267,7 @@ export function FileDetail({
       <div className="space-y-1.5">
         <InlineText label="name" display="title" value={item.name} placeholder="Untitled" canEdit={canEdit} onSave={(name) => onPatch({ name })} />
         <p className="text-[13px] text-muted-foreground">{metaLine(item)}</p>
+        {item.madeIn === "studio" && <MadeLine item={item} />}
         <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
           {item.visibility === "private" ? <Lock aria-hidden className="size-3.5" /> : <Globe aria-hidden className="size-3.5" />}
           <span>
@@ -341,6 +343,7 @@ export function FileDetail({
       )}
 
       <div className="grid grid-cols-2 gap-2">
+        <FileActions item={item} />
         <Button type="button" variant="outline" disabled={busy !== null} onClick={() => void open()}>
           {busy === "open" ? "Opening…" : "Open"}
         </Button>

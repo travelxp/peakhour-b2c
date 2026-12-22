@@ -18,7 +18,8 @@ vi.mock("@/hooks/use-home-summary", () => ({ useHomeSummary: () => ({ data: { ch
 vi.mock("@/lib/content-console", () => ({ contentChannelKey: (k: string) => k, consolePriceOf: () => 0 }));
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => null }));
 vi.mock("../linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => ({ data: li.identity }) }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, orgs: [{ _id: "o1", role: state.role }] }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, orgs: [{ _id: "o1", role: state.role }] }), useOptionalAuth: () => ({ org: { _id: "o1" }, orgs: [{ _id: "o1", role: state.role }] }) }));
+vi.mock("@/hooks/use-control-plane", () => ({ CONTROL_PLANE_MEMBERS_KEY: "/v1/auth/team/members", useOrgMembers: () => ({ data: [{ userId: "u1", email: "m@t.in", name: "Meera Nair", role: "member", lastLoginAt: null, isOwner: false, areas: ["content"] }], isError: false, refetch: vi.fn() }) }));
 vi.mock("@/components/console/channel-logo", () => ({ ChannelLogo: () => null }));
 vi.mock("@/components/console/price-button", () => ({ PriceButton: () => null }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));

@@ -20,7 +20,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { X_OUTSIDE_COPY, outsideConfirmSentence, outsideRateLine, xPostingErrorMessage, type XOutsidePostsStatus } from "@/lib/x-posting";
+import { X_OUTSIDE_COPY, X_VIEWS_COPY, outsideConfirmSentence, outsideRateLine, viewsConfirmSentence, viewsLabel, xPostingErrorMessage, type XOutsidePostsStatus } from "@/lib/x-posting";
 
 /** One status per business: switching business never shows another business's switch. */
 export const xOutsideKey = (businessId: string | null) => ["x-outside-posts-status", businessId] as const;
@@ -35,10 +35,15 @@ interface ViewProps {
   onToggle: (on: boolean) => void;
   onYes: () => void;
   onNo: () => void;
+  /** XF: the views choice under the switch (shown only while the read is on). ON asks first (price shown, Yes / No), OFF goes straight through. */
+  confirmingViews?: boolean;
+  onToggleViews?: (on: boolean) => void;
+  onYesViews?: () => void;
+  onNoViews?: () => void;
 }
 
 /** The card, as a pure view of the api's status. */
-export function XOutsidePostsCardView({ status, busy, error, confirming, onToggle, onYes, onNo }: ViewProps) {
+export function XOutsidePostsCardView({ status, busy, error, confirming, onToggle, onYes, onNo, confirmingViews = false, onToggleViews, onYesViews, onNoViews }: ViewProps) {
   const rate = outsideRateLine(status);
   return (
     <Card data-testid="x-outside-card">
@@ -78,6 +83,21 @@ export function XOutsidePostsCardView({ status, busy, error, confirming, onToggl
                 <Switch id="x-outside-posts" checked={status.enabled} disabled={busy || (!status.enabled && status.peaksPerUnit === null)} onCheckedChange={onToggle} />
               </div>
             </div>
+            {/* the second choice: only under a read that is ON; off for every existing merchant */}
+            {status.enabled && onToggleViews ? (
+              <div className="flex flex-wrap items-start justify-between gap-2 border-t pt-3" data-testid="x-views-choice">
+                <div className="space-y-0.5">
+                  <Label htmlFor="x-views" className="text-sm font-medium" data-testid="x-views-label">
+                    {viewsLabel(status)}
+                  </Label>
+                  <p className="text-xs text-muted-foreground">{X_VIEWS_COPY.help}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge variant={status.views ? "default" : "outline"}>{status.views ? "On" : "Off"}</Badge>
+                  <Switch id="x-views" checked={status.views === true} disabled={busy || (status.views !== true && status.peaksPerUnit === null)} onCheckedChange={onToggleViews} />
+                </div>
+              </div>
+            ) : null}
           </>
         ) : null}
         {error ? (
@@ -99,6 +119,18 @@ export function XOutsidePostsCardView({ status, busy, error, confirming, onToggl
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <AlertDialog open={confirmingViews} onOpenChange={(o) => (o ? undefined : onNoViews?.())}>
+        <AlertDialogContent data-testid="x-views-confirm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{X_VIEWS_COPY.confirmTitle}</AlertDialogTitle>
+            <AlertDialogDescription>{viewsConfirmSentence(status)}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={onNoViews}>{X_OUTSIDE_COPY.no}</AlertDialogCancel>
+            {status.peaksPerUnit !== null ? <AlertDialogAction onClick={onYesViews}>{X_OUTSIDE_COPY.yes}</AlertDialogAction> : null}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   );
 }
@@ -112,6 +144,7 @@ export function XOutsidePostsCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [confirmingViews, setConfirmingViews] = useState(false);
 
   if (!query.data) {
     if (query.isError) {
@@ -131,16 +164,17 @@ export function XOutsidePostsCard() {
     return null;
   }
 
-  async function setEnabled(enabled: boolean) {
+  /** `{ enabled }` is the read switch; `{ views }` (lane XF) the choice under it. One per call: each is saved and answered on its own. */
+  async function save(body: { enabled: boolean } | { views: boolean }) {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      const saved = await api.put<XOutsidePostsStatus>("/v1/x/content/posting/outside-posts", { enabled });
+      const saved = await api.put<XOutsidePostsStatus>("/v1/x/content/posting/outside-posts", body);
       // the answer IS the new status: show it at once, then confirm with a read
       if (saved && typeof saved === "object" && typeof (saved as { enabled?: unknown }).enabled === "boolean") qc.setQueryData(queryKey, saved);
       // no usable status in the answer: the save worked, so show the switch as asked (never the old value)
-      else qc.setQueryData<XOutsidePostsStatus>(queryKey, (old) => (old ? { ...old, enabled } : old));
+      else qc.setQueryData<XOutsidePostsStatus>(queryKey, (old) => (old ? ("views" in body ? { ...old, views: body.views } : { ...old, enabled: body.enabled, ...(body.enabled ? {} : { views: false }) }) : old));
       // the channel page lists (or stops listing) these posts: read it again
       void qc.invalidateQueries({ queryKey: ["channel-page"] });
     } catch (err) {
@@ -153,6 +187,7 @@ export function XOutsidePostsCard() {
     }
   }
 
+  const setEnabled = (enabled: boolean) => save({ enabled });
   return (
     <XOutsidePostsCardView
       status={query.data}
@@ -166,6 +201,14 @@ export function XOutsidePostsCard() {
         void setEnabled(true);
       }}
       onNo={() => setConfirming(false)}
+      confirmingViews={confirmingViews}
+      onToggleViews={(on) => (on ? setConfirmingViews(true) : void save({ views: false }))}
+      onYesViews={() => {
+        if (query.data?.peaksPerUnit === null) return;
+        setConfirmingViews(false);
+        void save({ views: true });
+      }}
+      onNoViews={() => setConfirmingViews(false)}
     />
   );
 }

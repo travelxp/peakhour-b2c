@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SalesCredit, SalesWeek } from "@/lib/api/content-results";
-import { dominantCurrency, followerTile, moneyLabel, naFromApi, salesComparable, salesTile, salesTrend } from "./content-results-view";
+import { dominantCurrency, followerTile, leadsCell, moneyLabel, naFromApi, salesCell, salesComparable, salesTile, salesTrend } from "./content-results-view";
 
 const inr = (amount: string) => ({ currency: "INR", amount });
 const wk = (weekStart: string, money: SalesWeek["money"], orders = 1): SalesWeek => ({ weekStart, orders, money });
@@ -61,5 +61,46 @@ describe("api reasons and followers", () => {
     expect(followerTile({ platform: "linkedin", points: [], latest: 40, change: null, reason: "too_few_days" }, "LinkedIn")).toEqual({ value: 40, change: null });
     expect(followerTile({ platform: "linkedin", points: [], latest: null, change: null, reason: "no_reads" }, "LinkedIn")).toEqual({ na: "Not available yet: LinkedIn's follower count has not been read yet" });
     expect(followerTile(undefined, "Facebook")).toHaveProperty("na");
+  });
+});
+
+describe("the channel table's Leads and Sales cells", () => {
+  const leads = (byChannel?: Record<string, number>) => ({ leads: byChannel ? { now: 3, prev: null, byChannel } : null });
+  it("Leads: a real 0 for an app that counts them, Not counted for one that does not, a failed read is an error and a pending one is loading", () => {
+    expect(leadsCell(leads({ linkedin: 2, x: 0 }), false, "linkedin")).toEqual({ kind: "number", value: 2 });
+    expect(leadsCell(leads({ linkedin: 2, x: 0 }), false, "x")).toEqual({ kind: "number", value: 0 });
+    expect(leadsCell(leads({ linkedin: 2 }), false, "tiktok")).toEqual({ kind: "none", text: "Not counted" });
+    expect(leadsCell(leads(), false, "linkedin")).toEqual({ kind: "none", text: "Not counted" });
+    expect(leadsCell(undefined, true, "linkedin")).toEqual({ kind: "error" });
+    expect(leadsCell(undefined, false, "linkedin")).toEqual({ kind: "loading" });
+  });
+  const credit = { orders: 2, money: [{ currency: "INR", amount: "41200.00" }] };
+  it("Sales: the credited orders of that channel; 0 once any order was ever credited; None yet before; an error is not a 0", () => {
+    const r = { sales: { now: credit, prev: null }, salesByChannel: { linkedin: credit } };
+    expect(salesCell(r, false, "linkedin")).toEqual({ kind: "money", sales: credit });
+    expect(salesCell(r, false, "x")).toEqual({ kind: "number", value: 0 });
+    expect(salesCell({ sales: null, salesByChannel: {} }, false, "x")).toEqual({ kind: "none", text: "None yet" });
+    expect(salesCell(undefined, true, "x")).toEqual({ kind: "error" });
+  });
+});
+
+describe("a channel's sales under its alias", () => {
+  it("reads twitter as x and adds the two, per currency, exactly", () => {
+    const r = {
+      sales: { now: { orders: 3, money: [] }, prev: null } as never,
+      salesByChannel: {
+        twitter: { orders: 1, money: [{ currency: "INR", amount: "0.10" }] },
+        x: { orders: 2, money: [{ currency: "INR", amount: "0.20" }, { currency: "USD", amount: "5.00" }] },
+      },
+    };
+    expect(salesCell(r, false, "x")).toEqual({ kind: "money", sales: { orders: 3, money: [{ currency: "INR", amount: "0.30" }, { currency: "USD", amount: "5.00" }] } });
+    expect(salesCell(r, false, "linkedin")).toEqual({ kind: "number", value: 0 });
+  });
+});
+
+describe("a failed leads read", () => {
+  it("is an error in every row, not Not counted", () => {
+    expect(leadsCell({ leads: null, leadsFailed: true }, false, "linkedin")).toEqual({ kind: "error" });
+    expect(leadsCell({ leads: null, leadsFailed: false }, false, "linkedin")).toEqual({ kind: "none", text: "Not counted" });
   });
 });
