@@ -1,5 +1,6 @@
 "use client";
 
+import { useBusinessZone } from "@/hooks/use-business-zone";
 import { useState } from "react";
 import { CheckCircle2, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,14 +45,6 @@ import {
   type SupportMetrics,
 } from "@/lib/support-results";
 import { fmtNum } from "@/lib/number-format";
-
-const browserZone = (): string => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-};
 
 interface ChannelRow {
   key: string;
@@ -108,7 +101,8 @@ const COLUMNS: BreakdownColumn<ChannelRow>[] = [
  */
 export function ResultsView() {
   const w = useWindow();
-  const [timeZone] = useState(browserZone);
+  // TZONE (A1-6): the window's days are the BUSINESS days (its own zone), never the browser's
+  const timeZone = useBusinessZone();
   const [exporting, setExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
 

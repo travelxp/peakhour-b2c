@@ -63,6 +63,10 @@ export interface Ga4Compare {
   windowDays: number;
   /** The window before, when `available`. */
   funnel?: { sessions: number; totalUsers: number; engagedSessions: number; engagementRatePct: number; conversions: number };
+  /** Sessions per channel in the window before. Absent on an api that predates it: callers show no change figure then, never zero. */
+  channels?: Array<{ channel: string; sessions: number }>;
+  /** True only when the earlier window has channel rows; false or absent means a channel missing from `channels` says nothing (never read it as 0). */
+  channelsAvailable?: boolean;
   reason?: "no_earlier_data" | "read_failed";
 }
 export interface AnalyticsInsightsResponse {
@@ -95,6 +99,15 @@ export interface AnalyticsInsightsResponse {
 export const ANALYTICS_INSIGHTS_KEY = "analytics-insights";
 
 /**
+ * Whether the previous query's figures may stand in while this one loads: ONLY when nothing but the compare flag (the last key part) differs. A key that differs in
+ * business, property or window must show no placeholder at all, or a switch would draw the other business's (or window's) Google Analytics figures as this one's.
+ */
+export function onlyCompareChanged(prev: readonly unknown[] | undefined, next: readonly unknown[]): boolean {
+  if (!prev || prev.length !== next.length || prev.length === 0) return false;
+  return prev.slice(0, -1).every((part, i) => part === next[i]);
+}
+
+/**
  * GA4 dashboard data for the active business — funnel + channels + top pages +
  * day-grain trend + week-over-week digest. Deterministic (no AI). `propertyId`
  * selects a specific GA4 property in a multi-property setup.
@@ -102,11 +115,14 @@ export const ANALYTICS_INSIGHTS_KEY = "analytics-insights";
 export function useAnalyticsInsights(propertyId?: string, enabled = true, opts: { windowDays?: number; compare?: boolean } = {}) {
   const { business } = useAuth();
   const { windowDays, compare } = opts;
+  const queryKey = [ANALYTICS_INSIGHTS_KEY, business?._id ?? "none", propertyId ?? "default", windowDays ?? "default", compare ? "compare" : "plain"];
   return useQuery({
-    queryKey: [ANALYTICS_INSIGHTS_KEY, business?._id ?? "none", propertyId ?? "default", windowDays ?? "default", compare ? "compare" : "plain"],
+    queryKey,
     queryFn: () => api.get<AnalyticsInsightsResponse>(`/v1/content/analytics-insights${analyticsQuery(propertyId, windowDays, compare)}`),
     enabled: enabled && Boolean(business?._id),
     refetchOnWindowFocus: false,
+    // toggling the comparison keeps the figures on screen (no blank tile); any other key change (business, property, window) shows none
+    placeholderData: (prev, prevQuery) => (prevQuery && onlyCompareChanged(prevQuery.queryKey, queryKey) ? prev : undefined),
   });
 }
 

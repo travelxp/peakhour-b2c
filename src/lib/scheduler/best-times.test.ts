@@ -4,6 +4,13 @@ import { bestTimeLine, type BestTimeView } from "./best-times";
 const view = (over: Partial<BestTimeView> = {}): BestTimeView => ({ channel: "linkedin", source: "own", timezone: "Asia/Kolkata", label: "Tue 7 pm", scoredPosts: 31, ...over });
 
 /** The words under a channel's time in the composer: the business's own best time and how many posts it comes from, or the typical one, said as typical. */
+describe("bestTimeLine: the slot's own evidence (TZONE)", () => {
+  it("says how many posts the chosen slot rests on, not the total", () => {
+    expect(bestTimeLine(view({ scoredPosts: 50, bestPosts: 2 }))).toBe("Your best time on LinkedIn: Tue 7 pm (from 2 posts at this time)");
+    expect(bestTimeLine(view({ scoredPosts: 50, bestPosts: 1 }))).toBe("Your best time on LinkedIn: Tue 7 pm (from 1 post at this time)");
+  });
+});
+
 describe("bestTimeLine", () => {
   it("own: names the day and hour and the number of posts it comes from", () => {
     expect(bestTimeLine(view())).toBe("Your best time on LinkedIn: Tue 7 pm (from your last 31 posts)");

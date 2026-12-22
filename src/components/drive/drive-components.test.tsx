@@ -215,14 +215,15 @@ describe("the file panel", () => {
   });
 
   it("a file Studio made says when, in the business's zone", () => {
-    expect(flat(detail(file({ madeIn: "studio", createdAt: "2026-11-28T20:00:00.000Z" })))).toContain("Made Sun 29 Nov");
+    expect(flat(detail(file({ madeIn: "studio", createdAt: "2026-11-28T20:00:00.000Z" }), {}, { hoursTimeZone: null, businessTimeZone: "Asia/Kolkata" }))).toContain("Made Sun 29 Nov");
     expect(flat(detail(file()))).not.toContain("Made Sun");
   });
 
   it("dates it in the zone the business's own team-zone answer names, not the default", () => {
     // 05:00 UTC on 29 Nov is 10:30 on the 29th in Kolkata and 21:00 on the 28th in Los Angeles
     const made = file({ madeIn: "studio", createdAt: "2026-11-29T05:00:00.000Z" });
-    expect(flat(detail(made))).toContain("Made Sun 29 Nov"); // India time by default
+    expect(flat(detail(made, {}, { hoursTimeZone: null, businessTimeZone: "Asia/Kolkata" }))).toContain("Made Sun 29 Nov");
+    expect(flat(detail(made))).toContain("Made Sun 29 Nov"); // no zone known: UTC, where 05:00 on the 29th is still the 29th
     expect(flat(detail(made, {}, { hoursTimeZone: null, businessTimeZone: "America/Los_Angeles" }))).toContain("Made Sat 28 Nov");
   });
 

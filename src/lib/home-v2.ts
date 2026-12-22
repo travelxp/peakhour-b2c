@@ -244,7 +244,21 @@ export function postVisits(ga: { connected: boolean; pending?: boolean; channels
   if (failed || !ga) return { na: "Couldn't read site visits" };
   if (!ga.connected) return { na: "Connect Google Analytics to count visits from your posts" };
   if (ga.pending || !ga.channels) return { na: "Google Analytics is still reading your site" };
-  return { value: ga.channels.filter((c) => /organic social/i.test(c.channel)).reduce((t, c) => t + c.sessions, 0) };
+  return { value: organicSocialSessions(ga.channels) };
+}
+
+const organicSocialSessions = (channels: ReadonlyArray<{ channel: string; sessions: number }>): number => channels.filter((c) => /organic social/i.test(c.channel)).reduce((t, c) => t + c.sessions, 0);
+
+/**
+ * Organic Social sessions in the window BEFORE the one shown, for the Site visits tile's change figure.
+ * null (so no figure, never a zero) when the comparison was not asked for or is not available, when the api did not say it has earlier channel rows
+ * (`channelsAvailable` true), or when Organic Social is not among them: a channel missing from the earlier list is "no earlier figure", not 0.
+ */
+export function postVisitsPrior(ga: { compare?: { available: boolean; channelsAvailable?: boolean; channels?: Array<{ channel: string; sessions: number }> } } | undefined): number | null {
+  const c = ga?.compare;
+  if (!c || !c.available || c.channelsAvailable !== true || !c.channels) return null;
+  const rows = c.channels.filter((x) => /organic social/i.test(x.channel));
+  return rows.length === 0 ? null : rows.reduce((t, x) => t + x.sessions, 0);
 }
 
 export const SETUP_COPY: Record<HomeSetupWire["steps"][number]["key"], { title: string; text: string; button: string; href: string }> = {

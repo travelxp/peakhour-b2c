@@ -126,6 +126,12 @@ describe("channel modes", () => {
     expect(button("Ask me first for Instagram")!.disabled).toBe(false);
   });
 
+  it("A3-13: a stopped login says Needs reconnecting, never Not connected", async () => {
+    await mount(status([row({ connected: false, needsReconnect: true })]));
+    expect(host.textContent).toContain(CHANNEL_COPY.needsReconnect);
+    expect(host.textContent).not.toContain(CHANNEL_COPY.notConnected);
+  });
+
   it("says a channel that is not connected is saved for later, and a connection that could not be read as unknown", async () => {
     await mount(status([row({ connected: false }), row({ channel: "facebook", name: "Facebook", connected: false, connectionUnknown: true })]));
     expect(host.textContent).toContain(CHANNEL_COPY.notConnected);

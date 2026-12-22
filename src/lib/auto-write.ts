@@ -70,6 +70,8 @@ export interface AutoWriteChannelRow {
   canSelf: boolean;
   /** The connections could not be read just now: `connected` is a placeholder, say the connection is unknown. */
   connectionUnknown?: boolean;
+  /** The login exists and is stopped: say "Needs reconnecting", never "Not connected" (A3-13). */
+  needsReconnect?: boolean;
 }
 
 export interface AutoWriteStatus {
@@ -181,6 +183,7 @@ export const CHANNEL_COPY = {
   heading: "Per channel",
   ownersOnly: "Owners and admins only",
   notConnected: "Not connected yet. This is saved and starts when you connect it.",
+  needsReconnect: "Needs reconnecting. This is saved and starts again when you reconnect it.",
   connectionUnknown: "Could not check whether this is connected. Your choice is saved.",
   allOff: "Every connected channel is Off, so Peakhour writes nothing by itself and charges nothing.",
   confirmTitle: "Post by itself on this channel?",

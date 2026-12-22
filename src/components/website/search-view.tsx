@@ -16,16 +16,17 @@ import { TrendChart } from "@/components/console/trend-chart";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { ActionCostShort } from "@/components/dashboard/action-cost";
 import { ExplainCard } from "@/components/dashboard/explain-card";
+import { statusNeedsReconnect } from "@/lib/channel-connection";
 import { ListCard, NotConnected, SyncNow } from "@/components/website/website-parts";
 import { useLocale } from "@/hooks/use-locale";
 import { describeActionPage, stripUnsafeText } from "@/lib/search-action-page";
 import { BreakdownTable } from "@/components/console/breakdown-table";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
-import { chooseGscSiteBody, clickRatePct, SEARCH_WINDOWS, searchWindow, snapApiWindow, syncedWords } from "@/lib/website-console";
+import { actionsSummary, chooseGscSiteBody, SEARCH_WINDOWS, searchWindow, snapApiWindow, syncedWords } from "@/lib/website-console";
 import { useSetAskEntityIds } from "@/providers/ask-context-provider";
 
 interface ConnectionStatus {
-  status?: "active" | "disconnected" | "expired" | "error";
+  status?: "active" | "disconnected" | "expired" | "error" | "needs_reauth";
   lastSyncAt?: string;
   lastError?: string;
   account?: { externalId: string; name: string };
@@ -220,7 +221,7 @@ export function SearchView() {
 
   if (statusQ.isPending) return <PageShell width="wide">{header}<LoadingState shape="tiles" label="Loading Google search" /></PageShell>;
   if (statusQ.isError) return <PageShell width="wide">{header}<ErrorState what="your Search Console connection" onRetry={() => void statusQ.refetch()} /></PageShell>;
-  if (!working) return <PageShell width="wide">{header}<NotConnected what="Google Search Console" expired={status?.status === "expired"} /></PageShell>;
+  if (!working) return <PageShell width="wide">{header}<NotConnected what="Google Search Console" expired={statusNeedsReconnect(status?.status)} /></PageShell>;
 
   let body: React.ReactNode;
   if (insightsQ.isPending) body = <LoadingState shape="tiles" label="Loading your search numbers" />;
@@ -268,7 +269,7 @@ export function SearchView() {
           )}
         </ListCard>
 
-        <ListCard title="What to do next" aside={data.siteUrl}>
+        <ListCard title="What to do next" aside={[actionsSummary(data.actions, formatNumber, data.locked), data.siteUrl].filter(Boolean).join(" · ") || undefined}>
           {data.actions.length === 0 ? (
             <p className="text-sm text-muted-foreground">No actions right now. Once your pages gather enough search impressions, the highest-impact things to do appear here.</p>
           ) : (

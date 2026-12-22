@@ -11,6 +11,7 @@ const role = vi.hoisted(() => ({ canManage: undefined as boolean | undefined }))
 vi.mock("@/hooks/use-role-abilities", () => ({ useRoleAbilities: () => ({ canEdit: undefined, canManage: role.canManage }) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => `D:${d}`, formatDateTime: (d: string) => `DT:${d}` }) }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock("./meta-accounts-panel", () => ({ MetaAccountsPanel: () => <div data-testid="meta-panel" /> }));
 vi.mock("./linkedin-panels", () => ({
