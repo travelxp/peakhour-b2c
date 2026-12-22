@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { CommentLink } from "@/components/comments/comment-link";
 import { useAuth } from "@/providers/auth-provider";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { ItemGone } from "@/components/console/item-gone";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
-import { useAssignLead, useDraftLeadReply, useLeadDraftPrice, useLeads, useLeadStatus, useSendLeadReply, useSetLeadValue, useSiteForm, useTestLead } from "@/hooks/use-leads";
+import { useAssignLead, useDraftLeadReply, useLeadDraftPrice, LEADS_READ_LIMIT, useLeads, useLeadStatus, useSendLeadReply, useSetLeadValue, useSiteForm, useTestLead } from "@/hooks/use-leads";
 import { useDeskTeam } from "@/hooks/use-inbox-desk";
 import { previewTime } from "@/lib/inbox-view";
 import {
@@ -55,7 +56,15 @@ export function LeadsView() {
   const counts = chipCounts(leads.rows, user?._id);
   const q = search.trim().toLowerCase();
   const shown = leadsForChip(leads.rows, chip, user?._id).filter((r) => (source === "all" || r.source === source) && (!q || r.name.toLowerCase().includes(q) || r.snippet.toLowerCase().includes(q)));
+  const heldLead = params.get("item") ? leads.rows.find((r) => r.id === params.get("item")) : undefined;
   const bySource = sourceCounts(leads.rows, now, 28);
+  // A lead the link names but this page does not hold: older than the read (when ANY read came back full), else gone or not this business's. Never "gone" while a read was capped.
+  const unlisted = () =>
+    leads.capped ? (
+      <ItemGone title="This lead is not among the newest leads shown" text={`Peakhour loads the newest ${LEADS_READ_LIMIT} of each kind. An older lead is not on this page.`} />
+    ) : (
+      <ItemGone what="lead" />
+    );
   const noForm = noFormLeadYet(true, leads.rows);
 
   function pickChip(next: string) {
@@ -95,7 +104,11 @@ export function LeadsView() {
           </button>
         ))}
       </div>
-      {shown.length === 0 ? (
+      {shown.length === 0 && heldLead ? (
+        <LeadDetail row={heldLead} />
+      ) : shown.length === 0 && params.get("item") ? (
+        unlisted()
+      ) : shown.length === 0 ? (
         <EmptyState
           title={leads.rows.length === 0 ? "No leads yet" : "Nothing here"}
           text={
@@ -112,6 +125,9 @@ export function LeadsView() {
           listLabel="Leads"
           renderItem={(r) => <LeadItem row={r} now={now} />}
           renderDetail={(r) => <LeadDetail row={r} />}
+          strict
+          held={leads.rows}
+          renderUnlisted={unlisted}
         />
       )}
       <section className="rounded-lg border bg-card" aria-label="Sources">

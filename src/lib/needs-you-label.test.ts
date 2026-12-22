@@ -4,7 +4,7 @@ import { needsYouAria, needsYouCount, needsYouLabel } from "./needs-you-label";
 describe("the Needs you pill words", () => {
   it("shows zero as 0, never hides it", () => {
     expect(needsYouLabel(0, "ok")).toBe("Needs you · 0");
-    expect(needsYouAria(0, "ok")).toMatch(/nothing is waiting/);
+    expect(needsYouAria(0, "ok")).toMatch(/nothing on the Home list/);
   });
   it("shows a number", () => {
     expect(needsYouLabel(17, "ok")).toBe("Needs you · 17");
