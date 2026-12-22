@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { ASK_ITEM_ID } from "@/lib/ask-action-links";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 
@@ -57,6 +58,23 @@ export function useCommerceCatalog(page = 1, limit = 100) {
     queryKey: [CATALOG_KEY, org?._id ?? null, page, limit, store.merchantId ?? null],
     queryFn: () => api.get<CatalogPage>(store.path(`/v1/commerce/catalog?page=${page}&limit=${limit}`)),
     enabled: isAuthenticated && !!org?._id,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+/**
+ * ONE product by our own id (the api reads it in the same org, business and store scope as the list). For a link to a product that is not on the page loaded
+ * (an Ask answer's "Open product" past the first 100). `enabled` is false while the product is already in hand.
+ */
+export function useCommerceProduct(productId: string, enabled: boolean) {
+  const store = useActiveStore();
+  const { isAuthenticated, org } = useAuth();
+  const id = ASK_ITEM_ID.test(productId) ? productId : "";
+  return useQuery<CatalogPage>({
+    queryKey: [CATALOG_KEY, "one", org?._id ?? null, id, store.merchantId ?? null],
+    queryFn: () => api.get<CatalogPage>(store.path(`/v1/commerce/catalog?page=1&limit=1&productId=${encodeURIComponent(id)}`)),
+    enabled: enabled && !!id && isAuthenticated && !!org?._id,
     staleTime: 5 * 60_000,
     retry: false,
   });
