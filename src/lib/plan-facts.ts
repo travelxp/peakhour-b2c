@@ -61,7 +61,9 @@ export function landingStock(cover: PlanCoverAnswer | undefined): { state: "ok" 
   const products = cover?.products ?? [];
   // every chosen product gone from the catalog: nothing is counted, and the line says why
   const gone = cover?.missing.length ?? 0;
-  if (products.length === 0) return gone > 0 ? { state: "unknown", text: `${gone} chosen ${gone === 1 ? "product is" : "products are"} no longer in your catalog` } : null;
+  // ★A PRODUCT GONE FROM THE CATALOG IS SAID WHATEVER ELSE REMAINS: the line never reads "In stock" (or names one out-of-stock product) while another chosen product no longer exists.
+  if (gone > 0) return { state: "unknown", text: `${gone} chosen ${gone === 1 ? "product is" : "products are"} no longer in your catalog` };
+  if (products.length === 0) return null;
   const out = products.find((p) => p.stockKnown && !p.inStock);
   if (out) return { state: "out", text: `${out.title} is out of stock` };
   if (products.every((p) => p.stockKnown) && (cover?.missing.length ?? 0) === 0) return { state: "ok", text: "In stock" };

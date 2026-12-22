@@ -53,6 +53,10 @@ describe("landingStock", () => {
     expect(landingStock(cover([p("A"), p("B", { stockKnown: false })]))?.state).toBe("unknown");
     expect(landingStock(cover([p("A")], ["gone"]))?.state).toBe("unknown");
   });
+  it("\u2605round 6 (2): a product gone from the catalog is said whatever else remains: never 'In stock', never only the out-of-stock one", () => {
+    expect(landingStock(cover([p("A")], ["gone"]))).toEqual({ state: "unknown", text: "1 chosen product is no longer in your catalog" });
+    expect(landingStock(cover([p("A"), p("Out", { inStock: false })], ["g1", "g2"]))).toEqual({ state: "unknown", text: "2 chosen products are no longer in your catalog" });
+  });
   it("no products, no line", () => {
     expect(landingStock(cover([]))).toBeNull();
     // ★every chosen product gone from the catalog: an unknown state with a sentence, not nothing

@@ -318,7 +318,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   // The plan's products by name with their days of stock. Read from the SAVED plan's products (the page has no editor for them), so it is asked once per product list.
   const coverQ = usePlanCover(plan.id, plan.productIds ?? [], true, savedStamp);
   const factsQ = usePlanFacts(plan.id, savedStamp);
-  const facts: FactsRead = { data: factsQ.data, isPending: factsQ.isPending, isError: factsQ.isError, refetch: () => void factsQ.refetch() };
+  const facts: FactsRead = { data: factsQ.data, isPending: factsQ.isPending, isFetching: factsQ.isFetching, isPlaceholderData: factsQ.isPlaceholderData, isError: factsQ.isError, refetch: () => void factsQ.refetch() };
   const cover: CoverRead = { data: coverQ.data, isPending: coverQ.isPending && (plan.productIds?.length ?? 0) > 0, isError: coverQ.isError, hasProducts: (plan.productIds?.length ?? 0) > 0, refetch: () => void coverQ.refetch() };
 
   async function runStart() {
@@ -370,8 +370,8 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
           <WhereCard plan={plan} update={update} money={money} connections={planCtx.connections} />
           <WhoCard plan={plan} update={update} facts={facts} />
           <AdsCard plan={plan} />
-          <OfferCard plan={plan} update={update} offerCheck={checks.find((c) => c.id === "offer")} />
-          <LandCard plan={plan} update={update} cover={cover} landingCheck={checks.find((c) => c.id === "landing")} />
+          <OfferCard plan={plan} update={update} offerCheck={checks.find((c) => c.id === "offer")} checkStale={unsaved && (JSON.stringify(plan.offer ?? null) !== JSON.stringify(base.current.offer ?? null) || (plan.brief.offer ?? "") !== (base.current.brief.offer ?? ""))} />
+          <LandCard plan={plan} update={update} cover={cover} landingCheck={checks.find((c) => c.id === "landing")} checkStale={unsaved && plan.landingUrl !== base.current.landingUrl} />
           <MeasuredCard plan={plan} update={update} holdoutCheck={checks.find((c) => c.id === "holdout")} />
           <ChannelSettingsPanel plan={plan} money={money} onSetting={(ch, key, v) => update(withSettingValue(plan, ch, key, v))} />
         </div>

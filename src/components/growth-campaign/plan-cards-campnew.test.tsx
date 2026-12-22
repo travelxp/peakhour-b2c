@@ -111,6 +111,16 @@ describe("Where people land and Offer", () => {
     expect(h).toContain("Gone is out of stock");
     expect(h).not.toContain(">In stock<");
   });
+  it("\u2605round 6 (5): a check is dimmed and says 'Checked at the last save' while the card's own field has an unsaved change", () => {
+    const fresh = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} cover={cover([p("A")])} landingCheck={check()} />);
+    expect(fresh).not.toContain("Checked at the last save");
+    expect(fresh).not.toContain("data-stale");
+    const stale = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} cover={cover([p("A")])} landingCheck={check()} checkStale />);
+    expect(stale).toContain("Checked at the last save");
+    expect(stale).toContain("opacity-60");
+    const offer = renderToStaticMarkup(<OfferCard plan={plan} update={() => {}} checkStale offerCheck={{ id: "offer", state: "ok", text: "The offer is fine", detail: "It leaves margin." } as never} />);
+    expect(offer).toContain("Checked at the last save");
+  });
   it("shows the offer check line inside the Offer card", () => {
     const h = renderToStaticMarkup(<OfferCard plan={plan} update={() => {}} offerCheck={{ id: "offer", state: "warn", text: "The offer takes most of your margin", detail: "Little is left to pay for the ads." } as never} />);
     expect(h).toContain("The offer takes most of your margin");
@@ -182,6 +192,12 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     const withAud = { ...plan, audienceIds: ["a1"] };
     const h = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={withAud} update={() => {}} facts={facts({ shipBy: null, shipByFailed: false, audiences: [], audiencesFailed: false })} /></QueryClientProvider>);
     expect(h).toContain("size known after save");
+  });
+  it("\u2605round 6 (3): while the answer is being read again, a new audience says it is being read, not 'size known after save'", () => {
+    const withAud = { ...plan, audienceIds: ["a1"] };
+    const h = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={withAud} update={() => {}} facts={facts({ shipBy: null, shipByFailed: false, audiences: [], audiencesFailed: false }, { isFetching: true, isPlaceholderData: true })} /></QueryClientProvider>);
+    expect(h).toContain("reading its size");
+    expect(h).not.toContain("size known after save");
   });
   it("★only the audiences this plan chose are sized, not a stale one from an older save", () => {
     const withAud = { ...plan, audienceIds: ["a1"] };

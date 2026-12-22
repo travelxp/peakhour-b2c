@@ -93,6 +93,9 @@ export interface FactsRead {
   data: PlanFactsAnswer | undefined;
   isPending: boolean;
   isError: boolean;
+  /** A read is running, or what is shown is the previous answer kept while the next loads. */
+  isFetching?: boolean;
+  isPlaceholderData?: boolean;
   refetch: () => void;
 }
 
@@ -104,9 +107,13 @@ const MARK: Record<PreflightCheck["state"], { Icon: typeof Check; cls: string; w
 };
 
 /** A pre-flight line in a plan card: the mark, the api's sentence and its detail. The same words the Pre-flight check shows, so the card and the rail cannot disagree. */
-function CheckRow({ check }: { check: PreflightCheck }) {
+function CheckRow({ check, stale = false }: { check: PreflightCheck; /** The card's own field has an edit that is not saved yet: the check read the SAVED plan, so it is dimmed and says so. */ stale?: boolean }) {
   const { Icon, cls, word } = MARK[check.state];
-  return <PlanRow lead={<Icon className={cn("size-4", cls)} aria-hidden />} title={<><span className="sr-only">{word}: </span>{check.text}</>} note={check.detail} />;
+  return (
+    <div className={cn(stale && "opacity-60")} data-stale={stale ? "" : undefined}>
+      <PlanRow lead={<Icon className={cn("size-4", cls)} aria-hidden />} title={<><span className="sr-only">{word}: </span>{check.text}</>} note={stale ? `${check.detail ?? ""} Checked at the last save.`.trim() : check.detail} />
+    </div>
+  );
 }
 
 export interface GuardRead {
@@ -170,7 +177,6 @@ function StockRows({ plan, cover }: { plan: CampaignPlan; cover?: CoverRead }) {
 /** The occasion line under the dates: the day orders must be in by, or what is missing to say it. Nothing when the plan is near no occasion. */
 function ShipByRow({ plan, facts }: { plan: CampaignPlan; facts?: FactsRead }) {
   if (!facts || facts.isPending) return null;
-  // ★THE ERROR ONLY WHERE A CUT-OFF COULD EXIST: the api reads the shipping policy only for a plan that ends near an occasion, so `shipByFailed` is that read failing; a plan near no occasion shows nothing here, and a whole-answer failure is shown once, under the audience sizes.
   // ANY FAILED READ says the cut-off could not be read: a whole-answer failure hides the occasion too, so a plan near one must not look clear. (With audiences it is also said under their sizes.)
   if (facts.data?.shipByFailed || facts.isError) return <div className="px-4 py-3"><ErrorState what="the delivery cut-off" onRetry={facts.refetch} /></div>;
   const line = shipByLine(facts.data?.shipBy, plan.endDate);
@@ -356,8 +362,8 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
         {plan.audienceIds.length > 0 && facts && !facts.isPending && (facts.isError || facts.data?.audiencesFailed ? <ErrorState what="the audience sizes" onRetry={facts.refetch} /> : (
           <ul aria-label="How big the chosen audiences are" className="space-y-0.5 text-sm text-muted-foreground">
             {(facts.data?.audiences ?? []).filter((a) => plan.audienceIds.includes(a.id)).map((a) => <li key={a.id}>{a.state === "not_found" ? `${a.name || nameOf(a.id)}: no longer in your library.` : audienceLine(a)}</li>)}
-            {/* a set chosen a moment ago has no entry until the plan is saved: its size is said to come, never left out */}
-            {plan.audienceIds.filter((id) => !(facts.data?.audiences ?? []).some((a) => a.id === id)).map((id) => <li key={id}>{nameOf(id)}: size known after save.</li>)}
+            {/* a set chosen a moment ago has no entry until the plan is saved and read again: while that read runs it says so ("reading"), after it, its size is said to come, never left out */}
+            {plan.audienceIds.filter((id) => !(facts.data?.audiences ?? []).some((a) => a.id === id)).map((id) => <li key={id}>{nameOf(id)}: {facts.isFetching || facts.isPlaceholderData ? "reading its size." : "size known after save."}</li>)}
           </ul>
         ))}
         {moreLine && <p className="text-micro text-muted-foreground">{moreLine}</p>}
@@ -416,10 +422,10 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
 }
 
 /** 6. Offer (optional). */
-export function OfferCard({ plan, update, offerCheck }: Pick<SectionProps, "plan" | "update"> & { offerCheck?: PreflightCheck }) {
+export function OfferCard({ plan, update, offerCheck, checkStale = false }: Pick<SectionProps, "plan" | "update"> & { offerCheck?: PreflightCheck; checkStale?: boolean }) {
   return (
     <PlanCard num={6} title="Offer" right="optional">
-      {offerCheck && <CheckRow check={offerCheck} />}
+      {offerCheck && <CheckRow check={offerCheck} stale={checkStale} />}
       <div className="space-y-2 px-4 py-3 text-sm">
         <OfferFields offer={plan.offer} text={plan.brief.offer ?? ""} currency={plan.currency} onChange={({ offer, text }) => update({ ...(offer && offer.kind !== "none" ? { offer } : { offer: undefined }), brief: { ...plan.brief, offer: text } })} />
         <p className="text-muted-foreground">An offer is checked against your product margin before it starts.</p>
@@ -429,12 +435,12 @@ export function OfferCard({ plan, update, offerCheck }: Pick<SectionProps, "plan
 }
 
 /** 7. Where people land. */
-export function LandCard({ plan, update, cover, landingCheck }: Pick<SectionProps, "plan" | "update"> & { cover?: CoverRead; landingCheck?: PreflightCheck }) {
+export function LandCard({ plan, update, cover, landingCheck, checkStale = false }: Pick<SectionProps, "plan" | "update"> & { cover?: CoverRead; landingCheck?: PreflightCheck; checkStale?: boolean }) {
   const ok = /^https:\/\/[^\s/]+\.[^\s]+$/i.test(plan.landingUrl.trim());
   const stock = cover?.hasProducts && !cover.isPending && !cover.isError ? landingStock(cover.data) : null;
   return (
     <PlanCard id="plan-landing" num={7} title="Where people land">
-      {landingCheck && <CheckRow check={landingCheck} />}
+      {landingCheck && <CheckRow check={landingCheck} stale={checkStale} />}
       <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} note="Every ad link is tagged with where it came from (the channel and the ad), so an order can be traced back to the ad that brought it. A tag already on your page address is kept." />
       {stock && <PlanRow lead={stock.state === "ok" ? <Check className="size-4 text-success" aria-hidden /> : <AlertTriangle className={cn("size-4", stock.state === "out" ? "text-destructive" : "text-warning")} aria-hidden />} title={stock.text} note={stock.state === "ok" ? "Every product in this plan is counted and in stock." : stock.state === "out" ? "An ad for it would send shoppers to a product they cannot buy." : "Peakhour cannot say these products are in stock."} />}
       <div className="space-y-1 px-4 py-3 text-sm">
