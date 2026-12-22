@@ -47,7 +47,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
     toast.success(["Offer approved.", used, note].filter(Boolean).join(" "));
     return;
   }
-  const why = r.start?.message ?? "Open Waiting for your OK to finish it.";
+  const why = r.start?.message ?? "Open Ideas waiting to finish it.";
   const status = r.start?.status ?? "pending";
   const head = status === "approved" || r.start?.approved === true ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
   const later = thisPress && status === "pending" ? " Finishing it later costs nothing more." : "";
@@ -259,7 +259,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // the held card's reason: a status line, not an error
   const [heldNote, setHeldNote] = useState<string | null>(null);
   const [paid, setPaid] = useState(false);
-  // a retry the api refused for want of a price: nothing to try again here; the merchant is sent to Waiting for your OK
+  // a retry the api refused for want of a price: nothing to try again here; the merchant is sent to Ideas waiting
   const [needsPrice, setNeedsPrice] = useState(false);
   const [matchId, setMatchId] = useState<string | null>(null);
   // an answer with no way to match the offer: no polling; the merchant is told where to look
@@ -329,12 +329,12 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   useEffect(() => {
     if (!settledState) return;
     toast.success(settledState === "live" ? "Your offer is live in Shopify." : settledState === "scheduled" ? "Your offer is set up in Shopify and starts at its time." : settledState === "stopped" ? "This offer was stopped." : "This offer has already finished.");
-    onClosed();
+    onDone();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settledState]);
 
   // where an answer about the offer leaves the card: the phase it set ("setup", "held" or "retry"), or null when it set none and the caller decides (close the card, or keep the preview)
-  const place = (r: ComposeApproved): "setup" | "held" | "retry" | null => {
+  const place = (r: ComposeApproved, fallbackNote: string | null = null): "setup" | "held" | "retry" | null => {
     const ls = r.start?.liveState;
     const started = ls ? ls === "live" || ls === "scheduled" || ls === "setting_up" : r.start ? r.start.approved === true : r.approved !== false;
     const status = r.start?.status ?? "pending";
@@ -353,8 +353,9 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       return "setup";
     }
     // approved but not live, or a row that was turned down or lapsed: nothing to retry; the api's words and Close
-    if ((ls === "not_live" && r.start?.approved === true) || (!ls && !started && (status === "approved" || r.start?.starting === true)) || status === "rejected" || status === "expired") {
-      setHeldNote(r.start?.message ?? (status === "rejected" ? "This offer was turned down. Nothing was started." : status === "expired" ? "This offer ran out of time. Nothing was started." : null));
+    // a row whose status is "approved" is held whatever liveState or start.approved say (unless the offer actually started); it never gets Try again
+    if ((ls === "not_live" && r.start?.approved === true) || (!started && status === "approved") || (!ls && !started && r.start?.starting === true) || status === "rejected" || status === "expired") {
+      setHeldNote(r.start?.message ?? (status === "rejected" ? "This offer was turned down. Nothing was started." : status === "expired" ? "This offer ran out of time. Nothing was started." : fallbackNote));
       setPhase("held");
       setRetrying(r.start?.retrying === true);
       onSaved();
@@ -392,7 +393,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     onPending(approve.isPending);
     return () => onPending(false);
   }, [approve.isPending, onPending]);
+  // a press in flight: a second click in the same tick must not send a second request
+  const inFlight = useRef(false);
   const go = () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setError(null);
     // a saved row's retry is resumed by the api WITHOUT runChargedTask (api#2691): it can never charge (top-level charged:false, peaks:0), so it sends no price token and ignores `lapsed`
     const retrying = phase === "retry" || paid;
@@ -402,6 +407,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       { sessionId: preview.sessionId, quoteToken: retrying ? null : price.token, seenConflictIds: seenConflictIds(conflicts), actionKey: key },
       {
         onSuccess: (r) => {
+          inFlight.current = false;
           pressKey.current = null;
           const unsaved = r.start?.liveState === "not_live" && !savedRow(r) && !alreadyPaid(r) && phase !== "retry";
           setConfirming(false);
@@ -417,6 +423,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           onDone();
         },
         onError: (e) => {
+          inFlight.current = false;
           setConfirming(false);
           // a definitive answer is a JSON error with a real code and a 4xx; a parse error, a 5xx or no answer at all (status 0) may hide a reply that was lost
           const definitive = e instanceof ApiError && !!e.code && e.code !== "PARSE_ERROR" && e.status >= 400 && e.status < 500;
@@ -441,13 +448,18 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
                 return;
               }
               // already approved: a not_live answer here is held (never a retry), with the api's sentence
-              const placed = place({ approved: true, start: { ...start, approved: true } });
+              const placed = place({ approved: true, start: { ...start, approved: true } }, e.message || "This offer was already approved. Check Promotions to see where it stands.");
               if (placed !== null) {
-                if (placed === "held" && !start.message) setHeldNote(e.message || "This offer was already approved. Check Promotions to see where it stands.");
+                if (placed === "setup") toast.success("Offer approved. Setting up in Shopify…");
                 return;
               }
-            } else if (["approved", "executing", "completed"].includes(dd?.approvalStatus ?? "")) {
-              // the recommendation's own status means the offer was approved or CREATED, not that it finished: setting up, not confirmed
+            } else if (dd?.approvalStatus === "approved") {
+              // approved but nothing says it was set up: the same as a normal answer with that status (held, no poll)
+              toast.warning("Approved, but not set up. Check Promotions to see where it stands.");
+              place({ approved: false, start: { approved: false, status: "approved" } }, e.message || "This offer was already approved. Check Promotions to see where it stands.");
+              return;
+            } else if (["executing", "completed"].includes(dd?.approvalStatus ?? "")) {
+              // the recommendation's own status means the offer was CREATED, not that it finished: setting up, not confirmed
               toast.success("Offer approved. Setting up in Shopify…");
               place({ approved: true, start: { approved: true, liveState: "setting_up", ...(dd?.start?.campaignId ?? dd?.campaignId ? { campaignId: (dd?.start?.campaignId ?? dd?.campaignId)! } : {}) } });
               if (!(dd?.start?.campaignId ?? dd?.campaignId)) setWatching(false);
@@ -591,7 +603,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           {shownPhase === "retry" || paid ? (
             <>
               {needsPrice ? (
-                <span data-slot="composer-needs-price" className="text-sm">This offer needs a fresh price. Open Waiting for your OK to approve it there. <Link href="/dashboard/commerce/offers" className="underline underline-offset-2">Waiting for your OK</Link></span>
+                <span data-slot="composer-needs-price" className="text-sm">This offer needs a fresh price. Open Ideas waiting to approve it there. <Link href="/dashboard/commerce/offers?tab=waiting" className="underline underline-offset-2">Ideas waiting</Link></span>
               ) : (
                 <Button disabled={!access.canDecide || pending || busy} onClick={go}>{pending ? "Trying…" : "Try again"}</Button>
               )}
@@ -614,7 +626,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         confirmLabel="Discard offer"
         destructive
         pending={dismiss.isPending}
-        onConfirm={() => rowId && dismiss.mutate({ id: rowId }, { onSuccess: () => { setDiscarding(false); toast.success(paid ? "Offer discarded. Your Peaks for it are not returned." : "Offer discarded."); onClosed(); }, onError: (e) => { setDiscarding(false); setError(e instanceof ApiError && !!e.code && e.code !== "PARSE_ERROR" && e.status >= 400 && e.status < 500 ? "This offer could not be discarded, and nothing was changed." : "We couldn't confirm the discard. Check Waiting for your OK."); } })}
+        onConfirm={() => rowId && dismiss.mutate({ id: rowId }, { onSuccess: () => { setDiscarding(false); toast.success(paid ? "Offer discarded. Your Peaks for it are not returned." : "Offer discarded."); onClosed(); }, onError: (e) => { setDiscarding(false); setError(e instanceof ApiError && !!e.code && e.code !== "PARSE_ERROR" && e.status >= 400 && e.status < 500 ? "This offer could not be discarded, and nothing was changed." : "We couldn't confirm the discard. Check Ideas waiting."); } })}
       />
       <ConfirmAction
         open={confirming}

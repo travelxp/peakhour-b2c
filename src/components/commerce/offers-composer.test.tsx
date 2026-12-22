@@ -266,16 +266,16 @@ describe("OfferComposer", () => {
     expect(btn("Try again")).toBeDefined();
   });
 
-  it("SO6: no Discard for an approved (not pending) row; a resend with no answer reuses its key, a press after an answer gets a new one, never returns to a priced card, and shows its error", async () => {
+  it("SO6: a resend after a lost reply reuses its key, a press after an answer gets a new one, never returns to a priced card, and shows its error", async () => {
     await openPreview();
     const opts = await approveOnce();
-    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "approved", message: "No.", recommendationId: "r1" } }));
-    expect(container.querySelector("[data-slot=composer-discard]")).toBeNull();
-    await act(() => btn("Try again")!.click());
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", message: "No.", recommendationId: "r1" } }));
     await act(() => btn("Try again")!.click());
     const calls = h.approve.mutate.mock.calls;
+    // a reply that never came (parse error): the next press reuses the key
+    await act(() => (calls[1]![1] as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "bad", 502)));
+    await act(() => btn("Try again")!.click());
     expect(calls[1]![0].actionKey).toBeDefined();
-    // no answer between the two presses (a lost reply): the key is reused
     expect(calls[2]![0].actionKey).toBe(calls[1]![0].actionKey);
     const o2 = calls[2]![1] as { onError: (e: unknown) => void };
     await act(() => o2.onError(new ApiError("PREVIEW_CHANGED", "Numbers moved.", 409, undefined, { preview: { ...preview, sessionId: "s1" }, refine })));
@@ -337,7 +337,7 @@ describe("OfferComposer", () => {
     for (const b of container.querySelectorAll("[aria-pressed]")) expect((b as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("SO6 review: with no id and no offers list the card does not watch and offers Close; the saved row id survives a later answer without one", async () => {
+  it("SO6 review: the saved row id survives a later answer without one, and a setting-up answer with no campaignId does not watch and offers Close", async () => {
     await openPreview();
     const opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
@@ -346,7 +346,7 @@ describe("OfferComposer", () => {
     await act(() => o2.onSuccess({ approved: false, start: { approved: false, liveState: "not_live", message: "Still no." } }));
     expect(container.querySelector("[data-slot=composer-discard]")).not.toBeNull();
     expect(container.textContent).toContain("No extra Peaks");
-    // an ALREADY_APPROVED whose recommendation says "completed" means created, not finished
+    // a later setting-up answer with no campaignId: nothing to poll, so it says where to look and offers Close
     await act(() => o2.onSuccess({ approved: true, start: { approved: true, liveState: "setting_up" } }));
     expect(container.querySelector("[data-slot=composer-setting-up]")!.textContent).toContain("Check Promotions in a minute.");
     expect(btn("Close")).toBeDefined();
@@ -601,7 +601,7 @@ describe("OfferComposer", () => {
     expect(container.querySelector("[role=alert]")).toBeNull();
   });
 
-  it("SO6 round 11: a retry answer for a rejected row is held; a poll-driven close keeps the typed sentence; held with no message has a default line; a moved preview for another session is not taken", async () => {
+  it("SO6 round 11: a retry answer for a rejected row is held; a poll-driven close clears the typed sentence like any finished offer; held with no message has a default line; a moved preview for another session is not taken", async () => {
     await openPreview();
     let opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
@@ -617,7 +617,7 @@ describe("OfferComposer", () => {
     opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", recommendationId: "r9" } }));
     expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Check Promotions to see where this offer stands.");
-    // a poll-driven close keeps what was typed
+    // a poll-driven close ends the offer: the typed sentence is cleared
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview();
@@ -625,7 +625,7 @@ describe("OfferComposer", () => {
     await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c6" } }));
     h.polled = { offers: [{ campaignId: "c6", title: "x", state: "live" }] };
     await show();
-    expect((container.querySelector("textarea") as HTMLTextAreaElement).value).toBe("x");
+    expect((container.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
     // a moved preview that belongs to another session is not taken
     h.polled = undefined;
     act(() => root.unmount());
@@ -665,9 +665,9 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => q.onError(new ApiError("QUOTE_NOT_HONOURED", "A price is needed.", 409, undefined, { reason: "expired" })));
-    // nothing to try again: the merchant is sent to Waiting for your OK, with Close and Discard kept, and no price
+    // nothing to try again: the merchant is sent to Ideas waiting, with Close and Discard kept, and no price
     expect(btn("Try again")).toBeUndefined();
-    expect(container.querySelector("[data-slot=composer-needs-price]")!.textContent).toContain("This offer needs a fresh price. Open Waiting for your OK to approve it there.");
+    expect(container.querySelector("[data-slot=composer-needs-price]")!.textContent).toContain("This offer needs a fresh price. Open Ideas waiting to approve it there.");
     expect(container.querySelector("[data-slot=composer-needs-price] a")).not.toBeNull();
     expect(btn("Close")).toBeDefined();
     expect(btn("Discard this offer")).toBeDefined();
@@ -746,6 +746,70 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     await act(() => (h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void }).onError(new ApiError("ALREADY_APPROVED", "Already.", 409, undefined, { start: { liveState: "completed" } })));
     expect((container.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("SO6 round 15: a row with status approved is held with no Try again and the toast agrees; ALREADY_APPROVED approved is held without a poll, executing polls; a double press sends one request", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    vi.mocked(toast.warning).mockClear();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, liveState: "not_live", status: "approved", recommendationId: "r1" } }));
+    expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
+    expect(btn("Try again")).toBeUndefined();
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Approved, but not set up.");
+    // ALREADY_APPROVED, recommendation approved: held, no poll
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    let o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => o.onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { approvalStatus: "approved" })));
+    expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
+    expect(container.querySelector("[data-slot=composer-setting-up]")).toBeNull();
+    // ALREADY_APPROVED with a rejected row keeps its own sentence
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => o.onError(new ApiError("ALREADY_APPROVED", "Already approved.", 409, undefined, { start: { liveState: "not_live", status: "rejected" } })));
+    expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("This offer was turned down. Nothing was started.");
+    // ALREADY_APPROVED setting up says approved; a double press sends one request
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    const before = h.approve.mutate.mock.calls.length;
+    await act(() => { const b = btn("Try again")!; b.click(); b.click(); });
+    expect(h.approve.mutate.mock.calls.length).toBe(before + 1);
+    vi.mocked(toast.success).mockClear();
+    o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => o.onError(new ApiError("ALREADY_APPROVED", "Already.", 409, undefined, { start: { liveState: "setting_up", campaignId: "c2" } })));
+    expect(toast.success).toHaveBeenCalledWith("Offer approved. Setting up in Shopify…");
+  });
+
+  it("SO6 round 15: a polled stopped or ended offer ends the card with its toast and clears the sentence; the link goes to the Ideas waiting tab", async () => {
+    await openPreview();
+    let opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, charged: true, start: { approved: true, charged: true, liveState: "setting_up", campaignId: "c4" } }));
+    h.polled = { offers: [{ campaignId: "c4", title: "x", state: "stopped" }] };
+    await show();
+    expect(toast.success).toHaveBeenLastCalledWith("This offer was stopped.");
+    expect((container.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
+    h.polled = undefined;
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => o.onError(new ApiError("QUOTE_NOT_HONOURED", "Price.", 409)));
+    expect(container.querySelector("[data-slot=composer-needs-price] a")!.getAttribute("href")).toBe("/dashboard/commerce/offers?tab=waiting");
   });
 
   it("an editor cannot approve", async () => {
