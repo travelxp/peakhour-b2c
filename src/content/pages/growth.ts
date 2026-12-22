@@ -41,7 +41,7 @@ export const GROWTH: HubContent = {
     },
     {
       q: "Can it create Meta campaigns?",
-      a: "Yes. Choose New campaign in Growth, under Campaigns and Peakhour creates the campaign, ad set and ad. It is saved paused, so nothing spends until you turn it on, and you don't need to set up Growth first. You can also pause or resume any of them.",
+      a: "Yes. Choose New campaign in Growth, under Campaigns. Peakhour creates the campaign, ad set and ad. It is saved paused, so nothing spends until you turn it on, and you don't need to set up Growth first. You can also pause or resume any of them.",
     },
     {
       q: "Does it spend my budget on its own?",

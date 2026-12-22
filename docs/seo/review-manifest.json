@@ -768,7 +768,7 @@
           "status": "live"
         }
       ],
-      "contentHash": "sha256:f8f7b43d21b5dc37917f1e0a5a82afb792888b9fef26cf2da0c57d8af8818dd0",
+      "contentHash": "sha256:596dd90793f72e206647cc304a4f0327b69db11963292667b9550943228b0c09",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
