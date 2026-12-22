@@ -350,7 +350,8 @@ export function formFromSettings(s: DeskSettings, fallbackZone: string): DeskFor
     routingRules: (s.channelRouting?.rules ?? []).map((r) => ({ channel: r.channel, userIds: [...r.userIds] })),
     firstResponseMinutes: String(s.firstResponseMinutes || DEFAULT_FIRST_REPLY_MINUTES),
     hoursEnabled: s.hours?.enabled === true,
-    timezone: s.hours?.timezone || fallbackZone || "UTC",
+    // ★NEVER "UTC" AS A GUESS: with no saved zone and none known, the picker opens empty and a save with hours on asks for one (validateForm)
+    timezone: s.hours?.timezone || fallbackZone || "",
     days: WEEK.map(({ day }) => {
       const d = byDay.get(day);
       // a business with no hours saved starts from a weekday 9-6 rather than seven closed days

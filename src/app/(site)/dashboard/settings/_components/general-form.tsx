@@ -173,7 +173,7 @@ export function GeneralForm({
   async function save() {
     setFailure(null);
     // a reader below admin changes only their own number format: the business fields are read only (and the phone is masked, so it is not checked)
-    const found = canEdit ? checkGeneralForm(v, rules, init) : {};
+    const found = canEdit ? checkGeneralForm(v, rules, init, taxEdited) : {};
     setErrors(found);
     const bad = firstError(found);
     if (bad) {

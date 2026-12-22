@@ -128,7 +128,7 @@ export function phoneProblem(raw: string): string | null {
 }
 
 /** Everything the page can check without asking the api, in the api's words. Empty object = fine. */
-export function checkGeneralForm(v: GeneralFormValues, rules: readonly GeneralCountryRule[] | undefined, saved?: GeneralFormValues): GeneralErrors {
+export function checkGeneralForm(v: GeneralFormValues, rules: readonly GeneralCountryRule[] | undefined, saved?: GeneralFormValues, taxEdited = true): GeneralErrors {
   const e: GeneralErrors = {};
   if (!v.name.trim()) e.name = "Enter the business name.";
   // ★EACH FIELD IS CHECKED ONLY WHEN IT DIFFERS FROM WHAT IS SAVED (the way the tax number is): a legacy value nobody touched never blocks a save of something else
@@ -169,7 +169,8 @@ export function checkGeneralForm(v: GeneralFormValues, rules: readonly GeneralCo
   //  A moved country or state re-checks the number only where the country HAS a tax number (the GSTIN must agree with the state).
   const numberChanged = !saved || normalizeTaxNumber(saved.country, saved.taxNumber) !== number;
   const moved = !saved || saved.country !== v.country || saved.region !== v.region;
-  if (number && (numberChanged || (moved && !!rule?.taxId)) && rules && rules.length > 0) {
+  // ★A NUMBER THAT WAS ONLY SHOWN (the saved one, or the saved one of the kind a country change switched to) is not sent, so it is not checked: only what the person typed is the form's to refuse
+  if (taxEdited && number && (numberChanged || (moved && !!rule?.taxId)) && rules && rules.length > 0) {
     if (!v.country.trim()) e.taxNumber = "Choose the country first, so the number can be checked.";
     else if (!rule) {
       // no rule for this country: nothing to check it by here; the api decides
@@ -206,7 +207,7 @@ export interface GeneralSource {
   invoiceDetails?: { legalName: string | null; taxNumber: string | null; taxNumbers?: Record<string, string>; taxLabel: string | null; billingEmail: string | null };
 }
 
-/** The values the form opens with. The website is shown without its https:// (the way the design draws it). */
+/** The values the form opens with. The website is shown without its https:// (the way the design draws it); an http:// address keeps its scheme in the box, so editing it never turns it into https. */
 export function initialGeneralValues(o: GeneralSource): GeneralFormValues {
   return {
     name: o.name ?? "",
@@ -215,7 +216,7 @@ export function initialGeneralValues(o: GeneralSource): GeneralFormValues {
     taxNumber: o.invoiceDetails?.taxNumber ?? "",
     phone: o.contact?.phone ?? "",
     email: o.contact?.email ?? "",
-    website: (o.websiteUrl ?? "").replace(/^https?:\/\//i, "").replace(/\/$/, ""),
+    website: (o.websiteUrl ?? "").replace(/^https:\/\//i, "").replace(/\/$/, ""),
     whatYouSell: whatYouSellText(o.taxonomy?.sectors),
     street: o.address?.line1 ?? "",
     street2: o.address?.line2 ?? "",

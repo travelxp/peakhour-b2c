@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   params: new URLSearchParams(),
   zone: "UTC",
   bizZone: null as string | null,
+  zoneRead: null as null | "pending" | "error",
   askedDays: [] as unknown[],
   access: { known: true, canDecide: true, canAct: true },
   page: {} as { data?: unknown; isPending?: boolean; isError?: boolean; error?: unknown; refetch: () => void },
@@ -25,7 +26,7 @@ vi.mock("@/components/commerce/commerce-states", () => ({ CommerceGate: ({ child
 vi.mock("@/components/commerce/store-required", () => ({ StoreRequired: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => h.params }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { preferences: { timezone: h.zone } }, business: { _id: "b1" } }) }));
-vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: h.bizZone ? { hoursTimeZone: null, businessTimeZone: h.bizZone } : undefined }) }));
+vi.mock("@tanstack/react-query", () => ({ useQuery: () => h.zoneRead === "pending" ? { isPending: true, isError: false, data: undefined, refetch: vi.fn() } : h.zoneRead === "error" ? { isPending: false, isError: true, data: undefined, refetch: vi.fn() } : ({ data: h.bizZone ? { hoursTimeZone: null, businessTimeZone: h.bizZone } : undefined }) }));
 vi.mock("@/hooks/use-commerce-cod-orders", () => ({
   useCodOrdersPage: (win: unknown) => { h.askedDays.push(win); return h.page; },
   useCodOnHold: () => h.onHold,
@@ -63,6 +64,7 @@ beforeEach(() => {
   h.params = new URLSearchParams();
   h.zone = "UTC";
   h.bizZone = null;
+  h.zoneRead = null;
   h.action.mutate = vi.fn();
   h.link.mutate = vi.fn();
   h.save.mutate = vi.fn();
@@ -303,6 +305,22 @@ describe("Commerce > Orders (cash on delivery)", () => {
     expect(asked.to).toBe(bizToday);
     expect(asked.to).toBe("2026-12-22");
   });
+  it("★no window is built and no orders are read while the business zone is still being read", () => {
+    h.zoneRead = "pending";
+    show();
+    expect(h.askedDays).toEqual([]);
+    expect(document.body.querySelector('[data-cod-orders="ready"]')).toBeNull();
+    expect(document.body.querySelector('[role="status"]')).not.toBeNull();
+  });
+
+  it("★a zone that could not be read is an error with a retry, and still no orders are read on a guessed 'today'", () => {
+    h.zoneRead = "error";
+    show();
+    expect(h.askedDays).toEqual([]);
+    expect(document.body.textContent).toContain("your business time zone");
+    expect(btn("Try again") ?? btn("Retry")).toBeTruthy();
+  });
+
   it("while the business has no zone the browser's zone stands in (nobody has a personal zone)", () => {
     h.zone = "Pacific/Kiritimati"; // an old personal preference: ignored
     h.bizZone = null;

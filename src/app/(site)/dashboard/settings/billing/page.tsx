@@ -92,8 +92,9 @@ function BillingPageBody() {
     // A business bought for another workspace: the payment creates it. Wait until `/confirm` says activated (or the webhook has made it), then switch into it; never before.
     const addedBusiness = params.get("addedBusiness");
     if (isObjectIdHex(addedBusiness)) {
+      // ★STRIPPED FIRST, never after: switching business remounts this page (KeyedByBusiness), and the new page would read the same ?checkout=success&session_id=... and confirm the payment a second time.
+      stripParams();
       void arriveAtAddedBusiness({ businessId: addedBusiness, sessionId }).finally(() => {
-        stripParams();
         refreshBilling();
       });
       return;
@@ -119,10 +120,16 @@ function BillingPageBody() {
   const [details, setDetails] = useState<InvoiceDetailsValues>({ legalName: "", taxNumber: "", billingEmail: "" });
   const [detailsErrors, setDetailsErrors] = useState<Partial<Record<keyof InvoiceDetailsValues, string>>>({});
   const detailsDirty = useRef(false);
+  const detailsRef = useRef(details);
+  detailsRef.current = details;
+  // ★THE SAVED BASELINE IS THE PUT'S OWN ANSWER until the refetch lands: Save is not offered again for what was just saved, and a refetch that arrives while the person types never overwrites it.
+  const [baseline, setBaseline] = useState<InvoiceDetailsValues | null>(null);
   useEffect(() => {
-    if (profileQ.data && !detailsDirty.current) setDetails(detailsOf(profileQ.data));
+    if (!profileQ.data) return;
+    setBaseline(null);
+    if (!detailsDirty.current) setDetails(detailsOf(profileQ.data));
   }, [profileQ.data]);
-  const saved = detailsOf(profileQ.data);
+  const saved = baseline ?? detailsOf(profileQ.data);
   const country = profileQ.data?.tax.country ?? null;
   const rule = ruleFor(rulesQ.data, country);
   const changed =
@@ -138,9 +145,17 @@ function BillingPageBody() {
     if (details.legalName.trim() !== saved.legalName.trim()) body.legalName = details.legalName.trim();
     if (details.billingEmail.trim() !== saved.billingEmail.trim()) body.billingEmail = details.billingEmail.trim();
     if (normalizeTaxNumber(country ?? "", details.taxNumber) !== normalizeTaxNumber(country ?? "", saved.taxNumber)) body.taxNumber = details.taxNumber.trim();
+    const sent = details;
     saveProfile.mutate(body, {
-      onSuccess: () => {
-        detailsDirty.current = false;
+      onSuccess: (response) => {
+        // the baseline is what the api saved; the form follows it only when nothing was typed since Save, and "dirty" clears only now that the baseline is applied
+        const applied = detailsOf(response);
+        setBaseline(applied);
+        const untouched = detailsRef.current.legalName === sent.legalName && detailsRef.current.taxNumber === sent.taxNumber && detailsRef.current.billingEmail === sent.billingEmail;
+        if (untouched) {
+          setDetails(applied);
+          detailsDirty.current = false;
+        }
         toast.success("Invoice details saved");
       },
       onError: (e) => {

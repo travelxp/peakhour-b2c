@@ -13,7 +13,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { useDeskSettings, useDeskTags, useDeskTeam, useSaveDeskSettings, useTagAdmin } from "@/hooks/use-inbox-desk";
 import { useInsights } from "@/hooks/use-insights";
 import { actionError } from "@/lib/inbox-customer";
-import { useWhenZone } from "@/hooks/use-when-zone";
+import { useWhenZoneState } from "@/hooks/use-when-zone";
 import {
   AWAY_MAX,
   AUTO_CLOSE_MAX_DAYS,
@@ -46,6 +46,7 @@ export const TEAM_DESK_READONLY_NOTE = "Only owners and admins can change these 
 
 export function TeamDeskFormView({
   form,
+  zoneUnknown = false,
   onChange,
   canEdit,
   team,
@@ -57,6 +58,8 @@ export function TeamDeskFormView({
   topics,
 }: {
   form: DeskForm;
+  /** The business zone could not be read and none is saved: the picker is empty and says so. */
+  zoneUnknown?: boolean;
   onChange: (next: DeskForm) => void;
   canEdit: boolean;
   team: readonly TeamMemberRef[];
@@ -109,6 +112,7 @@ export function TeamDeskFormView({
             <div className="space-y-1">
               <Label htmlFor="desk-zone">Timezone</Label>
               <TimeZoneCombobox id="desk-zone" value={form.timezone} disabled={disabled} onChange={(z) => set({ timezone: z })} />
+              {zoneUnknown && !form.timezone ? <p role="status" className="text-xs text-muted-foreground" data-slot="zone-unknown">We could not read your business time zone. Pick the one your hours are in.</p> : null}
             </div>
             <ul className="space-y-1.5">
               {form.days.map((d, i) => {
@@ -467,7 +471,7 @@ export function TeamDeskCard({ role }: { role: string | null }) {
   const topics = useMemo(() => (insights.data?.items ?? []).map((i) => ({ key: i.key, title: i.title })), [insights.data]);
   const canEdit = canManageDesk(role);
   // ★DEFAULTS TO THE BUSINESS'S zone (Settings > General), then its country's, then the browser's, for team hours that have set none: there is no personal zone
-  const zone = useWhenZone();
+  const { zone, status: zoneStatus } = useWhenZoneState();
   const [edited, setEdited] = useState<DeskForm | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tagError, setTagError] = useState<string | null>(null);
@@ -476,8 +480,10 @@ export function TeamDeskCard({ role }: { role: string | null }) {
 
   const data = settings.data;
   if (settings.isError) return <p className="text-sm text-muted-foreground">Couldn&apos;t load the team desk settings. Reload the page to try again.</p>;
-  // ★NO HOURS FORM UNTIL THE ZONE IS KNOWN, when the team has none saved: the form would open on a guess ("UTC") that a save could then store as the team's
-  if (!data || (zone === null && !data.settings.hours?.timezone)) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  // ★NO HOURS FORM WHILE THE ZONE IS STILL BEING READ, when the team has none saved: the form would open on a guess that a save could then store as the team's. Once the reads have SETTLED and the zone is
+  //  still unknown (it could not be read), the form is drawn with an EMPTY zone picker and a save asks for one: never a guessed zone, never a form that never opens.
+  if (!data || (zone === null && zoneStatus === "pending" && !data.settings.hours?.timezone)) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  const zoneUnknown = zone === null && !data.settings.hours?.timezone;
   // once the teammates are known, a saved name that is no longer one of them is not shown or sent
   const base = formFromSettings(data.settings, zone ?? data.settings.hours?.timezone ?? "");
   const form = team.data ? pruneAvailable(edited ?? base, team.data.team) : (edited ?? base);
@@ -516,6 +522,7 @@ export function TeamDeskCard({ role }: { role: string | null }) {
     <div className="space-y-5">
       <TeamDeskFormView
         form={form}
+        zoneUnknown={zoneUnknown}
         onChange={(next) => {
           setEdited(next);
           setError(null);

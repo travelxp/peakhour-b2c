@@ -47,6 +47,24 @@ describe("buildGeneralUpdate and the tax number", () => {
   });
 });
 
+describe("a number that was only shown is not checked, and an http website keeps its scheme", () => {
+  it("checkGeneralForm skips the number when the person did not type it (a shown saved number of another kind never blocks); a typed one is checked", () => {
+    const shown = { ...base, country: "GB", region: "England", postalCode: "LS1 1BA", taxNumber: "32AAKCT4417M1Z6" };
+    expect(checkGeneralForm(shown, RULES, base, false).taxNumber).toBeUndefined();
+    expect(checkGeneralForm(shown, RULES, base, true).taxNumber).toBeDefined();
+  });
+  it("an http:// website opens with its scheme in the box and an edit of it is sent as http://, never https://", () => {
+    const init = initialGeneralValues({ websiteUrl: "http://old-shop.example.com" } as never);
+    expect(init.website).toBe("http://old-shop.example.com");
+    expect(buildGeneralUpdate({ ...init, website: "http://new-shop.example.com" }, init).websiteUrl).toBe("http://new-shop.example.com");
+    expect(buildGeneralUpdate(init, init).websiteUrl).toBeUndefined();
+    // an https address is still shown without its scheme, and a bare host still gets https
+    const secure = initialGeneralValues({ websiteUrl: "https://shop.example.com/" } as never);
+    expect(secure.website).toBe("shop.example.com");
+    expect(buildGeneralUpdate({ ...secure, website: "other.example.com" }, secure).websiteUrl).toBe("https://other.example.com");
+  });
+});
+
 describe("checkGeneralForm", () => {
   it("a name-only save is not blocked by a country that is set while no address is saved", () => {
     const saved = initialGeneralValues({ name: "Table Story", location: { country: "IN" }, address: null });
