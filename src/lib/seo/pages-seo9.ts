@@ -139,7 +139,7 @@ export const SEO9_PAGES: readonly PageRecord[] = [
     cluster: "meta-ads-integration",
     title: "Meta Ads integration: list and pause campaigns | Peakhour",
     description:
-      "See your Meta campaigns, ad sets and ads with results, and pause or resume them from Peakhour. New campaigns are launched through Growth, with your approval.",
+      "See your Meta campaigns, ad sets and ads with results, create a new campaign saved paused, and pause or resume them from Peakhour.",
     h1: "See and pause your Meta ads from Peakhour",
     relatedIds: ["integrations.index", "growth", "integrations.facebook", "integrations.instagram"],
   }),
