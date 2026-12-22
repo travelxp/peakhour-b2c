@@ -80,18 +80,14 @@ export function canResume(status: unknown): boolean {
 /** How far a logged entry may sit before the channel's own last-change time and still count as at least as new: our clock and the channel's are two clocks. */
 const CLOCK_ALLOWANCE_MS = 2 * 60_000;
 
-/** Whether the day of the newest logged change into the current status can be trusted (see `statusLine`). */
-function confirmed(loggedAt: string, args: { log?: readonly ChangeEntry[]; more?: boolean; modifiedAt?: string }): boolean {
+/**
+ * Whether the day of the newest logged change into the current status can be trusted: ONLY when the channel itself says when the campaign last changed (`modifiedAt`) and this entry is at
+ * least that new. The log holds what people did through Peakhour; a change made in the channel's own manager is never in it, however few entries the log has, so a count of entries proves nothing.
+ */
+function confirmed(loggedAt: string, args: { modifiedAt?: string }): boolean {
   const at = Date.parse(loggedAt);
   const modified = args.modifiedAt ? Date.parse(args.modifiedAt) : Number.NaN;
-  if (!Number.isNaN(modified)) return !Number.isNaN(at) && at >= modified - CLOCK_ALLOWANCE_MS;
-  if (args.more) return false;
-  let statusChanges = 0;
-  for (const e of args.log ?? []) {
-    if ((e.kind !== "action" && e.kind !== "undo") || e.undone) continue;
-    statusChanges += e.changes.filter((c) => c.setting === "campaignStatus").length;
-  }
-  return statusChanges === 1;
+  return !Number.isNaN(modified) && !Number.isNaN(at) && at >= modified - CLOCK_ALLOWANCE_MS;
 }
 
 /** Today as a calendar day in the business's zone ("2026-12-22"), to tell a start date still ahead from one already passed. */
@@ -106,15 +102,14 @@ function todayIn(zone: string, now: Date): string | undefined {
 /**
  * The status line of the header: "paused 3 Dec" or "running since 20 Nov". The words come from `statusWord` of the campaign's own status, whatever the channel calls it.
  *
- * ★A LOGGED DAY IS SHOWN ONLY WHEN IT CAN BE CONFIRMED. The log holds what people did through Peakhour; the manager's own pause or resume is not in it, and a day from an older entry
- * would then be the wrong one. So the newest logged change into the status the campaign has now gives its day only when
- *   - the channel reported when the campaign last changed (`modifiedAt`: Meta's updated_time) and the entry is at least that new (a small allowance for the two clocks), or
- *   - the channel reports none (Google, TikTok's page read, X, LinkedIn) and that entry is the ONLY status change in a complete log (`more` false).
- * Otherwise just the word: never a guessed day, and no start date in its place. `more` (the api holds older changes than it sent) only stops the start-date fallback below, because
- * "no status change on this page" does not mean none ever happened. With no status change logged at all, a running campaign says "running since <its start>" only when the channel gave a start that is not in the future AND reported a
- * last-change time that is not after it; otherwise just "running".
+ * ★A DAY IS SHOWN ONLY WHEN THE CHANNEL ITSELF CONFIRMS IT. The log holds what people did through Peakhour; a pause or resume made in the channel's own manager is never in it, so a logged day
+ * (and a count of logged changes) can be the wrong one. The channel's own last-change time (`modifiedAt`; today only Meta reports one) is the only proof:
+ *   - the newest logged change into the status the campaign has now gives its day only when that entry is at least as new as `modifiedAt` (a small allowance for the two clocks);
+ *   - with no such change logged, a running campaign says "running since <its start day>" only when the start has passed and `modifiedAt` is not after that day.
+ * Without `modifiedAt` (Google, TikTok, X, LinkedIn), or when it does not confirm, the header says just the word: never a guessed day. `more` (the api holds older changes than it sent) also
+ * stops the start-day fallback.
  */
-export function statusLine(args: { status: string; startDate?: string; /** A start that is a moment (X, TikTok, LinkedIn): kept whole and put on the business's day, never cut to a UTC date. */ startMoment?: string; log?: readonly ChangeEntry[]; /** The api holds older changes than it sent. */ more?: boolean; /** When the channel says the campaign last changed (any change), as a moment: a logged day is shown only if the entry is at least this new. */ modifiedAt?: string; /** The log was read (not loading, not failed): a log that is not known says only the status word. */ known: boolean; zone: string; now?: Date }): string {
+export function statusLine(args: { status: string; /** The channel's start day (a calendar day, no zone). */ startDate?: string; log?: readonly ChangeEntry[]; /** The api holds older changes than it sent. */ more?: boolean; /** When the channel says the campaign last changed (any change), as a moment: the only thing that confirms a day. */ modifiedAt?: string; /** The log was read (not loading, not failed): a log that is not known says only the status word. */ known: boolean; zone: string; now?: Date }): string {
   const word = statusWord(args.status) ?? "";
   const text = word.toLowerCase();
   // A log that was not read (loading or failed) says nothing about the days.
@@ -133,11 +128,6 @@ export function statusLine(args: { status: string; startDate?: string; /** A sta
   // then nothing has changed the campaign since it began. Without that (no `modifiedAt`, or one later than the start) the header says just "running", never a day.
   const modified = args.modifiedAt ? Date.parse(args.modifiedAt) : Number.NaN;
   if (Number.isNaN(modified)) return text;
-  if (args.startMoment) {
-    const at = new Date(args.startMoment);
-    const shown = !Number.isNaN(at.getTime()) && at.getTime() <= now.getTime() && modified <= at.getTime() ? dayWords(args.startMoment, args.zone, now) : undefined;
-    return shown ? `running since ${shown}` : "running";
-  }
   // The channel's start date is a calendar day with no zone: it is read as that day, never shifted by one, and a day still ahead is not "since".
   const start = args.startDate?.slice(0, 10);
   const today = todayIn(args.zone, now);

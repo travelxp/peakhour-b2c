@@ -82,9 +82,19 @@ export type CampaignDetailState =
   | { kind: "missing" }
   | { kind: "ready"; detail: CampaignDetail; refetch: () => void };
 
+/**
+ * A time as Meta sends it ("2026-12-03T10:00:00+0000": the offset has no colon, which Safari's Date refuses) as a full ISO time, or undefined when it is not a time. The header compares it as a moment.
+ */
+export function metaTimeIso(raw: string | undefined | null): string | undefined {
+  if (!raw) return undefined;
+  const fixed = raw.replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
+  // Only the form every browser parses (an offset with a colon, or Z): Node accepts more than Safari does, so the check is on the text, not on what Date tolerates here.
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(fixed)) return undefined;
+  const t = new Date(fixed).getTime();
+  return Number.isNaN(t) ? undefined : new Date(t).toISOString();
+}
+
 const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : undefined);
-/** The whole start time (for the business's own day), for the channels that report a moment rather than a calendar day. */
-const momentOf = (iso?: string | null): { startMoment?: string } => (iso && iso.length > 10 ? { startMoment: iso } : {});
 
 const positive = (v: string | undefined) => (typeof v === "string" && /^\d+$/.test(v) && Number(v) > 0 ? v : undefined);
 export const metaAdRows = (ads: Awaited<ReturnType<typeof metaAdsApi.listAds>>["ads"]): CampaignDetail["ads"] =>
@@ -119,7 +129,7 @@ export async function loadMeta(id: string, account: string | undefined): Promise
     };
   });
   return {
-    channel: "meta", id, account: acct, adSetId: adSet?.id, adSets: adSetRows, ...(budgetOnAdSets ? { budgetOnAdSets: true as const } : {}), ...(adSetsTruncated ? { adSetsMore: true } : {}), ...(adAccount?.timezone ? { timezone: adAccount.timezone } : {}), name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency, ...(c.updatedTime ? { modifiedAt: c.updatedTime } : {}),
+    channel: "meta", id, account: acct, adSetId: adSet?.id, adSets: adSetRows, ...(budgetOnAdSets ? { budgetOnAdSets: true as const } : {}), ...(adSetsTruncated ? { adSetsMore: true } : {}), ...(adAccount?.timezone ? { timezone: adAccount.timezone } : {}), name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency, ...(metaTimeIso(c.updatedTime) ? { modifiedAt: metaTimeIso(c.updatedTime) } : {}),
     current: {
       name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(adSet?.startTime ?? c.startTime), endDate: day(adSet?.endTime ?? c.stopTime) ?? null,
       countries: geo, ageMin: adSet?.targeting?.age_min as number | undefined, ageMax: adSet?.targeting?.age_max as number | undefined,
@@ -166,12 +176,13 @@ export async function loadLinkedIn(id: string): Promise<CampaignDetail | null> {
   return {
     channel: "linkedin", id, name: c.name, status: String(c.status).toLowerCase(), objective: c.objective, currency: c.currency,
     current: {
-      name: c.name, dailyBudget: c.budget?.daily, lifetimeBudget: c.budget?.total, endDate: day(c.schedule?.endsAt) ?? null, startDate: day(c.schedule?.activatedAt ?? c.schedule?.launchedAt), ...momentOf(c.schedule?.activatedAt ?? c.schedule?.launchedAt),
+      name: c.name, dailyBudget: c.budget?.daily, lifetimeBudget: c.budget?.total, endDate: day(c.schedule?.endsAt) ?? null, startDate: day(c.schedule?.activatedAt ?? c.schedule?.launchedAt),
       // The bidding Peakhour built the campaign with; a campaign it did not build reports none, and the page says so.
       ...(bidMode ? { bidding: { mode: bidMode, ...(c.linkedinBuild?.bidAmount !== undefined ? { amount: c.linkedinBuild.bidAmount } : {}) } } : {}),
     },
     // LinkedIn's list of ads is the creative ids the campaign holds; it reports no status of each one, and the campaign's own status is not an ad's.
-    spent: c.budget?.spent, ads: (c.linkedCreativeUrns ?? []).map((u) => ({ id: u, name: "Ad", unnamed: true as const, status: "unknown", statusUnknown: true as const })),
+    // The spend the api judged on (`performance.spend`); `budget.spent` is not reliably maintained for LinkedIn.
+    spent: c.performance?.spend ?? c.budget?.spent, ads: (c.linkedCreativeUrns ?? []).map((u) => ({ id: u, name: "Ad", unnamed: true as const, status: "unknown", statusUnknown: true as const })),
   };
 }
 
@@ -191,7 +202,7 @@ export async function loadX(id: string, account: string | undefined): Promise<Ca
     const ads = await loadXAds(acct, id);
     return {
       channel: "x", id, account: acct, name: c.name, status: c.status.toLowerCase(), currency, ...(c.onRecord === false ? { outside: true as const } : {}), ...(instrument ? { funding: `${instrument.description || "Payment method"}${currency ? ` (${currency})` : ""}` } : {}),
-      current: { name: c.name, dailyBudget: microsToDollars(c.dailyBudgetAmountLocalMicro), lifetimeBudget: c.totalBudgetAmountLocalMicro ? microsToDollars(c.totalBudgetAmountLocalMicro) : undefined, startDate: day(c.startTime), ...momentOf(c.startTime), endDate: day(c.endTime) ?? null },
+      current: { name: c.name, dailyBudget: microsToDollars(c.dailyBudgetAmountLocalMicro), lifetimeBudget: c.totalBudgetAmountLocalMicro ? microsToDollars(c.totalBudgetAmountLocalMicro) : undefined, startDate: day(c.startTime), endDate: day(c.endTime) ?? null },
       ads: ads ?? [], adsListed: ads !== null,
     };
   }
@@ -223,7 +234,7 @@ export async function loadTikTok(id: string): Promise<CampaignDetail | null> {
   return {
     channel: "tiktok", id, account: c.adAccountId, name: c.name, status: c.status.toLowerCase(), objective: c.objective?.replace(/_/g, " "), currency: c.currency,
     // The campaign's lifetime figure is shown only when the campaign has one; a daily-only campaign edits its daily budget.
-    current: { name: c.name, dailyBudget: c.budget.daily, lifetimeBudget: c.budget.total, startDate: day(c.schedule.startsAt), ...momentOf(c.schedule.startsAt), endDate: day(c.schedule.endsAt) ?? null },
+    current: { name: c.name, dailyBudget: c.budget.daily, lifetimeBudget: c.budget.total, startDate: day(c.schedule.startsAt), endDate: day(c.schedule.endsAt) ?? null },
     spent: c.budget.spent,
     ads: tiktokAdRows(listed ?? []),
     adsListed: listed !== null,

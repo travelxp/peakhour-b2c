@@ -49,7 +49,8 @@ describe("loadMeta", () => {
   it("★Meta's own last-change time rides on the detail (the header shows a logged day only when no later change is possible); none reported leaves it out", async () => {
     h.listAdSets.mockResolvedValue({ adSets: [set("1")], truncated: false });
     h.listCampaigns.mockResolvedValue({ campaigns: [{ id: "C1", name: "Hampers", status: "ACTIVE", objective: "x", createdTime: "", updatedTime: "2026-12-10T08:00:00+0000" }], truncated: false });
-    expect((await loadMeta("C1", undefined))!.modifiedAt).toBe("2026-12-10T08:00:00+0000");
+    // Meta sends the offset without a colon, which Safari cannot parse: it rides on the detail as a full ISO time.
+    expect((await loadMeta("C1", undefined))!.modifiedAt).toBe("2026-12-10T08:00:00.000Z");
     h.listCampaigns.mockResolvedValue({ campaigns: [{ id: "C1", name: "Hampers", status: "ACTIVE", objective: "x", createdTime: "", updatedTime: "" }], truncated: false });
     expect((await loadMeta("C1", undefined))!).not.toHaveProperty("modifiedAt");
   });

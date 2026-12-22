@@ -132,15 +132,12 @@ describe("a campaign's page header and tabs", () => {
     expect(text()).not.toMatch(/paused \d/);
   });
 
-  it("★a paused campaign says the day it was paused, in the business's zone, and what it spent of its total budget", async () => {
+  it("★★a Google campaign paused in Peakhour (and maybe resumed and paused again in Google Ads) says just paused: Google reports no last-change time, so no day is confirmed", async () => {
     h.changes.mockResolvedValue(list([log({ changes: [{ setting: "campaignStatus", label: "Paused the campaign", from: "active", to: "paused", subject: { kind: "campaign", id: "g9" } }] })]));
     await mount();
-    expect(text()).toContain("paused 4 Dec");
+    expect(text()).toContain("paused");
+    expect(text()).not.toMatch(/paused \d/);
     expect(text()).toContain("₹18,500 spent");
-    h.zone = "America/New_York";
-    act(() => root?.unmount()); document.body.replaceChildren();
-    await mount();
-    expect(text()).toContain("paused 3 Dec");
   });
 
   it("★a Google campaign with no ad account on file has no Settings and no Google Ads tab, and an address naming one opens the Overview", async () => {
