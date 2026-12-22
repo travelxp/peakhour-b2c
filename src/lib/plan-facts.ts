@@ -72,8 +72,9 @@ export function landingStock(cover: PlanCoverAnswer | undefined): { state: "ok" 
  * ★TROUBLE ON THE STOCK LINE: a product that is out of stock, not counted, gone from the catalog, or whose cover is AT OR UNDER the days the guard pauses at (the plan's own number, else the api's threshold),
  * because the guard would pause this plan today.
  */
-export function stockTrouble(cover: PlanCoverAnswer | undefined, guardDays?: number): boolean {
-  const limit = guardDays ?? cover?.thresholdDays;
+export function stockTrouble(cover: PlanCoverAnswer | undefined, guardDays?: number, guardOn = true): boolean {
+  // the guard-days line only counts when the guard is ON: with it off nothing pauses at any number of days
+  const limit = guardOn ? (guardDays ?? cover?.thresholdDays) : undefined;
   return (cover?.products ?? []).some((p) => !p.stockKnown || !p.inStock || (p.daysOfCover !== null && limit !== undefined && p.daysOfCover <= limit)) || (cover?.missing.length ?? 0) > 0;
 }
 
@@ -126,7 +127,7 @@ const dayWords = (ymd: string): string => {
 };
 
 /**
- * The occasion line: "Christmas is on 25 December. Orders placed after 19 December may not arrive in time (dispatch 1 day, delivery up to 5). Your plan runs to 24 December." Without delivery days it says
+ * The occasion line: "Christmas is on 25 December. Orders placed after 19 December may not arrive in time (dispatch 1 day, delivery up to 5)." and, only when the plan ends after that day, " Your plan runs to 26 December, past that day: end it sooner or say on the page that late orders miss Christmas." Without delivery days it says
  * which fact is missing instead of guessing a day. Null when the plan is near no occasion.
  */
 export function shipByLine(shipBy: PlanShipBy | null | undefined, endDate: string): string | null {

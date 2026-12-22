@@ -126,6 +126,8 @@ describe("stockTrouble and runsPastShipBy", () => {
     expect(stockTrouble(cover([p("A", { daysOfCover: 6 })]))).toBe(false);
     expect(stockTrouble(cover([p("A", { daysOfCover: 6 })]), 10)).toBe(true);
     expect(stockTrouble(cover([p("A", { daysOfCover: null })]))).toBe(false);
+    // the guard off: no number of days is trouble
+    expect(stockTrouble(cover([p("A", { daysOfCover: 3 })]), 10, false)).toBe(false);
   });
   it("runs past the ship-by day only when the end day is after it", () => {
     const s = { occasion: { key: "x", name: "X", date: "2026-12-25" }, shipBy: "2026-12-19", dispatchDays: 1, deliveryDays: 5, runsPastShipBy: false };

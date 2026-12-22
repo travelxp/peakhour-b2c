@@ -650,7 +650,7 @@ export interface PlanCoverProduct {
 
 /** One audience's size on one channel: a count, under the platform's minimum, not published by the channel, or not counted yet. */
 export type PlanReachRead = { kind: "count"; value: number } | { kind: "below_floor" } | { kind: "unsupported" } | { kind: "unknown" };
-export interface PlanAudienceRead { id: string; name: string; reads: Array<{ channel: string; reach: PlanReachRead }> }
+export interface PlanAudienceRead { id: string; name: string; /** `not_found` for a deleted id or one that is not an id at all; the api answers an entry for every id it was asked about. */ state?: "ok" | "not_found"; reads: Array<{ channel: string; reach: PlanReachRead }> }
 /** The occasion the plan ends near and the last day an order can arrive for it (null when the shipping policy has no delivery days: `missing` says which fact). */
 export interface PlanShipBy { occasion: { key: string; name: string; date: string }; shipBy: string | null; dispatchDays: number | null; deliveryDays: number | null; runsPastShipBy: boolean; missing?: string }
 export interface PlanFactsAnswer { shipBy: PlanShipBy | null; shipByFailed: boolean; audiences: PlanAudienceRead[]; audiencesFailed: boolean }
