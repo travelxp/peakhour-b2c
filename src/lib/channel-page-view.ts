@@ -334,10 +334,13 @@ export function tiktokFinishHref(itemId: string): string {
   return `${CONTENT_CREATE}?${new URLSearchParams({ item: itemId }).toString()}`;
 }
 
+/** The title the api gives a post with no words (an outside post, or a Peakhour post that went out as a picture only; mig 2330). It is a label, never the post's words. */
+export const NO_TEXT_TITLE = "Post without text";
+
 /** "Reuse": Create with the post's own words in the box. */
 export function reuseHref(channel: string, post: Pick<ChannelPost, "text" | "title"> & { origin?: ChannelPost["origin"] }, channelName: string): string {
-  // a post made outside Peakhour with no words has nothing to hand to Create (its title is "Post without text", not its words)
-  const text = post.origin === "native" ? post.text : post.text || post.title;
+  // a post with no words (outside or Peakhour) has nothing to hand to Create (its title is "Post without text", not its words); a post with words but a title of its own falls back to the title
+  const text = post.origin === "native" || post.title === NO_TEXT_TITLE ? post.text : post.text || post.title;
   const q = new URLSearchParams({ channel, ...(text ? { text } : {}), label: `A ${channelName} post you can reuse` });
   return `${CONTENT_CREATE}?${q.toString()}`;
 }
