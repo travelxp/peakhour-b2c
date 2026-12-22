@@ -22,6 +22,7 @@ const { ApiErrorStub } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api", () => ({ api: {}, ApiError: ApiErrorStub, API_BASE_URL: "https://api.example", newActionKey: () => ({}) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock("@/providers/auth-provider", () => ({ useOptionalAuth: () => ({ business: { _id: "biz-1", name: "Acme" } }) }));
 vi.mock("@/components/scheduler/scheduler-composer", () => ({ SchedulerComposer: () => null }));
 // Radix Sheet portals and traps focus; the sheet's own content is what is under test.
 vi.mock("@/components/ui/sheet", () => ({
