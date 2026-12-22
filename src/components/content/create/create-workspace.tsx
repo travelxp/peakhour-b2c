@@ -14,6 +14,10 @@ import { cn } from "@/lib/utils";
 import { ConfirmBox, RetryButton } from "./confirm-box";
 import { RepurposePicker } from "./repurpose-picker";
 import { VersionPanel } from "./version-panel";
+import { DraftsPanel } from "./drafts-panel";
+import { useCreateDrafts } from "./use-create-drafts";
+import { WriteFor } from "./write-for";
+import { formatRelativeTime } from "@/lib/locale";
 import { WhereCard } from "./where-card";
 import { useCreateSession } from "./use-create-session";
 import { CHANNEL_KEYS, type ConnectionState } from "@/lib/channel-connection";
@@ -23,8 +27,10 @@ type Pop = "sch" | "pub" | null;
 const FIXABLE = new Set<ConnectionState>(["needs_page", "needs_instagram", "needs_login_choice", "needs_reconnect"]);
 const NOTICE_TONE = { good: "border-success bg-success/10", info: "border-state-info bg-state-info/10", warn: "border-warning bg-warning/10" } as const;
 
-export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel }: { seedText: string; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }) {
+export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel, draftsOpen = false, onDrafts }: { seedText: string; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null; /** The Drafts list is open (`?drafts=1`: the Needs your OK tile links there). */ draftsOpen?: boolean; onDrafts?: (open: boolean) => void }) {
   const s = useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel });
+  // the count on the Drafts button is the list's own first page (Everyone), the same number Needs your OK's tile shows
+  const draftList = useCreateDrafts(false);
   const [active, setActive] = useState<string>("original");
   const [pop, setPop] = useState<Pop>(null);
   const [preset, setPreset] = useState<string[]>([]);
@@ -69,6 +75,18 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
   const busy = s.busy !== "idle" || s.viewerNote !== null || s.rewriting.length > 0;
   const hasLinkedIn = s.all.some((v) => v.platform === "linkedin");
 
+  if (draftsOpen) {
+    return (
+      <div className="space-y-4">
+        <DraftsPanel
+          onOpen={(id) => { setActive("original"); s.openDraft(id); onDrafts?.(false); }}
+          onNew={() => { s.startNew(); setActive("original"); onDrafts?.(false); }}
+          onBack={() => onDrafts?.(false)}
+        />
+      </div>
+    );
+  }
+
   const openRepurpose = (channels: string[] = []) => {
     setPreset(channels);
     setActive("repurpose");
@@ -79,13 +97,16 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
       {seedLabel && <p className="text-sm text-muted-foreground">Started from {seedLabel}.</p>}
       {s.viewerNote && <p role="status" className="text-sm text-muted-foreground">{s.viewerNote}</p>}
       {s.continueDraft && (
-        <p role="status" className="rounded-lg border bg-card px-3.5 py-2.5 text-sm">
-          You have a draft with {s.continueDraft.versions} version{s.continueDraft.versions === 1 ? "" : "s"}.{" "}
-          <button type="button" className="font-medium underline underline-offset-4" onClick={() => s.adoptDraft(s.continueDraft!.id)}>Continue your draft</button>
+        <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+          Continue{" "}
+          <button type="button" className="text-foreground underline underline-offset-4" onClick={() => s.adoptDraft(s.continueDraft!.id)}>“{s.continueDraft.title.split(/\s+/).slice(0, 6).join(" ")}…”</button>
+          {" "}· saved {formatRelativeTime(s.continueDraft.updatedAt, null)} ·{" "}
+          <button type="button" className="text-foreground underline underline-offset-4" onClick={() => onDrafts?.(true)}>All drafts</button>
         </p>
       )}
 
       <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Post actions">
+        <Button variant="outline" onClick={() => onDrafts?.(true)}>Drafts{draftList.counts ? <span className="ml-1.5 tabular-nums text-muted-foreground">{draftList.counts.all}</span> : null}</Button>
         <Button variant="outline" disabled={busy || !s.text.trim()} onClick={() => void s.saveDraft()}>Save draft</Button>
         <Button variant="outline" disabled={busy || !s.text.trim()} onClick={() => openRepurpose()}>Repurpose</Button>
         <div className="ml-auto flex flex-wrap gap-2">
@@ -182,7 +203,10 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
           {active === "repurpose" ? (
             <RepurposePicker s={s} preset={preset} onDone={(first) => setActive(first ?? "original")} />
           ) : current ? (
-            <VersionPanel key={current.platform} s={s} v={current} bestTime={bestTimeLine(best[current.platform], tz, new Date(), true)} />
+            <>
+              {current.original && <WriteFor s={s} />}
+              <VersionPanel key={current.platform} s={s} v={current} bestTime={bestTimeLine(best[current.platform], tz, new Date(), true)} />
+            </>
           ) : (
             <p className="text-sm text-muted-foreground">Write the post to begin.</p>
           )}

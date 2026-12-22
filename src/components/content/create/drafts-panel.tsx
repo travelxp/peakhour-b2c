@@ -1,0 +1,107 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ChannelLogo } from "@/components/console/channel-logo";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { formatRelativeTime } from "@/lib/locale";
+import { versionName } from "@/lib/content-create-versions";
+import type { CreateDraftRow } from "@/lib/api/content-create";
+import { cn } from "@/lib/utils";
+import { useCreateDrafts, useDiscardDraft } from "./use-create-drafts";
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+/** What Delete says under its button: how many versions go, and that scheduled and posted ones are never touched. A draft with a scheduled version stays: the api refuses it, so the box says so and offers no button. */
+export function DeleteBox({ d, onDone }: { d: CreateDraftRow; onDone: () => void }) {
+  const discard = useDiscardDraft();
+  if (d.scheduled > 0) {
+    return (
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold">This draft stays</h3>
+        <p className="text-xs text-muted-foreground">{plural(d.scheduled, "version")} of it {d.scheduled === 1 ? "is" : "are"} scheduled. Cancel {d.scheduled === 1 ? "it" : "them"} in Calendar first, then delete the draft.</p>
+        <Button size="sm" variant="ghost" onClick={onDone}>Close</Button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-semibold">Delete this draft?</h3>
+      <p className="text-xs text-muted-foreground">{d.deletable > 1 ? `Its ${d.deletable} versions go too.` : "Its 1 version goes too."} Scheduled and posted versions are not touched.</p>
+      {discard.isError && <p role="alert" className="text-xs text-destructive-on-tint">{discard.error instanceof Error ? discard.error.message : "The draft could not be deleted."} It is still here.</p>}
+      <div className="flex gap-2">
+        <Button size="sm" variant="destructive" disabled={discard.isPending} onClick={() => discard.mutate(d.id, { onSuccess: onDone })}>{discard.isPending ? "Deleting" : "Delete draft"}</Button>
+        <Button size="sm" variant="ghost" onClick={onDone}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
+function Row({ d, onOpen }: { d: CreateDraftRow; onOpen: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const names = d.channels.map(versionName).join(", ");
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 gap-y-1 py-3 text-sm max-sm:grid-cols-1">
+      <span className="min-w-0">
+        <span className="block truncate font-semibold">{d.title}</span>
+        <span className="block text-xs text-muted-foreground">Saved {formatRelativeTime(d.updatedAt, null)} · {d.savedBy?.name ?? "Unknown"}{d.mine ? " (you)" : ""}</span>
+      </span>
+      <span className="flex items-center gap-1.5" role="img" aria-label={`Versions for ${names}`} title={names}>
+        {d.channels.map((c) => <ChannelLogo key={c} channel={c} size={16} />)}
+      </span>
+      <span className="flex gap-2">
+        <Button size="sm" variant="outline" onClick={() => onOpen(d.id)} aria-label={`Open ${d.title}`}>Open</Button>
+        {d.canWrite ? (
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+              <Button size="sm" variant="ghost" aria-label={`Delete ${d.title}`}>Delete</Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-72"><DeleteBox d={d} onDone={() => setOpen(false)} /></PopoverContent>
+          </Popover>
+        ) : (
+          <Button size="sm" variant="ghost" disabled title="Only its author, an owner or an admin can delete this draft." aria-label={`Delete ${d.title} (only its author, an owner or an admin can)`}>Delete</Button>
+        )}
+      </span>
+    </li>
+  );
+}
+
+/**
+ * The Drafts list: every saved draft of this business (first line, the channels it has versions for, when it was saved and by whom). Open loads it straight away, with no banner. Mine / Everyone
+ * share the api's counts, which are the numbers on Needs your OK's "Your drafts" tile. Scheduled and posted versions are on the Calendar, not here.
+ */
+export function DraftsPanel({ onOpen, onNew, onBack }: { onOpen: (id: string) => void; onNew: () => void; onBack: () => void }) {
+  const [mine, setMine] = useState(false);
+  const list = useCreateDrafts(mine);
+  const counts = list.counts;
+  const chip = (on: boolean) => cn("inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs", on ? "border-foreground bg-foreground text-background" : "hover:border-muted-foreground");
+  return (
+    <section aria-label="Drafts" className="space-y-3 rounded-lg border bg-card p-4">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h2 className="font-display text-lg font-semibold">Drafts</h2>
+        {counts && <span className="text-xs text-muted-foreground">{plural(counts.all, "draft")} · this business</span>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Whose drafts" className="flex gap-2">
+          <button type="button" className={chip(mine)} aria-pressed={mine} onClick={() => setMine(true)}>Mine{counts ? <em className="not-italic opacity-70">{counts.mine}</em> : null}</button>
+          <button type="button" className={chip(!mine)} aria-pressed={!mine} onClick={() => setMine(false)}>Everyone{counts ? <em className="not-italic opacity-70">{counts.all}</em> : null}</button>
+        </div>
+        <span className="flex-1" />
+        <Button size="sm" variant="outline" onClick={onNew}>New post</Button>
+        <Button size="sm" variant="ghost" onClick={onBack}>← Back to Create</Button>
+      </div>
+      {list.loading ? (
+        <LoadingState shape="list" label="Loading drafts" />
+      ) : list.error ? (
+        <ErrorState what="your drafts" reason={list.error} onRetry={list.retry} />
+      ) : list.drafts.length === 0 ? (
+        <EmptyState title={mine && counts && counts.all > 0 ? "None of the drafts are yours" : "No drafts"} text={mine && counts && counts.all > 0 ? "Switch to Everyone to see your team’s." : "Posts you start and do not schedule are kept here."} />
+      ) : (
+        <ul className="divide-y">{list.drafts.map((d) => <Row key={d.id} d={d} onOpen={onOpen} />)}</ul>
+      )}
+      {list.more && <Button size="sm" variant="outline" disabled={list.loadingMore} onClick={list.loadMore}>{list.loadingMore ? "Loading" : "Show more"}</Button>}
+      <p className="text-xs text-muted-foreground">Scheduled and posted versions are on the Calendar, not here.</p>
+    </section>
+  );
+}

@@ -79,12 +79,15 @@ export interface Session {
   /** Why a viewer cannot change anything here, or null. */
   viewerNote: string | null;
   busy: "idle" | "writing" | "saving" | "scheduling" | "publishing";
-  continueDraft: { id: string; versions: number } | null;
+  /** The newest draft of this person, offered on an empty page: its first words and when it was saved (never a version count). */
+  continueDraft: { id: string; title: string; updatedAt: string | null } | null;
   linkedin: { options: ReturnType<typeof buildAuthorOptions>; active: string | null; set: (k: string) => void; ready: boolean; /** Who LinkedIn posts as could not be read. */ failed: boolean; retry: () => void };
   /** Blog channels (WordPress, Shopify) that are connected: an article can be written for them and published to them. */
   blogConnected: string[];
   xPeaks: number | null | undefined;
   setText: (t: string) => void;
+  /** "Write for": the channel the original goes out on. The words stay; the channel checks run again on them. */
+  setOriginalChannel: (channel: ComposeChannel) => void;
   setVersionText: (platform: string, t: string) => void;
   /**
    * What the box for this channel holds right now: its words, or why there is no box to put words in ("left": the page was left; "gone": the version was removed; "locked": it was scheduled
@@ -113,6 +116,8 @@ export interface Session {
   dismissNotice: () => void;
   startNew: () => void;
   adoptDraft: (id: string) => void;
+  /** Open a saved draft from the Drafts list: whatever is on the page is left, and the draft loads straight away (no banner). */
+  openDraft: (id: string) => void;
 }
 
 const FIT_PAUSE_MS = 900;
@@ -352,6 +357,10 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setTextState(t);
     patchOrig({ dirty: true });
   };
+  const setOriginalChannel = (c: ComposeChannel) => {
+    // ★Only an unsent original, and never a channel that already has a version in this post (a channel is one version): the page greys those out, this is the same rule for any other caller
+    setOrig((o) => (o && !isLocked(o.state) && o.platform !== c && !live.current.versions.some((v) => v.platform === c) ? { ...o, platform: c, dirty: true } : o));
+  };
   const setVersionText = (platform: string, t: string) => patchVersion(platform, { text: t, dirty: true });
   const setVersionThread = (platform: string, parts: string[]) => patchVersion(platform, { thread: parts, dirty: true });
   const setVersionTitle = (platform: string, title: string) => setVersions((vs) => vs.map((v) => (v.platform === platform && v.blog ? { ...v, blog: { ...v.blog, title }, dirty: true } : v)));
@@ -428,6 +437,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       originalText: sentText.trim(),
       originalHash: originalHash(sentText),
       originalMediaUrls: o.mediaUrls,
+      originalChannel: o.platform,
       versions: sentVersions.map<VersionEditDto>((v) => ({
         platform: v.platform,
         text: v.text,
@@ -969,7 +979,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const loadingNow = zoneState === "loading" || (!!batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isPending);
   // the actions read this ref (their closures are older than the render that finished loading)
   loadingRef.current = loadingNow;
-  const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, versions: latest.data.draft.versions } : null;
+  const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, title: latest.data.draft.title, updatedAt: latest.data.draft.updatedAt } : null;
   const loadError = batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : null;
 
   return {
@@ -996,6 +1006,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     xPeaks,
     blogConnected,
     setText,
+    setOriginalChannel,
     setVersionText,
     liveTextOf,
     rewriting,
@@ -1018,6 +1029,13 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     startNew,
     // ★The draft is taken AT ONCE (its id is the batch every action uses) and actions wait for it to load, so nothing can make a second draft while the first is read.
     adoptDraft: (id: string) => {
+      batchRef.current = id;
+      setLeft(null);
+      onBatch(id);
+    },
+    openDraft: (id: string) => {
+      if (batchRef.current === id) return;
+      startNew();
       batchRef.current = id;
       setLeft(null);
       onBatch(id);
