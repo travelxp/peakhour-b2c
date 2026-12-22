@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import type { PlacementsData, RailRow, RailsData } from "@/lib/api/commerce-rails";
+vi.mock("@/hooks/use-when-zone", () => ({ useWhenZone: () => "Asia/Kolkata" }));
 
 const h = vi.hoisted(() => ({
   access: { known: true, canDecide: true, canAct: true },

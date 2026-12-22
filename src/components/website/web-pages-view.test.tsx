@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+vi.mock("@/hooks/use-when-zone", () => ({ useWhenZone: () => "Asia/Kolkata" }));
 
 /**
  * Website > Web pages: the tabs show their counts, the Published rollup counts live pages for real and says plainly that visits are not counted,
