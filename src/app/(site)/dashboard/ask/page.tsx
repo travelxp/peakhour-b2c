@@ -2,7 +2,7 @@
 
 /**
  * Ask Peakhour, full page: the deep link to the same conversation the docked panel shows (the panel's "Open full page"). Supports
- * a `?q=` deep link that seeds the composer (e.g. "Ask about this"). threadId is minted client-side and reset by "New conversation".
+ * a `?q=` deep link that is sent as the first question (typed on Home or in the header box). threadId is minted client-side and reset by "New conversation".
  * On this page there is no page hint: the answer is about the whole org.
  */
 
@@ -43,6 +43,7 @@ function AskPageInner() {
         threadId={threadId}
         resume={resume}
         initialInput={initialInput}
+        sendInitial
         recentBeside
         onThreadDeleted={(id) => {
           if (id !== threadId) return;

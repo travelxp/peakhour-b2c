@@ -61,7 +61,7 @@ function ResumedConversation({ threadId, usePage, className }: { threadId: strin
  * The thread state is owned by the caller so "New conversation" can live in its header: pass `threadId` (a fresh one for a new
  * conversation) and `resume` when the id belongs to a saved thread.
  */
-export function AskWorkspace({ threadId, resume, onOpenThread, onThreadDeleted, recentCollapsible = false, initialInput, autoFocus, className, showRecent = true, recentBeside = false }: {
+export function AskWorkspace({ threadId, resume, onOpenThread, onThreadDeleted, recentCollapsible = false, initialInput, sendInitial = false, autoFocus, className, showRecent = true, recentBeside = false }: {
   threadId: string;
   resume: boolean;
   onOpenThread: (t: AskThreadSummary) => void;
@@ -70,6 +70,8 @@ export function AskWorkspace({ threadId, resume, onOpenThread, onThreadDeleted, 
   /** The docked panel collapses Recent to keep room for the conversation. */
   recentCollapsible?: boolean;
   initialInput?: string;
+  /** Send `initialInput` as the first question instead of leaving it in the composer. */
+  sendInitial?: boolean;
   autoFocus?: boolean;
   className?: string;
   showRecent?: boolean;
@@ -84,7 +86,7 @@ export function AskWorkspace({ threadId, resume, onOpenThread, onThreadDeleted, 
   const body = resume ? (
     <ResumedConversation threadId={threadId} usePage={usePage && !!pageLabel} className="flex-1 overflow-hidden" />
   ) : (
-    <AskConversation threadId={threadId} usePage={usePage && !!pageLabel} initialInput={initialInput} autoFocus={autoFocus} className="flex-1 overflow-hidden" />
+    <AskConversation threadId={threadId} usePage={usePage && !!pageLabel} initialInput={initialInput} sendInitial={sendInitial} autoFocus={autoFocus} className="flex-1 overflow-hidden" />
   );
   return (
     <div data-agent-hidden="" className={cn("flex min-h-0 flex-1 gap-4", recentBeside ? "flex-col lg:flex-row" : "flex-col", className)}>
