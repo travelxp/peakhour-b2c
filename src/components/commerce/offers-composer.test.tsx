@@ -593,7 +593,7 @@ describe("OfferComposer", () => {
     root = createRoot(container);
     await openPreview();
     const o2 = await approveOnce();
-    await act(() => o2.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", message: "Shopify is slow." } }));
+    await act(() => o2.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", recommendationId: "r9", message: "Shopify is slow." } }));
     expect(container.querySelector("[data-slot=composer-held]")!.getAttribute("role")).toBe("status");
     expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Shopify is slow.");
     expect(container.querySelector("[role=alert]")).toBeNull();
@@ -613,7 +613,7 @@ describe("OfferComposer", () => {
     root = createRoot(container);
     await openPreview();
     opts = await approveOnce();
-    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live" } }));
+    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", recommendationId: "r9" } }));
     expect(container.querySelector("[data-slot=composer-held]")!.textContent).toContain("Check Promotions to see where this offer stands.");
     // a poll-driven close keeps what was typed
     act(() => root.unmount());
@@ -645,15 +645,35 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     const c = h.approve.mutate.mock.calls;
     vi.mocked(toast.warning).mockClear();
+    // a retry that stays on retry shows its message inline only, no toast
     await act(() => (c[1]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, status: "pending", message: "Moved." } }));
-    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("15 Peaks for writing it.");
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Moved.");
+    // a retry that charged and started says the Peaks; one that did not charge has no charge wording
     await act(() => btn("Try again")!.click());
-    vi.mocked(toast.warning).mockClear();
-    await act(() => (c[2]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: false, start: { approved: false, status: "pending", message: "Moved." } }));
-    expect(vi.mocked(toast.warning).mock.calls[0]![0]).not.toMatch(/charged|Peaks/);
+    vi.mocked(toast.success).mockClear();
+    await act(() => (c[2]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true, liveState: "setting_up", campaignId: "c1" } }));
+    expect(vi.mocked(toast.success).mock.calls[0]![0]).toContain("15 Peaks used.");
+    // a saved row that gets QUOTE_NOT_HONOURED on Try again stays on the free retry card with the error, Close, and no price
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
     await act(() => btn("Try again")!.click());
-    await act(() => (c[3]![1] as { onError: (e: unknown) => void }).onError(new ApiError("QUOTE_NOT_HONOURED", "A price is needed.", 409, undefined, { reason: "expired" })));
-    expect(btn("Try again")).toBeUndefined();
+    const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => q.onError(new ApiError("QUOTE_NOT_HONOURED", "A price is needed.", 409, undefined, { reason: "expired" })));
+    expect(btn("Try again")).toBeDefined();
+    expect(btn("Close")).toBeDefined();
+    expect(container.textContent).toContain("A price is needed.");
+    expect(container.textContent).not.toContain("· 15 Peaks");
+    expect(h.requote.mutate).not.toHaveBeenCalled();
+    // a 408 keeps the key
+    await act(() => btn("Try again")!.click());
+    const k1 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].actionKey;
+    await act(() => (h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void }).onError(new ApiError("TIMEOUT", "slow", 408)));
+    await act(() => btn("Try again")!.click());
+    expect(h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].actionKey).toBe(k1);
     // a rejected row with no message
     act(() => root.unmount());
     root = createRoot(container);
@@ -674,6 +694,15 @@ describe("OfferComposer", () => {
     expect(container.querySelector("[data-slot=composer-setup-failed]")).toBeNull();
     await act(async () => { done(); });
     expect(container.querySelector("[data-slot=composer-setup-failed]")).not.toBeNull();
+  });
+
+  it("SO6 round 13: an unsaved approved not_live keeps the session open and closable with Start again", async () => {
+    await openPreview();
+    const opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", message: "No discount was created." } }));
+    expect(btn("Start again")).toBeDefined();
+    expect(container.querySelector("[data-slot=composer-held]")).toBeNull();
+    expect(container.textContent).toContain("No discount was created.");
   });
 
   it("an editor cannot approve", async () => {

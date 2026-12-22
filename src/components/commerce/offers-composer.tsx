@@ -279,7 +279,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     void Promise.resolve(refetchPoll?.()).then(() => setPollFresh(true), () => setPollFresh(true));
     // one fresh read per started offer
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setupRun, phase]);
+  }, [setupRun, phase, watching]);
   const price = preview.price;
   const priced = typeof price.peaks === "number";
   const floor = preview.limits?.lowestMarginPct;
@@ -392,7 +392,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const go = () => {
     setError(null);
     // a saved row's retry is resumed by the api WITHOUT runChargedTask (api#2691): it can never charge (top-level charged:false, peaks:0), so it sends no price token and ignores `lapsed`
-    const retrying = phase === "retry";
+    const retrying = phase === "retry" || paid;
     if (!pressKey.current) pressKey.current = newActionKey();
     const key = pressKey.current;
     approve.mutate(
@@ -401,14 +401,16 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         onSuccess: (r) => {
           pressKey.current = null;
           const unsaved = r.start?.liveState === "not_live" && !savedRow(r) && !alreadyPaid(r) && phase !== "retry";
-          // nothing saved and nothing paid: not a "Saved, but not started" case, the preview stays with the api's words
-          if (!unsaved) announceApproval(r, retrying ? null : price.peaks, retrying);
           setConfirming(false);
-          if (place(r) !== null) return;
+          // nothing saved and nothing paid: the session stays open and closable, the preview stays with the api's words; no toast, no onSaved
           if (unsaved) {
             setError(r.start?.message ?? "This offer could not be started. Nothing was charged.");
             return;
           }
+          const placed = place(r);
+          // a retry that stays on retry shows its message inline only, with no second toast
+          if (!(retrying && placed === "retry")) announceApproval(r, retrying ? null : price.peaks, retrying);
+          if (placed !== null) return;
           onDone();
         },
         onError: (e) => {
@@ -416,7 +418,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           // a definitive answer is a JSON error with a real code and a 4xx; a parse error, a 5xx or no answer at all (status 0) may hide a reply that was lost
           const definitive = e instanceof ApiError && !!e.code && e.code !== "PARSE_ERROR" && e.status >= 400 && e.status < 500;
           // a still-running or throttled press (409 DUPLICATE_REQUEST, 429) has not been answered: the key stays
-          const unanswered = e instanceof ApiError && (e.code === "DUPLICATE_REQUEST" || e.status === 429);
+          const unanswered = e instanceof ApiError && (e.code === "DUPLICATE_REQUEST" || e.status === 429 || e.status === 408);
           if (definitive && !unanswered) pressKey.current = null;
           if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
             const dd = e.details as { approvalStatus?: string; liveState?: string; campaignId?: string; start?: ComposeApproved["start"] } | undefined;
@@ -456,7 +458,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
             return;
           }
           // a retry stays on the free retry card: no new quote, no priced preview; its error is shown
-          if (retrying && !quoteNotHonoured(e)) {
+          if (retrying) {
             // the clashes or numbers moved: the card takes the current preview (so the next Try again sends the current ids) and stays on retry
             const moved = previewFromError(e);
             if (moved && moved.preview.sessionId === preview.sessionId) {
@@ -468,8 +470,6 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           }
           // the price was lapsed or not honoured: nothing was charged, so ask for a fresh price (no change of the offer is used) and say so once it is here
           if (quoteNotHonoured(e)) {
-            // a retry that needs a price is not a saved-row retry after all (defensive: the api saves a row before it charges): back to the priced preview
-            if (retrying) setPhase(null);
             setError(null);
             const said = quoteNotHonouredSentence(e);
             onRequote((ok) => setError(ok ? said : null));
@@ -578,7 +578,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       )}
       {shownPhase !== "setup" && shownPhase !== "failed" && shownPhase !== "held" && (
         <div className="flex flex-wrap items-center gap-2">
-          {shownPhase === "retry" ? (
+          {shownPhase === "retry" || paid ? (
             <>
               <Button disabled={!access.canDecide || pending || busy} onClick={go}>{pending ? "Trying…" : "Try again"}</Button>
               <Button variant="outline" onClick={onClosed} disabled={pending}>Close</Button>
