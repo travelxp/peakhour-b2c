@@ -13,17 +13,17 @@ export interface MembersCardProps {
   currentRole: string;
   currentUserId: string | null;
   /** The person whose row is being saved (its controls wait). */
-  busyUserId: string | null;
+  busyUserIds: ReadonlySet<string>;
   onRole: (userId: string, role: string) => void;
   onAreas: (userId: string, areas: MemberArea[]) => void;
   onRemove: (userId: string) => void;
 }
 
 /** Settings > Team, Members: Person, Role (Owner fixed; Admin / Member / Viewer for the rest), Area (more than one allowed) and Remove (asks first). Owner and Admin change them; everyone else reads. */
-export function MembersCard({ members, currentRole, currentUserId, busyUserId, onRole, onAreas, onRemove }: MembersCardProps) {
+export function MembersCard({ members, currentRole, currentUserId, busyUserIds, onRole, onAreas, onRemove }: MembersCardProps) {
   const isAdmin = currentRole === "admin" || currentRole === "owner";
   // the api refuses the org owner's row and your own for a role change or a removal, and a co-owner row (role "owner") for an admin
-  const canManage = (m: TeamMember) => isAdmin && !m.isOwner && (m.role !== "owner" || currentRole === "owner") && m.userId !== currentUserId;
+  const canManage = (m: TeamMember) => isAdmin && currentUserId !== null && !m.isOwner && (m.role !== "owner" || currentRole === "owner") && m.userId !== currentUserId;
   return (
     <Card>
       <CardHeader className="flex-row items-baseline justify-between pb-3">
@@ -47,15 +47,15 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserId, o
                 const name = personName(m);
                 const mine = areasOf(m);
                 const manage = canManage(m);
-                const busy = busyUserId === m.userId;
+                const busy = busyUserIds.has(m.userId);
                 return (
                   <tr key={m.userId}>
                     <td className="min-w-40 px-6 py-3">
-                      <div className="font-medium">{m.name || m.email}</div>
-                      {m.name ? <div className="text-xs text-muted-foreground">{m.email}</div> : null}
+                      <div className="font-medium">{personName(m)}</div>
+                      {m.name && m.name.trim() ? <div className="text-xs text-muted-foreground">{m.email}</div> : null}
                     </td>
                     <td className="px-3 py-3">
-                      {manage ? (
+                      {manage && ROLE_CHOICES.some((r) => r.value === m.role) ? (
                         <ChoiceSelect label={`Role of ${name}`} items={ROLE_CHOICES} value={m.role} disabled={busy} onChange={(r) => onRole(m.userId, r)} />
                       ) : (
                         roleLabel(m.role)
@@ -63,7 +63,10 @@ export function MembersCard({ members, currentRole, currentUserId, busyUserId, o
                     </td>
                     <td className="min-w-40 px-3 py-3">
                       {m.isOwner ? (
-                        <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${AREA_TONE.owner}`}>Owner · all queues</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${AREA_TONE.owner}`}>Owner · all queues</span>
+                          {isAdmin ? <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES.filter((a) => a.value !== "owner")} value={mine.filter((a) => a !== "owner")} placeholder="" disabled={busy} onChange={(v) => onAreas(m.userId, v as MemberArea[])} /> : null}
+                        </div>
                       ) : isAdmin ? (
                         <ChoiceSelect label={`Areas of ${name}`} multiple items={AREA_CHOICES} value={mine} placeholder="No area" disabled={busy} onChange={(v) => onAreas(m.userId, v as MemberArea[])} />
                       ) : mine.length === 0 ? (

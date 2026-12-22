@@ -23,7 +23,10 @@ export function InboxAlertsCard({ role }: { role: string | null }) {
   const members = useOrgMembers({ enabled: role === "editor" });
   const myAreas = (members.data ?? []).find((m) => m.userId === user?._id)?.areas ?? [];
   const visible = alertsForRole(role, myAreas);
-  if (visible.length === 0) return null;
+  // an editor's area switches depend on the member list: say so while it loads, and when it cannot be read, instead of showing a shorter list as if it were the whole one
+  const areasPending = role === "editor" && members.isPending;
+  const areasFailed = role === "editor" && members.isError;
+  if (visible.length === 0 && !areasPending && !areasFailed) return null;
   const on = alertSwitches(user?.preferences?.inboxAlerts);
 
   async function change(key: InboxAlertKey, value: boolean) {
@@ -67,6 +70,8 @@ export function InboxAlertsCard({ role }: { role: string | null }) {
             </div>
           </div>
         ))}
+        {areasPending && <p className="text-xs text-muted-foreground" role="status">Loading the alerts for your areas...</p>}
+        {areasFailed && <p className="text-xs text-destructive" role="alert">Could not read which areas you look after, so only some alerts show. Reload to try again.</p>}
         <p className="text-xs text-muted-foreground">{canSeeInboxAlerts(role) ? INBOX_ALERTS_NOTE : visible.length > 1 ? INBOX_ALERTS_AREA_NOTE : INBOX_ALERTS_EDITOR_NOTE}</p>
       </CardContent>
     </Card>

@@ -42,10 +42,12 @@ describe("the inbox alert switches", () => {
   });
   it("an editor in Support also gets needs-a-person and bad-review; in Sales, new lead; in Content nothing extra", () => {
     const keys = (areas: string[]) => alertsForRole("editor", areas).map((x) => x.key).sort();
+    const keys2 = keys;
     expect(keys(["support"])).toEqual(["assigned", "badReview", "needsHuman"]);
     expect(keys(["sales"])).toEqual(["assigned", "newLead"]);
     expect(keys(["content"])).toEqual(["assigned"]);
     expect(keys(["support", "sales"])).toEqual(["assigned", "badReview", "needsHuman", "newLead"]);
+    expect(keys2(["owner"])).toEqual(["assigned", "badReview", "needsHuman", "newLead"]);
     expect(alertsForRole("viewer", ["support"])).toEqual([]);
   });
   it("the copy names no retired product and promises nothing it cannot keep", () => {

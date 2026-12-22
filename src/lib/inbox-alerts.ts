@@ -59,8 +59,8 @@ export function canSeeAssignedAlert(role: string | null | undefined): boolean {
   return canSeeInboxAlerts(role) || role === "editor";
 }
 
-/** Which alerts an area brings (Settings > Team): Support is told about a waiting shopper and a low review, Sales about a new lead. The api reads the same rule (services/team/areas.ts `areaOfAlert`). */
-const ALERTS_OF_AREA: Record<string, InboxAlertKey[]> = { support: ["needsHuman", "badReview"], sales: ["newLead"] };
+/** Which alerts an area brings (Settings > Team): Support is told about a waiting shopper and a low review, Sales about a new lead, Owner about every queue. The api reads the same rule (services/team/areas.ts `areaOfAlert`). */
+const ALERTS_OF_AREA: Record<string, InboxAlertKey[]> = { support: ["needsHuman", "badReview"], sales: ["newLead"], owner: ["needsHuman", "badReview", "newLead"] };
 
 /**
  * The switches this person is shown: all four for an owner or admin; for an editor "assigned" plus the alerts of the areas they hold (a Support member is emailed about shoppers waiting, so

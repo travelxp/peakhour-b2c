@@ -9,7 +9,7 @@ const members: TeamMember[] = [
   { userId: "m", email: "joe@x.co", name: "Joseph", role: "editor", lastLoginAt: null, isOwner: false, areas: ["support"] },
 ];
 const noop = vi.fn();
-const props = { members, currentRole: "owner", currentUserId: "o", busyUserId: null, onRole: noop, onAreas: noop, onRemove: noop };
+const props = { members, currentRole: "owner", currentUserId: "o", busyUserIds: new Set<string>(), onRole: noop, onAreas: noop, onRemove: noop };
 
 const answer = (over: Partial<TeamAreasAnswer["areas"][number]> = {}): TeamAreasAnswer => ({
   areas: [{ area: "support", label: "Support", covers: "customer messages on WhatsApp, Instagram and Facebook", queues: [{ label: "Inbox", href: "/dashboard/inbox" }], people: [], coveredByOwner: true, tell: { mode: "daily", at: "09:00" }, ...over } as never],
@@ -33,6 +33,33 @@ describe("MembersCard", () => {
     expect(html).not.toContain("Areas of Joseph");
     expect(html).toContain("Support");
     expect(html).toContain("Member");
+  });
+});
+
+describe("MembersCard, round-1 review", () => {
+  const coOwner: TeamMember = { userId: "c", email: "co@x.co", name: "Chitra", role: "owner", lastLoginAt: null, isOwner: false };
+  it("a co-owner's role reads as plain text Owner, never a blank select", () => {
+    const html = renderToStaticMarkup(<MembersCard {...props} members={[...members, coOwner]} />);
+    expect(html).not.toContain("Role of Chitra");
+    expect(html).toMatch(/Chitra[\s\S]*Owner/);
+  });
+  it("until the signed-in person is known there are no controls at all", () => {
+    const html = renderToStaticMarkup(<MembersCard {...props} currentUserId={null} />);
+    expect(html).not.toContain("Role of Joseph");
+    expect(html).not.toContain("Remove Joseph");
+  });
+  it("an admin gets an area chooser next to the owner's pill; a member does not", () => {
+    const admin = renderToStaticMarkup(<MembersCard {...props} currentRole="admin" currentUserId="m" />);
+    expect(admin).toContain("Owner · all queues");
+    expect(admin).toContain("Areas of Asha");
+    const member = renderToStaticMarkup(<MembersCard {...props} currentRole="editor" currentUserId="m" />);
+    expect(member).not.toContain("Areas of Asha");
+  });
+  it("the Person cell uses the name fallback, with no blank name and no empty email line", () => {
+    const nameless: TeamMember = { userId: "n", email: "nina@x.co", name: "  ", role: "editor", lastLoginAt: null, isOwner: false };
+    const html = renderToStaticMarkup(<MembersCard {...props} members={[members[0], nameless]} />);
+    expect(html).toContain("nina@x.co");
+    expect(html).not.toMatch(/font-medium">\s*<\/div>/);
   });
 });
 

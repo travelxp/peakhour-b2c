@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, UserPlus } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -52,12 +52,18 @@ export default function TeamPage() {
   const [membersFailed, setMembersFailed] = useState(false);
   const [areasFailed, setAreasFailed] = useState(false);
   const [invitesFailed, setInvitesFailed] = useState(false);
-  const [busyUser, setBusyUser] = useState<string | null>(null);
+  // people with a save in flight (a Set, so two quick saves on different people do not clear each other) and a counter so a slow older read never overwrites a newer one
+  const [busyUsers, setBusyUsers] = useState<ReadonlySet<string>>(new Set());
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const loadSeq = useRef(0);
   const [busyArea, setBusyArea] = useState<MemberArea | null>(null);
   const [resending, setResending] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     const [m, a, i] = await Promise.allSettled([getTeamMembers(), getTeamAreas(), isAdmin ? getPendingInvites() : Promise.resolve({ invites: [] as PendingInvite[] })]);
+    if (seq !== loadSeq.current) return; // a newer read started meanwhile: its answer is the one to show
+    setRefreshFailed(m.status === "rejected" || a.status === "rejected");
     if (m.status === "fulfilled") setMembers(m.value.members);
     setMembersFailed(m.status === "rejected");
     if (a.status === "fulfilled") setAreas(a.value);
@@ -74,7 +80,7 @@ export default function TeamPage() {
   const refreshShared = () => qc.invalidateQueries({ queryKey: [CONTROL_PLANE_MEMBERS_KEY] });
 
   const run = async (userId: string, what: string, act: () => Promise<unknown>, done?: string) => {
-    setBusyUser(userId);
+    setBusyUsers((cur) => new Set(cur).add(userId));
     try {
       await act();
       if (done) toast.success(done);
@@ -83,7 +89,11 @@ export default function TeamPage() {
     } finally {
       await load();
       void refreshShared();
-      setBusyUser(null);
+      setBusyUsers((cur) => {
+        const next = new Set(cur);
+        next.delete(userId);
+        return next;
+      });
     }
   };
 
@@ -170,7 +180,10 @@ export default function TeamPage() {
       ) : !members ? (
         <LoadingState shape="table" label="Loading your team" />
       ) : (
-        <MembersCard members={members} currentRole={currentRole} currentUserId={user?._id ?? null} busyUserId={busyUser} onRole={onRole} onAreas={onAreas} onRemove={onRemove} />
+        <>
+          {refreshFailed ? <p className="text-xs text-muted-foreground" role="status">Could not refresh the list, so what you see may be out of date. Reload to try again.</p> : null}
+          <MembersCard members={members} currentRole={currentRole} currentUserId={user?._id ?? null} busyUserIds={busyUsers} onRole={onRole} onAreas={onAreas} onRemove={onRemove} />
+        </>
       )}
 
       <AreasCard areas={areas} failed={areasFailed} onRetry={() => void load()} canEdit={isAdmin} busyArea={busyArea} onTell={onTell} />
