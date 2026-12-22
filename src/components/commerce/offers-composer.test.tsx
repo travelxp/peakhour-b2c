@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
-import { ApiError } from "@/lib/api";
+import { ApiError, api as apiClient } from "@/lib/api";
 
 const h = vi.hoisted(() => ({
   access: { known: true, canDecide: true, canAct: true },
@@ -726,7 +726,7 @@ describe("OfferComposer", () => {
   it("SO6 round 13: an unsaved approved not_live keeps the session open and closable with Start again", async () => {
     await openPreview();
     const opts = await approveOnce();
-    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", message: "No discount was created." } }));
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, liveState: "not_live", message: "No discount was created." } }));
     expect(btn("Start again")).toBeDefined();
     expect(container.querySelector("[data-slot=composer-held]")).toBeNull();
     expect(container.textContent).toContain("No discount was created.");
@@ -1374,24 +1374,65 @@ describe("OfferComposer", () => {
     let opts = await approveOnce();
     vi.mocked(toast.warning).mockClear();
     await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", recommendationId: "r1" } }));
-    expect(container.querySelector("[data-slot=composer-setup-failed]")!.textContent).toContain("Ended");
+    expect(container.querySelector("[data-slot=composer-setup-failed]")!.textContent).not.toContain("Ended");
     expect(container.querySelector("[data-slot=composer-held]")).toBeNull();
-    expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("Offers › Ended");
-    // with a campaignId it is polled
+    expect(vi.mocked(toast.warning).mock.calls[0]![0]).not.toContain("Offers › Ended");
+    // with a campaignId it is still the failed card, with the Ended link: no "Setting up" next to a failure toast
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview();
     opts = await approveOnce();
-    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", recommendationId: "r1", campaignId: "c4" } }));
-    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", recommendationId: "r1", campaignId: "c4", message: "Shopify said no." } }));
+    expect(container.querySelector("[data-slot=composer-setting-up]")).toBeNull();
+    expect(container.querySelector("[data-slot=composer-setup-failed]")!.textContent).toContain("Shopify said no.");
+    expect(container.querySelector("[data-slot=composer-setup-failed] a")).not.toBeNull();
+    // the NO_OFFER shape: no campaign, no Ended pointer
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "not_live", message: "This approval did not create a discount in your store." } }));
+    const f = container.querySelector("[data-slot=composer-setup-failed]")!.textContent!;
+    expect(f).toContain("This approval did not create a discount in your store. Nothing more is charged.");
+    expect(f).not.toContain("Ended");
+    // pagehide does not abandon an approve in flight, and does when none is
+    const fetchSpy = vi.spyOn(apiClient, "post").mockResolvedValue({});
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    await approveOnce();
+    h.approve.isPending = true;
+    await show();
+    fetchSpy.mockClear();
+    await act(async () => { window.dispatchEvent(new Event("pagehide")); await new Promise((r) => setTimeout(r, 20)); });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    h.approve.isPending = false;
+    await show();
+    await act(async () => { window.dispatchEvent(new Event("pagehide")); await new Promise((r) => setTimeout(r, 20)); });
+    expect(fetchSpy).toHaveBeenCalled();
+    fetchSpy.mockRestore();
+    // PRICE_UNAVAILABLE on a retry: back to the priced preview and priced again; an unpriced answer shows Get a fresh price
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview();
+    opts = await approveOnce();
+    await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    await act(() => btn("Try again")!.click());
+    const pq = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
+    await act(() => pq.onError(new ApiError("PRICE_UNAVAILABLE", "We can't price this offer right now. Nothing was charged. Try again in a few minutes.", 503)));
+    expect(btn("Try again")).toBeUndefined();
+    expect(container.textContent).toContain("We can't price this offer right now.");
+    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onSuccess: (a: unknown) => void };
+    await act(() => rq.onSuccess({ kind: "preview", sessionId: "s1", preview: { ...preview, price: { ...preview.price, available: false, peaks: null, token: null } }, refine }));
+    expect(btn("Get a fresh price")).toBeDefined();
   });
 
-  it("SO6 round 27b: the cap line stays in the header when current.capSource is derived or none, and goes when the terms say it", async () => {
-    await openPreview({ ...preview, terms, lines: { capLine: "I set the cash limit from your budget." }, current: { capSource: "derived" } });
+  it("SO6 round 27b: the cap line stays in the header when capSource is derived or none, and goes when the terms say it", async () => {
+    await openPreview({ ...preview, terms, lines: { capLine: "I set the cash limit from your budget." }, capSource: "derived" });
     expect(container.querySelector("[data-slot=composer-preview]")!.textContent).toContain("I set the cash limit from your budget.");
     act(() => root.unmount());
     root = createRoot(container);
-    await openPreview({ ...preview, terms, lines: { capLine: "I set the cash limit from your budget." }, current: { capSource: "merchant" } });
+    await openPreview({ ...preview, terms, lines: { capLine: "I set the cash limit from your budget." }, capSource: "merchant" });
     expect(container.querySelector("[data-slot=composer-preview]")!.textContent).not.toContain("I set the cash limit from your budget.");
   });
 });

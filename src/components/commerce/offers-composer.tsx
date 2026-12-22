@@ -50,7 +50,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
   }
   const status = r.start?.status ?? "pending";
   // the default reason agrees with the card: pending rows finish in Ideas waiting, approved rows are looked up in Offers › Running, rejected and expired rows have nothing to finish
-  const defaultWhy = r.start?.approved === true && r.start?.retrying !== true && ls === "not_live" ? "Check Offers › Ended to see it." : status === "approved" || r.start?.approved === true ? "Check Offers › Running to see where this offer stands." : status === "rejected" || status === "expired" ? "" : "Open Ideas waiting to finish it.";
+  const defaultWhy = r.start?.approved === true && r.start?.retrying !== true && ls === "not_live" ? (r.start?.campaignId ? "Check Offers › Ended to see it." : "Nothing more is charged.") : status === "approved" || r.start?.approved === true ? "Check Offers › Running to see where this offer stands." : status === "rejected" || status === "expired" ? "" : "Open Ideas waiting to finish it.";
   const why = withMessage ? (r.start?.message ?? defaultWhy) : "";
   const head = status === "approved" || r.start?.approved === true ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
   const later = thisPress && status === "pending" && r.start?.approved !== true ? " Finishing it later costs nothing more." : "";
@@ -59,7 +59,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
 
 /** A row exists for this session (so a retry of it can never charge). */
 const PRICE_DOWN = "We can't price this offer right now. Nothing was charged. Try again in a few minutes.";
-const savedRow = (r: ComposeApproved): boolean => !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined || alreadyPaid(r);
+const savedRow = (r: ComposeApproved): boolean => !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined || r.start?.approved === true || alreadyPaid(r);
 
 export function OfferComposer() {
   const blockers = useComposeBlockers();
@@ -134,7 +134,7 @@ function ComposerBody() {
     const path = store.path(offerPaths.composeAbandon);
     // leaving the page: the browser is asked to finish the close even as the tab goes (keepalive)
     const onHide = () => {
-      if (openId.current) void whileKeepalive(() => api.post(path, { sessionId: openId.current })).catch(() => undefined);
+      if (openId.current && !approvingRef.current) void whileKeepalive(() => api.post(path, { sessionId: openId.current })).catch(() => undefined);
     };
     window.addEventListener("pagehide", onHide);
     return () => {
@@ -288,7 +288,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // the held card's reason: a status line, not an error
   const [heldNote, setHeldNote] = useState<string | null>(null);
   // the polled failed offer's own reason, and whether we are closing it
-  const [failedNote, setFailedNote] = useState<string | null>(null);
+  const [failedNote, setFailedNote] = useState<{ text: string | null; ended: boolean }>({ text: null, ended: true });
   const [paid, setPaid] = useState(false);
   // a short wait after "still starting from your earlier press": Approve stays off for a few seconds
   const [cool, setCool] = useState(false);
@@ -375,7 +375,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   // a failed offer is sticky: moved to its own phase while rendering (stops polling; the two-minute timer cannot revert it)
   // a failed row that is still being closed is not final: the watch goes on until it settles or gives up
   if (mine?.state === "failed" && !mine.closing && phase === "setup") {
-    setFailedNote(mine.reason ?? null);
+    setFailedNote({ text: mine.reason ?? null, ended: true });
     setPhase("failed");
   }
   // held is final for this offer: the card says why, with Close
@@ -407,7 +407,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     if (ls === "completed") return null;
     // approved but not live and the api does not say it retries: not a held offer; it is polled when a campaign came back, else it failed to set up
     const notSetUp = ls === "not_live" && r.start?.approved === true && r.start?.retrying !== true && status !== "rejected" && status !== "expired";
-    if ((started && startedPending(r)) || (notSetUp && !!r.start?.campaignId)) {
+    if (started && startedPending(r)) {
       setMatchId(r.start?.campaignId ?? null);
       // the api sends `campaignId` whenever an offer campaign exists; with none there is nothing to match, so nothing is polled ("Check Offers › Running in a minute.")
       setWatching(!!r.start?.campaignId);
@@ -422,7 +422,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     // approved but not live, or a row that was turned down or lapsed: nothing to retry; the api's words and Close
     // a row whose status is "approved" is held whatever liveState or start.approved say (unless the offer actually started); it never gets Try again
     if (notSetUp) {
-      setFailedNote(r.start?.message ?? null);
+      setFailedNote({ text: r.start?.message ?? null, ended: !!r.start?.campaignId });
       setPhase("failed");
       onSaved();
       return "held";
@@ -505,6 +505,19 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           // the key stays only for a still-running duplicate and a lost reply; a definitive answer, a 5xx, a 429 or "still starting" gets a new key (the session's charge id stops a double charge)
           if (!unanswered) pressKey.current = null;
           // the price cannot be worked out just now: nothing was charged; Approve stays off until the offer changes
+          if (e instanceof ApiError && e.code === "PRICE_UNAVAILABLE" && retrying) {
+            // nothing was saved: back to the priced preview and price it again; if that is unpriced too, the unpriced card with Get a fresh price shows
+            setPhase(null);
+            setRowId(null);
+            setRowStatus(null);
+            setPaid(false);
+            setStarting(false);
+            setHeldNote(null);
+            setRetrying(false);
+            setError(e.message || PRICE_DOWN);
+            onRequote(undefined, true);
+            return;
+          }
           if (e instanceof ApiError && e.code === "PRICE_UNAVAILABLE") {
             setPriceDown(e.message || PRICE_DOWN);
             setError(null);
@@ -612,8 +625,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         <p className="text-sm text-muted-foreground">{preview.subtitle}</p>
         <p className="text-sm" data-slot="composer-what">{said.what}</p>
         {/* the window and the cap are said once: in the terms block when there is one */}
-        {!termsRows(preview) && said.window && <p className="text-sm text-muted-foreground">{said.window}</p>}
-        {(!termsRows(preview) || !preview.terms?.discount?.capSentence || preview.current?.capSource === "derived" || preview.current?.capSource === "none") && said.cap && <p className="text-sm text-muted-foreground">{said.cap}</p>}
+        {!preview.terms?.whenSentence && said.window && <p className="text-sm text-muted-foreground">{said.window}</p>}
+        {(!termsRows(preview) || !preview.terms?.discount?.capSentence || preview.capSource === "derived" || preview.capSource === "none") && said.cap && <p className="text-sm text-muted-foreground">{said.cap}</p>}
       </header>
 
       <OfferCovers preview={preview} />
@@ -681,7 +694,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       {shownPhase === "setup" && <p role="status" data-slot="composer-setting-up" className="flex flex-wrap items-center gap-2 text-sm">{matched?.closing ? (matched.reason ?? "We are closing this offer.") : <>Setting up in Shopify… {" "}{watching ? "This shows as live once Shopify confirms it." : "Check Offers › Running in a minute."}</>}<Link href="/dashboard/commerce/offers?tab=running" className="underline underline-offset-2">Running</Link><Button size="sm" variant="outline" onClick={onClosed}>Close</Button></p>}
       {shownPhase === "failed" && (
         <p role="alert" data-slot="composer-setup-failed" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
-          <span>{failedNote ?? "Shopify could not set this offer up."} Nothing more is charged. Open Ended to see it. <Link href="/dashboard/commerce/offers?tab=ended" className="underline underline-offset-2">Ended</Link></span>
+          <span>{failedNote.text ?? "Shopify could not set this offer up."} Nothing more is charged.{failedNote.ended && <> Open Ended to see it. <Link href="/dashboard/commerce/offers?tab=ended" className="underline underline-offset-2">Ended</Link></>}</span>
           <Button size="sm" variant="outline" onClick={onClosed}>Close</Button>
         </p>
       )}

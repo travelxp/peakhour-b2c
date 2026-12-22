@@ -179,7 +179,7 @@ export function toastApproveAnswer(r: ComposeApproved) {
   if (ls === "live" || ls === "scheduled") return void toast.success(`Offer approved.${peaks} Check Offers › Running to see where it stands.`);
   if (ls === "not_live") {
     if (r.start?.retrying === true) return void toast.warning(`Approved, but not set up. ${r.start.message ?? "Check Offers › Running to see where it stands."}${peaks}`);
-    if (r.start?.approved === true) return void toast.warning(`Approved, but Shopify could not set it up. ${r.start.message ?? "Check Offers › Ended to see it."}${peaks}`);
+    if (r.start?.approved === true) return void toast.warning(`Approved, but Shopify could not set it up. ${r.start.message ?? (r.start.campaignId ? "Check Offers › Ended to see it." : "Nothing more is charged.")}${peaks}`);
     return void toast.warning(`${r.start?.message ?? "The offer was saved but not started."}${peaks} Open Offers › Ideas waiting to finish it.`);
   }
   const started = r.start ? r.start.approved === true : r.approved !== false;

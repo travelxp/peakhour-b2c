@@ -63,8 +63,8 @@ export interface ComposePreview {
   offerKind?: string;
   /** SO6: what the offer covers, in the api's own sentences (built once so every channel says the same). Older fields stay optional; render nothing when `products` etc. are absent. */
   terms?: OfferTerms;
-  /** The offer as set now. `capSource`: `derived` (set from the budget) or `none` (no cash limit) are always said in the header. */
-  current?: { capSource?: "merchant" | "derived" | "none" };
+  /** How the cap came about: `derived` (set from the budget) or `none` (no cash limit) are always said in the header. */
+  capSource?: "merchant" | "derived" | "none";
   whereShown?: { label: string | null; lines: string[] };
   conditions?: string[];
   limits?: { deepestDiscountPct: number; lowestMarginPct: number };
