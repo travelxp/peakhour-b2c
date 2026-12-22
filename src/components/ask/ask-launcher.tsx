@@ -8,13 +8,16 @@
  * reopen. "Open full page" goes to /dashboard/ask, which shows the same conversation.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ExternalLink, Plus, Sparkles, X } from "lucide-react";
 import { AskButton } from "@/components/ask/ask-ui";
 import { cn } from "@/lib/utils";
 import { OPEN_ASK_EVENT } from "@/lib/dashboard-events";
+import { useAuth } from "@/providers/auth-provider";
+import { useAskBusinessChange } from "@/hooks/use-ask-business-change";
+import { askPageUrl, forgetOpenThread, recallOpenThread, rememberOpenThread, sessionThreadStorage } from "@/lib/ask-open-thread";
 import { AskWorkspace, newThreadId } from "./ask-workspace";
 
 export function AskLauncher() {
@@ -25,6 +28,21 @@ export function AskLauncher() {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [resume, setResume] = useState(false);
   const [seed, setSeed] = useState<string | undefined>();
+  // True once the conversation exists on the server: a thread was reopened, or its first question went out. Only then is its id remembered or linked, so a refresh never
+  // asks the api for an id it never saved.
+  const [started, setStarted] = useState(false);
+  const { user, business } = useAuth();
+  const userId = user?._id;
+  const businessId = business?._id;
+  // Read at open time, from refs, so the open handler (registered once) sees the current user and business.
+  const who = useRef({ userId, businessId });
+  // The business the open thread belongs to: a business switch starts a fresh conversation, unless the thread was opened for the new business.
+  const threadBusiness = useRef<string | undefined>(businessId);
+  const threadRef = useRef<string | null>(null);
+  useEffect(() => {
+    who.current = { userId, businessId };
+    threadRef.current = threadId;
+  });
 
   useEffect(() => {
     const show = (e: Event) => {
@@ -35,11 +53,24 @@ export function AskLauncher() {
         router.push(q ? `/dashboard/ask?q=${encodeURIComponent(q)}` : "/dashboard/ask");
         return;
       }
-      setThreadId((id) => id ?? newThreadId());
+      // A hard refresh lost the thread id: the first open takes the one this tab left open in this business (the thread is fetched and reopened with its messages;
+      // a deleted or foreign one starts a new conversation, quietly, through `onThreadGone`).
+      const saved = q ? null : recallOpenThread(sessionThreadStorage(), who.current.userId, who.current.businessId);
+      if (saved && !threadRef.current) {
+        threadBusiness.current = who.current.businessId;
+        setResume(true);
+        setStarted(true);
+        setThreadId(saved);
+      } else {
+        if (!threadRef.current) threadBusiness.current = who.current.businessId;
+        setThreadId((id) => id ?? newThreadId());
+      }
       if (q) {
         // A typed question starts a fresh conversation with the question in the composer.
+        threadBusiness.current = who.current.businessId;
         setThreadId(newThreadId());
         setResume(false);
+        setStarted(false);
         setSeed(q);
       }
       setOpen(true);
@@ -47,6 +78,11 @@ export function AskLauncher() {
     window.addEventListener(OPEN_ASK_EVENT, show);
     return () => window.removeEventListener(OPEN_ASK_EVENT, show);
   }, [router]);
+
+  // The open conversation is remembered per user and business, so a hard refresh opens it again.
+  useEffect(() => {
+    if (threadId && started && threadBusiness.current === businessId) rememberOpenThread(sessionThreadStorage(), userId, businessId, threadId);
+  }, [threadId, started, userId, businessId]);
 
   // Escape closes it, like the dialogs around it.
   useEffect(() => {
@@ -58,14 +94,29 @@ export function AskLauncher() {
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
-  // The full-page /dashboard/ask surface already hosts the conversation; do not also dock one over it.
-  if (pathname === "/dashboard/ask" || !threadId) return null;
-
-  const fresh = () => {
+  const fresh = (forget = true) => {
+    if (forget) forgetOpenThread(sessionThreadStorage(), userId, businessId);
+    threadBusiness.current = businessId;
     setThreadId(newThreadId());
     setResume(false);
+    setStarted(false);
     setSeed(undefined);
   };
+
+  // A conversation belongs to one business: switching leaves the other business's remembered thread alone and takes up the new business's own (or starts a new one).
+  useAskBusinessChange(() => {
+    if (!threadRef.current || threadBusiness.current === businessId) return;
+    const saved = recallOpenThread(sessionThreadStorage(), userId, businessId);
+    if (!saved) return fresh(false);
+    threadBusiness.current = businessId;
+    setThreadId(saved);
+    setResume(true);
+    setStarted(true);
+    setSeed(undefined);
+  });
+
+  // The full-page /dashboard/ask surface already hosts the conversation; do not also dock one over it.
+  if (pathname === "/dashboard/ask" || !threadId) return null;
 
   return (
     <aside
@@ -81,11 +132,11 @@ export function AskLauncher() {
       <div className="flex items-center gap-2 border-b px-4 py-2.5">
         <Sparkles className="size-4 text-brand-label" aria-hidden />
         <h2 className="flex-1 font-display text-[0.9375rem] font-semibold">Ask Peakhour</h2>
-        <AskButton size="sm" onClick={fresh}>
+        <AskButton size="sm" onClick={() => fresh()}>
           <Plus className="size-3.5" aria-hidden />
           New conversation
         </AskButton>
-        <AskButton variant="ghost" size="icon-sm" aria-label="Open Ask Peakhour as a full page" title="Open full page" render={<Link href="/dashboard/ask" onClick={() => setOpen(false)} />}>
+        <AskButton variant="ghost" size="icon-sm" aria-label="Open Ask Peakhour as a full page" title="Open full page" render={<Link href={askPageUrl(started ? threadId : null)} onClick={() => setOpen(false)} />}>
           <ExternalLink className="size-4" aria-hidden />
         </AskButton>
         <AskButton variant="ghost" size="icon-sm" onClick={() => setOpen(false)} aria-label="Close Ask Peakhour">
@@ -103,8 +154,12 @@ export function AskLauncher() {
           autoFocus={open}
           recentCollapsible
           onThreadDeleted={(id) => id === threadId && fresh()}
+          onThreadGone={(id) => id === threadId && fresh()}
+          onStarted={() => setStarted(true)}
           onOpenThread={(t) => {
+            threadBusiness.current = t.businessId;
             setThreadId(t.threadId);
+            setStarted(true);
             setResume(true);
             setSeed(undefined);
           }}
