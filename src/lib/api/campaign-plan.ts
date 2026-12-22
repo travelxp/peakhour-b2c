@@ -621,7 +621,7 @@ export interface ProfitGuardAnswer {
   aimPerOrder?: number | null;
   currency: string;
   reason?: "no_store" | "no_orders" | "no_costs";
-  basis?: { windowDays: number; orders: number; revenue: number; margin: number; uncostedShare: number; /** Revenue per order. */ averageOrder?: number | null; /** What the products on an average order cost. */ costPerOrder?: number | null };
+  basis?: { windowDays: number; orders: number; revenue: number; margin: number; uncostedShare: number; /** Revenue per order. */ averageOrder?: number | null; /** What the products on an average order cost. */ costPerOrder?: number | null; /** The store's payment fee in percent, taken off the limit; null when the merchant has not set it. */ paymentFeePct?: number | null };
 }
 
 /** One of the plan's products and its days of stock left (`GET /v1/growth/plans/:id/cover`). `daysOfCover` is null with no sales to measure by; `stockKnown` false means the store does not count it. */
@@ -633,6 +633,13 @@ export interface PlanCoverProduct {
   stockKnown: boolean;
   unitsSold: number;
 }
+
+/** One audience's size on one channel: a count, under the platform's minimum, not published by the channel, or not counted yet. */
+export type PlanReachRead = { kind: "count"; value: number } | { kind: "below_floor" } | { kind: "unsupported" } | { kind: "unknown" };
+export interface PlanAudienceRead { id: string; name: string; reads: Array<{ channel: string; reach: PlanReachRead }> }
+/** The occasion the plan ends near and the last day an order can arrive for it (null when the shipping policy has no delivery days: `missing` says which fact). */
+export interface PlanShipBy { occasion: { key: string; name: string; date: string }; shipBy: string | null; dispatchDays: number | null; deliveryDays: number | null; runsPastShipBy: boolean; missing?: string }
+export interface PlanFactsAnswer { shipBy: PlanShipBy | null; shipByFailed: boolean; audiences: PlanAudienceRead[]; audiencesFailed: boolean }
 
 export interface PlanCoverAnswer {
   thresholdDays: number;
@@ -783,6 +790,7 @@ export const planApi = {
   forecast: (id: string) => api.get<ForecastAnswer>(`${BASE}/${encodeURIComponent(id)}/forecast`),
   /** The plan's products by name, with days of stock left. Reads only. */
   cover: (id: string) => api.get<PlanCoverAnswer>(`${BASE}/${encodeURIComponent(id)}/cover`),
+  facts: (id: string) => api.get<PlanFactsAnswer>(`${BASE}/${encodeURIComponent(id)}/facts`),
   /** Every setting each channel offers; the b2c holds no copy. */
   settingsSpec: () => api.get<SettingsSpecAnswer>(`${BASE}/settings-spec`),
   /** What Start would find, read from the saved plan. */

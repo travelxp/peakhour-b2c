@@ -20,10 +20,10 @@ import { isChoosable } from "@/lib/campaign-audience-preset";
 import { cn } from "@/lib/utils";
 import {
   PLAN_APPS, PLAN_GOALS, activeApps, dailySpend, goalByKey, planDays, profitGuardReason, sharePercents, splitBudget, toggleApp, withoutStrandedBoostPost,
-  type CampaignPlan, type ConnectionMap, type PlanAppKey, type PlanCoverAnswer, type PreflightCheck, type ProfitGuardAnswer,
+  type CampaignPlan, type ConnectionMap, type PlanAppKey, type PlanCoverAnswer, type PlanFactsAnswer, type PreflightCheck, type ProfitGuardAnswer,
 } from "@/lib/api/campaign-plan";
 import { useCreativeInsights } from "@/hooks/use-creative-insights";
-import { coverLine, landingStock, limitWords, listWords, productNames } from "@/lib/plan-facts";
+import { CUT_BACK_LINE, audienceLine, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
 import { MetaPostRow } from "./meta-post-row";
@@ -88,6 +88,14 @@ export interface CoverRead {
   refetch: () => void;
 }
 
+/** The occasion's ship-by day and each audience's size (`GET /v1/growth/plans/:id/facts`). Each part can fail alone (`shipByFailed`, `audiencesFailed`). */
+export interface FactsRead {
+  data: PlanFactsAnswer | undefined;
+  isPending: boolean;
+  isError: boolean;
+  refetch: () => void;
+}
+
 const MARK: Record<PreflightCheck["state"], { Icon: typeof Check; cls: string; word: string }> = {
   ok: { Icon: Check, cls: "text-success", word: "Clear" },
   warn: { Icon: AlertTriangle, cls: "text-warning", word: "Check" },
@@ -110,7 +118,7 @@ export interface GuardRead {
 
 /**
  * 1. Goal. The aim and the most to pay per order are the profit guard's numbers (CA-4), worked out from the store's own margin; with nothing to work them from it says so, never a made-up figure.
- * The goal line names the plan's products when the api could read them. The page does not say a channel above the limit is cut back: nothing cuts one back yet.
+ * The goal line names the plan's products when the api could read them. For a plan whose result is an order, the weekly check cuts a channel back when an order on it costs more than the limit (api plan-guards/cost-cut), and the page says so.
  */
 export function GoalCard({ plan, update, guard, money, cover }: Pick<SectionProps, "plan" | "update"> & { guard: GuardRead; money: (n: number) => string; cover?: CoverRead }) {
   // A Fix link to #plan-goal opens the picker, so the person lands on the goals and not on a closed card.
@@ -134,7 +142,8 @@ export function GoalCard({ plan, update, guard, money, cover }: Pick<SectionProp
         ) : (
           <div className="space-y-0.5 text-sm">
             <p>{words.aim && <b className="text-base">{words.aim} </b>}<span className="text-muted-foreground">{words.most}</span></p>
-            {guard.data?.basis && <p className="text-micro text-muted-foreground">Your average margin per order over the last {guard.data.basis.windowDays} days, from {guard.data.basis.orders} {guard.data.basis.orders === 1 ? "order" : "orders"}. Delivery and payment fees are not taken off.{guard.data.basis.uncostedShare > 0 ? ` ${Math.round(guard.data.basis.uncostedShare * 100)}% of those sales had no product cost recorded, so the real limit may be higher.` : ""}</p>}
+            {(plan.brief.goal === "orders" || plan.brief.goal === "win_back") && <p className="text-micro text-muted-foreground">{CUT_BACK_LINE}</p>}
+            {guard.data?.basis && <p className="text-micro text-muted-foreground">Your average margin per order over the last {guard.data.basis.windowDays} days, from {guard.data.basis.orders} {guard.data.basis.orders === 1 ? "order" : "orders"}. {limitNotes(guard.data)}{guard.data.basis.uncostedShare > 0 ? ` ${Math.round(guard.data.basis.uncostedShare * 100)}% of those sales had no product cost recorded, so the real limit may be higher.` : ""}</p>}
           </div>
         )}
       </div>
@@ -154,8 +163,18 @@ function StockRows({ plan, cover }: { plan: CampaignPlan; cover?: CoverRead }) {
   return line ? <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} note={line} /> : null;
 }
 
+/** The occasion line under the dates: the day orders must be in by, or what is missing to say it. Nothing when the plan is near no occasion. */
+function ShipByRow({ plan, facts }: { plan: CampaignPlan; facts?: FactsRead }) {
+  if (!facts || facts.isPending) return null;
+  if (facts.isError || facts.data?.shipByFailed) return <div className="px-4 py-3"><ErrorState what="the delivery cut-off" onRetry={facts.refetch} /></div>;
+  const line = shipByLine(facts.data?.shipBy, plan.endDate);
+  if (!line) return null;
+  const late = facts.data?.shipBy?.runsPastShipBy === true;
+  return <PlanRow lead={late ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={line} />;
+}
+
 /** 2. Budget and dates. */
-export function BudgetCard({ plan, update, money, cover }: SectionProps & { cover?: CoverRead }) {
+export function BudgetCard({ plan, update, money, cover, facts }: SectionProps & { cover?: CoverRead; facts?: FactsRead }) {
   const days = planDays(plan.startDate, plan.endDate);
   const daily = dailySpend(plan.budget, plan.startDate, plan.endDate);
   return (
@@ -175,6 +194,7 @@ export function BudgetCard({ plan, update, money, cover }: SectionProps & { cove
         action={<SwitchControl label="Pause it if products run low on stock" checked={plan.stockGuard} onChange={(v) => update({ stockGuard: v })} />}
       />
       <StockRows plan={plan} cover={cover} />
+      <ShipByRow plan={plan} facts={facts} />
       {plan.stockGuard && (
         <div className="px-4 py-2">
           <AmountField label="Pause at this many days of stock" value={plan.stockGuardDays ?? 5} min={1} max={60} step={1} onChange={(v) => update({ stockGuardDays: v === null ? undefined : Math.min(60, Math.max(1, Math.round(v))) })} />
@@ -266,7 +286,7 @@ const WHO_SHOWN = 12;
  * 4. Who sees it: the audience sets the library already holds. The ones already on the plan are always shown as chosen, wherever they sit in the library.
  * The pills a person sees when the card opens stay (in that order) until it closes, so un-choosing one never makes it vanish.
  */
-export function WhoCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
+export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "update"> & { facts?: FactsRead }) {
   const { business } = useAuth();
   const sets = useAudienceSets({});
   const chosen = new Set(plan.audienceIds);
@@ -313,6 +333,11 @@ export function WhoCard({ plan, update }: Pick<SectionProps, "plan" | "update">)
             })}
           </ul>
         )}
+        {plan.audienceIds.length > 0 && facts && !facts.isPending && (facts.isError || facts.data?.audiencesFailed ? <ErrorState what="the audience sizes" onRetry={facts.refetch} /> : (
+          <ul aria-label="How big the chosen audiences are" className="space-y-0.5 text-sm text-muted-foreground">
+            {(facts.data?.audiences ?? []).map((a) => <li key={a.id}>{audienceLine(a)}</li>)}
+          </ul>
+        ))}
         {moreLine && <p className="text-micro text-muted-foreground">{moreLine}</p>}
         <p className="text-sm text-muted-foreground">One description, turned into each channel&rsquo;s own audience. Customer lists are used only for customers who agreed to marketing, and are scrambled before they leave Peakhour.</p>
       </div>
@@ -350,6 +375,8 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
             title={c.headlines[0] ?? c.bodyTexts[0] ?? "Ad"}
             note={<>
               <span className="block">{app}{places && places.length > 0 ? ` · ${placesWords(places)}` : ""}</span>
+              {c.preflight && c.preflight.decision !== "allow" && c.preflight.summary && <span className="block">Policy check: {c.preflight.summary}</span>}
+              {c.preflight?.decision === "allow" && <span className="block">Passed the policy check.</span>}
               {bad.length > 0 && <span className="block">Does not fit: {bad.slice(0, 2).map((p) => `${p.label}, ${(p.issues[0] ?? "does not fit").toLowerCase()}`).join("; ")}.</span>}
             </>}
             action={bad.length > 0 ? <StatusPill tone="med">Check</StatusPill> : <StatusPill tone="ok">Approved</StatusPill>}
@@ -383,6 +410,7 @@ export function LandCard({ plan, update, cover, landingCheck }: Pick<SectionProp
   return (
     <PlanCard id="plan-landing" num={7} title="Where people land">
       {landingCheck && <CheckRow check={landingCheck} />}
+      <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} note="Every ad link is tagged with where it came from (the channel and the ad), so an order can be traced back to the ad that brought it. A tag already on your page address is kept." />
       {stock && <PlanRow lead={stock.state === "ok" ? <Check className="size-4 text-success" aria-hidden /> : <AlertTriangle className={cn("size-4", stock.state === "out" ? "text-destructive" : "text-warning")} aria-hidden />} title={stock.text} note={stock.state === "ok" ? "Every product in this plan is counted and in stock." : stock.state === "out" ? "An ad for it would send shoppers to a product they cannot buy." : "Peakhour cannot say these products are in stock."} />}
       <div className="space-y-1 px-4 py-3 text-sm">
         <Field className="block space-y-1">

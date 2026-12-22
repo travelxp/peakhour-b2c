@@ -1,4 +1,4 @@
-import type { PlanCoverAnswer, PlanCoverProduct, ProfitGuardAnswer } from "@/lib/api/campaign-plan";
+import type { PlanAudienceRead, PlanCoverAnswer, PlanCoverProduct, PlanReachRead, PlanShipBy, ProfitGuardAnswer } from "@/lib/api/campaign-plan";
 
 /**
  * The words the plan page says about the plan's products and its limit per order (CAMPNEW). Pure: the api's figures in, one sentence out. Nothing here makes a figure up: a product with no
@@ -77,8 +77,56 @@ export function limitWords(guard: ProfitGuardAnswer | undefined, money: (n: numb
   if (!guard || guard.limitPerOrder == null) return null;
   const avg = guard.basis?.averageOrder;
   const keep = avg != null && avg > 0 ? ` on an average order of ${money(avg)}` : "";
+  const fee = guard.basis?.paymentFeePct;
+  const feeWords = fee != null && fee > 0 ? ` and the ${fee}% your payment processor keeps` : "";
   return {
     aim: guard.aimPerOrder != null && guard.aimPerOrder > 0 ? `Aim for ${money(guard.aimPerOrder)} an order.` : null,
-    most: `The most you can pay is ${money(guard.limitPerOrder)}: that is what you keep${keep} after what the products cost. Above that, an order loses money.`,
+    most: `The most you can pay is ${money(guard.limitPerOrder)}: that is what you keep${keep} after what the products cost${feeWords}. Above that, an order loses money.`,
   };
+}
+
+/**
+ * What the limit leaves out, said once under the goal card. The payment fee is read when the merchant has set it in Store details; delivery cost is not recorded on orders, so it is never claimed.
+ */
+export function limitNotes(guard: ProfitGuardAnswer | undefined): string {
+  const fee = guard?.basis?.paymentFeePct;
+  const paid = fee != null ? (fee > 0 ? `The ${fee}% payment fee is taken off.` : "Your payment fee is set to none.") : "Payment fees are not taken off: set your payment fee in Store details to include it.";
+  return `${paid} Delivery cost is not recorded on your orders, so it is not taken off.`;
+}
+
+/** The cut-back rule, in the merchant's words. Said only for a plan whose result is an order. */
+export const CUT_BACK_LINE = "If a channel's orders cost more than that, Peakhour cuts its daily budget back a step each week and tells you. You can undo it for 24 hours.";
+
+const CHANNEL_NAME: Record<string, string> = { meta: "Instagram and Facebook", google: "Google", linkedin: "LinkedIn", x: "X", tiktok: "TikTok" };
+export const channelName = (channel: string): string => CHANNEL_NAME[channel] ?? channel;
+
+const dayWords = (ymd: string): string => {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+};
+
+/**
+ * The occasion line: "Christmas is on 25 December. Orders placed after 19 December may not arrive in time (dispatch 1 day, delivery up to 5). Your plan runs to 24 December." Without delivery days it says
+ * which fact is missing instead of guessing a day. Null when the plan is near no occasion.
+ */
+export function shipByLine(shipBy: PlanShipBy | null | undefined, endDate: string): string | null {
+  if (!shipBy) return null;
+  const on = `${shipBy.occasion.name} is on ${dayWords(shipBy.occasion.date)}.`;
+  if (shipBy.shipBy === null) return `${on} ${shipBy.missing ?? "Add your delivery days in Policies to see when orders must be in."}`;
+  const lead = `dispatch ${shipBy.dispatchDays ?? 0} ${(shipBy.dispatchDays ?? 0) === 1 ? "day" : "days"}, delivery up to ${shipBy.deliveryDays} ${shipBy.deliveryDays === 1 ? "day" : "days"}`;
+  const tail = shipBy.runsPastShipBy ? ` Your plan runs to ${dayWords(endDate)}, past that day: end it sooner or say on the page that late orders miss ${shipBy.occasion.name}.` : "";
+  return `${on} Orders placed after ${dayWords(shipBy.shipBy)} may not arrive in time (${lead}).${tail}`;
+}
+
+/** One channel's audience size in words. A channel that publishes no count, or a set not counted yet, is "size known after start": never a zero. */
+export function reachWords(reach: PlanReachRead): string {
+  if (reach.kind === "count") return `about ${new Intl.NumberFormat("en").format(reach.value)} people`;
+  if (reach.kind === "below_floor") return "too small for the channel to count";
+  return "size known after start";
+}
+
+/** "Past buyers: Instagram and Facebook about 5,400 people; Google size known after start." One line per chosen audience; the channels the plan runs only. */
+export function audienceLine(a: PlanAudienceRead): string {
+  const parts = a.reads.map((r) => `${channelName(r.channel)} ${reachWords(r.reach)}`);
+  return `${a.name}: ${parts.length > 0 ? parts.join("; ") : "size known after start"}.`;
 }

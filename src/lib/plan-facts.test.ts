@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlanCoverAnswer, ProfitGuardAnswer } from "@/lib/api/campaign-plan";
-import { coverLine, landingStock, limitWords, listWords, productNames } from "./plan-facts";
+import { audienceLine, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, reachWords, shipByLine } from "./plan-facts";
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const p = (title: string, over: Partial<PlanCoverAnswer["products"][number]> = {}) => ({ id: title, title, daysOfCover: 10, inStock: true, stockKnown: true, unitsSold: 30, ...over });
@@ -75,5 +75,26 @@ describe("productNames", () => {
   it("lists the titles that have words", () => {
     expect(productNames(cover([p("A"), p(" ")]))).toEqual(["A"]);
     expect(productNames(undefined)).toEqual([]);
+  });
+});
+
+
+describe("CAMPNEW facts: fee notes, ship-by and audience size", () => {
+  it("names a payment fee that was read and says what was not", () => {
+    expect(limitNotes({ limitPerOrder: 1, currency: "INR", basis: { windowDays: 30, orders: 1, revenue: 1, margin: 1, uncostedShare: 0, paymentFeePct: 2 } } as never)).toContain("The 2% payment fee is taken off.");
+    expect(limitNotes(undefined)).toContain("Payment fees are not taken off");
+    expect(limitNotes(undefined)).toContain("Delivery cost is not recorded");
+  });
+  it("words the ship-by day and never invents one", () => {
+    const o = { key: "christmas", name: "Christmas", date: "2026-12-25" };
+    expect(shipByLine({ occasion: o, shipBy: "2026-12-19", dispatchDays: 1, deliveryDays: 5, runsPastShipBy: false }, "2026-12-18")).toBe("Christmas is on 25 December. Orders placed after 19 December may not arrive in time (dispatch 1 day, delivery up to 5 days).");
+    expect(shipByLine({ occasion: o, shipBy: null, dispatchDays: null, deliveryDays: null, runsPastShipBy: false }, "2026-12-18")).toContain("Add your delivery days in Policies");
+    expect(shipByLine(null, "2026-12-18")).toBeNull();
+  });
+  it("sizes an audience, or says it is known after start (never a zero)", () => {
+    expect(reachWords({ kind: "count", value: 12000 })).toBe("about 12,000 people");
+    expect(reachWords({ kind: "unsupported" })).toBe("size known after start");
+    expect(reachWords({ kind: "below_floor" })).toBe("too small for the channel to count");
+    expect(audienceLine({ id: "a", name: "A", reads: [] })).toBe("A: size known after start.");
   });
 });

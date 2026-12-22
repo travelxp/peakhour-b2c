@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1", currency: "INR" }, orgs: [{ _id: "o1", role: "owner" }] }) }));
 
-const { GoalCard, BudgetCard, LandCard, OfferCard, WhereCard, describeSet, placesWords } = await import("./plan-sections");
+const { GoalCard, BudgetCard, LandCard, OfferCard, WhereCard, WhoCard, describeSet, placesWords } = await import("./plan-sections");
 const { draftPlan } = await import("@/lib/api/campaign-plan");
 
 const plan = draftPlan({ goal: "orders", text: "Sell hampers", budget: 30000 }, { id: "p", now: new Date("2026-12-05T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "connected", linkedin: "connected" } as never });
@@ -21,11 +22,20 @@ describe("Goal card: the aim, the most, and the products", () => {
     expect(h).toContain("Aim for Rs 459 an order.");
     expect(h).toContain("The most you can pay is Rs 612");
     expect(h).toContain("on an average order of Rs 2180");
-    expect(h).toContain("Delivery and payment fees are not taken off.");
+    expect(h).toContain("Payment fees are not taken off");
+    expect(h).toContain("Delivery cost is not recorded on your orders");
   });
-  it("★never says a channel is cut back (nothing cuts one back)", () => {
+  it("★says a channel above the limit is cut back, for a plan whose result is an order, and for no other goal", () => {
     const h = renderToStaticMarkup(<GoalCard plan={plan} update={() => {}} guard={g} money={money} />);
-    expect(h).not.toMatch(/cut back|is cut/i);
+    expect(h).toContain("cuts its daily budget back a step each week");
+    const other = { ...plan, brief: { ...plan.brief, goal: "awareness" as const } };
+    expect(renderToStaticMarkup(<GoalCard plan={other} update={() => {}} guard={g} money={money} />)).not.toMatch(/cuts its daily budget back/);
+  });
+  it("★a payment fee the merchant set is taken off and named; one not set says it is not taken off", () => {
+    const withFee = guard({ limitPerOrder: 500, aimPerOrder: 375, currency: "INR", basis: { windowDays: 30, orders: 20, revenue: 43600, margin: 10000, uncostedShare: 0, averageOrder: 2180, costPerOrder: 1568, paymentFeePct: 2 } });
+    const h = renderToStaticMarkup(<GoalCard plan={plan} update={() => {}} guard={withFee} money={money} />);
+    expect(h).toContain("and the 2% your payment processor keeps");
+    expect(h).toContain("The 2% payment fee is taken off.");
   });
   it("names the plan's products in the goal line, and falls back to the sentence without them", () => {
     const named = renderToStaticMarkup(<GoalCard plan={plan} update={() => {}} guard={g} money={money} cover={cover([p("Festive hamper"), p("Corporate box")])} />);
@@ -100,5 +110,42 @@ describe("small words", () => {
   it("lists the places an ad shows in, with its shape, up to four", () => {
     expect(placesWords([{ label: "Instagram Feed", shape: "1:1" }, { label: "Stories", shape: null }])).toBe("Instagram Feed 1:1, Stories");
     expect(placesWords(Array.from({ length: 6 }, (_, i) => ({ label: `P${i}`, shape: null })))).toBe("P0, P1, P2, P3 and 2 more");
+  });
+});
+
+describe("Ship-by, audience sizes, policy check and tagged links", () => {
+  const facts = (data: unknown, over = {}) => ({ data, isPending: false, isError: false, refetch: () => {}, ...over }) as never;
+  const xmasPlan = { ...plan, startDate: "2026-12-10", endDate: "2026-12-24" };
+  it("says when orders must be in for the occasion, and warns when the plan runs past it", () => {
+    const shipBy = { occasion: { key: "christmas", name: "Christmas", date: "2026-12-25" }, shipBy: "2026-12-19", dispatchDays: 1, deliveryDays: 5, runsPastShipBy: true };
+    const h = renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={facts({ shipBy, shipByFailed: false, audiences: [], audiencesFailed: false })} />);
+    expect(h).toContain("Christmas is on 25 December.");
+    expect(h).toContain("Orders placed after 19 December may not arrive in time");
+    expect(h).toContain("past that day");
+  });
+  it("★with no delivery days it says which fact is missing, never a guessed day", () => {
+    const shipBy = { occasion: { key: "christmas", name: "Christmas", date: "2026-12-25" }, shipBy: null, dispatchDays: null, deliveryDays: null, runsPastShipBy: false, missing: "Your shipping policy has no delivery days for this country yet." };
+    const h = renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={facts({ shipBy, shipByFailed: false, audiences: [], audiencesFailed: false })} />);
+    expect(h).toContain("Your shipping policy has no delivery days for this country yet.");
+    expect(h).not.toContain("Orders placed after");
+  });
+  it("★a ship-by read that failed is an error, not a missing line", () => {
+    const h = renderToStaticMarkup(<BudgetCard plan={xmasPlan} update={() => {}} money={money} facts={facts({ shipBy: null, shipByFailed: true, audiences: [], audiencesFailed: false })} />);
+    expect(h).toContain("the delivery cut-off");
+  });
+  it("says each chosen audience's size per channel, and 'size known after start' where there is none", () => {
+    const withAud = { ...plan, audienceIds: ["a1"] };
+    const audiences = [{ id: "a1", name: "Past buyers", reads: [{ channel: "meta", reach: { kind: "count", value: 5400 } }, { channel: "x", reach: { kind: "unknown" } }] }];
+    const h = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={withAud} update={() => {}} facts={facts({ shipBy: null, shipByFailed: false, audiences, audiencesFailed: false })} /></QueryClientProvider>);
+    expect(h).toContain("Past buyers: Instagram and Facebook about 5,400 people; X size known after start.");
+  });
+  it("★an audience-size read that failed is an error with a retry", () => {
+    const withAud = { ...plan, audienceIds: ["a1"] };
+    const h = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={withAud} update={() => {}} facts={facts({ shipBy: null, shipByFailed: false, audiences: [], audiencesFailed: true })} /></QueryClientProvider>);
+    expect(h).toContain("the audience sizes");
+  });
+  it("says every ad link is tagged on the landing card", () => {
+    const h = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} />);
+    expect(h).toContain("Every ad link is tagged");
   });
 });

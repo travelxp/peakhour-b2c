@@ -25,6 +25,7 @@ vi.mock("./use-plan-drafts", () => ({
   usePlan: () => ({ isPending: false, isError: false, data: h.plan }),
   usePlanForecast: () => ({ data: undefined, isPending: true, isError: false }),
   usePlanCover: () => ({ data: undefined, isPending: false, isError: false, refetch: () => {} }),
+  usePlanFacts: () => ({ data: undefined, isPending: false, isError: false, refetch: () => {} }),
   usePlanPreflight: () => h.pre,
   useProfitGuard: () => ({ data: undefined, isPending: true, isError: false, refetch: () => undefined }),
   useSavePlan: () => ({ mutateAsync: async (p: { channelSettings?: unknown; updatedAt?: string }) => { h.sent.push(p); if (h.refuse > 0) { h.refuse--; throw new ApiError("PLAN_CHANGED", "changed", 409); } return { ...p, updatedAt: "2026-12-05T01:09:00Z" }; } }),

@@ -16,7 +16,7 @@ import { clearStashes, readStashes, scopeEpoch, stashEdits, stashScope, type Kep
 import { driveAbilities } from "@/lib/drive/files-state";
 import { withSettingValue } from "@/lib/channel-setting-values";
 import { ChannelSettingsPanel } from "./channel-settings-panel";
-import { AdsCard, BudgetCard, GoalCard, LandCard, MeasuredCard, OfferCard, WhereCard, WhoCard, type CoverRead } from "./plan-sections";
+import { AdsCard, BudgetCard, GoalCard, LandCard, MeasuredCard, OfferCard, WhereCard, WhoCard, type CoverRead, type FactsRead } from "./plan-sections";
 import { ForecastCard, PreflightCard, StartCard } from "./plan-rail";
 import { PlanWords } from "./plan-words";
 import { DraftBasisCard } from "./draft-basis";
@@ -24,7 +24,7 @@ import { ActionButton } from "./sdk-controls";
 import { openAsk } from "@/lib/dashboard-events";
 import { BackLink, Steps } from "./ui-bits";
 import { usePlanContext } from "./use-plan-context";
-import { usePlan, usePlanCover, usePlanForecast, usePlanPreflight, useProfitGuard, useSavePlan, useStartPlan } from "./use-plan-drafts";
+import { usePlan, usePlanCover, usePlanFacts, usePlanForecast, usePlanPreflight, useProfitGuard, useSavePlan, useStartPlan } from "./use-plan-drafts";
 
 /** What the estimate depends on. The forecast reads the SAVED plan, so it is asked again after a save that changed any of these. */
 export function forecastFingerprint(p: Pick<CampaignPlan, "budget" | "currency" | "apps">): string {
@@ -317,6 +317,8 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const savedPaused = plan.status === "saved_paused";
   // The plan's products by name with their days of stock. Read from the SAVED plan's products (the page has no editor for them), so it is asked once per product list.
   const coverQ = usePlanCover(plan.id, plan.productIds ?? []);
+  const factsQ = usePlanFacts(plan.id, plan.audienceIds, plan.endDate);
+  const facts: FactsRead = { data: factsQ.data, isPending: factsQ.isPending, isError: factsQ.isError, refetch: () => void factsQ.refetch() };
   const cover: CoverRead = { data: coverQ.data, isPending: coverQ.isPending && (plan.productIds?.length ?? 0) > 0, isError: coverQ.isError, hasProducts: (plan.productIds?.length ?? 0) > 0, refetch: () => void coverQ.refetch() };
 
   async function runStart() {
@@ -364,9 +366,9 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="flex min-w-0 flex-col gap-3.5">
           <GoalCard plan={plan} update={update} guard={{ data: guard.data, isPending: guard.isPending, isError: guard.isError, refetch: () => void guard.refetch() }} money={money} cover={cover} />
-          <BudgetCard plan={plan} update={update} money={money} cover={cover} />
+          <BudgetCard plan={plan} update={update} money={money} cover={cover} facts={facts} />
           <WhereCard plan={plan} update={update} money={money} connections={planCtx.connections} />
-          <WhoCard plan={plan} update={update} />
+          <WhoCard plan={plan} update={update} facts={facts} />
           <AdsCard plan={plan} />
           <OfferCard plan={plan} update={update} offerCheck={checks.find((c) => c.id === "offer")} />
           <LandCard plan={plan} update={update} cover={cover} landingCheck={checks.find((c) => c.id === "landing")} />
