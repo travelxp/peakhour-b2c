@@ -25,11 +25,30 @@ export interface ComposeConflictItem {
 }
 export type ComposeConflicts = { state: "checked"; items: ComposeConflictItem[]; more?: number; ids?: string[] } | { state: "not_checked" };
 export interface ComposePrice {
+  /** false: the offer cannot be priced just now (approve answers 503 PRICE_UNAVAILABLE). */
+  available?: boolean;
   peaks: number | null;
   free: boolean;
   token: string | null;
   expiresAt: number | null;
 }
+export interface OfferTerms {
+  currency?: string;
+  spendThresholdMinor?: number | null;
+  buyQuantity?: number | null;
+  volumeQuantity?: number | null;
+  capMinor?: number | null;
+  gift?: { title: string; quantity: number } | null;
+  products?: { scope: "all" | "some"; count: number; names: string[]; sentence: string };
+  customers?: { sentence: string };
+  method?: "automatic" | "code" | "both";
+  methodSentence?: string;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  whenSentence?: string;
+  discount?: { sentence: string; perOrderCapMinor: number | null; budgetMinor: number | null; currency: string; capSentence: string | null; budgetSentence: string | null; };
+}
+
 export interface ComposePreview {
   type: "offer_preview";
   sessionId: string;
@@ -42,7 +61,10 @@ export interface ComposePreview {
   lines?: Record<string, string | string[] | null | undefined>;
   /** `percent_off` (a plain percentage), `volume_tier`, `bundle`, `order_goal` or `bogo`. */
   offerKind?: string;
-  terms?: { currency?: string; spendThresholdMinor?: number | null; buyQuantity?: number | null; volumeQuantity?: number | null; capMinor?: number | null; gift?: { title: string; quantity: number } | null };
+  /** SO6: what the offer covers, in the api's own sentences (built once so every channel says the same). Older fields stay optional; render nothing when `products` etc. are absent. */
+  terms?: OfferTerms;
+  /** How the cap came about: `derived` (set from the budget) or `none` (no cash limit) are always said in the header. */
+  capSource?: "merchant" | "derived" | "none";
   whereShown?: { label: string | null; lines: string[] };
   conditions?: string[];
   limits?: { deepestDiscountPct: number; lowestMarginPct: number };
@@ -77,7 +99,7 @@ export interface ComposeApproved {
    * stands (`pending`: waiting for your OK; `approved`: approved but not set up, see Promotions; `rejected`, `expired`). `starting`: another press is starting it right now.
    * `codesPending`: the discount is still being created, so its codes are not known yet. Absent on an older api.
    */
-  start?: { approved?: boolean; message?: string; status?: "pending" | "approved" | "rejected" | "expired"; starting?: boolean; codesPending?: boolean };
+  start?: { approved?: boolean; message?: string; status?: "pending" | "approved" | "rejected" | "expired"; starting?: boolean; codesPending?: boolean; /** SO6: the session's charge was taken (first press, and every resume). Never a price on the retry once true. */ charged?: boolean; shipPending?: boolean; /** SO6: Shopify has not confirmed yet (pending ship, codes pending, or a row-status-only answer). */ settingUp?: boolean; /** SO6: the offer this start created; the Live rule matches the polled offer by it. */ campaignId?: string; /** SO6: where the offer really is. When present it alone decides Live / Scheduled / Setting up; the older flags are fallbacks only when it is absent. */ liveState?: "live" | "scheduled" | "setting_up" | "not_live" | "completed"; /** The saved row a Discard declines (`start.recommendationId`; an action id is not a recommendation id). */ recommendationId?: string; /** SO6: a not_live answer the hourly sweep will retry by itself; the api's message is shown. */ retrying?: boolean };
   /** A retry that finished an offer written earlier: nothing was charged by this press. */
   alreadySaved?: boolean;
 }
@@ -88,6 +110,35 @@ export interface ComposeRefineInput {
   durationHours?: number;
   excludeProductIds?: string[];
   restoreProductIds?: string[];
+}
+
+/** SO6: the five rows of "What this offer covers", from the api's sentences. Null when the api sent no terms (older api): nothing is shown. */
+export function termsRows(p: ComposePreview): Array<{ key: string; label: string; lines: string[] }> | null {
+  const t = p.terms;
+  if (!t) return null;
+  // each row stands on its own field (a BOGO may carry no discount sentence); null only when no row remains
+  const rows: Array<{ key: string; label: string; lines: string[] }> = [];
+  if (t.products?.sentence) rows.push({ key: "products", label: "Products", lines: [t.products.sentence] });
+  if (t.customers?.sentence) rows.push({ key: "customers", label: "Customers", lines: [t.customers.sentence] });
+  if (t.methodSentence) rows.push({ key: "method", label: "How it applies", lines: [t.methodSentence] });
+  if (t.whenSentence) rows.push({ key: "when", label: "When", lines: [t.whenSentence] });
+  if (t.discount) {
+    const lines = [t.discount.sentence, t.discount.capSentence, t.discount.budgetSentence].filter((x): x is string => typeof x === "string" && x !== "");
+    if (lines.length > 0) rows.push({ key: "cost", label: "What it costs you", lines });
+  }
+  return rows.length > 0 ? rows : null;
+}
+
+/** SO6: has this session already been paid for? True when the api says so (`start.charged`) or when THIS press charged (top-level `charged`). A resume with neither field stays neutral. */
+export function alreadyPaid(r: Pick<ComposeApproved, "charged" | "alreadySaved" | "start">): boolean {
+  // a session counts as paid only when the api says so (`start.charged`) or THIS press charged; a resume with neither field stays neutral ("Trying again costs no Peaks.")
+  return r.start?.charged === true || r.charged === true;
+}
+
+/** SO6: the Live rule. An offer is only Live when the offer state says so; a start whose discount is still being created is "setting up". */
+export function startedPending(r: Pick<ComposeApproved, "start">): boolean {
+  if (r.start?.liveState) return r.start.liveState === "setting_up";
+  return r.start?.codesPending === true || r.start?.shipPending === true || r.start?.settingUp === true;
 }
 
 /** The ids of every store discount shown beside the preview: sent back at approval so a NEW overlap is caught. */
@@ -121,6 +172,8 @@ export function conflictLine(i: ComposeConflictItem, endsOn?: (iso: string | nul
 /** The sentence for a refused call. The api's message is already the merchant's sentence; a few codes get a plainer lead. */
 export function composeFailure(e: unknown): string {
   if (e instanceof ApiError) {
+    // ★the charge could not be confirmed: said as it is, and never "nothing was charged" (it may have been). Trying again is free.
+    if (e.code === "CHARGE_UNCONFIRMED") return e.message || "We couldn't confirm the charge. Check again in a moment.";
     if (e.status === 429 && e.code === "CREDITS_EXHAUSTED") return "You have no Peaks left for this. Top up and try again.";
     // the api says who may do it ("Only an owner or admin can approve an offer."); never one fixed sentence for every 403
     if (e.status === 403) return e.message || "You do not have permission to do that.";
@@ -156,3 +209,40 @@ export function previewFromError(e: unknown): { preview: ComposePreview; refine:
   const d = e.details as { preview?: ComposePreview; refine?: ComposeRefine } | undefined;
   return d?.preview && d.refine ? { preview: d.preview, refine: d.refine } : null;
 }
+
+/** A reply that was lost: no ApiError at all, a parse error, no status (0), a 408, or a server error other than the two 503s that say nothing was done. The press may have been saved, so its key is kept and its session is never abandoned. */
+export function lostReply(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return true;
+  // a server error may come after the row was written and the charge taken: only the two 503s that say nothing was done are definitive
+  if (e.status >= 500 && e.code !== "TRY_AGAIN" && e.code !== "PRICE_UNAVAILABLE") return true;
+  return e.code === "PARSE_ERROR" || e.status === 0 || e.status === 408;
+}
+
+/** A row exists for this approve answer's session (so a retry of it can never charge, and the session must not be abandoned). */
+export function savedRow(r: ComposeApproved): boolean {
+  return !!r.start?.recommendationId || r.alreadySaved === true || r.start?.status !== undefined || r.start?.approved === true || alreadyPaid(r);
+}
+
+/**
+ * Is the session possibly saved after this failed press? Only a lost reply or APPROVAL_IN_PROGRESS (another press still starting it) SETS the mark.
+ * Only a 429 and a 503 TRY_AGAIN can only KEEP a mark that is already there: a first press that is throttled, or refused with that 503, saved nothing. Any OTHER 5xx is a lost reply (`lostReply`) and sets the mark.
+ * CREDITS_EXHAUSTED (no Peaks left) and PRICE_UNAVAILABLE are always definitive, so they clear it, as does any other 4xx.
+ */
+export function possiblySaved(e: unknown, already: boolean): boolean {
+  if (lostReply(e) || !(e instanceof ApiError)) return true;
+  if (e.code === "APPROVAL_IN_PROGRESS") return true;
+  if (e.code === "CREDITS_EXHAUSTED" || e.code === "PRICE_UNAVAILABLE") return false;
+  if (e.status === 429 || e.status >= 500) return already;
+  return false;
+}
+
+/** The words the api's sentences must not carry to be shown as they are: places of the Shopify app that do not exist in the Console. */
+const SHOPIFY_ONLY_PLACES = ["Promotions", "Waiting for your OK", "Growth page"];
+/** An api sentence for the Console: itself when it names none of the Shopify app's places, else null (the card says it in its own words). */
+export function consoleSentence(msg: string | null | undefined): string | null {
+  if (typeof msg !== "string" || msg.trim() === "") return null;
+  return SHOPIFY_ONLY_PLACES.some((w) => msg.includes(w)) ? null : msg;
+}
+
+/** The head of the toast for an offer that was approved but that Shopify could not set up (the card and the gone-card toast say it the same way). */
+export const NOT_SET_UP_HEAD = "Approved, but Shopify could not set it up.";

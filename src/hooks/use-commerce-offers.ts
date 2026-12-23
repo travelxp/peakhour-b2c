@@ -1,10 +1,15 @@
 "use client";
 
+import { useCallback, useEffect, useRef } from "react";
+import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, newActionKey } from "@/lib/api";
+import { ApiError, api, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
+import { ME_KEY } from "@/lib/auth-session";
+import { scopeEpoch } from "@/lib/plan-stash";
 import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
+import { NOT_SET_UP_HEAD, composeFailure, consoleSentence, possiblySaved, savedRow } from "@/lib/api/commerce-offers-compose";
 import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
 import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type IdeaCheck, type OfferReach, type OffersData, type WaitingOfferIdea } from "@/lib/api/commerce-offers";
 
@@ -34,6 +39,20 @@ export function useOffers() {
     enabled: isAuthenticated && !!org?._id && !!business?._id,
     staleTime: 30_000,
     // A store-less business answers a 4xx; do not hammer it.
+    retry: false,
+  });
+}
+
+/** SO6: the offers list re-read every few seconds while an offer is still being set up in Shopify (the Live rule). Its own cache entry (the offers key plus "setup-watch"), so a failed poll never puts `useOffers` into error. */
+export function useOffersWhileSettingUp(enabled: boolean) {
+  const store = useActiveStore();
+  const { isAuthenticated, org, business } = useAuth();
+  const key = [...useOffersKey(), "setup-watch"] as const;
+  return useQuery<OffersData>({
+    queryKey: key,
+    queryFn: () => api.get<OffersData>(store.path(offerPaths.list)),
+    enabled: enabled && isAuthenticated && !!org?._id && !!business?._id,
+    refetchInterval: enabled ? 4_000 : false,
     retry: false,
   });
 }
@@ -169,15 +188,156 @@ export function useComposeRefine() {
   });
 }
 
+/** The business the page is on right now, read from the auth state (`["me"]`) at the moment it is asked: the card and its hook may be long gone by then. */
+export function currentBusinessOf(qc: { getQueryData: (key: readonly unknown[]) => unknown }): string | null {
+  const me = qc.getQueryData(ME_KEY) as { business?: { _id?: string } | null } | null | undefined;
+  return me?.business?._id ?? null;
+}
+export function sameBusinessNow(qc: { getQueryData: (key: readonly unknown[]) => unknown }, pressBusiness: string | null): boolean {
+  return currentBusinessOf(qc) === pressBusiness;
+}
+/** A reader for the current business, stable across renders, for cleanups that run after a switch. */
+export function useCurrentBusinessId(): () => string | null {
+  const qc = useQueryClient();
+  return useCallback(() => currentBusinessOf(qc), [qc]);
+}
+
+/** The approve answer for a card that is gone: a toast naming the Peaks and the outcome, decided from `start.liveState` first like the card is. */
+export function toastApproveAnswer(r: ComposeApproved, quotedPeaks?: number) {
+  // worded as the card does: this press charged ("N Peaks used."), or a saved row answered again ("saved earlier; nothing more was charged")
+  const figure = typeof r.peaks === "number" ? r.peaks : quotedPeaks;
+  const thisPress = r.charged === true && (typeof figure !== "number" || figure > 0);
+  const resumed = r.charged !== true && r.alreadySaved === true;
+  const paid = thisPress ? (typeof figure === "number" ? `${figure} Peaks used.` : "Peaks were used.") : resumed ? "This offer was saved earlier; nothing more was charged." : "";
+  const say = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(" ");
+  const sentence = consoleSentence(r.start?.message);
+  const RUNNING = "Check Offers › Running to see where it stands.";
+  const ls = r.start?.liveState;
+  if (ls === "completed") return void toast.success(say("This offer has already finished.", paid));
+  if (ls === "setting_up") return void toast.success(say("Offer approved.", paid, "Setting up in Shopify…", RUNNING));
+  if (ls === "live" || ls === "scheduled") return void toast.success(say("Offer approved.", paid, RUNNING));
+  const st = r.start?.status;
+  // in the order the card places an answer: approved but not live and not retrying is the failed card, before any status
+  if (ls === "not_live" && r.start?.approved === true && r.start?.retrying !== true && st !== "rejected" && st !== "expired") return void toast.warning(say(NOT_SET_UP_HEAD, sentence ?? (r.start.campaignId ? "Check Offers › Ended to see it." : thisPress || resumed ? "" : "Nothing more is charged."), paid));
+  if (st === "rejected" || st === "expired") return void toast.warning(say("Not started.", sentence, paid));
+  if (st === "approved") return void toast.warning(say("Approved, but not set up.", sentence ?? RUNNING, paid));
+  if (ls === "not_live") {
+    if (r.start?.retrying === true) return void toast.warning(say("Approved, but not set up.", sentence ?? RUNNING, paid));
+    if (r.start?.approved === true) return void toast.warning(say(NOT_SET_UP_HEAD, sentence ?? (r.start.campaignId ? "Check Offers › Ended to see it." : thisPress || resumed ? "" : "Nothing more is charged."), paid));
+    return void toast.warning(say(sentence ?? "The offer was saved but not started.", paid, "Open Offers › Ideas waiting to finish it."));
+  }
+  const started = r.start ? r.start.approved === true : r.approved !== false;
+  if (started) toast.success(say("Offer approved.", paid, RUNNING));
+  else toast.warning(say(sentence ?? "The offer was saved but not started.", paid, "Open Offers › Ideas waiting to finish it."));
+}
+
+/** The card is gone and the answer is in: the toast, and the session is closed when nothing was saved. */
+export function goneApproveSuccess(r: ComposeApproved, sessionId: string, abandon: (sessionId: string) => void, sameBusiness = true, quotedPeaks?: number) {
+  // nothing was saved: the card's own sentence, then the session is closed
+  if (!savedRow(r)) toast.warning(consoleSentence(r.start?.message) ?? "This offer could not be started. Nothing was charged.");
+  else toastApproveAnswer(r, quotedPeaks);
+  // a business switch leaves the session to the stale sweep: the close would go to the other business
+  if (sameBusiness && !savedRow(r)) abandon(sessionId);
+}
+/** The card is gone and the press failed: the sentence, and the session is closed after a definitive refusal (a lost reply, a press still starting or an approved session may be saved, so those are left alone). */
+export function goneApproveError(e: unknown, sessionId: string, abandon: (sessionId: string) => void, sameBusiness = true) {
+  if (e instanceof ApiError && e.code === "ALREADY_APPROVED") {
+    // it did go through: told as the outcome it has, not as an error
+    const d = e.details as { liveState?: NonNullable<ComposeApproved["start"]>["liveState"]; campaignId?: string; recommendationId?: string; charged?: boolean; start?: ComposeApproved["start"] } | undefined;
+    // as the card builds it: the details' own `start` first, the top-level fields as the fallback
+    const start = { ...(d?.start ?? {}), approved: true, ...(d?.start?.liveState === undefined && d?.liveState ? { liveState: d.liveState } : {}), ...(d?.start?.campaignId === undefined && d?.campaignId ? { campaignId: d.campaignId } : {}), ...(d?.start?.recommendationId === undefined && d?.recommendationId ? { recommendationId: d.recommendationId } : {}), ...(d?.start?.charged === undefined && d?.charged === true ? { charged: true } : {}) };
+    const as = (e.details as { approvalStatus?: string } | undefined)?.approvalStatus;
+    if (start.liveState) toastApproveAnswer({ approved: true, alreadySaved: true, start } as ComposeApproved);
+    // no liveState: read the row's own status as the card does
+    else if (as === "rejected") toast.warning("Not started. This offer was turned down. Nothing was started.");
+    else if (as === "expired") toast.warning("Not started. This offer ran out of time. Nothing was started.");
+    else if (as === "executing" || as === "completed") toast.success("Offer approved. Setting up in Shopify…");
+    else if (as === "approved") toast.warning("Approved, but not set up. Check Offers › Running to see where it stands.");
+    else toast.info("This offer was already approved. Check Offers › Running to see where it stands.");
+    return;
+  }
+  if (e instanceof ApiError && e.code === "APPROVAL_IN_PROGRESS") {
+    toast.info("Still starting from your earlier press. Check Offers › Running in a minute.");
+    return;
+  }
+  toast.error(composeFailure(e));
+  // a definitive refusal saved nothing: a lost reply or a server error may hide a saved offer, so those are left alone
+  const refused = !possiblySaved(e, true) && e instanceof ApiError && e.status >= 400 && e.status < 500;
+  if (sameBusiness && refused) abandon(sessionId);
+}
+
 /** Approve: the only charge, under the signed quote the preview carried (`x-peaks-quote`), once per press (`Idempotency-Key`). Refreshes the lists when it has answered. */
+type ApproveVars = { sessionId: string; quoteToken: string | null; seenConflictIds: string[]; /** SO6: a retry reuses its own key so the press is one press */ actionKey?: Record<string, string>; /** The Peaks the card showed, for a toast when the answer carries no figure. */ quotedPeaks?: number; /** Set by the hook itself: this press's own number. */ pressNo?: number };
 export function useComposeApprove() {
   const store = useActiveStore();
   const refresh = useRefreshAfterWrite();
-  return useMutation<ComposeApproved, Error, { sessionId: string; quoteToken: string | null; seenConflictIds: string[] }>({
-    mutationFn: ({ sessionId, quoteToken, seenConflictIds }) =>
-      api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
-    onSettled: refresh,
+  // the card is gone (the store or business was switched mid-press): the answer still reaches the merchant, as a toast naming the Peaks and the outcome
+  const { business } = useAuth();
+  const pressBusiness = business?._id ?? null;
+  const qc = useQueryClient();
+  // a business switch moves the cookie before ["me"] refreshes: a scope change that began since this card mounted also forbids the close
+  const mountEpoch = useRef(scopeEpoch());
+  const sameScope = () => scopeEpoch() === mountEpoch.current && sameBusinessNow(qc, pressBusiness);
+  const abandon = (sessionId: string) => void api.post(store.path(offerPaths.composeAbandon), { sessionId }).catch(() => undefined);
+  const alive = useRef(true);
+  // per press (keyed by its variables object): did the card's own per-call callbacks run, and was the gone case told. react-query's query-core runs the per-call callbacks synchronously in its #dispatch,
+  // right after this hook's onSettled resolves; they are dropped only if the card unmounted before that. Each press has its own entry, so a later press never reads an earlier one's flags.
+  const pressNo = useRef(0);
+  const presses = useRef(new Map<number, { handled: boolean; done: boolean }>());
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const mutation = useMutation<ComposeApproved, Error, ApproveVars>({
+    mutationFn: ({ sessionId, quoteToken, seenConflictIds, actionKey }) =>
+      api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...(actionKey ?? newActionKey()), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
+    // decided AFTER the lists are refreshed: a card that unmounts during the refresh is gone too
+    onSettled: async (r, e, v) => {
+      const mine = (v.pressNo !== undefined ? presses.current.get(v.pressNo) : undefined) ?? { handled: false, done: false };
+      if (v.pressNo !== undefined) setTimeout(() => presses.current.delete(v.pressNo!), 1000);
+      const gone = () => {
+        if (mine.done) return;
+        mine.done = true;
+        if (e) goneApproveError(e, v.sessionId, abandon, sameScope());
+        else if (r) goneApproveSuccess(r, v.sessionId, abandon, sameScope(), v.quotedPeaks);
+      };
+      try {
+        await refresh();
+      } finally {
+        if (!alive.current) gone();
+        // the card was here at the check but unmounted before its own callbacks ran: they are dropped, so the answer is told here, once
+        else setTimeout(() => { if (!mine.handled) gone(); }, 0);
+      }
+    },
   });
+  const baseMutate = mutation.mutate;
+  const baseMutateAsync = mutation.mutateAsync;
+  const mutate = useCallback<typeof baseMutate>((vars, opts) => {
+    const mine = { handled: false, done: false };
+    const no = ++pressNo.current;
+    presses.current.set(no, mine);
+    baseMutate({ ...vars, pressNo: no }, {
+      ...opts,
+      onSuccess: (...a) => {
+        mine.handled = true;
+        opts?.onSuccess?.(...a);
+      },
+      onError: (...a) => {
+        mine.handled = true;
+        opts?.onError?.(...a);
+      },
+    });
+  }, [baseMutate]);
+  // mutateAsync has no per-call callbacks: the answer reaches the caller itself, so it is a press that is always handled
+  const mutateAsync = useCallback<typeof baseMutateAsync>((vars, opts) => {
+    const mine = { handled: true, done: false };
+    const no = ++pressNo.current;
+    presses.current.set(no, mine);
+    return baseMutateAsync({ ...vars, pressNo: no }, opts);
+  }, [baseMutateAsync]);
+  return { ...mutation, mutate, mutateAsync };
 }
 
 /** A fresh preview, and so a fresh signed price, for the open offer. Free, and it uses none of the offer's changes. */
