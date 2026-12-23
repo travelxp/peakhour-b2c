@@ -15,7 +15,7 @@ import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
-import { useCommerceSummary } from "@/hooks/use-commerce-summary";
+import { useAtRiskPrior, useCommerceSummary } from "@/hooks/use-commerce-summary";
 import { useSalesWindow, useSyncStatus } from "@/hooks/use-commerce-console";
 import { sharePct, tileDeltaOf, windowWords, type OwnerPart, type SalesWindow } from "@/lib/api/commerce-console";
 import { useCommerceActivity } from "@/hooks/use-commerce-activity";
@@ -168,7 +168,9 @@ function NeedsYouCard() {
 
 function HomeTiles() {
   const w = useWindow();
-  const summary = useCommerceSummary(w);
+  const summary = useCommerceSummary();
+  // the change line is its own read: it never holds the count back, and a failed or unanswered one is no line
+  const prior = useAtRiskPrior(w);
   const wa = useWaOverview();
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
@@ -211,7 +213,7 @@ function HomeTiles() {
     <TileGrid>
       <Tile label="Sales" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={salesTile.value} delta={salesTile.delta} source={salesTile.source} />
       <Tile label="Average order" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={aovTile.value} delta={aovTile.delta} source={aovTile.source} />
-      <Tile label="Products at risk of selling out" href="/dashboard/commerce/stock" value={formatNumber(d.inventory.atRisk)} delta={atRiskDelta(d.inventory.atRisk, d.inventory.atRiskPrior)} source={`of ${formatNumber(d.inventory.scanned)} products · from recent sales pace`} />
+      <Tile label="Products at risk of selling out" href="/dashboard/commerce/stock" value={formatNumber(d.inventory.atRisk)} delta={prior.isSuccess ? atRiskDelta(d.inventory.atRisk, prior.data) : undefined} deltaPending={prior.isPending} source={`of ${formatNumber(d.inventory.scanned)} products · from recent sales pace`} />
       <Tile label="Abandoned carts recovered" href="/dashboard/commerce/carts" value={recovered.value} na={recovered.na} source={recovered.source} />
     </TileGrid>
   );
@@ -243,7 +245,7 @@ function DidCard() {
 function StoresCard() {
   const stores = useCommerceStores();
   const active = useActiveStore();
-  const summary = useCommerceSummary(useWindow());
+  const summary = useCommerceSummary();
   const catalog = useCommerceCatalog(1, 100);
   const { formatNumber, formatRelativeTime } = useLocale();
 

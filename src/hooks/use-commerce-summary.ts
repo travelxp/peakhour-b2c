@@ -27,8 +27,6 @@ export interface CommerceSummary {
     /** Products with stock to sell, and products counted at none; absent on an older api. A product whose stock is not counted is in `inStock`. */
     inStock?: number;
     soldOut?: number;
-    /** The at-risk count one window ago by the same rule, or null when the api could not tell it honestly (never zero); absent on an older api. */
-    atRiskPrior?: { count: number; scanned: number; asOf: string; windowDays: number } | null;
   };
   assistedOrders: { revenueMinor: number; count: number };
   storefront: { impressions: number; clicks: number; addToCart: number };
@@ -46,16 +44,40 @@ export interface CommerceSummary {
 
 const SUMMARY_KEY = "commerce-summary";
 
-/** `w`: the page's window (its from and to), so the at-risk count and its change line follow the 7d/28d/90d picker. None: the api's default, the last 28 days. */
-export function useCommerceSummary(w?: { from: string; to: string }) {
+export function useCommerceSummary() {
   const store = useActiveStore();
   const { isAuthenticated, org } = useAuth();
   return useQuery<CommerceSummary>({
-    queryKey: [SUMMARY_KEY, org?._id ?? null, store.merchantId ?? null, w?.from ?? null, w?.to ?? null],
-    queryFn: () => api.get<CommerceSummary>(store.path(w ? `/v1/commerce/summary?from=${w.from}&to=${w.to}` : "/v1/commerce/summary")),
+    queryKey: [SUMMARY_KEY, org?._id ?? null, store.merchantId ?? null],
+    queryFn: () => api.get<CommerceSummary>(store.path("/v1/commerce/summary")),
     enabled: isAuthenticated && !!org?._id,
     staleTime: 5 * 60_000,
     // A missing store returns 4xx (NO_STORE_CONNECTED) — don't hammer it.
+    retry: false,
+  });
+}
+
+/** The at-risk count as it stood when the page's window opened, by the same 30-day definition as today's count; null when the api could not tell it honestly. */
+export interface AtRiskPrior {
+  count: number;
+  scanned: number;
+  asOf: string;
+  /** The window's length: "than 28 days ago". */
+  windowDays: number;
+}
+
+/**
+ * ★ITS OWN READ (`GET /v1/commerce/summary/prior`), not part of the summary: the tile draws its count from the summary at once and the change line fills in when this arrives.
+ * A failed read is an error here and the tile shows no line (never "0 more").
+ */
+export function useAtRiskPrior(w: { from: string; to: string }) {
+  const store = useActiveStore();
+  const { isAuthenticated, org } = useAuth();
+  return useQuery<AtRiskPrior | null>({
+    queryKey: [SUMMARY_KEY, "prior", org?._id ?? null, store.merchantId ?? null, w.from, w.to],
+    queryFn: () => api.get<AtRiskPrior | null>(store.path(`/v1/commerce/summary/prior?from=${w.from}&to=${w.to}`)),
+    enabled: isAuthenticated && !!org?._id,
+    staleTime: 5 * 60_000,
     retry: false,
   });
 }

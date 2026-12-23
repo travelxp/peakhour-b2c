@@ -13,6 +13,8 @@ const h = vi.hoisted(() => {
     ok,
     summary: {} as ReturnType<typeof ok>,
     summaryArgs: [] as unknown[],
+    priorArgs: [] as unknown[],
+    prior: {} as { isPending: boolean; isSuccess: boolean; isError: boolean; data?: unknown },
     win: { window: "28d", from: "2026-11-26", to: "2026-12-23", compareLabel: "vs prior 28 days" },
     sync: {} as ReturnType<typeof ok>,
     stores: {} as ReturnType<typeof ok>,
@@ -31,7 +33,7 @@ vi.mock("@/components/console/window-picker", () => ({ useWindow: () => h.win })
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (n: number) => `₹${n}` }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatRelativeTime: () => "just now" }) }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.parse("2026-12-23T10:00:00Z") }));
-vi.mock("@/hooks/use-commerce-summary", () => ({ useCommerceSummary: (w?: unknown) => (h.summaryArgs.push(w), h.summary) }));
+vi.mock("@/hooks/use-commerce-summary", () => ({ useCommerceSummary: (...args: unknown[]) => (h.summaryArgs.push(args), h.summary), useAtRiskPrior: (w: unknown) => (h.priorArgs.push(w), h.prior) }));
 vi.mock("@/hooks/use-commerce-console", () => ({
   useSalesWindow: () => ok({ ordersRead: false, current: null, prior: null, byOwner: null, window: {}, currency: "INR" }),
   useSyncStatus: () => h.sync,
@@ -49,13 +51,14 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: str
 
 const { CommerceHome } = await import("./commerce-home");
 
-const inventory = (over: Record<string, unknown> = {}) => ({ scanned: 142, healthy: 100, watchlist: 20, slow: 15, atRisk: 7, stockValueRetailMinor: 0, inStock: 138, soldOut: 4, atRiskPrior: { count: 3, scanned: 140, asOf: "2026-11-26T00:00:00.000Z", windowDays: 28 }, ...over });
+const inventory = (over: Record<string, unknown> = {}) => ({ scanned: 142, healthy: 100, watchlist: 20, slow: 15, atRisk: 7, stockValueRetailMinor: 0, inStock: 138, soldOut: 4, ...over });
 const summary = (inv: Record<string, unknown> = {}) =>
   ok({
     store: { platform: "shopify", currency: "INR" }, ordersConnected: true, inventory: inventory(inv), assistedOrders: { revenueMinor: 0, count: 0 },
     storefront: { impressions: 0, clicks: 0, addToCart: 0 }, pendingApprovals: 0,
     orderDerived: { switchingOn: false, windowDays: 30, gmvMinor: 0, orderCount: 0, aovMinor: 0 }, entitlements: { commerceAssistant: true },
   });
+const priorOk = (count: number, windowDays: number) => ({ isPending: false, isSuccess: true, isError: false, data: { count, scanned: 140, asOf: "2026-11-26T00:00:00.000Z", windowDays } });
 const store = (merchantId: string) => ({ merchantId, platform: "shopify", shopDomain: `${merchantId}.myshopify.com`, name: merchantId });
 
 let container: HTMLDivElement;
@@ -67,6 +70,8 @@ const synced = () => [...container.querySelectorAll('[data-slot="status-pill"]')
 beforeEach(() => {
   h.summary = summary();
   h.summaryArgs = [];
+  h.priorArgs = [];
+  h.prior = priorOk(3, 28);
   h.win = { window: "28d", from: "2026-11-26", to: "2026-12-23", compareLabel: "vs prior 28 days" };
   h.sync = ok({ syncedAt: "2026-12-23T09:40:00Z", failedAt: null, failReason: null });
   h.stores = ok([store("m1")]);
@@ -88,16 +93,48 @@ describe("Commerce home tiles and Stores card", () => {
     expect(t.querySelector('[data-tone="bad"]')).not.toBeNull();
   });
 
-  it("★the tile follows the page's window: the summary is asked for the picker's days, and the line names that length", async () => {
+  it("★ONE COUNT ON EVERY SCREEN: the tile's count is the summary's, the Stock page's, whatever the picker says; the summary is asked with no window", async () => {
+    const stockPageCount = 7; // the Stock page's own count, from the same scan (inventory counts.at_risk)
+    for (const [window, from, to] of [["7d", "2026-12-17", "2026-12-23"], ["28d", "2026-11-26", "2026-12-23"], ["90d", "2026-09-25", "2026-12-23"]] as const) {
+      h.win = { window, from, to, compareLabel: `vs prior ${window}` };
+      h.summary = summary({ atRisk: stockPageCount });
+      h.summaryArgs = [];
+      await show();
+      expect(tile("Products at risk of selling out")!.textContent).toContain(String(stockPageCount));
+      expect(h.summaryArgs.length).toBeGreaterThan(0);
+      expect(h.summaryArgs.every((args) => (args as unknown[]).length === 0)).toBe(true);
+    }
+  });
+
+  it("★the picker decides only the comparison: the prior is read for its days, and the line names that length", async () => {
     h.win = { window: "7d", from: "2026-12-17", to: "2026-12-23", compareLabel: "vs prior 7 days" };
-    h.summary = summary({ atRiskPrior: { count: 3, scanned: 140, asOf: "2026-12-17T00:00:00.000Z", windowDays: 7 } });
+    h.prior = priorOk(3, 7);
     await show();
-    expect(h.summaryArgs.every((x) => (x as { from: string; to: string }).from === "2026-12-17" && (x as { to: string }).to === "2026-12-23")).toBe(true);
+    expect(h.priorArgs.every((x) => (x as { from: string; to: string }).from === "2026-12-17" && (x as { to: string }).to === "2026-12-23")).toBe(true);
     expect(tile("Products at risk of selling out")!.textContent).toContain("▲ 4 more than 7 days ago");
+  });
+
+  it("★the count is drawn while the prior is still loading: no line, the line's height reserved", async () => {
+    h.prior = { isPending: true, isSuccess: false, isError: false };
+    await show();
+    const t = tile("Products at risk of selling out")!;
+    expect(t.textContent).toContain("7");
+    expect(t.querySelector("[data-tone]")).toBeNull();
+    expect(t.querySelector('[data-slot="tile-delta-pending"]')).not.toBeNull();
+  });
+
+  it("★a failed prior read is no line (never '0 more'), and the count stays", async () => {
+    h.prior = { isPending: false, isSuccess: false, isError: true };
+    await show();
+    const t = tile("Products at risk of selling out")!;
+    expect(t.textContent).toContain("7");
+    expect(t.querySelector("[data-tone]")).toBeNull();
+    expect(t.textContent).not.toMatch(/more|fewer|no change/);
   });
 
   it("fewer is good, and an unchanged count says so", async () => {
     h.summary = summary({ atRisk: 2 });
+    h.prior = priorOk(3, 28);
     await show();
     expect(tile("Products at risk of selling out")!.textContent).toContain("▼ 1 fewer than 28 days ago");
     expect(tile("Products at risk of selling out")!.querySelector('[data-tone="good"]')).not.toBeNull();
@@ -107,8 +144,8 @@ describe("Commerce home tiles and Stores card", () => {
   });
 
   it("★no prior from the api (it could not tell) is NO change line: not 'no change', not a count from zero", async () => {
-    for (const prior of [null, undefined]) {
-      h.summary = summary({ atRiskPrior: prior });
+    for (const data of [null, undefined]) {
+      h.prior = { isPending: false, isSuccess: true, isError: false, data };
       await show();
       const t = tile("Products at risk of selling out")!;
       expect(t.textContent).toContain("7");
