@@ -1,0 +1,236 @@
+/**
+ * Abandoned carts, the AC screens (owner approved 2026-12-23; Table Story test 2026-12-23: a checkout was left in Shopify and nothing showed in Peakhour).
+ * Shapes and words only, no React, so the rules are testable.
+ *
+ * ★ THREE STATES FOR EVERY FIELD THAT COMES FROM AN API LANE THAT MAY NOT BE DEPLOYED: `undefined` = an older api that does not send it (the part is HIDDEN),
+ * `null` = the api tried and could not read it (the part SAYS so, with Retry), a value = show it. A failed read is never shown as zero, never as "not seen", never as "no consent".
+ */
+
+export type FunnelReason = "no_phone" | "not_opted_in" | "opted_out" | "consent_read_failed" | "held_quiet_hours" | "over_cap" | "too_old" | "send_failed";
+
+export interface Funnel {
+  windowDays: number;
+  abandoned: number;
+  reminded: number;
+  orderedAfterReminder: number;
+  orderedWithoutReminder: number;
+  excluded: Partial<Record<FunnelReason, number>>;
+  valueLeft: Array<{ currency: string; minor: number }>;
+}
+
+export type ConsentField = "ok" | "refused";
+
+export interface CartTestStatus {
+  lastAt: string;
+  status: "sent" | "delivered" | "read" | "failed";
+  phoneMask: string;
+}
+
+export type DryVerdict = "remind_at" | "no_consent" | "no_phone" | "opted_out" | "quiet_hours" | "over_cap" | "too_old" | "ordered" | "not_due" | "consent_read_failed" | "off";
+
+export interface DryRunCheckout {
+  leftAt: string;
+  totalMinor: number;
+  currency: string;
+  phoneMask: string | null;
+  verdict: DryVerdict;
+  at: string | null;
+  firstTime: boolean | null;
+}
+
+export type DryRun = { checkouts: DryRunCheckout[] } | { checkouts: null; error: "STORE_READ_FAILED" };
+
+export interface CartButtonStatus {
+  enabled: boolean;
+  whatsappReady: boolean;
+  /** The storefront embed called the proxy in the last 7 days; null = unknown. */
+  embedSeen: boolean | null;
+  counts: { saved: number; ordered: number; newContacts: number; windowDays: number } | null;
+}
+
+/** What the api lanes AC-CONSENT, AC-FUNNEL, AC-TEST, AC-BUTTON add to the cart status. Every one is optional: absent = an older api. */
+export interface CartStatusExtras {
+  funnel?: Funnel | null;
+  shopifyOptIn?: { seen: boolean; lastAt: string | null } | null;
+  shopifyConsentField?: ConsentField | null;
+  test?: CartTestStatus | null;
+  profilePhoneMask?: string | null;
+  shopHandle?: string | null;
+  cartButton?: CartButtonStatus;
+}
+
+// -- the funnel ("Where your N checkouts went") -------------------------------------------------------------------------------------
+
+/** The bars in the drawn order. Plain words for the two reasons that are our own failures. */
+export const FUNNEL_ORDER: ReadonlyArray<{ key: "reminded" | "orderedWithoutReminder" | FunnelReason; label: string }> = [
+  { key: "reminded", label: "Reminded" },
+  { key: "orderedWithoutReminder", label: "Ordered before a reminder" },
+  { key: "not_opted_in", label: "No WhatsApp consent" },
+  { key: "no_phone", label: "No phone number" },
+  { key: "opted_out", label: "Shopper sent STOP" },
+  { key: "consent_read_failed", label: "Couldn't check WhatsApp consent" },
+  { key: "send_failed", label: "WhatsApp couldn't deliver" },
+  { key: "over_cap", label: "Over your message limit" },
+  { key: "held_quiet_hours", label: "Waiting for quiet hours to end" },
+  { key: "too_old", label: "Too late: reminders were off" },
+];
+
+export type FunnelView =
+  | { kind: "hidden" } // an older api: no card
+  | { kind: "unread" } // the api could not read the counts: "could not be read" + Retry
+  | { kind: "off" } // reminders are off: "Counts start when reminders are on"
+  | { kind: "rows"; rows: Array<{ key: string; label: string; count: number }>; total: number };
+
+/** ★ Only reasons with a count above zero get a bar. With reminders off the funnel is not filled (the run writes it), so the card says so instead of drawing zeros. */
+export function funnelView(funnel: Funnel | null | undefined, remindersOn: boolean): FunnelView {
+  if (funnel === undefined) return { kind: "hidden" };
+  if (!remindersOn) return { kind: "off" };
+  if (funnel === null) return { kind: "unread" };
+  const rows = FUNNEL_ORDER.map(({ key, label }) => ({ key, label, count: key === "reminded" ? funnel.reminded : key === "orderedWithoutReminder" ? funnel.orderedWithoutReminder : (funnel.excluded[key] ?? 0) })).filter((r) => r.count > 0);
+  return { kind: "rows", rows, total: funnel.abandoned };
+}
+
+// -- setup steps --------------------------------------------------------------------------------------------------------------------
+
+export type StepState = "done" | "todo" | "unknown";
+export type StepKey = "whatsapp" | "template" | "consent" | "test";
+export interface SetupStep {
+  key: StepKey;
+  title: string;
+  state: StepState;
+}
+
+type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"]; test?: CartStatusExtras["test"] };
+
+/** Step 3 is done when Shopify's consent has been seen; "Not seen yet" when false; "Could not check" when the read failed. ★ A null read is never "done" and never "not seen". */
+export function consentStepState(o: CartStatusExtras["shopifyOptIn"]): StepState | null {
+  if (o === undefined) return null;
+  if (o === null) return "unknown";
+  return o.seen ? "done" : "todo";
+}
+
+export const CONSENT_STEP_WORDS: Record<StepState, string> = { done: "Done", todo: "Not seen yet", unknown: "Could not check" };
+
+/** The steps a store can see: a step an older api cannot answer is left out (and the "N of M" follows). */
+export function setupSteps(r: StepInput): SetupStep[] {
+  const steps: SetupStep[] = [
+    { key: "whatsapp", title: "Connect WhatsApp", state: r.ready === "unknown" ? "unknown" : r.ready === "no_whatsapp" ? "todo" : "done" },
+    { key: "template", title: "Reminder message approved by Meta", state: r.ready === "unknown" ? "unknown" : r.ready === "ready" ? "done" : "todo" },
+  ];
+  const consent = consentStepState(r.shopifyOptIn);
+  if (consent) steps.push({ key: "consent", title: "Ask shoppers for WhatsApp consent at checkout", state: consent });
+  if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: r.test && r.test.status !== "failed" ? "done" : "todo" });
+  return steps;
+}
+
+export function setupSummary(steps: SetupStep[]): { done: number; total: number; complete: boolean } {
+  const done = steps.filter((s) => s.state === "done").length;
+  return { done, total: steps.length, complete: done === steps.length };
+}
+
+/** The sentence after "Setup: 3 of 4 done." in the banner (the drawn one when consent is the open step). */
+export function setupBannerSentence(steps: SetupStep[], consentField?: ConsentField | null): string {
+  const open = steps.find((s) => s.state !== "done");
+  if (open?.key === "consent") return open.state === "unknown" ? "We could not check whether Shopify has sent any shopper's WhatsApp consent." : "Shopify has not sent us any shopper's WhatsApp consent yet, so first-time shoppers' checkouts can't get a reminder.";
+  if (open?.state === "unknown") return `We could not check: ${open.title.charAt(0).toLowerCase()}${open.title.slice(1)}.`;
+  return open ? `Next: ${open.title.charAt(0).toLowerCase()}${open.title.slice(1)}.` : consentField === "refused" ? CONSENT_REFUSED_LINE : "";
+}
+
+/** Shown on Set up when the api found Shopify refusing to share the WhatsApp consent field with Peakhour (copy decided by the build lane, for review). */
+export const CONSENT_REFUSED_LINE = "Shopify is not sharing WhatsApp consent with Peakhour yet, so shoppers who agree at checkout may not be able to get a reminder.";
+
+// -- Shopify links ------------------------------------------------------------------------------------------------------------------
+
+/** Links into the store's own Shopify admin, from the shop handle. null handle = no link: the page shows the click path only. */
+export function shopifyLinks(handle: string | null | undefined): { checkout: string; embeds: string } | null {
+  if (!handle || !/^[a-z0-9][a-z0-9-]*$/i.test(handle)) return null;
+  const base = `https://admin.shopify.com/store/${handle}`;
+  return { checkout: `${base}/settings/checkout`, embeds: `${base}/themes/current/editor?context=apps` };
+}
+
+// -- the test send -------------------------------------------------------------------------------------------------------------------
+
+export const TEST_PROFILE_HREF = "/dashboard/settings";
+
+/** What a failed test says, from the api's code. NO_PROFILE_PHONE is the one with a link (to the profile settings page). */
+export function testErrorWords(code: string | undefined): { text: string; profileLink: boolean } {
+  switch (code) {
+    case "NO_PROFILE_PHONE":
+      return { text: "Your profile has no phone number, so there is nowhere to send the test. Add it in your profile settings.", profileLink: true };
+    case "NOT_READY":
+      return { text: "Reminders can't be sent yet: connect WhatsApp and wait for Meta to approve the reminder message.", profileLink: false };
+    case "STOPPED":
+      return { text: "Your emergency stop is on, so nothing is sent. Turn it off in Autopilot first.", profileLink: false };
+    case "SEND_FAILED":
+      return { text: "WhatsApp couldn't deliver the test. Nothing was charged. Try again.", profileLink: false };
+    default:
+      return { text: "We could not send the test. Nothing was charged. Try again.", profileLink: false };
+  }
+}
+
+export const TEST_STATUS_WORDS: Record<CartTestStatus["status"], string> = { sent: "Sent", delivered: "Delivered", read: "Delivered and read", failed: "WhatsApp couldn't deliver it" };
+
+/** "A test is one marketing message, billed by Meta..." The fee figure is only drawn for rupees (the drawn "about ₹1"): no rate is known for another currency, so it is left out, never converted. */
+export function testFeeLine(currency: string | null | undefined): string {
+  return `A test is one marketing message${currency === "INR" ? ": about ₹1" : ""}, billed by Meta to your WhatsApp account. No Peaks are used.`;
+}
+
+// -- the dry run ---------------------------------------------------------------------------------------------------------------------
+
+/** One row's verdict as "what Peakhour would do" and why, in the drawn words. `fmt` formats a moment in the business's zone. */
+export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTime">, fmt: (iso: string) => string): { what: string; why: string } {
+  const when = c.at ? fmt(c.at) : "";
+  switch (c.verdict) {
+    case "remind_at":
+      return { what: when ? `Remind at ${when}` : "Will be reminded", why: c.firstTime === false ? "agreed at an earlier checkout" : "" };
+    case "no_consent":
+      return { what: "No reminder", why: c.firstTime ? "first-time shopper, no WhatsApp consent" : "no WhatsApp consent" };
+    case "no_phone":
+      return { what: "No reminder", why: "no phone number on the checkout" };
+    case "quiet_hours":
+      return { what: when ? `Waits until ${when}` : "Waits", why: "quiet hours" };
+    case "opted_out":
+      return { what: "Never", why: "shopper sent STOP" };
+    case "ordered":
+      return { what: "Nothing to do", why: "ordered" };
+    case "over_cap":
+      return { what: "No reminder", why: "over your message limit" };
+    case "too_old":
+      return { what: "No reminder", why: "left too long ago" };
+    case "not_due":
+      return { what: "Not due yet", why: when ? `first reminder at ${when}` : "" };
+    case "consent_read_failed":
+      return { what: "Could not check", why: "couldn't check WhatsApp consent" };
+    case "off":
+      return { what: "Reminders are off", why: "switch them on to send" };
+  }
+}
+
+// -- the cart button -----------------------------------------------------------------------------------------------------------------
+
+/** The cart code in the preview is a sample, never a real one: the store's initials and a fixed tail. */
+export function sampleCartCode(storeName: string | null | undefined): string {
+  const initials = (storeName ?? "").split(/\s+/).filter(Boolean).map((w) => w[0]!.toUpperCase()).join("").slice(0, 2);
+  return `${initials || "AB"}-8K2Q`;
+}
+
+export function embedSeenWords(seen: boolean | null): string {
+  return seen === null ? "Could not check whether the button is on your store." : seen ? "Seen on your store in the last 7 days." : "Not seen on your store yet.";
+}
+
+/** The setup row in Reminder settings: "Setup 3 of 4 done: WhatsApp consent at checkout not seen yet." The first open step, named. */
+export function setupRowWords(steps: SetupStep[]): string {
+  const { done, total } = setupSummary(steps);
+  const open = steps.find((s) => s.state !== "done");
+  const what = !open
+    ? ""
+    : open.key === "consent"
+      ? `WhatsApp consent at checkout ${open.state === "unknown" ? "could not be checked" : "not seen yet"}`
+      : `${open.title.charAt(0).toLowerCase()}${open.title.slice(1)} ${open.state === "unknown" ? "could not be checked" : "not done yet"}`;
+  return `Setup ${done} of ${total} done${what ? `: ${what}` : ""}.`;
+}
+
+/** The button row in Reminder settings. */
+export function buttonRowWords(b: CartButtonStatus): { text: string; action: string } {
+  return b.enabled ? { text: "On, in the cart page and cart drawer.", action: "Change" } : { text: "Off until you turn it on.", action: "Set it up" };
+}

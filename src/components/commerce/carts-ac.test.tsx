@@ -1,0 +1,121 @@
+import { describe, it, expect, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { WaOverview } from "@/lib/wa-marketing";
+import type { CartStatusExtras } from "@/lib/carts-ac";
+
+// Pure views: the hook module is replaced so nothing here reaches the api. ★ Every field has three outcomes (absent / null / value); these tests pin each.
+const mutate = vi.fn();
+const dry = vi.hoisted(() => ({ value: { isPending: true } as Record<string, unknown> }));
+vi.mock("@/hooks/use-wa-marketing", () => ({
+  useSaveWaSettings: () => ({ mutate, isPending: false, isError: false, error: null }),
+  useSendCartTest: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false, error: null }),
+  useCartDryRun: () => dry.value,
+  useCartPreview: () => ({ isPending: true }),
+  useCartOptions: () => ({ isPending: true }),
+  useWaOverview: () => ({}),
+}));
+vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: { name: "Table Story", currency: "INR" } }) }));
+vi.mock("@/hooks/use-locale", () => ({
+  useLocale: () => ({ formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-US", o).format(n), formatDateTime: (d: string | Date) => String(d) }),
+}));
+vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
+
+const { FunnelCard, DryRunTable } = await import("./carts-ac-parts");
+const { SetupView } = await import("./carts-setup");
+const { ButtonView } = await import("./carts-button");
+
+const funnel = { windowDays: 28, abandoned: 1140, reminded: 386, orderedAfterReminder: 29, orderedWithoutReminder: 162, excluded: { not_opted_in: 402, no_phone: 151, send_failed: 3 }, valueLeft: [{ currency: "INR", minor: 41000000 }] };
+const data = (extras: CartStatusExtras, ready = "ready"): WaOverview => ({
+  supported: true,
+  stopped: false,
+  settings: { cartRecovery: { enabled: true, delayMinutes: 60, secondReminder: true }, broadcasts: { enabled: false }, frequencyCap: { max: 1, perDays: 3 } },
+  recovery: { ready: ready as never, counts: { watching: 0, reminded: 0, recovered: 0 }, recoveredRevenue: [], windowDays: 28, ...extras },
+  ratesAsOf: "2026-12-23",
+  currency: "INR",
+});
+
+describe("FunnelCard", () => {
+  it("draws the bars in order with plain failure labels and the value left", () => {
+    const out = renderToStaticMarkup(<FunnelCard extras={{ funnel }} remindersOn onRetry={() => {}} />);
+    expect(out).toContain("Where your 1,140 checkouts went");
+    expect(out.indexOf("Reminded")).toBeLessThan(out.indexOf("Ordered before a reminder"));
+    expect(out.indexOf("No WhatsApp consent")).toBeLessThan(out.indexOf("No phone number"));
+    expect(out).toContain("WhatsApp couldn&#x27;t deliver");
+    expect(out).not.toContain("Shopper sent STOP"); // no count, no bar
+    expect(out).toContain("is still in carts that got no reminder");
+  });
+  it("older api (absent): no card at all", () => {
+    expect(renderToStaticMarkup(<FunnelCard extras={{}} remindersOn onRetry={() => {}} />)).toBe("");
+  });
+  it("null: says it could not be read with Try again, and shows no counts or zeros", () => {
+    const out = renderToStaticMarkup(<FunnelCard extras={{ funnel: null }} remindersOn onRetry={() => {}} />);
+    expect(out).toContain("Try again");
+    expect(out).not.toMatch(/>0</);
+  });
+  it("reminders off: counts start when reminders are on, no bars", () => {
+    const out = renderToStaticMarkup(<FunnelCard extras={{ funnel }} remindersOn={false} onRetry={() => {}} />);
+    expect(out).toContain("Counts start when reminders are on");
+    expect(out).not.toContain("Reminded");
+  });
+});
+
+describe("SetupView", () => {
+  const optIn = (v: CartStatusExtras["shopifyOptIn"]) => renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: v, shopHandle: "table-story", test: null })} onRecheck={() => {}} />);
+  it("step 3: Not seen yet for false, Done when seen, Could not check for null (never Done, never Not seen)", () => {
+    expect(optIn({ seen: false, lastAt: null })).toContain("Not seen yet");
+    expect(optIn({ seen: true, lastAt: "2026-12-20T00:00:00Z" })).not.toContain("Not seen yet");
+    const nul = optIn(null);
+    expect(nul).toContain("Could not check");
+    expect(nul).not.toContain("Not seen yet");
+    expect(nul).toMatch(/data-step="3" data-state="unknown"/);
+  });
+  it("links into the store's Shopify admin from the handle, and shows only the click path when the handle is null", () => {
+    expect(optIn({ seen: false, lastAt: null })).toContain("https://admin.shopify.com/store/table-story/settings/checkout");
+    const out = renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: { seen: false, lastAt: null }, shopHandle: null })} onRecheck={() => {}} />);
+    expect(out).not.toContain("admin.shopify.com");
+    expect(out).toContain("Marketing opt-in");
+  });
+  it("warns when Shopify refuses to share the consent field", () => {
+    expect(renderToStaticMarkup(<SetupView data={data({ shopifyConsentField: "refused" })} onRecheck={() => {}} />)).toContain("data-consent-refused");
+    expect(renderToStaticMarkup(<SetupView data={data({ shopifyConsentField: "ok" })} onRecheck={() => {}} />)).not.toContain("data-consent-refused");
+  });
+  it("older api: the steps it cannot answer are not drawn", () => {
+    const out = renderToStaticMarkup(<SetupView data={data({})} onRecheck={() => {}} />);
+    expect(out).not.toContain('data-step="3"');
+    expect(out).not.toContain('data-step="4"');
+  });
+});
+
+describe("DryRunTable", () => {
+  const rows = Array.from({ length: 8 }, (_, i) => ({ leftAt: `2026-12-2${i}T10:00:00Z`, totalMinor: 590000, currency: "INR", phoneMask: i === 1 ? null : "•••4821", verdict: "no_consent" as const, at: null, firstTime: true }));
+  it("shows the first 6 of the rows, a masked phone or none, and the drawn closing line", () => {
+    const out = renderToStaticMarkup(<DryRunTable rows={rows} all={false} onAll={() => {}} formatNumber={(n, o) => new Intl.NumberFormat("en-US", o).format(n)} fmt={(s) => s} />);
+    expect(out).toContain("Showing 6 of 8. Same rules as the real reminders, read from Shopify now.");
+    expect(out).toContain("none");
+    expect(out).toContain("first-time shopper, no WhatsApp consent");
+  });
+});
+
+describe("ButtonView", () => {
+  const btn = (b: CartStatusExtras["cartButton"]) => renderToStaticMarkup(<ButtonView data={data({ cartButton: b, shopHandle: "table-story" })} onRetry={() => {}} />);
+  it("older api: says it is not available, no switch", () => {
+    const out = btn(undefined);
+    expect(out).toContain("not available from this version");
+    expect(out).not.toContain("cb-enabled");
+  });
+  it("draws the preview from the store's name and sample items, tiles from the counts, and the theme editor link", () => {
+    const out = btn({ enabled: true, whatsappReady: true, embedSeen: true, counts: { saved: 64, ordered: 23, newContacts: 58, windowDays: 28 } });
+    expect(out).toContain("Hi Table Story, please send my cart here.");
+    expect(out).toContain("(cart TS-8K2Q)");
+    expect(out).toContain("last 28 days");
+    expect(out).toContain(">64<");
+    expect(out).toContain("themes/current/editor");
+    expect(out).toContain("Seen on your store in the last 7 days.");
+  });
+  it("null counts: could not be read with Try again, never 0 tiles", () => {
+    const out = btn({ enabled: false, whatsappReady: true, embedSeen: null, counts: null });
+    expect(out).toContain("Try again");
+    expect(out).not.toContain("Carts saved on WhatsApp");
+    expect(out).toContain("Could not check whether the button is on your store.");
+  });
+});

@@ -18,6 +18,8 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
   usePreviewBroadcast: () => ({}),
   useWaProducts: () => ({}),
   useWaTemplates: () => ({}),
+  useSendCartTest: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false, error: null }),
+  useCartDryRun: () => ({ isPending: true }),
 }));
 // The cart reminders view reads the window and the weekly detail; here the detail is "still loading" so the static markup holds only what this test is about.
 vi.mock("@/hooks/use-commerce-console", () => ({
@@ -253,7 +255,7 @@ describe("Win back carts", () => {
     };
     const out = renderToStaticMarkup(<WinBackView data={overview()} />);
     detailState.value = { isPending: true, isError: false, data: undefined };
-    expect(out).toContain("Carts recovered");
+    expect(out).toContain("Orders after a reminder");
     expect(out).toContain("1,499.00");
     expect(out).toContain("Evening reminders are read more.");
     expect(out).toContain("billed by Meta");

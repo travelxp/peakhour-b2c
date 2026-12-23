@@ -10,7 +10,9 @@ import { numberFormatter } from "./number-format";
 import { dayInZone } from "@/lib/orders-window";
 
 import { formatInBusinessZone } from "@/lib/zoned-format";
-export type Ready = "ready" | "no_whatsapp" | "template_not_approved" | "no_template";
+import type { CartStatusExtras } from "@/lib/carts-ac";
+/** "unknown": the api could not read WhatsApp or the template (AC contract 2026-12-23); the page says it could not check, never "not connected". */
+export type Ready = "ready" | "no_whatsapp" | "template_not_approved" | "no_template" | "unknown";
 
 export interface WaSettings {
   cartRecovery: {
@@ -25,6 +27,8 @@ export interface WaSettings {
     enabledAt?: string | null;
   };
   broadcasts: { enabled: boolean };
+  /** AC-BUTTON: the "Get my cart on WhatsApp" button. Only written (PATCH); read it from `recovery.cartButton`. */
+  cartButton?: { enabled: boolean };
   frequencyCap: { max: number; perDays: number };
 }
 
@@ -37,7 +41,7 @@ export interface WaOverview {
     counts: { watching: number; reminded: number; recovered: number };
     recoveredRevenue: Array<{ currency: string; minor: number }>;
     windowDays: number;
-  };
+  } & CartStatusExtras;
   ratesAsOf: string;
   /** The store's own currency (orders are in it), or null. */
   currency: string | null;
@@ -183,6 +187,7 @@ export function readinessCopy(ready: Ready, stopped: boolean): { tone: "info" | 
   if (stopped) return { tone: "warning", heading: "Your emergency stop is on", body: "Nothing is sent while it is on. Turn it off in Autopilot when you want messages to go out again." };
   switch (ready) {
     case "ready":
+    case "unknown":
       return null;
     case "no_whatsapp":
       return { tone: "warning", heading: "Connect WhatsApp first", body: "Messages are sent from your own WhatsApp Business number. Connect it, then come back here." };

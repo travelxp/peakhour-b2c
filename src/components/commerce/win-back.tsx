@@ -22,6 +22,8 @@ import { useCartOptions, useSaveWaSettings, useWaOverview } from "@/hooks/use-wa
 import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, safeZone, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { rateOf } from "@/lib/commerce-console";
 import { useLocale } from "@/hooks/use-locale";
+import { FunnelCard, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
+import { buttonRowWords, setupBannerSentence, setupRowWords, setupSteps, setupSummary, type CartStatusExtras } from "@/lib/carts-ac";
 
 const DELAYS = [30, 60, 120, 360, 1440];
 /** Quiet hours start (the hour reminders stop) and end (the hour they start again): the choices. The api accepts any whole hours from 8 am to 10 pm with 2 open; a saved value outside these is kept in the list. */
@@ -53,7 +55,8 @@ function CartsBody() {
 export function WinBackView({ data }: { data: WaOverview }) {
   const save = useSaveWaSettings();
   const options = useCartOptions();
-  const { formatDate } = useLocale();
+  const overview = useWaOverview();
+  const { formatDate, formatDateTime } = useLocale();
   const w = useWindow();
   const c = data.settings.cartRecovery;
   const f = data.settings.frequencyCap;
@@ -69,6 +72,10 @@ export function WinBackView({ data }: { data: WaOverview }) {
   const [confirmOff, setConfirmOff] = useState(false);
 
   const banner = readinessCopy(data.recovery.ready, data.stopped);
+  const extras: CartStatusExtras = data.recovery;
+  const steps = setupSteps({ ready: data.recovery.ready, shopifyOptIn: extras.shopifyOptIn, test: extras.test });
+  const summary = setupSummary(steps);
+  const button = extras.cartButton;
   const delays = withCurrent(DELAYS, delay);
 
   function commit() {
@@ -99,7 +106,14 @@ export function WinBackView({ data }: { data: WaOverview }) {
           <p className="mt-1 text-sm text-muted-foreground">{banner.body}</p>
         </div>
       )}
-      <CartTiles second={c.secondReminder} />
+      <CartTiles extras={extras} />
+      {steps.length > 0 && !summary.complete && (
+        <div role="status" data-setup-banner className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-4 text-sm">
+          <span><b>Setup: {summary.done} of {summary.total} done.</b> {setupBannerSentence(steps, extras.shopifyConsentField)}</span>
+          <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/carts/setup">Finish setup</Link></Button>
+        </div>
+      )}
+      <FunnelCard extras={extras} remindersOn={c.enabled} onRetry={() => void overview.refetch()} />
       <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
         <WeeklyRecovered />
       </section>
@@ -216,6 +230,19 @@ export function WinBackView({ data }: { data: WaOverview }) {
             <Input id="wb-days" className="w-28" inputMode="numeric" value={days} disabled={save.isPending} onChange={(e) => { touch(); setDays(e.target.value); }} />
           </div>
         </div>
+        {steps.length > 0 && !summary.complete && (
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm" data-setup-row>
+            <span><b>Setup</b> {setupRowWords(steps).replace(/^Setup /, "")}</span>
+            <Link className="underline" href="/dashboard/commerce/carts/setup">See steps</Link>
+          </div>
+        )}
+        {button && (
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm" data-button-row>
+            <span><b>Get my cart on WhatsApp button</b> {buttonRowWords(button).text}</span>
+            <Link className="underline" href="/dashboard/commerce/carts/button">{buttonRowWords(button).action}</Link>
+          </div>
+        )}
+        {extras.test && <p className="text-micro text-muted-foreground" data-last-test>Last test: {lastTestWords(extras.test, formatDateTime)}</p>}
         <div className="flex flex-col gap-1.5">
           <h3 className="text-sm font-semibold">The message</h3>
           <CartMessagePreview />
@@ -228,6 +255,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
           <Button onClick={onSave} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</Button>
           <span className="text-micro text-muted-foreground">Turning reminders off asks first and stops messages that are already waiting.</span>
         </div>
+        <TestSender extras={extras} currency={data.currency} />
       </section>
       <ConfirmAction
         open={confirmOff}
@@ -251,7 +279,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
 }
 
 /** The four tiles in the page's window, each against the window before. A change is left out, with the reason, where the window before is not wholly in the 60 days cart records are kept. */
-function CartTiles({ second }: { second: boolean }) {
+function CartTiles({ extras }: { extras: CartStatusExtras }) {
   const w = useWindow();
   const q = useCartsDetail(w);
   const { formatNumber } = useLocale();
@@ -272,14 +300,17 @@ function CartTiles({ second }: { second: boolean }) {
   return (
     <>
       <TileGrid>
-        <Tile label="Carts watched" value={formatNumber(cur.watched)} delta={delta(cur.watched, prior.watched)} source="left with a phone number and consent" />
-        <Tile label="Reminders sent" value={formatNumber(cur.reminded)} delta={delta(cur.reminded, prior.reminded)} source={`up to ${second ? 2 : 1} per cart`} />
-        <Tile label="Carts recovered" value={formatNumber(cur.recovered)} delta={recoveredDelta} source={`${rateOf(cur.recovered, cur.watched)} of carts · ordered after a reminder`} />
+        {/* ★ AC (owner 2026-12-23): the first two tiles come from the funnel (every checkout Shopify reports). absent = an older api: they are left out; null = could not be read, said in words, never 0. */}
+        {extras.funnel === null && <Tile label="Checkouts left" na="Could not be read" source="every abandoned checkout Shopify reports" />}
+        {extras.funnel && <Tile label="Checkouts left" value={formatNumber(extras.funnel.abandoned)} source="every abandoned checkout Shopify reports" />}
+        {extras.funnel === null && <Tile label="Could get a reminder" na="Could not be read" source="had a phone and WhatsApp consent" />}
+        {extras.funnel && <Tile label="Could get a reminder" value={formatNumber(extras.funnel.reminded)} source={`${extras.funnel.abandoned > 0 ? rateOf(extras.funnel.reminded, extras.funnel.abandoned) + " of checkouts · " : ""}had a phone and WhatsApp consent`} />}
+        <Tile label="Orders after a reminder" value={formatNumber(cur.recovered)} delta={recoveredDelta} source={`${rateOf(cur.recovered, cur.reminded)} of reminded · checkout completed after a reminder`} />
         <Tile
-          label="Recovered sales"
+          label="Sales after a reminder"
           value={cur.recoveredByCurrency.length === 0 ? "None yet" : cur.recoveredByCurrency.map((x) => moneyMinor(x.minor, x.currency, formatNumber)).join(" + ")}
           delta={sameMoney ? delta(salesNow.minor, salesBefore.minor) : undefined}
-          source="counted in store sales, not Growth"
+          source="some would have come back anyway"
         />
       </TileGrid>
       {d.partial ? (

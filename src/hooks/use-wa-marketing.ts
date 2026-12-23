@@ -4,6 +4,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
+import type { DryRun } from "@/lib/carts-ac";
 import type { Audience, Broadcast, CartOptions, CartPage, CartPreview, Preview, WaOverview, WaSettings, WaTemplate } from "@/lib/wa-marketing";
 
 /**
@@ -103,11 +104,14 @@ export interface BroadcastDraft {
   offerCampaignId?: string;
 }
 
+/** A PATCH holds only what changed, so each group may be partial (the api merges it). */
+export type WaSettingsPatch = { cartRecovery?: Partial<WaSettings["cartRecovery"]>; broadcasts?: Partial<WaSettings["broadcasts"]>; cartButton?: { enabled: boolean }; frequencyCap?: Partial<WaSettings["frequencyCap"]> };
+
 export function useSaveWaSettings() {
   const qc = useQueryClient();
   const { store } = useScope();
   return useMutation({
-    mutationFn: (patch: Partial<WaSettings>) => api.patch<{ settings: WaSettings }>(store.path(`${BASE}/settings`), patch),
+    mutationFn: (patch: WaSettingsPatch) => api.patch<{ settings: WaSettings }>(store.path(`${BASE}/settings`), patch),
     onSuccess: () => void qc.invalidateQueries({ queryKey: [WA_KEY] }),
   });
 }
@@ -138,5 +142,25 @@ export function useCancelBroadcast() {
   return useMutation({
     mutationFn: (id: string) => api.post<{ cancelled: boolean }>(store.path(`${BASE}/broadcasts/${id}/cancel`)),
     onSuccess: () => void qc.invalidateQueries({ queryKey: [WA_KEY] }),
+  });
+}
+
+/**
+ * AC-TEST: the last 20 Shopify checkouts and what Peakhour would do with each. Read-only: nothing is written, nothing is sent. Not refetched on focus: it is a read of Shopify.
+ * An older api answers 404; the card then says it could not be read (with Retry).
+ */
+export function useCartDryRun(active: boolean) {
+  const { store, enabled, key } = useScope();
+  return useQuery<DryRun>({ queryKey: [WA_KEY, "cart-dry-run", ...key], queryFn: () => api.get<DryRun>(store.path(`${BASE}/carts/dry-run`)), enabled: enabled && active, retry: false, refetchOnWindowFocus: false });
+}
+
+/** AC-TEST: sends the approved cart message to the signed-in person's own phone (the api reads it from their profile; no number is sent from here). Asks nothing first. */
+export function useSendCartTest() {
+  const qc = useQueryClient();
+  const { store } = useScope();
+  return useMutation({
+    mutationFn: () => api.post<{ sentAt: string; status: "sent" }>(store.path(`${BASE}/carts/test`)),
+    // the status carries the last test: refetch it so "Sent at ... to •••" and step 4 follow
+    onSuccess: () => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview"] }),
   });
 }

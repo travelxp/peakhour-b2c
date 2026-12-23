@@ -1,0 +1,163 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
+import { useLocale } from "@/hooks/use-locale";
+import { ApiError } from "@/lib/api";
+import { TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { moneyMinor } from "@/lib/wa-marketing";
+import { cn } from "@/lib/utils";
+
+/**
+ * The parts of the AC screens that appear on more than one page (owner approved 2026-12-23): the funnel card, the test send, the dry run.
+ * ★ Every read here has three outcomes: absent (an older api: the part is hidden), null / failed (it says it could not be read, with Retry), a value.
+ */
+
+/** "Where your N checkouts went": one bar per reason that has a count, in the drawn order. */
+export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatusExtras; remindersOn: boolean; onRetry: () => void }) {
+  const { formatNumber } = useLocale();
+  const view = funnelView(extras.funnel, remindersOn);
+  if (view.kind === "hidden") return null;
+  const f = extras.funnel;
+  const days = f?.windowDays;
+  const noConsent = f?.excluded?.not_opted_in ?? 0;
+  const left = (f?.valueLeft ?? []).map((v) => moneyMinor(v.minor, v.currency, formatNumber)).join(" + ");
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" data-funnel={view.kind}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-[0.9375rem] font-semibold">{view.kind === "rows" ? `Where your ${formatNumber(view.total)} checkouts went` : "Where your checkouts went"}</h2>
+        {view.kind === "rows" && days ? <span className="text-micro text-muted-foreground">last {days} days · one reason per checkout</span> : null}
+      </div>
+      {view.kind === "unread" ? (
+        <ErrorState what="where your checkouts went" reason="Nothing was changed." onRetry={onRetry} />
+      ) : view.kind === "off" ? (
+        <p className="text-sm text-muted-foreground" data-funnel-off>Counts start when reminders are on.</p>
+      ) : view.rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No checkout was left in the last {days} days.</p>
+      ) : (
+        <>
+          <ul className="flex flex-col gap-1.5" aria-label="Checkouts by what happened to them">
+            {view.rows.map((r) => (
+              <li key={r.key} className="grid grid-cols-[8.5rem_minmax(0,1fr)_auto] items-center gap-2 text-sm sm:grid-cols-[13.75rem_minmax(0,1fr)_auto]">
+                <span>{r.label}</span>
+                <span className="h-2.5 rounded-full bg-muted" aria-hidden>
+                  <span className="block h-full rounded-full bg-primary" style={{ width: `${Math.max(2, Math.min(100, (r.count / Math.max(view.total, 1)) * 100))}%` }} />
+                </span>
+                <span className="tabular-nums font-medium">{formatNumber(r.count)}</span>
+              </li>
+            ))}
+          </ul>
+          {(noConsent > 0 || left) && (
+            <p className="text-micro text-muted-foreground">
+              {noConsent > 0 && (
+                <>
+                  Most &ldquo;No WhatsApp consent&rdquo; checkouts are first-time shoppers: Shopify saves the WhatsApp box only when a shopper pays. The{" "}
+                  <Link className="underline" href="/dashboard/commerce/carts/button">Get my cart on WhatsApp button</Link> reaches them before checkout.{" "}
+                </>
+              )}
+              {left && `${left} is still in carts that got no reminder.`}
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** "Send a test to my number": asks nothing first (the fee line sits beside it) and shows the result in place. */
+export function TestSender({ extras, currency, label = "Send a test to my number" }: { extras: CartStatusExtras; currency: string | null; label?: string }) {
+  const send = useSendCartTest();
+  const { formatDateTime } = useLocale();
+  // absent = an older api with no test route: no button
+  if (extras.test === undefined && extras.profilePhoneMask === undefined) return null;
+  const err = send.error instanceof ApiError ? testErrorWords(send.error.code) : send.isError ? testErrorWords(undefined) : null;
+  const mask = extras.profilePhoneMask ?? extras.test?.phoneMask ?? null;
+  return (
+    <div className="flex flex-col gap-1" data-test-sender>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : label}</Button>
+        <span className="text-micro text-muted-foreground">{testFeeLine(currency)}</span>
+      </div>
+      {send.isSuccess && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
+      {err && (
+        <p role="alert" className="text-sm text-destructive">
+          {err.text} {err.profileLink && <Link className="underline" href={TEST_PROFILE_HREF}>Open profile settings</Link>}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The last test, as the status holds it: "Sent at 3:42 pm to +91 ••••• •2345. Delivered and read." */
+export function lastTestWords(t: NonNullable<CartStatusExtras["test"]>, formatDateTime: (iso: string) => string): string {
+  return `Sent at ${formatDateTime(t.lastAt)} to ${t.phoneMask}. ${TEST_STATUS_WORDS[t.status]}.`;
+}
+
+/** "What would happen to your last 20 checkouts": read-only, the same gate as the real run. 6 rows first, the rest on request. A failed read says so. */
+export function DryRunCard() {
+  const q = useCartDryRun(true);
+  const { formatNumber, formatDateTime } = useLocale();
+  const [all, setAll] = useState(false);
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" data-dry-run>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-[0.9375rem] font-semibold">What would happen to your last 20 checkouts</h2>
+        <span className="text-micro text-muted-foreground">nothing is sent from here</span>
+      </div>
+      {q.isPending ? (
+        <LoadingState shape="table" label="Reading your last checkouts" />
+      ) : q.isError || !q.data || q.data.checkouts === null ? (
+        <ErrorState what="your last checkouts" reason="Nothing was sent." onRetry={() => void q.refetch()} />
+      ) : q.data.checkouts.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No checkout was left recently.</p>
+      ) : (
+        <DryRunTable rows={q.data.checkouts} all={all} onAll={() => setAll(true)} formatNumber={formatNumber} fmt={formatDateTime} />
+      )}
+    </section>
+  );
+}
+
+const FIRST = 6;
+
+/** A table on a wide screen, one stacked block per checkout on a phone (the prototype's `.stack`). */
+export function DryRunTable({ rows, all, onAll, formatNumber, fmt }: { rows: DryRunCheckout[]; all: boolean; onAll: () => void; formatNumber: (n: number, o?: Intl.NumberFormatOptions) => string; fmt: (iso: string) => string }) {
+  const shown = all ? rows : rows.slice(0, FIRST);
+  return (
+    <>
+      <table className="w-full text-sm">
+        <caption className="sr-only">What Peakhour would do with each of your last checkouts</caption>
+        <thead className="max-sm:sr-only">
+          <tr className="border-b text-left text-muted-foreground">
+            <th scope="col" className="py-1.5 pr-3 font-medium">Left</th>
+            <th scope="col" className="py-1.5 pr-3 font-medium">Cart</th>
+            <th scope="col" className="py-1.5 pr-3 font-medium">Phone</th>
+            <th scope="col" className="py-1.5 font-medium">What Peakhour would do</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((c, i) => {
+            const w = dryRunWords(c, fmt);
+            return (
+              <tr key={`${c.leftAt}-${i}`} className="border-b last:border-0 max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:py-2">
+                <td className="py-1.5 pr-3 max-sm:py-0">{fmt(c.leftAt)}</td>
+                <td className="py-1.5 pr-3 tabular-nums max-sm:py-0 max-sm:text-right">{moneyMinor(c.totalMinor, c.currency, formatNumber)}</td>
+                <td className="py-1.5 pr-3 max-sm:py-0">{c.phoneMask ?? "none"}</td>
+                <td className={cn("py-1.5 max-sm:col-span-2 max-sm:py-0")}>
+                  <span className="font-medium">{w.what}</span>
+                  {w.why && <span className="block text-micro text-muted-foreground">{w.why}</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="text-micro text-muted-foreground">
+        Showing {shown.length} of {rows.length}. Same rules as the real reminders, read from Shopify now.{" "}
+        {!all && rows.length > FIRST && <button type="button" className="underline" onClick={onAll}>Show all {rows.length}</button>}
+      </p>
+    </>
+  );
+}
