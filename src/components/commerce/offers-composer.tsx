@@ -15,6 +15,7 @@ import { useOffersEngine } from "@/hooks/use-offers-engine";
 import { api, whileKeepalive } from "@/lib/api";
 import { offerPaths } from "@/lib/api/commerce-offers";
 import { useActiveStore } from "@/providers/active-store-provider";
+import { cleanSay } from "@/lib/offer-say";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
 import { blockersFailure, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
 
@@ -43,7 +44,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null): void 
   toast.warning([head, why, paid ? `${paid}${later}` : ""].filter(Boolean).join(" "));
 }
 
-export function OfferComposer() {
+export function OfferComposer({ initialText = "" }: { initialText?: string } = {}) {
   const blockers = useComposeBlockers();
   // a disabled query (no business yet) stays pending forever, so loading is shown only while it is really fetching
   if (blockers.isPending && blockers.fetchStatus !== "idle") return <LoadingState shape="list" label="Checking your store" />;
@@ -71,16 +72,16 @@ export function OfferComposer() {
     );
   }
   if (!blockers.data) return null;
-  return <ComposerBody />;
+  return <ComposerBody initialText={cleanSay(initialText)} />;
 }
 
-function ComposerBody() {
+function ComposerBody({ initialText }: { initialText: string }) {
   const turn = useComposeTurn();
   const refine = useComposeRefine();
   const requote = useComposeRequote();
   const abandon = useComposeAbandon();
   const access = useCommerceAccess();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [answer, setAnswer] = useState<ComposeAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
 
