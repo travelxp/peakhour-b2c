@@ -60,6 +60,22 @@ export function formatSyncedInZone(iso: string, zone: string, locale?: string): 
   return new Intl.DateTimeFormat(locale, { timeZone: zone, month: "short", day: "numeric" }).format(d);
 }
 
+/** The Google accounts whose status Peakhour reads live (the api stamps `lastCheckedAt` / `lastCheckOk` on them). */
+export const GOOGLE_CHECKED_PROVIDERS: ReadonlySet<string> = new Set(["google_analytics", "google_search_console", "google_business_profile"]);
+
+/**
+ * When a Google account was last checked, in the BUSINESS's time zone, never the browser's: "08:15 today" for a check made today (the business's
+ * today), "12 Dec, 08:15" for another day. 24-hour clock, as drawn. "" for a date it cannot read. `now` is injectable for tests.
+ */
+export function formatCheckedInZone(iso: string, zone: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const day = (x: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(x);
+  const time = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+  if (day(d) === day(now)) return `${time} today`;
+  return `${new Intl.DateTimeFormat("en-GB", { timeZone: zone, month: "short", day: "numeric" }).format(d)}, ${time}`;
+}
+
 export interface RowInput {
   provider: string;
   name: string;
@@ -69,6 +85,9 @@ export interface RowInput {
   status?: string;
   lastError?: string;
   lastSyncAt?: string;
+  /** Google accounts only (api `lastCheckedAt` / `lastCheckOk`): when the live status read last looked, and whether it answered. Absent = never checked. */
+  lastCheckedAt?: string;
+  lastCheckOk?: boolean;
   /** One shape for every sync (api `integrations/sync-state.ts`): when it last worked, when the last try failed (only while newer), and in a few words why. */
   syncState?: SyncState;
   account?: { name: string; extra?: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -116,6 +135,8 @@ export function rowStatus(row: RowInput, metaPublish?: MetaPublishAnswer): RowSt
     // The api says there is no login for it ("no_login"): the same "Not connected" every page says, even though the list row looks connected (one answer, `providerConnection`).
     if (refused === "not_connected") return { tone: "med", label: CONNECTION_WORDS.not_connected };
     if (refused) return { tone: "high", label: CONNECTION_WORDS[refused] };
+    // ★A GOOGLE ACCOUNT WHOSE LAST CHECK FAILED, OR THAT HAS NEVER BEEN CHECKED, IS "Status unknown", not "Connected" (drawn, owner 2026-12-23): the grant is fine as far as we know, but we cannot say it is working.
+    if (GOOGLE_CHECKED_PROVIDERS.has(row.provider) && (row.lastCheckOk === false || !row.lastCheckedAt)) return { tone: "med", label: "Status unknown" };
     return { tone: "ok", label: "Connected" };
   }
   if (showsComingSoon(row.availability, row.status)) return { tone: "med", label: "Coming soon" };
@@ -128,7 +149,7 @@ export function offersReconnect(row: Pick<RowInput, "provider" | "status" | "ava
 }
 
 /** The one detail line under the name. `formatSynced` turns the last sync time into the merchant's own date. */
-export function rowDetail(row: RowInput, formatSynced: (iso: string) => string): string {
+export function rowDetail(row: RowInput, formatSynced: (iso: string) => string, formatChecked?: (iso: string) => string): string {
   if (isRecoverableStatus(row.status)) {
     if (!offersReconnect(row)) {
       const why = `${rowName(row)} needs reconnecting, but isn't open for new connections yet. Contact support and we'll restore it.`;
@@ -140,6 +161,9 @@ export function rowDetail(row: RowInput, formatSynced: (iso: string) => string):
     if (needsPageChoice(row)) return "Choose the Page this business uses. Posting, ads and messages are paused until you do.";
     const email = typeof row.account?.extra?.email === "string" ? row.account.extra.email : "";
     const parts = [row.account?.name, email, ...syncWords(row, formatSynced)].filter((p): p is string => !!p);
+    // Google accounts: "Last checked 08:15 today" (lower case after another part, as drawn), in the business's zone. Nothing when it has never been checked.
+    const checked = GOOGLE_CHECKED_PROVIDERS.has(row.provider) && row.lastCheckedAt && formatChecked ? formatChecked(row.lastCheckedAt) : "";
+    if (checked) parts.push(parts.length > 0 ? `last checked ${checked}` : `Last checked ${checked}`);
     return parts.join(" · ") || "Connected";
   }
   if (showsComingSoon(row.availability, row.status)) return "Coming soon";
