@@ -167,7 +167,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const active = statusWord(detail.status) === "Running";
 
   // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
-  const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id, detail.account) });
+  const changesLog = useQuery(changesQuery(detail.channel, detail.id, detail.account));
   // The business's zone is unknown until it is read: no day is shown from a guessed zone, and the Changes tab's times wait for it.
   const zoneRead = useCampaignZone();
   const zone = zoneRead.zone;
@@ -513,7 +513,7 @@ function SettingsTab({ gt, canSpend, adSetEdits, setAdSetEdits, detail, changes,
           ) : onEachAdSet ? (
             <span className="block text-muted-foreground">Set on each ad set. Change it under &ldquo;Ad set&rdquo; below.</span>
           ) : extraKey ? (
-            <ExtraRow row={r} channel={detail.channel} campaignId={detail.id} apiKey={extraKey} audience={audience} plan={plan} currency={detail.currency} money={money} extras={extras} setExtras={setExtras} />
+            <ExtraRow account={detail.account} row={r} channel={detail.channel} campaignId={detail.id} apiKey={extraKey} audience={audience} plan={plan} currency={detail.currency} money={money} extras={extras} setExtras={setExtras} />
           ) : inTargetingCard ? (
             <><b className="block font-medium">{r.startText}</b><span className="block text-muted-foreground">Change it under Targeting below.</span></>
           ) : r.availability === "not_offered" || r.availability === "read_only" ? (
@@ -569,7 +569,7 @@ function SettingsTab({ gt, canSpend, adSetEdits, setAdSetEdits, detail, changes,
           }).map(({ row, key }) => (
             <div key={row.key} className="grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)]">
               <span className="text-muted-foreground">{row.label}</span>
-              <span className="min-w-0 space-y-0.5"><ExtraRow row={row} channel={detail.channel} campaignId={detail.id} apiKey={key} audience={audience} plan={plan} currency={detail.currency} money={money} extras={extras} setExtras={setExtras} adSet={adSet} /></span>
+              <span className="min-w-0 space-y-0.5"><ExtraRow account={detail.account} row={row} channel={detail.channel} campaignId={detail.id} apiKey={key} audience={audience} plan={plan} currency={detail.currency} money={money} extras={extras} setExtras={setExtras} adSet={adSet} /></span>
             </div>
           )) : undefined}
         />
@@ -583,11 +583,19 @@ function SettingsTab({ gt, canSpend, adSetEdits, setAdSetEdits, detail, changes,
  * answer a setting's live value here, so the value shown is the one the plan started it with ("as started"); a campaign not made from a plan has none, and says so. What is sent
  * carries that value as "what it was", or null, so the change is logged and a clear refusal comes from the api when it cannot be undone.
  */
-function ExtraRow({ row, channel, campaignId, apiKey, audience, plan, currency, money, extras, setExtras, adSet }: { adSet?: { id: string; name: string }; audience: { rows: Record<string, SettingValue>; known: boolean }; row: SettingRow; channel: SettingsChannelKey; campaignId: string; apiKey: string; plan: CampaignPlan | undefined; currency: string | undefined; money: (n: number) => string; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>> }) {
+/**
+ * ★ONE KEY, ONE REQUEST: the changes list is fetched with the ad account (Peakhour reads the channel's own manager into it), so the account is IN the key. Two queries with one key and different
+ * arguments race in react-query: whichever fetched first filled the cache for both, and a list fetched without the account (no sync) was then shown as fresh. Every reader builds its query here.
+ */
+export function changesQuery(channel: SettingsChannelKey, id: string, account: string | undefined) {
+  return { queryKey: ["growth-campaign-changes", channel, id, account ?? null], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(channel, id, account) } as const;
+}
+
+function ExtraRow({ account, row, channel, campaignId, apiKey, audience, plan, currency, money, extras, setExtras, adSet }: { account?: string; adSet?: { id: string; name: string }; audience: { rows: Record<string, SettingValue>; known: boolean }; row: SettingRow; channel: SettingsChannelKey; campaignId: string; apiKey: string; plan: CampaignPlan | undefined; currency: string | undefined; money: (n: number) => string; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>> }) {
   const [editing, setEditing] = React.useState(false);
   const plannedAt = plan ? ownValue(plan, channel, row) : undefined;
   // "What it was" is the newest change saved for this setting (the same changes list the Changes tab reads, one cache), and only without one the value the plan started it with.
-  const log = useQuery({ queryKey: ["growth-campaign-changes", channel, campaignId], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(channel, campaignId) });
+  const log = useQuery(changesQuery(channel, campaignId, account));
   // For one ad set, only the changes made on that ad set say what it was.
   const logged = (log.data?.entries ?? []).filter((e) => !e.undone && (adSet ? e.adSetId === adSet.id : true)).map((e) => e.changes.find((c) => c.setting === apiKey)).find((c) => c !== undefined);
   // A LinkedIn audience row is one part of the campaign's single `targeting`: its value is read out of the audience the campaign holds, and "not set" is the row's own words.
@@ -652,7 +660,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone, zoneRead, noB
   const qc = useQueryClient();
   // ★The ads another business read are never this one's: the cache scan for an ad's name is scoped to this business (2026-12-23 review round 16).
   const businessId = useOptionalAuth()?.business?._id ?? "none";
-  const q = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id, detail.account) });
+  const q = useQuery(changesQuery(detail.channel, detail.id, detail.account));
   const [undoing, setUndoing] = React.useState<ChangeEntry | null>(null);
   const undo = useMutation({
     mutationFn: (e: ChangeEntry) => campaignEditApi.undo(detail.channel, detail.id, e.id),
