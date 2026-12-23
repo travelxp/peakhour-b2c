@@ -93,3 +93,17 @@ export function leadOfCompany<T extends { key: string; name?: string; domain?: s
     }) ?? null
   );
 }
+
+/** A day on the business's clock, as "21 Nov". Empty for a missing or unreadable time, or when no zone is known (a day is never worked out from the browser's clock). */
+export function postDay(iso: string | null | undefined, zone: string | null | undefined): string {
+  if (!iso || !zone) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "short" }).format(d);
+}
+
+/** "6 engagements, 2 comments": the per-post counts of one company (comments only when there are some, as drawn). */
+export function postCountsLine(p: { engagements: number; comments: number }): string {
+  const n = (c: number, one: string, many: string) => `${c} ${c === 1 ? one : many}`;
+  return [n(p.engagements, "engagement", "engagements"), p.comments > 0 ? n(p.comments, "comment", "comments") : null].filter(Boolean).join(", ");
+}
