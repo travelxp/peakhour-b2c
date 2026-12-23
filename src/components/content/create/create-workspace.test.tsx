@@ -1798,9 +1798,8 @@ describe("★the best time offered is on the page's own clock and arrives withou
 
 describe("★REPLOAD: a held draft that is not read yet holds every action (2026-12-23 tester report, Table Story dev: Repurpose refused with 'has not finished loading')", () => {
   const box: { s: Session | null } = { s: null };
-  let probeIdea: string | null = null;
   function Probe({ batchParam }: { batchParam: string | null }) {
-    const s = useCreateSession({ seedText: "", batchParam, onBatch, channel: null, ideaId: probeIdea });
+    const s = useCreateSession({ seedText: "", batchParam, onBatch, channel: null });
     useEffect(() => {
       box.s = s;
     });
@@ -1910,20 +1909,14 @@ describe("★REPLOAD: a held draft that is not read yet holds every action (2026
     await settle();
     expect(box.s!.loading).toBe(false);
   });
-
-  // ★2026-12-23 REPLOAD gap: a draft with no saved time spun forever ("Loading Create", no error, no Retry)
+  // ★2026-12-23 REPLOAD gap: a draft with no saved time spun forever ("Loading Create"); legacy rows repaired by mongodb mig 8230
   const noTime = (id: string) => ({ ...draft(id), create: { ...draft(id).create!, updatedAt: null } });
 
-  it("a read whose create.updatedAt is null shows the load error with Retry (never a spinner), and Retry with a good read lets Write through", async () => {
-    await open(null);
+  it("opening a draft whose read has no saved time shows the load error with Retry (never 'Loading Create'), and Retry with a good read shows the draft and Write goes through against that time", async () => {
     h.get.mockResolvedValue(noTime("d9"));
-    await act(async () => box.s!.adoptDraft("d9"));
-    await show("d9");
+    await open("d9");
     expect(box.s!.loadError?.message).toBe("This draft could not be opened. Try again.");
     expect(box.s!.loading).toBe(false);
-    await act(async () => { expect(await box.s!.write(["x"], tokens, "add")).toEqual([]); });
-    expect(h.repurpose).not.toHaveBeenCalled();
-    expect(h.save).not.toHaveBeenCalled();
     h.get.mockResolvedValue(draft("d9"));
     await act(async () => box.s!.loadError!.retry());
     await settle();
@@ -1932,128 +1925,21 @@ describe("★REPLOAD: a held draft that is not read yet holds every action (2026
     await writeInto("d9");
   });
 
-  it("a create that answers updatedAt null, then a good get: the press carries on with the time the get gave", async () => {
+  it("pressing Write while that error shows makes no toast and no request (a draft taken by Continue, held with no time)", async () => {
     await open(null);
     await act(async () => box.s!.setText(TEXT));
     await settle();
-    h.create.mockResolvedValue({ id: "n1", updatedAt: null });
-    h.get.mockResolvedValue(draft("n1"));
-    h.repurpose.mockResolvedValue({ ...written, socialPostId: "n1" });
-    await act(async () => { await box.s!.write(["x"], tokens, "add"); });
-    expect(h.get).toHaveBeenCalledWith("n1");
-    expect(h.save).toHaveBeenCalledWith("n1", expect.objectContaining({ updatedAt: T0 }));
-    expect(h.repurpose).toHaveBeenCalled();
-  });
-
-  it("a create that answers updatedAt null, then a get that is null too: the made draft is ADOPTED (held, then the load error with Retry on that same draft), and three presses make ONE draft", async () => {
-    await open(null);
-    await act(async () => box.s!.setText(TEXT));
-    await settle();
-    h.create.mockResolvedValue({ id: "n1", updatedAt: null });
-    h.get.mockResolvedValue(noTime("n1"));
-    let out: string[] = ["unset"];
-    await act(async () => { out = await box.s!.write(["x"], tokens, "add"); });
-    expect(out).toEqual([]);
-    expect(h.save).not.toHaveBeenCalled();
-    expect(h.repurpose).not.toHaveBeenCalled();
-    expect(box.s!.batchId).toBe("n1");
-    expect(onBatch).toHaveBeenCalledWith("n1");
-    await show("n1");
-    expect(box.s!.loadError?.message).toBe("This draft could not be opened. Try again.");
-    expect(box.s!.loading).toBe(false);
-    h.toastInfo.mockClear();
-    await act(async () => { await box.s!.write(["x"], tokens, "add"); await box.s!.saveDraft(); });
-    expect(h.create).toHaveBeenCalledTimes(1);
-    expect(h.save).not.toHaveBeenCalled();
-    expect(h.repurpose).not.toHaveBeenCalled();
-    // the load error is on screen, so no "still loading" notice repeats it
-    expect(h.toastInfo).not.toHaveBeenCalledWith(expect.stringContaining("still loading"));
-    // Retry with a good read lets Write through, into THAT draft
-    h.get.mockResolvedValue(draft("n1"));
-    await act(async () => box.s!.loadError!.retry());
-    await settle();
-    expect(box.s!.loadError).toBeNull();
-    await writeInto("n1");
-    expect(h.create).toHaveBeenCalledTimes(1);
-  });
-
-  it("the idea path: the idea already had a draft and the separate draft has no time: it is adopted too (never stranded), told once, and the next press makes no third draft", async () => {
-    probeIdea = "a1b2c3d4e5f60718293a4b5c";
-    try {
-      await open(null);
-      await act(async () => box.s!.setText(TEXT));
-      await settle();
-      h.create.mockResolvedValueOnce({ id: "older", updatedAt: T0, existing: true }).mockResolvedValueOnce({ id: "i1", updatedAt: null });
-      h.get.mockResolvedValue(noTime("i1"));
-      await act(async () => { await box.s!.write(["x"], tokens, "add"); });
-      expect(box.s!.batchId).toBe("i1");
-      expect(h.toastInfo).toHaveBeenCalledWith(expect.stringContaining("separate draft"));
-      await show("i1");
-      expect(box.s!.loadError?.message).toBe("This draft could not be opened. Try again.");
-      await act(async () => { await box.s!.write(["x"], tokens, "add"); });
-      expect(h.create).toHaveBeenCalledTimes(2);
-    } finally {
-      probeIdea = null;
-    }
-  });
-
-  it("a Retry that returns a time takes the READ into the page (the second read's versions), and a save is made against its time", async () => {
-    await open(null);
     h.get.mockResolvedValue(noTime("d9"));
     await act(async () => box.s!.adoptDraft("d9"));
     await show("d9");
     expect(box.s!.loadError).not.toBeNull();
-    const T2 = "2026-12-18T11:00:00.000Z";
-    const v2 = { ...batch([version("x")]), id: "d9" };
-    h.get.mockResolvedValue({ ...v2, create: { ...v2.create!, updatedAt: T2 } });
-    expect(box.s!.versions.length).toBe(0);
-    await act(async () => box.s!.loadError!.retry());
-    await settle();
-    expect(box.s!.loadError).toBeNull();
-    expect(box.s!.versions.map((v) => v.platform)).toEqual(["x"]);
-    h.repurpose.mockResolvedValue({ ...written, socialPostId: "d9" });
-    await act(async () => { await box.s!.write(["x"], tokens, "add"); });
-    expect(h.save).toHaveBeenCalledWith("d9", expect.objectContaining({ updatedAt: T2 }));
-  });
-
-  it("a save refused as CHANGED, then a refetch that answers no time: the load error with Retry, never a loop of CHANGED notices", async () => {
-    h.get.mockResolvedValueOnce(draft("b1"));
-    await open("b1");
-    h.save.mockRejectedValueOnce(new ApiError("CHANGED", "This draft changed in another window.", 409));
-    h.get.mockResolvedValue(noTime("b1"));
-    await act(async () => { await box.s!.write(["x"], tokens, "add"); });
-    await settle();
-    expect(box.s!.loadError?.message).toBe("This draft could not be opened. Try again.");
-    expect(box.s!.loading).toBe(false);
-    h.save.mockClear();
+    h.toastInfo.mockClear();
     h.toastError.mockClear();
-    await act(async () => { await box.s!.write(["x"], tokens, "add"); });
+    await act(async () => { expect(await box.s!.write(["x"], tokens, "add")).toEqual([]); });
+    expect(h.toastInfo).not.toHaveBeenCalled();
+    expect(h.toastError).not.toHaveBeenCalled();
+    expect(h.repurpose).not.toHaveBeenCalled();
     expect(h.save).not.toHaveBeenCalled();
-    expect(h.toastError.mock.calls.some(([m]) => /changed/.test(String(m)))).toBe(false);
-  });
-
-  it("a save answered with no time reads the draft again: the load error with Retry, not a spinner (Save draft: no refetch of its own)", async () => {
-    h.get.mockResolvedValueOnce(draft("b1"));
-    await open("b1");
-    h.save.mockResolvedValue({ id: "b1", edited: [], updatedAt: null });
-    h.get.mockResolvedValue(noTime("b1"));
-    await act(async () => { await box.s!.saveDraft(); });
-    await settle();
-    expect(h.save).toHaveBeenCalled();
-    expect(box.s!.loadError?.message).toBe("This draft could not be opened. Try again.");
-    expect(box.s!.loading).toBe(false);
-  });
-
-  it("a draft this page made (its address read is off): CHANGED, then a refetch with no time, still shows the load error with Retry", async () => {
-    await open(null);
-    await act(async () => box.s!.setText(TEXT));
-    await settle();
-    h.create.mockResolvedValue({ id: "m1", updatedAt: T0 });
-    h.save.mockRejectedValueOnce(new ApiError("CHANGED", "This draft changed in another window.", 409));
-    h.get.mockResolvedValue(noTime("m1"));
-    await act(async () => { await box.s!.write(["x"], tokens, "add"); });
-    await show("m1");
-    expect(box.s!.loadError?.message).toBe("This draft could not be opened. Try again.");
-    expect(box.s!.loading).toBe(false);
+    expect(h.create).not.toHaveBeenCalled();
   });
 });
