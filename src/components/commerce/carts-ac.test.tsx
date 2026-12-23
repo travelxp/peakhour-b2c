@@ -132,6 +132,14 @@ describe("ButtonView", () => {
     expect(out).not.toContain("Seen on your store");
     expect(out).toContain("had agreed before");
   });
+  it("enabled null: says it could not read the setting with Try again, the switch is disabled and is never drawn as off", () => {
+    const out = btn({ enabled: null, whatsappReady: true, embedSeen: null, counts: null });
+    expect(out).toContain("data-button-unread");
+    expect(out).toContain("Try again");
+    expect(out).not.toContain("Off until you turn it on.");
+    expect(out).toMatch(/id="cb-enabled"[^>]*>/);
+    expect(out).toMatch(/role="switch" aria-checked="false"[^>]*disabled=""/);
+  });
   it("null counts: could not be read with Try again, never 0 tiles", () => {
     const out = btn({ enabled: false, whatsappReady: true, embedSeen: null, counts: null });
     expect(out).toContain("Try again");

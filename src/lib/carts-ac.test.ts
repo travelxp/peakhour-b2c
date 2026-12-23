@@ -120,6 +120,7 @@ describe("button words", () => {
     const base = { whatsappReady: true, embedSeen: null, counts: null };
     expect(buttonRowWords({ ...base, enabled: true }).action).toBe("Change");
     expect(buttonRowWords({ ...base, enabled: false }).action).toBe("Set it up");
+    expect(buttonRowWords({ ...base, enabled: null }).text).toBe("Couldn't read the cart button setting.");
   });
   it("the sample cart code is never a real one", () => {
     expect(sampleCartCode("Table Story")).toBe("TS-8K2Q");

@@ -44,7 +44,8 @@ export interface DryRunCheckout {
 export type DryRun = { checkouts: DryRunCheckout[] } | { checkouts: null; error: "STORE_READ_FAILED" };
 
 export interface CartButtonStatus {
-  enabled: boolean;
+  /** null = the settings could not be read: never drawn as off (contract round 2, 2026-12-23). */
+  enabled: boolean | null;
   whatsappReady: boolean;
   /** The storefront embed called the proxy in the last 7 days; null = unknown. */
   embedSeen: boolean | null;
@@ -264,5 +265,6 @@ export function setupRowWords(steps: SetupStep[]): string {
 
 /** The button row in Reminder settings. */
 export function buttonRowWords(b: CartButtonStatus): { text: string; action: string } {
+  if (b.enabled === null) return { text: "Couldn't read the cart button setting.", action: "Open" };
   return b.enabled ? { text: "On, in the cart page and cart drawer.", action: "Change" } : { text: "Off until you turn it on.", action: "Set it up" };
 }

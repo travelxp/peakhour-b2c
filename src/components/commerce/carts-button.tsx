@@ -51,12 +51,13 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
       <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5">
         <h2 className="font-display text-[0.9375rem] font-semibold">Button</h2>
         <div className="flex items-center gap-3">
-          <Switch id="cb-enabled" checked={b.enabled} disabled={save.isPending} onCheckedChange={(v) => save.mutate({ cartButton: { enabled: v } })} />
+          <Switch id="cb-enabled" checked={b.enabled === true} disabled={save.isPending || b.enabled === null} onCheckedChange={(v) => save.mutate({ cartButton: { enabled: v } })} />
           <Label htmlFor="cb-enabled" className="flex flex-col items-start gap-px">
             <span className="font-semibold">Show the button in my store</span>
-            <span className="text-micro font-normal text-muted-foreground">Off until you turn it on.</span>
+            <span className="text-micro font-normal text-muted-foreground">{b.enabled === null ? "Couldn't read the cart button setting." : "Off until you turn it on."}</span>
           </Label>
         </div>
+        {b.enabled === null && <p role="alert" className="text-sm text-destructive" data-button-unread>Couldn&apos;t read the cart button setting. <button type="button" className="underline" onClick={onRetry}>Try again</button></p>}
         {!b.whatsappReady && <p className="text-sm text-muted-foreground" data-button-not-ready>WhatsApp is not connected yet, so the button has nothing to open. Connect WhatsApp first.</p>}
         {save.isError && <p role="alert" className="text-sm text-destructive">{save.error instanceof Error ? save.error.message : "We could not save that."} Nothing was changed.</p>}
         <dl className="grid gap-3 text-sm sm:grid-cols-[10rem_minmax(0,1fr)]">
