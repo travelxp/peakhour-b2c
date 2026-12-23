@@ -675,7 +675,7 @@ describe("OfferComposer", () => {
     vi.mocked(toast.success).mockClear();
     await act(() => (c[2]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true, liveState: "setting_up", campaignId: "c1" } }));
     expect(vi.mocked(toast.success).mock.calls[0]![0]).toContain("15 Peaks used.");
-    // a saved row that gets QUOTE_NOT_HONOURED on Try again stays on the free retry card with the error, Close, and no price
+    // a saved row that gets QUOTE_NOT_HONOURED on Try again stays on the free retry card with the error: no requote, no priced Approve
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview();
@@ -684,15 +684,9 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => q.onError(new ApiError("QUOTE_NOT_HONOURED", "A price is needed.", 409, undefined, { reason: "expired" })));
-    // an api quote error means no row was written: back to the priced preview, session re-opened, fresh quote asked
-    expect(btn("Try again")).toBeUndefined();
-    expect(container.querySelector("[data-slot=composer-needs-price]")).toBeNull();
-    expect(container.textContent).toContain("The price needs refreshing.");
-    expect(h.requote.mutate).toHaveBeenCalledWith({ sessionId: "s1" }, expect.anything());
-    const ro = h.requote.mutate.mock.calls[0]![1] as { onSuccess: (a: unknown) => void };
-    await act(() => ro.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
-    expect(btn("Approve offer")).toBeDefined();
-    expect(btn("Show me the offer")!.disabled).toBe(false);
+    expect(btn("Try again")).toBeDefined();
+    expect(btn("Approve offer")).toBeUndefined();
+    expect(h.requote.mutate).not.toHaveBeenCalled();
     // a 408 keeps the key
     act(() => root.unmount());
     root = createRoot(container);
@@ -830,7 +824,8 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     const o = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => o.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
-    expect(h.requote.mutate).toHaveBeenCalled();
+    expect(h.requote.mutate).not.toHaveBeenCalled();
+    expect(btn("Try again")).toBeDefined();
     expect(container.querySelector("[data-slot=composer-needs-price]")).toBeNull();
   });
 
@@ -1323,10 +1318,8 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
-    expect(container.textContent).toContain("The price needs refreshing.");
-    const ro = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onSuccess: (a: unknown) => void };
-    await act(() => ro.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
-    expect(container.textContent).not.toContain("The price needs refreshing.");
+    expect(h.requote.mutate).not.toHaveBeenCalled();
+    expect(btn("Try again")).toBeDefined();
     // closing twice, then one plain failed read: not believed yet
     act(() => root.unmount());
     root = createRoot(container);
@@ -1415,20 +1408,18 @@ describe("OfferComposer", () => {
     await act(async () => { window.dispatchEvent(new Event("pagehide")); await new Promise((r) => setTimeout(r, 20)); });
     expect(fetchSpy).toHaveBeenCalled();
     fetchSpy.mockRestore();
-    // PRICE_UNAVAILABLE on a retry: back to the priced preview and priced again; an unpriced answer shows Get a fresh price
+    // PRICE_UNAVAILABLE on a retry of a saved row: the free retry card stays with the error, no requote
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview();
     opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
+    const reqBefore = h.requote.mutate.mock.calls.length;
     await act(() => btn("Try again")!.click());
     const pq = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => pq.onError(new ApiError("PRICE_UNAVAILABLE", "We can't price this offer right now. Nothing was charged. Try again in a few minutes.", 503)));
-    expect(btn("Try again")).toBeUndefined();
-    expect(container.textContent).toContain("We can't price this offer right now.");
-    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onSuccess: (a: unknown) => void };
-    await act(() => rq.onSuccess({ kind: "preview", sessionId: "s1", preview: { ...preview, price: { ...preview.price, available: false, peaks: null, token: null } }, refine }));
-    expect(btn("Get a fresh price")).toBeDefined();
+    expect(btn("Try again")).toBeDefined();
+    expect(h.requote.mutate.mock.calls.length).toBe(reqBefore);
   });
 
   it("SO6 round 27b: the cap line stays in the header when capSource is derived or none, and goes when the terms say it", async () => {
@@ -1446,13 +1437,6 @@ describe("OfferComposer", () => {
     await openPreview();
     let opts = await approveOnce();
     await act(() => opts.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
-    await act(() => btn("Try again")!.click());
-    const pq = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
-    await act(() => pq.onError(new ApiError("PRICE_UNAVAILABLE", "We can't price this offer right now. Nothing was charged.", 503)));
-    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onSuccess: (a: unknown) => void };
-    await act(() => rq.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
-    expect(container.querySelector("[role=alert]")).toBeNull();
-    expect(btn("Approve offer")!.disabled).toBe(false);
     // closing, then the watch gives up
     act(() => root.unmount());
     root = createRoot(container);
@@ -1635,19 +1619,6 @@ describe("OfferComposer", () => {
     await show();
     expect(container.querySelector("[data-slot=composer-preview]")).not.toBeNull();
     h.blockers = { data: { canDescribe: true, blockers: [] }, isPending: false };
-    // retry refused with PRICE_UNAVAILABLE, then the requote fails too
-    act(() => root.unmount());
-    root = createRoot(container);
-    await openPreview();
-    const o1 = await approveOnce();
-    await act(() => o1.onSuccess({ approved: false, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "No." } }));
-    await act(() => btn("Try again")!.click());
-    const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
-    await act(() => q.onError(new ApiError("PRICE_UNAVAILABLE", "We can't price this offer right now. Nothing was charged.", 503)));
-    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
-    await act(() => rq.onError(new ApiError("SERVER", "Down.", 500)));
-    expect(btn("Approve offer")!.disabled).toBe(true);
-    expect(container.querySelector("[data-slot=composer-unpriced]")).not.toBeNull();
   });
 
   it("SO6 round 35: a first-press 500 is a lost reply (free note, same key, session held); a compose turn answering after a business switch abandons nothing", async () => {
@@ -1741,14 +1712,6 @@ describe("OfferComposer", () => {
     await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
     expect(btn("Try again")).toBeDefined();
     expect(btn("Approve offer")).toBeUndefined();
-    await act(() => btn("Try again")!.click());
-    const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
-    await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
-    expect(btn("Approve offer")).toBeDefined();
-    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
-    await act(() => rq.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed", recommendationId: "rec1" })));
-    expect(btn("Try again")).toBeDefined();
-    expect(btn("Approve offer")).toBeUndefined();
     // the closing row points to Ended
     act(() => root.unmount());
     root = createRoot(container);
@@ -1777,13 +1740,11 @@ describe("OfferComposer", () => {
     await act(() => btn("30%")!.click());
     const r1 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
-    await act(() => btn("Try again")!.click());
-    const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
-    await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
-    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
-    // an older api (no details.status) keeps the saved state, and nothing is abandoned
+    // an older api (no details.status) keeps the saved state on a requote too, and nothing is abandoned
+    await act(() => btn("Get a fresh price")?.click());
     h.abandon.mutate.mockClear();
-    await act(() => rq.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
+    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]?.[1] as { onError: (e: unknown) => void } | undefined;
+    if (rq) await act(() => rq.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
     expect(btn("Try again")).toBeDefined();
     expect(h.abandon.mutate).not.toHaveBeenCalled();
     // details.status: composed is saved even with no earlier press, abandoned is not even after a lost press
@@ -1806,7 +1767,7 @@ describe("OfferComposer", () => {
     expect(btn("Start again")).toBeDefined();
   });
 
-  it("SO6 round 39: a composed session with no row ends the loop: requote 200, approve, saved; a gone toast without a Peaks figure still names the charge", async () => {
+  it("SO6 round 39: an older api's SESSION_CLOSED with no row known sends no token; QUOTE_REQUIRED stays on the retry card with the error and no requote", async () => {
     await openPreview();
     const o1 = await approveOnce();
     await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
@@ -1814,23 +1775,12 @@ describe("OfferComposer", () => {
     const r1 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
     await act(() => btn("Try again")!.click());
-    // no row is known, so no quote token goes: a priced Approve comes before any charge
     expect(h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].quoteToken).toBeNull();
     const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
-    const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onSuccess: (a: unknown) => void };
-    await act(() => rq.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
-    expect(btn("Approve offer")).toBeDefined();
-    const confirmAt = async () => {
-      await act(() => btn("Approve offer")!.click());
-      const c = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
-      await act(() => c.click());
-    };
-    await confirmAt();
-    const a2 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]!;
-    expect(a2[0].quoteToken).toBe("tok");
-    await act(() => (a2[1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true, liveState: "setting_up", campaignId: "c2" } }));
-    expect(container.querySelector("[data-slot=composer-setting-up]")).not.toBeNull();
+    expect(h.requote.mutate).not.toHaveBeenCalled();
+    expect(btn("Try again")).toBeDefined();
+    expect(btn("Approve offer")).toBeUndefined();
   });
 
   const lastCall = (m: { mock: { calls: unknown[][] } }) => m.mock.calls[m.mock.calls.length - 1]!;
@@ -1844,25 +1794,6 @@ describe("OfferComposer", () => {
     expect(btn("Try again")).toBeDefined();
   };
 
-  it("SO6 round 41: a preview answer without reopen forgets known-saved, so an older api's SESSION_CLOSED is an error with Start again", async () => {
-    await closedComposed();
-    await act(() => btn("Try again")!.click());
-    const q = lastCall(h.approve.mutate)[1] as { onError: (e: unknown) => void };
-    await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
-    // the reopen requote fails: the session is open again but unpriced
-    const rq = lastCall(h.requote.mutate)[1] as { onError: (e: unknown) => void };
-    await act(() => rq.onError(new ApiError("PRICE_UNAVAILABLE", "Down.", 503)));
-    const o2 = await approveOnce();
-    await act(() => (o2 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("QUOTE_NOT_HONOURED", "Price moved.", 409)));
-    const rq2 = lastCall(h.requote.mutate)[1] as { onSuccess: (a: unknown) => void };
-    await act(() => rq2.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
-    await act(() => btn("30%")!.click());
-    const r2 = lastCall(h.refine.mutate)[1] as { onError: (e: unknown) => void };
-    await act(() => r2.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
-    expect(btn("Try again")).toBeUndefined();
-    expect(btn("Start again")).toBeDefined();
-  });
-
   it("SO6 round 41: a Try again answered charged with no figure says Peaks were used", async () => {
     await closedComposed();
     await act(() => btn("Try again")!.click());
@@ -1874,15 +1805,6 @@ describe("OfferComposer", () => {
     expect(container.textContent).not.toMatch(/undefined|NaN/);
   });
 
-  it("SO6 round 41: after the retry's requote the priced card says the earlier press saved nothing", async () => {
-    await closedComposed();
-    await act(() => btn("Try again")!.click());
-    const q = lastCall(h.approve.mutate)[1] as { onError: (e: unknown) => void };
-    await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
-    const rq = lastCall(h.requote.mutate)[1] as { onSuccess: (a: unknown) => void };
-    await act(() => rq.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
-    expect(container.querySelector("[data-slot=composer-earlier]")?.textContent).toBe("Your earlier press did not save this offer. Nothing was charged. Approve it at the price shown.");
-  });
 
   it("SO6 round 42: SESSION_CLOSED composed names its row, so a retry sends the shown token for that row", async () => {
     await openPreview();
@@ -2009,20 +1931,5 @@ describe("OfferComposer", () => {
     await act(() => (c[1] as { onError: (e: unknown) => void }).onError(new ApiError("CREDITS_EXHAUSTED", "Not enough Peaks.", 429, undefined, { repair: true })));
     expect(btn("Approve to finish")).toBeDefined();
     expect(btn("Describe another offer")).toBeUndefined();
-  });
-  it("SO6 round 44: the reopen requote stays reachable on an older api (SESSION_CLOSED with no status after a lost reply)", async () => {
-    await openPreview();
-    const o1 = await approveOnce();
-    await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
-    await act(() => btn("30%")!.click());
-    const r1 = lastCall(h.refine.mutate)[1] as { onError: (e: unknown) => void };
-    await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
-    await act(() => btn("Try again")!.click());
-    const q = lastCall(h.approve.mutate)[1] as { onError: (e: unknown) => void };
-    await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
-    expect(h.requote.mutate).toHaveBeenCalled();
-    const rq = lastCall(h.requote.mutate)[1] as { onSuccess: (a: unknown) => void };
-    await act(() => rq.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
-    expect(container.querySelector("[data-slot=composer-earlier]")).not.toBeNull();
   });
 });

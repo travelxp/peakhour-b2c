@@ -151,16 +151,6 @@ function ComposerBody({ business }: { business: string | null }) {
     openId.current = null;
     setSessionSaved(true);
   };
-  // known-saved is forgotten on any preview answer for this session, whether a requote (with or without reopen) or a refine: a preview means no saved row exists; never before one
-  const forgetKnownSaved = () => {
-    knownSavedRef.current = false;
-  };
-  const reopenSession = (sid: string) => {
-    // reached after QUOTE_REQUIRED, QUOTE_EXPIRED or PRICE_UNAVAILABLE on a retry: no row exists, so nothing is possibly saved any more
-    maybeSavedRef.current = false;
-    openId.current = sid;
-    setSessionSaved(false);
-  };
   const open = (a: ComposeAnswer | null) => {
     // a refine or a fresh price on the same session keeps the "possibly saved" mark; another session starts clean
     if (!a || openId.current !== a.sessionId) {
@@ -304,18 +294,12 @@ function ComposerBody({ business }: { business: string | null }) {
           notes={answer.notes}
           busy={busyAny}
           requoting={requote.isPending}
-          onRequote={(done, reopen) => {
+          onRequote={(done) => {
             setError(null);
             const sid = answer.sessionId;
-            // a retry that was refused for want of a price saved and charged nothing: the session opens again as a priced preview
-            if (reopen) {
-              reopenSession(sid);
-            }
             requote.mutate({ sessionId: sid }, {
               onSuccess: (a) => {
                 if (openId.current !== sid) return;
-                // any preview answer for this session proves it is not a saved row
-                if (a.kind === "preview") forgetKnownSaved();
                 open(a.kind === "preview" && answer.notes ? { ...a, notes: answer.notes } : a);
                 done?.(a.kind === "preview");
               },
@@ -328,7 +312,7 @@ function ComposerBody({ business }: { business: string | null }) {
           onRefine={(input) => {
             setError(null);
             const sid = answer.sessionId;
-            refine.mutate({ sessionId: sid, ...input }, { onSuccess: (a) => { if (openId.current === sid) { if (a.kind === "preview") forgetKnownSaved(); open(a); } }, onError: (e) => { if (!sessionClosedFor(sid, e)) setError(composeFailure(e)); } });
+            refine.mutate({ sessionId: sid, ...input }, { onSuccess: (a) => { if (openId.current === sid) { open(a); } }, onError: (e) => { if (!sessionClosedFor(sid, e)) setError(composeFailure(e)); } });
           }}
           onChanged={(p, r) => open({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r, ...(answer.notes ? { notes: answer.notes } : {}) })}
           onPending={onPending}
@@ -365,13 +349,11 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const [heldNote, setHeldNote] = useState<string | null>(null);
   // the polled failed offer's own reason, and whether we are closing it
   const [failedNote, setFailedNote] = useState<{ text: string | null; ended: boolean }>({ text: null, ended: true });
-  // after a free retry was refused for want of a price and the session was priced again, the merchant is told the earlier press saved nothing
-  const [earlier, setEarlier] = useState(false);
   // the session was closed with no row (composed and repairable): Approve sends no price and the api finishes the offer at the price the merchant confirmed
   const [repair, setRepair] = useState(false);
   // the session was closed but its row could not be read: saved, where it stands is unknown
   const [unknown, setUnknown] = useState(false);
-  // a repair whose numbers changed: nothing was charged and the session stays closed, so only a new description is offered
+  // a repair that cannot be finished (changed, refused, terminal): nothing was charged and only a new description is offered
   const [describeAgain, setDescribeAgain] = useState(false);
   const [paid, setPaid] = useState(false);
   // a short wait after "still starting from your earlier press": Approve stays off for a few seconds
@@ -598,7 +580,6 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   const go = () => {
     if (inFlight.current) return;
     inFlight.current = true;
-    setEarlier(false);
     setError(null);
     // What is sent: a retry of a row we KNOW exists (rowId or paid) sends the shown token (the api ignores it for a saved row, which is resumed WITHOUT runChargedTask and can never charge) and ignores `lapsed`.
     // A retry with no known row sends NO token: if the session has no row the api answers QUOTE_REQUIRED, the card is priced again and the merchant sees the priced Approve before anything is charged, so "Trying again costs no Peaks." stays true.
@@ -640,22 +621,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           const inProgress = e instanceof ApiError && e.code === "APPROVAL_IN_PROGRESS";
           markMaybeSaved(possiblySaved(e, maybeSaved));
           // the price cannot be worked out just now: nothing was charged; Approve stays off until the offer changes
-          if (e instanceof ApiError && e.code === "PRICE_UNAVAILABLE" && retrying) {
-            // nothing was saved: back to the priced preview and price it again; if that is unpriced too, the unpriced card with Get a fresh price shows
-            setPhase(null);
-            setRowId(null);
-            setRowStatus(null);
-            setPaid(false);
-            setStarting(false);
-            setHeldNote(null);
-            setRetrying(false);
-            // priced down like the first press: if the fresh price cannot be had either, Approve stays off with the unpriced line
-            setPriceDown(e.message || PRICE_DOWN);
-            setError(null);
-            onRequote((ok) => { if (ok) { setPriceDown(null); setEarlier(true); } }, true);
-            return;
-          }
-          if (e instanceof ApiError && e.code === "PRICE_UNAVAILABLE") {
+          // a retry of a saved row never needs a price: its error is shown on the retry card below
+          if (e instanceof ApiError && e.code === "PRICE_UNAVAILABLE" && !retrying) {
             setPriceDown(e.message || PRICE_DOWN);
             setError(null);
             return;
@@ -760,19 +727,6 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           }
           // a retry stays on the free retry card: no new quote, no priced preview; its error is shown
           if (retrying) {
-            if (quoteNotHonoured(e) || ["QUOTE_REQUIRED", "QUOTE_EXPIRED"].includes(e instanceof ApiError ? e.code : "")) {
-              // an api quote error means no row was written and nothing was charged: back to the priced preview with a fresh quote
-              setPhase(null);
-              setRowId(null);
-              setRowStatus(null);
-              setPaid(false);
-              setStarting(false);
-              setHeldNote(null);
-              setRetrying(false);
-              setError("The price needs refreshing.");
-              onRequote((ok) => { if (ok) { setError(null); setEarlier(true); } }, true);
-              return;
-            }
             // the clashes or numbers moved: the card takes the current preview (so the next Try again sends the current ids) and stays on retry
             const moved = previewFromError(e);
             if (moved && moved.preview.sessionId === preview.sessionId) {
@@ -894,7 +848,6 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           <Button size="sm" variant="outline" onClick={onClosed}>{describeAgain ? "Describe another offer" : "Close"}</Button>
         </p>
       )}
-      {earlier && shownPhase === null && price.available !== false && priceDown === null && <p role="status" data-slot="composer-earlier" className="text-sm">Your earlier press did not save this offer. Nothing was charged. Approve it at the price shown.</p>}
       {shownPhase !== "setup" && shownPhase !== "failed" && shownPhase !== "held" && shownPhase !== "retry" && (price.available === false || priceDown !== null) && <p role="status" data-slot="composer-unpriced" className="flex flex-wrap items-center gap-2 text-sm"><span>{priceDown ?? PRICE_DOWN}</span><Button size="sm" variant="outline" disabled={requoting || busy || pending} onClick={() => { setError(null); onRequote((ok) => { if (ok) setPriceDown(null); }); }}>{requoting ? "Updating…" : "Get a fresh price"}</Button></p>}
       {shownPhase !== "setup" && shownPhase !== "failed" && shownPhase !== "held" && (
         <div className="flex flex-wrap items-center gap-2">
