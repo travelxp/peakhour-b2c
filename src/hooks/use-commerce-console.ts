@@ -144,16 +144,18 @@ export interface ListingDraft {
   [k: string]: unknown;
 }
 
+/** What a fix writes: "seo" (the search title and description) and "details" (the description, photo text and category). The caller names the parts, so a button that says "Fix description" does not also write the search text. */
+export type ListingParts = Array<"seo" | "details">;
 export function useListingQuote() {
   const { store } = useScope();
-  return useMutation({ mutationFn: (ref: string) => api.post<ListingQuote>(store.path(consolePaths.listingQuote), { targets: [{ kind: "product", ref, parts: ["seo", "details"] }] }) });
+  return useMutation({ mutationFn: ({ ref, parts }: { ref: string; parts: ListingParts }) => api.post<ListingQuote>(store.path(consolePaths.listingQuote), { targets: [{ kind: "product", ref, parts }] }) });
 }
 export function useListingDraft() {
   const { store } = useScope();
   return useMutation({
     // The api names the suggested text `proposed` (and the store's text `current`); the editor and apply call it `value`.
-    mutationFn: async (ref: string) =>
-      (await api.post<{ drafts: ListingDraft[] }>(store.path(consolePaths.listingDrafts), { targets: [{ kind: "product", ref, parts: ["seo", "details"] }] })).drafts.map((d) => ({
+    mutationFn: async ({ ref, parts }: { ref: string; parts: ListingParts }) =>
+      (await api.post<{ drafts: ListingDraft[] }>(store.path(consolePaths.listingDrafts), { targets: [{ kind: "product", ref, parts }] })).drafts.map((d) => ({
         ...d,
         items: d.items?.map((i) => ({ ...i, value: (i as { proposed?: string }).proposed ?? i.value })),
       })),
