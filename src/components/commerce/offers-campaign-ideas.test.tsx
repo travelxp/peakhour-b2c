@@ -44,6 +44,16 @@ describe("campaign ideas", () => {
   });
 });
 
+describe("a long idea never widens the page (OF-B)", () => {
+  it("the list and each idea's text can shrink below their content and break an unbroken token", () => {
+    act(() => root.render(<CampaignIdeas ideas={[rec({ title: "x".repeat(300), reasonSummary: "y".repeat(300) })]} />));
+    expect(container.querySelector("ul")!.className).toContain("min-w-0");
+    const text = container.querySelector("li > span")!;
+    expect(text.className).toContain("wrap-break-word");
+    expect(text.className).toContain("max-w-full");
+  });
+});
+
 describe("makePromoHref cuts by whole characters", () => {
   it("never splits an emoji at the 80 mark", () => {
     const title = "a".repeat(79) + "🎉🎉";

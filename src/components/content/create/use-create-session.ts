@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
@@ -327,8 +327,12 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
 
   useEffect(() => {
     if (!zoneReady || !batchQuery.data || batchQuery.data.id === left || hydratedFor.current === batchQuery.data.id) return;
+    // ★2026-12-23 REPLOAD gap: a draft with no saved time spun forever; legacy rows repaired by mongodb mig 8230. A read with no time is NOT taken in: the load error with Retry shows, and the read that carries a time hydrates as any first read does.
+    if (batchQuery.data.create && !batchQuery.data.create.updatedAt && !loadedAt.current) return;
+    // this page wrote the batch itself (the address only caught up): what is on screen is newer than the read
+    const onScreen = !!orig && batchId === batchQuery.data.id;
     // ★A link to ANOTHER draft while one is on screen: the first draft's keys, sends and times are not the second's
-    if (hydratedFor.current !== null) {
+    if (hydratedFor.current !== null && !onScreen) {
       sent.current.clear();
       pressKeys.current.clear();
       scheduleKeys.current.clear();
@@ -339,8 +343,11 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       epoch.current += 1;
     }
     hydratedFor.current = batchQuery.data.id;
-    // this page wrote the batch itself (the address only caught up): what is on screen is newer than the read
-    if (orig && batchId === batchQuery.data.id) return;
+    if (onScreen) {
+      // ★never clear the loaded time and then skip the read (that held a draft with no time): if it is somehow missing, the read's time stands in, and a save against an older time is refused as CHANGED, never lost
+      if (!loadedAt.current && batchQuery.data.create) loadedAt.current = batchQuery.data.create.updatedAt;
+      return;
+    }
     if (batchQuery.data.create) hydrate(batchQuery.data, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per read; orig and batchId are only consulted at that moment
   }, [batchQuery.data, hydrate, zoneReady]);
@@ -539,6 +546,22 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const unconfirmed = useRef(new Map<string, string[]>());
   const pendingWritten = useRef<string[]>([]);
   const loadingRef = useRef(false);
+  const loadErrorRef = useRef(false);
+  /** A held draft whose read has not been taken in yet needs a render of its own when it is taken (adopt and open are refs, the page shows "loading" from a render). */
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  /**
+   * ★2026-12-23 tester report, Table Story dev: Repurpose refused with "This draft has not finished loading". A draft taken by "Continue" or opened from the Drafts list is HELD (its id is the batch
+   * every action uses) before its read is taken in, and `loadingRef` only followed the address query, so for a moment the page was interactive with a held id and no loaded time.
+   * ★THIS is the line that holds every action until the draft is read: held and not yet loaded means wait. The page shows its loading state meanwhile (or the load error with Retry when the read failed).
+   */
+  const heldUnloaded = () => !!batchRef.current && !loadedAt.current;
+  function stillLoading(): boolean {
+    if (!loadingRef.current && !heldUnloaded()) return false;
+    // the load error with Retry is on screen and says it: no second notice
+    if (loadErrorRef.current) return true;
+    toast.info("This draft is still loading. Try again in a moment.");
+    return true;
+  }
   const setBatch = (id: string | null) => {
     batchRef.current = id;
     setBatchId(id);
@@ -557,7 +580,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     }
     const sentVersions = live.current.versions.filter((v) => !isLocked(v.state));
     if (!loadedAt.current) {
-      toast.error("This draft has not finished loading. Nothing was saved.");
+      toast.error("This draft is still loading. Try again in a moment. Nothing was saved.");
       return false;
     }
     const body = {
@@ -641,6 +664,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
    */
   async function ensureBatch(address = true): Promise<string | null> {
     if (batchRef.current) return batchRef.current;
+    // The create answer always carries the inserted time (the api inserts `updatedAt: now`), so a made draft is never held without one; a null time only comes from a GET on a legacy row (mongodb mig 8230 repairs those).
     const o = live.current.orig;
     const t = live.current.text;
     if (!o || !t.trim()) return null;
@@ -732,7 +756,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   // ── Repurpose ──
   /** Write for these channels. Returns the channels now written (empty when nothing was), so the page can open the first new tab. */
   async function write(platforms: string[], tokens: RepurposeQuoteTokens, how: "add" | "again" | "update"): Promise<string[]> {
-    if (viewerNote || busyRef.current || loadingRef.current || !orig || !text.trim() || platforms.length === 0) return [];
+    if (viewerNote || busyRef.current || stillLoading() || !orig || !text.trim() || platforms.length === 0) return [];
     busyRef.current = true;
     setBusy("writing");
     setNotice(null);
@@ -800,7 +824,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
 
   async function remove(platform: string) {
     const id = batchRef.current;
-    if (!id || viewerNote || busyRef.current || loadingRef.current) return;
+    if (!id || viewerNote || busyRef.current || stillLoading()) return;
     busyRef.current = true;
     setBusy("saving");
     try {
@@ -821,7 +845,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   /** A blog article whose site is not connected: it leaves the draft and waits in Needs your OK, as an article always did. */
   async function sendForApproval(platform: string) {
     const id = batchRef.current;
-    if (!id || viewerNote || busyRef.current || loadingRef.current) return;
+    if (!id || viewerNote || busyRef.current || stillLoading()) return;
     busyRef.current = true;
     setBusy("saving");
     try {
@@ -869,7 +893,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   }
 
   async function schedule(only?: string[]) {
-    if (viewerNote || busyRef.current || loadingRef.current) return;
+    if (viewerNote || busyRef.current || stillLoading()) return;
     if (targetsOf(only).length === 0) return;
     busyRef.current = true;
     setBusy("scheduling");
@@ -929,7 +953,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
    * instead of replacing it. Returns whether a plan was committed (a refusal shows its own words and changes nothing: a failed version stays failed).
    */
   async function publish(only?: string[], again = false): Promise<boolean> {
-    if (viewerNote || busyRef.current || loadingRef.current) return false;
+    if (viewerNote || busyRef.current || stillLoading()) return false;
     if (targetsOf(only).length === 0) return false;
     busyRef.current = true;
     setBusy("publishing");
@@ -1093,7 +1117,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   async function retry(platform: string) {
     const held = sent.current.get(platform);
     const v = [live.current.orig, ...live.current.versions].find((x) => x?.platform === platform);
-    if (!v || busyRef.current || loadingRef.current) return;
+    if (!v || busyRef.current || stillLoading()) return;
     pollTries.current = 0;
     if (held && (held.entry.state === "unsent" || held.entry.state === "queued" || held.entry.state === "waiting")) {
       busyRef.current = true;
@@ -1162,7 +1186,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   // the actions read this ref (their closures are older than the render that finished loading)
   loadingRef.current = loadingNow;
   const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, title: latest.data.draft.title, updatedAt: latest.data.draft.updatedAt } : null;
-  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && hydratedFor.current !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : null;
+  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && hydratedFor.current !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : batchParam && left !== batchParam && madeHere !== batchParam && batchQuery.data?.create && !batchQuery.data.create.updatedAt && !loadedAt.current ? { message: "This draft could not be opened. Try again.", retry: () => void batchQuery.refetch() } : null;
+  loadErrorRef.current = !!loadError;
 
   return {
     text,
@@ -1175,7 +1200,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     integrationsPending: integrations.isPending,
     batchId,
     loadError,
-    loading: loadingNow,
+    loading: loadingNow || (heldUnloaded() && !loadError),
     zone: { name: zoneLabel(zone), id: zone, state: zoneState, retry: retryZone, source: zoneSource },
     best,
     curHash,
@@ -1217,6 +1242,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     // ★The draft is taken AT ONCE (its id is the batch every action uses) and actions wait for it to load, so nothing can make a second draft while the first is read.
     adoptDraft: (id: string) => {
       batchRef.current = id;
+      loadedAt.current = null;
+      bump();
       setLeft(null);
       onBatch(id);
     },
@@ -1224,6 +1251,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       if (batchRef.current === id) { onBatch(id); return; }
       startNew({ address: false });
       batchRef.current = id;
+      loadedAt.current = null;
+      bump();
       // ★`left` keeps the OLD draft's id until the address reaches the new one (the old id is still the page's batchParam this render, and must not be read or hydrated again); it is cleared only if it is this very draft being opened again
       setLeft((cur) => (cur === id ? null : cur));
       onBatch(id);

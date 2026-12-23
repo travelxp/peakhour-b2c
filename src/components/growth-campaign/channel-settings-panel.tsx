@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { SettingEditor, controlName } from "./setting-editors";
 import { XBudgetHint } from "./x-budget-hint";
 import { SMALL_BTN_CLS } from "./setting-editors/parts";
+import { SpecChecked } from "./spec-checked";
 
 const TAB_CLS = "inline-flex items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[selected]:border-primary data-[selected]:text-foreground";
 
@@ -77,6 +78,7 @@ function ChannelPane({ spec, plan, money, onSetting, status }: { spec: ChannelSp
         <b>{spec.label}</b>
         <span className="text-muted-foreground">· {status}</span>
       </div>
+      <SpecChecked spec={spec} />
       {groupedRows(spec).map((g) => (
         <div key={g.title} className="space-y-1">
           <h3 className="font-display text-sm font-semibold">{g.title}</h3>
@@ -113,7 +115,8 @@ export function ChannelSettingsPanel({ plan, money, onSetting }: { plan: Campaig
         {isError && <ErrorState what="the channel settings" onRetry={refetch} />}
         {channels.length > 0 && (
           <Tabs value={spec[current] ? current : channels[0]} onValueChange={(v) => setCurrent(v as SettingsChannelKey)}>
-            <TabsList aria-label="Channel" className="flex flex-wrap gap-1 border-b">
+            {/* ★STICKY (owner 2026-12-04): the channel tabs stay under the page header while a long channel scrolls. */}
+            <TabsList aria-label="Channel" data-sticky="channel-tabs" className="sticky top-12 z-10 flex flex-wrap gap-1 border-b bg-card">
               {channels.map((k) => {
                 const s = spec[k]!;
                 return (

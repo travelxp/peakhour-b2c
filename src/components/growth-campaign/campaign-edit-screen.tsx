@@ -35,6 +35,7 @@ import { FLAG_WORDS, groupedRows, lockedWayOut, type SettingRow, type SettingVal
 import { Button as SdkButton } from "@ui-sdk/react/button";
 import { useChannelSettingsSpec } from "@/hooks/use-channel-settings-spec";
 import { SettingEditor } from "./setting-editors";
+import { SpecChecked } from "./spec-checked";
 import { AGENT_CHANNEL, SMALL_BTN_CLS } from "./setting-editors/parts";
 import { LiveFieldEditor } from "./live-field-editors";
 import {
@@ -166,7 +167,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const active = statusWord(detail.status) === "Running";
 
   // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
-  const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
+  const nativeSync = useNativeSync(detail);
+  const changesLog = useQuery(changesQuery(detail.channel, detail.id));
   // The business's zone is unknown until it is read: no day is shown from a guessed zone, and the Changes tab's times wait for it.
   const zoneRead = useCampaignZone();
   const zone = zoneRead.zone;
@@ -315,7 +317,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
       {shown === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
       {shown === "ads" && detail.channel === "google" && !detail.pauseOnly && <GoogleAdsTab detail={detail} canSpend={canSpend === true} manager={manager.name} managerUrl={manager.url} onChanged={refetch} />}
       {shown === "ads" && detail.channel !== "meta" && detail.channel !== "google" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
-      {shown === "changes" && <ChangesTab detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} plan={fromPlan} zone={zone} zoneRead={zoneRead} noBusiness={noBusiness} onRetryBusiness={() => void auth?.refreshUser?.()} />}
+      {shown === "changes" && <ChangesTab syncFailed={nativeSync.failed} onRetrySync={nativeSync.retry} detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} plan={fromPlan} zone={zone} zoneRead={zoneRead} noBusiness={noBusiness} onRetryBusiness={() => void auth?.refreshUser?.()} />}
 
       <ConfirmAction
         open={reviewing}
@@ -550,6 +552,7 @@ function SettingsTab({ gt, canSpend, adSetEdits, setAdSetEdits, detail, changes,
       )}
       {isPending && <LoadingState shape="list" label="Loading the settings" />}
       {isError && <ErrorState what="the channel settings" onRetry={refetch} />}
+      {spec && <SpecChecked spec={spec} />}
       {spec && groupedRows(spec).map((g) => (
         <div key={g.title} className="space-y-1">
           <h3 className="font-display text-sm font-semibold">{g.title}</h3>
@@ -581,11 +584,56 @@ function SettingsTab({ gt, canSpend, adSetEdits, setAdSetEdits, detail, changes,
  * answer a setting's live value here, so the value shown is the one the plan started it with ("as started"); a campaign not made from a plan has none, and says so. What is sent
  * carries that value as "what it was", or null, so the change is logged and a clear refusal comes from the api when it cannot be undone.
  */
+/** The changes list: answered from the database at once (the api never waits on a platform here); every reader shares one entry. */
+export function changesQuery(channel: SettingsChannelKey, id: string) {
+  return { queryKey: ["growth-campaign-changes", channel, id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(channel, id) } as const;
+}
+
+/** The channels whose own manager Peakhour checks for changes made there (the others have no such values to read). */
+const SYNCED = new Set<string>(["meta", "google"]);
+/** The manager's name in "Couldn't check ... for changes": the app, never "Meta" alone. */
+export const SYNC_NAME: Record<string, string> = { meta: "Facebook Ads Manager", google: "Google Ads" };
+
+/**
+ * ★CHANGES MADE IN THE CHANNEL'S OWN MANAGER: asked for once when the page opens (and again on Retry), in the background. When it answers the changes list is read again. A check that could not be made
+ * ("unreadable", a request that failed, or no ad account for Facebook) is said on the Changes tab; it is never shown as "no changes".
+ */
+/** The quiet line for a check that could not be made: never "no changes". */
+export function SyncFailedLine({ channel, manager, onRetry }: { channel: string; manager: string; onRetry?: () => void }) {
+  return <p className="text-xs text-muted-foreground" data-slot="sync-failed" role="status">Couldn&rsquo;t check {SYNC_NAME[channel] ?? manager} for changes · <button type="button" className="underline" onClick={onRetry}>Retry</button></p>;
+}
+
+/** ★A "busy" ANSWER IS NOT A CHECK (review round, 2026-12-23): the page opened while a save held the campaign, so nothing was read. Ask once more after a few seconds; still busy is said as a failed check. */
+export const BUSY_RETRY_MS = 3000;
+export function useNativeSync(detail: CampaignDetail, opts: { busyRetryMs?: number } = {}) {
+  const qc = useQueryClient();
+  const busyRetryMs = opts.busyRetryMs ?? BUSY_RETRY_MS;
+  const m = useMutation({
+    mutationFn: async () => {
+      const first = await campaignEditApi.sync(detail.channel, detail.id, detail.account);
+      if (first.outcome !== "busy") return first;
+      await new Promise((r) => setTimeout(r, busyRetryMs));
+      return campaignEditApi.sync(detail.channel, detail.id, detail.account);
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["growth-campaign-changes", detail.channel, detail.id] }),
+  });
+  const fired = React.useRef("");
+  const key = `${detail.channel}:${detail.id}:${detail.account ?? ""}`;
+  const { mutate } = m;
+  React.useEffect(() => {
+    if (!SYNCED.has(detail.channel) || fired.current === key) return;
+    fired.current = key;
+    mutate();
+  }, [key, detail.channel, mutate]);
+  const failed = SYNCED.has(detail.channel) && !m.isPending && (m.isError || (m.isSuccess && (m.data?.outcome === "unreadable" || m.data?.outcome === "busy")));
+  return { failed, retry: () => m.mutate() };
+}
+
 function ExtraRow({ row, channel, campaignId, apiKey, audience, plan, currency, money, extras, setExtras, adSet }: { adSet?: { id: string; name: string }; audience: { rows: Record<string, SettingValue>; known: boolean }; row: SettingRow; channel: SettingsChannelKey; campaignId: string; apiKey: string; plan: CampaignPlan | undefined; currency: string | undefined; money: (n: number) => string; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>> }) {
   const [editing, setEditing] = React.useState(false);
   const plannedAt = plan ? ownValue(plan, channel, row) : undefined;
   // "What it was" is the newest change saved for this setting (the same changes list the Changes tab reads, one cache), and only without one the value the plan started it with.
-  const log = useQuery({ queryKey: ["growth-campaign-changes", channel, campaignId], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(channel, campaignId) });
+  const log = useQuery(changesQuery(channel, campaignId));
   // For one ad set, only the changes made on that ad set say what it was.
   const logged = (log.data?.entries ?? []).filter((e) => !e.undone && (adSet ? e.adSetId === adSet.id : true)).map((e) => e.changes.find((c) => c.setting === apiKey)).find((c) => c !== undefined);
   // A LinkedIn audience row is one part of the campaign's single `targeting`: its value is read out of the audience the campaign holds, and "not set" is the row's own words.
@@ -646,11 +694,11 @@ function undoKeywordWords(from: unknown, to: unknown): string {
   ].filter(Boolean).join(" ");
 }
 
-function ChangesTab({ detail, money, manager, canUndo, plan, zone, zoneRead, noBusiness, onRetryBusiness }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined; zone: string | undefined; zoneRead?: CampaignZone; noBusiness?: boolean; onRetryBusiness?: () => void }) {
+function ChangesTab({ syncFailed, onRetrySync, detail, money, manager, canUndo, plan, zone, zoneRead, noBusiness, onRetryBusiness }: { syncFailed?: boolean; onRetrySync?: () => void; detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined; zone: string | undefined; zoneRead?: CampaignZone; noBusiness?: boolean; onRetryBusiness?: () => void }) {
   const qc = useQueryClient();
   // ★The ads another business read are never this one's: the cache scan for an ad's name is scoped to this business (2026-12-23 review round 16).
   const businessId = useOptionalAuth()?.business?._id ?? "none";
-  const q = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
+  const q = useQuery(changesQuery(detail.channel, detail.id));
   const [undoing, setUndoing] = React.useState<ChangeEntry | null>(null);
   const undo = useMutation({
     mutationFn: (e: ChangeEntry) => campaignEditApi.undo(detail.channel, detail.id, e.id),
@@ -677,6 +725,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone, zoneRead, noB
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
       <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Changes</h2><span className="text-micro text-muted-foreground">who changed what, newest first · a change you made can be undone for 24 hours</span></header>
+      {syncFailed && <SyncFailedLine channel={detail.channel} manager={manager} onRetry={onRetrySync} />}
       {plan?.start && (
         <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm" data-slot="started-entry"><b>Started from the plan <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(plan.id)}/started`}>{plan.name}</Link></b> <span className="text-micro text-muted-foreground">{when(plan.start.at)} · {CHANNEL_WORDS[detail.channel]}</span></p>
       )}
@@ -689,7 +738,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone, zoneRead, noB
             return (
             <li key={e.id} className="space-y-1 px-3 py-2.5 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <b>{e.kind === "undo" ? `${whoOf(e)} undid a change` : e.kind === "action" ? `${whoOf(e)} ${(e.changes[0]?.label ?? "made a change").replace(/^./, (ch) => ch.toLowerCase())}` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}${e.adSetId ? ` on ad set ${detail.adSets?.find((s) => s.id === e.adSetId)?.name ?? "(not listed here)"}` : ""}`}</b>
+                <b>{e.source === "channel" ? `Changed in ${SYNC_NAME[detail.channel] ?? manager}: ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}` : e.kind === "undo" ? `${whoOf(e)} undid a change` : e.kind === "action" ? `${whoOf(e)} ${(e.changes[0]?.label ?? "made a change").replace(/^./, (ch) => ch.toLowerCase())}` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}${e.adSetId ? ` on ad set ${detail.adSets?.find((s) => s.id === e.adSetId)?.name ?? "(not listed here)"}` : ""}`}</b>
                 <span className="text-micro text-muted-foreground">{when(e.at)}</span>
                 {e.changes.some((c) => c.unconfirmed) && <StatusPill tone="med">Not confirmed</StatusPill>}
                 {e.relearn && <StatusPill tone="learn">Restarts learning</StatusPill>}

@@ -132,7 +132,7 @@ export function AskWorkspace({ threadId, resume, onOpenThread, onThreadDeleted, 
         {body}
       </div>
       {showRecent && (
-        <div className={cn(recentBeside && "lg:w-72 lg:flex-none", !recentBeside && "max-h-60 overflow-y-auto")}>
+        <div className={cn(recentBeside && "max-h-48 shrink-0 overflow-y-auto lg:max-h-none lg:w-72 lg:flex-none", !recentBeside && "max-h-60 overflow-y-auto")}>
           <RecentThreads onOpen={onOpenThread} onDeleted={onThreadDeleted} activeId={resume ? threadId : null} collapsible={recentCollapsible} />
         </div>
       )}

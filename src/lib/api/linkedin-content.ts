@@ -266,6 +266,33 @@ export interface EngagerScore {
   };
 }
 
+/** One of your posts a company Page engaged with (Leads > Companies). Counts are by kind, from the interactions the Page made in the window. */
+export interface CompanyPostRow {
+  postUrn: string;
+  /** First line of the post, or null when the post is not in your library (the URN is not shown). */
+  title: string | null;
+  publishedAt: string | null;
+  engagements: number;
+  comments: number;
+  reactions: number;
+  reposts: number;
+  mentions: number;
+  lastAt: string;
+}
+export interface CompanyPostsResponse {
+  windowDays: number;
+  companies: Array<{ actorUrn: string; posts: CompanyPostRow[] }>;
+}
+
+/** The city of one company Page. "unread" means LinkedIn could not be asked or did not answer: never "no city". "read" with city null is a real answer: the Page lists none. */
+export type CompanyCity =
+  | { actorUrn: string; state: "read"; city: string | null; country: string | null; readAt: string }
+  | { actorUrn: string; state: "unread" };
+export interface CompanyCitiesResponse {
+  cities: CompanyCity[];
+  unreadCount: number;
+}
+
 export interface EngagersResponse {
   engagers: EngagerScore[];
   /** Sum of commentCount across returned engagers — feeds the panel
@@ -384,6 +411,14 @@ export const linkedInContentApi = {
       `/v1/linkedin/content/engagers${q ? `?${q}` : ""}`,
     );
   },
+
+  /** Which of your posts each company Page engaged with, in the window (Leads > Companies). One read for every company; company Pages only. */
+  engagerPosts: (params: { days: number }) =>
+    api.get<CompanyPostsResponse>(`/v1/linkedin/content/engagers/posts?days=${encodeURIComponent(String(params.days))}`),
+
+  /** The city of each company Page (Leads > Companies city chips). One read for every company: the api batches LinkedIn's lookup and keeps the answers for 30 days. */
+  engagerCities: (urns: string[]) =>
+    api.get<CompanyCitiesResponse>(`/v1/linkedin/content/engagers/cities?urns=${encodeURIComponent(urns.join(","))}`),
 
   /** Resolve organization(s) by EXACT vanity handle (CMA E5) for the @mention
    *  typeahead. Returns 0+ matches; the composer maps each to a mention

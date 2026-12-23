@@ -331,7 +331,7 @@ export interface QuickAction { icon: string; title: string; text: string; href: 
 const ON: QuickAction[] = [
   { icon: "post", title: "Create a post", text: "for any channel", href: "/dashboard/content/create" },
   { icon: "img", title: "Make an image", text: "for a post or an ad", href: "/dashboard/studio/new" },
-  { icon: "offer", title: "Create an offer", text: "for your store", href: "/dashboard/commerce/offers" },
+  { icon: "offer", title: "Create an offer", text: "for your store", href: "/dashboard/commerce/offers?tab=describe" },
   { icon: "star", title: "Get more reviews", text: "on Google", href: "/dashboard/presence/reviews" },
 ];
 const FIRST: QuickAction[] = [
