@@ -45,12 +45,16 @@ export interface ChangeEntryValue {
   subject?: { kind: "ad" | "ad_set" | "line_item" | "campaign" | "keyword"; id: string; name?: string };
 }
 /** The Changes list the api sent: the newest entries, and whether older changes exist than it sent. */
+/** What POST .../sync answers: how the check went. */
+export interface NativeSyncResult { outcome: "not_supported" | "busy" | "baseline" | "unchanged" | "changed" | "unreadable"; reason?: string; settings?: string[] }
+
 export interface ChangeList { entries: ChangeEntry[]; more: boolean }
 
 export interface ChangeEntry {
   id: string;
   /** A person's edit, or one the engine made on its own. */
-  source: "person" | "agent";
+  /** `channel`: made in the channel's own ads manager and found by the sync; it has no undo. */
+  source: "person" | "agent" | "channel";
   /** "action": a one-off the person did on the page (a keyword paused, an ad turned on): who and when, never undoable. */
   kind: "edit" | "undo" | "action";
   at: string;
@@ -74,6 +78,11 @@ export const campaignEditApi = {
   save: (channel: SettingsChannelKey, id: string, input: SaveInput) => api.post<EditSaved>(path(channel, id, "/edit"), input),
   /** The newest changes; `more` is true when older ones exist than the api sends (so the tab says "50+" only then, from the api's own limit). */
   changes: (channel: SettingsChannelKey, id: string): Promise<ChangeList> => api.get<{ changes: ChangeEntry[]; more?: boolean }>(path(channel, id, "/changes")).then((r): ChangeList => ({ entries: r.changes ?? [], more: r.more === true })),
+  /**
+   * Check the channel's own manager for changes made there (the api reads the campaign, bounded to 8 s, and logs what moved). The page asks for it in the background when it opens; the changes list itself
+   * never waits on it. The answer says whether the check worked: "unreadable" is shown as "Couldn't check ... for changes", never as "no changes".
+   */
+  sync: (channel: SettingsChannelKey, id: string, account?: string) => api.post<NativeSyncResult>(path(channel, id, "/sync"), account ? { account } : {}),
   undo: (channel: SettingsChannelKey, id: string, changeId: string) => api.post<EditSaved>(path(channel, id, `/changes/${encodeURIComponent(changeId)}/undo`), {}),
 };
 
@@ -89,7 +98,8 @@ export function refusalOf(err: unknown, fallback: string): { message: string; pa
 }
 
 /** "You" for the signed-in person's own edit, "A teammate" for another's, "Peakhour" for the engine's. */
-export function whoOf(e: Pick<ChangeEntry, "source" | "mine">): string {
+export function whoOf(e: Pick<ChangeEntry, "source" | "mine">, manager?: string): string {
+  if (e.source === "channel") return manager ?? "The channel";
   return e.source === "agent" ? "Peakhour" : e.mine ? "You" : "A teammate";
 }
 

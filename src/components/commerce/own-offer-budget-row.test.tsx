@@ -63,6 +63,22 @@ describe("parseBudgetInput", () => {
 });
 
 describe("Own offer budget row", () => {
+  it("asks for nothing when the store has paid orders (the api's inUse is false), even with a saved budget", () => {
+    h.q = { data: { ...base, inUse: false, ownOfferBudget: { amountMinor: 50000, currency: "GBP" } } };
+    show();
+    expect(container.querySelector("[data-slot=own-offer-budget]")).toBeNull();
+    expect(container.textContent).not.toContain("kept for when orders stop");
+  });
+
+  it("says it could not check, and still offers the field, when the sales could not be read", () => {
+    h.q = { data: { ...base, inUse: null } };
+    show();
+    expect(container.textContent).toContain("Couldn't check whether your store needs its own budget");
+    expect(container.textContent).toContain("If your store has no paid orders in the last 30 days, Peakhour uses this");
+    expect(container.textContent).not.toContain("Your store has no paid orders in the last 30 days, so");
+    expect(container.querySelector("#own-offer-budget-input")).not.toBeNull();
+  });
+
   it("renders the name, help line and the in-use line", () => {
     h.q = { data: { ...base, helpLine: OWN_BUDGET_HELP, ownOfferBudget: { amountMinor: 50000, currency: "GBP" } } };
     show();

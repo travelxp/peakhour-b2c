@@ -8,14 +8,15 @@ import { useOwnOfferBudget, useSetOwnOfferBudget } from "@/hooks/use-own-offer-b
 import { fmtNum } from "@/lib/number-format";
 
 export const OWN_BUDGET_TITLE = "Your own offer budget";
-export const OWN_BUDGET_HELP = "Used only while your store has no paid orders in the last 30 days. Once orders come in, Peakhour sets the budget from your margin again.";
+export const OWN_BUDGET_HELP = "Your store has no paid orders in the last 30 days, so Peakhour has no margin to set an offer budget from. Set the most you are happy to give away in discounts.";
+export const OWN_BUDGET_HELP_NEUTRAL = "If your store has no paid orders in the last 30 days, Peakhour uses this as your offer budget.";
 export const OWN_BUDGET_OWNER_ONLY = "Only an owner or admin can change this.";
 export const OWN_BUDGET_BAD_AMOUNT = "Enter an amount of at least 1, or leave it empty to clear it.";
 export const OWN_BUDGET_NO_CURRENCY = "Your store's currency isn't known yet, so a budget can't be set.";
 export const OWN_BUDGET_NONE_SET = "No budget is set, so offers are refused until you set one.";
 export const OWN_BUDGET_SAVE_ERROR = "Couldn't save that. Try again in a moment.";
 export const OWN_BUDGET_IN_USE = "Your store has no paid orders in the last 30 days, so this is your offer budget now.";
-export const OWN_BUDGET_NOT_IN_USE = "Your store has paid orders, so Peakhour is using your margin. This is kept for when orders stop.";
+export const OWN_BUDGET_UNKNOWN = "Couldn't check whether your store needs its own budget. Try again in a moment.";
 
 const MAX_MINOR = 2_147_483_647;
 
@@ -63,7 +64,8 @@ export function OwnOfferBudgetRow() {
   }
 
   // nothing to show until the api answers; a failed or missing read must not break the card around it
-  if (!view) return null;
+  // ★Asked only when the api says this store needs one (`inUse`: no paid orders in 30 days). With sales the api sets the budget from margin and nothing is asked (owner feedback 2026-12-23).
+  if (!view || view.inUse === false) return null;
   const locked = !access.canDecide;
   const unknownCurrency = code === null || decimals === null;
   const status = (save.error as { status?: number } | null)?.status;
@@ -84,7 +86,7 @@ export function OwnOfferBudgetRow() {
   return (
     <div data-slot="own-offer-budget" className="flex flex-col gap-2 border-t pt-3">
       <h3 id="own-offer-budget-title" className="text-sm font-medium">{OWN_BUDGET_TITLE}</h3>
-      <p className="text-sm text-muted-foreground">{view.helpLine || OWN_BUDGET_HELP}</p>
+      <p className="text-sm text-muted-foreground">{view.inUse === true ? (view.helpLine || OWN_BUDGET_HELP) : OWN_BUDGET_HELP_NEUTRAL}</p>
       {unknownCurrency && <p className="text-sm text-muted-foreground">{OWN_BUDGET_NO_CURRENCY}</p>}
       {!unknownCurrency && mismatch && (
         <p className="text-sm text-muted-foreground">{`Your own offer budget is in ${saved!.currency}, but your store sells in ${code}. Set it again in ${code}.`}</p>
@@ -92,7 +94,7 @@ export function OwnOfferBudgetRow() {
       {savedLine && <p className="text-sm tabular-nums">{savedLine}</p>}
       {view.inUse === true && saved && !mismatch && <p className="text-sm text-muted-foreground">{OWN_BUDGET_IN_USE}</p>}
       {view.inUse === true && (!saved || mismatch) && <p className="text-sm text-muted-foreground">{OWN_BUDGET_NONE_SET}</p>}
-      {view.inUse === false && saved && <p className="text-sm text-muted-foreground">{OWN_BUDGET_NOT_IN_USE}</p>}
+      {view.inUse === null && <p className="text-sm text-muted-foreground">{OWN_BUDGET_UNKNOWN}</p>}
       {locked ? (
         <p className="text-sm text-muted-foreground">{OWN_BUDGET_OWNER_ONLY}</p>
       ) : !unknownCurrency && (

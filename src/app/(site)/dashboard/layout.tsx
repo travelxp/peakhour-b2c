@@ -339,7 +339,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         <div className="relative flex min-w-0 flex-1 flex-col overflow-auto scroll-pt-4 sm:scroll-pt-6" data-slot="dashboard-scroll">
           {/* The padding lives on this inner column, not on the scroller, so a sticky tab strip (components/console/tabs-strip)
               sticks flush at the top of the scroll area instead of leaving the page's padding showing above it. */}
-          <div className="flex min-w-0 flex-1 flex-col p-4 sm:p-6">
+          {/* ★A `<PageShell fill>` page (Ask) needs this column to take the scroller's height, not its own content's: with min-height auto it grew to the
+              content, the page scrolled in this container, and the chat's own scroll area (stickToEnd) never overflowed, so a streaming answer was never followed
+              (owner retest 2026-12-23; measured on dev: chat 384 -> 856 px tall while the container scrolled). Other pages keep min-height auto, as the note above says. */}
+          <div className="flex min-w-0 flex-1 flex-col p-4 sm:p-6 has-[[data-slot=page-shell][data-fill]]:min-h-0">
           {/* Banner slot — sits above the route content. Trial-expiry shows
               only inside the final 3 days of a trial; the credit-cap banner
               only once usage crosses its cap. Both render nothing otherwise

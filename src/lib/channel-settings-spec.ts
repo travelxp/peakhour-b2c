@@ -60,6 +60,10 @@ export interface SettingRow {
   binds?: PlanBinding;
   link?: { label: string; href: string };
   docs?: string;
+  /** The day the channel's docs were read for this row (YYYY-MM-DD). */
+  checkedAt?: string;
+  /** `secondary`: read from a secondary source, not the channel's own api page. */
+  readFrom?: "secondary";
 }
 
 export interface ChannelSpec {
@@ -72,6 +76,11 @@ export interface ChannelSpec {
   unavailableReason?: string;
   groups: string[];
   rows: SettingRow[];
+  /** The channel api version the rows were checked against, its docs page and the day it was read (kept in the database; absent when the api has none). */
+  apiVersion?: string;
+  docsUrl?: string;
+  checkedAt?: string;
+  readFrom?: "secondary";
 }
 
 export interface SettingsSpecAnswer { channels: ChannelSpec[] }
