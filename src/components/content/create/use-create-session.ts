@@ -202,7 +202,7 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date, zon
   };
 }
 
-export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel }: { seedText: string; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; /** Rewrites the address in ONE step: `keepDrafts` leaves `?drafts=1` on it (a delete from the list leaves the batch but not the list). */ onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null }): Session {
+export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel, ideaId }: { seedText: string; /** The content idea this post is written for (`?idea=`, from the Strategist): the draft is tied to it, and an idea with a draft opens that draft. */ ideaId?: string | null; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; /** Rewrites the address in ONE step: `keepDrafts` leaves `?drafts=1` on it (a delete from the list leaves the batch but not the list). */ onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
   // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
   const clock = useTeamClock();
@@ -646,15 +646,28 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     if (!o || !t.trim()) return null;
     const ep = epoch.current;
     try {
-      const r = await contentCreate.create({ originalChannel: o.platform, originalText: t.trim(), originalHash: originalHash(t), ...(o.mediaUrls.length > 0 ? { originalMediaUrls: o.mediaUrls } : {}) });
+      const r = await contentCreate.create({ originalChannel: o.platform, originalText: t.trim(), originalHash: originalHash(t), ...(o.mediaUrls.length > 0 ? { originalMediaUrls: o.mediaUrls } : {}), ...(ideaId ? { ideaId } : {}) });
       // the page was left while the draft was being made (a business switch): the draft belongs to where it was made, and is not taken in here
       if (epoch.current !== ep) return null;
+      // ★ONE OPEN DRAFT PER IDEA: another press (another tab, a double click) made it first. What was typed here is NEVER thrown away and never written into that draft: it is saved as its own draft with no idea,
+      // and the press the merchant made carries on with it (save, publish, schedule, repurpose).
+      if (r.existing) {
+        const own = await contentCreate.create({ originalChannel: o.platform, originalText: t.trim(), originalHash: originalHash(t), ...(o.mediaUrls.length > 0 ? { originalMediaUrls: o.mediaUrls } : {}), ...(ideaId ? { ideaId, separate: true as const } : {}) });
+        if (epoch.current !== ep) return null;
+        toast.info("This idea already had a draft, so your words were saved as a separate draft.");
+        loadedAt.current = own.updatedAt;
+        adoptBatch(own.id, address);
+        invalidateCreateLists(qc);
+        return own.id;
+      }
       loadedAt.current = r.updatedAt;
       adoptBatch(r.id, address);
       invalidateCreateLists(qc);
       return r.id;
     } catch (e) {
-      toast.error(`${say(e, "Couldn't start the draft")}. Your text is still here.`);
+      // ★"<Name> is writing this idea." (409): the idea's draft is someone else's, so the sentence is the whole answer (nothing was made; the text here is untouched)
+      if (e instanceof ApiError && e.status === 409) toast.error(e.message);
+      else toast.error(`${say(e, "Couldn't start the draft")}. Your text is still here.`);
       return null;
     }
   }

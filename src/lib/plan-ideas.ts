@@ -153,3 +153,12 @@ export function comingUp(events: readonly SeasonalEventRow[], now: Date, days = 
   }
   return out.sort((a, b) => a.sort - b.sort).map((r) => ({ name: r.name, key: r.key, canGetIdeas: r.canGetIdeas, when: r.when, inDays: r.inDays }));
 }
+
+/**
+ * The address of Create for a Plan row's "Write it". ★Only a CONTENT idea (a 24-hex `cnt_ideas` id) is sent as `idea=`: a Studio post idea (`s:<id>`) is Studio's own and is not a content idea, so its Write it
+ * carries the words only (a plain seed) and the api never looks for a draft of it.
+ */
+export function writeItHref(base: string, row: { _id: string; title: string }, seed: string): string {
+  const content = /^[0-9a-f]{24}$/i.test(row._id) ? `&idea=${encodeURIComponent(row._id)}` : "";
+  return `${base}?text=${encodeURIComponent(seed)}&label=${encodeURIComponent(row.title)}${content}`;
+}

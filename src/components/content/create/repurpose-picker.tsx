@@ -9,6 +9,7 @@ import { PriceButton } from "@/components/console/price-button";
 import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
 import { versionName } from "@/lib/content-create-versions";
 import type { Session } from "./use-create-session";
+import { fmtNum } from "@/lib/number-format";
 
 interface Candidate {
   channel: string;
@@ -69,7 +70,7 @@ export function RepurposePicker({ s, preset, onDone }: { s: Session; preset: str
                 {c.note && <span className="block text-xs text-muted-foreground">{c.note}</span>}
               </label>
               <span className="shrink-0 text-sm tabular-nums text-muted-foreground" aria-label={`${versionName(c.channel)} price`}>
-                {price === undefined ? (priceList.unavailable ? "Price unavailable" : "...") : price === 0 ? "Free" : `${price.toLocaleString("en-US")} Peaks`}
+                {price === undefined ? (priceList.unavailable ? "Price unavailable" : "...") : price === 0 ? "Free" : `${fmtNum(price)} Peaks`}
               </span>
             </li>
           );

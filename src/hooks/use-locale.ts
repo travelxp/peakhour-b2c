@@ -11,6 +11,7 @@ import {
   formatRelativeTime as _formatRelativeTime,
   localeOf,
   withBusinessZone,
+  numberLocaleForCountry,
 } from "@/lib/locale";
 
 /** What a date reads while the business zone is still being read, and when that read failed. */
@@ -27,7 +28,7 @@ export const ZONE_UNSET = "Zone not set";
  *   return <span>{formatDate(item.publishedAt)}</span>;
  */
 export function useLocale() {
-  const { user, org } = useAuth();
+  const { user, org, business } = useAuth();
   // the business zone, resolved ONCE by the dashboard layout's provider (not per component)
   const zoneState = useBusinessZoneState();
   const zone = zoneState?.zone ?? null;
@@ -41,7 +42,9 @@ export function useLocale() {
   const userPrefs = user?.preferences ?? null;
   // the business zone, never the person's own saved one
   const prefs = useMemo(() => withBusinessZone(userPrefs, zone), [userPrefs, zone]);
-  const orgCurrency = org?.currency ?? null;
+  // ★One business currency (A1-14): the business's, else the org's; never a guessed "USD".
+  const currency = business?.currency ?? org?.currency ?? null;
+  const numberDefault = numberLocaleForCountry(business?.country);
 
   const formatDate = useCallback(
     (date: string | Date | null | undefined, options?: Intl.DateTimeFormatOptions) =>
@@ -62,14 +65,14 @@ export function useLocale() {
   );
 
   const formatCurrency = useCallback(
-    (amount: number) => _formatCurrency(amount, prefs, orgCurrency),
-    [prefs, orgCurrency],
+    (amount: number) => _formatCurrency(amount, prefs, currency, numberDefault),
+    [prefs, currency, numberDefault],
   );
 
   const formatNumber = useCallback(
     (value: number, options?: Intl.NumberFormatOptions) =>
-      _formatNumber(value, prefs, options),
-    [prefs],
+      _formatNumber(value, prefs, options, numberDefault),
+    [prefs, numberDefault],
   );
 
   const formatRelativeTime = useCallback(

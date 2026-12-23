@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 /**
  * Pure rules for the Newsletter page (Content > Newsletter): the plain words and groups the Issues list and the issue page show. Tested in `newsletter-view.test.ts`.
  */
@@ -71,7 +72,7 @@ export function openRateText(rate: number | null): string | null {
 
 /** Readers with a thousands separator ("2,140"). */
 export function countText(n: number): string {
-  return new Intl.NumberFormat("en-US").format(n);
+  return fmtNum(n);
 }
 
 /**

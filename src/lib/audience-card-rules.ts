@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import type { ManagedCampaign } from "@/lib/api/linkedin-ads";
 
 /** The claim the audience card is allowed to make about who chose an audience. */
@@ -45,7 +46,7 @@ export function audienceClaim(origin: ManagedCampaign["audienceOrigin"]): Audien
  * the reader's own format); a bare count does not have that excuse, and a
  * number that changes between renders is worse than one grouped unfamiliarly.
  */
-const REACH_FORMAT = new Intl.NumberFormat("en-US");
+const REACH_FORMAT = { format: (n: number) => fmtNum(n) };
 
 /**
  * The reach sentence, or nothing.

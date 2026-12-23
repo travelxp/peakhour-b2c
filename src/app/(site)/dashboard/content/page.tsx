@@ -23,6 +23,7 @@ import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type Con
 import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
 import { channelName } from "@/lib/channel-catalogue";
 import { moneyLabel, naFromApi, ordersLabel, salesTile } from "@/lib/content-results-view";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * Content home (template T1): what needs you, four totals, what Peakhour did, and the channels at full width.
@@ -145,7 +146,7 @@ function VisitsTile({ ga, loading, failed, locale, vs }: { ga: AnalyticsInsights
   if ("na" in v) return <Tile label="Site visits" na={v.na} source={source} />;
   const prior = postVisitsPrior(ga);
   // the change is shown only when Google Analytics answered for the window before (a page window GA does not offer has none); never a made-up zero
-  return <Tile label="Site visits" value={v.value.toLocaleString(locale)} delta={vs && prior !== null ? deltaOf(v.value, prior, { vs }) : undefined} source={`${source} · ${ga?.period ?? "its own period"}`} />;
+  return <Tile label="Site visits" value={fmtNum(v.value)} delta={vs && prior !== null ? deltaOf(v.value, prior, { vs }) : undefined} source={`${source} · ${ga?.period ?? "its own period"}`} />;
 }
 
 function ChannelTile({ channelKey, row, sales, health }: { channelKey: ContentChannelKey; row?: ChannelNumbers; sales?: { money: readonly { amount: string; currency: string }[]; orders: number }; health: ChannelHealth }) {
