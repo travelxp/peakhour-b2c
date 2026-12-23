@@ -18,7 +18,7 @@ import { Tile, TileGrid, type TileDelta } from "@/components/console/tile";
 import { CartMessagePreview, CartsList } from "@/components/commerce/carts-list";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
-import { useCartOptions, useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
+import { useCartOptions, useSaveWaSettings, useWaFunnel, useWaOverview } from "@/hooks/use-wa-marketing";
 import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, safeZone, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { FunnelCard, FunnelTiles, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
@@ -44,20 +44,25 @@ export function CartsPage() {
 
 function CartsBody() {
   // ★ the funnel follows the page's window picker (coordinator 2026-12-23): the api answers for 7, 14, 30, 60 or 90 days (the nearest to a custom range)
-  const q = useWaOverview(funnelDays(useWindow().days));
+  const q = useWaOverview();
   if (q.isPending) return <LoadingState shape="tiles" label="Loading your cart reminders" />;
   if (q.isError || !q.data) return <ErrorState what="your cart reminders" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   if (!q.data.supported) return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
   // Not keyed by the stored settings: a remount after a save would reset the form and lose the "Saved." confirmation.
-  return <WinBackView data={q.data} />;
+  return <WinBackView data={q.data} onRetry={() => void q.refetch()} />;
 }
 
-export function WinBackView({ data }: { data: WaOverview }) {
+export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () => void }) {
   const save = useSaveWaSettings();
   const options = useCartOptions();
   const { formatDate, formatDateTime } = useLocale();
   const w = useWindow();
-  const overview = useWaOverview(funnelDays(w.days));
+  // the funnel is its own read, so a window change never resets this form (review round 2)
+  const funnelQ = useWaFunnel(funnelDays(w.days));
+  const retry = () => {
+    onRetry?.();
+    void funnelQ.refetch?.();
+  };
   const c = data.settings.cartRecovery;
   const f = data.settings.frequencyCap;
   const [enabled, setEnabled] = useState(c.enabled);
@@ -72,7 +77,9 @@ export function WinBackView({ data }: { data: WaOverview }) {
   const [confirmOff, setConfirmOff] = useState(false);
 
   const banner = readinessCopy(data.recovery.ready, data.stopped);
-  const extras: CartStatusExtras = data.recovery;
+  // ★ the funnel for the page's window: a failed funnel read is null (said in words, never zeros); until it answers, the status's own funnel (the api's default window, labelled with its own window) stands in
+  const funnel = funnelQ.isError ? null : funnelQ.data ? funnelQ.data.recovery.funnel : data.recovery.funnel;
+  const extras: CartStatusExtras = { ...data.recovery, funnel };
   const steps = setupSteps({ ready: data.recovery.ready, shopifyOptIn: extras.shopifyOptIn, test: extras.test });
   const summary = setupSummary(steps);
   const button = extras.cartButton;
@@ -104,7 +111,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
         <div role="status" data-tone={banner.tone} className="rounded-lg border bg-muted/40 p-4">
           <p className="font-medium">{banner.heading}</p>
           <p className="mt-1 text-sm text-muted-foreground">{banner.body}</p>
-          {banner.retry && <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => void overview.refetch()}>Try again</Button>}
+          {banner.retry && <Button type="button" variant="outline" size="sm" className="mt-2" onClick={retry}>Try again</Button>}
         </div>
       )}
       <CartTiles extras={extras} remindersOn={c.enabled} second={c.secondReminder} />
@@ -114,7 +121,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
           <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/carts/setup">Finish setup</Link></Button>
         </div>
       )}
-      <FunnelCard extras={extras} remindersOn={c.enabled} onRetry={() => void overview.refetch()} />
+      <FunnelCard extras={extras} remindersOn={c.enabled} onRetry={retry} />
       <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
         <WeeklyRecovered />
       </section>
@@ -256,7 +263,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
           <Button onClick={onSave} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</Button>
           <span className="text-micro text-muted-foreground">Turning reminders off asks first and stops messages that are already waiting.</span>
         </div>
-        <TestSender extras={extras} currency={data.currency} />
+        <TestSender extras={extras} />
       </section>
       <ConfirmAction
         open={confirmOff}

@@ -14,7 +14,7 @@ import { DryRunCard, TestSender, lastTestWords } from "@/components/commerce/car
 import { CartMessagePreview } from "@/components/commerce/carts-list";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
-import { stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
+import { testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
 import type { WaOverview } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -105,7 +105,7 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
               title="Send yourself a test"
               body={r.test ? lastTestWords(r.test, formatDateTime) : "Sends the reminder to the number in your own profile, so a test can never message a shopper."}
             >
-              <div className="mt-2"><TestSender extras={r} currency={data.currency} label={r.test ? "Send again" : "Send a test to my number"} /></div>
+              <div className="mt-2"><TestSender extras={r} label={r.test ? "Send again" : "Send a test to my number"} /></div>
             </Row>
           )}
         </ol>
@@ -122,7 +122,7 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
       <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
         <h2 className="font-display text-[0.9375rem] font-semibold">The test message as the shopper sees it</h2>
         <CartMessagePreview />
-        {r.test !== undefined && <p className="text-micro text-muted-foreground">{`A test is one marketing message, billed by Meta to your WhatsApp account. No Peaks are used.`}</p>}
+        {r.test !== undefined && <p className="text-micro text-muted-foreground">{testFeeLine()}</p>}
       </section>
       <DryRunCard />
       <SendSwitch data={data} />

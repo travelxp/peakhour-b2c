@@ -9,6 +9,7 @@ const save = { mutate: vi.fn(), isPending: false, isError: false, isSuccess: fal
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useSaveWaSettings: () => save,
   useWaOverview: () => ({}),
+  useWaFunnel: () => ({ isError: false, data: undefined, refetch: vi.fn() }),
   useBroadcasts: () => ({}),
   useCartList: () => ({ isPending: true }),
   useCartOptions: () => optionsState.value,

@@ -46,6 +46,7 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
   const code = sampleCartCode(store?.name);
   const line = `You'll get your cart and offers from ${name} on WhatsApp. Reply STOP anytime.`;
   const msg = `Hi ${name}, please send my cart here. Offers on WhatsApp are fine too. (cart ${code})`;
+  // ★ `== null`: an api that sends no counts at all (undefined) hides the tiles like a failed read does, never a crash or zeros
   const c = b.counts;
   return (
     <div className="flex flex-col gap-4" data-button="ready">
@@ -97,7 +98,7 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
           </div>
         </div>
       </section>
-      {c === null ? (
+      {c == null ? (
         <ErrorState what="the button's numbers" reason="Nothing was changed." onRetry={onRetry} />
       ) : (
         <TileGrid>

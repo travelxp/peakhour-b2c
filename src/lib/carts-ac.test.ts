@@ -102,10 +102,9 @@ describe("test send words", () => {
     expect(testErrorWords("NO_PROFILE_PHONE").profileLink).toBe(true);
     for (const c of ["NOT_READY", "STOPPED", "SEND_FAILED", undefined, "WHATEVER"]) expect(testErrorWords(c).profileLink).toBe(false);
   });
-  it("shows a rupee fee only for rupees, never a converted guess", () => {
-    expect(testFeeLine("INR")).toContain("about ₹1");
-    expect(testFeeLine("GBP")).not.toMatch(/₹|£|\$|about/);
-    expect(testFeeLine("INR")).toContain("No Peaks are used");
+  it("the test line carries no amount: no ₹, £ or $ beside an action", () => {
+    expect(testFeeLine()).toBe("A test is one marketing message, charged like any other.");
+    expect(testFeeLine()).not.toMatch(/₹|£|\$|\d/);
   });
 });
 
@@ -183,9 +182,13 @@ describe("review round 1", () => {
     expect(buttonHintWords(false)).toBe("Off until you turn it on.");
     expect(buttonHintWords(null)).toBe("Couldn't read the cart button setting.");
   });
-  it("a 404 or NOT_FOUND from an endpoint is absent, any other failure is not", () => {
-    expect(isAbsentRead({ status: 404 })).toBe(true);
-    expect(isAbsentRead({ code: "NOT_FOUND" })).toBe(true);
+  it("only the router's own Route not found is absent; every other failure is not", () => {
+    const route = { status: 404, code: "NOT_FOUND", message: "Route not found" };
+    expect(isAbsentRead(route)).toBe(true);
+    // any OTHER 404 / NOT_FOUND is a real failure (a business or store that is not found)
+    expect(isAbsentRead({ status: 404, code: "NOT_FOUND", message: "Business not found" })).toBe(false);
+    expect(isAbsentRead({ status: 404 })).toBe(false);
+    expect(isAbsentRead({ code: "NOT_FOUND" })).toBe(false);
     expect(isAbsentRead({ status: 500, code: "INTERNAL" })).toBe(false);
     expect(isAbsentRead(null)).toBe(false);
   });
@@ -218,5 +221,22 @@ describe("funnel prior (coordinator round 2)", () => {
   it("the funnel window is 30 when the api sends none", () => {
     expect(funnelWindowOf({})).toBe(30);
     expect(funnelWindowOf({ windowDays: 7 })).toBe(7);
+  });
+});
+
+import { QueryClient } from "@tanstack/react-query";
+import { invalidateWa, isDryRunKey } from "@/hooks/use-wa-marketing";
+describe("saving settings does not refetch the dry run", () => {
+  it("invalidates the status and the funnel but leaves cart-dry-run alone", async () => {
+    const qc = new QueryClient();
+    for (const k of ["overview", "funnel", "carts", "cart-dry-run"]) qc.setQueryData(["wa-marketing", k, "org", "biz"], { k });
+    await invalidateWa(qc);
+    const stale = (k: string) => qc.getQueryState(["wa-marketing", k, "org", "biz"])?.isInvalidated;
+    expect(stale("overview")).toBe(true);
+    expect(stale("funnel")).toBe(true);
+    expect(stale("carts")).toBe(true);
+    expect(stale("cart-dry-run")).toBe(false);
+    expect(isDryRunKey(["wa-marketing", "cart-dry-run"])).toBe(true);
+    expect(isDryRunKey(["wa-marketing", "overview"])).toBe(false);
   });
 });

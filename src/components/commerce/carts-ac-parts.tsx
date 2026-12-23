@@ -73,7 +73,7 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
 }
 
 /** "Send a test to my number": asks nothing first (the fee line sits beside it) and shows the result in place. */
-export function TestSender({ extras, currency, label = "Send a test to my number" }: { extras: CartStatusExtras; currency: string | null; label?: string }) {
+export function TestSender({ extras, label = "Send a test to my number" }: { extras: CartStatusExtras; label?: string }) {
   const send = useSendCartTest();
   const { formatDateTime } = useLocale();
   // absent = an older api with no test route: no button
@@ -84,7 +84,7 @@ export function TestSender({ extras, currency, label = "Send a test to my number
     <div className="flex flex-col gap-1" data-test-sender>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : label}</Button>
-        <span className="text-micro text-muted-foreground">{testFeeLine(currency)}</span>
+        <span className="text-micro text-muted-foreground">{testFeeLine()}</span>
       </div>
       {send.isSuccess && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
       {err && (
@@ -107,7 +107,7 @@ export function DryRunCard() {
   const { formatNumber, formatDateTime, formatDate } = useLocale();
   const [all, setAll] = useState(false);
   // ★ an older api has no dry-run route: a 404 / NOT_FOUND is "absent", the card is not drawn (an error nobody could clear is worse than nothing)
-  if (q.isError && isAbsentRead(q.error as { status?: number; code?: string } | null)) return null;
+  if (q.isError && isAbsentRead(q.error as { status?: number; code?: string; message?: string } | null)) return null;
   return (
     <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" data-dry-run>
       <div className="flex flex-wrap items-baseline justify-between gap-2">

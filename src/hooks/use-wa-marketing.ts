@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
@@ -22,10 +22,19 @@ function useScope() {
   return { store, enabled: isAuthenticated && !!org?._id && !!business?._id, key: [org?._id ?? null, business?._id ?? null, store.merchantId ?? null] as const };
 }
 
-/** `days` (7, 14, 30, 60 or 90) is the funnel's window; left out, the api answers 30. */
-export function useWaOverview(days?: 7 | 14 | 30 | 60 | 90) {
+/**
+ * The status: settings, readiness, setup facts. ★ ONE FIXED KEY (review round 2): changing the page's window must never put this read back to "pending", because the page then unmounts the settings form and the merchant's unsaved edits go with it.
+ * The funnel for another window is its own read: `useWaFunnel`.
+ */
+export function useWaOverview() {
   const { store, enabled, key } = useScope();
-  return useQuery<WaOverview>({ queryKey: [WA_KEY, "overview", ...key, days ?? null], queryFn: () => api.get<WaOverview>(store.path(`${BASE}/overview${days ? `?days=${days}` : ""}`)), enabled, retry: false });
+  return useQuery<WaOverview>({ queryKey: [WA_KEY, "overview", ...key], queryFn: () => api.get<WaOverview>(store.path(`${BASE}/overview`)), enabled, retry: false });
+}
+
+/** The funnel for the page's window (`days` is 7, 14, 30, 60 or 90; left out, the api answers 30). A window change keeps the last answer on screen (labelled with its own window) while the new one loads. */
+export function useWaFunnel(days: 7 | 14 | 30 | 60 | 90) {
+  const { store, enabled, key } = useScope();
+  return useQuery<WaOverview>({ queryKey: [WA_KEY, "funnel", ...key, days], queryFn: () => api.get<WaOverview>(store.path(`${BASE}/overview?days=${days}`)), enabled, retry: false, placeholderData: keepPreviousData });
 }
 
 /** CM-CARTS: the store's carts, one row each, newest first; "Show more" asks for the next page with the cursor the api gave. */
@@ -108,12 +117,18 @@ export interface BroadcastDraft {
 /** A PATCH holds only what changed, so each group may be partial (the api merges it). */
 export type WaSettingsPatch = { cartRecovery?: Partial<WaSettings["cartRecovery"]>; broadcasts?: Partial<WaSettings["broadcasts"]>; cartButton?: { enabled: boolean }; frequencyCap?: Partial<WaSettings["frequencyCap"]> };
 
+/** ★ Everything under the wa-marketing key except the dry run: it reads Shopify, and a settings save changes nothing it shows (review round 2). */
+export const isDryRunKey = (queryKey: readonly unknown[]): boolean => queryKey[0] === WA_KEY && queryKey[1] === "cart-dry-run";
+export function invalidateWa(qc: QueryClient) {
+  return qc.invalidateQueries({ queryKey: [WA_KEY], predicate: (q) => !isDryRunKey(q.queryKey) });
+}
+
 export function useSaveWaSettings() {
   const qc = useQueryClient();
   const { store } = useScope();
   return useMutation({
     mutationFn: (patch: WaSettingsPatch) => api.patch<{ settings: WaSettings }>(store.path(`${BASE}/settings`), patch),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: [WA_KEY] }),
+    onSuccess: () => void invalidateWa(qc),
   });
 }
 
@@ -130,7 +145,7 @@ export function useCreateBroadcast() {
     mutationFn: (args: { draft: BroadcastDraft; expectedAudienceSize: number; draftId?: string }) =>
       api.post<{ id: string; audienceSize: number; duplicate: boolean; draftRemoved?: boolean }>(store.path(`${BASE}/broadcasts`), { ...args.draft, confirm: true, expectedAudienceSize: args.expectedAudienceSize, ...(args.draftId ? { draftId: args.draftId } : {}) }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: [WA_KEY] });
+      void invalidateWa(qc);
       // the drafts list lives under the Commerce console's key (use-commerce-console CONSOLE_KEY)
       void qc.invalidateQueries({ queryKey: ["commerce-console", "drafts"] });
     },
@@ -142,13 +157,13 @@ export function useCancelBroadcast() {
   const { store } = useScope();
   return useMutation({
     mutationFn: (id: string) => api.post<{ cancelled: boolean }>(store.path(`${BASE}/broadcasts/${id}/cancel`)),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: [WA_KEY] }),
+    onSuccess: () => void invalidateWa(qc),
   });
 }
 
 /**
- * AC-TEST: the last 20 Shopify checkouts and what Peakhour would do with each. Read-only: nothing is written, nothing is sent. Not refetched on focus: it is a read of Shopify.
- * An older api answers 404; the card then says it could not be read (with Retry).
+ * AC-TEST: the last 20 Shopify checkouts and what Peakhour would do with each. Read-only: nothing is written, nothing is sent. Not refetched on focus, and not refetched when settings are saved (it is a read of Shopify).
+ * An api that has no such route answers the router's own "Route not found" 404: the card is then not drawn (`isAbsentRead`). Any other failure shows the error with Retry.
  */
 export function useCartDryRun(active: boolean) {
   const { store, enabled, key } = useScope();

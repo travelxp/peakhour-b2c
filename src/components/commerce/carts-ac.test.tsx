@@ -166,10 +166,10 @@ describe("money follows the currency's own decimals (never /100)", () => {
 describe("review round 1", () => {
   it("dry run: a 404 or NOT_FOUND is absent and draws nothing; another failure draws the error with Try again; a 200 draws rows", async () => {
     const { DryRunCard } = await import("./carts-ac-parts");
-    dry.value = { isPending: false, isError: true, error: { status: 404 }, data: undefined, refetch: vi.fn() };
+    dry.value = { isPending: false, isError: true, error: { status: 404, code: "NOT_FOUND", message: "Route not found" }, data: undefined, refetch: vi.fn() };
     expect(renderToStaticMarkup(<DryRunCard />)).toBe("");
-    dry.value = { isPending: false, isError: true, error: { code: "NOT_FOUND" }, data: undefined, refetch: vi.fn() };
-    expect(renderToStaticMarkup(<DryRunCard />)).toBe("");
+    dry.value = { isPending: false, isError: true, error: { status: 404, code: "NOT_FOUND", message: "Business not found" }, data: undefined, refetch: vi.fn() };
+    expect(renderToStaticMarkup(<DryRunCard />)).toContain("Try again");
     dry.value = { isPending: false, isError: true, error: { status: 500, code: "INTERNAL" }, data: undefined, refetch: vi.fn() };
     expect(renderToStaticMarkup(<DryRunCard />)).toContain("Try again");
     dry.value = { isPending: true };
@@ -183,5 +183,13 @@ describe("review round 1", () => {
     const out = renderToStaticMarkup(<SetupView data={data({ test: null })} onRecheck={() => {}} />);
     expect(out).toContain('data-step="3"');
     expect(out).not.toContain('data-step="4"');
+  });
+});
+
+describe("review round 2", () => {
+  it("a button status with no counts at all (undefined) hides the tiles instead of crashing", () => {
+    const out = renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: true, embedSeen: null } as never })} onRetry={() => {}} />);
+    expect(out).not.toContain("Carts saved on WhatsApp");
+    expect(out).toContain("Try again");
   });
 });

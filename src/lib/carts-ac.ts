@@ -186,9 +186,9 @@ export function testErrorWords(code: string | undefined): { text: string; profil
 
 export const TEST_STATUS_WORDS: Record<CartTestStatus["status"], string> = { sent: "Sent", delivered: "Delivered", read: "Delivered and read", failed: "WhatsApp couldn't deliver it" };
 
-/** "A test is one marketing message, billed by Meta..." The fee figure is only drawn for rupees (the drawn "about ₹1"): no rate is known for another currency, so it is left out, never converted. */
-export function testFeeLine(currency: string | null | undefined): string {
-  return `A test is one marketing message${currency === "INR" ? ": about ₹1" : ""}, billed by Meta to your WhatsApp account. No Peaks are used.`;
+/** ★ No ₹, £ or $ beside an action (owner rule; coordinator 2026-12-23 replaces the earlier "INR only" figure): the test line carries no amount. */
+export function testFeeLine(): string {
+  return "A test is one marketing message, charged like any other.";
 }
 
 // -- the dry run ---------------------------------------------------------------------------------------------------------------------
@@ -303,9 +303,13 @@ export function buttonHintWords(enabled: boolean | null): string {
   return enabled === null ? "Couldn't read the cart button setting." : enabled ? "On, in the cart page and cart drawer." : "Off until you turn it on.";
 }
 
-/** ★ A 404 / NOT_FOUND from a route an older api does not have means "absent": the part is not drawn. Never an error nobody can clear. */
-export function isAbsentRead(e: { status?: number; code?: string } | null | undefined): boolean {
-  return !!e && (e.status === 404 || e.code === "NOT_FOUND");
+/**
+ * ★ "Absent" is ONLY a missing route: the api's own router answers an unknown path with 404, code NOT_FOUND and the message "Route not found" (peakhour-api src/index.ts app.notFound). Any other 404 or NOT_FOUND
+ * (a business or a store that is not found, say) is a real failure: it shows the error with Retry, never a silent gap.
+ */
+export const ROUTE_NOT_FOUND_MESSAGE = "Route not found";
+export function isAbsentRead(e: { status?: number; code?: string; message?: string } | null | undefined): boolean {
+  return !!e && e.status === 404 && e.code === "NOT_FOUND" && e.message === ROUTE_NOT_FOUND_MESSAGE;
 }
 
 /** A setup row's number is its place in the steps the store can see (an older api leaves rows out). */
