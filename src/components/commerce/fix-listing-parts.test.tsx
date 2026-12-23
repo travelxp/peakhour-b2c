@@ -8,11 +8,11 @@ import { compile } from "tailwindcss";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const GID = "gid://shopify/TaxonomyCategory/fr-24-1-4";
-const h = vi.hoisted(() => ({ quote: vi.fn(), draft: vi.fn(), apply: vi.fn(), items: [] as Array<Record<string, unknown>>, priced: true }));
+const h = vi.hoisted(() => ({ quote: vi.fn(), draft: vi.fn(), apply: vi.fn(), items: [] as Array<Record<string, unknown>>, gaps: [] as string[], priced: true }));
 const idle = { mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false, data: undefined };
 vi.mock("@/hooks/use-commerce-console", () => ({
   useListingQuote: () => ({ ...idle, mutate: h.quote, data: h.priced ? { peaks: 10 } : undefined }),
-  useListingDraft: () => ({ ...idle, mutate: (v: unknown, o: { onSuccess: (d: unknown) => void }) => { h.draft(v); o.onSuccess([{ items: h.items }]); } }),
+  useListingDraft: () => ({ ...idle, mutate: (v: unknown, o: { onSuccess: (d: unknown) => void }) => { h.draft(v); o.onSuccess([{ items: h.items, gaps: h.gaps }]); } }),
   useListingApply: () => ({ ...idle, mutate: h.apply }),
   useListingUndo: () => idle,
 }));
@@ -25,6 +25,7 @@ let root: Root;
 beforeEach(() => {
   for (const f of [h.quote, h.draft, h.apply]) f.mockClear();
   h.priced = true;
+  h.gaps = [];
   Element.prototype.scrollIntoView = vi.fn();
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -77,6 +78,41 @@ describe("the panel keeps the button it was opened by once the address is cleare
     press("Write it");
     press("Discard");
     expect(container.textContent).toContain("Fix listing");
+  });
+});
+
+describe("an empty draft says why, never 'nothing to fix' while the api named a reason", () => {
+  const GAP = "The description is left blank because the product has only a name, type and tags. Add the material, size and finish, plus any details on how it is built or used.";
+  const draftWith = (items: Array<Record<string, unknown>>, gaps: string[]) => {
+    h.items = items;
+    h.gaps = gaps;
+    act(() => root.render(<FixListing productId="p1" intent="details" />));
+    press("Write it");
+  };
+  it("FAILS ON THE FIRST DRAFT: a product with only a name, type and tags got 'Nothing to fix on this listing right now'", () => {
+    draftWith([], [GAP, "No images are listed, so there is no alt text. Upload product images and run this again.", GAP]);
+    expect(container.textContent).not.toContain("Nothing to fix");
+    expect(container.textContent).toContain("Peakhour could not write this yet");
+    const items = [...container.querySelectorAll('[data-slot="listing-gaps"] li')].map((l) => l.textContent);
+    expect(items).toEqual([GAP, "No images are listed, so there is no alt text. Upload product images and run this again."]);
+    expect(container.textContent).toContain("you were not charged");
+    expect(([...container.querySelectorAll("button")].find((b) => b.textContent === "Apply to my store") as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("with no reason from the api it is still 'Nothing to fix'", () => {
+    draftWith([], []);
+    expect(container.textContent).toContain("Nothing to fix on this listing right now.");
+    expect(container.querySelector('[data-slot="listing-gaps"]')).toBeNull();
+  });
+  it("a draft with text AND a reason shows both: the text to review, and what was left out", () => {
+    draftWith([{ field: "description", value: "New text", current: "Old" }], ["No images are listed, so there is no alt text."]);
+    expect(container.textContent).toContain("Review the new text");
+    expect(container.querySelector('[data-slot="listing-left-out"]')!.textContent).toContain("No images are listed");
+    expect(container.querySelector('[data-slot="listing-gaps"]')).toBeNull();
+  });
+  it("Discard clears the reasons for the next try", () => {
+    draftWith([], [GAP]);
+    press("Discard");
+    expect(container.textContent).not.toContain("only a name, type and tags");
   });
 });
 

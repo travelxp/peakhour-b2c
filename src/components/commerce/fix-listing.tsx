@@ -35,6 +35,8 @@ const WRITES: Record<FixIntent | "all", string> = {
 const categoryName = (it: ListingDraftItem): string => it.label?.trim() ?? "";
 /** ★A category is kept only with a name the person can read: what is not shown is not written (an id alone is never put in front of them, and never applied unseen). */
 const readable = (it: ListingDraftItem): boolean => it.field !== "category" || categoryName(it) !== "";
+/** The api's reasons for what it left out, trimmed, each once, at most five. */
+const reasons = (gaps: readonly string[]): string[] => [...new Set(gaps.map((g) => g.trim()).filter(Boolean))].slice(0, 5);
 
 /**
  * `intent` (from `?fix=details|seo`, the link an Ask answer's button opens): the panel asks for the price at once and scrolls into view, so the person lands on
@@ -55,6 +57,9 @@ export function FixListing({ productId, intent, onIntentUsed }: { productId: str
   const undo = useListingUndo();
   const mayWrite = mayAct(useOrgRole(), "admin");
   const [items, setItems] = useState<ListingDraftItem[] | null>(null);
+  // ★Why the api left something out (it names the reason in plain words: "the product has only a name, type and tags, add the material and size"). Never dropped: an empty draft with
+  // reasons is "I could not write this yet, and here is what to add", not "nothing to fix" (owner retest 2026-12-23, Kaya Studio Console Table).
+  const [gaps, setGaps] = useState<string[]>([]);
   const [batchId, setBatchId] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -76,6 +81,7 @@ export function FixListing({ productId, intent, onIntentUsed }: { productId: str
   const reset = () => {
     setLatched(null);
     setItems(null);
+    setGaps([]);
     setBatchId(null);
     setNote(null);
     quote.reset();
@@ -104,9 +110,18 @@ export function FixListing({ productId, intent, onIntentUsed }: { productId: str
   if (items) {
     return (
       <div className="flex flex-col gap-2 rounded-md border p-3">
-        <p className="text-sm font-medium">Review the new text</p>
+        <p className="text-sm font-medium">{items.length === 0 && gaps.length > 0 ? "Peakhour could not write this yet" : "Review the new text"}</p>
         {items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing to fix on this listing right now.</p>
+          gaps.length > 0 ? (
+            <div className="flex flex-col gap-1 text-sm" data-slot="listing-gaps">
+              <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+                {gaps.map((g) => <li key={g}>{g}</li>)}
+              </ul>
+              <p className="text-micro text-muted-foreground">Nothing was written and you were not charged. Add these details to the product, then try again.</p>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Nothing to fix on this listing right now.</p>
+          )
         ) : (
           items.map((it, i) => it.field === "category" ? (
             <div key={`${it.field}-${i}`} className="flex flex-col gap-1 text-sm" data-slot="listing-category">
@@ -132,6 +147,12 @@ export function FixListing({ productId, intent, onIntentUsed }: { productId: str
               {it.note && <span className="text-micro text-muted-foreground">{it.note}</span>}
             </div>
           ))
+        )}
+        {items.length > 0 && gaps.length > 0 && (
+          <div className="text-micro text-muted-foreground" data-slot="listing-left-out">
+            <p className="font-medium">Left out</p>
+            <ul className="list-disc space-y-0.5 pl-5">{gaps.map((g) => <li key={g}>{g}</li>)}</ul>
+          </div>
         )}
         {apply.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(apply.error, "We could not write that to your store. Nothing was changed.")}</p>}
         <div className="flex gap-2">
@@ -171,7 +192,7 @@ export function FixListing({ productId, intent, onIntentUsed }: { productId: str
       {typeof peaks === "number" ? (
         <div className="flex flex-wrap items-center gap-2">
           <span>{peaks === 0 ? "Nothing to write for this product." : `${quote.data?.upTo ? "Up to " : ""}${peaks} Peaks`}</span>
-          <Button size="sm" disabled={!mayWrite || peaks === 0 || draft.isPending} title={mayWrite ? undefined : ROLE_REASON.admin} onClick={() => draft.mutate({ ref: productId, parts }, { onSuccess: (d) => setItems(d.flatMap((x) => x.items ?? []).filter(readable)) })}>
+          <Button size="sm" disabled={!mayWrite || peaks === 0 || draft.isPending} title={mayWrite ? undefined : ROLE_REASON.admin} onClick={() => draft.mutate({ ref: productId, parts }, { onSuccess: (d) => { setItems(d.flatMap((x) => x.items ?? []).filter(readable)); setGaps(reasons(d.flatMap((x) => x.gaps ?? []))); } })}>
             {draft.isPending ? "Writing…" : "Write it"}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => quote.reset()}>Cancel</Button>

@@ -17,6 +17,18 @@ export function parseTaxRateInput(raw: string): { ok: true; value: number } | { 
   return { ok: true, value };
 }
 
+export const PAYMENT_FEE_MAX = 10;
+export const PAYMENT_FEE_BAD = "Enter a percentage from 0 to 10, with up to 2 decimals, or clear it.";
+
+/** The payment fee as typed -> the number to send, or the sentence that says what to fix. Empty is not zero: it is "nothing typed" (Clear is the way to unset it). The api is the authority on the range. */
+export function parsePaymentFeeInput(raw: string): { ok: true; value: number } | { ok: false; error: string } {
+  const text = raw.trim().replace(/%$/, "").trim();
+  if (!/^\d+(\.\d+)?$/.test(text) || (text.split(".")[1] ?? "").length > 2) return { ok: false, error: PAYMENT_FEE_BAD };
+  const value = Number(text);
+  if (!Number.isFinite(value) || value < 0 || value > PAYMENT_FEE_MAX) return { ok: false, error: PAYMENT_FEE_BAD };
+  return { ok: true, value };
+}
+
 export const COST_BAD = "Enter the cost per item as a number, for example 12.50.";
 
 /** The cost per item as typed -> the plain decimal string the api takes, or what to fix. `decimals` is the store currency's own count. */
