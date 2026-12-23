@@ -7,7 +7,7 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id:
 vi.mock("./use-plan-context", () => ({ usePlanContext: () => ({ money: (n: number) => `Rs ${n}` }) }));
 
 const { StartedScreen } = await import("./started-screen");
-const { PLANS_KEY, planRefetchMs, PLAN_POLL_MS } = await import("./use-plan-drafts");
+const { PLANS_KEY } = await import("./use-plan-drafts");
 const { draftPlan } = await import("@/lib/api/campaign-plan");
 type CampaignPlan = import("@/lib/api/campaign-plan").CampaignPlan;
 
@@ -76,9 +76,23 @@ describe("the started page", () => {
     expect(html).toContain("Pune had too few orders to say.");
     expect(html).not.toContain("added about");
   });
-  it("★asks again every few seconds only while Start is running", () => {
-    expect(planRefetchMs("starting")).toBe(PLAN_POLL_MS);
-    for (const st of ["started", "start_failed", "draft", undefined]) expect(planRefetchMs(st)).toBe(false);
+  it("★round 9: a Start that is running (status starting, before the server's deadline) has no Back to the plan link (the plan is locked), and says it is starting even before a channel has answered", () => {
+    const html = render({ ...base, status: "starting", serverNow: "2026-12-22T10:05:00Z", start: { at: "2026-12-22T10:00:00Z", deadline: "2026-12-22T10:15:00Z", outcome: "in_progress", channels: [] } } as never);
+    expect(html).not.toContain("Back to the plan");
+    expect(html).toContain("Starting now");
+    expect(html).not.toContain("Nothing has been created");
+  });
+  it("★round 9: past the SERVER's deadline the page says Taking longer, keeps Back to the plan, and is still not a failure", () => {
+    const html = render({ ...base, status: "starting", serverNow: "2026-12-22T10:20:00Z", start: { at: "2026-12-22T10:00:00Z", deadline: "2026-12-22T10:15:00Z", outcome: "in_progress", channels: [] } } as never);
+    expect(html).toContain("Taking longer than usual");
+    expect(html).toContain("Back to the plan");
+    expect(html).toContain("Taking longer");
+    expect(html).not.toContain("Starting now");
+    expect(html).not.toContain("Not started");
+  });
+  it("★round 9: a plan whose status is draft is not running, whatever an old record says", () => {
+    const html = render({ ...base, status: "draft", start: { at: "2026-12-22T10:00:00Z", deadline: "2026-12-22T10:15:00Z", outcome: "in_progress", channels: [] } } as never);
+    expect(html).not.toContain("Starting now");
   });
   it("shows who started it and the daily amount, and what happens next", () => {
     const html = render({ ...base, status: "started", startedByName: "Asha Rao", start: { at: "x", outcome: "all_started", channels: [{ channel: "meta", state: "started", campaignId: "c1" }] } });

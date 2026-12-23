@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 import { PeaksGlyph } from "./peaks-glyph";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * Peaks — render a Peaks amount with the coin glyph. Two forms:
@@ -28,7 +29,7 @@ export function Peaks({ amount, unit, pill = false, glyphSize, className }: Peak
       className="font-semibold tabular-nums"
       style={{ fontFamily: "var(--font-space-grotesk)" }}
     >
-      {amount.toLocaleString()}
+      {fmtNum(amount)}
     </span>
   );
 

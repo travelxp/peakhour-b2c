@@ -6,9 +6,32 @@ import { cn } from "@/lib/utils";
 import { dayInZone } from "@/lib/orders-window";
 import { DEFAULT_WINDOW, WINDOW_PRESETS, profileForPath, resolveWindow, windowParams, type ConsoleWindow, type WindowKey } from "./window";
 
+/** How often the page checks whether the business's day has turned. A page left open past midnight must not keep a window cut on yesterday. */
+export const DAY_TICK_MS = 30_000;
+
 /**
- * The page's time window, read from the URL (`?window=7d|28d|90d|custom`, `?compare=off`, `&from=&to=` for custom).
- * Default 28d against the prior 28; a page under /dashboard/commerce gets 7d | 30d | 90d and 30d against the prior 30. Returns `{from,to,prevFrom,prevTo,label}` (+ `window`, `compare`, `compareLabel`, `days`) and `set`
+ * ★THE BUSINESS'S CURRENT DAY, kept live (FIGS review round 1): a window is cut on "today", so the page has to notice when the business-zone day turns. Returns the zone's calendar date
+ * ("YYYY-MM-DD") and re-renders its caller when it changes (checked every `DAY_TICK_MS` and when the tab becomes visible again). Without it the memo below held yesterday's `from`
+ * across midnight and the api, asked for "N days ending today" from that `from`, read N+1.
+ */
+export function useBusinessDay(timeZone: string | null): string {
+  const [day, setDay] = React.useState(() => dayInZone(new Date(), timeZone));
+  React.useEffect(() => {
+    const check = () => setDay(dayInZone(new Date(), timeZone));
+    check();
+    const t = setInterval(check, DAY_TICK_MS);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [timeZone]);
+  return day;
+}
+
+/**
+ * The page's time window, read from the URL (`?window=7d|30d|90d|custom`, `?compare=off`, `&from=&to=` for custom; an old `28d` link reads as the 30-day default).
+ * Default 30d against the prior 30 on every page (owner 2026-12-21). Returns `{from,to,prevFrom,prevTo,label}` (+ `window`, `compare`, `compareLabel`) and `set(...)`
  * to change it. Dates are UTC "YYYY-MM-DD"; `prevFrom`/`prevTo` are null when compare is off.
  * Example: `const w = useWindow(); useThing({ from: w.from, to: w.to });`
  * With `timeZone`, "today" is that zone's calendar day (a business ahead of UTC at 02:00 is already on the next day), so Custom keeps today.
@@ -18,11 +41,11 @@ export function useWindow(timeZone: string | null = null): ConsoleWindow & { set
   const router = useRouter();
   const pathname = usePathname();
   const profile = profileForPath(pathname);
+  const today = useBusinessDay(timeZone);
   const win = React.useMemo(() => {
-    const now = new Date();
-    // noon on the zone's date: resolveWindow reads the UTC date of what it is given
-    return resolveWindow(params ?? new URLSearchParams(), timeZone ? new Date(`${dayInZone(now, timeZone)}T12:00:00.000Z`) : now, profile);
-  }, [params, profile, timeZone]);
+    // noon on the zone's date: resolveWindow reads the UTC date of what it is given. `today` is a memo input: the window is recut when the business's day turns.
+    return resolveWindow(params ?? new URLSearchParams(), new Date(`${today}T12:00:00.000Z`), profile);
+  }, [params, profile, today]);
   const set = React.useCallback(
     (next: Parameters<typeof windowParams>[0]) => {
       const q = windowParams(next, new URLSearchParams(params?.toString() ?? ""), profile).toString();
@@ -38,7 +61,7 @@ const SEG_BTN = "whitespace-nowrap border-r px-2.5 py-1 last:border-r-0 focus-vi
 const SEG_ON = "bg-primary text-primary-foreground";
 
 /**
- * `7d | 28d | 90d | Custom` (`7d | 30d | 90d` on a Commerce page) plus the compare switch ("vs prior 28 days" / "Off"), both kept in the URL. Put it in the PageHeader `actions`
+ * `7d | 30d | 90d | Custom` plus the compare switch ("vs prior 30 days" / "Off"), both kept in the URL. Put it in the PageHeader `actions`
  * of every results or home page. A block that cannot follow the window must say its own window in its source line.
  * Custom shows two date inputs. `compare={false}` hides the compare switch for a page that has no prior window; `custom={false}` hides Custom for a page whose api reads only the presets; `noFuture` stops the custom dates at today in `timeZone` (UTC when none); `minDate` and `maxDays` hold Custom to what the page's data can answer (an older start or a longer span is clamped, never sent to fail). Example: `<PageHeader title="Results" actions={<WindowPicker />} />`
  */

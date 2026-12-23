@@ -2,18 +2,19 @@
 
 import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 
-export const WINDOW_PRESETS = ["7d", "28d", "90d"] as const;
-/** Commerce pages report the last 30 days (owner 2026-12-21), so their middle preset is 30d. Every other page keeps 28d. */
-export const COMMERCE_WINDOW_PRESETS = ["7d", `${COMMERCE_WINDOW_DAYS}d` as "30d", "90d"] as const;
+/** ONE window on every Console page (owner 2026-12-21: 30 days everywhere; FIGS). An old link that says `window=28d` reads as the default. */
+export const WINDOW_PRESETS = ["7d", `${COMMERCE_WINDOW_DAYS}d` as "30d", "90d"] as const;
+/** Kept for the Commerce pages that name it: the same presets. */
+export const COMMERCE_WINDOW_PRESETS = WINDOW_PRESETS;
 export type WindowKey = (typeof WINDOW_PRESETS)[number] | (typeof COMMERCE_WINDOW_PRESETS)[number] | "custom";
-export const DEFAULT_WINDOW: WindowKey = "28d";
-export const COMMERCE_DEFAULT_WINDOW: WindowKey = `${COMMERCE_WINDOW_DAYS}d` as WindowKey;
+export const DEFAULT_WINDOW: WindowKey = `${COMMERCE_WINDOW_DAYS}d` as WindowKey;
+export const COMMERCE_DEFAULT_WINDOW: WindowKey = DEFAULT_WINDOW;
 export type WindowProfile = "console" | "commerce";
 /** Commerce lives under /dashboard/commerce; its pages read the commerce profile with no change of their own. */
 export const profileForPath = (pathname: string | null | undefined): WindowProfile => (pathname === "/dashboard/commerce" || pathname?.startsWith("/dashboard/commerce/") ? "commerce" : "console");
 const presetsOf = (profile: WindowProfile): readonly WindowKey[] => (profile === "commerce" ? COMMERCE_WINDOW_PRESETS : WINDOW_PRESETS);
 const defaultOf = (profile: WindowProfile): WindowKey => (profile === "commerce" ? COMMERCE_DEFAULT_WINDOW : DEFAULT_WINDOW);
-const middleDays = (profile: WindowProfile): number => (profile === "commerce" ? COMMERCE_WINDOW_DAYS : 28);
+const middleDays = (_profile: WindowProfile): number => COMMERCE_WINDOW_DAYS;
 
 export interface ConsoleWindow {
   window: WindowKey;
@@ -25,9 +26,9 @@ export interface ConsoleWindow {
   /** The window before, same length; null when compare is off. */
   prevFrom: string | null;
   prevTo: string | null;
-  /** Plain words: "Last 28 days compared with the 28 before". */
+  /** Plain words: "Last 30 days compared with the 30 before". */
   label: string;
-  /** Words for a delta line: "vs prior 28 days" ("" when compare is off). */
+  /** Words for a delta line: "vs prior 30 days" ("" when compare is off). */
   compareLabel: string;
   /** Number of days in the window. */
   days: number;
@@ -43,8 +44,8 @@ const isDate = (s: string | null | undefined): s is string => !!s && /^\d{4}-\d{
 export type ParamReader = { get(name: string): string | null };
 
 /**
- * Resolve `?window=7d|28d|90d|custom` (+ `&from=&to=` for custom) and `?compare=0|off` into concrete dates.
- * Default is 28 days against the prior 28 (30 on a Commerce page, `profile: "commerce"`). A custom range with a bad or reversed pair falls back to the default.
+ * Resolve `?window=7d|30d|90d|custom` (+ `&from=&to=` for custom) and `?compare=0|off` into concrete dates.
+ * Default is 30 days against the prior 30 on every page. A custom range with a bad or reversed pair falls back to the default.
  * `now` is injectable for tests.
  */
 export function resolveWindow(params: ParamReader, now: Date = new Date(), profile: WindowProfile = "console"): ConsoleWindow {

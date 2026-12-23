@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Job } from "@/hooks/use-jobs";
 import type { ActivityEntryWire } from "@/lib/api/console-home";
-import { freshnessWord, groupItemCount, activityDays, canRetry, canStop, costWord, dayLabel, filterRunning, groupByDay, isRunning, jobProgress, jobTitle, matchesSearch, metaLine, parseByParam, parsePillarParam, parseStatusParam, peaksWord, stopCopy, whoWord } from "./activity";
+import { freshnessWord, groupItemCount, activityDays, canRetry, canStop, costWord, dayLabel, filterRunning, groupByDay, isRunning, jobProgress, jobTitle, matchesSearch, metaLine, parseByParam, parsePillarParam, parseStatusParam, peaksWord, stopCopy, whoWord, windowFrom } from "./activity";
 import { tileCounts } from "./activity-tiles";
 
 const entry = (over: Partial<ActivityEntryWire> = {}): ActivityEntryWire => ({ id: "job:1", kind: "job", pillar: "studio", title: "Finished making your previews", href: "/dashboard/studio", at: "2026-12-01T09:30:00.000Z", outcome: "done", by: "peakhour", ...over });
@@ -132,10 +132,10 @@ describe("Peaks words, search and the window", () => {
     expect(costWord({ outcome: "failed", peaks: 120 })).toBe("120 Peaks charged");
     expect(costWord({ outcome: "failed", peaks: 0 })).toBe("not charged");
   });
-  it("a custom window falls back to 28 days, and days stay within 1 to 90", () => {
-    expect(activityDays({ window: "custom", days: 400 })).toBe(28);
+  it("a custom window falls back to 30 days, and days stay within 1 to 90", () => {
+    expect(activityDays({ window: "custom", days: 400 })).toBe(30);
     expect(activityDays({ window: "90d", days: 90 })).toBe(90);
-    expect(activityDays({ window: "28d", days: 0 })).toBe(28);
+    expect(activityDays({ window: "30d", days: 0 })).toBe(30);
   });
 });
 
@@ -228,4 +228,14 @@ describe("the four tiles", () => {
     expect(tileCounts(rows)).toEqual({ posts: 18, chats: 255, changes: 18 });
     expect(tileCounts([])).toEqual({ posts: 0, chats: 0, changes: 0 });
   });
+});
+
+describe("windowFrom (FIGS review: send the start day only when the business zone is known)", () => {
+  const w = { window: "30d", from: "2026-11-24" };
+  it("sends it when the zone is known", () => expect(windowFrom(w, true)).toBe("2026-11-24"));
+  it("sends nothing before the zone has loaded, when its read failed, or when none is set", () => {
+    // all three leave `ready` false: the page then sends the day count alone
+    expect(windowFrom(w, false)).toBeUndefined();
+  });
+  it("never sends one for a custom range", () => expect(windowFrom({ window: "custom", from: "2026-11-24" }, true)).toBeUndefined());
 });

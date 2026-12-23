@@ -13,7 +13,8 @@ import { updateProfile, type UserPreferences } from "@/lib/auth";
 import { TimeZoneCombobox } from "@/components/ui/time-zone-combobox";
 import { Switch } from "@/components/ui/switch";
 import { browserZone } from "@/lib/time-zones";
-import { INDIAN_NUMBER_FORMAT, isIndianFormat } from "@/lib/settings-general";
+import { INDIAN_NUMBER_FORMAT, WESTERN_NUMBER_FORMAT, effectiveNumberFormat, isIndianFormat } from "@/lib/settings-general";
+import { numberLocaleForCountry } from "@/lib/locale";
 import { DASHBOARD_ORG_KEY, useBusinessCategoryLabel, useCanChangeCategory, type DashboardOrgPlanSummary } from "@/hooks/use-dashboard-org";
 import { activeBusiness, planRowLabel } from "@/lib/plan-status";
 // Shared with every other surface the OAuth callback can return to
@@ -245,7 +246,7 @@ function SettingsContent() {
   }
 
   const savedZone = user?.preferences?.timezone || browserZone() || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const savedIndian = isIndianFormat(user?.preferences?.numberFormat);
+  const savedIndian = isIndianFormat(effectiveNumberFormat(user?.preferences?.numberFormat, numberLocaleForCountry(business?.country)));
   const zone = zoneEdit ?? savedZone;
   const indian = indianEdit ?? savedIndian;
   const prefsDirty = (zoneEdit !== null && zoneEdit !== savedZone) || (indianEdit !== null && indianEdit !== savedIndian);
@@ -262,7 +263,9 @@ function SettingsContent() {
           preferences: {
             ...(user.preferences ?? {}),
             timezone: zone || undefined,
-            numberFormat: indian ? (INDIAN_NUMBER_FORMAT as UserPreferences["numberFormat"]) : user.preferences?.numberFormat === INDIAN_NUMBER_FORMAT ? undefined : user.preferences?.numberFormat,
+            // ★WRITTEN ONLY WHEN THE PERSON TOUCHED THE SWITCH (review round 2): saving the time zone alone must not turn the country default into a stored choice.
+            // Off saves an EXPLICIT Western value (not a removal): a removed field falls back to the country default, which for an Indian store is Indian grouping again
+            ...(indianEdit !== null ? { numberFormat: (indian ? INDIAN_NUMBER_FORMAT : user.preferences?.numberFormat && user.preferences.numberFormat !== INDIAN_NUMBER_FORMAT ? user.preferences.numberFormat : WESTERN_NUMBER_FORMAT) as UserPreferences["numberFormat"] } : {}),
           },
         });
         await refreshUser();

@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import type { AdPlatform, Figure, HomeResponse, HomeWindowKey, Money, OutcomeKind } from "@/lib/api/growth-v2";
 
 /**
@@ -37,20 +38,20 @@ export function absentReason(f: Figure | Money | undefined): string | undefined 
 export const ABSENT_LABEL = "Not available";
 
 export function formatCount(value: number): string {
-  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }).format(value);
+  return fmtNum(value, { maximumFractionDigits: 1 });
 }
 
 export function formatMoney(value: number, currency: string): string {
   // No currency known: print the bare number rather than guess a symbol.
   if (!currency) return formatCount(value);
   try {
-    return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
+    return fmtNum(value, {
       style: "currency",
       currency,
       // Whole units for amounts that are whole or large; two places for a small fractional cost, which would lose real precision.
       maximumFractionDigits: Math.abs(value) < 100 && !Number.isInteger(value) ? 2 : 0,
       minimumFractionDigits: 0,
-    }).format(value);
+    });
   } catch {
     // An unknown currency code throws RangeError; show the code rather than a wrong symbol.
     return `${currency} ${formatCount(value)}`;
@@ -127,6 +128,7 @@ export const WINDOWS: Record<HomeWindowKey, { choice: string; title: string; bef
   "7d": { choice: "Last 7 days", title: "the last 7 days", before: "the week before" },
   month: { choice: "This month", title: "this month", before: "last month" },
   "90d": { choice: "Last 90 days", title: "the last 90 days", before: "the 90 days before" },
+  "30d": { choice: "Last 30 days", title: "the last 30 days", before: "the 30 days before" },
   "28d": { choice: "Last 28 days", title: "the last 28 days", before: "the 28 days before" },
   custom: { choice: "Custom", title: "the chosen dates", before: "the period before" },
 };

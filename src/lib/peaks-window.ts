@@ -1,5 +1,6 @@
 import { resolveWindow, type ConsoleWindow, type ParamReader } from "@/components/console/window";
 import { dayInZone } from "@/lib/orders-window";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * The Peaks page's window (prototype, Account > Peaks): the shared picker's choice read in the BUSINESS's zone, the api's answer
@@ -42,7 +43,7 @@ export function peaksWindowOf(params: ParamReader, now: Date, zone: string | nul
   return resolveWindow(params, new Date(`${local}T12:00:00.000Z`), "console");
 }
 
-const fmt = (n: number) => n.toLocaleString("en-US");
+const fmt = (n: number) => fmtNum(n);
 /** The nearest 5, whole: how Peaks are shown for a figure that is a rate or a projection. */
 export const nearestFive = (n: number): number => Math.max(0, Math.round(n / 5) * 5);
 

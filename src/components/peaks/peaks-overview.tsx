@@ -10,8 +10,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useCreditsBalance, useCreditsWindow, spendableCap } from "@/hooks/use-credits";
 import { useTeamClock } from "@/hooks/use-inbox-desk";
 import { basedOn, chartPoints, dateLabel, peaksWindowOf, priorHasRecord, rangeLabel, useDelta, windowPace } from "@/lib/peaks-window";
+import { fmtNum } from "@/lib/number-format";
 
-const fmt = (n: number) => n.toLocaleString("en-US");
+const fmt = (n: number) => fmtNum(n);
 
 const PILLAR_LABEL: Record<string, string> = {
   content: "Content",
@@ -80,7 +81,7 @@ export function PeaksOverview() {
           value={data ? fmt(data.current.total) : undefined}
           na={usedNa ?? (data ? undefined : "Reading your use…")}
           delta={delta ? { value: delta.value, tone: "flat", vs: w.compareLabel, srWord: "" } : undefined}
-          source={data ? `${range}, all pillars` : undefined}
+          source={data ? `${range}, whole account, all pillars` : undefined}
         />
         <Tile
           label="Most used by"

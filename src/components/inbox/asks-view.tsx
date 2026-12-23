@@ -37,6 +37,7 @@ import {
   type Insight,
   type InsightsResponse,
 } from "@/lib/insights";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * Inbox › What customers ask about (T2 with a T3 window): a queue of topics the assistant's conversations keep raising, from the api's
@@ -326,7 +327,7 @@ function AnsweredStrip({ items }: { items: Insight[] }) {
                 <span className="font-medium">{i.title}</span>
                 {i.closedNote && <span className="text-muted-foreground"> · {i.closedNote}</span>}
               </span>
-              {a && <span className="tabular-nums text-muted-foreground">{a.count.toLocaleString()} of {a.of.toLocaleString()}</span>}
+              {a && <span className="tabular-nums text-muted-foreground">{fmtNum(a.count)} of {fmtNum(a.of)}</span>}
             </li>
           );
         })}

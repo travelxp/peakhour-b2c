@@ -65,6 +65,10 @@ export interface AuthBusiness {
   businessCategory?: string | null;
   businessType?: string | null;
   onboarding?: { completed: boolean };
+  /** The one business currency (ISO 4217) the api resolves: store first, else product majority, else ad account. null = truly unknown. */
+  currency?: string | null;
+  /** The business's country (ISO-2) when the api sends it; the default number locale when the person chose none. */
+  country?: string | null;
 }
 
 export interface BusinessSummary {

@@ -16,6 +16,7 @@ import { Tile, TileGrid, type TileDelta } from "@/components/console/tile";
 import { checkDraft, lineNote, tasteLines } from "@/lib/studio-memory";
 import { STUDIO_ROUTES, type IdeasFeedStatus } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
+import { fmtNum } from "@/lib/number-format";
 
 const C = STUDIO_COPY.learned;
 
@@ -192,7 +193,7 @@ export function TrendsSection({ trends, trendWindow, stale = false }: { trends: 
                 const delta: TileDelta =
                   t.unit === "percent"
                     ? { value: moved === "same" ? "no change" : C.trendPoints(t.now - t.first), tone, arrow: moved === "up" ? "▲" : moved === "down" ? "▼" : "–" }
-                    : { value: moved === "same" ? "no change" : `${C.trendFrom(t.unit === "peaks" ? shownFirst.toLocaleString() : first)}${lowerIsBetter ? C.trendFewerBetter : ""}`, tone, arrow: moved === "up" ? "▲" : moved === "down" ? "▼" : "–" };
+                    : { value: moved === "same" ? "no change" : `${C.trendFrom(t.unit === "peaks" ? fmtNum(shownFirst) : first)}${lowerIsBetter ? C.trendFewerBetter : ""}`, tone, arrow: moved === "up" ? "▲" : moved === "down" ? "▼" : "–" };
                 return (
                   <div key={t.key} data-trend={t.key} data-direction={t.direction} className="min-w-0">
                     <Tile label={title} value={now} delta={delta} source={`${C.trendSource[t.key]} · ${C.trendWindowEvidence(t.evidence.now, t.evidence.first)}`} />

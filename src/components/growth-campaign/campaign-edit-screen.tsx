@@ -1,5 +1,6 @@
 "use client";
 
+import { refreshAfterPausedMeanwhile, adNameFromCache } from "@/lib/ad-status-crossed";
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -17,6 +18,9 @@ import { Tile, TileGrid } from "@/components/console/tile";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { Button } from "@/components/ui/button";
 import { useCanSpend } from "@/hooks/use-can-spend";
+import { useOptionalAuth } from "@/providers/auth-provider";
+import { useCampaignZone, type CampaignZone } from "@/hooks/use-business-zone";
+import { actionRows, canResume, plusIf, spentLine, statusLine, statusWord, tabCount } from "@/lib/campaign-page-words";
 import { googleAdsApi } from "@/lib/api/google-ads";
 import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
 import { metaAdsApi } from "@/lib/api/meta-ads";
@@ -52,11 +56,12 @@ import { GoogleTargetingSection, useGoogleTargetingEdit, type GoogleTargetingEdi
 import { XEngagementTiles, useXAnalytics } from "./x-overview-tiles";
 import { MetaAdSetSettings } from "./meta-adset-settings";
 import { AD_SET_LEVEL_EXTRAS, adSetExtraKey, adSetOfExtraKey, adSetsBudgetWords, afterLanded, reviewAdSets, type AdSetEdits } from "./meta-adset-edit";
-import { LinkedInAudienceCard, LinkedInCampaignNotice, LinkedInOverviewExtras, LinkedInStatusActions } from "./linkedin-campaign-parts";
+import { LinkedInAudienceCard, LinkedInCampaignNotice, LinkedInOverviewExtras, LinkedInStatusActions, useLinkedInSync } from "./linkedin-campaign-parts";
+import { fmtNum } from "@/lib/number-format";
 
 function moneyIn(currency: string | undefined) {
   // Unknown currency: the number alone, never a guessed symbol.
-  return (n: number) => new Intl.NumberFormat(undefined, currency ? { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 }).format(n);
+  return (n: number) => fmtNum(n, currency ? { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 });
 }
 
 /** LinkedIn's audience is many spec rows and ONE `targeting` setting: each edited row is held under `targeting:<row key>` and the save sends them as one change. */
@@ -157,11 +162,21 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   // The most extra spend from every raise held: unknown (no end date) when any one is.
   const extra = ownRaise.raises && ownExtra === null ? null : adReview.raises && adReview.extra === null ? null : (ownRaise.raises ? (ownExtra ?? 0) : 0) + (adReview.raises ? (adReview.extra ?? 0) : 0);
   const restarts = mayRestartLearning(detail.channel, eff, detail.current) || Object.values(extras).some((e) => e.learn) || adReview.restarts;
-  const active = detail.status === "active" || detail.status === "enabled";
+  // One reading of the status for the pill, the button and the header line: the merchant's word for what the channel reports.
+  const active = statusWord(detail.status) === "Running";
 
   // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
   const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
-  const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data), [fromPlan, changesLog.data]);
+  // The business's zone is unknown until it is read: no day is shown from a guessed zone, and the Changes tab's times wait for it.
+  const zoneRead = useCampaignZone();
+  const zone = zoneRead.zone;
+  // ★NO BUSINESS ONCE SIGN-IN HAS SETTLED IS AN ANSWER, NOT A WAIT (2026-12-22, owner decision, review round 13): the zone can never arrive, so the Changes tab says so with a retry. Only sign-in still loading is unknown.
+  const auth = useOptionalAuth();
+  const noBusiness = auth !== null && !auth.isLoading && !auth.business?._id;
+  const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, log: changesLog.data?.entries, more: changesLog.data?.more, modifiedAt: detail.modifiedAt, known: changesLog.isSuccess && zone !== undefined, zone: zone ?? "UTC" });
+  // LinkedIn's total is derived (not a budget the merchant set), so it is never shown as what the spend is "of".
+  const spentText = detail.spendUnread ? "spend not read yet" : spentLine(detail.spent, detail.channel === "linkedin" ? undefined : detail.current.lifetimeBudget, money);
+  const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data?.entries), [fromPlan, changesLog.data?.entries]);
   const targetingEdits = Object.fromEntries(Object.entries(extras).filter(([k]) => k.startsWith(TARGETING_PREFIX)).map(([k, e]) => [k.slice(TARGETING_PREFIX.length), e.to]));
   const targetingChange = linkedinTargetingChange(audienceBase.rows, targetingEdits);
   const body = [
@@ -231,16 +246,23 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
       else if (detail.channel === "tiktok") await tiktokAdsApi.setStatus(detail.id, next === "active" ? "ACTIVE" : "PAUSED");
       else if (detail.account) await xAdsApi.setCampaignStatus(detail.account, detail.id, next === "active" ? "ACTIVE" : "PAUSED");
     },
-    onSuccess: (_d, next) => { toast.success(next === "paused" ? "Campaign paused." : "Campaign resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); refetch(); },
+    onSuccess: (_d, next) => { toast.success(next === "paused" ? "Campaign paused." : "Campaign resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "The status did not change."),
   });
 
+  // LinkedIn's "spend not read yet": its performance sync is run for this campaign, then the page reads it again (2026-12-23 owner decision, round 15).
+  const syncSpend = useLinkedInSync(detail.id, () => { void refetch(); });
+
+  // A Google campaign Google never confirmed, or one with no ad account on file, has no settings and no ads Peakhour can read: those tabs are not drawn (the note says why).
+  const loggedChanges = changesLog.data?.entries.length;
   const tabs = [
     { key: "overview", label: "Overview" },
-    { key: "settings", label: "Settings" },
-    { key: "ads", label: "Ads", count: hasAdSets ? undefined : detail.ads.length },
-    { key: "changes", label: "Changes" },
+    ...(detail.pauseOnly ? [] : [{ key: "settings", label: "Settings" }]),
+    ...(detail.channel === "google" && detail.pauseOnly ? [] : [{ key: "ads", label: detail.channel === "google" ? "Google Ads" : "Ads", count: hasAdSets || detail.adsListed === false ? undefined : plusIf(tabCount(detail.ads.length), detail.adsMore) }]),
+    { key: "changes", label: "Changes", count: plusIf(tabCount(loggedChanges), changesLog.data?.more) },
   ];
+  // An address that names a tab this campaign does not have opens the Overview.
+  const shown = tabs.some((t) => t.key === tab) ? tab : "overview";
   // A settings write can raise spend, so the api lets only the owner or an admin save (and undo).
   const blockedRaise = canSpend !== true;
   const whatLines = [
@@ -259,11 +281,11 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
         <PageHeader
           title={detail.name}
-          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{detail.spent !== undefined ? ` · ${money(detail.spent)} spent` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
+          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{statusText ? ` · ${statusText}` : ""}{spentText ? ` · ${spentText}` : ""}{detail.spendUnread && <> <button type="button" className="underline disabled:opacity-60" disabled={syncSpend.isPending} onClick={() => syncSpend.mutate()}>{syncSpend.isPending ? "Reading…" : "Refresh"}</button></>}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>
-              {detail.outside || detail.notCreated || detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : detail.pauseOnly ? null : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
+              <StatusPill tone={active ? "ok" : "med"}>{statusWord(detail.status) ?? (detail.status || "Unknown")}</StatusPill>
+              {detail.outside || detail.notCreated || detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : detail.pauseOnly || !canResume(detail.status) ? null : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
               {detail.channel === "linkedin" && <LinkedInStatusActions id={detail.id} name={detail.name} canSpend={canSpend} />}
               {detail.channel === "google" && !detail.pauseOnly && <GoogleRemoveCampaign id={detail.id} name={detail.current.name} canSpend={canSpend === true} removed={detail.status === "archived"} />}
               <Button asChild variant="ghost" size="sm"><a href={manager.url} target="_blank" rel="noreferrer noopener">Open in {manager.name} <ExternalLink className="size-3.5" aria-hidden /></a></Button>
@@ -271,7 +293,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
           }
         />
       </div>
-      <TabsStrip label="Campaign sections" pinnedTitle={detail.name} tabs={tabs} />
+      <TabsStrip label="Campaign sections" pinnedTitle={detail.name} tabs={tabs} activeKey={shown} />
       {detail.channel === "linkedin" && <LinkedInCampaignNotice id={detail.id} />}
       {detail.pauseOnly && <p role="note" className="rounded-lg border bg-card px-4 py-2.5 text-sm text-muted-foreground" data-slot="pause-only-note">{detail.notCreated ? "Not created in Google yet: Google never confirmed this campaign, so there is nothing to pause." : `Peakhour has no ad account on file for this campaign, so it can only be paused here. To change it, use ${manager.name}.`}</p>}
 
@@ -287,13 +309,13 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         </div>
       )}
 
-      {tab === "overview" && <><Overview detail={detail} money={money} plan={fromPlan} />{detail.channel === "linkedin" && <LinkedInOverviewExtras id={detail.id} />}</>}
-      {tab === "settings" && detail.channel === "linkedin" && <LinkedInAudienceCard id={detail.id} canChange={canSpend === true} />}
-      {tab === "settings" && !detail.pauseOnly && <SettingsTab gt={gt} canSpend={canSpend === true} adSetEdits={adSetEdits} setAdSetEdits={setAdSetEdits} audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
-      {tab === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
-      {tab === "ads" && detail.channel === "google" && !detail.pauseOnly && <GoogleAdsTab detail={detail} canSpend={canSpend === true} manager={manager.name} managerUrl={manager.url} onChanged={refetch} />}
-      {tab === "ads" && detail.channel !== "meta" && detail.channel !== "google" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
-      {tab === "changes" && <ChangesTab detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} plan={fromPlan} />}
+      {shown === "overview" && <><Overview detail={detail} money={money} plan={fromPlan} />{detail.channel === "linkedin" && <LinkedInOverviewExtras id={detail.id} />}</>}
+      {shown === "settings" && detail.channel === "linkedin" && <LinkedInAudienceCard id={detail.id} canChange={canSpend === true} />}
+      {shown === "settings" && !detail.pauseOnly && <SettingsTab gt={gt} canSpend={canSpend === true} adSetEdits={adSetEdits} setAdSetEdits={setAdSetEdits} audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
+      {shown === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
+      {shown === "ads" && detail.channel === "google" && !detail.pauseOnly && <GoogleAdsTab detail={detail} canSpend={canSpend === true} manager={manager.name} managerUrl={manager.url} onChanged={refetch} />}
+      {shown === "ads" && detail.channel !== "meta" && detail.channel !== "google" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
+      {shown === "changes" && <ChangesTab detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} plan={fromPlan} zone={zone} zoneRead={zoneRead} noBusiness={noBusiness} onRetryBusiness={() => void auth?.refreshUser?.()} />}
 
       <ConfirmAction
         open={reviewing}
@@ -369,13 +391,13 @@ function Overview({ detail, money, plan }: { detail: CampaignDetail; money: (n: 
       <div className="flex items-center justify-end gap-2">{source && <span className="mr-auto text-micro text-muted-foreground" data-slot="overview-source">{source}</span>}<WindowPicker /></div>
       <TileGrid>
         <Tile label="Ad spend" value={spend !== undefined ? fmt(spend) : undefined} na={spend === undefined ? why("Spend") : undefined} source={w.label} />
-        <Tile label="Impressions" value={impressions?.toLocaleString()} na={impressions === undefined ? why("Impressions") : undefined} />
-        <Tile label="Clicks" value={clicks?.toLocaleString()} na={clicks === undefined ? why("Clicks") : undefined} />
+        <Tile label="Impressions" value={impressions === undefined ? undefined : fmtNum(impressions)} na={impressions === undefined ? why("Impressions") : undefined} />
+        <Tile label="Clicks" value={clicks === undefined ? undefined : fmtNum(clicks)} na={clicks === undefined ? why("Clicks") : undefined} />
         <Tile label="Click rate" value={t?.ctr !== undefined ? `${(t.ctr * 100).toFixed(2)}%` : m?.ctr !== undefined ? `${m.ctr.toFixed(2)}%` : undefined} na={t?.ctr === undefined && m?.ctr === undefined ? why("Click rate") : undefined} />
         <Tile label="Cost per click" value={t?.cpc !== undefined ? fmt(t.cpc) : m?.cpc !== undefined ? fmt(m.cpc) : undefined} na={t?.cpc === undefined && m?.cpc === undefined ? why("Cost per click") : undefined} />
-        <Tile label="Results" value={t?.conversions !== undefined ? t.conversions.toLocaleString() : m?.results?.toLocaleString()} na={t?.conversions === undefined && m?.results === undefined ? (t ? `${CHANNEL_WORDS[detail.channel]} does not report results for this campaign` : why("Results")) : undefined}  source={resultsSource}/>
+        <Tile label="Results" value={t?.conversions !== undefined ? fmtNum(t.conversions) : m?.results === undefined ? undefined : fmtNum(m.results)} na={t?.conversions === undefined && m?.results === undefined ? (t ? `${CHANNEL_WORDS[detail.channel]} does not report results for this campaign` : why("Results")) : undefined}  source={resultsSource}/>
         <Tile label="Cost per result" value={costPerResult !== undefined ? fmt(costPerResult) : undefined} na={costPerResult === undefined ? (t || m ? "Needs results to work out" : why("Cost per result")) : undefined}  source={resultsSource}/>
-        {detail.channel === "meta" && <Tile label="Reach" value={m?.reach?.toLocaleString()} na={m?.reach === undefined ? (live.isPending ? "Loading" : live.isError ? "Reach could not be read just now" : "Meta did not report reach for this window") : undefined} source="Meta, read just now" />}
+        {detail.channel === "meta" && <Tile label="Reach" value={m?.reach === undefined ? undefined : fmtNum(m.reach)} na={m?.reach === undefined ? (live.isPending ? "Loading" : live.isError ? "Reach could not be read just now" : "Meta did not report reach for this window") : undefined} source="Meta, read just now" />}
         {detail.channel === "meta" && <Tile label="Frequency" value={frequency !== undefined ? frequency.toFixed(2) : undefined} na={frequency === undefined ? (live.isPending ? "Loading" : "Needs reach to work out") : undefined} source="Impressions per person reached" />}
         {detail.channel === "x" && <XEngagementTiles read={xRead} money={fmt} windowLabel={w.label} />}
         <Tile label="Budget" value={detail.budgetOnAdSets ? adSetsBudgetWords(detail.adSets ?? [], money) : detail.current.dailyBudget !== undefined ? `${money(detail.current.dailyBudget)} a day` : detail.current.lifetimeBudget !== undefined ? `${money(detail.current.lifetimeBudget)} in all` : undefined} na={!detail.budgetOnAdSets && detail.current.dailyBudget === undefined && detail.current.lifetimeBudget === undefined ? "The channel reported no budget" : undefined} />
@@ -410,8 +432,8 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
       if (detail.channel === "google") await googleAdsApi.setAdStatus(detail.id, v.id, v.to === "active" ? "ENABLED" : "PAUSED");
       if (detail.channel === "tiktok") await tiktokAdsApi.setAdStatus(detail.id, v.id, v.to === "active" ? "ACTIVE" : "PAUSED");
     },
-    onSuccess: (_d, v) => { toast.success(v.to === "paused" ? "Ad paused." : "Ad resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); refetch(); },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "The ad did not change."),
+    onSuccess: (_d, v) => { toast.success(v.to === "paused" ? "Ad paused." : "Ad resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); },
+    onError: (e) => { refreshAfterPausedMeanwhile(qc, e); toast.error(e instanceof Error ? e.message : "The ad did not change."); },
   });
   // A channel this page did not ask for its ads says so, in place of "reported no ads".
   if (detail.adsListed === false) return <EmptyState title="Ads are not listed here" text={`Peakhour does not read this campaign's ads from ${manager} yet. Open ${manager} to see and change them.`} action={<Button asChild size="sm" variant="outline"><a href={managerUrl} target="_blank" rel="noreferrer noopener">Open {manager}</a></Button>} />;
@@ -436,6 +458,7 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
         })}
       </ul>
       {detail.adsMore && <p data-slot="ads-more" className="text-micro text-muted-foreground">Showing the first 100 ads. See the rest in {manager}.</p>}
+      {detail.channel === "linkedin" && <p data-slot="linkedin-no-ad-pause" className="text-micro text-muted-foreground">Pausing or resuming one ad is not available yet for LinkedIn. Pause the whole campaign to stop them, or change one in {manager}.</p>}
       {detail.channel === "x" && <p data-slot="x-no-ad-pause" className="text-micro text-muted-foreground">X pauses ads by the group they sit in, not one by one, so there is no pause for a single ad here. Pause the whole campaign to stop them, or remove one in {manager}.</p>}
       {canAct && !canSpend && <p className="text-micro text-muted-foreground">Resuming an ad spends, so it needs the owner or an admin.</p>}
       {canAct && canPause === false && <p data-slot="role-note" className="text-micro text-muted-foreground">{VIEWER_PAUSE_NOTE}</p>}
@@ -564,7 +587,7 @@ function ExtraRow({ row, channel, campaignId, apiKey, audience, plan, currency, 
   // "What it was" is the newest change saved for this setting (the same changes list the Changes tab reads, one cache), and only without one the value the plan started it with.
   const log = useQuery({ queryKey: ["growth-campaign-changes", channel, campaignId], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(channel, campaignId) });
   // For one ad set, only the changes made on that ad set say what it was.
-  const logged = (log.data ?? []).filter((e) => !e.undone && (adSet ? e.adSetId === adSet.id : true)).map((e) => e.changes.find((c) => c.setting === apiKey)).find((c) => c !== undefined);
+  const logged = (log.data?.entries ?? []).filter((e) => !e.undone && (adSet ? e.adSetId === adSet.id : true)).map((e) => e.changes.find((c) => c.setting === apiKey)).find((c) => c !== undefined);
   // A LinkedIn audience row is one part of the campaign's single `targeting`: its value is read out of the audience the campaign holds, and "not set" is the row's own words.
   const inTargeting = apiKey === "targeting";
   const storeKey = adSet ? adSetExtraKey(adSet.id, storeKeyOf(row, apiKey)) : storeKeyOf(row, apiKey);
@@ -623,8 +646,10 @@ function undoKeywordWords(from: unknown, to: unknown): string {
   ].filter(Boolean).join(" ");
 }
 
-function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined }) {
+function ChangesTab({ detail, money, manager, canUndo, plan, zone, zoneRead, noBusiness, onRetryBusiness }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined; zone: string | undefined; zoneRead?: CampaignZone; noBusiness?: boolean; onRetryBusiness?: () => void }) {
   const qc = useQueryClient();
+  // ★The ads another business read are never this one's: the cache scan for an ad's name is scoped to this business (2026-12-23 review round 16).
+  const businessId = useOptionalAuth()?.business?._id ?? "none";
   const q = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
   const [undoing, setUndoing] = React.useState<ChangeEntry | null>(null);
   const undo = useMutation({
@@ -632,10 +657,23 @@ function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: Campaig
     onSuccess: () => { toast.success("Change undone."); setUndoing(null); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); },
     onError: (e) => { toast.error(refusalOf(e, "That change was not undone. Nothing changed.").message); setUndoing(null); },
   });
-  if (q.isPending) return <LoadingState shape="list" label="Loading the changes" />;
+  // Times are the business's own: until its zone is known there is nothing true to show, so the list keeps loading (no blank times, no "Can be undone until .").
+  // A failed read comes first: it is never hidden behind the wait for the zone.
   if (q.isError) return <ErrorState what="the changes" reason={q.error instanceof Error ? q.error.message : undefined} onRetry={() => void q.refetch()} />;
-  const list = q.data;
-  const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  if (zone === undefined && noBusiness) return <ErrorState what="the changes" reason="No business is selected, so their times cannot be dated." onRetry={() => onRetryBusiness?.()} />;
+  // ★NEVER A DAY IN A STAND-IN ZONE (2026-12-23, owner decision, review round 14): a zone read that failed is an error with a retry, and a business with no zone is asked to pick one.
+  if (zone === undefined && zoneRead?.status === "failed") return <ErrorState what="the business time zone" reason="The changes are dated in your business time zone, which could not be read." onRetry={() => zoneRead.retry()} />;
+  if (zone === undefined && zoneRead?.status === "unset") return <section className="space-y-2 rounded-lg border bg-card p-4" data-slot="zone-unset"><h2 className="font-display text-base font-semibold">Pick your business time zone</h2><p className="text-sm text-muted-foreground">The changes are dated in your business time zone, and none is set yet. <Link className="underline" href="/dashboard/settings">Pick it in Settings</Link>.</p></section>;
+  if (q.isPending || zone === undefined) return <LoadingState shape="list" label="Loading the changes" />;
+  const list = q.data.entries;
+  // The business's own day and hour, never the browser's.
+  const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone });
+  // An ad the channel listed with no name comes back as the placeholder "Ad": that is not a name. The api sends the name on each row (subject.name); the ads this page has read (the list, and the ads of any ad set that was opened) are only a fallback.
+  const adName = (id: string) => {
+    const a = detail.ads.find((x) => x.id === id);
+    if (a && !a.unnamed) return a.name;
+    return adNameFromCache(qc, businessId, id);
+  };
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
       <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Changes</h2><span className="text-micro text-muted-foreground">who changed what, newest first · a change you made can be undone for 24 hours</span></header>
@@ -646,23 +684,32 @@ function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: Campaig
         <EmptyState title="No changes yet" text={`Changes saved here, and the ones Peakhour makes on its own, are listed. Changes made in ${manager} are not shown.`} />
       ) : (
         <ul className="divide-y rounded-lg border">
-          {list.map((e) => (
+          {list.map((e) => {
+            const rows = e.kind === "action" ? actionRows(e, adName) : [];
+            return (
             <li key={e.id} className="space-y-1 px-3 py-2.5 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <b>{e.kind === "undo" ? `${whoOf(e)} undid a change` : e.kind === "action" ? `${whoOf(e)} ${(e.changes[0]?.label ?? "made a change").replace(/^./, (ch) => ch.toLowerCase())}` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}${e.adSetId ? ` on ad set ${detail.adSets?.find((s) => s.id === e.adSetId)?.name ?? "(not listed here)"}` : ""}`}</b>
                 <span className="text-micro text-muted-foreground">{when(e.at)}</span>
+                {e.changes.some((c) => c.unconfirmed) && <StatusPill tone="med">Not confirmed</StatusPill>}
                 {e.relearn && <StatusPill tone="learn">Restarts learning</StatusPill>}
                 {e.partial && <StatusPill tone="med">Only part was saved</StatusPill>}
                 {e.undone && <StatusPill tone="med">Undone</StatusPill>}
                 <span className="flex-1" />
                 {e.undoable && <Button size="sm" variant="outline" disabled={!canUndo || undo.isPending} onClick={() => setUndoing(e)}>Undo</Button>}
               </div>
+              {rows.length > 0 && (
+                <ul className="text-muted-foreground" data-slot="action-rows">
+                  {rows.map((r, i) => <li key={`${i}-${r.label}`}>{r.label}: {r.value}</li>)}
+                </ul>
+              )}
               {e.kind !== "action" && <ul className="text-muted-foreground">
                 {e.changes.map((c) => (c.setting === "targeting" && detail.channel === "google" ? <TargetingEntry key={c.setting} change={c} /> : <li key={c.setting}>{c.label}: {valueText(c.setting, c.from, money)} to {valueText(c.setting, c.to, money)}</li>))}
               </ul>}
               {e.undoable && e.undoExpiresAt && <span className="block text-micro text-muted-foreground">Can be undone until {when(e.undoExpiresAt)}.</span>}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       <ConfirmAction

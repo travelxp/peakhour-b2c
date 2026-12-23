@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { mayBeLive, startRunning } from "@/lib/plan-started";
 import Link from "next/link";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Check, CircleHelp, X } from "lucide-react";
@@ -22,7 +23,8 @@ import {
   type CampaignPlan, type ConnectionMap, type PlanAppKey, type PlanCoverAnswer, type PlanFactsAnswer, type PreflightCheck, type ProfitGuardAnswer,
 } from "@/lib/api/campaign-plan";
 import { useCreativeInsights } from "@/hooks/use-creative-insights";
-import { CUT_BACK_LINE, appName, audienceLine, metaAppsWords, coverLine, landingStock, runsPastShipBy, stockTrouble, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
+import { CUT_BACK_LINE, appName, audienceLine, metaAppsWords, recentBuyersNote, coverLine, landingStock, runsPastShipBy, stockTrouble, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
+import { channelName } from "@/lib/channel-catalogue";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
 import { MetaPostRow } from "./meta-post-row";
@@ -175,7 +177,7 @@ function StockRows({ plan, cover }: { plan: CampaignPlan; cover?: CoverRead }) {
   const trouble = stockTrouble(cover.data);
   // ★WHILE THE STOCK IS READ AGAIN (a save) the kept answer stays, dimmed and marked: it is never blanked to "Reading".
   const stale = !!cover.isPlaceholderData;
-  return line ? <div className={cn(stale && "opacity-60")} data-stale={stale ? "" : undefined}><PlanRow lead={trouble ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={stale ? `${line} (after save)` : line} /></div> : null;
+  return line ? <div className={cn(stale && "opacity-60")} data-stale={stale ? "" : undefined}><PlanRow lead={trouble ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={stale ? `${line} (reading again)` : line} /></div> : null;
 }
 
 /** The occasion line under the dates: the day orders must be in by, or what is missing to say it. Nothing when the plan is near no occasion. */
@@ -301,6 +303,20 @@ export function describeSet(set: { description?: string; explanation?: string } 
 /** The most pills Who sees it opens with (a chosen set is never left off, so it can grow past this). */
 const WHO_SHOWN = 12;
 
+/** ★A NEW PLAN LEAVES RECENT BUYERS OUT: a plan with no value yet (the field is sent only once there is one) reads ON, as the api creates it; a saved plan always carries its own boolean. */
+export const recentBuyersOn = (plan: Pick<CampaignPlan, "excludeRecentBuyers">): boolean => plan.excludeRecentBuyers ?? true;
+
+/** Whether any Meta app is on in the plan (by the channel the app belongs to): the exclusion is an ad-set targeting field, so it applies to every Meta placement. */
+function metaIsOn(plan: CampaignPlan): boolean {
+  return !plan.apps || activeApps(plan).some((k) => settingsChannelForApp(k) === "meta");
+}
+
+/** The channels of the plan, by name, that cannot take a customer list yet (everything that is not Meta, by the same channel rule). */
+function recentBuyerOthers(plan: CampaignPlan): string[] {
+  if (!plan.apps) return [];
+  return [...new Set(activeApps(plan).map((k) => settingsChannelForApp(k)).filter((c): c is NonNullable<typeof c> => c !== null && c !== "meta").map((c) => channelName(c)))];
+}
+
 /**
  * 4. Who sees it: the audience sets the library already holds. The ones already on the plan are always shown as chosen, wherever they sit in the library.
  * The pills a person sees when the card opens stay (in that order) until it closes, so un-choosing one never makes it vanish.
@@ -309,6 +325,9 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
   const { business } = useAuth();
   const sets = useAudienceSets({});
   const chosen = new Set(plan.audienceIds);
+  // The recent-buyers choice is applied once, at Start: after that the switch only shows what was chosen.
+  // Locked while a start is under way or done, or after a failed start that left a campaign that may be live (the api's mayBeLive rule); a start that made nothing can be edited and started again.
+  const startedAlready = plan.status === "started" || startRunning(plan) || (plan.status === "start_failed" && mayBeLive(plan));
   const flip = (id: string) => update({ audienceIds: chosen.has(id) ? plan.audienceIds.filter((x) => x !== id) : [...plan.audienceIds, id] });
   const listed = sets.data?.sets ?? [];
   const choosable = listed.filter(isChoosable);
@@ -362,6 +381,8 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
           </ul>
         ))}
         {moreLine && <p className="text-micro text-muted-foreground">{moreLine}</p>}
+        <PlanRow title="Leave out people who bought in the last 30 days" note={recentBuyersNote(recentBuyersOn(plan), recentBuyerOthers(plan), metaIsOn(plan))} action={<SwitchControl label="Leave out recent buyers" checked={recentBuyersOn(plan)} disabled={startedAlready} onChange={(v) => update({ excludeRecentBuyers: v })} />} />
+        {startedAlready && <p className="text-micro text-muted-foreground">Start has already run for this plan.</p>}
         <p className="text-sm text-muted-foreground">One description, turned into each channel&rsquo;s own audience. Customer lists are used only for customers who agreed to marketing, and are scrambled before they leave Peakhour.</p>
       </div>
     </PlanCard>
@@ -370,6 +391,8 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
 
 /** The ad row's platform name, for every platform an approved ad can carry. */
 const AD_PLATFORM_NAMES: Record<string, string> = { google_ads: "Google", linkedin: "LinkedIn", x: "X", tiktok: "TikTok" };
+/** An ad's platform in words: an unknown key is "Other ad platform", never the raw key (round 10). */
+export const adPlatformName = (platform: string): string => AD_PLATFORM_NAMES[platform] ?? "Other ad platform";
 
 /** What a creative shows in, in words: "Feed 1:1, Stories 9:16". Cut at the first four places. */
 export function placesWords(places: ReadonlyArray<{ label: string; shape: string | null }>): string {
@@ -397,7 +420,7 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
         // ★THE API SAYS WHICH APPS EACH PLACE BELONGS TO: a place with none (or none that is on) is dropped, so Messenger and Threads places never show on a Facebook-only plan.
         const places = insights.items[c.id]?.placements?.filter((p) => p.apps === undefined || p.apps.some((a) => onKeys.includes(a)));
         const bad = (places ?? []).filter((p) => !p.fits);
-        const app = c.platform === "meta" ? metaAppsWords(onKeys) : (AD_PLATFORM_NAMES[c.platform] ?? c.platform);
+        const app = c.platform === "meta" ? metaAppsWords(onKeys) : adPlatformName(c.platform);
         return (
           <PlanRow
             key={c.id}
@@ -406,13 +429,14 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
               <span className="block">{app}{places && places.length > 0 ? ` · ${placesWords(places)}` : ""}</span>
               {c.preflight && c.preflight.decision !== "allow" && <span className="block">Policy check: {c.preflight.summary || (c.preflight.decision === "block" ? "This ad cannot run as written." : "Some wording needs a look before this ad runs.")}</span>}
               {c.preflight?.decision === "allow" && <span className="block">Passed the policy check.</span>}
+              {(c.policyChanges ?? []).map((p, i) => <span key={`${p.field}:${p.before}:${p.after}:${i}`} className="block">{p.sentence}</span>)}
               {bad.length > 0 && <span className="block">Does not fit: {bad.slice(0, 2).map((p) => `${p.label}, ${(p.issues[0] ?? "does not fit").toLowerCase()}`).join("; ")}.</span>}
             </>}
-            action={c.preflight?.decision === "block" ? <StatusPill tone="crit">Blocked</StatusPill> : c.preflight && c.preflight.decision !== "allow" ? <StatusPill tone="high">Check</StatusPill> : bad.length > 0 ? <StatusPill tone="med">Check</StatusPill> : insights.isError ? <StatusPill tone="med">Not checked</StatusPill> : insights.isPending ? undefined : <StatusPill tone="ok">Approved</StatusPill>}
+            action={c.preflight?.decision === "block" ? <StatusPill tone="crit">Blocked</StatusPill> : c.preflight && c.preflight.decision !== "allow" ? <StatusPill tone="high">Check</StatusPill> : bad.length > 0 ? <StatusPill tone="med">Check</StatusPill> : !insights.items[c.id] && insights.isError ? <StatusPill tone="med">Not checked</StatusPill> : insights.isPending ? undefined : <StatusPill tone="ok">Approved</StatusPill>}
           />
         );
       })}
-      {insights.isError && shown.length > 0 && <PlanRow note="The places each ad shows in could not be read just now." action={<Button size="sm" variant="outline" onClick={() => insights.refetch()}>Try again</Button>} />}
+      {insights.isError && shown.length > 0 && <div className="px-4 py-3"><ErrorState what="ad sizes" reason="They could not be checked just now, so no ad is marked as fitting." onRetry={() => insights.refetch()} /></div>}
       <MoreVersionsRow plan={plan} />
       <PlanRow note="Every ad has a version for each place it shows. Copy is checked against each channel's rules and your blocked words when Peakhour writes it." />
     </PlanCard>
@@ -442,7 +466,7 @@ export function LandCard({ plan, update, cover, landingCheck, checkStale = false
     <PlanCard id="plan-landing" num={7} title="Where people land">
       {landingCheck && <CheckRow check={landingCheck} stale={checkStale} />}
       <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} note="Every ad link is tagged with where it came from (the channel and the ad), so an order can be traced back to the ad that brought it. A tag already on your page address is kept." />
-      {stock && <div className={cn(stockStale && "opacity-60")} data-stale={stockStale ? "" : undefined}><PlanRow lead={stock.state === "ok" ? <Check className="size-4 text-success" aria-hidden /> : <AlertTriangle className={cn("size-4", stock.state === "out" ? "text-destructive" : "text-warning")} aria-hidden />} title={stockStale ? `${stock.text} (after save)` : stock.text} note={stock.state === "ok" ? "Every product in this plan is counted and in stock." : stock.state === "out" ? "An ad for it would send shoppers to a product they cannot buy." : "Peakhour cannot say these products are in stock."} /></div>}
+      {stock && <div className={cn(stockStale && "opacity-60")} data-stale={stockStale ? "" : undefined}><PlanRow lead={stock.state === "ok" ? <Check className="size-4 text-success" aria-hidden /> : <AlertTriangle className={cn("size-4", stock.state === "out" ? "text-destructive" : "text-warning")} aria-hidden />} title={stockStale ? `${stock.text} (reading again)` : stock.text} note={stock.state === "ok" ? "Every product in this plan is counted and in stock." : stock.state === "out" ? "An ad for it would send shoppers to a product they cannot buy." : "Peakhour cannot say these products are in stock."} /></div>}
       <div className="space-y-1 px-4 py-3 text-sm">
         <Field className="block space-y-1">
           <FieldLabel className="font-medium">Page address</FieldLabel>
