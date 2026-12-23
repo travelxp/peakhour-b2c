@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-payment-fee", () => ({ usePaymentFee: () => h.q, useSetPaymentFee: () => h.save }));
-vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => h.zone }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDateOrNull: (iso: string, o: Intl.DateTimeFormatOptions) => (h.zone ? new Intl.DateTimeFormat("en-US", { ...o, timeZone: h.zone }).format(new Date(iso)) : null) }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ merchantId: h.merchant }) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.business }) }));
 vi.mock("@/components/commerce/commerce-states", () => ({ isNoStore: () => h.noStore }));
@@ -189,27 +189,33 @@ describe("Payment fee card", () => {
 });
 
 describe("who set it, and when (OF-6)", () => {
-  // 22 Dec 23:30 UTC is already 23 Dec in Kolkata: the date is the BUSINESS's zone, never the browser's
+  // 22 Dec 23:30 UTC is already 23 Dec in Kolkata. The tests pin the DAY in the business zone, never the locale's order of day and month.
   const AT = "2026-12-22T23:30:00.000Z";
   const fee = (over: Partial<PaymentFeeView>) => view({ setAt: AT, setBy: null, ...over });
-  it("by the viewer: Set by you, with the date in the business zone", () => {
-    expect(setLine(fee({ setBy: { you: true, name: null } }), "Asia/Kolkata")).toBe("Set by you · 23 Dec");
-    expect(setLine(fee({ setBy: { you: true, name: null } }), "America/New_York")).toBe("Set by you · 22 Dec");
+  const inZone = (zone: string | null) => (iso: string, o: Intl.DateTimeFormatOptions) => (zone ? new Intl.DateTimeFormat("en-US", { ...o, timeZone: zone }).format(new Date(iso)) : null);
+  const dayOf = (line: string | null) => /\b(\d{1,2})\b/.exec(line ?? "")?.[1];
+  it("by the viewer: Set by you, with the day in the business zone", () => {
+    const k = setLine(fee({ setBy: { you: true, name: null } }), inZone("Asia/Kolkata"));
+    expect(k).toContain("Set by you · ");
+    expect(dayOf(k)).toBe("23");
+    expect(dayOf(setLine(fee({ setBy: { you: true, name: null } }), inZone("America/New_York")))).toBe("22");
   });
   it("by someone else: their name; unreadable name: a teammate", () => {
-    expect(setLine(fee({ setBy: { you: false, name: "Asha Rao" } }), "Asia/Kolkata")).toBe("Set by Asha Rao · 23 Dec");
-    expect(setLine(fee({ setBy: { you: false, name: null } }), "Asia/Kolkata")).toBe("Set by a teammate · 23 Dec");
+    expect(setLine(fee({ setBy: { you: false, name: "Asha Rao" } }), inZone("Asia/Kolkata"))).toMatch(/^Set by Asha Rao · /);
+    expect(setLine(fee({ setBy: { you: false, name: null } }), inZone("Asia/Kolkata"))).toMatch(/^Set by a teammate · /);
   });
   it("nothing known about who: only the date", () => {
-    expect(setLine(fee({ setBy: null }), "Asia/Kolkata")).toBe("23 Dec");
+    const k = setLine(fee({ setBy: null }), inZone("Asia/Kolkata"));
+    expect(k).not.toContain("Set by");
+    expect(dayOf(k)).toBe("23");
   });
   it("a fee set before the api held the date, or not set at all: no line", () => {
-    expect(setLine(view({ setAt: null, setBy: null }), "Asia/Kolkata")).toBeNull();
-    expect(setLine(view({ paymentFeePct: null, setAt: AT, setBy: { you: true, name: null } }), "Asia/Kolkata")).toBeNull();
+    expect(setLine(view({ setAt: null, setBy: null }), inZone("Asia/Kolkata"))).toBeNull();
+    expect(setLine(view({ paymentFeePct: null, setAt: AT, setBy: { you: true, name: null } }), inZone("Asia/Kolkata"))).toBeNull();
   });
   it("no business zone known: the date is left off, never the browser's", () => {
-    expect(setLine(fee({ setBy: { you: true, name: null } }), null)).toBe("Set by you");
-    expect(setLine(fee({ setBy: null }), null)).toBeNull();
+    expect(setLine(fee({ setBy: { you: true, name: null } }), inZone(null))).toBe("Set by you");
+    expect(setLine(fee({ setBy: null }), inZone(null))).toBeNull();
   });
   it("the card never says Set by you for a teammate's fee", () => {
     h.q = { ...h.q, data: fee({ setBy: { you: false, name: "Asha Rao" } }) };

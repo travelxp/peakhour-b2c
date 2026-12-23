@@ -10,9 +10,8 @@ import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { usePaymentFee, useSetPaymentFee, type PaymentFeeView } from "@/hooks/use-payment-fee";
 import { parsePaymentFeeInput, writeFailureSentence } from "@/lib/commerce-settings-words";
 import { formatMoney } from "@/lib/growth-v2-figure";
-import { formatDate, withBusinessZone } from "@/lib/locale";
 import { fmtNum } from "@/lib/number-format";
-import { useBusinessZone } from "@/hooks/use-business-zone";
+import { useLocale } from "@/hooks/use-locale";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { useAuth } from "@/providers/auth-provider";
 
@@ -24,11 +23,11 @@ export const FEE_READ_ERROR = "Couldn't read your payment fee. Try again in a mo
 const feeText = (n: number) => fmtNum(n, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /**
  * "Where it comes from" for a fee that is set (OF-6, owner approved 2026-12-23). ★Never claims a change the viewer did not make: "Set by you" only when the api says the viewer set it.
- * A fee with no date (set before the api held it) has no line (null). The date is the BUSINESS's zone, never the browser's: with no zone known the date is left off.
+ * A fee with no date (set before the api held it) has no line (null). `dateOf` is `useLocale().formatDateOrNull`: the BUSINESS's zone, never the browser's, and null while the zone is not known (the date is then left off).
  */
-export function setLine(view: Pick<PaymentFeeView, "paymentFeePct" | "setAt" | "setBy">, zone: string | null): string | null {
+export function setLine(view: Pick<PaymentFeeView, "paymentFeePct" | "setAt" | "setBy">, dateOf: (iso: string, options: Intl.DateTimeFormatOptions) => string | null): string | null {
   if (view.paymentFeePct === null || !view.setAt) return null;
-  const date = zone ? formatDate(view.setAt, withBusinessZone(null, zone), { day: "numeric", month: "short" }) : null;
+  const date = dateOf(view.setAt, { day: "numeric", month: "short" });
   const who = view.setBy ? (view.setBy.you ? "Set by you" : view.setBy.name ? `Set by ${view.setBy.name}` : "Set by a teammate") : null;
   const line = [who, date].filter(Boolean).join(" · ");
   return line === "" ? null : line;
@@ -77,7 +76,7 @@ function PaymentFeeBody({ view }: { view: PaymentFeeView }) {
 function PaymentFeeForm({ view }: { view: PaymentFeeView }) {
   const save = useSetPaymentFee();
   const access = useCommerceAccess();
-  const zone = useBusinessZone();
+  const { formatDateOrNull } = useLocale();
   const fieldId = useId();
   const errId = useId();
   const [draft, setDraft] = useState<string | null>(null);
@@ -182,7 +181,7 @@ function PaymentFeeForm({ view }: { view: PaymentFeeView }) {
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-sm font-medium">Where it comes from</span>
-          {set === null ? <p className="text-sm">Not set</p> : setLine(view, zone) !== null && <p className="text-sm" data-slot="payment-fee-set-line">{setLine(view, zone)}</p>}
+          {set === null ? <p className="text-sm">Not set</p> : setLine(view, formatDateOrNull) !== null && <p className="text-sm" data-slot="payment-fee-set-line">{setLine(view, formatDateOrNull)}</p>}
           <span className="text-micro text-muted-foreground">{set === null ? "Profit on offers and prices says Before payment fees until you set it." : "Clear it and profit says Before payment fees again."}</span>
         </div>
       </div>
