@@ -2,6 +2,7 @@ import type { CleanupGroup, CleanupKind, MediaItem, StorageUsage, StoragePackVie
 import { formatBytes } from "@/lib/api/media";
 import { longDate } from "@/lib/storage-copy";
 import { daysLeft } from "@/lib/drive/copy";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * The words and small decisions of the Drive tabs (Clean up, Trash, Storage), free of React so a test can read what a person would.
@@ -18,10 +19,10 @@ export function gbShort(bytes: number): string {
 
 /** Peaks as a person reads them: to the nearest 5, with thousands separators. The charge itself is the api's own number. */
 export function peaksNear5(n: number): string {
-  return (Math.round(n / 5) * 5).toLocaleString("en-US");
+  return fmtNum((Math.round(n / 5) * 5));
 }
 
-export const fileCountText = (n: number): string => `${n.toLocaleString("en-US")} ${n === 1 ? "file" : "files"}`;
+export const fileCountText = (n: number): string => `${fmtNum(n)} ${n === 1 ? "file" : "files"}`;
 
 // ── Clean up ──────────────────────────────────────────────────────────────────
 
@@ -43,7 +44,7 @@ export function cleanupRow(kind: CleanupKind, count: number): { title: string; w
 /** The "where used" line of a file in a group. Everything listed is used nowhere, so say that; a copy also says which file is kept. */
 /** Exact copies kept out of Clean up because the file they copy is in the Trash (it may be the only live copy). */
 export function heldCopiesText(n: number, mode: "held" | "left"): string {
-  const count = n === 1 ? "1 copy" : `${n.toLocaleString("en-US")} copies`;
+  const count = n === 1 ? "1 copy" : `${fmtNum(n)} copies`;
   const reason = `the file ${n === 1 ? "it copies is" : "they copy is"} in the Trash`;
   if (mode === "held") return `${count} ${n === 1 ? "is" : "are"} held because ${reason}.`;
   // After a move the file may be in this very move, so say so too.
@@ -67,7 +68,7 @@ export const CLEANUP_PER_CALL = 1000;
 
 /** "5 files", or "1,000 of 2,400 files" when one press cannot take them all. */
 export function moveCountText(count: number): string {
-  return count > CLEANUP_PER_CALL ? `${CLEANUP_PER_CALL.toLocaleString("en-US")} of ${fileCountText(count)}` : fileCountText(count);
+  return count > CLEANUP_PER_CALL ? `${fmtNum(CLEANUP_PER_CALL)} of ${fileCountText(count)}` : fileCountText(count);
 }
 
 /** The button: "Move 5 files to Trash", or "Move 1,000 of 2,400 files now" when it takes more than one press. */
@@ -169,7 +170,7 @@ export function roomLeft(u: Pick<StorageUsage, "limitBytes" | "totalBytes" | "by
 export function roomLine(u: Pick<StorageUsage, "limitBytes" | "totalBytes" | "byKind" | "percentUsed" | "paused">): string {
   const room = roomLeft(u);
   if (!room) return "There is no limit on your account.";
-  const parts = [room.photos !== null ? `${room.photos.toLocaleString("en-US")} more photos` : "", room.videos !== null ? `${room.videos.toLocaleString("en-US")} more videos` : ""].filter(Boolean);
+  const parts = [room.photos !== null ? `${fmtNum(room.photos)} more photos` : "", room.videos !== null ? `${fmtNum(room.videos)} more videos` : ""].filter(Boolean);
   const fits = parts.length > 0 ? `Room for about ${parts.join(" or ")} your usual size. ` : "";
   const pct = u.limitBytes && u.limitBytes > 0 ? (u.totalBytes / u.limitBytes) * 100 : 100;
   const end = u.paused ? "New uploads are stopped." : pct >= 100 ? "New uploads are stopped." : pct >= 80 ? "You are close to the limit." : "You don't need more space yet.";
@@ -211,7 +212,7 @@ export function addConfirm(c: Pick<PackChoice, "gb" | "peaksPerMonth">, balance:
 /** The exact shortfall (never a rounded balance that could hide it): "You need 5 more Peaks. Nothing was charged." */
 export function notEnoughPeaks(c: Pick<PackChoice, "peaksPerMonth">, balance: number): string {
   const short = Math.max(1, Math.ceil(c.peaksPerMonth - balance));
-  return `You need ${short.toLocaleString("en-US")} more ${short === 1 ? "Peak" : "Peaks"}. Nothing was charged.`;
+  return `You need ${fmtNum(short)} more ${short === 1 ? "Peak" : "Peaks"}. Nothing was charged.`;
 }
 
 /** One pack the business holds, in a sentence. A removed one says how long the space stays. */

@@ -21,6 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { CheckoutResult } from "@/components/upgrade/payment-modal";
 import { PaymentModal } from "@/components/upgrade/payment-modal-lazy";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * UpgradeDrawer — reusable Sheet that opens on any plan-gated
@@ -344,7 +345,7 @@ export function UpgradeDrawer(props: UpgradeDrawerProps) {
                   <p className="text-sm font-medium">You&apos;re in line</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     {success.position
-                      ? `Position #${success.position.toLocaleString()}`
+                      ? `Position #${fmtNum(success.position)}`
                       : "Position will update on your next visit"}
                   </p>
                   {success.foundingMember ? (

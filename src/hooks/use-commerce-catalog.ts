@@ -21,6 +21,8 @@ export interface CatalogItem {
   title: string;
   imageUrl: string | null;
   priceMinor: number | null;
+  /** The price before the sale, when the store marks one above the price; absent on an older api, null when there is none. */
+  compareAtMinor?: number | null;
   currency: string | null;
   status: string;
   channel: string;

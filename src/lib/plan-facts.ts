@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 import { channelName as catalogueChannelName } from "@/lib/channel-catalogue";
 import type { PlanAppKey, PlanAudienceRead, PlanCoverAnswer, PlanCoverProduct, PlanReachRead, PlanShipBy, ProfitGuardAnswer } from "@/lib/api/campaign-plan";
 
@@ -146,7 +147,7 @@ export function shipByLine(shipBy: PlanShipBy | null | undefined, endDate: strin
 
 /** One channel's audience size in words. A channel that publishes no count, or a set not counted yet, is "size known after start": never a zero. */
 export function reachWords(reach: PlanReachRead): string {
-  if (reach.kind === "count") return `about ${new Intl.NumberFormat("en").format(reach.value)} people`;
+  if (reach.kind === "count") return `about ${fmtNum(reach.value)} people`;
   if (reach.kind === "below_floor") return "too small for the channel to count";
   return "size known after start";
 }

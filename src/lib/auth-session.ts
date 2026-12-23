@@ -1,4 +1,5 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
+import { beginScopeChange, clearAllPlanStashes } from "./plan-stash";
 import { ApiError } from "./api";
 import { getMe, type MeResponse } from "./auth";
 
@@ -109,4 +110,86 @@ export function cancelScopedQueries(qc: QueryClient): Promise<void> {
 
 export function removeScopedQueries(qc: QueryClient): void {
   qc.removeQueries({ predicate: notMe });
+}
+
+/** Reset every scoped query to its initial state AND refetch the ones a mounted component observes (a plain remove leaves a mounted observer showing the old business). */
+export function resetScopedQueries(qc: QueryClient): Promise<void> {
+  return qc.resetQueries({ predicate: notMe });
+}
+
+/**
+ * What a tab does when ANOTHER tab switched org/business (review round 1): the same flow as its own switch (beginScopeChange so open plan pages stop sending/stashing,
+ * cancel in-flight, clear stashes, re-read /me, clear stashes again, then RESET every scoped query so mounted observers refetch under the new business). Never re-broadcasts.
+ */
+export async function applyForeignScopeChange(
+  qc: QueryClient,
+  refetchMe: () => Promise<unknown>,
+  /** Runs first: the provider resets its auto-resolve latch here, so a business the other tab pinned can be re-resolved. */
+  onForeign?: () => void,
+): Promise<void> {
+  onForeign?.();
+  beginScopeChange();
+  await cancelScopedQueries(qc);
+  clearAllPlanStashes();
+  const fresh = (await refetchMe().catch(() => undefined)) as { data?: unknown } | undefined;
+  clearAllPlanStashes();
+  if (fresh && fresh.data === null) {
+    // The other tab SIGNED OUT: nothing to refetch under any scope. Drop the scoped queries without refetching them (a refetch would only 401).
+    removeScopedQueries(qc);
+    return;
+  }
+  // review round 2: resetQueries alone does it all (cancel, back to initial state, refetch what a mounted observer holds). A prior removeQueries here
+  // would orphan the very queries a component still observes.
+  await resetScopedQueries(qc);
+}
+
+// ── Cross-tab scope change (A1-21) ─────────────────────────────────────────
+// ★The business lives in the shared cookie/JWT, so a switch in tab A changes what tab B's NEXT request is scoped to while tab B still
+// shows the old business name (`me` is trusted for minutes) and files the answers under keys that name no business. The switching tab
+// therefore tells the others; each drops its scoped queries and refetches /me. The receiver never re-posts (no echo loop).
+
+export const SCOPE_CHANNEL = "peakhour:scope-change";
+const SCOPE_STORAGE_KEY = "peakhour:scope-change";
+
+/** A random id per tab, so a tab can tell its own message from another's (the `storage` fallback never fires in the writer, BroadcastChannel never delivers to the poster, this is belt and braces). */
+const TAB_ID = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random());
+
+/** Tell the other tabs this one switched org or business. Best-effort: a browser with neither mechanism just keeps the old behaviour. */
+export function broadcastScopeChange(): void {
+  const msg = JSON.stringify({ tab: TAB_ID, at: Date.now() });
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      const ch = new BroadcastChannel(SCOPE_CHANNEL);
+      ch.postMessage(msg);
+      ch.close();
+      return;
+    }
+    if (typeof localStorage !== "undefined") localStorage.setItem(SCOPE_STORAGE_KEY, msg); // fires `storage` in the OTHER tabs only
+  } catch {
+    /* private mode / quota: nothing to tell */
+  }
+}
+
+/** Listen for another tab's switch; `onChange` runs for foreign messages only. Returns the unsubscribe. */
+export function listenScopeChange(onChange: () => void): () => void {
+  const foreign = (raw: unknown): boolean => {
+    try {
+      return JSON.parse(String(raw)).tab !== TAB_ID;
+    } catch {
+      return false;
+    }
+  };
+  if (typeof BroadcastChannel !== "undefined") {
+    const ch = new BroadcastChannel(SCOPE_CHANNEL);
+    ch.onmessage = (e: MessageEvent) => {
+      if (foreign(e.data)) onChange();
+    };
+    return () => ch.close();
+  }
+  if (typeof window === "undefined") return () => {};
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === SCOPE_STORAGE_KEY && e.newValue && foreign(e.newValue)) onChange();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
 }

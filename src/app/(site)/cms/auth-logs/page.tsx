@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/table";
 import { TimeRangeSelector } from "@/components/cms/ai/time-range-selector";
 import { formatDateTime } from "@/components/cms/ai/format";
+import { fmtNum } from "@/lib/number-format";
 
 interface LogRow {
   timestamp: string;
@@ -142,7 +143,7 @@ export default function AuthLogsPage() {
             onChange={(e) => { setUserId(e.target.value); setPage(0); }}
           />
           <div className="flex items-center justify-end gap-2 text-sm text-muted-foreground">
-            {isLoading ? "Loading…" : `${total.toLocaleString()} matches`}
+            {isLoading ? "Loading…" : `${fmtNum(total)} matches`}
           </div>
         </CardContent>
       </Card>
