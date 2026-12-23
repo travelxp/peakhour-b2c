@@ -135,6 +135,8 @@ describe("Content > Plan > By stage", () => {
     expect(container.textContent).not.toContain("Founder story");
     expect(container.textContent).toContain("Loading your ideas");
     await act(async () => { release({ columns: [col("idea", [record({ key: "idea:5", id: "5", title: "Only mine", stage: "idea" })]), col("posted", [])] }); await new Promise((r) => setTimeout(r, 0)); });
+    // One timer tick was not always enough on a loaded CI runner (b2c#1098, 2026-12-23): wait, bounded, for react-query to paint the answer
+    for (let i = 0; i < 50 && !container.textContent?.includes("Only mine"); i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
     expect(container.textContent).toContain("Only mine");
   });
 
