@@ -16,7 +16,7 @@ import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { buildAuthorOptions } from "@/lib/linkedin-composer";
-import { channelConnections, postableChannels, type ChannelConnection, type ChannelKey } from "@/lib/channel-connection";
+import { channelConnections, postableChannels, providerConnection, statusNeedsReconnect, type ChannelConnection, type ChannelKey, type ConnectionState, type IntegrationsList } from "@/lib/channel-connection";
 import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
 import { useBestTimesState } from "@/components/scheduler/use-best-times";
 import type { BestTimeView } from "@/lib/scheduler/best-times";
@@ -63,6 +63,19 @@ export type Notice = { tone: "good" | "info" | "warn"; bold: string; rest: strin
 
 export type LiveText = { kind: "text"; text: string } | { kind: "left" } | { kind: "gone" } | { kind: "locked" };
 
+/**
+ * A blog site's state under the one connection rule, for the PUBLISH GATE: a connected login stays publishable unless its status NEEDS THE MERCHANT (`statusNeedsReconnect`: expired or needs_reauth).
+ * ★A status "error" is a failed sync of a working login, which the rule does not call a reconnect (RECONNECT_STATUSES leaves it out), so it must not close the gate.
+ */
+function blogConnection(list: IntegrationsList, provider: string): ConnectionState {
+  const row = list.integrations?.find((r) => r.provider === provider);
+  if (row?.connected === true && !statusNeedsReconnect(row.status)) return "connected";
+  if (row && statusNeedsReconnect(row.status)) return "needs_reconnect";
+  return providerConnection(list, provider);
+}
+
+export type BlogState = ConnectionState | "unknown";
+
 export interface Session {
   text: string;
   versions: PageVersion[];
@@ -92,6 +105,12 @@ export interface Session {
   linkedin: { options: ReturnType<typeof buildAuthorOptions>; active: string | null; set: (k: string) => void; ready: boolean; /** Who LinkedIn posts as could not be read. */ failed: boolean; retry: () => void };
   /** Blog channels (WordPress, Shopify) that are connected: an article can be written for them and published to them. */
   blogConnected: string[];
+  /** Each blog channel's state under the one connection rule (connected, needs_reconnect, not_connected), or "unknown" until the connections list has been read. */
+  blogStates: Record<string, BlogState>;
+  /** Reads the connections list again (the retry for an "unknown" blog state that failed to load). */
+  retryIntegrations: () => void;
+  /** The connections list could not be read. */
+  integrationsFailed: boolean;
   xPeaks: number | null | undefined;
   setText: (t: string) => void;
   /** "Write for": the channel the original goes out on. The words stay; the channel checks run again on them. */
@@ -252,7 +271,10 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     return CREATE_ORDER.filter((c) => can.has(c));
   }, [integrations.data, identity.data]);
   const connections = useMemo(() => channelConnections(integrations.data), [integrations.data]);
-  const blogConnected = useMemo(() => BLOG_CHANNELS.filter((c) => (integrations.data?.integrations ?? []).some((r) => r.provider === c && r.connected === true)), [integrations.data]);
+  // ★ A3-12: a blog site's state comes from the one connection rule, so a WordPress login that needs reconnecting reads "Needs reconnecting" here too, never "not connected".
+  // Until the connections list has been read a blog site's state is "unknown" (never "not connected": that would claim what nobody has read).
+  const blogStates = useMemo(() => Object.fromEntries(BLOG_CHANNELS.map((c) => [c, integrations.data ? blogConnection(integrations.data, c) : "unknown"])) as Record<string, BlogState>, [integrations.data]);
+  const blogConnected = useMemo(() => BLOG_CHANNELS.filter((c) => blogStates[c] === "connected"), [blogStates]);
   const liIdentity = identity.data;
   const authorOptions = useMemo(() => (liIdentity ? buildAuthorOptions(liIdentity) : []), [liIdentity]);
   const activeAuthor = authorKey ?? (liIdentity?.activePageId ? `org:${liIdentity.activePageId}` : authorOptions[0]?.value) ?? null;
@@ -1166,6 +1188,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     linkedin: { options: authorOptions, active: activeAuthor, set: setAuthorKey, ready: linkedinReady, failed: linkedinFailed && connected.includes("linkedin"), retry: () => void identity.refetch() },
     xPeaks,
     blogConnected,
+    blogStates,
+    retryIntegrations: () => void integrations.refetch(),
+    integrationsFailed: !integrations.isPending && integrations.isError && !integrations.data,
     setText,
     setOriginalChannel,
     unsaved: batchId ? !!orig?.dirty || versions.some((v) => v.dirty) : text.trim() !== "",
