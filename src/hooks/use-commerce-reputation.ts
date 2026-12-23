@@ -20,6 +20,14 @@ export interface ThemeStat {
   theme: string;
   count: number;
   negativeCount: number;
+  /** Rising or Steady by the api's rule; null when no review of the theme is dated (the page shows no pill). Absent on an older api. */
+  trend?: "rising" | "steady" | null;
+  recentCount?: number;
+  priorCount?: number;
+  /** ISO day of the earliest dated review of the theme. */
+  firstMentionAt?: string | null;
+  /** The product the theme is about (60% or more of its mentions in the window), or null: then no name is shown. */
+  product?: { id: string; name: string } | null;
 }
 
 export interface ReputationSummary {
@@ -31,6 +39,8 @@ export interface ReputationSummary {
   ratingDistribution: Record<string, number>;
   sentimentBreakdown: Record<ReviewSentiment, number>;
   topThemes: ThemeStat[];
+  /** Reviews dated inside the asked window ("from N new reviews"); absent on an older api or when no window was asked for. */
+  reviewsInWindow?: number;
 }
 
 export interface ReviewListItem {
@@ -55,12 +65,13 @@ export type ReviewListFilter = "all" | "needs_response" | "negative";
 export const SUMMARY_KEY = "commerce-reputation-summary";
 export const LIST_KEY = "commerce-reputation-list";
 
-export function useReviewsSummary() {
+/** `w`: the page's window, so Top issues counts that window's reviews and may name the product a theme is about. */
+export function useReviewsSummary(w?: { from: string; to: string }) {
   const store = useActiveStore();
   const { isAuthenticated, org } = useAuth();
   return useQuery<ReputationSummary>({
-    queryKey: [SUMMARY_KEY, org?._id ?? null, store.merchantId ?? null],
-    queryFn: () => api.get<ReputationSummary>(store.path("/v1/commerce/reviews")),
+    queryKey: [SUMMARY_KEY, org?._id ?? null, store.merchantId ?? null, w?.from ?? null, w?.to ?? null],
+    queryFn: () => api.get<ReputationSummary>(store.path(w ? `/v1/commerce/reviews?from=${w.from}&to=${w.to}` : "/v1/commerce/reviews")),
     enabled: isAuthenticated && !!org?._id,
     staleTime: 5 * 60_000,
     retry: false,
