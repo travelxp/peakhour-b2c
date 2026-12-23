@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { addressOf, methodWords, needsSetup, reminderNote, sentLine, setupPhase, type SetupView } from "@/lib/presence-setup";
+import { addressOf, checkBlock, methodWords, needsSetup, reminderNote, sentLine, setupPhase, type SetupView } from "@/lib/presence-setup";
 
 const V: SetupView = {
   network: "n", label: "Acme", steps: { find: true, draft: true, create: true, verification: true },
@@ -64,5 +64,18 @@ describe("addressOf", () => {
   });
   it("a visiting form sends every field so a blank one clears it, but still not a blank country", () => {
     expect(addressOf({ ...blank, delivery: false, line1: "1 High St" })).toEqual({ line1: "1 High St", line2: "", city: "", region: "", postalCode: "" });
+  });
+});
+
+describe("checkBlock", () => {
+  const base = { method: "postcard", requestedAt: "2026-11-28T10:00:00Z", expectedBy: "2026-12-03T10:00:00Z", codeValidDays: 30, sentTo: "12 MG Road, Kochi" };
+  it("says each part only when known, and the day in the business zone", () => {
+    expect(checkBlock(base, "UTC")).toEqual({ sent: "postcard sent 28 Nov", to: "Postcard to 12 MG Road, Kochi", arrives: "Usually arrives in about 5 days.", valid: "The code on it is valid for 30 days.", noun: "postcard" });
+    // 23:30 UTC on 28 Nov is already 29 Nov in Kochi: the BUSINESS zone decides the day, not the browser
+    expect(checkBlock({ ...base, requestedAt: "2026-11-28T23:30:00Z" }, "Asia/Kolkata")?.sent).toBe("postcard sent 29 Nov");
+    expect(checkBlock({ ...base, sentTo: null, codeValidDays: null, expectedBy: null }, "UTC")).toMatchObject({ to: null, arrives: null, valid: null });
+    expect(checkBlock({ ...base, requestedAt: null }, "UTC")).toBeNull();
+    expect(checkBlock({ ...base, method: undefined }, "UTC")).toBeNull();
+    expect(checkBlock({ ...base, codeValidDays: 0 }, "UTC")?.valid).toBeNull();
   });
 });
