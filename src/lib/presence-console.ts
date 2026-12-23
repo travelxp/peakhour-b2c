@@ -5,7 +5,7 @@
  */
 
 import { chartPoints, metricTotal, windowSeries, type InsightDay, type InsightKey } from "@/lib/presence-panels";
-import { fieldTitle, valueLines, type ChangeCardData, type RequestGroupId, type RequestStage, type RequestStatus } from "@/lib/presence-edit";
+import { fieldTitle, preparerWords, valueLines, type ChangeCardData, type RequestGroupId, type RequestStage, type RequestStatus } from "@/lib/presence-edit";
 import { requestNeedsYou } from "@/lib/presence-summary";
 import { needsAnswer, type ReviewItemLike } from "@/lib/review-reply";
 import type { StatusTone } from "@/components/console/status-pill";
@@ -162,7 +162,7 @@ export function requestRowStatus(group: RequestGroupId, c: Pick<ChangeCardData, 
 
 /** Who prepared it and who approved it, in one sentence for the row. */
 export function requestWho(c: Pick<ChangeCardData, "preparedBy" | "approvedBy">): string {
-  const prepared = c.preparedBy === "peakhour" ? "Prepared by Peakhour" : c.preparedBy === "assistant" ? "Prepared by Ask Peakhour" : c.preparedBy === "person" ? "Prepared by your team" : null;
+  const prepared = preparerWords(c.preparedBy);
   const approved = c.approvedBy ? (c.approvedBy.kind === "system" ? "sent by itself, as you chose" : "approved by a person") : null;
   return [prepared, approved].filter(Boolean).join(" · ");
 }
