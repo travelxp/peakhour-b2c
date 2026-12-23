@@ -1,5 +1,6 @@
 "use client";
 
+import { refreshAfterPausedMeanwhile } from "@/lib/ad-status-crossed";
 import { VIEWER_PAUSE_NOTE, useCanPause } from "./use-can-pause";
 import * as React from "react";
 import Link from "next/link";
@@ -43,12 +44,12 @@ export function MetaAdsTab({ detail, canSpend, onChanged }: { detail: CampaignDe
     if (keyRef.current?.pick !== id) keyRef.current = { pick: id, key: (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) };
     return keyRef.current.key;
   };
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); onChanged(); };
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); onChanged(); };
 
   const setStatus = useMutation({
     mutationFn: ({ id, next }: { id: string; next: "ACTIVE" | "PAUSED" }) => metaAdsApi.setStatus("ad", id, next),
     onSuccess: (_d, v) => { toast.success(v.next === "PAUSED" ? "Ad paused." : "Ad switched on."); refresh(); },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "The ad's status did not change."),
+    onError: (e) => { refreshAfterPausedMeanwhile(qc, e); toast.error(e instanceof Error ? e.message : "The ad's status did not change."); },
   });
   const add = useMutation({
     mutationFn: () => campaignAdsApi.add(detail.id, { adAccountId: detail.account ?? "", adSetId: adSetId ?? "", creativeId: pick, idempotencyKey: keyFor(pick) }),
@@ -111,7 +112,7 @@ export function MetaAdsTab({ detail, canSpend, onChanged }: { detail: CampaignDe
         stops="Nothing runs until you switch it on"
         cost="No ad spend until it is switched on"
         confirmLabel="Add the ad"
-        cancelLabel="Keep editing"
+        cancelLabel="Not now"
         pending={add.isPending}
         onConfirm={() => add.mutate()}
       />

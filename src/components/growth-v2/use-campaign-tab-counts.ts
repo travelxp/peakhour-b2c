@@ -24,7 +24,7 @@ export const CAMPAIGNS_COUNT_STALE_MS = 60_000;
 /** ★ONE WINDOW-FREE KEY per business: the Campaigns page publishes only while it is on the default window, so every other tab reads the one number whatever window it is set to. */
 export const campaignsCountKey = (businessId: string | undefined) => [...CAMPAIGNS_COUNT_PREFIX, businessId] as const;
 /** The window the published number is for: the page's default. A number counted over another window (rows spent in it) is never published. */
-export const CAMPAIGNS_COUNT_WINDOW = "28d";
+export const CAMPAIGNS_COUNT_WINDOW = "30d";
 
 export function useCampaignTabCounts(campaigns?: number): Partial<Record<CampaignsTabKey, number>> {
   const { business } = useAuth();

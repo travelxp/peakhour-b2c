@@ -1,5 +1,6 @@
 "use client";
 
+import { refreshAfterPausedMeanwhile } from "@/lib/ad-status-crossed";
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,7 +37,7 @@ export function GoogleAdsTab({ detail, canSpend, manager, managerUrl, onChanged 
     mutationFn: (v: { adId: string; status: GoogleAdStatus }) => googleAdsApi.setAdStatus(detail.id, v.adId, v.status),
     onMutate: (v) => setPendingId(v.adId),
     onSuccess: (res) => toast.success(googleAdSavedSentence(res.status, res.changed)),
-    onError: (err) => toast.error(googleAdsErrorMessage(err, "Google Ads didn't take that change to the ad. Try again in a moment.")),
+    onError: (err) => { refreshAfterPausedMeanwhile(qc, err); toast.error(googleAdsErrorMessage(err, "Google Ads didn't take that change to the ad. Try again in a moment.")); },
     // Whatever happened, read the ads again: a change Google did not confirm may have landed.
     onSettled: () => {
       setPendingId(null);

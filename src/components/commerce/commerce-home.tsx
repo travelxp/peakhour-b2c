@@ -6,6 +6,7 @@ import { Banknote, Boxes, Percent, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { useWindow } from "@/components/console/window-picker";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import { Progress } from "@/components/ui/progress";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { WorkLog, type WorkLogRow } from "@/components/console/work-log";
@@ -17,6 +18,7 @@ import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
 import { useCommerceSummary } from "@/hooks/use-commerce-summary";
 import { useSalesWindow, useSyncStatus } from "@/hooks/use-commerce-console";
+import { formatDayRange } from "@/lib/home-v2";
 import { sharePct, tileDeltaOf, windowWords, type OwnerPart, type SalesWindow } from "@/lib/api/commerce-console";
 import { useCommerceActivity } from "@/hooks/use-commerce-activity";
 import { useCommerceCatalog } from "@/hooks/use-commerce-catalog";
@@ -171,7 +173,8 @@ function HomeTiles() {
   const wa = useWaOverview();
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
-  const w = useWindow();
+  // ★ the business zone, as on Home, Activity and Content: the window's days are the business's, not the browser's (FIGS review)
+  const w = useWindow(useBusinessZoneState().zone);
   const sales = useSalesWindow(w);
 
   if (summary.isPending) return <LoadingState shape="tiles" label="Loading your store numbers" />;
@@ -188,7 +191,8 @@ function HomeTiles() {
     ? {
         value: money(win.current!.gmvMinor, cur),
         delta: tileDeltaOf(win.current!.gmvMinor, win.prior?.gmvMinor, w.compareLabel),
-        source: `${formatNumber(win.current!.orderCount)} orders · all store orders · ${windowWords(w)}`,
+        // FIGS: sales are PAID orders; the placed count (not cancelled, not a test order) sits beside it, so "11 orders · 3 paid" never reads as a contradiction
+        source: `${win.current!.placedCount !== undefined ? `${formatNumber(win.current!.placedCount)} orders · ${formatNumber(win.current!.orderCount)} paid` : `${formatNumber(win.current!.orderCount)} paid orders`} · ${windowWords(w)}${w.window === "custom" ? "" : ` (${formatDayRange(w.from, w.to) ?? `${w.from} to ${w.to}`})`}`,
       }
     : { value: money(od.gmvMinor, cur), delta: undefined, source: `${formatNumber(od.orderCount)} orders · all store orders · last ${od.windowDays} days` };
   const aovTile = win
@@ -302,7 +306,7 @@ function StoresCard() {
       </div>
       <div className="flex flex-col gap-1 border-t pt-3">
         <b className="text-sm">Sales by owner</b>
-        <span className="text-micro text-muted-foreground">Each order counts once: a paid click goes to Growth, an organic post link to Content, everything else to the store.</span>
+        <span className="text-micro text-muted-foreground">Each paid order counts once: Growth credited it, else a post did, else it belongs to the store itself.</span>
         <SalesByOwner />
         <span className="flex flex-wrap gap-3 text-sm">
           <Link href="/dashboard/growth/working" className="underline-offset-2 hover:underline">Growth results</Link>
@@ -314,28 +318,30 @@ function StoresCard() {
 }
 
 const OWNERS: Array<{ key: "store" | "growth" | "content"; label: string; href?: string }> = [
-  // X3: honest about what is counted. This is every order that arrived with an ad click on it; it is NOT the Growth page's "Sales from ads", which counts credited sales from the campaigns that spent.
-  { key: "growth", label: "Orders with an ad click", href: "/dashboard/growth/working" },
-  { key: "content", label: "Content (organic post links)", href: "/dashboard/content/results" },
+  // FIGS: ONE definition, the attribution owner rule, the same as Growth's "Sales from ads": Growth credited it, else a post credited it, else the store's own. The three add up to the total.
+  { key: "growth", label: "From ads (Growth)", href: "/dashboard/growth/working" },
+  { key: "content", label: "From posts (Content)", href: "/dashboard/content/results" },
   { key: "store", label: "The store itself (everything else)" },
 ];
 
-/** Each order counts once: an order that arrived on an ad click is Growth's, every other order is the store's. Content's links are not tagged on an order, so its row says so. */
+/** Each paid order counts once, by the attribution owner rule: Growth credited it, else a post did, else it is the store's own. The three rows add up to the Sales tile. */
 function SalesByOwner() {
-  const w = useWindow();
+  const w = useWindow(useBusinessZoneState().zone);
   const q = useSalesWindow(w);
   if (q.isPending) return <LoadingState shape="list" label="Loading the sales split" className="[&>div]:border-0 [&>div]:p-0" />;
   if (q.isError || !q.data) return <ErrorState what="the sales split by owner" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
-  return <OwnerRows data={q.data} words={windowWords(w)} />;
+  return <OwnerRows data={q.data} words={windowWords(w)} onRetry={() => void q.refetch()} />;
 }
 
-export function OwnerRows({ data, words }: { data: SalesWindow; words: string }) {
+export function OwnerRows({ data, words, onRetry }: { data: SalesWindow; words: string; onRetry?: () => void }) {
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
-  if (!data.ordersRead || !data.byOwner) return <p className="text-sm text-muted-foreground">Not counted yet: connect order access to see who each sale came from.</p>;
+  if (!data.ordersRead) return <p className="text-sm text-muted-foreground">Not counted yet: connect order access to see who each sale came from.</p>;
+  // a failed read is said as a failed read (never an empty split or a re-attribution), with the api's reason
+  if (!data.byOwner) return <ErrorState what="the sales split by owner" reason={data.byOwnerReason ?? "Who each sale came from could not be read just now."} onRetry={onRetry} />;
   const by = data.byOwner;
   const counted = (p: OwnerPart): p is { gmvMinor: number; orderCount: number } => p.gmvMinor !== null;
-  const total = (counted(by.store) ? by.store.gmvMinor : 0) + (counted(by.growth) ? by.growth.gmvMinor : 0);
+  const total = [by.store, by.growth, by.content].reduce((n, p) => n + (counted(p) ? p.gmvMinor : 0), 0);
   return (
     <ul className="flex flex-col gap-2" aria-label={`Sales by owner, ${words}`}>
       {OWNERS.map((o) => {
@@ -347,7 +353,7 @@ export function OwnerRows({ data, words }: { data: SalesWindow; words: string })
               {counted(part) ? (
                 <span className="ml-auto tabular-nums">{money(part.gmvMinor, data.currency)} · {formatNumber(part.orderCount)} {part.orderCount === 1 ? "order" : "orders"} · {sharePct(part.gmvMinor, total) ?? 0}%</span>
               ) : (
-                <span className="ml-auto text-micro text-muted-foreground">Not counted yet: organic post links are not recorded on the order</span>
+                <span className="ml-auto text-micro text-muted-foreground">Not counted</span>
               )}
             </span>
             {counted(part) && <Progress value={sharePct(part.gmvMinor, total) ?? 0} aria-label={`${o.label}: ${sharePct(part.gmvMinor, total) ?? 0} percent of sales`} />}

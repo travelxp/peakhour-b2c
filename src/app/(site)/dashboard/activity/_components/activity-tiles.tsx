@@ -7,9 +7,9 @@ import { tileCounts } from "@/lib/activity-tiles";
 import { fmtNum } from "@/lib/number-format";
 
 /** The four counts at the top. Each links to where its results live; none compares with an earlier period (Activity is a record). */
-export function ActivityTiles({ days }: { days: number }) {
-  const log = useWorkLogSummary({ window: { days } });
-  const spent = usePeaksSpent(days);
+export function ActivityTiles({ days, from }: { days: number; from?: string }) {
+  const log = useWorkLogSummary({ window: { days, ...(from ? { from } : {}) } });
+  const spent = usePeaksSpent(days, from);
   const c = log.raw ? tileCounts(log.raw.rows) : null;
   const na = log.status === "error" ? "Could not load" : undefined;
   return (
@@ -21,7 +21,7 @@ export function ActivityTiles({ days }: { days: number }) {
         label="Peaks spent"
         value={spent.data ? `${spent.data.partial ? "at least " : ""}${fmtNum(spent.data.peaks)}` : undefined}
         na={spent.isError ? "Could not load" : undefined}
-        source="charged, after refunds · see Peaks"
+        source="this business, charged after refunds · see Peaks"
         href="/dashboard/peaks"
       />
     </TileGrid>

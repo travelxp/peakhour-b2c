@@ -122,7 +122,7 @@ describe("prefetchDestinationData", () => {
   });
 
   it("What customers ask about warms its insights read, and only with an org and a business", () => {
-    expect(INTENT_QUERIES["/dashboard/inbox/asks"](ctx, none).map((q) => q.queryKey)).toEqual([["insights", "o1", "b1", 28, "asks"]]);
+    expect(INTENT_QUERIES["/dashboard/inbox/asks"](ctx, none).map((q) => q.queryKey)).toEqual([["insights", "o1", "b1", 30, "asks"]]);
     // a link that names its window warms THAT window's read, not the default one
     expect(INTENT_QUERIES["/dashboard/inbox/asks"](ctx, new URLSearchParams("window=7d")).map((q) => q.queryKey)).toEqual([["insights", "o1", "b1", 7, "asks"]]);
     expect(INTENT_QUERIES["/dashboard/inbox/asks"](ctx, new URLSearchParams("window=90d")).map((q) => q.queryKey)).toEqual([["insights", "o1", "b1", 90, "asks"]]);

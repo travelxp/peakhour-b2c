@@ -25,7 +25,7 @@ function PerfTile({ t }: { t: TileModel }) {
   const na = t.value === null;
   return (
     <Link href={t.href} data-slot="perf-tile" data-na={na && !t.pending ? "" : undefined} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 rounded-lg border bg-card px-3 py-2.5 hover:border-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
-      <span className="col-span-full text-[0.78rem] text-muted-foreground">{t.label}</span>
+      <span className="col-span-full text-[0.78rem] text-muted-foreground">{t.label}{t.dates ? <span data-slot="perf-dates"> · {t.dates}</span> : null}</span>
       {t.pending ? (
         <span role="status" aria-label={`Loading ${t.label}`} className="col-span-full h-[1.9rem] w-16 animate-pulse rounded bg-muted/60" />
       ) : na ? (

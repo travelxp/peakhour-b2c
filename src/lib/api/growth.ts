@@ -695,7 +695,7 @@ export const growthApi = {
   // ── Tracking and creative insights (Console phase 3, lane a8) ──────────
 
   /** Order attribution, Shopify click capture and each channel's tag, for the session's business. Free. */
-  trackingSummary: (window: TrackingWindow = "28d") => api.get<TrackingSummary>(`/v1/growth/tracking?window=${window}`),
+  trackingSummary: (window: TrackingWindow = "30d") => api.get<TrackingSummary>(`/v1/growth/tracking?window=${window}`),
 
   /** "Send a test order": a free rehearsal that creates no order, event or conversion and charges nothing; says where a real order would be stopped. */
   testOrder: () => api.post<TestOrderCheck>("/v1/growth/tracking/test-order"),
@@ -726,7 +726,7 @@ export interface TestOrderCheck {
   message: string;
 }
 
-export type TrackingWindow = "7d" | "28d" | "90d";
+export type TrackingWindow = "7d" | "28d" | "30d" | "90d";
 export type Unavailable = { available: false; reason: string };
 export interface AttributionSummary {
   available: true;
