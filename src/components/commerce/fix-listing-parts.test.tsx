@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { compile } from "tailwindcss";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const GID = "gid://shopify/TaxonomyCategory/fr-24-1-4";
@@ -56,6 +57,29 @@ describe("each Fix button writes what it says it writes", () => {
   });
 });
 
+describe("the panel keeps the button it was opened by once the address is cleared", () => {
+  it("FAILS ON THE FIRST DRAFT: ?fix= is cleared right after landing, and 'Write it' then drafted both parts at a price quoted for one", () => {
+    act(() => root.render(<FixListing productId="p1" intent="details" />));
+    // the products page clears the address the moment the intent is used
+    act(() => root.render(<FixListing productId="p1" intent={null} />));
+    expect(container.textContent).toContain("Fix description with AI");
+    expect(container.textContent).toContain("writes a new description, photo text and category");
+    press("Write it");
+    expect(h.draft).toHaveBeenCalledWith({ ref: "p1", parts: ["details"] });
+  });
+  it("another product, or Discard, is the plain panel again", () => {
+    h.items = [{ field: "description", value: "New", current: "Old" }];
+    act(() => root.render(<FixListing productId="p1" intent="details" />));
+    act(() => root.render(<FixListing productId="p2" intent={null} />));
+    expect(container.textContent).toContain("Fix listing");
+    act(() => root.render(<FixListing productId="p1" intent="seo" />));
+    act(() => root.render(<FixListing productId="p1" intent={null} />));
+    press("Write it");
+    press("Discard");
+    expect(container.textContent).toContain("Fix listing");
+  });
+});
+
 describe("the review step shows words, never a store id", () => {
   const draftWith = (items: Array<Record<string, unknown>>) => {
     h.items = items;
@@ -76,10 +100,13 @@ describe("the review step shows words, never a store id", () => {
     expect(container.innerHTML).not.toContain("gid://");
     expect(container.innerHTML).not.toContain("TaxonomyCategory");
   });
-  it("a category the api sent without a name is still never shown as an id", () => {
-    draftWith([{ field: "category", value: GID }]);
-    expect(container.querySelector('[data-slot="listing-category-name"]')!.textContent).toBe("A category from your store's list");
+  it("a category with no readable name is left out: not shown as an id, and not written unseen", () => {
+    draftWith([{ field: "description", value: "New text", current: "Old" }, { field: "category", value: GID }, { field: "category", value: GID, label: "   " }]);
+    expect(container.querySelector('[data-slot="listing-category"]')).toBeNull();
     expect(container.innerHTML).not.toContain("gid://");
+    press("Apply to my store");
+    const sent = h.apply.mock.calls[0]![0] as { items: Array<{ field: string }> };
+    expect(sent.items.map((i) => i.field)).toEqual(["description"]);
   });
   it("Apply still sends the id, because the store takes the id", () => {
     draftWith([{ field: "description", value: "New text", current: "Old" }, { field: "category", value: GID, label: "Furniture > Tables" }]);
@@ -92,9 +119,13 @@ describe("the review step shows words, never a store id", () => {
 
 describe("a page that fills the viewport (Ask) is given a column that can be that tall", () => {
   const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
-  it("the dashboard's inner column drops min-height auto exactly when a PageShell fill is inside, and PageShell marks itself so", () => {
+  it("the dashboard's inner column carries a class Tailwind compiles to 'min-height 0 while a PageShell fill is inside', and PageShell marks itself so", async () => {
     const layout = read("src/app/(site)/dashboard/layout.tsx");
-    expect(layout).toContain("has-[[data-slot=page-shell][data-fill]]:min-h-0");
+    const cls = /className="flex min-w-0 flex-1 flex-col p-4 sm:p-6 (has-\[[^"\s]*:min-h-0)"/.exec(layout)?.[1];
+    expect(cls, "the inner column's has-[] class").toBeTruthy();
+    const css = (await compile("@theme { --spacing: 0.25rem; }\n@tailwind utilities;")).build([cls!]);
+    expect(css).toContain(":has(:is([data-slot=page-shell][data-fill]))");
+    expect(css).toMatch(/:has\(:is\(\[data-slot=page-shell\]\[data-fill\]\)\) \{\s*min-height: 0px;/);
     const shell = read("src/components/dashboard/page-shell.tsx");
     expect(shell).toContain('data-slot="page-shell"');
     expect(shell).toContain("data-fill={fill || undefined}");

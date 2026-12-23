@@ -32,7 +32,9 @@ const WRITES: Record<FixIntent | "all", string> = {
   all: "Peakhour writes a new title, description and photo text for you to read and approve.",
 };
 /** The category is a choice from the store's own list, shown by its readable name. Its id (`gid://shopify/TaxonomyCategory/..`) is what Apply sends, never what a person reads. */
-const categoryName = (it: ListingDraftItem): string => (it.label && it.label.trim() ? it.label : "A category from your store's list");
+const categoryName = (it: ListingDraftItem): string => it.label?.trim() ?? "";
+/** ★A category is kept only with a name the person can read: what is not shown is not written (an id alone is never put in front of them, and never applied unseen). */
+const readable = (it: ListingDraftItem): boolean => it.field !== "category" || categoryName(it) !== "";
 
 /**
  * `intent` (from `?fix=details|seo`, the link an Ask answer's button opens): the panel asks for the price at once and scrolls into view, so the person lands on
@@ -40,7 +42,11 @@ const categoryName = (it: ListingDraftItem): string => (it.label && it.label.tri
  */
 export function FixListing({ productId, intent, onIntentUsed }: { productId: string; intent?: FixIntent | null; onIntentUsed?: () => void }) {
   const uid = useId();
-  const parts = PARTS[intent ?? "all"];
+  // ★Latched: the page clears `?fix=` as soon as the intent is used, so `intent` is null again a moment after landing. The panel keeps the button it was opened by (for this
+  // product), or "Write it" would draft other parts than the ones priced, and the words would change under the person. Cleared by Discard/Done.
+  const [latched, setLatched] = useState<{ productId: string; intent: FixIntent } | null>(null);
+  const mode: FixIntent | null = intent ?? (latched && latched.productId === productId ? latched.intent : null);
+  const parts = PARTS[mode ?? "all"];
   const root = useRef<HTMLDivElement>(null);
   const asked = useRef(false);
   const quote = useListingQuote();
@@ -60,13 +66,15 @@ export function FixListing({ productId, intent, onIntentUsed }: { productId: str
     }
     if (asked.current) return;
     asked.current = true;
-    quote.mutate({ ref: productId, parts });
+    setLatched({ productId, intent });
+    quote.mutate({ ref: productId, parts: PARTS[intent] });
     root.current?.scrollIntoView?.({ block: "nearest" });
     onIntentUsed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per landing
   }, [intent, productId]);
 
   const reset = () => {
+    setLatched(null);
     setItems(null);
     setBatchId(null);
     setNote(null);
@@ -155,15 +163,15 @@ export function FixListing({ productId, intent, onIntentUsed }: { productId: str
 
   const peaks = quote.data?.peaks;
   return (
-    <div ref={root} data-intent={intent ?? undefined} className="flex flex-col gap-2 rounded-md border p-3 text-sm">
-      <p className="font-medium">{intent ? FIX_HEADING[intent] : "Fix listing"}</p>
-      <p className="text-micro text-muted-foreground">{WRITES[intent ?? "all"]} Nothing changes on your store until you apply it.</p>
+    <div ref={root} data-intent={mode ?? undefined} className="flex flex-col gap-2 rounded-md border p-3 text-sm">
+      <p className="font-medium">{mode ? FIX_HEADING[mode] : "Fix listing"}</p>
+      <p className="text-micro text-muted-foreground">{WRITES[mode ?? "all"]} Nothing changes on your store until you apply it.</p>
       {quote.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(quote.error, "We could not price this just now.")}</p>}
       {draft.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(draft.error, "We could not write the new text just now. You were not charged.")}</p>}
       {typeof peaks === "number" ? (
         <div className="flex flex-wrap items-center gap-2">
           <span>{peaks === 0 ? "Nothing to write for this product." : `${quote.data?.upTo ? "Up to " : ""}${peaks} Peaks`}</span>
-          <Button size="sm" disabled={!mayWrite || peaks === 0 || draft.isPending} title={mayWrite ? undefined : ROLE_REASON.admin} onClick={() => draft.mutate({ ref: productId, parts }, { onSuccess: (d) => setItems(d.flatMap((x) => x.items ?? [])) })}>
+          <Button size="sm" disabled={!mayWrite || peaks === 0 || draft.isPending} title={mayWrite ? undefined : ROLE_REASON.admin} onClick={() => draft.mutate({ ref: productId, parts }, { onSuccess: (d) => setItems(d.flatMap((x) => x.items ?? []).filter(readable)) })}>
             {draft.isPending ? "Writing…" : "Write it"}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => quote.reset()}>Cancel</Button>
