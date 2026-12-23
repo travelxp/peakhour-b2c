@@ -18,7 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { X_POSTING_COPY, confirmSentence, priceLine, xPostingErrorMessage, type XPostingPrices, type XPostingStatus } from "@/lib/x-posting";
+import { X_POSTING_COPY, confirmSentence, priceLine, rowPriceLine, xPostingErrorMessage, type XPostingPrices, type XPostingStatus } from "@/lib/x-posting";
 
 export const X_POSTING_KEY = ["x-posting-status"] as const;
 
@@ -29,6 +29,13 @@ export function useXPosting() {
     queryFn: () => api.get<XPostingStatus>("/v1/x/content/posting"),
     staleTime: 30_000,
   });
+}
+
+/** The price of an X post under the connected X row ("X posts · 20 Peaks each"), read from the api's own price, never typed here. */
+export function XRowPrice() {
+  const q = useXPosting();
+  const line = q.data ? rowPriceLine(q.data.prices) : null;
+  return line ? <p className="text-xs leading-snug text-muted-foreground" data-testid="x-row-price">{line}</p> : null;
 }
 
 /**

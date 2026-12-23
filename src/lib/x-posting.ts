@@ -58,6 +58,11 @@ export function priceLine(p: XPostingPrices): string | null {
   return `${plain} ${link}`;
 }
 
+/** The X row's price chip: "X posts · 20 Peaks each". Null when the price is not set (the card says so; the row stays quiet rather than inventing one). */
+export function rowPriceLine(p: XPostingPrices): string | null {
+  return p.plain === null ? null : `X posts · ${peaksWord(p.plain)} each`;
+}
+
 /** The one plain sentence in the confirmation, with the price. */
 export function confirmSentence(p: XPostingPrices): string {
   return p.link === null
