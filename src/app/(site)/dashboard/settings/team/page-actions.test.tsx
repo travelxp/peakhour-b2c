@@ -51,7 +51,8 @@ vi.mock("./_components/members-card", () => ({
   MembersCard: (p: { members: TeamMember[]; busyUserIds: ReadonlySet<string>; onRole: (id: string, r: string) => void; onAreas: (id: string, a: string[]) => void; onRemove: (id: string) => void }) => (
     <ul>
       {p.members.map((m) => (
-        <li key={m.userId} data-member={m.userId} data-role={m.role}>
+        <li key={m.userId} data-member={m.userId} data-role={m.role} data-areas={(m.areas ?? []).join(",")}>
+          <button type="button" data-act={`viewer-${m.userId}`} onClick={() => p.onRole(m.userId, "viewer")}>viewer</button>
           <button type="button" data-act={`role-${m.userId}`} disabled={p.busyUserIds.has(m.userId)} onClick={() => p.onRole(m.userId, "admin")}>role</button>
           <button type="button" data-act={`areas-${m.userId}`} onClick={() => p.onAreas(m.userId, ["support"])}>areas</button>
           <button type="button" data-act={`remove-${m.userId}`} disabled={p.busyUserIds.has(m.userId)} onClick={() => p.onRemove(m.userId)}>remove</button>
@@ -127,6 +128,23 @@ describe("Settings > Team actions end with the write", () => {
     await act(async () => save.resolve({}));
   });
 
+  it("★A PENDING VIEWER ROLE EMPTIES THE AREAS LAST (review round 14): a pending area save for the same person cannot bring areas back over it", async () => {
+    const roleSave = defer<unknown>();
+    const lateRead = defer<{ members: TeamMember[] }>();
+    updateMemberRole.mockImplementationOnce(() => roleSave.promise);
+    updateMemberAreas.mockImplementationOnce(() => never());
+    getTeamMembers.mockResolvedValueOnce({ members: [asha, member("m1", "Joseph", "editor", ["support"])] }).mockReturnValueOnce(lateRead.promise).mockImplementation(never);
+    await act(async () => root.render(<Page />));
+    await flush();
+    await click("viewer-m1");
+    await click("areas-m1");
+    await act(async () => lateRead.resolve({ members: [asha, member("m1", "Joseph", "editor", ["support"])] }));
+    await flush();
+    expect(q('[data-member="m1"]')!.getAttribute("data-role")).toBe("viewer");
+    expect(q('[data-member="m1"]')!.getAttribute("data-areas")).toBe("");
+    await act(async () => roleSave.resolve({}));
+  });
+
   it("★A REMOVED MEMBER LEAVES THE LIST WHEN THE WRITE IS ANSWERED: no second Remove can be sent for them", async () => {
     getTeamMembers.mockResolvedValueOnce({ members: [asha, member("m1", "Joseph")] }).mockImplementation(never);
     await act(async () => root.render(<Page />));
@@ -164,6 +182,19 @@ describe("invitation dates wait for the business zone", () => {
     expect(q("[data-zone]")!.getAttribute("data-zone")).toBe("loading");
     await act(async () => zone.resolve({ ...areasAnswer, timeZone: "America/New_York", timeZoneInForce: "America/New_York" } as TeamAreasAnswer));
     await flush();
+    expect(q("[data-zone]")!.getAttribute("data-zone")).toBe("ready");
+    expect(q('[data-invite="new@x.co"]')!.getAttribute("data-date")).toContain("@America/New_York");
+  });
+  it("★KEEPS THE LAST ZONE READ (review round 14): a refresh that cannot read it does not turn dates already shown into a Retry", async () => {
+    getTeamAreas.mockResolvedValueOnce({ ...areasAnswer, timeZone: "America/New_York", timeZoneInForce: "America/New_York" } as TeamAreasAnswer).mockRejectedValue(new Error("offline"));
+    getTeamMembers.mockReset();
+    getTeamMembers.mockResolvedValueOnce({ members: [asha, member("m1", "Joseph")] }).mockResolvedValue({ members: [asha, member("m1", "Joseph")] });
+    await act(async () => root.render(<Page />));
+    await flush();
+    expect(q("[data-zone]")!.getAttribute("data-zone")).toBe("ready");
+    await click("areas-m1");
+    await flush();
+    expect(getTeamAreas.mock.calls.length).toBeGreaterThan(1);
     expect(q("[data-zone]")!.getAttribute("data-zone")).toBe("ready");
     expect(q('[data-invite="new@x.co"]')!.getAttribute("data-date")).toContain("@America/New_York");
   });

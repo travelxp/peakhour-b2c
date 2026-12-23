@@ -57,9 +57,14 @@ export default function TeamPage() {
   const [areasFailed, setAreasFailed] = useState(false);
   const [invitesFailed, setInvitesFailed] = useState(false);
   // ★DATES ARE THE BUSINESS'S, never the browser's: the invitations' "invited" and "expires" are written in the zone the Areas card names (the api's zone in force). Until the areas have loaded it is the person's own setting.
-  const businessZone = areas?.timeZoneInForce ?? areas?.timeZone ?? undefined;
+  const readZone = areasFailed || areas?.timeZoneUnreadable ? undefined : (areas?.timeZoneInForce ?? areas?.timeZone ?? undefined);
+  // ★review round 14: the LAST zone read cleanly in this organization is kept, so a later failed refresh does not turn dates already shown into a Retry; the Retry shows only when no zone was ever read in this view. (Written in render on purpose: it is idempotent, and it must be in step with the very render that uses it.)
+  const lastZone = useRef<{ org: string | null; zone: string } | null>(null);
+  if (readZone) lastZone.current = { org: orgId, zone: readZone };
+  else if (lastZone.current && lastZone.current.org !== orgId) lastZone.current = null;
+  const businessZone = readZone ?? lastZone.current?.zone;
   // ★HELD until the zone is read ("…"), and when it cannot be read the dates are replaced by "Couldn't read the time zone · Retry": never the person's own zone, never India time
-  const dateZone: "ready" | "loading" | "unreadable" = areasFailed || areas?.timeZoneUnreadable || (areas && !businessZone) ? "unreadable" : !areas ? "loading" : "ready";
+  const dateZone: "ready" | "loading" | "unreadable" = businessZone ? "ready" : areasFailed || areas?.timeZoneUnreadable || areas ? "unreadable" : "loading";
   const formatInZone = (d: string) => formatDate(d, { day: "numeric", month: "short", year: "numeric", ...(businessZone ? { timeZone: businessZone } : {}) });
   // people with a save in flight (a Set, so two quick saves on different people do not clear each other) and a counter so a slow older read never overwrites a newer one
   const [busyUsers, setBusyUsers] = useState<ReadonlySet<string>>(new Set());
@@ -124,8 +129,10 @@ export default function TeamPage() {
             m.value.members.map((x) => {
               const k = busyKey(orgId, x.userId);
               const role = pendingRole.current.get(k);
-              const withRole = role === undefined ? x : { ...x, role, ...(role === "viewer" ? { areas: [] } : {}) };
-              return pendingAreas.current.has(k) ? { ...withRole, areas: pendingAreas.current.get(k) } : withRole;
+              const withRole = role === undefined ? x : { ...x, role };
+              const withAreas = pendingAreas.current.has(k) ? { ...withRole, areas: pendingAreas.current.get(k) } : withRole;
+              // ★review round 14: a viewer holds no area, so a pending viewer role empties the areas LAST, over a pending area save as well
+              return role === "viewer" ? { ...withAreas, areas: [] } : withAreas;
             }),
           );
         setMembersFailed(m.status === "rejected");
