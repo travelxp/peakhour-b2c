@@ -15,6 +15,7 @@ import type { StudioRefusal } from "@/lib/studio-flow";
 import { channelLabel, isTickable, type SizeRowModel, type StudioChannel } from "@/lib/studio-publish";
 import { cn } from "@/lib/utils";
 
+import { formatInBusinessZone, DATE_FULL } from "@/lib/zoned-format";
 const Z = STUDIO_COPY.sizes;
 
 export interface SizesStepViewProps {
@@ -163,7 +164,7 @@ export function SizesStepView(p: SizesStepViewProps) {
                                 {p.proTools && r.placement.width && r.placement.height && (
                                   <span className="block text-xs text-muted-foreground">
                                     {Z.pixels(r.placement.width, r.placement.height)}
-                                    {r.placement.specRef && ` · ${Z.checked(new Date(r.placement.specRef.verifiedAt).toLocaleDateString())}`}
+                                    {r.placement.specRef && ` · ${Z.checked(formatInBusinessZone(r.placement.specRef.verifiedAt, undefined, DATE_FULL))}`}
                                   </span>
                                 )}
                               </span>

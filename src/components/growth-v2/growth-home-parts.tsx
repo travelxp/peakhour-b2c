@@ -27,6 +27,7 @@ import {
   type RuleRow,
 } from "@/lib/growth-home";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /** The header button while setup is incomplete: "Get started · 2 steps left". Nothing shows once every step is done (or while they are unknown). */
 export function GetStartedButton({ left }: { left: number | undefined }) {
   if (!left) return null;
@@ -70,7 +71,8 @@ export function GoalStrip({ home }: { home: HomeResponse }) {
 
 /** The month's spend against its ceiling, with the plan's limits (planned ceiling, daily cap, outside spend, the estimate and the channels not counted). */
 export function SpendCard({ pace, pacing, onConfirmCeiling, confirming, canConfirm }: { pace: SpendPace | undefined; pacing: HomeResponse["pacing"]; onConfirmCeiling?: (amount: number) => void; confirming?: boolean; canConfirm?: boolean }) {
-  const month = new Date().toLocaleString("en-US", { month: "long" });
+  // the business's month; with no zone known the title says "This month" (never the browser's)
+  const month = formatInBusinessZone(new Date(), "en-US", { month: "long" }) || "This month";
   const lim = limitsView(pacing.limits);
   return (
     <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5" data-slot="spend-ceiling">

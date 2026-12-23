@@ -23,6 +23,7 @@ import { STUDIO_PATHS } from "@/lib/studio-flow";
 import { channelLabel } from "@/lib/studio-publish";
 import { jobLine, studioJobs, workHref } from "@/lib/studio-strip";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 // The brief (and its product picker) loads after the page paints.
 // The previews of the picked idea (step 3) load only once an idea with previews is picked.
 const HeartStepPreviews = dynamic(() => import("@/components/studio/make-heart-step").then((m) => m.HeartStepPreviews), { ssr: false });
@@ -178,7 +179,7 @@ function AlreadyMade({ idea }: { idea: PostIdea }) {
                 <b className="font-medium">{r.headline || "Your post"}</b>
                 <span className="block text-micro text-muted-foreground">
                   {r.status === "has_final" ? "Final saved in Drive › Made in Studio" : r.status === "making_previews" ? "Previews being made" : "Previews ready"} ·{" "}
-                  {new Date(r.updatedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+                  {formatInBusinessZone(r.updatedAt, undefined, { day: "numeric", month: "short" })}
                 </span>
               </span>
               <Button asChild size="sm" variant="outline">

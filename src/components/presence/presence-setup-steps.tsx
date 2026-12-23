@@ -582,7 +582,7 @@ function VerifyCard({ view, network, read, refresh }: { view: SetupView; network
   const verified = read.state === "verified";
   const chosen = read.options.find((o) => o.method === method);
   // the drawn block: sent day, where it went, when it usually arrives, how long the code is good. Only what is known (see checkBlock).
-  const block = read.requestedAt ? checkBlock({ ...read, method: read.method ?? view.verification?.method }, zone) : null;
+  const block = read.requestedAt ? checkBlock({ ...read, method: read.method ?? view.verification?.method }, zone ?? undefined) : null;
   const note = reminderNote(read);
   return (
     <Card step={4} title={verified ? "Verified" : `${view.label} is checking it is yours`} done={verified}>

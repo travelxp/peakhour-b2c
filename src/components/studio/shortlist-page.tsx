@@ -32,6 +32,7 @@ import { isEligibleForFinal, MAX_FINALS_PER_PRESS, receiptsOf, shortlistChip, ST
 import { assembleMemory, tasteLines } from "@/lib/studio-memory";
 import { groupByCreative } from "@/components/studio/shortlist-screen";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 const S = STUDIO_COPY.shortlist;
 const SHELL = STUDIO_COPY.shells.shortlist;
 
@@ -467,7 +468,7 @@ function FinalsMade({ q }: { q: ReturnType<typeof useLibrary> }) {
           <span className="min-w-0 flex-1">
             <b className="block truncate font-medium">{r.headline || S.untitled}</b>
             <span className="block text-micro text-muted-foreground">
-              {new Date(r.updatedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+              {formatInBusinessZone(r.updatedAt, undefined, { day: "numeric", month: "short" })}
               {r.publish.channels.length > 0 ? ` · ${r.publish.channels.map(channelLabel).join(", ")}` : ""}
             </span>
           </span>

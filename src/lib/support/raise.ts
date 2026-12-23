@@ -1,5 +1,6 @@
 import type { Blocking, TicketCategory, TicketContext } from "@/lib/api/support";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /** Raise a ticket: the rules that do not need a screen (kinds, file limits, the draft, what is sent), so the dialog and its tests share them. */
 
 export type RaiseKind = "bug" | "question" | "idea";
@@ -191,6 +192,6 @@ export function resolveLastError(
 
 /** "“Couldn't load pictures” at 4:10 pm · request 7f3a-21c9" (a render error shows its digest as "ref"). */
 export function lastErrorLine(e: LastError): string {
-  const when = e.at ? new Date(e.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "";
+  const when = e.at ? formatInBusinessZone(e.at, undefined, { hour: "numeric", minute: "2-digit" }) : "";
   return `“${e.message}”${when ? ` at ${when}` : ""}${e.requestId ? ` · request ${e.requestId}` : ""}${e.digest ? ` · ref ${e.digest}` : ""}`;
 }

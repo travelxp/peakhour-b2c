@@ -1,4 +1,4 @@
-import { teamTimeZone } from "@/lib/team-time-zone";
+import { knownTeamTimeZone } from "@/lib/team-time-zone";
 import { ApiError } from "@/lib/api";
 import { maskedPhone } from "@/lib/mask-identifier";
 import { channelOfThreadKey } from "@/lib/inbox-view";
@@ -80,9 +80,10 @@ export function priced(label: string, price: number | null | undefined): { text:
 
 const LOCALE = "en-GB";
 
-export function orderDate(iso: string | null | undefined, timeZone: string = teamTimeZone()): string {
+export function orderDate(iso: string | null | undefined, timeZone: string | null = knownTeamTimeZone()): string {
   const t = iso ? Date.parse(iso) : NaN;
-  if (Number.isNaN(t)) return "";
+  // ★NO ZONE, NO DATE: never drawn in UTC
+  if (Number.isNaN(t) || !timeZone) return "";
   return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric", timeZone });
 }
 

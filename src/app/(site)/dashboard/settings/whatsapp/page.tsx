@@ -1,10 +1,12 @@
 "use client";
 
+import { PickZonePrompt } from "@/providers/business-zone-provider";
 import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, MessageCircle } from "lucide-react";
 import { useAuth } from "@/providers/auth-provider";
+import { useWhenZoneState } from "@/hooks/use-when-zone";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -123,6 +125,22 @@ function LoadingState() {
 
 function WhatsAppSettings() {
   const { user, orgs, org, business } = useAuth();
+  // ★THE ZONE THE LEDGER AND THE CONVERSATION SHOW TIMES IN is the BUSINESS's, never the browser's: they wait while it is read (a placeholder), say so with a retry when it could not be read, and ask the business to pick a zone when it holds none (never UTC and never the browser's zone; the same rule as useLocale).
+  const zoneState = useWhenZoneState();
+  const fallbackZone = zoneState.zone;
+  const zoneGate =
+    zoneState.status === "pending" ? (
+      <div className="h-64 rounded-lg bg-muted animate-pulse" data-slot="zone-pending" />
+    ) : zoneState.unset ? (
+      <PickZonePrompt />
+    ) : zoneState.status === "error" ? (
+      <div role="alert" data-slot="zone-error" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+        <span>We could not read your business time zone, so times are not shown for now.</span>
+        <button type="button" className="font-medium underline underline-offset-2" onClick={zoneState.retry}>
+          Try again
+        </button>
+      </div>
+    ) : null;
   const pathname = usePathname();
   const params = useSearchParams();
 
@@ -272,11 +290,13 @@ function WhatsAppSettings() {
               `cfg_notification_domains` key — the same reason `RoutingMatrix`
               takes it, and the same reason neither hard-codes the set. A
               registry that failed to load costs a display name, not the row. */}
-          <ActivityLedger
-            domains={domains.data ?? []}
-            timeZonePreference={user?.preferences?.timezone}
-            isAdmin={isAdmin}
-          />
+          {zoneGate ?? (
+            <ActivityLedger
+              domains={domains.data ?? []}
+              timeZonePreference={fallbackZone}
+              isAdmin={isAdmin}
+            />
+          )}
         </div>
         )}
 
@@ -284,12 +304,14 @@ function WhatsAppSettings() {
         <div>
           {/* WA M6. Like the ledger, it does not wait on the settings tab's
               reads; it reads the contacts itself, only to say why it is empty. */}
-          <ConversationThread
-            timeZonePreference={user?.preferences?.timezone}
-            currentUserId={currentUserId}
-            isAdmin={isAdmin}
-            numbersHref={whatsappTabHref(pathname, params.toString(), WHATSAPP_SETTINGS_TAB)}
-          />
+          {zoneGate ?? (
+            <ConversationThread
+              timeZonePreference={fallbackZone}
+              currentUserId={currentUserId}
+              isAdmin={isAdmin}
+              numbersHref={whatsappTabHref(pathname, params.toString(), WHATSAPP_SETTINGS_TAB)}
+            />
+          )}
         </div>
         )}
       </div>

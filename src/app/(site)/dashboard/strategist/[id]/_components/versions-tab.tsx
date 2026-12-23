@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Loader2, GitCompare } from "lucide-react";
 import { sanitizeContentHtml } from "./shared";
 
+import { formatInBusinessZone, DATETIME_MEDIUM } from "@/lib/zoned-format";
 /**
  * Versions tab — 3-column side-by-side of aiOriginal / userEdited /
  * sent with the AI contribution % badge from segmentDiff. Owner /
@@ -213,7 +214,7 @@ function VersionColumn({
           {timestamp && (
             <>
               <span aria-hidden>·</span>
-              <span>{timestampLabel}: {new Date(timestamp).toLocaleString()}</span>
+              <span>{timestampLabel}: {formatInBusinessZone(timestamp, undefined, DATETIME_MEDIUM)}</span>
             </>
           )}
         </div>

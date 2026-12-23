@@ -50,7 +50,8 @@ import { ShopperCapCard } from "@/components/dashboard/shopper-cap-card";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { PeaksOverview } from "@/components/peaks/peaks-overview";
-import { LoadingState } from "@/components/console/page-states";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { PickZonePrompt } from "@/providers/business-zone-provider";
 import { WindowPicker } from "@/components/console/window-picker";
 import { useTeamTimeZone } from "@/hooks/use-inbox-desk";
 import { fmtNum } from "@/lib/number-format";
@@ -368,7 +369,9 @@ export default function PeaksPage() {
   const { data: rateCard, isLoading: rateLoading } = useCreditsRateCard();
   const capStatus = getCapStatus(balance);
   const noPlan = isNoPlan(balance);
-  const zone = useTeamTimeZone();
+  // ★THE WINDOW (7d, 28d, Custom) IS DATED IN THE BUSINESS'S ZONE: with none (unset, unreadable, loading) the picker and the usage tiles below are not drawn, and the prompt / Retry / loading shows instead (never UTC)
+  const zoneState = useTeamTimeZone();
+  const zone = zoneState.kind === "zone" ? zoneState.zone : null;
   const windowLimits = useCreditsWindowLimits();
 
   return (
@@ -383,9 +386,11 @@ export default function PeaksPage() {
             : `Peaks pay for the work Peakhour does: drafts, replies, images and checks. ${balance && !balance.unlimited && balance.hardCap > 0 ? `Your subscription adds ${fmtNum(balance.hardCap)} each month.` : "Your subscription adds its Peaks each month."}`
         }
         actions={
-          <Suspense fallback={null}>
-            <WindowPicker noFuture timeZone={zone} minDate={windowLimits.minDate} maxDays={windowLimits.maxDays} />
-          </Suspense>
+          zone ? (
+            <Suspense fallback={null}>
+              <WindowPicker noFuture timeZone={zone} minDate={windowLimits.minDate} maxDays={windowLimits.maxDays} />
+            </Suspense>
+          ) : null
         }
       />
 
@@ -426,9 +431,17 @@ export default function PeaksPage() {
       ) : null}
 
       {/* Tiles, Peaks used by pillar, Peaks used by week, for the window the picker chose (it reads the address). */}
-      <Suspense fallback={<LoadingState shape="tiles" label="Loading Peaks" />}>
-        <PeaksOverview />
-      </Suspense>
+      {zone ? (
+        <Suspense fallback={<LoadingState shape="tiles" label="Loading Peaks" />}>
+          <PeaksOverview />
+        </Suspense>
+      ) : zoneState.kind === "error" ? (
+        <ErrorState what="the Peaks usage window" reason="We could not read your business time zone, so the usage dates are not shown." onRetry={zoneState.retry} />
+      ) : zoneState.kind === "unset" || zoneState.kind === "none" ? (
+        <PickZonePrompt />
+      ) : (
+        <LoadingState shape="tiles" label="Loading Peaks" />
+      )}
 
       {/* ── Buy packs ─────────────────────────────────────────────── */}
       {/* Suspense: BuyPeaks reads useSearchParams (the ?pack= deep link and Stripe's ?session_id= return), which Next requires a boundary for. */}

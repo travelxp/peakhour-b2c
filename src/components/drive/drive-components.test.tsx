@@ -223,7 +223,7 @@ describe("the file panel", () => {
     // 05:00 UTC on 29 Nov is 10:30 on the 29th in Kolkata and 21:00 on the 28th in Los Angeles
     const made = file({ madeIn: "studio", createdAt: "2026-11-29T05:00:00.000Z" });
     expect(flat(detail(made, {}, { hoursTimeZone: null, businessTimeZone: "Asia/Kolkata" }))).toContain("Made Sun 29 Nov");
-    expect(flat(detail(made))).toContain("Made Sun 29 Nov"); // no zone known: UTC, where 05:00 on the 29th is still the 29th
+    expect(flat(detail(made))).not.toMatch(/Made (Sun|Sat|Mon|Tue|Wed|Thu|Fri)/); // ★no zone known: no day at all (never UTC, never the browser's zone)
     expect(flat(detail(made, {}, { hoursTimeZone: null, businessTimeZone: "America/Los_Angeles" }))).toContain("Made Sat 28 Nov");
   });
 

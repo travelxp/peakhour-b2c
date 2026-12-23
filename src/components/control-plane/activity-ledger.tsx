@@ -27,6 +27,7 @@ import {
 import { groupActivityByDay, rowTime } from "@/lib/whatsapp-people";
 import { useActivityLedger, useWhatsAppPeople } from "@/hooks/use-control-plane";
 import { useDayNow } from "@/hooks/use-day-now";
+import { useZoneProblem, ZoneProblem } from "@/providers/business-zone-provider";
 import { PersonPicker } from "@/components/control-plane/person-picker";
 
 /**
@@ -104,9 +105,8 @@ import { PersonPicker } from "@/components/control-plane/person-picker";
  * boundary and worth naming rather than a claim that reads better.
  */
 function useClientClock(
-  timeZonePreference: string | null | undefined,
   dayNowMs: number,
-  /** The business's own zone, which wins over the viewer's setting. */
+  /** The business's own zone: the ONLY zone (never the viewer's old saved one, the browser's or UTC). */
   businessZone?: string | null,
 ) {
   const mounted = useSyncExternalStore(
@@ -118,16 +118,16 @@ function useClientClock(
   );
   return useMemo(
     () =>
-      mounted
+      mounted && displayTimeZone(businessZone)
         ? {
             // ★`dataUpdatedAt` IS 0 UNTIL THE FIRST ANSWER, and a 1970 clock
             //  would date every row as years old. The caller renders a skeleton
             //  in that window, but the fallback is here rather than relying on it.
             now: new Date(dayNowMs),
-            timeZone: displayTimeZone(businessZone || timeZonePreference),
+            timeZone: displayTimeZone(businessZone) as string,
           }
         : null,
-    [mounted, timeZonePreference, businessZone, dayNowMs],
+    [mounted, businessZone, dayNowMs],
   );
 }
 
@@ -213,12 +213,12 @@ const UNKNOWN = "unknown";
 
 export function ActivityLedger({
   domains,
-  timeZonePreference,
   isAdmin,
 }: {
   domains: NotificationDomain[];
   /** The merchant's own zone, when they have set one (the business's zone wins). */
-  timeZonePreference: string | null | undefined;
+  /** Not read any more (owner 2026-12-23: the business zone only); callers may still pass it. */
+  timeZonePreference?: string | null | undefined;
   /** Only an owner or admin filters by person; the api refuses it for anyone else. */
   isAdmin: boolean;
 }) {
@@ -233,8 +233,9 @@ export function ActivityLedger({
   const ledger = useActivityLedger(isAdmin ? person : null, group);
 
   // "Now" moves when the business's day does, so a tab left open past midnight says Yesterday and Today correctly.
-  const dayNow = useDayNow(displayTimeZone(people.data?.timeZone || timeZonePreference));
-  const clock = useClientClock(timeZonePreference, dayNow, people.data?.timeZone);
+  const dayNow = useDayNow(displayTimeZone(people.data?.timeZone));
+  const clock = useClientClock(dayNow, people.data?.timeZone);
+  const zoneProblem = useZoneProblem();
 
   const rows = ledger.data?.pages.flatMap((p) => p.rows) ?? [];
 
@@ -311,6 +312,19 @@ export function ActivityLedger({
           <Button variant="outline" size="sm" onClick={() => void ledger.refetch()} disabled={ledger.isFetching}>
             Try again
           </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  // ★A BUSINESS WITH NO ZONE (or one that could not be read) CANNOT DATE A ROW: say so and offer the fix / Retry, instead of a skeleton that never ends. The skeleton is only for the read in flight.
+  if (!clock && zoneProblem) {
+    return (
+      <Card>
+        {header}
+        <CardContent className="space-y-4">
+          {toolbar}
+          <ZoneProblem />
         </CardContent>
       </Card>
     );

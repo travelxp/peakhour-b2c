@@ -30,6 +30,7 @@ import {
   type TermPrice,
 } from "@/lib/billing-terms";
 
+import { formatInBusinessZone, DATE_FULL } from "@/lib/zoned-format";
 /**
  * UpgradePlanDialog — the plan-picker that replaces the old mailto on
  * Settings › Billing. Lists the purchasable plans (GET /v1/billing/plans,
@@ -168,7 +169,7 @@ export function UpgradePlanDialog({
     onSuccess: (res) => {
       if (res && "mode" in res && res.mode === "trial_started") {
         toast.success(`${res.tierLabel || res.tier} added to your subscription`, {
-          description: `Free for ${res.trialDays} days — nothing to pay now. Billed with your other products from ${new Date(res.trialEndsAt).toLocaleDateString()}.`,
+          description: `Free for ${res.trialDays} days — nothing to pay now. Billed with your other products from ${formatInBusinessZone(res.trialEndsAt, undefined, DATE_FULL)}.`,
         });
         purchased();
         return;
@@ -231,7 +232,7 @@ export function UpgradePlanDialog({
   // and then turns into a switch. A failed preview is `error`, not pending: it
   // never holds Continue shut.
   const previewWaiting = !!selectedPlan && !!selectedPrice && previewQ.isPending;
-  const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const fmtDate = (iso: string) => formatInBusinessZone(iso, undefined, { day: "numeric", month: "short", year: "numeric" });
   const action = checkoutAction(selectedPlan, preview, fmtDate);
   // The term toggle can make the selected card the plan held on that term:
   // its card closes, and so does Continue, whatever the preview says

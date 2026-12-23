@@ -35,10 +35,10 @@ describe("times in the held zone (India time here); with none known the clock sa
     // 20:00 UTC on the 16th is 1:30 am on the 17th in India: the same day as now
     expect(istSince("2026-12-16T20:00:00.000Z", NOW)).toBe("1:30 am");
   });
-  it("the conversation's own clock, day names and groups default to IST (not the viewer's zone)", () => {
+  it("the conversation's own clock, day names and groups are in the business's zone; with none known there is no time (never UTC)", () => {
     expect(clockLabel("2026-12-17T05:34:00.000Z")).toBe("11:04 am");
     setTeamTimeZone(undefined);
-    expect(clockLabel("2026-12-17T05:34:00.000Z")).toBe("5:34 am");
+    expect(clockLabel("2026-12-17T05:34:00.000Z")).toBe("");
     setTeamTimeZone("Asia/Kolkata");
     expect(dayLabel("2026-12-16T20:00:00.000Z", new Date(NOW))).toBe("Today");
     expect(previewTime("2026-12-16T20:00:00.000Z", new Date(NOW))).toBe("1:30 am");

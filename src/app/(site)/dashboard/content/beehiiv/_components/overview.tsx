@@ -9,9 +9,8 @@ import { Tile, TileGrid } from "@/components/console/tile";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useHomeSummary } from "@/hooks/use-home-summary";
-import { useAuth } from "@/providers/auth-provider";
 import { contentChannelKey } from "@/lib/content-console";
-import { formatDate, formatDateTime } from "@/lib/locale";
+import { useLocale } from "@/hooks/use-locale";
 import { countText, openRateText, readTotal, shownPeaks } from "@/lib/newsletter-view";
 import { useNewsletterOverview, type NewsletterOverview } from "@/lib/api/newsletter-page";
 import type { ContentStats } from "./shared";
@@ -68,8 +67,7 @@ export function NewsletterOverviewTab({ stats, statsLoading, statsError, statsFe
 
 function Waiting({ o, onRead, reading: starting, activeJobId }: { o: NewsletterOverview; onRead: (mode: Mode) => void; reading: boolean; activeJobId: string | null }) {
   const reading = starting || activeJobId !== null;
-  const { user } = useAuth();
-  const prefs = user?.preferences ?? null;
+  const { formatDateTime } = useLocale(); // the BUSINESS's zone, never the person's
   const [confirm, setConfirm] = useState<Mode | null>(null);
   const viewerNote = useRoleNote("edit", "read issues");
   const { unread, halfRead, read } = o.issues;
@@ -86,7 +84,7 @@ function Waiting({ o, onRead, reading: starting, activeJobId }: { o: NewsletterO
         {o.waiting ? (
           <li className="flex flex-wrap items-center gap-3 py-2">
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium">{o.waiting.title} goes out {formatDateTime(o.waiting.at, prefs)}</p>
+              <p className="text-sm font-medium">{o.waiting.title} goes out {formatDateTime(o.waiting.at)}</p>
               <p className="text-micro text-muted-foreground">Scheduled · last chance to change it</p>
             </div>
             <Button asChild variant="outline" size="sm"><Link href={`/dashboard/strategist/${o.waiting.ideaId}`}>Check it</Link></Button>
@@ -133,8 +131,7 @@ function Waiting({ o, onRead, reading: starting, activeJobId }: { o: NewsletterO
 }
 
 function Figures({ o }: { o: NewsletterOverview }) {
-  const { user } = useAuth();
-  const prefs = user?.preferences ?? null;
+  const { formatDate } = useLocale(); // the BUSINESS's zone, never the person's
   const l = o.latest;
   const rate = l ? openRateText(l.openRate) : null;
   return (
@@ -145,7 +142,7 @@ function Figures({ o }: { o: NewsletterOverview }) {
         <Tile label="Readers" na="Not available yet: no issue has been counted by Beehiiv" />
       )}
       {l && rate !== null ? (
-        <Tile label="Opened" value={rate} source={l.opened !== null ? `${countText(l.opened)} ${l.opened === 1 ? "person" : "people"} opened ${l.title}, sent ${formatDate(l.sentAt, prefs)}` : undefined} />
+        <Tile label="Opened" value={rate} source={l.opened !== null ? `${countText(l.opened)} ${l.opened === 1 ? "person" : "people"} opened ${l.title}, sent ${formatDate(l.sentAt)}` : undefined} />
       ) : (
         <Tile label="Opened" na="Not available yet: no issue has been counted by Beehiiv" />
       )}
@@ -157,8 +154,7 @@ function Figures({ o }: { o: NewsletterOverview }) {
 }
 
 function UseAgain({ issues, onReuse }: { issues: NewsletterOverview["useAgain"]; onReuse: (id: string) => void }) {
-  const { user } = useAuth();
-  const prefs = user?.preferences ?? null;
+  const { formatDate } = useLocale(); // the BUSINESS's zone, never the person's
   if (issues.length === 0) return null;
   return (
     <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="nl-again">
@@ -171,7 +167,7 @@ function UseAgain({ issues, onReuse }: { issues: NewsletterOverview["useAgain"];
           <li key={i.id} className="flex flex-wrap items-center gap-3 py-2">
             <div className="min-w-0 flex-1">
               <Link href={`/dashboard/content/beehiiv/${i.id}`} className="text-sm font-medium hover:underline">{i.title}</Link>
-              <p className="text-micro text-muted-foreground">{[i.sentAt ? formatDate(i.sentAt, prefs) : null, i.why].filter(Boolean).join(" · ")}</p>
+              <p className="text-micro text-muted-foreground">{[i.sentAt ? formatDate(i.sentAt) : null, i.why].filter(Boolean).join(" · ")}</p>
             </div>
             <span className="text-micro text-muted-foreground">Ad rating {i.adRating} of 10</span>
             <Button variant="outline" size="sm" onClick={() => onReuse(i.id)}>Reuse<span className="sr-only"> {i.title}</span></Button>

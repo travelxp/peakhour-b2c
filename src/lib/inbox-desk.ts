@@ -108,8 +108,8 @@ export interface TeamZoneResponse {
   /** The same value as `businessTimeZone` (the team hours are hours on the business zone; kept for an older client). */
   hoursTimeZone: string | null;
   businessTimeZone: string | null;
-  /** Where the zone came from: "chosen" (Settings > General, the Shopify app), "store" or "owner" (derived), null when none is known. Absent on an older api. */
-  zoneSource?: "chosen" | "store" | "owner" | null;
+  /** Where the zone came from: "chosen" (Settings > General, the Shopify app), "store", "owner" or "country" (derived), null when none is known. Absent on an older api. */
+  zoneSource?: "chosen" | "store" | "owner" | "country" | null;
 }
 
 export interface DeskSettingsResponse {
@@ -427,18 +427,17 @@ export function patchFromForm(f: DeskForm) {
   return {
     firstResponseMinutes: Number(f.firstResponseMinutes),
     autoAssign: { enabled: f.autoAssign, availableUserIds: f.availableUserIds },
-    // ★NO ZONE, NO HOURS BLOCK (TZONE review): a business with no zone and hours switched off has nothing to say about hours, and an empty zone would make the api refuse the whole save
-    // (validateForm already asks for a zone when hours are on), so every other desk setting still saves
-    ...(f.timezone
-      ? {
-          hours: {
+    // ★NO ZONE, HOURS OFF: only `{ enabled: false }` is sent (never an empty or guessed zone), so switching hours off is always saved and the saved zone and days are not overwritten by a form that never knew its zone.
+    //  With hours ON a zone is required (validateForm refuses the save before it gets here).
+    hours:
+      f.hoursEnabled || f.timezone
+        ? {
             enabled: f.hoursEnabled,
             timezone: f.timezone,
             // ★ONLY DAYS THE API WOULD ACCEPT: with hours switched off nothing checked the times, and a half-edited day must not make the save fail
             days: f.days.filter((d) => !d.closed && TIME_RE.test(d.open) && TIME_RE.test(d.close) && d.close > d.open).map((d) => ({ day: d.day, open: d.open, close: d.close })),
-          },
-        }
-      : {}),
+          }
+        : { enabled: false as const },
     awayMessage: f.awayMessage.trim(),
     autoClose: { enabled: f.autoClose, days: Number.isInteger(Number(f.autoCloseDays)) && Number(f.autoCloseDays) >= 1 && Number(f.autoCloseDays) <= AUTO_CLOSE_MAX_DAYS ? Number(f.autoCloseDays) : AUTO_CLOSE_DEFAULT_DAYS },
     // ★ONLY COMPLETE RULES, so a half-edited row with the feature off cannot make the save fail

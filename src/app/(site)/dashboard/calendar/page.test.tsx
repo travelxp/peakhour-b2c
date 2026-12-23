@@ -63,7 +63,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/scheduler/client", () => ({
   scheduler: { listItems: h.listItems, rescheduleItem: vi.fn() },
 }));
-vi.mock("@/components/scheduler", () => ({ CalendarView: (p: { onItemMove?: unknown }) => <div data-view="grid" data-drag={p.onItemMove ? "on" : "off"} />, TimezoneBanner: () => null }));
+vi.mock("@/components/scheduler", () => ({ CalendarView: (p: { onItemMove?: unknown }) => <div data-view="grid" data-drag={p.onItemMove ? "on" : "off"} /> }));
 vi.mock("@/components/brand/channel-icon", () => ({ ChannelIconCompact: () => null }));
 vi.mock("./_components/calendar-item-drawer", () => ({ CalendarItemDrawer: ({ item }: { item: { _id: string } }) => <div data-drawer={item._id} /> }));
 vi.mock("@/components/compose/compose-new-sheet", () => ({
@@ -320,8 +320,15 @@ describe("calendar tabs", () => {
     root = createRoot(host);
     zone.v = { zone: null, ready: false, failed: true, unset: false, retry: () => {} };
     await mount("");
-    expect(host.querySelector("[data-view]")?.getAttribute("data-drag")).toBe("off");
+    // ★NO GRID IS DRAWN ON A GUESSED ZONE (owner 2026-12-23): with the zone unreadable there is no UTC grid at all, only the note that says why (and offers a Retry)
+    expect(host.querySelector("[data-view]")).toBeNull();
     expect(host.querySelector('[data-testid="zone-gate-failed"]')).not.toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    zone.v = { zone: null, ready: false, failed: false, unset: true, retry: () => {} };
+    await mount("");
+    expect(host.querySelector("[data-view]")).toBeNull();
+    expect(host.querySelector('[data-testid="zone-gate-unset"]')).not.toBeNull();
   });
   it("opens on the calendar", async () => {
     await mount("");

@@ -6,11 +6,12 @@ import { metaAdsApi, type MetaPagePost } from "@/lib/api/meta-ads";
 import { metaAdsErrorMessage } from "@/lib/meta-ads-view";
 import { useOptionalAuth } from "@/providers/auth-provider";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /** A post's date as a person reads it, or nothing when Facebook sent none (or one that is not a date). */
 function postDate(iso: string | undefined): string {
   if (!iso) return "";
   const at = new Date(iso);
-  return Number.isNaN(at.getTime()) ? "" : at.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return Number.isNaN(at.getTime()) ? "" : formatInBusinessZone(at, undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
 /**

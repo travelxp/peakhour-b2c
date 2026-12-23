@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { useLocale } from "@/hooks/use-locale";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -47,6 +48,7 @@ const gbStr = (n: number) => `${n.toFixed(n < 1 ? 2 : 1)} GB`;
  * /v1/cms/storage-intelligence/summary aggregation.
  */
 export default function StorageIntelligencePage() {
+  const { formatDateTime } = useLocale(); // the staff clock (IST), never the browser's zone
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["cms-storage-intelligence"],
     queryFn: getStorageIntelligence,
@@ -58,7 +60,7 @@ export default function StorageIntelligencePage() {
         <h1 className="text-2xl font-semibold tracking-tight">Storage Intelligence</h1>
         <p className="text-sm text-muted-foreground">
           R2 cost vs. storage-pack revenue, usage mix, and cleanup opportunity across all orgs.
-          {data ? ` As of ${new Date(data.asOf).toLocaleString()}.` : ""}
+          {data ? ` As of ${formatDateTime(data.asOf)}.` : ""}
         </p>
       </div>
 

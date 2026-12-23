@@ -22,10 +22,22 @@ const DATE_FORMAT_LOCALE: Record<DateFormatToken, string> = {
 
 // ── Resolve effective settings ──────────────────────────────────
 
+/**
+ * ★THE ZONE OF A DATE WITH NO BUSINESS ZONE IS THE TEAM'S OWN, NEVER THE BROWSER'S (owner 2026-12-23). A screen for Peakhour's staff (the CMS) has no business, and the team keeps India time: it reads IST only.
+ * A dashboard screen never reaches this: with no business open `useLocale` shows the "Zone not set" mark instead of formatting.
+ */
+export const STAFF_TIME_ZONE = "Asia/Kolkata";
+
+/**
+ * ★THESE FORMATTERS ARE `useLocale`'S, NOT A SCREEN'S. Called directly with `null` they answer in IST (`STAFF_TIME_ZONE`), and called with the person's own preferences they answer in whatever old personal zone is saved there:
+ * either one shows the WRONG TIME for every business that is not in India (owner 2026-12-23). A dashboard screen or component reads dates through `useLocale().formatDate / formatDateTime / formatRelativeTime`, which format in the BUSINESS's zone
+ * and answer "Zone not set" when there is none. Only `useLocale` imports this file; `lib/locale-callers.test.ts` fails the build for any other import under the dashboard or `components`. The IST default exists for the CMS,
+ * which has no business and no zone provider, and nothing else.
+ */
 function getSettings(prefs: UserPreferences | null | undefined) {
   return {
     dateFormat: prefs?.dateFormat as DateFormatToken | undefined,
-    timezone: prefs?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timezone: prefs?.timezone || STAFF_TIME_ZONE,
     currency: prefs?.currency || undefined,
     numberLocale: prefs?.numberFormat || undefined, // undefined = browser default
   };
@@ -35,6 +47,17 @@ function getSettings(prefs: UserPreferences | null | undefined) {
 export function localeOf(prefs: UserPreferences | null | undefined): string | undefined {
   const s = getSettings(prefs);
   return s.dateFormat ? DATE_FORMAT_LOCALE[s.dateFormat] : s.numberLocale;
+}
+
+/**
+ * The preferences the formatters read, with the time zone the BUSINESS's (nobody has a personal zone: Settings > General sets the one). Whatever zone sits in the person's
+ * own preferences (an old save) is ignored; with no business zone the staff zone (IST) applies, never the browser's.
+ */
+export function withBusinessZone(prefs: UserPreferences | null | undefined, zone: string | null | undefined): UserPreferences | null {
+  if (!prefs && !zone) return null;
+  const rest = { ...(prefs ?? {}) } as UserPreferences;
+  delete (rest as { timezone?: string }).timezone;
+  return zone ? ({ ...rest, timezone: zone } as UserPreferences) : rest;
 }
 
 // ── Public API ──────────────────────────────────────────────────

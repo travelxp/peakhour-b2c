@@ -5,9 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useAuth } from "@/providers/auth-provider";
 import { useOrgMembers } from "@/hooks/use-control-plane";
-import { formatDate } from "@/lib/locale";
+import { useLocale } from "@/hooks/use-locale";
 import { memberNameLookup } from "@/lib/wa-inbox-reply";
 import {
   TIKTOK_PAUSED_COPY,
@@ -165,7 +164,7 @@ export function TikTokTrackingCard({
   connectionStatus?: string;
   onReconnect: () => void;
 }) {
-  const { user } = useAuth();
+  const { formatDate } = useLocale(); // the BUSINESS's zone
   const [editing, setEditing] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const feed = useTikTokFeed();
@@ -183,7 +182,7 @@ export function TikTokTrackingCard({
   const chosenBy = data?.pixel?.selectedBy;
   // Never flip from a placeholder to a name: while members load say nothing about who; if they failed, or the person has left, say so.
   const who = chosenBy && !members.isLoading ? (members.isError ? null : memberNameLookup(members.data)(chosenBy)) ?? "someone on your team" : null;
-  const when = data?.pixel?.selectedAt ? formatDate(data.pixel.selectedAt, user?.preferences ?? null) : null;
+  const when = data?.pixel?.selectedAt ? formatDate(data.pixel.selectedAt) : null;
   const canChooseAgain = data?.reason === "pixel_advertiser_gone" || data?.reason === "pixel_refused";
 
   return (

@@ -28,6 +28,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { VoiceCardSummary } from "./types";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 export interface VoiceCardPreviewProps {
   /** The summary from GET /v1/content/voice-cards. When null, the
    *  component renders nothing (see header comment). */
@@ -156,7 +157,7 @@ export function VoiceCardPreview({
         {voiceCard.refreshedAt && (
           <div className="border-t px-4 py-2 text-micro text-muted-foreground">
             Last refreshed{" "}
-            {new Date(voiceCard.refreshedAt).toLocaleDateString(undefined, {
+            {formatInBusinessZone(voiceCard.refreshedAt, undefined, {
               month: "short",
               day: "numeric",
               year: "numeric",

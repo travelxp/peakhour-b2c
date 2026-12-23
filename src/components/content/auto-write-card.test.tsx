@@ -10,7 +10,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { formatDateLabel } from "@/lib/scheduler/format";
 import { pauseLine, type AutoWriteInput, type AutoWriteJobKey, type AutoWriteStatus } from "@/lib/auto-write";
 
-const h = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), role: "admin" as string }));
+const h = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), role: "admin" as string, zone: "America/New_York" as string | null }));
+vi.mock("@/providers/business-zone-provider", () => ({ useBusinessZoneValue: () => h.zone }));
 vi.mock("@/lib/api", () => ({ api: { get: h.get, put: h.put }, API_BASE_URL: "https://api.example" }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, orgs: [{ _id: "o1", role: h.role }] }) }));
 
@@ -128,13 +129,25 @@ describe("FU-5: paused for Peaks, or the monthly limit reached", () => {
     expect(bar()).toBeNull();
   });
 
+  it("★the day is the BUSINESS's: with no zone known there is no day (never the browser's zone, never UTC)", async () => {
+    expect(pauseLine({ since: "2026-11-20T23:30:00.000Z", skipped: 3 }, null)).toBe("3 jobs were skipped.");
+    // 23:30 UTC is already the 21st in India and still the 20th in New York
+    expect(pauseLine({ since: "2026-11-20T23:30:00.000Z", skipped: 3 }, "America/New_York")).toBe(`3 jobs were skipped since ${formatDateLabel("2026-11-20T23:30:00.000Z", "America/New_York")}.`);
+    expect(pauseLine({ since: "2026-11-20T23:30:00.000Z", skipped: 3 }, "Asia/Kolkata")).not.toBe(pauseLine({ since: "2026-11-20T23:30:00.000Z", skipped: 3 }, "America/New_York"));
+    h.zone = null;
+    await mount(status({ pause: paused, monthlyCapPeaks: 5000, remainingPeaks: 5000 }, ["weekly_plan"]));
+    expect(bar()!.textContent).toContain("3 jobs were skipped.");
+    expect(bar()!.textContent).not.toContain("since");
+    h.zone = "America/New_York";
+  });
+
   it("the paused line is a sentence a person can read: one job, a day, a full stop", () => {
     // the day is the page's own date label, whatever the machine's language
     const DAY = formatDateLabel("2026-11-20T12:00:00.000Z", "UTC");
     expect(DAY).toMatch(/20/);
     expect(pauseLine({ since: "2026-11-20T12:00:00.000Z", skipped: 3 }, "UTC")).toBe(`3 jobs were skipped since ${DAY}.`);
     expect(pauseLine({ since: "2026-11-20T12:00:00.000Z", skipped: 1 }, "UTC")).toBe(`1 job was skipped since ${DAY}.`);
-    expect(pauseLine({ since: "not a date", skipped: 2 })).toBe("2 jobs were skipped.");
+    expect(pauseLine({ since: "not a date", skipped: 2 }, "UTC")).toBe("2 jobs were skipped.");
     // a count the api left out is one job, never "NaN jobs"
     expect(pauseLine({ since: "2026-11-20T12:00:00.000Z", skipped: undefined as unknown as number }, "UTC")).toBe(`1 job was skipped since ${DAY}.`);
   });

@@ -21,6 +21,7 @@ import { STUDIO_COPY } from "@/lib/studio-copy";
 import { adPlatformLabel, adPlatformOf, captionLength, captionProblem, channelByKey, channelLabel, mediaFor, shortenedLines } from "@/lib/studio-publish";
 import { cn } from "@/lib/utils";
 
+import { formatInBusinessZone, DATETIME_MEDIUM } from "@/lib/zoned-format";
 const P = STUDIO_COPY.post;
 
 export interface PostVersion {
@@ -413,7 +414,7 @@ export function PostStep({
         // only the channels the plan was committed for are recorded, never every channel the sheet offered
         void confirm(ids, "scheduled", [...new Set(r.resolvedTimes.map((t) => t.channel))]);
         const at = r.resolvedTimes[0]?.scheduledAtUtc;
-        setDone({ text: P.scheduled(at ? new Date(at).toLocaleString() : "") });
+        setDone({ text: P.scheduled(at ? formatInBusinessZone(at, undefined, DATETIME_MEDIUM) : "") });
       }}
     />
   );

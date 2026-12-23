@@ -26,6 +26,13 @@ export function cardLine(card: PaymentMethodView["card"]): string | null {
   return `${brand} ending ${card.last4}${exp}`;
 }
 
+/** The card in two lines, as the Billing row draws it: "Visa ending 4417" and "Expires 08/2028". Null when the rail did not give a card. */
+export function cardParts(card: PaymentMethodView["card"]): { title: string; expires: string | null } | null {
+  if (!card) return null;
+  const brand = BRANDS[card.brand.toLowerCase()] ?? card.brand;
+  return { title: `${brand} ending ${card.last4}`, expires: card.expMonth && card.expYear ? `Expires ${String(card.expMonth).padStart(2, "0")}/${card.expYear}` : null };
+}
+
 export function usePaymentMethod() {
   return useQuery({ queryKey: [PAYMENT_METHOD_KEY], queryFn: () => api.get<PaymentMethodView>(PAYMENT_METHOD_KEY), staleTime: 60_000, retry: false });
 }

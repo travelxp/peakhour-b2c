@@ -17,7 +17,7 @@ import { VersionPanel } from "./version-panel";
 import { DraftsPanel } from "./drafts-panel";
 import { useCreateDrafts } from "./use-create-drafts";
 import { WriteFor } from "./write-for";
-import { formatRelativeTime } from "@/lib/locale";
+import { useLocale } from "@/hooks/use-locale";
 import { WhereCard } from "./where-card";
 import { useCreateSession } from "./use-create-session";
 import { CHANNEL_KEYS, type ConnectionState } from "@/lib/channel-connection";
@@ -28,12 +28,13 @@ type Pop = "sch" | "pub" | null;
  * TZONE: when the zone every time here is on was DERIVED (nobody chose it) the page says where it came from and links to where it is chosen:
  * "New York time · from your store · Change". A zone somebody chose (Settings > General, the Shopify app) needs no note.
  */
-export function zoneNoteWords(zone: { name: string; source: "chosen" | "store" | "owner" | null }): string | null {
+export function zoneNoteWords(zone: { name: string; source: "chosen" | "store" | "owner" | "country" | null }): string | null {
   if (zone.source === "store") return `${zone.name} · from your store`;
   if (zone.source === "owner") return `${zone.name} · from your account`;
+  if (zone.source === "country") return `${zone.name} · from your business country`;
   return null;
 }
-function ZoneNote({ zone }: { zone: { name: string; source: "chosen" | "store" | "owner" | null } }) {
+function ZoneNote({ zone }: { zone: { name: string; source: "chosen" | "store" | "owner" | "country" | null } }) {
   const words = zoneNoteWords(zone);
   if (!words) return null;
   return (
@@ -55,6 +56,7 @@ export function continueWords(title: string | null | undefined): string {
 
 export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel, ideaId, draftsOpen = false, onDrafts }: { seedText: string; /** `?idea=`: the content idea this post is written for. */ ideaId?: string | null; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null; /** The Drafts list is open (`?drafts=1`: the Needs your OK tile links there). */ draftsOpen?: boolean; onDrafts?: (open: boolean) => void }) {
   const s = useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel, ideaId });
+  const { formatRelativeTime } = useLocale();
   // the count on the Drafts button is the list's own first page (Everyone), the same number Needs your OK's tile shows
   const draftList = useCreateDrafts(false);
   const [active, setActive] = useState<string>("original");
@@ -131,7 +133,7 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
         <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
           Continue{" "}
           <button type="button" className="text-foreground underline underline-offset-4" onClick={() => s.adoptDraft(s.continueDraft!.id)}>“{continueWords(s.continueDraft.title)}”</button>
-          {s.continueDraft.updatedAt ? <>{" "}· saved {formatRelativeTime(s.continueDraft.updatedAt, null)}</> : null}{" "}·{" "}
+          {s.continueDraft.updatedAt ? <>{" "}· saved {formatRelativeTime(s.continueDraft.updatedAt)}</> : null}{" "}·{" "}
           <button type="button" className="text-foreground underline underline-offset-4" onClick={() => onDrafts?.(true)}>All drafts</button>
         </p>
       )}

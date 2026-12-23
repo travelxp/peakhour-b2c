@@ -19,6 +19,7 @@ import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations"
 import type { ScheduledItemDto } from "@/lib/scheduler/types";
 import { TIKTOK_PATH, TIKTOK_PROVIDER, isSupersededCopy, isVideoItem, tiktokStatusView, type TikTokStatusView } from "@/lib/tiktok-content-view";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 const TONE: Record<TikTokStatusView["tone"], StatusTone> = { neutral: "med", info: "info", success: "ok", warning: "gold", destructive: "crit" };
 
 /**
@@ -164,7 +165,7 @@ function Ready({ broken }: { broken: boolean }) {
 function Row({ item, highlighted }: { item: ScheduledItemDto; highlighted: boolean }) {
   const view = tiktokStatusView(item);
   const made = new Date(item.createdAt);
-  const day = Number.isNaN(made.getTime()) ? "" : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(made);
+  const day = Number.isNaN(made.getTime()) ? "" : formatInBusinessZone(made, "en-GB", { day: "numeric", month: "short" });
   return (
     <li id={`tiktok-item-${item._id}`} className={`flex flex-wrap items-start gap-3 px-4 py-2.5 ${highlighted ? "bg-muted/50" : ""}`} data-highlighted={highlighted ? "true" : undefined}>
       <span className="min-w-0 flex-1">

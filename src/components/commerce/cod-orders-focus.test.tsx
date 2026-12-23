@@ -19,6 +19,8 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(h
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => ({ canDecide: true, canAct: true }) }));
+// the business zone is known here (SETGEN round 14: the Orders page reads no window, and no orders, until it is)
+vi.mock("@/hooks/use-when-zone", () => ({ useWhenZoneState: () => ({ zone: "Asia/Kolkata", status: "ready", unset: false, retry: () => {} }) }));
 vi.mock("@/hooks/use-commerce-cod-orders", () => {
   const act = () => ({ mutate: vi.fn(), isPending: false });
   return {

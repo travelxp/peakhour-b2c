@@ -19,13 +19,13 @@ const BASE = "/v1/inbox-desk";
 const threadPath = (threadId: string) => `${BASE}/threads/${encodeURIComponent(threadId)}`;
 
 /**
- * The team's clock: the zone every Inbox and Create time is shown in, and whether the answer is in. The business's own zone (the team hours are hours on it), else UTC, said by name.
+ * The team's clock: the zone every Inbox and Create time is shown in, and whether the answer is in. The business's own zone (the team hours are hours on it); with none known, `zone` is only a HELD PLACEHOLDER (UTC) that no screen may read as the business's clock. ★A screen that DRAWS or WRITES a time checks `ready` and `unset` first and shows its reading / Retry / pick-a-zone state instead (the calendar and Create do); the Inbox's day groups below are the one reader of the placeholder, and a business with no zone sees the dashboard-wide "Pick your business time zone" prompt beside them. Never the browser's zone.
  * ★SET DURING RENDER on purpose: it is a derived constant the formatters read, and children of the pane must see the new zone in the same pass that learns it.
  * ★`state` says what is known: "loading" until the settings answered, "failed" when they could not be read (a screen that makes a time out of a typed one must not guess the zone),
  * "no-business" when there is no business to ask about. A zone is only set from an ANSWER, never from "not loaded yet"; a different business drops the held zone first.
  */
 export type TeamClockState = "loading" | "ready" | "failed" | "no-business";
-export function useTeamClock(): { zone: string; ready: boolean; state: TeamClockState; /** Where the zone came from: "chosen" (Settings), "store" or "owner" (derived), null when unknown or not answered. */ source: "chosen" | "store" | "owner" | null; /** The api answered and the business has NO zone (none chosen, none derived): `zone` is then only the held placeholder, and a screen that writes a time must ask for one. */ unset: boolean; /** The real business this clock is for, null when none is picked. */ businessKey: string | null; retry: () => void } {
+export function useTeamClock(): { zone: string; ready: boolean; state: TeamClockState; /** Where the zone came from: "chosen" (Settings), "store" or "owner" (derived), null when unknown or not answered. */ source: "chosen" | "store" | "owner" | "country" | null; /** The api answered and the business has NO zone (none chosen, none derived): `zone` is then only the held placeholder, and a screen that writes a time must ask for one. */ unset: boolean; /** The real business this clock is for, null when none is picked. */ businessKey: string | null; retry: () => void } {
   const { business, isLoading: authLoading } = useAuth();
   const biz = business?._id ?? "none";
   // ★ONLY the zone is read here (`/team-zone`), never the WhatsApp half of the settings: a failed Inbox read must not stop Create. Its own key, so the settings and the zone fail apart.
@@ -45,9 +45,17 @@ export function useTeamClock(): { zone: string; ready: boolean; state: TeamClock
   return { zone: own ?? teamTimeZone(), ready: state === "ready", state, unset, source: q.data?.zoneSource ?? null, businessKey: business?._id ?? null, retry: () => void q.refetch() };
 }
 
-/** The zone every Inbox time is shown in (see `useTeamClock`). */
-export function useTeamTimeZone(): string {
-  return useTeamClock().zone;
+/**
+ * What a screen that DRAWS a time knows about the business's zone (see `useTeamClock`). ★A STATE, NEVER A PLACEHOLDER (owner 2026-12-23: no time in UTC, India or the browser's zone):
+ * "zone" carries the real zone; "loading" (read in flight) keeps the skeleton; "unset" draws the pick-a-zone prompt; "error" draws Retry; "none" is a screen with no business open (the prompt, as unset).
+ */
+export type TeamZoneState = { kind: "zone"; zone: string } | { kind: "loading" } | { kind: "unset" } | { kind: "none" } | { kind: "error"; retry: () => void };
+export function useTeamTimeZone(): TeamZoneState {
+  const c = useTeamClock();
+  if (c.state === "ready") return c.unset ? { kind: "unset" } : { kind: "zone", zone: c.zone };
+  if (c.state === "failed") return { kind: "error", retry: c.retry };
+  if (c.state === "no-business") return { kind: "none" };
+  return { kind: "loading" };
 }
 
 /** Teammates a conversation can be assigned to (editors and above), and who "me" is. */
