@@ -106,4 +106,15 @@ describe("Stock page (STOCK30)", () => {
     await show();
     expect(container.textContent).toContain("In Needs you");
   });
+  it("a proposals read that failed (proposed null) shows neither the pill nor Propose, says so, and Retry reads again", async () => {
+    const refetch = vi.fn();
+    h.plan = { data: { candidates: [{ ...cand, proposed: null }], scanned: 199, vendors: [], leadTimeDays: 5, targetCoverDays: 20 }, isPending: false, isError: false, error: null, refetch };
+    await show();
+    await act(async () => { btn("All199")?.click(); });
+    expect(container.textContent).not.toContain("In Needs you");
+    expect(btn("Propose")).toBeUndefined();
+    expect(container.textContent).toContain("Couldn't check which restocks are already in Needs you");
+    await act(async () => { btn("Retry")?.click(); });
+    expect(refetch).toHaveBeenCalled();
+  });
 });

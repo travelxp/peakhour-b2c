@@ -16,7 +16,7 @@ import { ACTIVITY_KEY } from "@/hooks/use-commerce-activity";
 
 export interface RestockCandidate {
   /** A restock proposal for this product is already waiting in Needs you (the api says so, so a reload still shows it). Absent on an older api. */
-  proposed?: boolean;
+  proposed?: boolean | null;
   productId: string | null;
   sourceProductId: string;
   title: string;
@@ -75,7 +75,7 @@ export interface RestockPlan {
   currency: string | null;
 }
 
-const REPLENISHER_KEY = "commerce-replenisher";
+export const REPLENISHER_KEY = "commerce-replenisher";
 
 export function useReplenisher() {
   const store = useActiveStore();

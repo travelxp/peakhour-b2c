@@ -289,7 +289,7 @@ function StoresCard() {
           source={
             <span className="flex flex-wrap items-center gap-1.5">
               <span>{stockSplitLine(summary.data?.inventory, formatNumber) ?? "in your store catalogue"}</span>
-              {syncedOk && <StatusPill tone="ok">Synced</StatusPill>}
+              {syncedOk && !!store && active.store?.merchantId === store.merchantId && <StatusPill tone="ok">Synced</StatusPill>}
             </span>
           }
         />
