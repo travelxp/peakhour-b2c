@@ -1,4 +1,5 @@
 import type { PostCheckBand, PostCheckChannel, PostCheckResult } from "@/lib/api/content";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * The pure half of the post check on Content > Create (no React, so the rules are tested): which channels are checked, the words for a score, the tone choices,
@@ -59,7 +60,7 @@ export function outcomeOf(sent: string, current: string, rewritten: string): "ap
 export function changeLine(before: string, after: string): string {
   const a = before.trim().length;
   const b = after.trim().length;
-  if (a === 0 || a === b) return `${b.toLocaleString("en-US")} characters`;
+  if (a === 0 || a === b) return `${fmtNum(b)} characters`;
   const pct = Math.round((Math.abs(b - a) / a) * 100);
-  return `${a.toLocaleString("en-US")} to ${b.toLocaleString("en-US")} characters${pct > 0 ? ` (${pct}% ${b > a ? "longer" : "shorter"})` : ""}`;
+  return `${fmtNum(a)} to ${fmtNum(b)} characters${pct > 0 ? ` (${pct}% ${b > a ? "longer" : "shorter"})` : ""}`;
 }

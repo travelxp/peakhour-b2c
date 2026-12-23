@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Zap, Infinity as InfinityIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCreditsBalance, getCapStatus, spendableCap, isNoPlan, NO_PLAN_COPY, NO_PLAN_HREF } from "@/hooks/use-credits";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * Peaks balance in the dashboard top bar, as a fuel gauge.
@@ -118,7 +119,7 @@ export function BalanceChip({ compact = false }: { compact?: boolean }) {
   return (
     <Link
       href="/dashboard/peaks"
-      title={`${balance.remaining.toLocaleString()} of ${cap.toLocaleString()} Peaks remaining`}
+      title={`${fmtNum(balance.remaining)} of ${fmtNum(cap)} Peaks remaining`}
       className={cn(
         "group flex flex-col gap-1 rounded-lg border px-2.5 py-1 transition-colors",
         styles.ring,
@@ -126,7 +127,7 @@ export function BalanceChip({ compact = false }: { compact?: boolean }) {
     >
       <span className={cn("flex items-center gap-1.5 text-xs font-medium leading-none", styles.text)}>
         <Zap className="size-3.5" aria-hidden />
-        <span className="tabular-nums">{compact ? fmt(balance.remaining) : balance.remaining.toLocaleString()}</span>
+        <span className="tabular-nums">{compact ? fmt(balance.remaining) : fmtNum(balance.remaining)}</span>
         <span className={cn("text-muted-foreground", compact && "sr-only")}>Peaks</span>
       </span>
       {/* The gauge. `aria-hidden` because the accessible answer is already in

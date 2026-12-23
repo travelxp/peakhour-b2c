@@ -15,14 +15,15 @@ const h = vi.hoisted(() => ({
   boost: vi.fn(),
   toastSuccess: vi.fn(),
   role: "owner" as string,
+  currency: "INR" as string | null | undefined,
 }));
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: h.toastSuccess, error: vi.fn() }) }));
 vi.mock("@/lib/api/growth", () => ({ growthApi: { settings: h.settings, updateSettings: h.updateSettings } }));
 vi.mock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: { boost: h.boost } }));
 vi.mock("@/providers/auth-provider", () => ({
-  useAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1" }, orgs: [{ _id: "o1", role: h.role }] }),
-  useOptionalAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1" }, orgs: [{ _id: "o1", role: h.role }] }),
+  useAuth: () => ({ business: { _id: "b1", currency: h.currency }, org: { _id: "o1" }, orgs: [{ _id: "o1", role: h.role }] }),
+  useOptionalAuth: () => ({ business: { _id: "b1", currency: h.currency }, org: { _id: "o1" }, orgs: [{ _id: "o1", role: h.role }] }),
 }));
 vi.mock("./audience-preview", () => ({
   AudiencePreview: () => null,
@@ -50,6 +51,7 @@ beforeAll(() => {
 beforeEach(() => {
   Object.values(h).forEach((m) => typeof m === "function" && "mockReset" in m && m.mockReset());
   h.role = "owner";
+  h.currency = "INR";
   h.settings.mockResolvedValue({
     settings: {},
     currentNoticeVersion: "v2",
@@ -131,5 +133,28 @@ describe("boost dialog: apply to future campaigns", () => {
     await flush();
     const [, opts] = h.toastSuccess.mock.calls[0]!;
     expect(opts.description).toContain("check your ads declaration");
+  });
+});
+
+describe("boost dialog: the currency is the business's, never a USD guess", () => {
+  const field = () => document.body.querySelector<HTMLInputElement>("#boost-currency")!;
+  it("starts from the business currency (the one /me carries)", async () => {
+    h.currency = "GBP";
+    await open();
+    expect(field().value).toBe("GBP");
+  });
+
+  it("★no currency known: the field is EMPTY (not USD) and the boost cannot be created until a currency is picked", async () => {
+    h.currency = null;
+    await open();
+    expect(field().value).toBe("");
+    expect((create() as HTMLButtonElement).disabled).toBe(true);
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      set.call(field(), "aed");
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(field().value).toBe("aed");
+    expect((create() as HTMLButtonElement).disabled).toBe(false);
   });
 });

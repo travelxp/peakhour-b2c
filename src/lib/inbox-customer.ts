@@ -4,6 +4,7 @@ import { maskedPhone } from "@/lib/mask-identifier";
 import { channelOfThreadKey } from "@/lib/inbox-view";
 import { canReply } from "@/lib/wa-inbox-reply";
 import { DELETE_VISITOR_BODY, DELETE_VISITOR_CONFIRM, DELETE_VISITOR_TITLE, DELETE_VISITOR_TOAST } from "@/lib/storefront-handover";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * What the Inbox's customer panel, Suggest a reply and Refresh summary decide, kept apart from the markup so it can be tested without a
@@ -66,7 +67,7 @@ export function creditsLabel(price: number | null | undefined): string | null {
   const n = price as number;
   if (!Number.isFinite(n) || n < 0) return null;
   if (n === 0) return "Free";
-  return `${n.toLocaleString("en-GB")} Peak${n === 1 ? "" : "s"}`;
+  return `${fmtNum(n)} Peak${n === 1 ? "" : "s"}`;
 }
 
 /** "Suggest a reply · 10 Peaks": the price is on the button, before it is pressed. With no price the button says it is not available. */
@@ -91,7 +92,8 @@ export function money(m: { amount: string; currency: string } | null | undefined
   const n = Number(m.amount);
   if (!Number.isFinite(n)) return `${m.amount} ${m.currency}`.trim();
   try {
-    return new Intl.NumberFormat(LOCALE, { style: "currency", currency: m.currency || "USD" }).format(n);
+    // no currency known: a plain number, never another market's money (no "USD" guess, owner 2026-12-22)
+    return m.currency ? fmtNum(n, { style: "currency", currency: m.currency }) : fmtNum(n);
   } catch {
     return `${m.amount} ${m.currency}`.trim();
   }
@@ -152,7 +154,7 @@ export const ORDERS_EMPTY = "No orders yet for this customer.";
 
 /** "7 orders · ₹18,400.50 spent" from Shopify's own figures. */
 export function lifetimeLine(l: NonNullable<NonNullable<CustomerPanelData["orders"]>["lifetime"]>): string {
-  return `${l.orderCount.toLocaleString("en-GB")} order${l.orderCount === 1 ? "" : "s"} · ${money(l.amountSpent)} spent`;
+  return `${fmtNum(l.orderCount)} order${l.orderCount === 1 ? "" : "s"} · ${money(l.amountSpent)} spent`;
 }
 
 /** "Seen first 2 Jan 2026". */

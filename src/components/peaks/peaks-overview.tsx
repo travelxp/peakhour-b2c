@@ -10,8 +10,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useCreditsBalance, useCreditsWindow, spendableCap } from "@/hooks/use-credits";
 import { useTeamClock } from "@/hooks/use-inbox-desk";
 import { basedOn, chartPoints, dateLabel, peaksWindowOf, priorHasRecord, rangeLabel, useDelta, windowPace } from "@/lib/peaks-window";
+import { fmtNum } from "@/lib/number-format";
 
-const fmt = (n: number) => n.toLocaleString("en-US");
+const fmt = (n: number) => fmtNum(n);
 
 const PILLAR_LABEL: Record<string, string> = {
   content: "Content",

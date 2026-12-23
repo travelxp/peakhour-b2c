@@ -6,6 +6,7 @@ import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import type { CreateVersionDto, CreateVersionState } from "@/lib/api/content-create";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
 import { toWallInput, wallOf, wallToInstant } from "@/lib/zoned-time";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * The pure half of the versions on Content > Create (no React, so the rules are tested): which channel the original goes to, when a version is out of date, what
@@ -102,7 +103,7 @@ export function versionProblems(channel: ComposeChannel, v: Pick<PageVersion, "t
     const add = missingHashtags([v.text, ...v.thread].join("\n"), v.hashtags ?? []);
     v.thread.forEach((part, i) => {
       const n = (i === last ? appendTags(part.trim(), add) : part).trim().length;
-      if (n > max) out.push(`Thread part ${i + 1} is ${n.toLocaleString("en-US")} characters. X allows ${max.toLocaleString("en-US")}.`);
+      if (n > max) out.push(`Thread part ${i + 1} is ${fmtNum(n)} characters. X allows ${fmtNum(max)}.`);
     });
   }
   return out;
@@ -247,7 +248,7 @@ export function popFootnote(kind: "sch" | "pub", xPeaks: number | null | undefin
   // ★NEVER "free" for an X post whose price is not known: unreadable and still-loading are said, and the box keeps its button off (`xPriceKnown`)
   if (hasX && xPeaks === null) return `Public ${when}, as written · the X price could not be read`;
   if (hasX && xPeaks === undefined) return `Public ${when}, as written · reading the X price`;
-  const cost = hasX && xPeaks ? `the X post uses ${xPeaks.toLocaleString("en-US")} Peaks, the rest are free` : "free";
+  const cost = hasX && xPeaks ? `the X post uses ${fmtNum(xPeaks)} Peaks, the rest are free` : "free";
   return `Public ${when}, as written · ${cost}`;
 }
 

@@ -33,8 +33,13 @@ import {
   meShouldRetry,
   primeMe,
   removeScopedQueries,
+  applyForeignScopeChange,
+  broadcastScopeChange,
+  listenScopeChange,
 } from "@/lib/auth-session";
 import { Button } from "@/components/ui/button";
+import { DEFAULT_NUMBER_LOCALE, setNumberLocale } from "@/lib/number-format";
+import { numberLocaleForCountry } from "@/lib/locale";
 import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "@/lib/plan-stash";
 
 // Start /me as soon as this chunk is evaluated -- before React hydrates and
@@ -109,6 +114,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [data, me.isPending]
   );
   const isUnreachable = me.isError;
+  // ★Set DURING render, before any child formats a number (an effect would run after the first paint of every figure). See lib/number-format.ts.
+  // person's format, else the business country's locale; a KNOWN country with no listed locale is en-US (the currency never overrides a known country); no country at all: the currency decides (INR gives en-IN)
+  setNumberLocale(
+    data?.user?.preferences?.numberFormat || numberLocaleForCountry(data?.business?.country) || (data?.business?.country ? DEFAULT_NUMBER_LOCALE : undefined),
+    data?.business?.currency,
+  );
 
   // No session (signed out, expired, a 401, a failed refresh that left nothing): no unsaved plan edit may stay for the next person in this tab.
   const noSession = me.isSuccess && me.data === null; // an answer of "signed out", never a failed or pending load (an outage must not wipe the edits)
@@ -121,6 +132,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Errors land in the query state (isUnreachable), never thrown to callers.
     await refetch();
   }, [refetch]);
+  const autoResolveAttempted = useRef(false); // declared before the effects that reset it (react-hooks/immutability)
+  // Another tab switched org/business: drop what this tab cached under the old scope and re-read /me (no re-broadcast: no echo).
+  useEffect(
+    () =>
+      listenScopeChange(() => {
+        void applyForeignScopeChange(queryClient, refetch, () => {
+          autoResolveAttempted.current = false;
+        });
+      }),
+    [queryClient, refetch],
+  );
   const retry = useCallback(() => {
     void refetch();
   }, [refetch]);
@@ -147,7 +169,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // server. switchOrg resets the latch so a freshly-switched org
   // gets a clean attempt; a logout/login cycle remounts the provider,
   // resetting the ref naturally.
-  const autoResolveAttempted = useRef(false);
   useEffect(() => {
     if (autoResolveAttempted.current) return;
     if (state.isLoading || !state.isAuthenticated) return;
@@ -160,6 +181,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await cancelScopedQueries(queryClient);
         if (cancelled) return;
         await apiSwitchBusiness(state.businesses[0]._id);
+        broadcastScopeChange(); // another tab holding the old (no-business) scope must follow
         if (cancelled) return;
         removeScopedQueries(queryClient);
         await refreshUser();
@@ -186,6 +208,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Best-effort — clear local state regardless
     }
+    broadcastScopeChange(); // the other tabs are signed out too (the cookie is shared)
     // Drop the scoped caches and answer "signed out" in the me query itself --
     // clear() would also drop the me query its observer is still holding.
     await queryClient.cancelQueries({ queryKey: ME_KEY });
@@ -238,6 +261,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         await cancelScopedQueries(queryClient);
         await apiSwitchOrg(orgId);
+        broadcastScopeChange(); // right after the server switched: other tabs must not keep acting on the old scope while this one refetches
       } catch (e) {
         abortScopeChange(token); // nothing changed: the person is still where they were
         throw e;
@@ -260,6 +284,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         await cancelScopedQueries(queryClient);
         await apiSwitchBusiness(businessId);
+        broadcastScopeChange();
       } catch (e) {
         abortScopeChange(token);
         throw e;

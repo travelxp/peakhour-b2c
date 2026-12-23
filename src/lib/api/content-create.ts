@@ -85,7 +85,10 @@ export type DraftOpening =
 
 export const contentCreate = {
   /** A draft holding only the original (free), so scheduling or publishing it has a draft to point at. */
-  create: (body: { originalChannel: string; originalText: string; originalHash: string; originalMediaUrls?: string[] }) => api.post<{ id: string; updatedAt: string | null }>("/v1/content/repurposed/create", body),
+  /** `ideaId`: the Plan idea this draft is written for. An idea has ONE open draft: the api answers `existing: true` with that draft's id instead of making a second. */
+  create: (body: { originalChannel: string; originalText: string; originalHash: string; originalMediaUrls?: string[]; ideaId?: string; /** With an idea: a draft of its own, no tie to the idea (the words of a second tab are saved, never thrown away). */ separate?: true }) => api.post<{ id: string; updatedAt: string | null; existing?: true }>("/v1/content/repurposed/create", body),
+  /** The open draft written for this idea, or null: "Write it" opens it instead of starting a second. */
+  forIdea: (ideaId: string) => api.get<{ id: string | null }>(`/v1/content/repurposed/create/idea/${encodeURIComponent(ideaId)}`),
   get: (id: string) => api.get<CreateBatchDto>(`/v1/content/repurposed/${encodeURIComponent(id)}?as=draft`),
   latest: () => api.get<{ draft: { id: string; updatedAt: string | null; versions: number; title: string } | null }>("/v1/content/repurposed/create/latest"),
   /** Every open Create draft of this business, newest first (`mine` narrows to the viewer's own). */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, reviewWords, startedHeadline } from "./plan-started";
+import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, reviewWords, startRunning, startStalled, startedHeadline, mayBeLive, serverTime, startDeadline, START_SLOW_LINE } from "./plan-started";
 import type { PlanChannelResult } from "@/lib/api/campaign-plan";
-import { nextWords } from "./plan-started";
+import { exclusionLines, nextWords } from "./plan-started";
 
 const money = (n: number) => `Rs ${n}`;
 const ch = (o: Partial<PlanChannelResult> & Pick<PlanChannelResult, "channel" | "state">): PlanChannelResult => o;
@@ -132,5 +132,79 @@ describe("fixHref for a connection", () => {
     const href = fixHref("p1", ch({ channel: "meta", state: "needs", fix: { target: "connect" } }));
     expect(href).toBe("/dashboard/integrations");
     expect(href).not.toContain("manage-campaigns");
+  });
+});
+
+describe("exclusionLines", () => {
+  const ex = [{ channel: "meta" as const, state: "applied" as const, message: "2 people who bought in the last 30 days are left out of the ads." }, { channel: "google" as const, state: "not_built" as const, message: "Customer lists for Google are not built yet. People who bought recently are not left out on Google." }];
+  const started = [ch({ channel: "meta", state: "started" })];
+  it("\u2605says each channel's answer in the api's words, keyed by channel, and nothing for a plan with none", () => {
+    const start = { at: "x", outcome: "all_started" as const, channels: started, exclusions: ex };
+    expect(exclusionLines({ start })).toEqual([{ channel: "meta", message: ex[0]!.message }, { channel: "google", message: ex[1]!.message }]);
+    expect(exclusionLines({ start: { ...start, exclusions: undefined } })).toEqual([]);
+    expect(exclusionLines({ start: undefined })).toEqual([]);
+  });
+  it("\u2605a campaign made paused, or one whose rollback failed, may be live: its exclusion line is shown", () => {
+    for (const state of ["created_paused", "rollback_failed"] as const) {
+      expect(exclusionLines({ start: { at: "x", outcome: "partly_started" as never, channels: [ch({ channel: "meta", state })], exclusions: ex } })).toHaveLength(2);
+    }
+  });
+  it("\u2605says nothing unless a channel started: a rollback or nothing-created start leaves exclusions out", () => {
+    expect(exclusionLines({ start: { at: "x", outcome: "rolled_back" as const, channels: [ch({ channel: "meta", state: "rolled_back" })], exclusions: ex } })).toEqual([]);
+    expect(exclusionLines({ start: { at: "x", outcome: "nothing_created" as const, channels: [], exclusions: ex } })).toEqual([]);
+  });
+});
+
+describe("round 9: startRunning is the status, and the server's clock decides taking longer", () => {
+  const T0 = Date.parse("2026-12-22T10:00:00Z");
+  const rec = (outcome: string, at = "2026-12-22T10:00:00Z", deadline?: string, channels: unknown[] = []) => ({ at, outcome, ...(deadline ? { deadline } : {}), channels }) as never;
+  const DEADLINE = "2026-12-22T10:15:00Z";
+  it("★a final status is never running or stalled, whatever the record says", () => {
+    expect(startRunning({ status: "started" })).toBe(false);
+    expect(startRunning({ status: "start_failed" })).toBe(false);
+    expect(startStalled({ status: "started", start: rec("in_progress", undefined, DEADLINE) }, T0 + 99 * 60_000)).toBe(false);
+    expect(startStalled({ status: "start_failed", start: rec("in_progress", undefined, DEADLINE) }, T0 + 99 * 60_000)).toBe(false);
+  });
+  it("★while the status is starting the Start is running whatever the clock says; a draft is not running whatever its record says", () => {
+    expect(startRunning({ status: "starting" })).toBe(true);
+    expect(startRunning({ status: "draft" })).toBe(false);
+  });
+  it("★stalled is the SERVER's deadline: not before it, yes at and after it; a missing or unparseable record counts as stalled", () => {
+    const p = { status: "starting" as const, start: rec("in_progress", undefined, DEADLINE) };
+    expect(startStalled(p, T0 + 14 * 60_000)).toBe(false);
+    expect(startStalled(p, T0 + 15 * 60_000)).toBe(true);
+    expect(startStalled({ status: "starting", start: undefined }, T0)).toBe(true);
+    expect(startStalled({ status: "starting", start: rec("in_progress", "not a date") }, T0)).toBe(true);
+    // an older api sends no deadline: it is the api's quarter of an hour from start.at
+    expect(startDeadline({ start: rec("in_progress") })).toBe(T0 + 15 * 60_000);
+  });
+  it("★serverTime is the server's moment plus what passed here since the read, so a wrong local clock changes nothing", () => {
+    const p = { serverNow: "2026-12-22T10:10:00Z" };
+    // the read arrived at local 5_000_000 and it is now 60 s later: the server's time is 10:11
+    expect(serverTime(p, 5_000_000, 5_060_000)).toBe(Date.parse("2026-12-22T10:11:00Z"));
+    // the same read judged by a clock a day out gives the same answer when the gap is the same
+    expect(serverTime(p, 86_400_000 + 5_000_000, 86_400_000 + 5_060_000)).toBe(Date.parse("2026-12-22T10:11:00Z"));
+    expect(serverTime({}, 1, 77)).toBe(77);
+  });
+  it("an interrupted start is final: not running, and the headline says it was interrupted before the channels", () => {
+    const p = { status: "start_failed" as const, start: { at: "2026-12-22T10:00:00Z", outcome: "interrupted" as const, channels: [{ channel: "meta" as const, state: "created_paused" as const }] } };
+    expect(startRunning(p)).toBe(false);
+    expect(startedHeadline(p, T0 + 99 * 60_000)).toMatch(/^Start was interrupted before it finished\. /);
+  });
+  it("★mayBeLive counts started, created paused and a failed rollback, and nothing else", () => {
+    const m = (state: string) => mayBeLive({ start: { at: "x", outcome: "rolled_back", channels: [{ channel: "meta", state }] } } as never);
+    expect([m("started"), m("created_paused"), m("rollback_failed")]).toEqual([true, true, true]);
+    expect([m("refused"), m("rolled_back"), m("skipped")]).toEqual([false, false, false]);
+    expect(mayBeLive({ start: undefined })).toBe(false);
+  });
+});
+
+describe("round 7: a Start that is running", () => {
+  const T0 = Date.parse("2026-12-22T10:00:00Z");
+  it("★says Starting now BEFORE the empty-channels line (a running start has no channel yet), and past the server's deadline says it is taking longer", () => {
+    const running = { status: "starting" as const, start: { at: "2026-12-22T10:00:00Z", deadline: "2026-12-22T10:15:00Z", outcome: "in_progress" as const, channels: [] } };
+    expect(startedHeadline(running, T0 + 60_000)).toContain("Starting now");
+    expect(startedHeadline(running, T0 + 60_000)).not.toContain("Nothing has been created");
+    expect(startedHeadline(running, T0 + 16 * 60_000)).toBe(START_SLOW_LINE);
   });
 });

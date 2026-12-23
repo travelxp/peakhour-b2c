@@ -9,7 +9,7 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id:
 const insightItems = vi.hoisted(() => ({ current: {} as Record<string, unknown>, failed: false }));
 vi.mock("@/hooks/use-creative-insights", () => ({ useCreativeInsights: () => ({ items: insightItems.current, isError: insightItems.failed, refetch: () => {} }) }));
 
-const { GoalCard, BudgetCard, LandCard, OfferCard, WhereCard, WhoCard, AdsCard, describeSet, placesWords } = await import("./plan-sections");
+const { GoalCard, BudgetCard, LandCard, OfferCard, WhereCard, WhoCard, AdsCard, adPlatformName, describeSet, placesWords } = await import("./plan-sections");
 const { draftPlan } = await import("@/lib/api/campaign-plan");
 
 const plan = draftPlan({ goal: "orders", text: "Sell hampers", budget: 30000 }, { id: "p", now: new Date("2026-12-05T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "connected", linkedin: "connected" } as never });
@@ -90,7 +90,7 @@ describe("Budget card: stock today", () => {
     // the same days with the api saying no is no warning
     const calm = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 4, atRisk: false })])} />);
     expect(warns(calm)).toBe(warns(clean));
-    expect(clean).toContain("pauses this campaign when a product has fewer than 5 days of stock left.");
+    expect(clean).toContain("Peakhour checks stock every day and pauses this campaign when a product has fewer than 5 days of stock left. It pauses; it does not end the campaign, and you can undo it.");
   });
   it("★the goal line names the products from this plan's own stock read; none chosen or a failed read names nothing; the kept answer of a re-read is shown DIMMED and marked, never blanked", () => {
     const g = (c: unknown) => renderToStaticMarkup(<GoalCard plan={{ ...plan, brief: { goal: "orders", text: "" } }} update={() => {}} guard={{ data: undefined, isPending: true, isError: false, refetch: () => {} }} money={money} cover={c as never} />);
@@ -112,17 +112,18 @@ describe("Budget card: stock today", () => {
     expect(h).toContain("your stock");
     expect(h).not.toContain("Today:");
   });
-  it("★round 9 (A6): while the stock is read again the KEPT line stays, dimmed and marked (after save); it is never blanked to Reading", () => {
+  it("★round 9 (A6): while the stock is read again the KEPT line stays, dimmed and marked (reading again); it is never blanked to Reading", () => {
     const h = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 41 })], { isPlaceholderData: true })} />);
     expect(h).toContain("Today: 41 days of A");
-    expect(h).toContain("(after save)");
+    expect(h).toContain("(reading again)");
+    expect(h).not.toContain("(after save)");
     expect(h).toContain("data-stale");
     expect(h).not.toContain("Reading your stock");
   });
   it("★round 9 (A7): the landing page's stock line is dimmed and marked while the stock is read again", () => {
     const h = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} cover={cover([p("A")], { isPlaceholderData: true })} />);
     expect(h).toContain("data-stale");
-    expect(h).toContain("(after save)");
+    expect(h).toContain("(reading again)");
     const fresh = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} cover={cover([p("A")])} />);
     expect(fresh).not.toContain("data-stale");
   });
@@ -278,6 +279,49 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     const h = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={withAud} update={() => {}} facts={facts({ shipBy: null, shipByFailed: false, audiences: [], audiencesFailed: true })} /></QueryClientProvider>);
     expect(h).toContain("the audience sizes");
   });
+  it("★the recent-buyers switch is on by default, names the channels that cannot take a list, and says what turning it off means", () => {
+    const withGoogle = { ...plan, apps: { ...plan.apps, google_search: { ...plan.apps.google_search, on: true } } } as unknown as typeof plan;
+    const on = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={{ ...withGoogle, excludeRecentBuyers: true } as never} update={() => {}} /></QueryClientProvider>);
+    expect(on).toContain("Leave out people who bought in the last 30 days");
+    expect(on).toContain("cannot take a customer list yet");
+    const off = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={{ ...plan, excludeRecentBuyers: false }} update={() => {}} /></QueryClientProvider>);
+    expect(off).toContain("People who bought recently will see these ads too.");
+  });
+  it("\u2605the switch is locked while starting or started, and after a failed start that left a campaign that may be live; a start that made nothing stays free", () => {
+    const html = (p: unknown) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={p as never} update={() => {}} /></QueryClientProvider>);
+    // the switch's OWN disabled attribute, not any disabled thing on the card
+    const switchLocked = (h: string) => /\sdisabled(=|\s|>)/.test(h.match(/<[^>]*role="switch"[^>]*>/)?.[0] ?? "");
+    const started = html({ ...plan, status: "started", start: { at: "x", outcome: "all_started", channels: [{ channel: "meta", state: "started" }] } });
+    expect(started).toContain("Start has already run for this plan.");
+    expect(switchLocked(started)).toBe(true);
+    expect(switchLocked(html({ ...plan, status: "starting" }))).toBe(true);
+    const live = html({ ...plan, status: "start_failed", start: { at: "x", outcome: "rolled_back", channels: [{ channel: "meta", state: "rollback_failed" }] } });
+    expect(switchLocked(live)).toBe(true);
+    const nothing = html({ ...plan, status: "start_failed", start: { at: "x", outcome: "nothing_created", channels: [{ channel: "meta", state: "refused" }] } });
+    expect(switchLocked(nothing)).toBe(false);
+    expect(nothing).not.toContain("Start has already run for this plan.");
+    expect(switchLocked(html(plan))).toBe(false);
+    // ★a start record that says it is still running locks the switch even when the plan's own status has not caught up
+    expect(switchLocked(html({ ...plan, status: "starting", start: { at: "x", outcome: "in_progress", channels: [] } }))).toBe(true);
+  });
+  it("\u2605every Meta app counts as able to take a customer list (the exclusion is an ad-set field, so a Messenger-only plan is covered); a plan with no Meta app says nobody is left out", () => {
+    const html = (p: unknown) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={p as never} update={() => {}} /></QueryClientProvider>);
+    const only = (key: string) => ({ ...plan, excludeRecentBuyers: true, apps: Object.fromEntries(Object.entries(plan.apps).map(([k, v]) => [k, { ...(v as object), on: k === key }])) });
+    expect(html(only("messenger"))).not.toContain("Nobody is left out");
+    expect(html(only("facebook"))).not.toContain("Nobody is left out");
+    expect(html(only("google_search"))).toContain("Nobody is left out");
+    // and a Meta app that is not Instagram or Facebook is not named as one that cannot take a list
+    expect(html({ ...only("instagram"), apps: { ...only("instagram").apps, messenger: { ...(plan.apps.messenger as object), on: true } } })).not.toContain("Messenger cannot");
+  });
+  it("\u2605a plan with no excludeRecentBuyers value reads ON (a new plan's default), a saved false reads off, and with no Meta app on the note says nobody is left out", () => {
+    const html = (p: unknown) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={p as never} update={() => {}} /></QueryClientProvider>);
+    const { excludeRecentBuyers: _gone, ...bare } = { ...plan } as Record<string, unknown>;
+    expect(html(bare)).not.toContain("People who bought recently will see these ads too.");
+    expect(html(bare)).toContain("are left out");
+    expect(html({ ...plan, excludeRecentBuyers: false })).toContain("People who bought recently will see these ads too.");
+    const noMeta = { ...plan, excludeRecentBuyers: true, apps: Object.fromEntries(Object.entries(plan.apps).map(([k, v]) => [k, { ...(v as object), on: k === "google_search" }])) };
+    expect(html(noMeta)).toContain("Nobody is left out: none of this plan&#x27;s channels can take a customer list yet.");
+  });
   it("says every ad link is tagged on the landing card", () => {
     const h = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} />);
     expect(h).toContain("Every ad link is tagged");
@@ -316,6 +360,17 @@ describe("Ad card pill follows the policy check", () => {
     expect(h).toContain("Not checked");
     expect(h).not.toContain(">Approved<");
   });
+  it("★round 10 (A9): a failed read shows ONE error row with Try again, and a pill is Not checked only for an ad with no answer read (a failed background refetch keeps the answer already read)", () => {
+    insightItems.failed = true;
+    insightItems.current = { a: { placements: [], tired: { state: "unknown" } } };
+    const h = render([ad("a", "allow"), ad("b", "allow")]);
+    insightItems.failed = false;
+    insightItems.current = {};
+    expect(h).toContain("Couldn&#x27;t load ad sizes.");
+    expect(h).toContain("Try again");
+    expect(h.split("Not checked").length - 1).toBe(1);
+    expect(h).toContain(">Approved<");
+  });
   it("★round 9 (A10): a place with NO apps field (an older api) is kept; one whose apps hold none that are on is dropped", () => {
     const qc = new QueryClient();
     qc.setQueryData(["growth-creatives", "approved-by-channel"], { creatives: [ad("x", "allow")] });
@@ -325,6 +380,11 @@ describe("Ad card pill follows the policy check", () => {
     insightItems.current = {};
     expect(h).toContain("old place");
     expect(h).not.toContain("other app");
+  });
+  it("★round 10: an unknown ad platform key reads Other ad platform, never the raw key", () => {
+    expect(adPlatformName("pinterest_ads")).toBe("Other ad platform");
+    expect(adPlatformName("tiktok")).toBe("TikTok");
+    expect(adPlatformName("google_ads")).toBe("Google");
   });
   it("★round 9 (A11): a TikTok ad row says TikTok, not X", () => {
     const qc = new QueryClient();

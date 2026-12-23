@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import { ApiError } from "@/lib/api";
 import type { MetaAdAccountsResponse } from "@/lib/api/meta-ads";
 import { adsErrorMessage } from "@/lib/ads-error-message";
@@ -45,11 +46,11 @@ export function metaCurrencyOffsetDecimals(currency?: string): number {
 export function formatMetaMoney(major: number, currency: string | undefined): string {
   const code = currency || "USD";
   try {
-    return new Intl.NumberFormat("en-US", {
+    return fmtNum(major, {
       style: "currency",
       currency: code,
       maximumFractionDigits: metaCurrencyOffsetDecimals(code),
-    }).format(major);
+    });
   } catch {
     return `${code} ${major.toFixed(metaCurrencyOffsetDecimals(code))}`;
   }

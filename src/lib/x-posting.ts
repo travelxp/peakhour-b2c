@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 /**
  * Posting to X, in Peaks (MR-X1): the X card's data and wording.
  *
@@ -32,7 +33,7 @@ export interface XPostQuote {
 /** The scheduler's code for a post held because it has a link while the switch is off. */
 export const X_LINK_HELD_CODE = "validation_x_link_held";
 
-export const peaksWord = (n: number): string => `${n.toLocaleString("en-US")} Peak${n === 1 ? "" : "s"}`;
+export const peaksWord = (n: number): string => `${fmtNum(n)} Peak${n === 1 ? "" : "s"}`;
 
 export const X_POSTING_COPY = {
   title: "Posting to X",
@@ -55,6 +56,11 @@ export function priceLine(p: XPostingPrices): string | null {
   const plain = p.plain === null ? "Posts: price not set." : `Posts: ${peaksWord(p.plain)} each.`;
   const link = p.link === null ? "Posts with a link: price not set." : `Posts with a link: ${peaksWord(p.link)} each.`;
   return `${plain} ${link}`;
+}
+
+/** The X row's price chip: "X posts · 20 Peaks each". Null when the price is not set (the card says so; the row stays quiet rather than inventing one). */
+export function rowPriceLine(p: XPostingPrices): string | null {
+  return p.plain === null ? null : `X posts · ${peaksWord(p.plain)} each`;
 }
 
 /** The one plain sentence in the confirmation, with the price. */

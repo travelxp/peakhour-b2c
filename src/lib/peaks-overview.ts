@@ -4,6 +4,7 @@
  */
 import type { ChargeLine } from "@/lib/charge-record";
 import type { CreditsHistoryDay, MeteredBalance, RateCardUseCase } from "@/hooks/use-credits";
+import { fmtNum } from "@/lib/number-format";
 
 const DAY = 86_400_000;
 
@@ -30,7 +31,7 @@ export function paceOf(b: Pick<MeteredBalance, "used" | "windowStartAt" | "reset
     const daysLeft = perDay > 0 ? Math.floor(b.remaining / perDay) : 0;
     return { line: `At this pace Peaks run out in about ${daysLeft} ${daysLeft === 1 ? "day" : "days"}, before they reset on ${reset}`, tone: "bad" };
   }
-  return { line: `On pace to use ${projected.toLocaleString("en-US")} of ${allowance.toLocaleString("en-US")} by ${reset}`, tone: "good" };
+  return { line: `On pace to use ${fmtNum(projected)} of ${fmtNum(allowance)} by ${reset}`, tone: "good" };
 }
 
 export interface PillarUse {

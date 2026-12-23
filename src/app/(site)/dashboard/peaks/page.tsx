@@ -53,13 +53,14 @@ import { PeaksOverview } from "@/components/peaks/peaks-overview";
 import { LoadingState } from "@/components/console/page-states";
 import { WindowPicker } from "@/components/console/window-picker";
 import { useTeamTimeZone } from "@/hooks/use-inbox-desk";
+import { fmtNum } from "@/lib/number-format";
 
 // ── Formatting helpers ────────────────────────────────────────────────────
 
 function fmtPeaks(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return n.toLocaleString();
+  return fmtNum(n);
 }
 
 /** One formatter for a pack price, so the card and the payment overlay cannot
@@ -73,7 +74,7 @@ function fmtPrice(amount: string, currency: string): string {
   const n = Number(amount);
   if (!Number.isFinite(n)) return `${currency} ${amount}`;
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(n);
+    return fmtNum(n, { style: "currency", currency });
   } catch {
     return `${currency} ${amount}`;
   }
@@ -147,7 +148,7 @@ function BuyPeaks({ noPlan = false, balanceLoading = false, remaining }: { noPla
         const res = await confirmPackPurchase(sessionId);
         if (res.credited) {
           toast.success(
-            res.credits ? `${res.credits.toLocaleString()} Peaks added.` : "Your Peaks have been added.",
+            res.credits ? `${fmtNum(res.credits)} Peaks added.` : "Your Peaks have been added.",
           );
         } else if (res.reason !== "pending") {
           // ★ALLOWLIST, not a denylist. Only "pending" means "this really is
@@ -379,7 +380,7 @@ export default function PeaksPage() {
         description={
           noPlan
             ? "Peaks pay for the work Peakhour does: drafts, replies, images and checks. Your Peaks are available once a subscription is active."
-            : `Peaks pay for the work Peakhour does: drafts, replies, images and checks. ${balance && !balance.unlimited && balance.hardCap > 0 ? `Your subscription adds ${balance.hardCap.toLocaleString("en-US")} each month.` : "Your subscription adds its Peaks each month."}`
+            : `Peaks pay for the work Peakhour does: drafts, replies, images and checks. ${balance && !balance.unlimited && balance.hardCap > 0 ? `Your subscription adds ${fmtNum(balance.hardCap)} each month.` : "Your subscription adds its Peaks each month."}`
         }
         actions={
           <Suspense fallback={null}>
