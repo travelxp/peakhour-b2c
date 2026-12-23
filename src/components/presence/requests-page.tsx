@@ -14,6 +14,7 @@ import { Toolbar } from "@/components/console/toolbar";
 import { PublishingStatus } from "@/components/presence/publishing-status";
 import { PresenceFrame } from "@/components/presence/presence-frame";
 import { ChangeOutcome } from "@/components/presence/edit/change-outcome";
+import { HolidayWhy } from "@/components/presence/holiday-why";
 import { useChangeOutcomes, useEditCapabilities, useKeepNetworkChange, useListingChanges, usePresenceEditMutations, useRequests } from "@/hooks/use-presence-edit";
 import { useListingQuery } from "@/hooks/use-presence-listing";
 import { useLocale } from "@/hooks/use-locale";
@@ -167,6 +168,7 @@ function Body({ scope }: { scope: PresenceScope }) {
                       ))}
                     </TableBody>
                   </Table>
+                  {r.c.field === "specialHours" ? <HolidayWhy changeId={r.c.id} label={label} /> : null}
                   <p className="text-sm text-muted-foreground">{requestRowStatus(groupOf(r), r.c, label)}{r.c.groupReason ? `: ${r.c.groupReason}` : r.st.reason ? `: ${r.st.reason}` : ""}</p>
                   {r.c.mayReverify ? <p className="text-sm text-warning-on-tint">{label} may ask you to verify your listing again after this change.</p> : null}
                   {r.c.notes.map((n, i) => <p key={`${i}:${n}`} className="text-sm text-warning-on-tint">{n}</p>)}
