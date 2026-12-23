@@ -62,6 +62,10 @@ describe("mapNeedsYou", () => {
     expect(r.alsoWaitingReasons.leads).toMatch(/lead source/);
     expect(r.alsoWaitingAtLeast).toEqual({ googleReviews: true });
   });
+  it("carries the queues this person does not look after, and none when the api sent none", () => {
+    expect(mapNeedsYou(wire({ alsoWaitingHidden: ["leads", "inbox"] }), false, NOW).alsoWaitingHidden).toEqual(["leads", "inbox"]);
+    expect(mapNeedsYou(wire(), false, NOW).alsoWaitingHidden).toEqual([]);
+  });
 });
 
 describe("waitingFor", () => {

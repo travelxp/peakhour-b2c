@@ -61,16 +61,22 @@ function syncRefusal(err: unknown): { text: string; reconnect?: boolean } | null
   return null;
 }
 
-/** "Refresh figures now": pulls the campaign's live figures from LinkedIn into Peakhour. Spends nothing, so no confirm; open to every role the api lets read. */
-export function LinkedInSyncButton({ id }: { id: string }) {
+/**
+ * The one LinkedIn "refresh the figures" mutation, with its error handling (reconnect, rate limit, ad account refusals). The header button and the campaign page's "spend not read yet"
+ * Refresh both use it (2026-12-23 review round 16: the page's own copy had none of these answers). A sync that came back with no spend (never read) does not claim it was read.
+ */
+export function useLinkedInSync(id: string, onDone?: () => void) {
   const qc = useQueryClient();
   const sync = useMutation({
     mutationFn: () => linkedInAdsApi.syncCampaign(id),
-    onSuccess: () => {
-      toast.success("Figures refreshed from LinkedIn.");
+    onSuccess: (res) => {
+      // ★A sync that came back with no `lastUpdated` means Peakhour's store of the figures FAILED (2026-12-23 review round 17), never "no spend yet": it says so, with a Retry. The success words need the stamp.
+      if (res?.performance?.lastUpdated) toast.success("Figures refreshed from LinkedIn.");
+      else toast.error("LinkedIn's figures couldn't be saved.", { action: { label: "Retry", onClick: () => sync.mutate() } });
       void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY });
       void qc.invalidateQueries({ queryKey: ["growth-campaign-performance"] });
       void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] });
+      onDone?.();
     },
     onError: (err) => {
       const r = syncRefusal(err);
@@ -81,6 +87,12 @@ export function LinkedInSyncButton({ id }: { id: string }) {
       else toastUnhandledApiError(err, "refresh the figures", "LinkedIn");
     },
   });
+  return sync;
+}
+
+/** "Refresh figures now": pulls the campaign's live figures from LinkedIn into Peakhour. Spends nothing, so no confirm; open to every role the api lets read. */
+export function LinkedInSyncButton({ id }: { id: string }) {
+  const sync = useLinkedInSync(id);
   return (
     <SdkButton className={SMALL_BTN_CLS} disabled={sync.isPending} onClick={() => sync.mutate()}>
       <RefreshCw className={`mr-1.5 size-3.5 ${sync.isPending ? "animate-spin" : ""}`} aria-hidden />
@@ -116,7 +128,7 @@ export function LinkedInStatusActions({ id, name, canSpend }: { id: string; name
   const qc = useQueryClient();
   const { row, account, locked } = useLinkedInRow(id);
   const [asking, setAsking] = React.useState<"start" | "pause" | "archive" | null>(null);
-  const refresh = () => { void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY }); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); };
+  const refresh = () => { void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY }); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); };
   const change = useMutation({
     mutationFn: (next: "active" | "paused" | "archived") => linkedInAdsApi.setStatus(id, next),
     onSuccess: (_d, next) => {

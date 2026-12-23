@@ -26,10 +26,10 @@ Pillar colours: Tailwind utilities `text-pillar-{commerce|content|growth|support
 `BreakdownTable({ caption, columns, rows, rowKey, segs?, seg?, onSeg?, initialSort?, empty? })`. Column: `{ key, header, numeric?, render?, sortValue? }`; numeric columns are right-aligned, tabular and sortable. The seg ("By channel | By post | By kind") is controlled.
 
 ## NeedsYouList and AlsoWaitingLine
-`NeedsYouList({ items: NeedsYouRow[], status?: "ok"|"error"|"loading", onRetry?, title?, summary?, alsoWaiting?, alsoOnly?, emptyText? })`. Row: `{ id, icon?, title, meta?, verb, href? | onAction?, price?, pillar? }` (a `NeedsYouItem` from `useNeedsYou` fits). `pillar` shows a coloured pillar word. Error never says "nothing waiting". `alsoWaiting` adds the uncounted line (`null` counts print "?").
+`NeedsYouList({ items: NeedsYouRow[], status?: "ok"|"error"|"loading", onRetry?, title?, summary?, alsoWaiting?, alsoReasons?, alsoAtLeast?, alsoHidden?, alsoOnly?, emptyText? })`. Row: `{ id, icon?, title, meta?, verb, href? | onAction?, price?, pillar? }` (a `NeedsYouItem` from `useNeedsYou` fits). `pillar` shows a coloured pillar word. Error never says "nothing waiting". `alsoWaiting` adds the uncounted line (`null` counts print "?").
 ```tsx
 const needs = useNeedsYou();
-<NeedsYouList items={needs.byPillar.content} status={needs.status} onRetry={needs.refetch} alsoWaiting={needs.alsoWaiting} alsoOnly={["comments"]} />
+<NeedsYouList items={needs.byPillar.content} status={needs.status} onRetry={needs.refetch} alsoWaiting={needs.alsoWaiting} alsoReasons={needs.alsoWaitingReasons} alsoAtLeast={needs.alsoWaitingAtLeast} alsoHidden={needs.alsoWaitingHidden} alsoOnly={["comments"]} />
 ```
 
 ## WorkLog

@@ -1,5 +1,6 @@
 "use client";
 
+import { refreshAfterPausedMeanwhile } from "@/lib/ad-status-crossed";
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -105,7 +106,7 @@ export function GoogleTargetingSection({ gt, campaignId, adAccountId, canSpend }
   const keywordStatus = useMutation({
     mutationFn: (v: { criterionId: string; status: GoogleKeywordStatus }) => googleAdsApi.setKeywordStatus(campaignId, v.criterionId, v.status),
     onSuccess: (_d, v) => toast.success(v.status === "PAUSED" ? "Keyword paused." : v.status === "ENABLED" ? "Keyword turned on." : "Keyword removed."),
-    onError: (err) => toast.error(googleAdsErrorMessage(err, "Google Ads didn't take that change. Try again in a moment.")),
+    onError: (err) => { refreshAfterPausedMeanwhile(qc, err); toast.error(googleAdsErrorMessage(err, "Google Ads didn't take that change. Try again in a moment.")); },
     // Returned, so the mutation stays pending until the read lands: a removed keyword is not offered again before it drops.
     onSettled: () => { void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); return qc.invalidateQueries({ queryKey: gt.key }); },
   });

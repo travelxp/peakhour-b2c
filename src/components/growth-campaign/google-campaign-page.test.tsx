@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   canSpend: true as boolean | undefined,
   canPause: true as boolean | undefined,
   searchChannel: "SEARCH" as string,
+  statusText: "active" as string,
   getTargeting: vi.fn(),
   setTargeting: vi.fn(),
   setKeywordStatus: vi.fn(),
@@ -29,6 +30,7 @@ const h = vi.hoisted(() => ({
   undo: vi.fn(),
 }));
 
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata", useCampaignZone: () => { const z: string | undefined = "Asia/Kolkata"; return { zone: z, status: z ? "ready" : "loading", retry: () => undefined }; } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (...a: unknown[]) => h.push(...a), replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
 vi.mock("@/providers/auth-provider", () => {
   const v = { business: { _id: "B1" }, org: { _id: "O1" }, orgs: [{ _id: "O1", role: "owner" }] };
@@ -40,7 +42,7 @@ vi.mock("@/hooks/use-channel-settings-spec", () => ({ useChannelSettingsSpec: ()
 vi.mock("./use-campaign-detail", () => ({
   useCampaignDetail: () => ({
     kind: "ready", refetch: () => undefined,
-    detail: { channel: "google", id: "c1", adAccountId: "123", name: "Linen", status: "active", objective: h.searchChannel, currency: "INR", current: { name: "Linen", dailyBudget: 500, bidding: { strategy: "TARGET_CPA", form: "standard", target: 100 } }, ads: [] },
+    detail: { channel: "google", id: "c1", adAccountId: "123", name: "Linen", status: h.statusText, objective: h.searchChannel, currency: "INR", current: { name: "Linen", dailyBudget: 500, bidding: { strategy: "TARGET_CPA", form: "standard", target: 100 } }, ads: [] },
   }),
 }));
 vi.mock("./use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [], ready: true }) }));
@@ -69,7 +71,7 @@ vi.mock("@/lib/api/google-ads", () => ({
 }));
 vi.mock("@/lib/api/campaign-edit", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/campaign-edit")>()),
-  campaignEditApi: { writable: async () => ({ channel: "google", settings: ["name"], editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => h.changes, undo: (...a: unknown[]) => h.undo(...a) },
+  campaignEditApi: { writable: async () => ({ channel: "google", settings: ["name"], editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => ({ entries: h.changes, more: false }), undo: (...a: unknown[]) => h.undo(...a) },
 }));
 
 const { CampaignEditScreen } = await import("./campaign-edit-screen");
@@ -116,7 +118,7 @@ const targeting = {
 
 beforeAll(() => { HTMLElement.prototype.showPopover ??= function () {}; HTMLElement.prototype.hidePopover ??= function () {}; Element.prototype.getAnimations ??= () => []; });
 beforeEach(() => {
-  h.tab = "settings"; h.canSpend = true; h.canPause = true; h.searchChannel = "SEARCH";
+  h.tab = "settings"; h.canSpend = true; h.canPause = true; h.searchChannel = "SEARCH"; h.statusText = "active";
   h.getTargeting.mockReset().mockResolvedValue(targeting);
   h.setTargeting.mockReset().mockResolvedValue({ managedCampaignId: "c1", appliedAt: "x" });
   h.setKeywordStatus.mockReset().mockResolvedValue({});
@@ -277,6 +279,20 @@ describe("Google campaign page: bidding history and ads", () => {
     await flush();
     expect(h.setAdStatus).toHaveBeenCalledWith("c1", "11~5", "PAUSED");
   });
+  it("★★round 16: a pause that crossed the turn-on (409 PAUSED_MEANWHILE) reads the campaign and its Changes again, not only a toast", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.tab = "ads";
+    h.setAdStatus.mockRejectedValueOnce(new ApiError("PAUSED_MEANWHILE", "Paused by a teammate meanwhile.", 409));
+    const seen: string[] = [];
+    const spy = vi.spyOn(QueryClient.prototype, "invalidateQueries").mockImplementation(async (f?: { queryKey?: readonly unknown[] }) => { seen.push(String(f?.queryKey?.[0])); });
+    try {
+      await mount();
+      seen.length = 0;
+      await act(async () => { button(/google pause ad linen shirts/i)!.click(); });
+      await flush();
+      expect(seen).toEqual(expect.arrayContaining(["growth-campaign-detail", "growth-campaign-changes"]));
+    } finally { spy.mockRestore(); }
+  });
   it("turning an ad on needs the owner or an admin; removing asks first", async () => {
     h.tab = "ads"; h.canSpend = false;
     await mount();
@@ -321,6 +337,23 @@ describe("Google campaign page: Changes and remove", () => {
     expect(button(/^undo$/i)).toBeUndefined();
     expect(text()).not.toContain("Not set to Not set");
   });
+  it("★a campaign whose status the channel left empty says Unknown, not nothing", async () => {
+    h.statusText = "";
+    await mount();
+    expect(text()).toContain("Unknown");
+  });
+  it("★an action whose outcome was never confirmed says so; a confirmed one does not", async () => {
+    h.tab = "changes";
+    const row = (id: string, extra: Record<string, unknown>) => ({ id, source: "person", kind: "action", at: "2026-12-14T10:00:00Z", userId: "u", relearn: false, partial: false, undone: false, undoable: false, changes: [{ setting: "keywordStatus", label: "Paused a keyword", to: "PAUSED", ...extra }] });
+    h.changes = [row("a1", { unconfirmed: true })];
+    await mount();
+    expect(text()).toContain("Not confirmed");
+    act(() => root?.unmount());
+    document.body.replaceChildren();
+    h.changes = [row("a2", {})];
+    await mount();
+    expect(text()).not.toContain("Not confirmed");
+  });
   it("★the live targeting is read only while Settings is open, and the account comes from the campaign, not a list read", async () => {
     h.tab = "ads";
     await mount();
@@ -346,10 +379,14 @@ describe("Google campaign page: Changes and remove", () => {
     await act(async () => { go().click(); });
     await flush();
     expect(h.removeCampaign).not.toHaveBeenCalled();
+    const invalidated = vi.spyOn(QueryClient.prototype, "invalidateQueries");
     await type(input(/type linen to confirm/i)!, "Linen");
     await act(async () => { go().click(); });
     await flush();
     expect(h.removeCampaign).toHaveBeenCalledWith("c1", "Linen");
+    // ★The removal is a logged change: its Changes list is invalidated by name.
+    expect(invalidated.mock.calls.some(([f]) => JSON.stringify((f as { queryKey?: unknown } | undefined)?.queryKey) === JSON.stringify(["growth-campaign-changes"]))).toBe(true);
+    invalidated.mockRestore();
     expect(h.removeCampaign.mock.calls[0]![1]).toBe("Linen");
     expect(h.push).toHaveBeenCalledWith("/dashboard/growth/campaigns");
   });
