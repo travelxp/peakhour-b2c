@@ -44,6 +44,7 @@ import {
 import { AgentDial } from "./agent-dial";
 import { ReviewsAutonomyCard } from "./reviews-card";
 import { ReviewAskAutonomyCard } from "./review-ask-card";
+import { HolidayAutonomyCard } from "./holiday-card";
 import { AdsLimitsFields, AgentBudgetField, AssistantBudgetField, GrowthDialControl, ReplyRulesField } from "./limits-panels";
 
 const COMMERCE_AGENT: Record<"pricing" | "merchandising" | "assistant", string> = { pricing: "pricer", merchandising: "merchandiser", assistant: "concierge" };
@@ -487,6 +488,7 @@ export function AutonomyScreen() {
       </AgentCard>
       <ReviewsAutonomyCard />
       <ReviewAskAutonomyCard />
+      <HolidayAutonomyCard />
       <ConfirmAction
         open={restart === "ads"}
         onOpenChange={(o) => { if (!o) setRestart(null); }}

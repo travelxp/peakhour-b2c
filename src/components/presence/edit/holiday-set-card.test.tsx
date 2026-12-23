@@ -21,6 +21,16 @@ const html = () => renderToStaticMarkup(<HolidaySetCard listingId="L1" />);
 
 afterEach(() => { st.caps = "ready"; });
 
+describe("the holiday set card points to Settings > Autonomy for Send by itself", () => {
+  it("says it is set there and is for owners and admins only", () => {
+    st.can = true;
+    st.waiting = { data: [], isPending: false, isError: false, refetch() {} };
+    const h = html();
+    expect(h).toContain("/dashboard/settings/autonomy");
+    expect(h).toContain("is for owners and admins only");
+  });
+});
+
 describe("the holiday set card shows and approves the changes already waiting", () => {
   it("an approver sees every waiting place and one Approve button for all of them", () => {
     st.can = true;
