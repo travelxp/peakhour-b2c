@@ -23,7 +23,7 @@ vi.mock("@/lib/nav-queries", () => ({ integrationsListQuery: () => ({ queryKey: 
 vi.mock("@/lib/linkedin-cache", () => ({ invalidateLinkedInContentQueries: vi.fn() }));
 vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
 vi.mock("@/components/growth/measurement-health-panel", () => ({ MeasurementHealthPanel: ({ compact }: { compact?: boolean }) => <div data-testid="health" data-compact={String(!!compact)} /> }));
-vi.mock("@/components/integrations/x-posting-card", () => ({ XPostingCard: () => <div data-testid="x-posting" /> }));
+vi.mock("@/components/integrations/x-posting-card", () => ({ XPostingCard: () => <div data-testid="x-posting" />, XRowPrice: () => null }));
 vi.mock("@/components/integrations/x-dm-connect", () => ({ XDmConnect: () => <div data-testid="x-dm" /> }));
 vi.mock("@/components/integrations/wordpress-images-card", () => ({ WordPressImagesCard: () => <div data-testid="wp-images" /> }));
 vi.mock("@/components/integrations/wordpress-business-card", () => ({ WordPressBusinessCard: () => <div data-testid="wp-business" /> }));

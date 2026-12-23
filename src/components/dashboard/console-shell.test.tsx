@@ -55,6 +55,23 @@ describe("the sidebar", () => {
     expect(html).not.toContain("Product reviews");
   });
 
+  it("the collapsed Presence pillar carries the waiting change count; unreadable says so with a ?, and a floor reads N+", () => {
+    const keep = { byPillar: needs.byPillar, presenceReadable: (needs as { presenceReadable?: boolean }).presenceReadable };
+    try {
+      needs.byPillar = { ...needs.byPillar, presence: [{ id: "presence:changes", count: 4 }] };
+      expect(nav("/dashboard/overview")).toContain("4 changes to your listing are waiting for your approval");
+      needs.byPillar = { ...needs.byPillar, presence: [{ id: "presence:changes", count: 1000, atLeast: true }] };
+      expect(nav("/dashboard/overview")).toContain("At least 1000 changes to your listing are waiting for your approval");
+      (needs as { presenceReadable?: boolean }).presenceReadable = false;
+      const html = nav("/dashboard/overview");
+      expect(html).toContain("could not be read just now");
+      expect(html).toMatch(/>\?<\/span>/);
+    } finally {
+      needs.byPillar = keep.byPillar;
+      (needs as { presenceReadable?: boolean }).presenceReadable = keep.presenceReadable;
+    }
+  });
+
   it("hides the pillar's own count while it is active, and shows the others", () => {
     const inContent = nav("/dashboard/content");
     // Content (3 drafts + 5 comments = 8) is hidden on Content; its sub-items carry 3 and 5; Inbox shows 4.
