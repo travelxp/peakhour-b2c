@@ -439,6 +439,7 @@ describe("quick actions, greeting, trend", () => {
   it("starts as first steps, then follows the business", () => {
     expect(quickActions({ accountsConnected: false, storeConnected: false })[0]!.title).toBe("Write your first post");
     expect(quickActions({ accountsConnected: true, storeConnected: true })[2]!.title).toBe("Create an offer");
+    expect(quickActions({ accountsConnected: true, storeConnected: true })[2]!.href).toBe("/dashboard/commerce/offers?tab=describe");
     expect(quickActions({ accountsConnected: true, storeConnected: false })[3]!.title).toBe("Add a lead form");
   });
   it("greets by the hour, and welcomes a new business", () => {
