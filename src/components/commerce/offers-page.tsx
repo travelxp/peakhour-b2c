@@ -50,6 +50,13 @@ function HeaderInner() {
 }
 
 /**
+ * ★OF-B 2026-12-23: THE NOTICE MUST NOT SET THE HEADER'S WIDTH. The page header's actions track is `shrink-0` (see PageHeader), so a `basis-full` sentence here sized the whole track to
+ * the sentence on one line ("Everything Peakhour found is already waiting..."), pushed the page wider than the screen and broke the layout. The notice is capped to a readable
+ * measure, wraps, and breaks an unbroken token. A test pins each class.
+ */
+export const IDEAS_NOTICE_CLASS = "basis-full max-w-sm min-w-0 wrap-break-word text-sm";
+
+/**
  * "Get campaign ideas": the price comes from the api (the gate's own rate-card row), and a press asks first because it spends Peaks (E4). No price row means the
  * press is not offered, never "free". An editor, admin or owner may press; the api is the authority and says why in a typed answer, shown here in plain words.
  */
@@ -96,7 +103,7 @@ export function GetCampaignIdeas() {
       </PriceButton>
       {why && !locked && <span id="ideas-why" className="basis-full text-micro text-muted-foreground">{why}</span>}
       {notice && (
-        <p role="status" data-slot="ideas-notice" className="basis-full text-sm" data-tone={notice.tone}>
+        <p role="status" data-slot="ideas-notice" className={IDEAS_NOTICE_CLASS} data-tone={notice.tone}>
           {notice.text}
           {notice.link && (cardShown || !notice.link.href.includes("#offers-engine")) && <> <Link href={notice.link.href} className="underline underline-offset-2">{notice.link.label}</Link></>}
         </p>
