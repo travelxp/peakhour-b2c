@@ -12,8 +12,9 @@ import { nextNow } from "@/lib/whatsapp-people";
 export function useDayNow(timeZone: string | null): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    // No zone named (the business has none and the viewer set none): the browser's own, as the dates are shown in.
-    const zone = timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    // ★NO ZONE NAMED (the business has none, or it is still being read): the day is not tracked. Never the browser's zone and never UTC (owner 2026-12-23): dates show a placeholder meanwhile, so no day change can be seen.
+    if (!timeZone) return;
+    const zone = timeZone;
     const check = () => setNow((prev) => nextNow(prev, Date.now(), zone));
     check();
     const onVisible = () => {

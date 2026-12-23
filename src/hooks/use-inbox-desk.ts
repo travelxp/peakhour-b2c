@@ -19,7 +19,7 @@ const BASE = "/v1/inbox-desk";
 const threadPath = (threadId: string) => `${BASE}/threads/${encodeURIComponent(threadId)}`;
 
 /**
- * The team's clock: the zone every Inbox and Create time is shown in, and whether the answer is in. The business's own zone (the team hours are hours on it), else UTC, said by name.
+ * The team's clock: the zone every Inbox and Create time is shown in, and whether the answer is in. The business's own zone (the team hours are hours on it); with none known, `zone` is only a HELD PLACEHOLDER (UTC) that no screen may read as the business's clock. ★A screen that DRAWS or WRITES a time checks `ready` and `unset` first and shows its reading / Retry / pick-a-zone state instead (the calendar and Create do); the Inbox's day groups below are the one reader of the placeholder, and a business with no zone sees the dashboard-wide "Pick your business time zone" prompt beside them. Never the browser's zone.
  * ★SET DURING RENDER on purpose: it is a derived constant the formatters read, and children of the pane must see the new zone in the same pass that learns it.
  * ★`state` says what is known: "loading" until the settings answered, "failed" when they could not be read (a screen that makes a time out of a typed one must not guess the zone),
  * "no-business" when there is no business to ask about. A zone is only set from an ANSWER, never from "not loaded yet"; a different business drops the held zone first.

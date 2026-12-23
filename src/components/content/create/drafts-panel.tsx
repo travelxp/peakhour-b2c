@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
-import { formatRelativeTime } from "@/lib/locale";
+import { useLocale } from "@/hooks/use-locale";
 import { versionName } from "@/lib/content-create-versions";
 import type { CreateDraftRow } from "@/lib/api/content-create";
 import { cn } from "@/lib/utils";
@@ -42,12 +42,13 @@ export function DeleteBox({ d, onDone, discard: all }: { d: CreateDraftRow; onDo
 
 function Row({ d, onOpen, discard, disabled }: { d: CreateDraftRow; onOpen: (id: string) => void; discard: ReturnType<typeof useDiscardDraft>; disabled: boolean }) {
   const [open, setOpen] = useState(false);
+  const { formatRelativeTime } = useLocale();
   const names = d.channels.map(versionName).join(", ");
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 gap-y-1 py-3 text-sm max-sm:grid-cols-1">
       <span className="min-w-0">
         <span className="block truncate font-semibold">{d.title}</span>
-        <span className="block text-xs text-muted-foreground">{d.updatedAt ? `Saved ${formatRelativeTime(d.updatedAt, null)} · ` : ""}{d.savedBy?.name ?? "Unknown"}{d.mine ? " (you)" : ""}</span>
+        <span className="block text-xs text-muted-foreground">{d.updatedAt ? `Saved ${formatRelativeTime(d.updatedAt)} · ` : ""}{d.savedBy?.name ?? "Unknown"}{d.mine ? " (you)" : ""}</span>
       </span>
       <span className="flex items-center gap-1.5" role="img" aria-label={`Versions for ${names}`} title={names}>
         {d.channels.map((c) => <ChannelLogo key={c} channel={c} size={16} />)}

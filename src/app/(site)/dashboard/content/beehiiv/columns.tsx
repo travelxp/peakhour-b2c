@@ -7,8 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DataTableColumnHeader } from "@/components/molecules/data-table";
 import { SENTIMENT_CONFIG, label } from "@/lib/content-labels";
-import { formatDate } from "@/lib/locale";
-import type { UserPreferences } from "@/lib/auth";
+import { useLocale } from "@/hooks/use-locale";
 import { channelName } from "@/lib/channel-catalogue";
 import { BUCKET_LABEL, STAYS_USEFUL, bucketOf, cannotReadReason } from "@/lib/newsletter-view";
 import { KindSelect, type ContentFormat } from "./_components/kind-select";
@@ -198,7 +197,13 @@ const stop = (e: React.SyntheticEvent) => e.stopPropagation();
  * The columns of the Issues list: Issue, Kind, About, Tone, Stays useful, Ad rating (guess), Sent, Use it on. One more, hidden, holds the group the status tabs filter on.
  * `onReuse` opens the one writing sheet for the row's issue.
  */
-export function getContentColumns(prefs: UserPreferences | null, onReuse: (draftId: string) => void): ColumnDef<Draft, unknown>[] {
+/** The Sent date of a row, in the BUSINESS's zone (never the person's, never India time): "Zone not set" when the business has none. */
+function SentDate({ at }: { at: string | null | undefined }) {
+  const { formatDate } = useLocale();
+  return <span className="whitespace-nowrap text-xs text-muted-foreground">{formatDate(at)}</span>;
+}
+
+export function getContentColumns(onReuse: (draftId: string) => void): ColumnDef<Draft, unknown>[] {
   const inSet = (row: { getValue: (id: string) => unknown }, id: string, value: unknown) => {
     if (!Array.isArray(value) || value.length === 0) return true;
     const rowValue = String(row.getValue(id)).toLowerCase();
@@ -303,7 +308,7 @@ export function getContentColumns(prefs: UserPreferences | null, onReuse: (draft
     {
       accessorKey: "publishedAt",
       header: ({ column }) => <DataTableColumnHeader column={column} title="Sent" />,
-      cell: ({ row }) => <span className="whitespace-nowrap text-xs text-muted-foreground">{formatDate(row.original.publishedAt, prefs)}</span>,
+      cell: ({ row }) => <SentDate at={row.original.publishedAt} />,
     },
     {
       id: "actions",

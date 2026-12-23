@@ -232,10 +232,10 @@ export function priceLine(price: number | null): string | null {
   return price === null ? null : `Each draft costs ${peaksWord(price)}, and only when the draft is written.`;
 }
 
-/** "3 jobs were skipped since Fri, 20 Nov." Names the day as the rest of the page does (`formatDateLabel`), in the viewer's own time zone (`timeZone` is for tests). */
-export function pauseLine(p: Pick<AutoWritePause, "since" | "skipped">, timeZone?: string): string {
+/** "3 jobs were skipped since Fri, 20 Nov." Names the day as the rest of the page does (`formatDateLabel`), in the BUSINESS's time zone. ★With no zone (still being read, unreadable or unset) there is NO day: never the browser's zone and never UTC (owner 2026-12-23). */
+export function pauseLine(p: Pick<AutoWritePause, "since" | "skipped">, timeZone: string | null): string {
   const d = new Date(p.since);
-  const since = Number.isNaN(d.getTime()) ? null : formatDateLabel(d, timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const since = Number.isNaN(d.getTime()) || !timeZone ? null : formatDateLabel(d, timeZone);
   // a count that is missing or not a number is "1 job", never "NaN jobs"
   const n = Number.isFinite(p.skipped) ? Math.max(1, Math.floor(p.skipped)) : 1;
   const jobs = n === 1 ? "1 job was skipped" : `${n} jobs were skipped`;

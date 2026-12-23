@@ -1,5 +1,6 @@
 "use client";
 
+import { useBusinessZoneValue } from "@/providers/business-zone-provider";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
@@ -23,7 +24,6 @@ import {
 } from "@/components/ui/select";
 import type { ContactRegister, MerchantContact } from "@/lib/api/control-plane";
 import {
-  browserTimeZone,
   localeOptions,
   quietHoursPatch,
 } from "@/lib/control-plane";
@@ -76,12 +76,11 @@ export function PreferencesDialog({
   const [quietOn, setQuietOn] = useState(!!contact.quietHours);
   const [start, setStart] = useState(contact.quietHours?.start ?? "22:00");
   const [end, setEnd] = useState(contact.quietHours?.end ?? "07:00");
-  // ★THE BROWSER'S ZONE AS A VISIBLE DEFAULT, not a silent one. The api
-  //  deliberately does not default `tz`, because an Owner in Mumbai setting
-  //  quiet hours for a teammate in London would otherwise set them in the wrong
-  //  day — and pre-filling has the same failure mode unless the value is on
-  //  screen where somebody can correct it.
-  const [tz, setTz] = useState(contact.quietHours?.tz ?? browserTimeZone());
+  // ★THE BUSINESS'S ZONE AS A VISIBLE DEFAULT, never the browser's (owner 2026-12-23). The api deliberately does not default `tz`, because an Owner in Mumbai setting quiet hours for a teammate in London would otherwise
+  //  set them in the wrong day: the box shows the value it is about to send (the business's zone, or empty when there is none) where somebody can correct it.
+  const businessZone = useBusinessZoneValue();
+  const [typedTz, setTz] = useState<string | null>(contact.quietHours?.tz ?? null);
+  const tz = typedTz ?? businessZone ?? "";
   const [error, setError] = useState<string | null>(null);
 
   async function onSave() {

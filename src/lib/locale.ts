@@ -27,6 +27,12 @@ const DATE_FORMAT_LOCALE: Record<DateFormatToken, string> = {
  */
 export const STAFF_TIME_ZONE = "Asia/Kolkata";
 
+/**
+ * ★THESE FORMATTERS ARE `useLocale`'S, NOT A SCREEN'S. Called directly with `null` they answer in IST (`STAFF_TIME_ZONE`), and called with the person's own preferences they answer in whatever old personal zone is saved there:
+ * either one shows the WRONG TIME for every business that is not in India (owner 2026-12-23). A dashboard screen or component reads dates through `useLocale().formatDate / formatDateTime / formatRelativeTime`, which format in the BUSINESS's zone
+ * and answer "Zone not set" when there is none. Only `useLocale` imports this file; `lib/locale-callers.test.ts` fails the build for any other import under the dashboard or `components`. The IST default exists for the CMS,
+ * which has no business and no zone provider, and nothing else.
+ */
 function getSettings(prefs: UserPreferences | null | undefined) {
   return {
     dateFormat: prefs?.dateFormat as DateFormatToken | undefined,

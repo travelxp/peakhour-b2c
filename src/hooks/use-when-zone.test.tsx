@@ -58,6 +58,31 @@ describe("useWhenZone", () => {
     expect(host.textContent).toBe("error");
     act(() => root.unmount());
   });
+  it("★the api answers a failed zone read with an ERROR (503), which is an error with a Retry, never 'unset' (a 200 with no zone)", () => {
+    const refetch = vi.fn();
+    // 503: the query errored and has no data
+    h.zone = { isPending: false, isError: true, refetch, data: undefined };
+    h.org = { isPending: false, data: undefined };
+    const seen: Array<ReturnType<typeof useWhenZoneState>> = [];
+    const Probe = () => {
+      const st = useWhenZoneState();
+      seen.push(st);
+      return <span>{st.status}</span>;
+    };
+    const state = () => seen[seen.length - 1]!;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    act(() => root.render(<Probe />));
+    expect(state()).toMatchObject({ status: "error", zone: null, unset: false });
+    act(() => state().retry());
+    expect(refetch).toHaveBeenCalledTimes(1);
+    // 200 with no zone and no country default is the OTHER state: unset, not an error
+    h.zone = { isPending: false, isError: false, refetch, data: { businessTimeZone: null } };
+    h.org = { isPending: false, data: { address: { country: "US" } } };
+    act(() => root.render(<Probe />));
+    expect(state()).toMatchObject({ status: "ready", zone: null, unset: true });
+    act(() => root.unmount());
+  });
   it("★the ORG read failed (nothing to show) while the business holds no readable zone: an ERROR, never 'unset' (the country that decides the default is unknown)", () => {
     h.zone = { isPending: false, isError: false, refetch: () => undefined, data: { businessTimeZone: null } };
     h.org = { isPending: false, isError: true, data: undefined } as never;

@@ -6,7 +6,7 @@ import { useWhenZoneState, type WhenZoneState, type WhenZoneStatus } from "@/hoo
 
 /**
  * THE BUSINESS ZONE, RESOLVED ONCE for the dashboard (the layout mounts this), so the many components that format dates through `useLocale` each read a context value instead of each opening the zone query
- * and the org read. `undefined` means no provider (a page outside the dashboard): the formatters then use the browser's zone. `null` zone means it is still being worked out, could not be read, or the business has none.
+ * and the org read. `undefined` means no provider (the CMS, a page outside the dashboard): `useLocale` then formats in the STAFF zone (IST), never the browser's. `null` zone means it is still being worked out, could not be read, or the business has none.
  * ★NOTHING WAITS ON IT BUT DATE AND TIME TEXT: children and their own queries mount at once (the page's speed never depends on the zone read); `useLocale` shows a short placeholder where a date goes until the zone is known.
  */
 type ZoneContext = Pick<WhenZoneState, "zone" | "status" | "unset" | "retry">;

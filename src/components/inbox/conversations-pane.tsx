@@ -439,7 +439,7 @@ export function ConversationsPane({
   }, [selected]);
 
   const timeline = useMemo(() => timelineOf(messages ?? [], notes), [messages, notes]);
-  const teamZone = useTeamTimeZone(); // ★every time here is in the business's zone (else India time); also re-groups the days when it changes
+  const teamZone = useTeamTimeZone(); // ★every time here is in the business's zone (a business with none sees the dashboard-wide pick-a-zone prompt, and this is then only the held placeholder, never India time or the browser's); also re-groups the days when it changes
   const days = useMemo(() => groupByDay(timeline, new Date(), teamZone), [timeline, teamZone]);
   // a bubble's key is its place in the whole conversation, not in its day, so a message arriving never re-keys the ones before it
   const lineKeys = useMemo(() => new Map((messages ?? []).map((m, i) => [m, i] as const)), [messages]);

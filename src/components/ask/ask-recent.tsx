@@ -14,7 +14,7 @@ import { LoadingState, ErrorState } from "@/components/console/page-states";
 import { useAskThreads, useDeleteAskThread, useRenameAskThread, type AskThreadSummary } from "@/hooks/use-ask-threads";
 import { useAuth } from "@/providers/auth-provider";
 import { useDebounced } from "@/hooks/use-debounced";
-import { formatDate } from "@/lib/locale";
+import { useLocale } from "@/hooks/use-locale";
 
 const SHOWN = 8;
 
@@ -111,6 +111,7 @@ export function RecentThreads({
   const rename = useRenameAskThread();
   const remove = useDeleteAskThread();
   const { switchBusiness } = useAuth();
+  const { formatDate, formatDateTime } = useLocale(); // the BUSINESS's zone: never the browser's, never India time
   const [open, setOpen] = useState(!collapsible);
   const [showAll, setShowAll] = useState(false);
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
@@ -194,7 +195,7 @@ export function RecentThreads({
                   const biz = t.businessName;
                   const away = !t.isCurrentBusiness;
                   const title = t.title ?? "Untitled conversation";
-                  const when = new Date(t.updatedAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+                  const when = formatDateTime(t.updatedAt);
                   return (
                     <li key={t.threadId} className="flex items-start gap-1 border-t first:border-t-0">
                       <AskButton
@@ -205,7 +206,7 @@ export function RecentThreads({
                         onClick={() => void openThread(t)}
                       >
                         <span className="w-full truncate font-semibold">{title}</span>
-                        <span className="text-micro text-muted-foreground">{formatDate(t.updatedAt, null)}{biz ? ` · ${biz}` : ""}</span>
+                        <span className="text-micro text-muted-foreground">{formatDate(t.updatedAt)}{biz ? ` · ${biz}` : ""}</span>
                         {away && <span className="text-micro font-medium text-primary">Switch to {biz ?? "that business"}</span>}
                       </AskButton>
                       <ThreadMenuLazy

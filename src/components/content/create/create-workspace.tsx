@@ -17,7 +17,7 @@ import { VersionPanel } from "./version-panel";
 import { DraftsPanel } from "./drafts-panel";
 import { useCreateDrafts } from "./use-create-drafts";
 import { WriteFor } from "./write-for";
-import { formatRelativeTime } from "@/lib/locale";
+import { useLocale } from "@/hooks/use-locale";
 import { WhereCard } from "./where-card";
 import { useCreateSession } from "./use-create-session";
 import { CHANNEL_KEYS, type ConnectionState } from "@/lib/channel-connection";
@@ -56,6 +56,7 @@ export function continueWords(title: string | null | undefined): string {
 
 export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel, draftsOpen = false, onDrafts }: { seedText: string; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null; /** The Drafts list is open (`?drafts=1`: the Needs your OK tile links there). */ draftsOpen?: boolean; onDrafts?: (open: boolean) => void }) {
   const s = useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel });
+  const { formatRelativeTime } = useLocale();
   // the count on the Drafts button is the list's own first page (Everyone), the same number Needs your OK's tile shows
   const draftList = useCreateDrafts(false);
   const [active, setActive] = useState<string>("original");
@@ -132,7 +133,7 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
         <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
           Continue{" "}
           <button type="button" className="text-foreground underline underline-offset-4" onClick={() => s.adoptDraft(s.continueDraft!.id)}>“{continueWords(s.continueDraft.title)}”</button>
-          {s.continueDraft.updatedAt ? <>{" "}· saved {formatRelativeTime(s.continueDraft.updatedAt, null)}</> : null}{" "}·{" "}
+          {s.continueDraft.updatedAt ? <>{" "}· saved {formatRelativeTime(s.continueDraft.updatedAt)}</> : null}{" "}·{" "}
           <button type="button" className="text-foreground underline underline-offset-4" onClick={() => onDrafts?.(true)}>All drafts</button>
         </p>
       )}

@@ -46,7 +46,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CalendarView, TimezoneBanner } from "@/components/scheduler";
+import { CalendarView } from "@/components/scheduler";
 import type { ScheduledItemDto } from "@/lib/scheduler/types";
 import { ChannelIconCompact } from "@/components/brand/channel-icon";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -203,7 +203,7 @@ function CalendarPageBody() {
   // resulting queryKey would differ across the boundary, firing
   // two queries.
   // TZONE (A1-6): the calendar days, drags and labels are on the BUSINESS zone, the same clock Create schedules on, never the browser's
-  // ★The days and labels read the held zone (UTC, said by name, until the business's is known); a DRAG writes a time, so it waits for the zone itself (ZoneGateNote says why) and never reschedules under a guess.
+  // ★THE GRID IS DRAWN ONLY ON THE BUSINESS ZONE (owner 2026-12-23): until it is known (reading, unreadable, or the business holds none) the page draws ZoneGateNote (reading / Retry / pick a zone) in its place, never a UTC grid. `tz` below is then only a placeholder no day is drawn from (ZoneGateNote says why) and never reschedules under a guess.
   const zoneState = useBusinessZoneState();
   const tz = zoneState.zone ?? teamTimeZone();
   const [anchor, setAnchor] = useState<Date | null>(null);
@@ -716,7 +716,6 @@ function CalendarPageBody() {
         )}
       </div>
 
-      <TimezoneBanner timezone={tz} storageKey="calendar-tz-banner" />
 
       {/* Filter chips */}
       {(channelChips.length > 1 || statusChips.length > 1) && (
@@ -828,7 +827,7 @@ function CalendarPageBody() {
         <ZoneGateNote zone={zoneState} />
         {staleNote}
         {goneNote}
-        <CalendarView
+        {zoneState.ready ? <CalendarView
           items={data?.items ?? []}
           rangeStart={rangeStart}
           rangeEnd={rangeEnd}
@@ -838,13 +837,13 @@ function CalendarPageBody() {
             setDrawerItemId(item._id);
             setDrawerWindow(windowKey);
           }}
-          {...(zoneState.ready ? { onItemMove } : {})}
-        />
+          onItemMove={onItemMove}
+        /> : null}
         </>
       )}
 
       {/* This week and Gaps: read from the week on screen, so they are shown only for an unfiltered week */}
-      {mode === "week" && data && !channelFilter && !statusFilter ? <WeekCards items={data.items} weekStartLocal={localDay(rangeStart, tz)} tz={tz} /> : null}
+      {zoneState.ready && mode === "week" && data && !channelFilter && !statusFilter ? <WeekCards items={data.items} weekStartLocal={localDay(rangeStart, tz)} tz={tz} /> : null}
 
       {/* Keyboard hint */}
       <div className="text-micro text-muted-foreground">
