@@ -25,7 +25,7 @@ export function tagStatus(state: SignalState | undefined, fired: boolean): { ton
 }
 
 /** Tracking: can Peakhour see what your ads sell? Order attribution, click capture, each channel's tag, the site tags, the measurement checks and the setup cards. */
-export function TrackingView({ window = "28d" }: { window?: TrackingWindow }) {
+export function TrackingView({ window = "30d" }: { window?: TrackingWindow }) {
   const { formatNumber } = useLocale();
   const signals = useSignals();
   const site = useSiteTag();

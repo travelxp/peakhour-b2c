@@ -15,6 +15,7 @@
  */
 
 import * as React from "react";
+import { serverTime, startRunning, startStalled } from "@/lib/plan-started";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ExternalLink, Loader2 } from "lucide-react";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
@@ -325,7 +326,7 @@ export function TableView({ part, name }: { part: TablePart; name: string }) {
 
 const JOB_ID = /^[0-9a-f]{24}$/i;
 
-type ProgressNow = { state: ProgressPart["state"]; percent: number | null; cancelled: boolean; unreadable?: boolean; notStarted?: boolean };
+type ProgressNow = { state: ProgressPart["state"]; percent: number | null; cancelled: boolean; unreadable?: boolean; notStarted?: boolean; /** a Start past the server's cutoff that the api has not finalised: still running, said slowly */ slow?: boolean };
 
 function useProgressState(part: ProgressPart): ProgressNow {
   const job = part.state === "running" ? part.job : undefined;
@@ -334,10 +335,12 @@ function useProgressState(part: ProgressPart): ProgressNow {
     enabled: Boolean(job),
     retry: false,
     // Settled, or the read failed: stop asking (a dead link must not poll forever).
-    refetchInterval: (query) => (query.state.status === "error" || (query.state.data && (query.state.data.state !== "running" || query.state.data.notStarted)) ? false : 3000),
+    refetchInterval: (query) => (query.state.status === "error" || (query.state.data && (query.state.data.state !== "running" || query.state.data.notStarted)) ? false : query.state.data?.slow ? 30_000 : 3000),
     queryFn: async (): Promise<ProgressNow> => {
       if (job?.kind === "plan_start") {
         const { plan } = await planApi.get(job.planId);
+        // ★a Start is running while the plan's status is `starting`, until the api says how it ended: past the server's cutoff the card says "Taking longer" and asks slowly, it never says "Did not finish" before the api does
+        if (startRunning(plan)) return { state: "running", percent: null, cancelled: false, ...(startStalled(plan, serverTime(plan, Date.now(), Date.now())) ? { slow: true } : {}) };
         // A plan that is still a draft was never started (or was put back): that is a state, not progress, so it does not poll.
         if (plan.status === "draft" || plan.status === "saved_paused") return { state: "running", percent: null, cancelled: false, notStarted: true };
         return { state: plan.status === "started" ? "done" : plan.status === "start_failed" ? "failed" : "running", percent: null, cancelled: false };
@@ -361,7 +364,7 @@ export function ProgressView({ part, name, busy = false }: { part: ProgressPart;
   const [problem, setProblem] = React.useState<string | null>(null);
   const route = part.job?.kind === "bg_job" ? jobCancelRoute(part.job.jobId) : null;
   const running = live.state === "running" && !live.notStarted;
-  const words = live.notStarted ? "Not started yet" : live.unreadable ? "Could not check progress just now" : live.cancelled ? "Stopped" : live.state === "done" ? "Done" : live.state === "failed" ? "Did not finish" : "Working on it";
+  const words = live.notStarted ? "Not started yet" : live.unreadable ? "Could not check progress just now" : live.cancelled ? "Stopped" : live.state === "done" ? "Done" : live.state === "failed" ? "Did not finish" : live.slow ? "Taking longer than usual" : "Working on it";
 
   async function stop() {
     if (!route) return;

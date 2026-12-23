@@ -46,7 +46,7 @@ import {
 } from "@/lib/growth-console";
 import type { CampaignGoalKey } from "@/lib/api/growth-v2";
 import { usePlanDrafts, useStartedPlans } from "@/components/growth-campaign/use-plan-drafts";
-import { groupByPlan, type PlanGroup } from "@/lib/campaign-plan-group";
+import { groupByPlan, hasMadeChannel, isListNarrowed, type PlanGroup } from "@/lib/campaign-plan-group";
 import { channelStateWord } from "@/lib/api/campaign-plan";
 import { startedPill } from "@/components/growth-campaign/started-screen";
 import { BilledInLabel } from "./billed-in-label";
@@ -110,8 +110,10 @@ export function CampaignsScreen() {
   // ★A FAILED READ OVERRIDES THE CACHED NUMBER on this page: the strip shows no number, not the last one another visit published.
   const anyReadFailed = q.isError || drafts.isError || meta.failed || outside.failed;
   const started = useStartedPlans();
+  // ★A FILTER, A SEARCH, A MORE-FILTER, AN AD ACCOUNT OR A NON-DEFAULT WINDOW NARROWS THE LIST (round 11): a starting plan's campaigns may only be filtered out, so its header-only group is not drawn then.
+  const narrowed = isListNarrowed({ filter, search, more, account, onDefaultWindow });
   // Campaigns a plan made sit together under the plan; the table keeps every other campaign.
-  const { groups, rest: shown } = useMemo(() => groupByPlan(filtered, started.plans), [filtered, started.plans]);
+  const { groups, rest: shown } = useMemo(() => groupByPlan(filtered, started.plans, { listEmptyStarting: !narrowed }), [filtered, started.plans, narrowed]);
   // The chip counts follow the More filters and the ad account too, so a number is what the chip would list (search is not applied: it is the box above the table).
   const chips = useMemo(() => {
     const platforms = (Object.keys(PLATFORM_APPS) as Array<keyof typeof PLATFORM_APPS>).filter((p) => rows.some((c) => (c.waiting ? c.waiting.channels.includes(p) : c.platform === p)));
@@ -176,7 +178,7 @@ export function CampaignsScreen() {
           {drafts.isError && <p role="status" className="text-sm text-muted-foreground" data-slot="drafts-failed">Your plans waiting for Start could not be read just now, so they may be missing from this list.</p>}
           {meta.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="meta-live-failed">Some Instagram and Facebook ad accounts could not be read just now, so campaigns made in Meta Ads Manager may be missing from this list.</p>}
           {outside.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="x-outside-failed">Some X ad accounts could not be read just now, so campaigns made outside Peakhour may be missing from this list.</p>}
-          <PlanGroups groups={groups} data={data} />
+          <PlanGroups groups={groups} data={data} now={started.clock} />
           <CampaignTable data={data} rows={shown} listed={filtered.length} live={meta.live} liveReady={meta.ready && !meta.failed} businessId={meta.businessId} />
           <div className="grid gap-3.5 lg:grid-cols-2">
             <SpendByChannel data={data} windowWords={gw.words} />
@@ -192,24 +194,24 @@ export function CampaignsScreen() {
 
 /**
  * Campaigns started from a plan, grouped under the plan (phase 4, G8): its name, whether it is fully started, and one line per channel campaign with its own status and spend.
- * A plan with no campaign in the list is not shown. Spend is summed only when every campaign reports it in one currency.
+ * A plan with no campaign in the list is not shown, EXCEPT a `starting` plan while nothing narrows the list: it is a header-only group so a fresh Start is always listed ("No campaign is made yet" when no channel is made, "Its campaigns are not in this list yet" when one is). Spend is summed only when every campaign reports it in one currency.
  */
-export function PlanGroups({ groups, data }: { groups: PlanGroup[]; data: ChannelsResponse }) {
+export function PlanGroups({ groups, data, now }: { groups: PlanGroup[]; data: ChannelsResponse; /** the server's time (`useStartedPlans().clock`) */ now: number }) {
   if (groups.length === 0) return null;
   const planCurrency = moneyCurrency(data.totals.spend, data.pacing.spentThisMonth);
   return (
     <section aria-label="Campaigns started from a plan" className="flex flex-col gap-2" data-slot="plan-groups">
       {groups.map((g) => {
-        const pill = startedPill(g.plan);
+        const pill = startedPill(g.plan, now);
         return (
           <div key={g.plan.id} className="rounded-lg border bg-card" data-plan-id={g.plan.id}>
             <header className="flex flex-wrap items-center gap-2 px-4 py-2.5">
               <h2 className="font-display text-[0.9375rem] font-semibold">{g.plan.name}</h2>
               <StatusPill tone={pill.tone}>{pill.word}</StatusPill>
-              <span className="text-sm text-muted-foreground">{g.items.length} {g.items.length === 1 ? "campaign" : "campaigns"} from one plan{g.spend ? ` · ${formatMoney(g.spend.value, g.spend.currency || planCurrency)} ad spend` : ""}</span>
+              <span className="text-sm text-muted-foreground">{g.items.length === 0 ? (hasMadeChannel(g.plan) ? "Its campaigns are not in this list yet" : "No campaign is made yet") : `${g.items.length} ${g.items.length === 1 ? "campaign" : "campaigns"} from one plan`}{g.spend ? ` · ${formatMoney(g.spend.value, g.spend.currency || planCurrency)} ad spend` : ""}</span>
               <Link className="ml-auto text-sm text-state-info-on-tint hover:underline" href={`${CAMPAIGNS_ROUTE}/${encodeURIComponent(g.plan.id)}/started`}>What Start did</Link>
             </header>
-            <ul className="divide-y border-t">
+            {g.items.length > 0 && <ul className="divide-y border-t">
               {g.items.map(({ channel, row, result }) => (
                 <li key={`${channel}:${row.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm">
                   <span className="inline-flex min-w-40 items-center gap-1.5 whitespace-nowrap"><ChannelLogoStack channels={PLATFORM_APPS[row.platform].logos} size={13} />{PLATFORM_APPS[row.platform].label}</span>
@@ -218,7 +220,7 @@ export function PlanGroups({ groups, data }: { groups: PlanGroup[]; data: Channe
                   <span className="text-muted-foreground" title={channelStateWord(result.state).word}>{figureText(row.spend, (n) => formatMoney(n, moneyCurrency(row.spend) || planCurrency))}</span>
                 </li>
               ))}
-            </ul>
+            </ul>}
           </div>
         );
       })}

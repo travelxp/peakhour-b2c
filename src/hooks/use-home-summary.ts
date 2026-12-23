@@ -61,6 +61,8 @@ export interface ChannelWidget {
   health: ChannelHealth;
   counts: {
     needsApproval: number;
+    /** Posts that failed and wait for a fix: its own figure, never counted as an approval (FIGS A2-22). */
+    needsAction: number;
     scheduled: number;
     needsAttention: number;
     ideas: number;

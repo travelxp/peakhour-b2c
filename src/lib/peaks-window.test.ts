@@ -13,7 +13,7 @@ describe("the Peaks window", () => {
     const now = new Date("2026-12-01T20:30:00Z"); // 02:00 on 2 Dec in Kolkata
     const w = peaksWindowOf(new URLSearchParams(), now, "Asia/Kolkata");
     expect(w.to).toBe("2026-12-02");
-    expect(w.days).toBe(28);
+    expect(w.days).toBe(30);
     expect(peaksWindowOf(new URLSearchParams(), now, "UTC").to).toBe("2026-12-01");
   });
 

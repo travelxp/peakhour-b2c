@@ -20,8 +20,8 @@ import { useAuth } from "@/providers/auth-provider";
 export interface UseWorkLogArgs {
   /** Filter to one pillar. */
   pillar?: Pillar;
-  /** The page window; only `days` is read (a custom range counts back from today, up to 90 days). */
-  window: { days: number };
+  /** The page window: `days` (a custom range counts back from today, up to 90 days) and, when the business zone is known, `from`, the first day, so the api cuts the same days. */
+  window: { days: number; from?: string };
 }
 
 export interface WorkLog {
@@ -87,8 +87,8 @@ export function useWorkLog({ pillar, window }: UseWorkLogArgs): WorkLog {
   const { business } = useAuth();
   const days = Math.min(Math.max(Math.floor(window.days), 1), 90);
   const q = useInfiniteQuery({
-    queryKey: workLogKey(business?._id, pillar, days),
-    queryFn: ({ pageParam }) => getWorkLog({ pillar, days, limit: WORK_LOG_PAGE, ...(pageParam ? { cursor: pageParam } : {}) }),
+    queryKey: [...workLogKey(business?._id, pillar, days), window.from ?? ""],
+    queryFn: ({ pageParam }) => getWorkLog({ pillar, days, ...(window.from ? { from: window.from } : {}), limit: WORK_LOG_PAGE, ...(pageParam ? { cursor: pageParam } : {}) }),
     initialPageParam: "",
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled: Boolean(business?._id),
@@ -121,12 +121,12 @@ export function mapWorkLogSummary(data: WorkLogSummaryWire | WorkLogPageWire | u
 
 const PILLAR_WORD: Record<Pillar, string> = { content: "Content", studio: "Studio", growth: "Growth", commerce: "Commerce", presence: "Presence", inbox: "Inbox", leads: "Leads", website: "Website", account: "Account" };
 
-export const workLogSummaryKey = (businessId: string | undefined, days: number, pillar?: string, author?: string) => ["work-log-summary", businessId ?? "none", days, pillar ?? "all", author ?? "all"] as const;
+export const workLogSummaryKey = (businessId: string | undefined, days: number, pillar?: string, author?: string, from?: string) => ["work-log-summary", businessId ?? "none", days, pillar ?? "all", author ?? "all", from ?? ""] as const;
 
 /** Home's "What Peakhour did": ONE row per verb and pillar over the window ("Published 18 posts on 4 channels"). Activity keeps `useWorkLog`. */
-export function useWorkLogSummary({ window, pillar, author }: { window: { days: number }; pillar?: Pillar; author?: "peakhour" | "all" }): Pick<WorkLog, "rows" | "status" | "note" | "refetch"> & { raw: WorkLogSummaryWire | undefined } {
+export function useWorkLogSummary({ window, pillar, author }: { window: { days: number; from?: string }; pillar?: Pillar; author?: "peakhour" | "all" }): Pick<WorkLog, "rows" | "status" | "note" | "refetch"> & { raw: WorkLogSummaryWire | undefined } {
   const { business } = useAuth();
   const days = Math.min(Math.max(Math.floor(window.days), 1), 90);
-  const q = useQuery({ queryKey: workLogSummaryKey(business?._id, days, pillar, author), queryFn: () => getWorkLogSummary(days, { pillar, author }), enabled: Boolean(business?._id), staleTime: 30_000 });
+  const q = useQuery({ queryKey: workLogSummaryKey(business?._id, days, pillar, author, window.from), queryFn: () => getWorkLogSummary(days, { pillar, author, ...(window.from ? { from: window.from } : {}) }), enabled: Boolean(business?._id), staleTime: 30_000 });
   return { ...mapWorkLogSummary(q.data, q.isError && !q.data), raw: q.data && Array.isArray((q.data as Partial<WorkLogSummaryWire>).rows) ? (q.data as WorkLogSummaryWire) : undefined, refetch: () => void q.refetch() };
 }

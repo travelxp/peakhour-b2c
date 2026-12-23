@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { planEditorHref, validPlanId } from "@/lib/plan-link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Camera } from "lucide-react";
@@ -17,6 +19,7 @@ import {
   useCreateBrief,
   useConnectedChannels,
   useCreative,
+  useDiscardBrief,
   usePatchBrief,
   usePress,
   usePressQuote,
@@ -129,6 +132,10 @@ export function BriefScreen({
   /** `?count=2` (the plan's "Make 2 more versions"): how many previews the plan starts with. Anything but 2, 4 or 6 is the usual 4. */
   const countParam = embedded ? null : params.get("count");
   const savedId = embedded ? null : params.get("c");
+  /** `?plan=<id>` (a Growth plan's "Make 2 more versions"): the plan this is made for, stored on the brief when it is created, and the way back. */
+  const planParam = embedded ? null : params.get("plan");
+  // ★checked ONCE: the body and the way back both use it (an id that is not an id is neither sent nor linked)
+  const planId = validPlanId(planParam);
 
   const availability = useStudioAvailability();
   const { proTools } = useStudioPrefs();
@@ -171,6 +178,9 @@ export function BriefScreen({
   const [releasedOff, setReleasedOff] = useState(false);
 
   const saved = useCreative(savedId ?? undefined);
+  // the way back: this visit's plan, else the plan the saved brief was made for (`brief.planId`), so it survives a reload of `?c=`
+  const backPlanId = planId ?? validPlanId(saved.data?.brief.planId);
+  const discard = useDiscardBrief();
   const create = useCreateBrief();
   const patch = usePatchBrief(creativeId ?? undefined);
   const press = usePress();
@@ -311,6 +321,7 @@ export function BriefScreen({
   const saysSomething = form.productIds.length > 0 || (words ? form.line.trim() : form.scene.trim()) !== "";
   const body: BriefBody = {
     kind: form.kind,
+    ...(planId ? { planId } : {}),
     ...(planIdea ? { ideaId: planIdea.id, ideaKind: PLAN_IDEA_KIND } : idea ? { ideaId: idea.id, ideaKind: idea.kind } : {}),
     productIds: form.productIds,
     line: form.line.trim(),
@@ -392,9 +403,10 @@ export function BriefScreen({
               router.replace(`${pathname}?${next.toString()}`);
             }
           } else {
-            const { kind: _kind, platform: _platform, ...rest } = body;
+            const { kind: _kind, platform: _platform, planId: _planId, ...rest } = body;
             void _kind;
             void _platform;
+            void _planId;
             const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...scratchPatch, ...platformPatch } as BriefPatch);
             setWarnings(r.warnings);
             setServerNoAi(r.brief.noAiPeople);
@@ -450,9 +462,10 @@ export function BriefScreen({
     setSaveFailed(false);
     try {
       if (creativeId) {
-        const { kind: _kind, platform: _platform, ...rest } = body;
+        const { kind: _kind, platform: _platform, planId: _planId, ...rest } = body;
         void _kind;
         void _platform;
+        void _planId; // the plan is linked when the brief is created; a patch never sends it
         const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...scratchPatch, ...platformPatch } as BriefPatch);
         setServerPlatform(r.brief.platform ?? null);
       } else {
@@ -482,6 +495,10 @@ export function BriefScreen({
     setWholeOff(null);
     setRefusal(undefined);
     if (creativeId) {
+      // ★THE OLD BRIEF IS PUT AWAY, so the plan's "Made in Studio" list shows one entry after a switch, not two: only a brief made for THIS plan, still a plan with nothing made from it
+      // (a brief that has moved on is left to the merchant). Through Studio's own delete; a failure leaves it listed, which is true.
+      const old = saved.data;
+      if (planId && (!old || (old.status === "brief" && old.brief.planId === planId))) discard.mutate(creativeId);
       setCreativeId(null);
       setSynced(null);
       setWarnings([]);
@@ -555,6 +572,9 @@ export function BriefScreen({
   return (
     <>
       <div ref={rootRef}>
+      {backPlanId ? (
+        <p className="mb-2 text-sm"><Link className="underline" href={planEditorHref(backPlanId)}>Back to the plan</Link></p>
+      ) : null}
       <BriefView
         status={status}
         ideaGone={ideaGone}

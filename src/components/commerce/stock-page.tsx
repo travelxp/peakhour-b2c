@@ -17,7 +17,7 @@ import { useInventory, useInventoryDiagnosis, type InventoryItem } from "@/hooks
 import { useProposeRestock, useReplenisher, useReplenisherBrief, type PlanVendor, type RestockCandidate } from "@/hooks/use-commerce-replenisher";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
-import { STOCK_EXTRAS, coverWords, filterStock, matchesStockExtra, perDay, stockCounts, type StockExtra, type StockFilter } from "@/lib/commerce-console";
+import { STOCK_EXTRAS, coverWords, filterStock, matchesStockExtra, perDay, soldSummary, stockCounts, type StockExtra, type StockFilter } from "@/lib/commerce-console";
 import { useSaveVendorTerms, useSetStockNotNow, useStockNotNow } from "@/hooks/use-commerce-console";
 import { leadTimeWords, refusalSentence } from "@/lib/api/commerce-console";
 import { Input } from "@/components/ui/input";
@@ -176,6 +176,7 @@ function StockBody() {
               </fieldset>
             }
           />
+          {extra === "not_selling" && items ? <p data-stock-sold-summary className="text-sm text-muted-foreground">{soldSummary(items)}</p> : null}
           {list.length === 0 ? (
             <EmptyState title="No products in this view" text={filter === "at_risk" ? "Nothing is at risk of selling out at the last sales pace." : "Change the filter or the search to see more."} />
           ) : (
