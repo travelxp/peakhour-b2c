@@ -23,7 +23,7 @@ import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourW
 import { rateOf } from "@/lib/commerce-console";
 import { useLocale } from "@/hooks/use-locale";
 import { FunnelCard, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
-import { buttonRowWords, setupBannerSentence, setupRowWords, setupSteps, setupSummary, type CartStatusExtras } from "@/lib/carts-ac";
+import { funnelDays, buttonRowWords, setupBannerSentence, setupRowWords, setupSteps, setupSummary, type CartStatusExtras } from "@/lib/carts-ac";
 
 const DELAYS = [30, 60, 120, 360, 1440];
 /** Quiet hours start (the hour reminders stop) and end (the hour they start again): the choices. The api accepts any whole hours from 8 am to 10 pm with 2 open; a saved value outside these is kept in the list. */
@@ -44,7 +44,8 @@ export function CartsPage() {
 }
 
 function CartsBody() {
-  const q = useWaOverview();
+  // ★ the funnel follows the page's window picker (coordinator 2026-12-23): the api answers for 7, 28 or 90 days
+  const q = useWaOverview(funnelDays(useWindow().days));
   if (q.isPending) return <LoadingState shape="tiles" label="Loading your cart reminders" />;
   if (q.isError || !q.data) return <ErrorState what="your cart reminders" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   if (!q.data.supported) return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
@@ -55,9 +56,9 @@ function CartsBody() {
 export function WinBackView({ data }: { data: WaOverview }) {
   const save = useSaveWaSettings();
   const options = useCartOptions();
-  const overview = useWaOverview();
   const { formatDate, formatDateTime } = useLocale();
   const w = useWindow();
+  const overview = useWaOverview(funnelDays(w.days));
   const c = data.settings.cartRecovery;
   const f = data.settings.frequencyCap;
   const [enabled, setEnabled] = useState(c.enabled);
@@ -291,6 +292,8 @@ function CartTiles({ extras }: { extras: CartStatusExtras }) {
   const prior = d.tiles.prior;
   const vs = d.coverage.prior && !d.partial ? w.compareLabel : "";
   const delta = (a: number, b: number): TileDelta | undefined => tileDeltaOf(a, b, vs);
+  // ★ the funnel tiles' change comes from `funnel.prior` (the same-length window before); absent or null prior = no change figure, never a made-up one
+  const priorDelta = (a: number, b: number | null | undefined): TileDelta | undefined => (typeof b === "number" && w.compare ? tileDeltaOf(a, b, w.compareLabel) : undefined);
   const sale = (t: NonNullable<CartsRead["tiles"]>["current"]) => (t.recoveredByCurrency.length === 1 ? t.recoveredByCurrency[0]! : null);
   const salesNow = sale(cur);
   const salesBefore = sale(prior);
@@ -302,9 +305,9 @@ function CartTiles({ extras }: { extras: CartStatusExtras }) {
       <TileGrid>
         {/* ★ AC (owner 2026-12-23): the first two tiles come from the funnel (every checkout Shopify reports). absent = an older api: they are left out; null = could not be read, said in words, never 0. */}
         {extras.funnel === null && <Tile label="Checkouts left" na="Could not be read" source="every abandoned checkout Shopify reports" />}
-        {extras.funnel && <Tile label="Checkouts left" value={formatNumber(extras.funnel.abandoned)} source="every abandoned checkout Shopify reports" />}
+        {extras.funnel && <Tile label="Checkouts left" value={formatNumber(extras.funnel.abandoned)} delta={priorDelta(extras.funnel.abandoned, extras.funnel.prior?.abandoned)} source="every abandoned checkout Shopify reports" />}
         {extras.funnel === null && <Tile label="Could get a reminder" na="Could not be read" source="had a phone and WhatsApp consent" />}
-        {extras.funnel && <Tile label="Could get a reminder" value={formatNumber(extras.funnel.reminded)} source={`${extras.funnel.abandoned > 0 ? rateOf(extras.funnel.reminded, extras.funnel.abandoned) + " of checkouts · " : ""}had a phone and WhatsApp consent`} />}
+        {extras.funnel && <Tile label="Could get a reminder" value={formatNumber(extras.funnel.reminded)} delta={priorDelta(extras.funnel.reminded, extras.funnel.prior?.reminded)} source={`${extras.funnel.abandoned > 0 ? rateOf(extras.funnel.reminded, extras.funnel.abandoned) + " of checkouts · " : ""}had a phone and WhatsApp consent`} />}
         <Tile label="Orders after a reminder" value={formatNumber(cur.recovered)} delta={recoveredDelta} source={`${rateOf(cur.recovered, cur.reminded)} of reminded · checkout completed after a reminder`} />
         <Tile
           label="Sales after a reminder"

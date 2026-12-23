@@ -16,9 +16,12 @@ export interface Funnel {
   orderedWithoutReminder: number;
   excluded: Partial<Record<FunnelReason, number>>;
   valueLeft: Array<{ currency: string; minor: number }>;
+  /** The same-length window before (for the tiles' change). Absent or null: no change figure is drawn. */
+  prior?: { abandoned: number; reminded: number } | null;
 }
 
-export type ConsentField = "ok" | "refused";
+/** "no_access": Shopify refuses Peakhour customer data at all (protected-customer-data approval or scope), a wider block than "refused" (coordinator 2026-12-23). */
+export type ConsentField = "ok" | "refused" | "no_access";
 
 export interface CartTestStatus {
   lastAt: string;
@@ -45,7 +48,7 @@ export interface CartButtonStatus {
   whatsappReady: boolean;
   /** The storefront embed called the proxy in the last 7 days; null = unknown. */
   embedSeen: boolean | null;
-  counts: { saved: number; ordered: number; newContacts: number; windowDays: number } | null;
+  counts: { saved: number; ordered: number; newContacts: number; windowDays: number; alreadyOptedIn?: number } | null;
 }
 
 /** What the api lanes AC-CONSENT, AC-FUNNEL, AC-TEST, AC-BUTTON add to the cart status. Every one is optional: absent = an older api. */
@@ -56,6 +59,8 @@ export interface CartStatusExtras {
   test?: CartTestStatus | null;
   profilePhoneMask?: string | null;
   shopHandle?: string | null;
+  /** The connected WhatsApp number as it is shown, or null. */
+  whatsappNumber?: string | null;
   cartButton?: CartButtonStatus;
 }
 
@@ -133,10 +138,18 @@ export function setupBannerSentence(steps: SetupStep[], consentField?: ConsentFi
   const open = steps.find((s) => s.state !== "done");
   if (open?.key === "consent") return open.state === "unknown" ? "We could not check whether Shopify has sent any shopper's WhatsApp consent." : "Shopify has not sent us any shopper's WhatsApp consent yet, so first-time shoppers' checkouts can't get a reminder.";
   if (open?.state === "unknown") return `We could not check: ${open.title.charAt(0).toLowerCase()}${open.title.slice(1)}.`;
-  return open ? `Next: ${open.title.charAt(0).toLowerCase()}${open.title.slice(1)}.` : consentField === "refused" ? CONSENT_REFUSED_LINE : "";
+  return open ? `Next: ${open.title.charAt(0).toLowerCase()}${open.title.slice(1)}.` : consentFieldWarning(consentField);
 }
 
 /** Shown on Set up when the api found Shopify refusing to share the WhatsApp consent field with Peakhour (copy decided by the build lane, for review). */
+/** The line for each blocked state, or "" when nothing is wrong or it could not be read (null is never shown as a warning). */
+export function consentFieldWarning(f: ConsentField | null | undefined): string {
+  return f === "refused" ? CONSENT_REFUSED_LINE : f === "no_access" ? CONSENT_NO_ACCESS_LINE : "";
+}
+
+/** Shown on Set up when Shopify gives Peakhour no customer data at all (copy by the build lane, for review). */
+export const CONSENT_NO_ACCESS_LINE = "Shopify is not sharing customer consent with Peakhour, so only shoppers who agreed with Peakhour directly (by sending START, or with the cart button) get reminders.";
+
 export const CONSENT_REFUSED_LINE = "Shopify is not sharing WhatsApp consent with Peakhour yet, so shoppers who agree at checkout may not be able to get a reminder.";
 
 // -- Shopify links ------------------------------------------------------------------------------------------------------------------
@@ -178,7 +191,19 @@ export function testFeeLine(currency: string | null | undefined): string {
 // -- the dry run ---------------------------------------------------------------------------------------------------------------------
 
 /** One row's verdict as "what Peakhour would do" and why, in the drawn words. `fmt` formats a moment in the business's zone. */
-export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTime">, fmt: (iso: string) => string): { what: string; why: string } {
+/** "20 minutes later", "3 hours later", "2 days later": from the checkout being left to it being completed. */
+export function laterWords(fromIso: string, toIso: string): string {
+  const m = Math.round((Date.parse(toIso) - Date.parse(fromIso)) / 60_000);
+  if (!Number.isFinite(m) || m < 0) return "";
+  if (m < 60) return `${m} ${m === 1 ? "minute" : "minutes"} later`;
+  const h = Math.round(m / 60);
+  if (m < 1440) return `${h} ${h === 1 ? "hour" : "hours"} later`;
+  const d = Math.round(m / 1440);
+  return `${d} ${d === 1 ? "day" : "days"} later`;
+}
+
+/** `fmtDate` is the business-zone date ("2 Dec"); `leftAt` dates the "ordered N minutes later" line (coordinator 2026-12-23: `at` = completedAt for ordered, when the STOP was recorded for opted_out). */
+export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTime"> & { leftAt?: string }, fmt: (iso: string) => string, fmtDate: (iso: string) => string = fmt): { what: string; why: string } {
   const when = c.at ? fmt(c.at) : "";
   switch (c.verdict) {
     case "remind_at":
@@ -190,9 +215,9 @@ export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTim
     case "quiet_hours":
       return { what: when ? `Waits until ${when}` : "Waits", why: "quiet hours" };
     case "opted_out":
-      return { what: "Never", why: "shopper sent STOP" };
+      return { what: "Never", why: c.at ? `shopper sent STOP on ${fmtDate(c.at)}` : "shopper sent STOP" };
     case "ordered":
-      return { what: "Nothing to do", why: "ordered" };
+      return { what: "Nothing to do", why: c.at && c.leftAt && laterWords(c.leftAt, c.at) ? `ordered ${laterWords(c.leftAt, c.at)}` : "ordered" };
     case "over_cap":
       return { what: "No reminder", why: "over your message limit" };
     case "too_old":
@@ -214,8 +239,15 @@ export function sampleCartCode(storeName: string | null | undefined): string {
   return `${initials || "AB"}-8K2Q`;
 }
 
-export function embedSeenWords(seen: boolean | null): string {
-  return seen === null ? "Could not check whether the button is on your store." : seen ? "Seen on your store in the last 7 days." : "Not seen on your store yet.";
+/** Under the funnel: saved carts are not Shopify checkouts, so a line, not a bar (coordinator 2026-12-23). Nothing when none or unread. */
+export function buttonSavedLine(b: CartButtonStatus | undefined): string {
+  const n = b?.counts?.saved;
+  return typeof n === "number" && n > 0 ? `Also ${n} ${n === 1 ? "cart" : "carts"} saved on WhatsApp with the button.` : "";
+}
+
+/** The overview read asks the funnel for 7, 28 or 90 days: the nearest to the page's window. */
+export function funnelDays(windowDays: number): 7 | 28 | 90 {
+  return windowDays <= 14 ? 7 : windowDays >= 60 ? 90 : 28;
 }
 
 /** The setup row in Reminder settings: "Setup 3 of 4 done: WhatsApp consent at checkout not seen yet." The first open step, named. */

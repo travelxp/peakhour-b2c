@@ -7,7 +7,7 @@ import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
-import { TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +24,7 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
   const f = extras.funnel;
   const days = f?.windowDays;
   const noConsent = f?.excluded?.not_opted_in ?? 0;
+  const savedLine = buttonSavedLine(extras.cartButton);
   const left = (f?.valueLeft ?? []).map((v) => moneyMinor(v.minor, v.currency, formatNumber)).join(" + ");
   return (
     <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" data-funnel={view.kind}>
@@ -61,6 +62,7 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
               {left && `${left} is still in carts that got no reminder.`}
             </p>
           )}
+          {savedLine && <p className="text-micro text-muted-foreground" data-button-saved>{savedLine}</p>}
         </>
       )}
     </section>
@@ -99,7 +101,7 @@ export function lastTestWords(t: NonNullable<CartStatusExtras["test"]>, formatDa
 /** "What would happen to your last 20 checkouts": read-only, the same gate as the real run. 6 rows first, the rest on request. A failed read says so. */
 export function DryRunCard() {
   const q = useCartDryRun(true);
-  const { formatNumber, formatDateTime } = useLocale();
+  const { formatNumber, formatDateTime, formatDate } = useLocale();
   const [all, setAll] = useState(false);
   return (
     <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" data-dry-run>
@@ -114,7 +116,7 @@ export function DryRunCard() {
       ) : q.data.checkouts.length === 0 ? (
         <p className="text-sm text-muted-foreground">No checkout was left recently.</p>
       ) : (
-        <DryRunTable rows={q.data.checkouts} all={all} onAll={() => setAll(true)} formatNumber={formatNumber} fmt={formatDateTime} />
+        <DryRunTable rows={q.data.checkouts} all={all} onAll={() => setAll(true)} formatNumber={formatNumber} fmt={formatDateTime} fmtDate={(iso) => formatDate(iso, { day: "numeric", month: "short" })} />
       )}
     </section>
   );
@@ -123,7 +125,7 @@ export function DryRunCard() {
 const FIRST = 6;
 
 /** A table on a wide screen, one stacked block per checkout on a phone (the prototype's `.stack`). */
-export function DryRunTable({ rows, all, onAll, formatNumber, fmt }: { rows: DryRunCheckout[]; all: boolean; onAll: () => void; formatNumber: (n: number, o?: Intl.NumberFormatOptions) => string; fmt: (iso: string) => string }) {
+export function DryRunTable({ rows, all, onAll, formatNumber, fmt, fmtDate }: { rows: DryRunCheckout[]; all: boolean; onAll: () => void; formatNumber: (n: number, o?: Intl.NumberFormatOptions) => string; fmt: (iso: string) => string; fmtDate?: (iso: string) => string }) {
   const shown = all ? rows : rows.slice(0, FIRST);
   return (
     <>
@@ -139,7 +141,7 @@ export function DryRunTable({ rows, all, onAll, formatNumber, fmt }: { rows: Dry
         </thead>
         <tbody>
           {shown.map((c, i) => {
-            const w = dryRunWords(c, fmt);
+            const w = dryRunWords(c, fmt, fmtDate);
             return (
               <tr key={`${c.leftAt}-${i}`} className="border-b last:border-0 max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:py-2">
                 <td className="py-1.5 pr-3 max-sm:py-0">{fmt(c.leftAt)}</td>

@@ -16,7 +16,7 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
 }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: { name: "Table Story", currency: "INR" } }) }));
 vi.mock("@/hooks/use-locale", () => ({
-  useLocale: () => ({ formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-US", o).format(n), formatDateTime: (d: string | Date) => String(d) }),
+  useLocale: () => ({ formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-US", o).format(n), formatDateTime: (d: string | Date) => String(d), formatDate: (d: string) => `D(${d})`, formatRelativeTime: () => "2 minutes ago" }),
 }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
@@ -59,6 +59,21 @@ describe("FunnelCard", () => {
   });
 });
 
+describe("coordinator decisions 2026-12-23", () => {
+  it("the funnel saved-carts line shows only when carts were saved with the button", () => {
+    const b = (saved: number | null) => ({ enabled: true, whatsappReady: true, embedSeen: true, counts: saved === null ? null : { saved, ordered: 0, newContacts: 0, windowDays: 28 } });
+    expect(renderToStaticMarkup(<FunnelCard extras={{ funnel, cartButton: b(12) }} remindersOn onRetry={() => {}} />)).toContain("Also 12 carts saved on WhatsApp with the button.");
+    expect(renderToStaticMarkup(<FunnelCard extras={{ funnel, cartButton: b(0) }} remindersOn onRetry={() => {}} />)).not.toContain("saved on WhatsApp");
+    expect(renderToStaticMarkup(<FunnelCard extras={{ funnel, cartButton: b(null) }} remindersOn onRetry={() => {}} />)).not.toContain("saved on WhatsApp");
+  });
+  it("setup shows the connected number, Approved with no date, and the check time as relative words", () => {
+    const out = renderToStaticMarkup(<SetupView data={data({ whatsappNumber: "+91 98470 12345" })} checkedAt={1} onRecheck={() => {}} />);
+    expect(out).toContain("Reminders go from your own number: +91 98470 12345.");
+    expect(out).toContain("Approved. Peakhour wrote it");
+    expect(out).toContain("Steps checked 2 minutes ago");
+  });
+});
+
 describe("SetupView", () => {
   const optIn = (v: CartStatusExtras["shopifyOptIn"]) => renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: v, shopHandle: "table-story", test: null })} onRecheck={() => {}} />);
   it("step 3: Not seen yet for false, Done when seen, Could not check for null (never Done, never Not seen)", () => {
@@ -78,6 +93,10 @@ describe("SetupView", () => {
   it("warns when Shopify refuses to share the consent field", () => {
     expect(renderToStaticMarkup(<SetupView data={data({ shopifyConsentField: "refused" })} onRecheck={() => {}} />)).toContain("data-consent-refused");
     expect(renderToStaticMarkup(<SetupView data={data({ shopifyConsentField: "ok" })} onRecheck={() => {}} />)).not.toContain("data-consent-refused");
+    expect(renderToStaticMarkup(<SetupView data={data({ shopifyConsentField: null })} onRecheck={() => {}} />)).not.toContain("data-consent-refused");
+    const na = renderToStaticMarkup(<SetupView data={data({ shopifyConsentField: "no_access" })} onRecheck={() => {}} />);
+    expect(na).toContain("only shoppers who agreed with Peakhour directly");
+    expect(na).toContain("data-consent-field=\"no_access\"");
   });
   it("older api: the steps it cannot answer are not drawn", () => {
     const out = renderToStaticMarkup(<SetupView data={data({})} onRecheck={() => {}} />);
@@ -104,18 +123,18 @@ describe("ButtonView", () => {
     expect(out).not.toContain("cb-enabled");
   });
   it("draws the preview from the store's name and sample items, tiles from the counts, and the theme editor link", () => {
-    const out = btn({ enabled: true, whatsappReady: true, embedSeen: true, counts: { saved: 64, ordered: 23, newContacts: 58, windowDays: 28 } });
+    const out = btn({ enabled: true, whatsappReady: true, embedSeen: true, counts: { saved: 64, ordered: 23, newContacts: 58, windowDays: 28, alreadyOptedIn: 6 } });
     expect(out).toContain("Hi Table Story, please send my cart here.");
     expect(out).toContain("(cart TS-8K2Q)");
     expect(out).toContain("last 28 days");
     expect(out).toContain(">64<");
     expect(out).toContain("themes/current/editor");
-    expect(out).toContain("Seen on your store in the last 7 days.");
+    expect(out).not.toContain("Seen on your store");
+    expect(out).toContain("had agreed before");
   });
   it("null counts: could not be read with Try again, never 0 tiles", () => {
     const out = btn({ enabled: false, whatsappReady: true, embedSeen: null, counts: null });
     expect(out).toContain("Try again");
     expect(out).not.toContain("Carts saved on WhatsApp");
-    expect(out).toContain("Could not check whether the button is on your store.");
   });
 });

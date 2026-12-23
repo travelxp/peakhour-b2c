@@ -3,6 +3,8 @@ import {
   CONSENT_STEP_WORDS,
   FUNNEL_ORDER,
   buttonRowWords,
+  buttonSavedLine,
+  funnelDays,
   consentStepState,
   dryRunWords,
   funnelView,
@@ -122,5 +124,27 @@ describe("button words", () => {
   it("the sample cart code is never a real one", () => {
     expect(sampleCartCode("Table Story")).toBe("TS-8K2Q");
     expect(sampleCartCode(null)).toBe("AB-8K2Q");
+  });
+});
+
+describe("coordinator decisions 2026-12-23", () => {
+  const fmt = (iso: string) => `T(${iso})`;
+  const fmtDate = (iso: string) => `D(${iso})`;
+  it("ordered says how long after the checkout was left; opted_out names the STOP date", () => {
+    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T10:20:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered 20 minutes later");
+    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T13:00:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered 3 hours later");
+    expect(dryRunWords({ verdict: "ordered", at: null, leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered");
+    expect(dryRunWords({ verdict: "opted_out", at: "S", firstTime: null }, fmt, fmtDate).why).toBe("shopper sent STOP on D(S)");
+    expect(dryRunWords({ verdict: "opted_out", at: null, firstTime: null }, fmt, fmtDate).why).toBe("shopper sent STOP");
+  });
+  it("the funnel asks for the nearest of 7, 28, 90 days", () => {
+    expect([7, 30, 28, 90, 14, 60].map(funnelDays)).toEqual([7, 28, 28, 90, 7, 90]);
+  });
+  it("the saved-carts line needs a count above zero", () => {
+    const b = (counts: { saved: number } | null) => ({ enabled: true, whatsappReady: true, embedSeen: null, counts: counts && { ...counts, ordered: 0, newContacts: 0, windowDays: 28 } });
+    expect(buttonSavedLine(b({ saved: 1 }))).toBe("Also 1 cart saved on WhatsApp with the button.");
+    expect(buttonSavedLine(b({ saved: 0 }))).toBe("");
+    expect(buttonSavedLine(b(null))).toBe("");
+    expect(buttonSavedLine(undefined)).toBe("");
   });
 });

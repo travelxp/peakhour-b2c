@@ -14,7 +14,7 @@ import { DryRunCard, TestSender, lastTestWords } from "@/components/commerce/car
 import { CartMessagePreview } from "@/components/commerce/carts-list";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
-import { CONSENT_REFUSED_LINE, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
+import { consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
 import type { WaOverview } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +47,7 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
   const steps = setupSteps({ ready: r.ready, shopifyOptIn: r.shopifyOptIn, test: r.test });
   const sum = setupSummary(steps);
   const links = shopifyLinks(r.shopHandle);
-  const { formatDateTime } = useLocale();
+  const { formatDateTime, formatRelativeTime } = useLocale();
   const stateOf = (k: SetupStep["key"]) => steps.find((s) => s.key === k)?.state;
   const sentence = setupBannerSentence(steps, r.shopifyConsentField);
   return (
@@ -56,18 +56,18 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
         <span><b>{sum.complete ? `All ${sum.total} done.` : `${sum.done} of ${sum.total} done.`}</b> {sum.complete ? "" : sentence}</span>
         {checkedAt ? (
           <span className="flex items-center gap-2 text-micro text-muted-foreground">
-            Steps checked {formatDateTime(new Date(checkedAt))}
+            Steps checked {formatRelativeTime(new Date(checkedAt))}
             <Button type="button" variant="outline" size="sm" disabled={rechecking} onClick={onRecheck}>{rechecking ? "Checking…" : "Check again"}</Button>
           </span>
         ) : null}
       </div>
-      {r.shopifyConsentField === "refused" && (
-        <p role="alert" data-consent-refused className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">{CONSENT_REFUSED_LINE}</p>
+      {consentFieldWarning(r.shopifyConsentField) && (
+        <p role="alert" data-consent-refused data-consent-field={r.shopifyConsentField} className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">{consentFieldWarning(r.shopifyConsentField)}</p>
       )}
       <section className="rounded-lg border bg-card px-4 py-1">
         <ol className="m-0 list-none p-0">
-          <Row n={1} state={stateOf("whatsapp")} title="Connect WhatsApp" body="Reminders go from your own WhatsApp number." />
-          <Row n={2} state={stateOf("template")} title="Reminder message approved by Meta" body="Peakhour wrote it; Meta must approve it before anything is sent." />
+          <Row n={1} state={stateOf("whatsapp")} title="Connect WhatsApp" body={r.whatsappNumber ? `Reminders go from your own number: ${r.whatsappNumber}.` : "Reminders go from your own WhatsApp number."} />
+          <Row n={2} state={stateOf("template")} title="Reminder message approved by Meta" body={`${stateOf("template") === "done" ? "Approved. " : ""}Peakhour wrote it; Meta must approve it before anything is sent.`} />
           {r.shopifyOptIn !== undefined && (
             <Row
               n={3}

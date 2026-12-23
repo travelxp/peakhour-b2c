@@ -9,7 +9,7 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { useLocale } from "@/hooks/use-locale";
-import { embedSeenWords, sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
+import { sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
 import { moneyMinor, type WaOverview } from "@/lib/wa-marketing";
 
 /**
@@ -72,7 +72,6 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
           <dd>
             <span>Online Store › Themes › Customize › App embeds › Peakhour cart button</span>
             {links && <> <a className="underline" href={links.embeds} target="_blank" rel="noreferrer">Open theme editor ↗</a></>}
-            <span className="block text-micro text-muted-foreground" data-embed-seen>{embedSeenWords(b.embedSeen)}</span>
           </dd>
         </dl>
         <p className="text-micro text-muted-foreground">Free. Peakhour&apos;s reply goes inside WhatsApp&apos;s 24-hour window after the shopper writes, so Meta does not charge for it. No Peaks are used.</p>
@@ -102,7 +101,7 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
         <TileGrid>
           <Tile label="Carts saved on WhatsApp" value={formatNumber(c.saved)} source={`last ${c.windowDays} days`} />
           <Tile label="Ordered after saving" value={formatNumber(c.ordered)} source="within 7 days" />
-          <Tile label="New WhatsApp contacts" value={formatNumber(c.newContacts)} />
+          <Tile label="New WhatsApp contacts" value={formatNumber(c.newContacts)} source={typeof c.alreadyOptedIn === "number" ? `${formatNumber(c.alreadyOptedIn)} had agreed before` : undefined} />
         </TileGrid>
       )}
     </div>

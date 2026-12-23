@@ -22,9 +22,10 @@ function useScope() {
   return { store, enabled: isAuthenticated && !!org?._id && !!business?._id, key: [org?._id ?? null, business?._id ?? null, store.merchantId ?? null] as const };
 }
 
-export function useWaOverview() {
+/** `days` (7, 28 or 90) is the funnel's window; left out, the api answers 28. */
+export function useWaOverview(days?: 7 | 28 | 90) {
   const { store, enabled, key } = useScope();
-  return useQuery<WaOverview>({ queryKey: [WA_KEY, "overview", ...key], queryFn: () => api.get<WaOverview>(store.path(`${BASE}/overview`)), enabled, retry: false });
+  return useQuery<WaOverview>({ queryKey: [WA_KEY, "overview", ...key, days ?? null], queryFn: () => api.get<WaOverview>(store.path(`${BASE}/overview${days ? `?days=${days}` : ""}`)), enabled, retry: false });
 }
 
 /** CM-CARTS: the store's carts, one row each, newest first; "Show more" asks for the next page with the cursor the api gave. */
