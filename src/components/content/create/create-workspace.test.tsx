@@ -1909,4 +1909,71 @@ describe("★REPLOAD: a held draft that is not read yet holds every action (2026
     await settle();
     expect(box.s!.loading).toBe(false);
   });
+
+  // ★2026-12-23 REPLOAD gap: a draft with no saved time spun forever ("Loading Create", no error, no Retry)
+  const noTime = (id: string) => ({ ...draft(id), create: { ...draft(id).create!, updatedAt: null } });
+
+  it("a read whose create.updatedAt is null shows the load error with Retry (never a spinner), and Retry with a good read lets Write through", async () => {
+    await open(null);
+    h.get.mockResolvedValue(noTime("d9"));
+    await act(async () => box.s!.adoptDraft("d9"));
+    await show("d9");
+    expect(box.s!.loadError?.message).toBe("This draft could not be opened. Try again.");
+    expect(box.s!.loading).toBe(false);
+    await act(async () => { expect(await box.s!.write(["x"], tokens, "add")).toEqual([]); });
+    expect(h.repurpose).not.toHaveBeenCalled();
+    expect(h.save).not.toHaveBeenCalled();
+    h.get.mockResolvedValue(draft("d9"));
+    await act(async () => box.s!.loadError!.retry());
+    await settle();
+    expect(box.s!.loadError).toBeNull();
+    expect(box.s!.loading).toBe(false);
+    await writeInto("d9");
+  });
+
+  it("a create that answers updatedAt null, then a good get: the press carries on with the time the get gave", async () => {
+    await open(null);
+    await act(async () => box.s!.setText(TEXT));
+    await settle();
+    h.create.mockResolvedValue({ id: "n1", updatedAt: null });
+    h.get.mockResolvedValue(draft("n1"));
+    h.repurpose.mockResolvedValue({ ...written, socialPostId: "n1" });
+    await act(async () => { await box.s!.write(["x"], tokens, "add"); });
+    expect(h.get).toHaveBeenCalledWith("n1");
+    expect(h.save).toHaveBeenCalledWith("n1", expect.objectContaining({ updatedAt: T0 }));
+    expect(h.repurpose).toHaveBeenCalled();
+  });
+
+  it("a create that answers updatedAt null, then a get that is null too: the press is refused with a message and NOTHING is sent", async () => {
+    await open(null);
+    await act(async () => box.s!.setText(TEXT));
+    await settle();
+    h.create.mockResolvedValue({ id: "n1", updatedAt: null });
+    h.get.mockResolvedValue(noTime("n1"));
+    let out: string[] = ["unset"];
+    await act(async () => { out = await box.s!.write(["x"], tokens, "add"); });
+    expect(out).toEqual([]);
+    expect(h.get).toHaveBeenCalledTimes(1);
+    expect(h.save).not.toHaveBeenCalled();
+    expect(h.repurpose).not.toHaveBeenCalled();
+    expect(h.toastError).toHaveBeenCalledWith(expect.stringContaining("nothing was sent"));
+    expect(box.s!.batchId).toBeNull();
+  });
+
+  it("a refetch or a save that answers a null time keeps the time already held (the draft is not held for ever)", async () => {
+    h.get.mockResolvedValueOnce(draft("b1"));
+    await open("b1");
+    expect(box.s!.loading).toBe(false);
+    h.save.mockResolvedValue({ id: "b1", edited: [], updatedAt: null });
+    h.get.mockResolvedValue(noTime("b1"));
+    h.repurpose.mockResolvedValue({ ...written, socialPostId: "b1" });
+    await act(async () => { await box.s!.write(["x"], tokens, "add"); });
+    await settle();
+    expect(box.s!.loading).toBe(false);
+    expect(box.s!.loadError).toBeNull();
+    h.repurpose.mockClear();
+    await act(async () => { await box.s!.write(["x"], tokens, "add"); });
+    expect(h.save).toHaveBeenLastCalledWith("b1", expect.objectContaining({ updatedAt: T0 }));
+    expect(loadingToast()).toBe(false);
+  });
 });

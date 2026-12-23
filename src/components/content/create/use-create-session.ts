@@ -326,6 +326,13 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   }, [orig, versions, bestFor]);
 
   useEffect(() => {
+    // ★2026-12-23 REPLOAD gap: a draft with no saved time spun forever. Its first read had `updatedAt: null` (the load error with Retry is shown), and a Retry that now carries a time must give the draft that time:
+    // the draft is already taken in (hydratedFor), so the read below would be skipped and the time never set.
+    if (zoneReady && batchQuery.data && batchQuery.data.id === hydratedFor.current && batchQuery.data.id !== left && !loadedAt.current && batchQuery.data.create?.updatedAt) {
+      loadedAt.current = batchQuery.data.create.updatedAt;
+      bump();
+      return;
+    }
     if (!zoneReady || !batchQuery.data || batchQuery.data.id === left || hydratedFor.current === batchQuery.data.id) return;
     // this page wrote the batch itself (the address only caught up): what is on screen is newer than the read
     const onScreen = !!orig && batchId === batchQuery.data.id;
@@ -596,7 +603,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     try {
       const r = await contentCreate.save(id, body);
       if (batchRef.current !== id) return false;
-      loadedAt.current = r.updatedAt;
+      // ★2026-12-23 REPLOAD gap: a null time is never taken in (it would hold the draft for ever); the time already held stands, and a save against an older time is refused as CHANGED, never lost
+      if (r.updatedAt) loadedAt.current = r.updatedAt;
       // a saved draft changes the list (its first line, its time, its count) and "continue your draft"
       invalidateCreateLists(qc);
       const same = (a: string[] | null, b: string[] | null) => JSON.stringify(a) === JSON.stringify(b);
@@ -657,6 +665,23 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
    * The draft this press belongs to, made when there is none: scheduling or publishing the original (or saving a draft) needs a batch to point at, and a press writes INTO it. Free: nothing
    * is written by a model. Null (and the reason shown) when it could not be made; nothing is sent after that.
    */
+  /**
+   * ★2026-12-23 REPLOAD gap: a draft with no saved time spun forever. The api answers `updatedAt: null` for a row whose stored time is not a date. A made draft with no time is read ONCE for it;
+   * still none means nothing can be saved against it, so nothing is sent (the draft the api made keeps the text, and the migration 8230 backfill gives such a row its time).
+   */
+  async function timeOfMade(id: string, given: string | null): Promise<string | null> {
+    if (given) return given;
+    try {
+      return (await contentCreate.get(id)).create?.updatedAt ?? null;
+    } catch {
+      return null;
+    }
+  }
+  function noTime(): null {
+    toast.error("The draft could not be started. Try again. Your text is still here, and nothing was sent.");
+    return null;
+  }
+
   async function ensureBatch(address = true): Promise<string | null> {
     if (batchRef.current) return batchRef.current;
     const o = live.current.orig;
@@ -673,12 +698,18 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         const own = await contentCreate.create({ originalChannel: o.platform, originalText: t.trim(), originalHash: originalHash(t), ...(o.mediaUrls.length > 0 ? { originalMediaUrls: o.mediaUrls } : {}), ...(ideaId ? { ideaId, separate: true as const } : {}) });
         if (epoch.current !== ep) return null;
         toast.info("This idea already had a draft, so your words were saved as a separate draft.");
-        loadedAt.current = own.updatedAt;
+        const ownAt = await timeOfMade(own.id, own.updatedAt);
+        if (epoch.current !== ep) return null;
+        if (!ownAt) return noTime();
+        loadedAt.current = ownAt;
         adoptBatch(own.id, address);
         invalidateCreateLists(qc);
         return own.id;
       }
-      loadedAt.current = r.updatedAt;
+      const madeAt = await timeOfMade(r.id, r.updatedAt);
+      if (epoch.current !== ep) return null;
+      if (!madeAt) return noTime();
+      loadedAt.current = madeAt;
       adoptBatch(r.id, address);
       invalidateCreateLists(qc);
       return r.id;
@@ -701,7 +732,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     if (batchRef.current !== id) return null;
     qc.setQueryData(["content-create-batch", batchBiz, id], dto);
     if (!dto.create) return dto;
-    loadedAt.current = dto.create.updatedAt;
+    // ★2026-12-23 REPLOAD gap: a null time is never taken in (the time held stands; a save against it that is older is refused as CHANGED, never lost)
+    if (dto.create.updatedAt) loadedAt.current = dto.create.updatedAt;
     const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions], zoneRef.current, bestFor);
     const serverOrig = mapped.find((v) => v.original) ?? null;
     setVersions((cur) =>
@@ -1180,7 +1212,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   // the actions read this ref (their closures are older than the render that finished loading)
   loadingRef.current = loadingNow;
   const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, title: latest.data.draft.title, updatedAt: latest.data.draft.updatedAt } : null;
-  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && hydratedFor.current !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : null;
+  // ★2026-12-23 REPLOAD gap: a draft with no saved time spun forever. A read that answers `updatedAt: null` (and none held yet) is the load error with Retry, so `loading` is false whenever it is on screen.
+  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && hydratedFor.current !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : batchParam && left !== batchParam && madeHere !== batchParam && batchQuery.data?.create && !batchQuery.data.create.updatedAt && !loadedAt.current ? { message: "This draft could not be opened. Try again.", retry: () => void batchQuery.refetch() } : null;
 
   return {
     text,
