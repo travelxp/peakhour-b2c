@@ -156,10 +156,15 @@ function Loaded({ data }: { data: OffersData }) {
   // It fills the box and sends nothing. A newer `say` replaces the kept one (the composer is keyed by it, so it starts from the new sentence).
   const sayParam = params?.get("say") ?? null;
   const [say, setSay] = useState(() => cleanSay(sayParam));
+  // a newer `say` is taken while rendering (React's "adjust state when a prop changes"), not in the effect: setState in an effect re-renders twice
+  const [seenSay, setSeenSay] = useState(sayParam);
+  if (sayParam !== null && sayParam !== seenSay) {
+    setSeenSay(sayParam);
+    setSay(cleanSay(sayParam));
+  }
   const query = params?.toString() ?? "";
   useEffect(() => {
     if (sayParam === null) return;
-    setSay(cleanSay(sayParam));
     const next = new URLSearchParams(query);
     next.delete("say");
     const qs = next.toString();
