@@ -28,7 +28,8 @@ const MUTANTS = [
   { name: "shopify link built for any handle", anchor: 'if (!handle || !/^[a-z0-9][a-z0-9-]*$/i.test(handle)) return null;', mutated: "if (!handle) return null;" },
   { name: "shopify link built for a null handle", anchor: 'if (!handle || !/^[a-z0-9][a-z0-9-]*$/i.test(handle)) return null;', mutated: 'if (false) return null;' },
   { name: "could-get-a-reminder drops the cart-button hold", anchor: " + (x.covered_by_cart_button ?? 0);", mutated: ";" },
-  { name: "404 is not absent", anchor: "e.status === 404 || ", mutated: "" },
+  { name: "any 404 is absent", anchor: "e.status === 404 && e.code === \"NOT_FOUND\" && e.message === ROUTE_NOT_FOUND_MESSAGE", mutated: "e.status === 404" },
+  { name: "whatsapp unread drawn as not ready", anchor: 'b.whatsappReady === null ? "unread"', mutated: 'false ? "unread"' },
 ];
 
 const original = readFileSync(TARGET, "utf8");

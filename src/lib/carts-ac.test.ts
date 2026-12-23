@@ -4,6 +4,8 @@ import {
   FUNNEL_ORDER,
   buttonRowWords,
   buttonHintWords,
+  buttonHiddenWords,
+  buttonWhatsappState,
   couldGetPrior,
   funnelWindowOf,
   couldGetReminder,
@@ -238,5 +240,21 @@ describe("saving settings does not refetch the dry run", () => {
     expect(stale("cart-dry-run")).toBe(false);
     expect(isDryRunKey(["wa-marketing", "cart-dry-run"])).toBe(true);
     expect(isDryRunKey(["wa-marketing", "overview"])).toBe(false);
+  });
+});
+
+describe("cart button: whatsappReady null and a quiet number", () => {
+  const base = { enabled: true as boolean | null, whatsappReady: true as boolean | null, embedSeen: null, counts: null };
+  it("a quiet number says the button is hidden, in the row and on the page", () => {
+    expect(buttonHiddenWords({ ...base, hiddenReason: "quiet_number" })).toBe("Your WhatsApp number is set to inbox-only, so the button is hidden.");
+    expect(buttonHiddenWords({ ...base, hiddenReason: null })).toBe("");
+    expect(buttonHiddenWords(base)).toBe(""); // absent = null
+    expect(buttonRowWords({ ...base, hiddenReason: "quiet_number" }).text).toContain("inbox-only");
+  });
+  it("whatsappReady null is a failed read of WhatsApp: its own words, never 'not ready'", () => {
+    expect(buttonWhatsappState({ ...base, whatsappReady: null })).toBe("unread");
+    expect(buttonWhatsappState({ ...base, whatsappReady: false })).toBe("not_ready");
+    expect(buttonWhatsappState({ ...base, whatsappReady: true })).toBe("ready");
+    expect(buttonRowWords({ ...base, whatsappReady: null }).text).toContain("Couldn't check WhatsApp");
   });
 });

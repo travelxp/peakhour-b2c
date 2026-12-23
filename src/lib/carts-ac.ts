@@ -47,7 +47,10 @@ export type DryRun = { checkouts: DryRunCheckout[] } | { checkouts: null; error:
 export interface CartButtonStatus {
   /** null = the settings could not be read: never drawn as off (contract round 2, 2026-12-23). */
   enabled: boolean | null;
-  whatsappReady: boolean;
+  /** null = the WhatsApp connection could not be read: "Couldn't check WhatsApp" with Try again, never "not ready". */
+  whatsappReady: boolean | null;
+  /** "quiet_number": the number is set to inbox-only, so the api hides the button on the store. Absent = null. */
+  hiddenReason?: "quiet_number" | null;
   /** The storefront embed called the proxy in the last 7 days; null = unknown. */
   embedSeen: boolean | null;
   counts: { saved: number; ordered: number; newContacts: number; windowDays: number; alreadyOptedIn?: number } | null;
@@ -275,7 +278,18 @@ export function setupRowWords(steps: SetupStep[]): string {
 }
 
 /** The button row in Reminder settings. */
+export const QUIET_NUMBER_LINE = "Your WhatsApp number is set to inbox-only, so the button is hidden.";
+
+/** The line for a button the api hides on the store; "" otherwise (absent is null). */
+export const buttonHiddenWords = (b: Partial<CartButtonStatus>): string => (b.hiddenReason === "quiet_number" ? QUIET_NUMBER_LINE : "");
+
+/** ★ three states: a failed read is "unread", never "not_ready". */
+export const buttonWhatsappState = (b: Pick<CartButtonStatus, "whatsappReady">): "ready" | "not_ready" | "unread" => (b.whatsappReady === null ? "unread" : b.whatsappReady ? "ready" : "not_ready");
+
 export function buttonRowWords(b: CartButtonStatus): { text: string; action: string } {
+  // the row names what stops the button first: a failed WhatsApp read, then a quiet number
+  if (b.whatsappReady === null) return { text: "Couldn't check WhatsApp.", action: "Open" };
+  if (buttonHiddenWords(b)) return { text: buttonHiddenWords(b), action: "Open" };
   if (b.enabled === null) return { text: "Couldn't read the cart button setting.", action: "Open" };
   return b.enabled ? { text: "On, in the cart page and cart drawer.", action: "Change" } : { text: "Off until you turn it on.", action: "Set it up" };
 }

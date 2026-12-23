@@ -193,3 +193,21 @@ describe("review round 2", () => {
     expect(out).toContain("Try again");
   });
 });
+
+describe("cart button: WhatsApp unread and a quiet number", () => {
+  const b = (over: Record<string, unknown>) => renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: true, embedSeen: null, counts: null, ...over } as never })} onRetry={() => {}} />);
+  it("whatsappReady null says Couldn't check WhatsApp with Try again, never the not-connected note", () => {
+    const out = b({ whatsappReady: null });
+    expect(out).toContain("Couldn&#x27;t check WhatsApp");
+    expect(out).toContain("data-button-wa-unread");
+    expect(out).not.toContain("data-button-not-ready");
+  });
+  it("whatsappReady false still says WhatsApp is not connected", () => {
+    expect(b({ whatsappReady: false })).toContain("data-button-not-ready");
+  });
+  it("a quiet number shows the inbox-only line", () => {
+    expect(b({ hiddenReason: "quiet_number" })).toContain("Your WhatsApp number is set to inbox-only, so the button is hidden.");
+    expect(b({ hiddenReason: null })).not.toContain("inbox-only");
+    expect(b({})).not.toContain("inbox-only");
+  });
+});
