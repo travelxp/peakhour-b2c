@@ -9,7 +9,7 @@ const { Performance } = await import("./performance");
 const { Recommends } = await import("./recommends");
 const { DidCard } = await import("./did-card");
 const { AskBox } = await import("./ask-box");
-const { checkingLine, readableUnlock, withoutIdea } = await import("@/lib/home-v2");
+const { checkingLine, readableUnlock, withoutIdea, unlockWithoutSetupDuplicates } = await import("@/lib/home-v2");
 
 const steps = (keys: Array<[string, boolean | null, boolean?]>) => keys.map(([key, done, relevant = true]) => ({ key: key as "store", done, relevant }));
 
@@ -174,5 +174,20 @@ describe("ideas answer helpers", () => {
     expect(next?.ideas).toEqual([]);
     expect(next?.failed).toEqual([]);
     expect(withoutIdea(undefined, "i:1")).toBeUndefined();
+  });
+});
+
+describe("RC2-PREFILL: one home per job, the store unlock and the Setup card", () => {
+  const store = { key: "store" as const, title: "Connect your store", line: "Then ideas can use your best sellers and stock", href: "/dashboard/integrations", verb: "Connect" };
+  const country = { key: "country" as const, title: "Add your country", line: "Then Peakhour can plan for the holidays", href: "/dashboard/settings/business", verb: "Add" };
+  const setup = (done: boolean | null, relevant = true) => ({ steps: [{ key: "store" as const, done, relevant }, { key: "team" as const, done: false, relevant: true }], doneCount: 0, relevantCount: 2, accountsConnected: null, generatedAt: "2026-12-23T00:00:00Z" });
+  it("drops the store row while the card is shown with an open store step; the country row stays", () => {
+    expect(unlockWithoutSetupDuplicates([store, country], setup(false), true)).toEqual([country]);
+  });
+  it("keeps it when the card is hidden, the step is done or not relevant, or setup is unread", () => {
+    expect(unlockWithoutSetupDuplicates([store, country], setup(false), false)).toEqual([store, country]);
+    expect(unlockWithoutSetupDuplicates([store, country], setup(true), true)).toEqual([store, country]);
+    expect(unlockWithoutSetupDuplicates([store, country], setup(false, false), true)).toEqual([store, country]);
+    expect(unlockWithoutSetupDuplicates([store, country], undefined, true)).toEqual([store, country]);
   });
 });
