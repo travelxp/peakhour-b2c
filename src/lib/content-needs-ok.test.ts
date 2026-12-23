@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { InfiniteData } from "@tanstack/react-query";
 import type { NeedsOkQueue } from "@/hooks/use-needs-ok";
-import { approvedMessage, approveBlock, autoWriteSummary, channelChips, dropRow, editInCreate, effectiveAt, errorWords, goesOutLine, patchChannel, patchRow, queueRows, rowsForChannel, timeProblem, undoWindowOpen, whenLabel } from "./content-needs-ok";
+import { approvedMessage, calendarPostHref, approveBlock, autoWriteSummary, channelChips, dropRow, editInCreate, effectiveAt, errorWords, goesOutLine, patchChannel, patchRow, queueRows, rowsForChannel, timeProblem, undoWindowOpen, whenLabel } from "./content-needs-ok";
 import { channel, queue, row } from "./content-needs-ok.fixtures";
 
 const ZONE = "Asia/Kolkata";
@@ -169,5 +169,17 @@ describe("what an approve says", () => {
     expect(approvedMessage(1, undefined)).toBe("1 post scheduled. It is on Calendar now.");
     expect(approvedMessage(2, [])).toBe("2 posts scheduled. They are on Calendar now.");
     expect(approvedMessage(1, [{ channel: "x", reason: "X is not connected, so it will not be published." }])).toBe("1 post scheduled. It is on Calendar now. Not scheduled: X is not connected, so it will not be published.");
+  });
+});
+
+describe("calendarPostHref (the approve toast's link)", () => {
+  const at = "2026-12-20T20:00:00.000Z";
+  it("carries the item's exact instant, never a zone-day", () => {
+    expect(calendarPostHref([{ itemId: "i1", at }])).toBe("/dashboard/calendar?post=i1&at=2026-12-20T20%3A00%3A00.000Z");
+  });
+  it("skips the newsletter's LinkedIn job and an entry with no item id; with nothing on the Calendar there is no link", () => {
+    expect(calendarPostHref([{ itemId: "batch", at, onCalendar: false }, { itemId: "", at }, { itemId: "i2", at }])).toBe("/dashboard/calendar?post=i2&at=2026-12-20T20%3A00%3A00.000Z");
+    expect(calendarPostHref([{ itemId: "batch", at, onCalendar: false }])).toBeNull();
+    expect(calendarPostHref([])).toBeNull();
   });
 });
