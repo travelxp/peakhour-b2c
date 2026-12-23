@@ -1261,3 +1261,16 @@ export function mergeChanges(open: readonly ChangeCardData[], history: readonly 
   for (const c of [...history, ...open]) byId.set(c.id, c);
   return [...byId.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? 1 : -1));
 }
+
+/**
+ * The "Why" line under a holiday-hours change, from last year's STORED figure for the same day: "Last year 31 customers asked Acme for directions on 25 Dec."
+ * The network's name comes from its data (`label`), never typed here. Nothing when there is no honest figure: never a zero, a guess or another day.
+ * (The prototype's tail, "and found the shop closed while it said open", is not said: what the network showed that day last year is not stored.)
+ */
+export function holidayWhyLine(label: string, why: { day: string; directions: number } | null | undefined): string | null {
+  if (!why || !Number.isFinite(why.directions) || why.directions < 1) return null;
+  const d = new Date(`${why.day}T00:00:00.000Z`);
+  if (Number.isNaN(d.getTime())) return null;
+  const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(d);
+  return `Last year ${why.directions} ${why.directions === 1 ? "customer" : "customers"} asked ${label} for directions on ${day}.`;
+}

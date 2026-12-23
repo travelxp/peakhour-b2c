@@ -3,7 +3,7 @@ import type { ReviewSummaryResponse } from "@/lib/review-summary";
 import type { PlaceReviewsResponse } from "@/lib/review-places";
 import type { ReviewKit } from "@/lib/review-kit";
 import type { ReviewAsk, ReviewAskInput } from "@/lib/presence-review-ask";
-import type { ReviewAutonomy, ReviewFilter, ReviewQueueResponse, AutonomyMode, AutonomySource } from "@/lib/presence-reviews";
+import type { ReviewAutonomy, ReviewFilter, ReviewQueueResponse, AutonomyMode, AutonomySource, SimilarReview } from "@/lib/presence-reviews";
 import type { FoundByResponse } from "@/lib/presence-found-by";
 import type { PresenceOverviewAnswer } from "@/lib/presence-overview";
 import type { ConnectableNetwork, PresenceInsightsResponse, PresenceListingResponse } from "@/lib/presence-panels";
@@ -37,6 +37,9 @@ export const presenceApi = {
     if (network) q.set("network", network);
     return api.get<ReviewQueueResponse>(`/v1/presence/reviews/queue?${q.toString()}`);
   },
+
+  /** "Show the 2": the replied reviews a waiting review was matched with (its `similar.ids`, at most 5). Free: a read. */
+  similarReviews: (ids: string[]) => api.get<{ items: SimilarReview[] }>(`/v1/presence/reviews/similar?ids=${ids.join(",")}`),
 
   /** "Mark as likely spam": stored on the review, which leaves Waiting on you. Nothing is reported to Google and nothing is deleted. */
   markReviewSpam: (id: string) => api.post<{ _id: string; spam: true }>(`/v1/presence/reviews/${id}/spam`, {}),

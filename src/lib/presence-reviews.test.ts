@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoReplyView, groupCounts, groupHeading, headingFor, heldWords, modeAllowed, modeSummary, similarLine, supportLine, triagePills, writtenPriceLine, type QueueReview } from "./presence-reviews";
+import { autoReplyView, groupCounts, groupHeading, headingFor, heldWords, modeAllowed, modeSummary, similarLine, similarShowLabel, supportLine, triagePills, writtenPriceLine, type QueueReview } from "./presence-reviews";
 
 const rv = (over: Partial<QueueReview["review"]> = {}) => ({ review: { rating: 5, ...over } }) as Pick<QueueReview, "review">;
 
@@ -55,8 +55,23 @@ describe("lines", () => {
   it("similar line is quiet at zero", () => {
     expect(similarLine(null)).toBeNull();
     expect(similarLine({ topic: "t", count: 0, ids: [] })).toBeNull();
-    expect(similarLine({ topic: "t", count: 1, ids: [] })).toBe("You answered 1 similar review this month.");
-    expect(similarLine({ topic: "t", count: 4, ids: [] })).toBe("You answered 4 similar reviews this month.");
+    expect(similarLine({ topic: "delivery", count: 1, ids: [] })).toBe("You answered a similar delivery review once this month.");
+    expect(similarLine({ topic: "delivery", count: 2, ids: [] })).toBe("You answered a similar delivery review twice this month.");
+    expect(similarLine({ topic: "packaging", count: 4, ids: [] })).toBe("You answered a similar packaging review 4 times this month.");
+    expect(similarLine({ topic: " ", count: 2, ids: [] })).toBe("You answered a similar review twice this month.");
+  });
+  it("says late-delivery only for a delivery topic whose own review speaks of lateness", () => {
+    const sim = { topic: "delivery", count: 2, ids: [] };
+    expect(similarLine(sim, "Delivery took 9 days, so late")).toBe("You answered a similar late-delivery review twice this month.");
+    expect(similarLine(sim, "The courier was lovely")).toBe("You answered a similar delivery review twice this month.");
+    expect(similarLine({ ...sim, topic: "packaging" }, "so late")).toBe("You answered a similar packaging review twice this month.");
+    expect(similarLine(sim)).toBe("You answered a similar delivery review twice this month.");
+  });
+  it("Show the N says the count it can open, and nothing when the api sent no ids", () => {
+    expect(similarShowLabel({ topic: "delivery", count: 2, ids: ["a", "b"] })).toEqual({ label: "Show the 2", ids: ["a", "b"] });
+    expect(similarShowLabel({ topic: "delivery", count: 9, ids: ["a", "b", "c", "d", "e"] })?.label).toBe("Show the latest 5");
+    expect(similarShowLabel({ topic: "delivery", count: 2, ids: [] })).toBeNull();
+    expect(similarShowLabel(null)).toBeNull();
   });
   it("every hold reason has words and an unknown one does not invent a cause", () => {
     for (const r of ["has_phone", "has_link", "has_email", "has_personal_detail", "offer", "promise", "too_long", "not_specific", "repeats_opening", "missing_detail", "reply_rejected", "send_failed"]) expect(heldWords(r)).not.toMatch(/read it first/);
