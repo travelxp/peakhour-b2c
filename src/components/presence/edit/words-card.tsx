@@ -14,7 +14,7 @@ import { preparedWords } from "@/lib/presence-extras";
 
 /**
  * "Words you do not show up for" (free, no model): the search terms customers used that this listing's own text never says. The button writes a
- * suggested description around them. It is free (rate card at 0 since mongodb mig 6060, still attributed to the org); the button says what the rate card says (free, or a price if it is retuned), and it only ever fills a draft: nothing is sent
+ * suggested description around them. It is free (rate card at 0 since mongodb mig 6160, still attributed to the org); the button says what the rate card says (free, or a price if it is retuned), and it only ever fills a draft: nothing is sent
  * until the person presses Save, which is the same Save as the description form.
  */
 export function WordsCard({ listingId, network, location, label }: { listingId: string; network: string; location?: string | undefined; label: string }) {
