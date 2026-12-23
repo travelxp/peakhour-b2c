@@ -14,7 +14,7 @@ import { preparedWords } from "@/lib/presence-extras";
 
 /**
  * "Words you do not show up for" (free, no model): the search terms customers used that this listing's own text never says. The button writes a
- * suggested description around them. It is priced from the rate card, the price is on the button before it is pressed, and it only ever fills a draft: nothing is sent
+ * suggested description around them. It is free (rate card at 0 since mongodb mig 4826, still attributed to the org); the button says what the rate card says (free, or a price if it is retuned), and it only ever fills a draft: nothing is sent
  * until the person presses Save, which is the same Save as the description form.
  */
 export function WordsCard({ listingId, network, location, label }: { listingId: string; network: string; location?: string | undefined; label: string }) {
@@ -47,6 +47,8 @@ export function WordsCard({ listingId, network, location, label }: { listingId: 
   }
   const terms = data.terms ?? [];
   const price = actionCostShort(cost);
+  // drawn "Suggest wording · free" (lower case); a priced row (a retuned rate card) still shows its Peaks
+  const priceWord = cost.state === "free" ? "free" : price;
   const canSuggest = caps.data?.can.propose === true && price !== "";
   const canSend = caps.data?.can.approve === true;
 
@@ -84,7 +86,7 @@ export function WordsCard({ listingId, network, location, label }: { listingId: 
               });
             }}
           >
-            {suggest.isPending ? "Writing..." : `Suggest wording${price ? ` · ${price}` : ""}`}
+            {suggest.isPending ? "Writing..." : `Suggest wording${priceWord ? ` · ${priceWord}` : ""}`}
           </Button>
           {caps.data && !caps.data.can.propose ? <span className="text-xs text-muted-foreground">Your role can look at this but not change it.</span> : null}
         </div>
