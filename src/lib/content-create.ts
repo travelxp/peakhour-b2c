@@ -4,6 +4,7 @@ import { buildScheduleChannels } from "@/lib/linkedin-composer";
 import type { PlatformRecommendation } from "@/lib/api/repurpose";
 import type { ComposeChannel } from "@/lib/compose-channel";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * The pure half of Content > Create, the one composer (Console redesign, MAP content-create). No React, so the rules are tested.
@@ -59,7 +60,7 @@ export function channelProblems(channel: ComposeChannel, text: string, media: re
   const limit = PLATFORM_LIMITS[channel];
   const out: string[] = [];
   if (!t) out.push("Write something to post.");
-  if (t.length > limit.maxChars) out.push(`${limit.label} allows ${limit.maxChars.toLocaleString("en-US")} characters. This is ${t.length.toLocaleString("en-US")}.`);
+  if (t.length > limit.maxChars) out.push(`${limit.label} allows ${fmtNum(limit.maxChars)} characters. This is ${fmtNum(t.length)}.`);
   return out;
 }
 
@@ -115,7 +116,7 @@ export function confirmSentence(channels: readonly string[], names: (c: string) 
   const where = list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
   const cost =
     xPeaks && channels.includes("x")
-      ? `Your text is used as written. The X post uses ${xPeaks.toLocaleString("en-US")} Peaks; the rest are free.`
+      ? `Your text is used as written. The X post uses ${fmtNum(xPeaks)} Peaks; the rest are free.`
       : "Your text is used as written, so scheduling is free.";
   return `${where}. They go out publicly at the time you pick. ${cost}`;
 }
@@ -134,7 +135,7 @@ export function publishVerb(n: number): string {
 /** The sentence under the Publish now confirm: it is public at once, as written, and what it costs. `names` are the channels' own names. */
 export function publishConfirmSentence(names: readonly string[], xPeaks: number | null): string {
   const where = names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  const cost = xPeaks && names.includes("X") ? `The X post uses ${xPeaks.toLocaleString("en-US")} Peaks; the rest are free.` : "It is free.";
+  const cost = xPeaks && names.includes("X") ? `The X post uses ${fmtNum(xPeaks)} Peaks; the rest are free.` : "It is free.";
   return `${where}. Your text goes out publicly at once, as written. ${cost}`;
 }
 

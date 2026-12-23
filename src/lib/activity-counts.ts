@@ -1,5 +1,6 @@
 /** Pure: the numbers on the Activity filter chips. Faceted: a chip's number is what pressing it would list GIVEN the other two groups' chips, so the chips never promise a list that is empty. */
 import { ACTIVITY_PILLARS, type ActivityPillar, type ByFilter, type StatusFilter } from "@/lib/activity";
+import { fmtNum } from "@/lib/number-format";
 
 export interface CountCell {
   pillar: string;
@@ -62,7 +63,7 @@ export function uniqueRunning<T extends { _id: string }>(running: readonly T[], 
 }
 
 /** "186", or "186+" when the api could not count everything ("at least"). Never shown for a chip with nothing to count behind it unknown. */
-export const countWord = (n: number | undefined, partial: boolean): string | undefined => (n === undefined ? undefined : `${n.toLocaleString("en-US")}${partial && n > 0 ? "+" : ""}`);
+export const countWord = (n: number | undefined, partial: boolean): string | undefined => (n === undefined ? undefined : `${fmtNum(n)}${partial && n > 0 ? "+" : ""}`);
 
 export interface ChipWords {
   pillar: Record<string, string>;

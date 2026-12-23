@@ -18,6 +18,7 @@ import { PhotosRow } from "./photos-row";
 import { PostCheckCard } from "./post-check-card";
 import { VersionPreview } from "./version-preview";
 import type { Session } from "./use-create-session";
+import { fmtNum } from "@/lib/number-format";
 
 const X_LIMIT = PLATFORM_LIMITS.x.maxChars;
 const limitOf = (platform: string): number | null => (platform in PLATFORM_LIMITS ? PLATFORM_LIMITS[platform as keyof typeof PLATFORM_LIMITS].maxChars : null);
@@ -215,7 +216,7 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
               <div key={i} className="space-y-1">
                 <div className="flex items-center gap-2">
                   <label htmlFor={`x-thread-${i}`} className="text-xs text-muted-foreground">Part {i + 1}</label>
-                  <span className={`ml-auto text-xs ${over ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{n.toLocaleString("en-US")} / {X_LIMIT}</span>
+                  <span className={`ml-auto text-xs ${over ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{fmtNum(n)} / {X_LIMIT}</span>
                   {!locked && (
                     <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" disabled={(v.thread?.length ?? 0) <= 1} onClick={() => s.setVersionThread("x", (v.thread ?? []).filter((_, j) => j !== i))}>
                       Remove part {i + 1}
@@ -237,7 +238,7 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
       {/* Preview shows the pictures inside the post as the channel draws them; the box to add or remove them is Edit's */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {mode === "edit" || locked ? <PhotosRow channel={v.platform} name={name} urls={v.mediaUrls} locked={locked} onChange={(urls) => s.setVersionMedia(v.platform, urls)} /> : <span />}
-        {limit && <span className={`text-xs ${count > limit ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{count.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}</span>}
+        {limit && <span className={`text-xs ${count > limit ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{fmtNum(count)} / {fmtNum(limit)}</span>}
       </div>
 
       {!locked && problems.length > 0 && count > 0 && <p role="alert" className="text-sm text-destructive-on-tint">{problems.join(" ")}</p>}

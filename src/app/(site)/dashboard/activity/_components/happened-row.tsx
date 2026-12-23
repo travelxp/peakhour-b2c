@@ -12,6 +12,7 @@ import { useRetryJob } from "@/hooks/use-jobs";
 import { canRetry, groupItemCount, metaLine, peaksWord, STATUS_WORD, type OrgRole } from "@/lib/activity";
 import type { ActivityEntryWire } from "@/lib/api/console-home";
 import { cn } from "@/lib/utils";
+import { fmtNum } from "@/lib/number-format";
 
 const TONE: Record<ActivityEntryWire["outcome"], StatusTone> = { done: "ok", failed: "crit", cancelled: "med" };
 const FIX_LABEL = { reconnect: "Reconnect", add_peaks: "Add Peaks", open: "Open the page" } as const;
@@ -60,7 +61,7 @@ function GroupItems({ id, days, count }: { id: string; days: number; count: numb
         setOpen(isOpen);
       }}
     >
-      <summary className="cursor-pointer font-medium">Show the {count.toLocaleString("en-US")}</summary>
+      <summary className="cursor-pointer font-medium">Show the {fmtNum(count)}</summary>
       <div className="mt-2 grid gap-1.5">
         {gone ? (
           <p role="status" className="text-micro text-muted-foreground">This day is no longer in the window.</p>
@@ -82,7 +83,7 @@ function GroupItems({ id, days, count }: { id: string; days: number; count: numb
                 </li>
               ))}
             </ul> : null}
-            {q.data.total > q.data.items.length ? <p className="text-micro text-muted-foreground">{q.data.items.length === 0 ? "" : "and "}{(q.data.total - q.data.items.length).toLocaleString("en-US")} more in Inbox.</p> : null}
+            {q.data.total > q.data.items.length ? <p className="text-micro text-muted-foreground">{q.data.items.length === 0 ? "" : "and "}{fmtNum((q.data.total - q.data.items.length))} more in Inbox.</p> : null}
           </>
           )
         ) : null}

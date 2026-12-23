@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Check, Sparkles, Share2, ArrowRight } from "lucide-react";
 import { api } from "@/lib/api";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * Launch-partner apply form. Applying lands a waitlist_signups row
@@ -133,7 +134,7 @@ export function LaunchPartnerForm({
             <Check aria-hidden width={16} height={16} /> You&apos;re on the launch list
           </p>
           <p className="kit-small">
-            {success.position ? `Position #${success.position.toLocaleString()}` : "Position will update on your next visit"}
+            {success.position ? `Position #${fmtNum(success.position)}` : "Position will update on your next visit"}
           </p>
           {success.foundingMember ? (
             <p className="kit-small kit-strong">
