@@ -59,7 +59,7 @@ describe("★★M-16 money — Meta's minor units are not always cents", () => {
   });
 
   it("★M-16 money is grouped in the PINNED locale, whatever the host's", () => {
-    expect(formatMetaMoney(250000, "INR")).toBe("₹250,000.00");
+    expect(formatMetaMoney(250000, "INR")).toBe("₹2,50,000.00"); // no person format, no country: the rupee reads Indian (review round 2), never the host's
     expect(formatMetaMoney(5000, "JPY")).toBe("¥5,000");
   });
 

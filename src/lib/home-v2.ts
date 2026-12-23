@@ -8,6 +8,7 @@ import type { HomeTilesWire } from "@/lib/api/console-home";
 import { formatStoreMoney } from "@/lib/home-overview";
 import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 import { dayInZone } from "@/lib/orders-window";
+import { fmtNum } from "@/lib/number-format";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -112,7 +113,9 @@ export interface TileInput {
   views?: { state: "loading" | "ok" | "na"; now: number | null; prev: number | null; na: string | null; note?: string | null; atLeast?: boolean; channels?: readonly string[] } | null;
 }
 
-const nf = (n: number, locale?: string) => n.toLocaleString(locale);
+// the second argument is ignored: the locale is the person's, set once (lib/number-format.ts)
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const nf = (n: number, locale?: string) => fmtNum(n, undefined, locale);
 const arrowless = (d: TileDelta | undefined, from: string | undefined) => ({ ...(d ? { delta: d } : {}), ...(from ? { from } : {}) });
 const hasSeries = (s: number[] | null | undefined): s is number[] => !!s && s.length >= 2;
 
@@ -360,7 +363,7 @@ export function updatedWord(updatedAt: number, now: number): string {
 
 /** The peaks suffix on an idea button: "Draft it · 45 Peaks" is `Draft it` plus a 45 Peaks tag. */
 export function ideaPrice(peaks: number | null): string | null {
-  return peaks === null ? null : `${peaks.toLocaleString("en-US")} Peaks`;
+  return peaks === null ? null : `${fmtNum(peaks)} Peaks`;
 }
 
 /**

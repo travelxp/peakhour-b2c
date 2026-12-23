@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 /**
  * What the `value` block on Outcomes may be RENDERED as.
  *
@@ -65,7 +66,6 @@ export type OutcomeValue = ValueAvailable | ValueUnavailable;
  * this card nor the page consults; when something does, it belongs here and in
  * the page's own `NUM` together, not in one of them.
  */
-const LOCALE = "en-US";
 
 /**
  * The amount, in the currency the api said it was in.
@@ -77,13 +77,13 @@ const LOCALE = "en-US";
  */
 export function formatMoney(amount: number, currency: string): string {
   try {
-    return new Intl.NumberFormat(LOCALE, { style: "currency", currency }).format(amount);
+    return fmtNum(amount, { style: "currency", currency });
   } catch {
     // ★A CODE Intl REFUSES MUST NOT TAKE THE PAGE DOWN. The api validates
     // against ISO-4217, so this is defence rather than expectation — but an
     // uncaught throw here would blank the whole Outcomes view over a formatting
     // detail, and the amount is still perfectly reportable beside its code.
-    return `${currency} ${new Intl.NumberFormat(LOCALE).format(amount)}`;
+    return `${currency} ${fmtNum(amount)}`;
   }
 }
 
@@ -99,7 +99,7 @@ export function formatMoneyOrNumber(
   currency: string | null | undefined,
 ): string {
   if (currency) return formatMoney(amount, currency);
-  return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 }).format(amount);
+  return fmtNum(amount, { maximumFractionDigits: 2 });
 }
 
 /**
@@ -110,16 +110,15 @@ export function formatMoneyOrNumber(
  */
 export function formatMoneyCode(amount: number, currency: string, wholeUnits = false): string {
   try {
-    return new Intl.NumberFormat(LOCALE, {
+    return fmtNum(amount, {
       style: "currency",
       currency,
       currencyDisplay: "code",
       ...(wholeUnits ? { maximumFractionDigits: 0, minimumFractionDigits: 0 } : {}),
     })
-      .format(amount)
       .replace(/\u00a0/g, " ");
   } catch {
-    return `${currency} ${new Intl.NumberFormat(LOCALE).format(wholeUnits ? Math.round(amount) : amount)}`;
+    return `${currency} ${fmtNum(wholeUnits ? Math.round(amount) : amount)}`;
   }
 }
 
@@ -212,7 +211,7 @@ export function provenanceLine(value: ValueAvailable): string {
 export function orderCountLine(value: OutcomeValue): string | null {
   if (value.transactions === undefined) return null;
   const noun = value.transactions === 1 ? "order" : "orders";
-  const count = new Intl.NumberFormat(LOCALE).format(value.transactions);
+  const count = fmtNum(value.transactions);
 
   // ★★QUALIFIED ON BOTH BRANCHES, and a first version qualified only the
   // refusal. The count's coverage diverges from the revenue's — a property

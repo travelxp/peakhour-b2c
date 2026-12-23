@@ -15,6 +15,7 @@ import { onePress } from "@/lib/one-press";
 import { gbText, longDate, packErrorMessage } from "@/lib/storage-copy";
 import { addConfirm, addLabel, almostFullLine, fileCountText, gbShort, notEnoughPeaks, packChoices, packState, removeConfirm, roomLine, roomLeft } from "@/lib/drive/tab-copy";
 import { cn } from "@/lib/utils";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * The Storage tab (Drive tabs). It answers "do I need more?": how much is left in photos and videos, the free way first (Clean up), then the packs.
@@ -193,7 +194,7 @@ export function StoragePanel({ usage, cleanup, balance, noPlan, canEdit, picked,
                   <>
                     <p className="text-sm">
                       <strong className="font-semibold">{choice.gb} GB more</strong>
-                      {choice.totalGb !== null && <> · {choice.totalGb} GB in all</>} · {choice.peaksPerMonth.toLocaleString("en-US")} Peaks a month
+                      {choice.totalGb !== null && <> · {choice.totalGb} GB in all</>} · {fmtNum(choice.peaksPerMonth)} Peaks a month
                     </p>
                     {choice.short > 0 && balance !== null ? (
                       <p role="alert" className="text-sm text-muted-foreground">

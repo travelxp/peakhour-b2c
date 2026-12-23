@@ -5,6 +5,7 @@
 import type { Job } from "@/hooks/use-jobs";
 import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 import type { ActivityByWire, ActivityEntryWire, ActivityStatusWire, WirePillar } from "@/lib/api/console-home";
+import { fmtNum } from "@/lib/number-format";
 
 export type ActivityPillar = "all" | Extract<WirePillar, "content" | "inbox" | "growth" | "commerce" | "presence" | "studio">;
 export type StatusFilter = "any" | ActivityStatusWire | "running";
@@ -77,7 +78,7 @@ export function whoWord(by: ActivityByWire | undefined, byName: string | undefin
 
 /** A Peaks figure as a person reads it: the nearest 5, whole, grouped. The ONE helper every Peaks figure on this page goes through (rows, running rows, the Stop box). */
 export function peaksWord(n: number): string {
-  return `${(Math.round(n / 5) * 5).toLocaleString("en-US")} Peaks`;
+  return `${fmtNum((Math.round(n / 5) * 5))} Peaks`;
 }
 
 /**
