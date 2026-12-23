@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/inbox/sdk-button";
 import { ConfirmAction } from "@/components/console/confirm-action";
@@ -15,6 +16,10 @@ import { channelLine, confirmWords, needsConfirm, stateLine, type OrderRequestDe
  */
 
 type Tone = "plain" | "warn" | "bad";
+const ORDERS_HREF = "/dashboard/commerce/orders";
+/** The order itself: Commerce > Orders opens it (`?order=`, on the order's own store `&store=`). Without the id (an older api, or a bad one) the link is the page. */
+export const orderHref = (id: string | null, storeId: string | null = null) => (id ? `${ORDERS_HREF}?order=${encodeURIComponent(id)}${storeId ? `&store=${encodeURIComponent(storeId)}` : ""}` : ORDERS_HREF);
+
 const TONE: Record<Tone, string> = { plain: "bg-background", warn: "bg-warning/10", bad: "bg-destructive/10" };
 
 export function LineShell({ tone = "plain", label, testId, children, actions }: { tone?: Tone; label: string; testId: string; children: ReactNode; actions?: ReactNode }) {
@@ -151,6 +156,8 @@ export function RequestLine({ threadId, request, onDecided }: { threadId: string
         {r.state === "waiting" && r.detail && <p className="text-muted-foreground">{r.detail}</p>}
         {from && <p className="text-xs text-muted-foreground">{from}</p>}
         {note && <p className="text-xs">{note}</p>}
+        {/* only once the request names an order (readOrderRequest never builds a card without one, so this holds for every card; it stays a guard against a looser reader later) */}
+        {r.orderLabel.trim() !== "" && <p className="text-xs"><Link className="underline" href={orderHref(r.orderId, r.storeId)}>{r.orderId ? `Open order ${r.orderLabel} in Commerce` : "Open orders in Commerce"}</Link></p>}
       </LineShell>
       {words && (
         <ConfirmAction

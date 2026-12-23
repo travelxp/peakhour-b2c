@@ -249,7 +249,7 @@ export function NewCampaignScreen() {
           <span className="text-sm text-muted-foreground">· anything left empty, Peakhour suggests</span>
         </div>
         <div className="flex flex-wrap items-center gap-3 border-t pt-3">
-          <p className="min-w-0 flex-1 text-sm text-muted-foreground">Peakhour recommends the channels and ads. You choose on the next step.</p>
+          <p className="min-w-0 flex-1 text-sm text-muted-foreground">Peakhour recommends the channels, budget and ads. You choose on the next step.</p>
           <ActionButton price={useWords ? price.quote?.peaks : 0} onClick={() => void draft()} disabled={!planCtx.connections || !planCtx.currency || busy || audience.pending || (useWords && price.quote === undefined)} data-agent-confirm={useWords ? (price.quote ? `Reads your sentence and drafts a plan. Costs ${price.quote.peaks} Peaks.` : "Reads your sentence and drafts a plan. Uses Peaks.") : "Drafts a plan from your store's data and saves it. Nothing is spent until you start it."}>{busy ? "Drafting" : "Draft the plan"}</ActionButton>
         </div>
         {useWords && price.quote === undefined && !price.loading && price.unavailable && <p role="status" className="text-sm text-muted-foreground">The price could not be read just now, so nothing can be drafted from your words. Clear the box to draft from the goal alone, or try again in a moment.</p>}
@@ -291,7 +291,7 @@ export function NewCampaignScreen() {
       {suggestions.data && suggestions.data.suggestions.length > 0 && (
         <section aria-labelledby="suggest-h" className="space-y-2">
           <div className="flex items-baseline gap-2">
-            <h2 id="suggest-h" className="font-display text-base font-semibold">Suggested from your store</h2>
+            <h2 id="suggest-h" className="font-display text-base font-semibold">Not sure what to write?</h2>
             <span className="text-micro text-muted-foreground">each one comes from your own data · tap one to put it in the box</span>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -300,6 +300,7 @@ export function NewCampaignScreen() {
                 <b id={`sg-t-${sg.key}`} className="block">{sg.title}</b>
                 <span id={`sg-${sg.key}`}><span className="block text-muted-foreground">{sg.fact}</span>
                 <span className="block text-micro text-muted-foreground">{sg.source.label}</span></span>
+                <span aria-hidden className="mt-1 block text-sm font-medium">Use ›</span>
               </Button>
             ))}
           </div>

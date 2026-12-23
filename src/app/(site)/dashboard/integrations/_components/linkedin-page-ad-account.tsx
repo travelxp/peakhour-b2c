@@ -73,7 +73,8 @@ export function LinkedInPageAdAccount() {
     },
   });
 
-  if (state.isError && state.error instanceof ApiError && state.error.status >= 500) {
+  // A 4xx is an answer (not connected); a 5xx or a failed request (offline, timeout: not an ApiError) is a read that failed, and says so.
+  if (state.isError && !(state.error instanceof ApiError && state.error.status < 500)) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs" role="alert">
         <span>Couldn&apos;t load this Page&apos;s ad account.</span>

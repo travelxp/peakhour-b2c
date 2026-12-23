@@ -11,6 +11,8 @@ const COMMERCE = "/v1/commerce";
 
 export const offerPaths = {
   list: `${COMMERCE}/offers`,
+  /** The ONE waiting idea a link names (404 = not waiting, or not this store's). */
+  idea: (id: string) => `${COMMERCE}/offers/ideas/${encodeURIComponent(id)}`,
   approve: (id: string) => `${COMMERCE}/offers/${encodeURIComponent(id)}/approve`,
   stop: (actionId: string) => `${COMMERCE}/offers/${encodeURIComponent(actionId)}/stop`,
   addCode: (campaignId: string) => `${COMMERCE}/offers/${encodeURIComponent(campaignId)}/codes`,

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { PackageSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,10 +15,10 @@ import { Toolbar } from "@/components/console/toolbar";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { StudioNoPlanProvider } from "@/components/studio/studio-quote";
 import { useUrlParam } from "@/components/commerce/use-url-param";
-import { FixListing } from "@/components/commerce/fix-listing";
+import { FixListing, type FixIntent } from "@/components/commerce/fix-listing";
 import { useResync, useSyncStatus } from "@/hooks/use-commerce-console";
 import { refusalSentence } from "@/lib/api/commerce-console";
-import { useCommerceCatalog, LISTING_ISSUE_LABEL, type CatalogItem } from "@/hooks/use-commerce-catalog";
+import { useCommerceCatalog, useCommerceProduct, LISTING_ISSUE_LABEL, type CatalogItem } from "@/hooks/use-commerce-catalog";
 import { useSearchVisibility } from "@/hooks/use-search-visibility";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
@@ -41,6 +42,7 @@ import {
   productsCsv,
   visibilityNotReady,
   visibilityTone,
+  wasPriceLabel,
   type ProductFilter,
 } from "@/lib/commerce-console";
 
@@ -131,7 +133,13 @@ function ProductsBody() {
   const costWorked = costRead === "worked";
   const costFormat = useCostFormat();
   const [, setApiPage] = useUrlParam("page", "1");
+  const router = useRouter();
+  const pathname = usePathname() ?? "";
+  const params = useSearchParams();
   const [item, setItem] = useUrlParam("item", "");
+  // `?fix=details|seo` with `?item=`: an Ask answer's "Fix description with AI" button lands on that product's fix, price shown.
+  const [fixRaw] = useUrlParam("fix", "");
+  const fix: FixIntent | null = fixRaw === "details" || fixRaw === "seo" ? fixRaw : null;
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(1);
   const [sortHealth, setSortHealth] = useState<"asc" | "desc" | null>(null);
@@ -166,6 +174,16 @@ function ProductsBody() {
   );
 
   const items = useMemo(() => query.data?.items ?? [], [query.data]);
+  // A link to a product that is not on the page loaded (an Ask answer's button): read that one product by id, in the same scope, and open it.
+  const inPage = items.some((i) => i.productId === item);
+  const single = useCommerceProduct(item, !!item && !!query.data && !inPage);
+  // `?fix=` is used once: the fix panel asks for its price and the intent leaves the address, so reopening the product does not fire it again.
+  const clearFix = useCallback(() => {
+    const p = new URLSearchParams(params?.toString() ?? "");
+    p.delete("fix");
+    const q = p.toString();
+    router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
+  }, [params, router, pathname]);
   const counts = useMemo(() => productCounts(items), [items]);
   const missing = useMemo(() => missingCostItems(items, costRead), [items, costRead]);
   const rows = useMemo(() => {
@@ -184,7 +202,7 @@ function ProductsBody() {
     return <ErrorState what="your products" reason="Nothing was changed." onRetry={() => void query.refetch()} />;
   }
   const data = query.data;
-  const selected = items.find((i) => i.productId === item) ?? null;
+  const selected = items.find((i) => i.productId === item) ?? single.data?.items.find((i) => i.productId === item) ?? null;
   const capped = data.total > items.length || apiPage > 1;
 
   return (
@@ -302,6 +320,7 @@ function ProductsBody() {
                       onOpen={() => (choosing ? toggleChosen(p.productId) : setItem(p.productId))}
                       visibility={ready ? byProduct.get(p.productId) : undefined}
                       price={money(p.priceMinor, p.currency)}
+                      was={wasPriceLabel(p, money)}
                       cost={costCell(p, costRead)}
                       costFormat={costFormat}
                     />
@@ -319,7 +338,12 @@ function ProductsBody() {
         </div>
 
         {selected ? (
-          <ListingCard item={selected} visibility={ready ? byProduct.get(selected.productId) : undefined} price={money(selected.priceMinor, selected.currency)} costRead={costRead} onClose={() => setItem("")} />
+          <ListingCard item={selected} visibility={ready ? byProduct.get(selected.productId) : undefined} price={money(selected.priceMinor, selected.currency)} costRead={costRead} fix={fix} onFixUsed={clearFix} onClose={() => setItem("")} />
+        ) : item && !inPage && (single.isError || (single.isSuccess && !single.data?.items.some((i) => i.productId === item))) ? (
+          <div role="alert" data-slot="product-not-opened" className="flex flex-col items-start gap-2 rounded-lg border p-4 text-sm">
+            <span>We couldn&apos;t open that product.</span>
+            <Button size="sm" variant="outline" onClick={() => void single.refetch()}>Retry</Button>
+          </div>
         ) : (
           <div className="hidden rounded-lg border border-dashed p-4 text-sm text-muted-foreground lg:block">Pick a product to see what to fix on its listing.</div>
         )}
@@ -358,7 +382,7 @@ function VisibilityNote({ ready }: { ready: VisibilityReady }) {
   );
 }
 
-function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility, price, cost, costFormat }: { p: CatalogItem; on: boolean; choosing: boolean; checked: boolean; onToggle: () => void; onOpen: () => void; visibility: ProductRow | undefined; price: string; cost: CostCell; costFormat: (amount: number, currency: string | null) => string }) {
+function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility, price, was, cost, costFormat }: { p: CatalogItem; on: boolean; choosing: boolean; checked: boolean; onToggle: () => void; onOpen: () => void; visibility: ProductRow | undefined; price: string; was: string | null; cost: CostCell; costFormat: (amount: number, currency: string | null) => string }) {
   const pct = listingPct(p.health.qualityScore);
   const good = listingBand(p.health.qualityScore) === "healthy";
   const v = visibility ? stateLabel(String(visibility.state ?? "")) : null;
@@ -390,7 +414,7 @@ function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility
       <td className="px-3 py-2 text-right tabular-nums">{p.unitsSold ?? <span className="text-muted-foreground" title="Your orders are not connected yet, so sales are not counted">—</span>}</td>
       <td className="px-3 py-2 text-right tabular-nums">{p.stock ?? <span className="text-muted-foreground" title="Your store does not count stock for this product">—</span>}</td>
       <td className="px-3 py-2">{v ? <StatusPill tone={visibilityTone(v.tone)}>{v.label}</StatusPill> : <span className="text-muted-foreground" title="Search visibility is not available for this product">—</span>}</td>
-      <td className="px-3 py-2 text-right tabular-nums">{price}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{price}{was ? <span className="ml-1.5 text-micro text-muted-foreground" data-slot="was-price">was {was}</span> : null}</td>
       <td className="px-3 py-2 text-right tabular-nums">
         {cost.kind === "known" ? costFormat(cost.amount, p.currency) : cost.kind === "missing" ? <StatusPill tone="high">Missing</StatusPill> : cost.kind === "loading" ? <span className="text-muted-foreground" title="Reading cost per item">…</span> : <span className="text-muted-foreground" title={cost.kind === "not_on_sale" ? "Not on sale, so no cost is needed" : "We couldn't read the cost per item just now"}>{"\u2014"}</span>}
       </td>
@@ -398,7 +422,7 @@ function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility
   );
 }
 
-function ListingCard({ item, visibility, price, costRead, onClose }: { item: CatalogItem; visibility: ProductRow | undefined; price: string; costRead: CostRead; onClose: () => void }) {
+function ListingCard({ item, visibility, price, costRead, fix, onFixUsed, onClose }: { item: CatalogItem; visibility: ProductRow | undefined; price: string; costRead: CostRead; fix?: FixIntent | null; onFixUsed?: () => void; onClose: () => void }) {
   const pct = listingPct(item.health.qualityScore);
   const v = visibility ? stateLabel(String(visibility.state ?? "")) : null;
   return (
@@ -431,7 +455,7 @@ function ListingCard({ item, visibility, price, costRead, onClose }: { item: Cat
           ))}
         </ul>
       )}
-      {item.sourceProductId ? <FixListing key={item.productId} productId={item.sourceProductId} /> : null}
+      {item.sourceProductId ? <FixListing key={item.productId} productId={item.sourceProductId} intent={fix ?? null} {...(onFixUsed ? { onIntentUsed: onFixUsed } : {})} /> : null}
       <div className="flex flex-wrap gap-1.5">
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/stock">Stock</Link></Button>
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/pricing">Pricing</Link></Button>

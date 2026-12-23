@@ -50,12 +50,54 @@ export interface VersionEditDto {
   writtenFromHash?: string;
 }
 
+/** One row of the Drafts list (api `listCreateDrafts`). */
+export interface CreateDraftRow {
+  id: string;
+  /** The first line of the post as written. */
+  title: string;
+  /** The channels the draft has a version for, the original's first. */
+  channels: string[];
+  originalChannel: string | null;
+  updatedAt: string | null;
+  savedBy: { userId: string; name: string } | null;
+  mine: boolean;
+  /** Versions already scheduled: Delete is refused while there is one. */
+  scheduled: number;
+  published: number;
+  /** Versions Delete removes (the unsent ones, the original included). */
+  deletable: number;
+  /** Its author, an owner or an admin may change or delete it. */
+  canWrite: boolean;
+}
+export interface CreateDraftPage {
+  drafts: CreateDraftRow[];
+  next: string | null;
+  /** The same two numbers Needs your OK's "Your drafts" tile reads. */
+  counts: { all: number; mine: number };
+}
+
+/** What a `?draft=<id>` link (a draft with no Create batch) opens (api `resolveDraftOpening`). */
+export type DraftOpening =
+  | { open: "batch"; batchId: string }
+  | { open: "needs_ok"; href: string; message: string }
+  | { open: "seed"; text: string; channel: string | null; title: string }
+  | { open: "elsewhere"; message: string };
+
 export const contentCreate = {
   /** A draft holding only the original (free), so scheduling or publishing it has a draft to point at. */
-  create: (body: { originalChannel: string; originalText: string; originalHash: string; originalMediaUrls?: string[] }) => api.post<{ id: string; updatedAt: string | null }>("/v1/content/repurposed/create", body),
-  get: (id: string) => api.get<CreateBatchDto>(`/v1/content/repurposed/${encodeURIComponent(id)}`),
-  latest: () => api.get<{ draft: { id: string; updatedAt: string | null; versions: number } | null }>("/v1/content/repurposed/create/latest"),
-  save: (id: string, body: { updatedAt: string; originalText: string; originalHash: string; originalMediaUrls?: string[]; versions: VersionEditDto[] }) =>
+  /** `ideaId`: the Plan idea this draft is written for. An idea has ONE open draft: the api answers `existing: true` with that draft's id instead of making a second. */
+  create: (body: { originalChannel: string; originalText: string; originalHash: string; originalMediaUrls?: string[]; ideaId?: string; /** With an idea: a draft of its own, no tie to the idea (the words of a second tab are saved, never thrown away). */ separate?: true }) => api.post<{ id: string; updatedAt: string | null; existing?: true }>("/v1/content/repurposed/create", body),
+  /** The open draft written for this idea, or null: "Write it" opens it instead of starting a second. */
+  forIdea: (ideaId: string) => api.get<{ id: string | null }>(`/v1/content/repurposed/create/idea/${encodeURIComponent(ideaId)}`),
+  get: (id: string) => api.get<CreateBatchDto>(`/v1/content/repurposed/${encodeURIComponent(id)}?as=draft`),
+  latest: () => api.get<{ draft: { id: string; updatedAt: string | null; versions: number; title: string } | null }>("/v1/content/repurposed/create/latest"),
+  /** Every open Create draft of this business, newest first (`mine` narrows to the viewer's own). */
+  list: (q: { mine?: boolean; cursor?: string | null } = {}) => api.get<CreateDraftPage>(`/v1/content/repurposed/create/list${q.mine || q.cursor ? `?${new URLSearchParams({ ...(q.mine ? { mine: "1" } : {}), ...(q.cursor ? { cursor: q.cursor } : {}) }).toString()}` : ""}`),
+  /** Throw a draft away. Refused (409) while a version is scheduled. Published versions stay where they are. */
+  discard: (id: string) => api.post<{ id: string; discarded: true }>(`/v1/content/repurposed/${encodeURIComponent(id)}/discard`, {}),
+  /** Where a `?draft=<id>` link goes. */
+  opens: (draftId: string) => api.get<DraftOpening>(`/v1/content/drafts/${encodeURIComponent(draftId)}/opens`),
+  save: (id: string, body: { updatedAt: string; originalText: string; originalHash: string; originalMediaUrls?: string[]; /** "Write for": the channel the original goes out on. */ originalChannel?: string; versions: VersionEditDto[] }) =>
     api.put<{ id: string; edited: string[]; updatedAt: string }>(`/v1/content/repurposed/${encodeURIComponent(id)}/create`, body),
   remove: (id: string, platform: string) => api.delete<{ id: string; removed: string; updatedAt: string | null }>(`/v1/content/repurposed/${encodeURIComponent(id)}/versions/${encodeURIComponent(platform)}`),
   record: (id: string, platform: string, body: { state: "scheduled" | "published" | "failed"; itemId?: string; reason?: string }) =>

@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import type { CampaignPlan } from "@/lib/api/campaign-plan";
 import { activeApps, channelSharesFor, offerGap } from "@/lib/api/campaign-plan";
 import { deepEqual } from "@/lib/channel-setting-values";
@@ -129,7 +130,7 @@ const dayWords = (iso: string): string => {
  * What the SAVED plan (theirs) has for each field a merge made invalid, in words, so the person can see the other side's value next to the field they must change
  * ("the dates: the saved plan has 5 Dec to 12 Dec"). One entry per field name in `fields`, in the same order.
  */
-export function serverWords(fields: string[], theirs: CampaignPlan, money: (n: number) => string = (n) => new Intl.NumberFormat("en", { style: "currency", currency: theirs.currency || "USD" }).format(n)): string[] {
+export function serverWords(fields: string[], theirs: CampaignPlan, money: (n: number) => string = (n) => (theirs.currency ? fmtNum(n, { style: "currency", currency: theirs.currency }) : fmtNum(n))): string[] {
   return fields.map((f) => {
     switch (f) {
       case "the dates":

@@ -26,6 +26,7 @@ const h = vi.hoisted(() => {
 vi.setConfig({ testTimeout: 30_000 });
 const idle = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false, isError: false, error: null, reset: vi.fn() };
 const overview = { isPending: false, isError: false, data: { stopped: false, recovery: { ready: "ready" }, settings: { broadcasts: { enabled: true } }, ratesAsOf: "2026-11-03", currency: "INR" } };
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: () => {} }), useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/commerce/promos",
   useRouter: () => ({ replace: (url: string) => h.go(url.includes("?") ? url.slice(url.indexOf("?")) : "") }),

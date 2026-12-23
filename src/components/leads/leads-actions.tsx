@@ -8,7 +8,7 @@ import { useNeedsYou } from "@/hooks/use-needs-you";
 /** Leads header, right side: how many leads wait on you (shown only once the count is known and above 0) and the way to the companies radar. */
 export function LeadsActions() {
   const needs = useNeedsYou();
-  const n = needs.alsoWaiting.leads;
+  const n = needs.alsoWaitingHidden.includes("leads") ? null : needs.alsoWaiting.leads;
   return (
     <>
       {typeof n === "number" && n > 0 && <StatusPill tone="high">{n} waiting on you</StatusPill>}

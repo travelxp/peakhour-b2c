@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { Boxes, Percent, Star } from "lucide-react";
+import { Banknote, Boxes, Percent, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { useWindow } from "@/components/console/window-picker";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import { Progress } from "@/components/ui/progress";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { WorkLog, type WorkLogRow } from "@/components/console/work-log";
@@ -15,11 +16,14 @@ import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
-import { useCommerceSummary } from "@/hooks/use-commerce-summary";
+import { useAtRiskPrior, useCommerceSummary } from "@/hooks/use-commerce-summary";
 import { useSalesWindow, useSyncStatus } from "@/hooks/use-commerce-console";
+import { formatDayRange } from "@/lib/home-v2";
 import { sharePct, tileDeltaOf, windowWords, type OwnerPart, type SalesWindow } from "@/lib/api/commerce-console";
 import { useCommerceActivity } from "@/hooks/use-commerce-activity";
 import { useCommerceCatalog } from "@/hooks/use-commerce-catalog";
+import { useCodOnHold } from "@/hooks/use-commerce-cod-orders";
+import { useNow } from "@/hooks/use-now";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
 import { useOffers } from "@/hooks/use-commerce-offers";
 import { useCommerceRecommendations, useDecideRecommendation, type Recommendation } from "@/hooks/use-commerce-recommendations";
@@ -27,7 +31,8 @@ import { useReviewsList } from "@/hooks/use-commerce-reputation";
 import { useWaOverview } from "@/hooks/use-wa-marketing";
 import { agentLabel } from "@/lib/commerce-agents";
 import { statusMeta } from "@/lib/commerce-action-status";
-import { listingBand } from "@/lib/commerce-console";
+import { StatusPill } from "@/components/console/status-pill";
+import { atRiskDelta, codOnHoldRow, listingBand, needsYouHeader, showSyncedPill, stockSplitLine } from "@/lib/commerce-console";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 
@@ -77,23 +82,42 @@ function NeedsYouCard() {
   const offerIds = new Set((offers.data?.waiting ?? []).map((w) => w.id));
   const offerCount = offerIds.size;
   const items = (recs.data?.items ?? []).filter((r) => !offerIds.has(r.id));
-  const waiting = reviews.data?.items.length ?? 0;
+  // ★the api's own total of reviews waiting for a reply (the list is capped); an older api sends none, so the page count is shown as "N+" when it may be capped
+  const pageWaiting = reviews.data?.items.length ?? 0;
+  const waiting = reviews.data?.total ?? pageWaiting;
+  const reviewsCapped = reviews.data?.total === undefined && pageWaiting >= 20;
 
-  const summary = recs.isError ? "?" : `${recs.data?.total ?? 0} to decide${waiting ? ` · ${waiting} ${waiting === 1 ? "review" : "reviews"}` : ""}`;
+  // by kind from the api's counts of the WHOLE list, never the one page shown; each read keeps its own state (pending, failed, answered)
+  // cash-on-delivery orders on hold: its own read, so its failure never empties the rest (a failed read is said, never shown as none)
+  const codQ = useCodOnHold();
+  const now = useNow();
+  const codRow = codQ.data?.connected ? codOnHoldRow(codQ.data.rows, codQ.data.atLeast, now) : null;
+  const totals = recs.data?.totalsByKind;
+  const head = needsYouHeader(
+    recs.isError ? { state: "error" } : recs.isPending ? { state: "pending" } : { state: "ok", total: recs.data?.total ?? 0, ...(totals ? { kinds: totals } : {}) },
+    reviews.isError ? { state: "error" } : reviews.isLoading ? { state: "pending" } : { state: "ok", count: waiting, ...(reviewsCapped ? { atLeast: true } : {}) },
+    offers.isError ? { state: "error" } : offers.isLoading ? { state: "pending" } : { state: "ok", count: offerCount },
+    codQ.isError ? { state: "error" } : codQ.isLoading ? { state: "pending" } : { state: "ok", count: codRow?.count ?? 0, ...(codRow?.atLeast ? { atLeast: true } : {}) },
+  );
+  const summary = head.text;
 
   return (
     <section data-slot="needs-you-list" className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">
       <div className="flex flex-wrap items-baseline gap-2">
         <h2 className="font-display text-[0.9375rem] font-semibold">Needs you</h2>
         <span className="ml-auto text-sm text-muted-foreground">
-          {summary} · <Link href={items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
+          {summary}
+          {head.reviewsFailed && <> <Button size="xs" variant="outline" onClick={() => void reviews.refetch()}>Try again</Button></>}
+          {head.offersFailed && <> <Button size="xs" variant="outline" onClick={() => void offers.refetch()}>Try again</Button></>}
+          {head.codFailed && <> <Button size="xs" variant="outline" onClick={() => void codQ.refetch()}>Try again</Button></>}
+          {" · "}<Link href={items.length === 0 && offerCount === 0 && waiting === 0 && codRow ? "/dashboard/commerce/orders" : items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
         </span>
       </div>
       {recs.isPending ? (
         <LoadingState shape="list" label="Loading what is waiting for you" className="[&>div]:border-0 [&>div]:p-0" />
       ) : recs.isError ? (
         <ErrorState what="what is waiting for you" reason="This is a problem reading it, not an empty list." onRetry={() => void recs.refetch()} />
-      ) : items.length === 0 && waiting === 0 && offerCount === 0 && !reviews.isError ? (
+      ) : items.length === 0 && waiting === 0 && offerCount === 0 && !codRow && !codQ.isLoading && !codQ.isError && !reviews.isError ? (
         <p className="py-2 text-sm text-muted-foreground">Nothing is waiting on you. Peakhour adds price tests, restocks and review replies here when it finds them.</p>
       ) : (
         <ul className="flex flex-col">
@@ -118,6 +142,17 @@ function NeedsYouCard() {
               <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/offers">Open Offers</Link></Button>
             </li>
           )}
+          {codQ.isLoading && !codRow && <li className="border-t py-2 text-sm text-muted-foreground first:border-t-0">Reading cash-on-delivery orders on hold…</li>}
+          {codRow && (
+            <li className="flex flex-wrap items-center gap-2.5 border-t py-2 text-sm first:border-t-0">
+              <span aria-hidden className="grid size-7 flex-none place-items-center rounded-md bg-muted"><Banknote className="size-3.5" /></span>
+              <span className="flex min-w-44 flex-1 flex-col gap-px">
+                <span className="font-semibold">{codRow.count}{codRow.atLeast ? "+" : ""} cash-on-delivery {codRow.count === 1 && !codRow.atLeast ? "order" : "orders"} on hold</span>
+                <span className="text-micro text-muted-foreground">Not shipped until you decide or the shopper confirms{codRow.oldest ? ` · oldest ${codRow.oldest}` : ""}</span>
+              </span>
+              <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/orders">Open Orders</Link></Button>
+            </li>
+          )}
           {waiting > 0 && (
             <li className="flex flex-wrap items-center gap-2.5 border-t py-2 text-sm first:border-t-0">
               <span aria-hidden className="grid size-7 flex-none place-items-center rounded-md bg-muted"><Star className="size-3.5" /></span>
@@ -129,17 +164,19 @@ function NeedsYouCard() {
           )}
         </ul>
       )}
-      {reviews.isError && !recs.isError && <ErrorState what="product reviews waiting for a reply" onRetry={() => void reviews.refetch()} />}
     </section>
   );
 }
 
 function HomeTiles() {
+  // ★ the business zone, as on Home, Activity and Content: the window's days are the business's, not the browser's (FIGS review)
+  const w = useWindow(useBusinessZoneState().zone);
   const summary = useCommerceSummary();
+  // the change line is its own read: it never holds the count back, and a failed or unanswered one is no line
+  const prior = useAtRiskPrior(w);
   const wa = useWaOverview();
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
-  const w = useWindow();
   const sales = useSalesWindow(w);
 
   if (summary.isPending) return <LoadingState shape="tiles" label="Loading your store numbers" />;
@@ -156,7 +193,8 @@ function HomeTiles() {
     ? {
         value: money(win.current!.gmvMinor, cur),
         delta: tileDeltaOf(win.current!.gmvMinor, win.prior?.gmvMinor, w.compareLabel),
-        source: `${formatNumber(win.current!.orderCount)} orders · all store orders · ${windowWords(w)}`,
+        // FIGS: sales are PAID orders; the placed count (not cancelled, not a test order) sits beside it, so "11 orders · 3 paid" never reads as a contradiction
+        source: `${win.current!.placedCount !== undefined ? `${formatNumber(win.current!.placedCount)} orders · ${formatNumber(win.current!.orderCount)} paid` : `${formatNumber(win.current!.orderCount)} paid orders`} · ${windowWords(w)}${w.window === "custom" ? "" : ` (${formatDayRange(w.from, w.to) ?? `${w.from} to ${w.to}`})`}`,
       }
     : { value: money(od.gmvMinor, cur), delta: undefined, source: `${formatNumber(od.orderCount)} orders · all store orders · last ${od.windowDays} days` };
   const aovTile = win
@@ -179,7 +217,7 @@ function HomeTiles() {
     <TileGrid>
       <Tile label="Sales" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={salesTile.value} delta={salesTile.delta} source={salesTile.source} />
       <Tile label="Average order" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={aovTile.value} delta={aovTile.delta} source={aovTile.source} />
-      <Tile label="Products at risk of selling out" href="/dashboard/commerce/stock" value={formatNumber(d.inventory.atRisk)} source={`of ${formatNumber(d.inventory.scanned)} products · from recent sales pace`} />
+      <Tile label="Products at risk of selling out" href="/dashboard/commerce/stock" value={formatNumber(d.inventory.atRisk)} delta={prior.isSuccess ? atRiskDelta(d.inventory.atRisk, prior.data) : undefined} deltaPending={prior.isPending} source={`of ${formatNumber(d.inventory.scanned)} products · from recent sales pace`} />
       <Tile label="Abandoned carts recovered" href="/dashboard/commerce/carts" value={recovered.value} na={recovered.na} source={recovered.source} />
     </TileGrid>
   );
@@ -218,6 +256,7 @@ function StoresCard() {
   const store = active.store ?? stores.data?.[0] ?? null;
   const sync = useSyncStatus(false);
   const failed = sync.data?.failedAt && (!sync.data.syncedAt || new Date(sync.data.failedAt) > new Date(sync.data.syncedAt)) ? sync.data : null;
+  // "Synced": a full check has run and the last one did not fail (the card says what failed otherwise)
   const needs = catalog.data ? catalog.data.items.filter((i) => listingBand(i.health.qualityScore) === "needs_work").length : null;
   const capped = catalog.data ? catalog.data.total > catalog.data.items.length : false;
 
@@ -252,7 +291,12 @@ function StoresCard() {
           href="/dashboard/commerce/products"
           value={summary.data ? formatNumber(summary.data.inventory.scanned) : undefined}
           na={summary.isError ? "Couldn't read your products." : summary.isPending ? "Loading products" : undefined}
-          source="in your store catalogue"
+          source={
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span>{stockSplitLine(summary.data?.inventory, formatNumber) ?? "in your store catalogue"}</span>
+              {showSyncedPill(sync.data, store?.merchantId, active.store?.merchantId) && <StatusPill tone="ok">Synced</StatusPill>}
+            </span>
+          }
         />
         <Tile
           label="Listings that need work"
@@ -264,7 +308,7 @@ function StoresCard() {
       </div>
       <div className="flex flex-col gap-1 border-t pt-3">
         <b className="text-sm">Sales by owner</b>
-        <span className="text-micro text-muted-foreground">Each order counts once: a paid click goes to Growth, an organic post link to Content, everything else to the store.</span>
+        <span className="text-micro text-muted-foreground">Each paid order counts once: Growth credited it, else a post did, else it belongs to the store itself.</span>
         <SalesByOwner />
         <span className="flex flex-wrap gap-3 text-sm">
           <Link href="/dashboard/growth/working" className="underline-offset-2 hover:underline">Growth results</Link>
@@ -276,28 +320,30 @@ function StoresCard() {
 }
 
 const OWNERS: Array<{ key: "store" | "growth" | "content"; label: string; href?: string }> = [
-  // X3: honest about what is counted. This is every order that arrived with an ad click on it; it is NOT the Growth page's "Sales from ads", which counts credited sales from the campaigns that spent.
-  { key: "growth", label: "Orders with an ad click", href: "/dashboard/growth/working" },
-  { key: "content", label: "Content (organic post links)", href: "/dashboard/content/results" },
+  // FIGS: ONE definition, the attribution owner rule, the same as Growth's "Sales from ads": Growth credited it, else a post credited it, else the store's own. The three add up to the total.
+  { key: "growth", label: "From ads (Growth)", href: "/dashboard/growth/working" },
+  { key: "content", label: "From posts (Content)", href: "/dashboard/content/results" },
   { key: "store", label: "The store itself (everything else)" },
 ];
 
-/** Each order counts once: an order that arrived on an ad click is Growth's, every other order is the store's. Content's links are not tagged on an order, so its row says so. */
+/** Each paid order counts once, by the attribution owner rule: Growth credited it, else a post did, else it is the store's own. The three rows add up to the Sales tile. */
 function SalesByOwner() {
-  const w = useWindow();
+  const w = useWindow(useBusinessZoneState().zone);
   const q = useSalesWindow(w);
   if (q.isPending) return <LoadingState shape="list" label="Loading the sales split" className="[&>div]:border-0 [&>div]:p-0" />;
   if (q.isError || !q.data) return <ErrorState what="the sales split by owner" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
-  return <OwnerRows data={q.data} words={windowWords(w)} />;
+  return <OwnerRows data={q.data} words={windowWords(w)} onRetry={() => void q.refetch()} />;
 }
 
-export function OwnerRows({ data, words }: { data: SalesWindow; words: string }) {
+export function OwnerRows({ data, words, onRetry }: { data: SalesWindow; words: string; onRetry?: () => void }) {
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
-  if (!data.ordersRead || !data.byOwner) return <p className="text-sm text-muted-foreground">Not counted yet: connect order access to see who each sale came from.</p>;
+  if (!data.ordersRead) return <p className="text-sm text-muted-foreground">Not counted yet: connect order access to see who each sale came from.</p>;
+  // a failed read is said as a failed read (never an empty split or a re-attribution), with the api's reason
+  if (!data.byOwner) return <ErrorState what="the sales split by owner" reason={data.byOwnerReason ?? "Who each sale came from could not be read just now."} onRetry={onRetry} />;
   const by = data.byOwner;
   const counted = (p: OwnerPart): p is { gmvMinor: number; orderCount: number } => p.gmvMinor !== null;
-  const total = (counted(by.store) ? by.store.gmvMinor : 0) + (counted(by.growth) ? by.growth.gmvMinor : 0);
+  const total = [by.store, by.growth, by.content].reduce((n, p) => n + (counted(p) ? p.gmvMinor : 0), 0);
   return (
     <ul className="flex flex-col gap-2" aria-label={`Sales by owner, ${words}`}>
       {OWNERS.map((o) => {
@@ -309,7 +355,7 @@ export function OwnerRows({ data, words }: { data: SalesWindow; words: string })
               {counted(part) ? (
                 <span className="ml-auto tabular-nums">{money(part.gmvMinor, data.currency)} · {formatNumber(part.orderCount)} {part.orderCount === 1 ? "order" : "orders"} · {sharePct(part.gmvMinor, total) ?? 0}%</span>
               ) : (
-                <span className="ml-auto text-micro text-muted-foreground">Not counted yet: organic post links are not recorded on the order</span>
+                <span className="ml-auto text-micro text-muted-foreground">Not counted</span>
               )}
             </span>
             {counted(part) && <Progress value={sharePct(part.gmvMinor, total) ?? 0} aria-label={`${o.label}: ${sharePct(part.gmvMinor, total) ?? 0} percent of sales`} />}

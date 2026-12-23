@@ -1,85 +1,13 @@
 /**
  * The pure decisions behind the merchant Home page (/dashboard/overview):
- * which accounts count as connected, the Needs you order, the money line, and
+ * the Needs you order, the money line, and
  * the five-step setup card. Kept out of the page so each can be tested without
  * rendering anything.
  */
-import { isRecoverableStatus } from "@/lib/integration-card-state";
-import { capabilitySwitchedOff, flattenMetaIntegration, META_VIRTUAL_CARDS, isMetaVirtual, type MetaLoginInfo } from "@/lib/integrations-meta";
 import { minorToMajor } from "@/lib/money";
 import { waitingFor, type NeedsYouGroup, type NeedsYouItem, type Pillar } from "@/hooks/use-needs-you";
 import type { NeedsYouRow } from "@/components/console/needs-you-list";
-
-// ── Connected accounts ─────────────────────────────────────
-
-/** The slice of a GET /v1/integrations row Home reads. */
-export interface HomeIntegrationRow extends MetaLoginInfo {
-  provider: string;
-  name?: string;
-  connected?: boolean;
-  status?: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  account?: { name?: string; extra?: Record<string, any> };
-}
-
-export interface ConnectedAccount {
-  provider: string;
-  name: string;
-  /** The account's own name (a store, a page), when the api knows it. */
-  accountName?: string;
-  state: "live" | "needs_reconnect";
-}
-
-/**
- * A Meta card a broken connection never had (no Page, no ad account, or the
- * capability switched off). Flatten copies the parent's status onto all four
- * cards, so without this a Pages-only connection that needs reconnecting
- * would list Meta Ads and WhatsApp as broken too.
- */
-function metaCardNeverHeld(r: HomeIntegrationRow): boolean {
-  if (!isMetaVirtual(r.provider)) return false;
-  const card = META_VIRTUAL_CARDS.find((c) => c.virtualProvider === r.provider);
-  const extra = r.account?.extra ?? {};
-  return !card || !card.hasResources(extra) || capabilitySwitchedOff(card, extra);
-}
-
-/**
- * Accounts to list on Home: every integration the business holds a
- * connection for. A broken connection is listed too, flagged, because
- * hiding it would hide the one thing the merchant has to act on. Providers
- * the merchant never connected are not listed; the page shows one
- * "Connect more" link instead.
- *
- * Meta is one `facebook` connection that carries Pages, Instagram, Meta Ads
- * and WhatsApp. It is expanded into those four rows by the same helper the
- * Connected accounts page uses (`flattenMetaIntegration`), so Home lists
- * exactly the Meta accounts that page shows as connected, and flags the one
- * whose own login is broken.
- */
-export function connectedAccounts(rows: readonly HomeIntegrationRow[] | undefined): ConnectedAccount[] {
-  const out: ConnectedAccount[] = [];
-  const flat = flattenMetaIntegration<HomeIntegrationRow>([...(rows ?? [])], (item, card) => ({
-    name: card.name,
-    account: { ...item.account, name: card.getResourceSummary(item.account?.extra || {}) || item.account?.name },
-  }));
-  for (const r of flat) {
-    const live = r.connected === true;
-    const broken = !live && isRecoverableStatus(r.status) && !metaCardNeverHeld(r);
-    if (!live && !broken) continue;
-    out.push({
-      provider: r.provider,
-      name: r.name || r.provider,
-      accountName: r.account?.name || undefined,
-      state: live ? "live" : "needs_reconnect",
-    });
-  }
-  // Broken first (it needs the merchant), then alphabetical for a stable list.
-  return out.sort(
-    (a, b) =>
-      Number(b.state === "needs_reconnect") - Number(a.state === "needs_reconnect") ||
-      a.name.localeCompare(b.name),
-  );
-}
+import { fmtNum, numberLocale } from "@/lib/number-format";
 
 // ── Needs you, grouped by pillar ───────────────────────────
 
@@ -118,10 +46,12 @@ export function needsYouSummary(total: number | null, byPillar: Record<Pillar, N
 /** A money amount from minor units in the store currency, in the member's number format. Never a hardcoded symbol. */
 export function formatStoreMoney(minor: number, currency: string, locale?: string): string {
   const major = minorToMajor(minor, currency);
+  const loc = locale ?? numberLocale(currency);
   try {
-    return new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: major % 1 === 0 ? 0 : 2 }).format(major);
+    return fmtNum(major, { style: "currency", currency, maximumFractionDigits: major % 1 === 0 ? 0 : 2 }, loc);
   } catch {
-    return `${major.toLocaleString(locale)} ${currency}`;
+    // an unknown currency code: the bare number in the SAME locale, then the code (review round 2: the fallback honours `locale` too)
+    return `${fmtNum(major, undefined, loc)} ${currency}`;
   }
 }
 

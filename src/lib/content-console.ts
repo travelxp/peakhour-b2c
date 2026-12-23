@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import type { ConsolePrice } from "@/components/console/price";
 import type { ActionCost } from "@/lib/action-cost";
 import type { LinkedInFeedPost } from "@/lib/api/linkedin-content";
@@ -15,7 +16,7 @@ export function consolePriceOf(cost: ActionCost): ConsolePrice | undefined {
 
 /** Whole-number figure for a tile: 212,400 becomes "212k" above 100,000, otherwise grouped digits. */
 export function figure(n: number): string {
-  return new Intl.NumberFormat("en-US", { notation: n >= 100_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(n);
+  return fmtNum(n, { notation: n >= 100_000 ? "compact" : "standard", maximumFractionDigits: 1 });
 }
 
 /** Inclusive UTC day range test for an ISO timestamp. */

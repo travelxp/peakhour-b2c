@@ -21,5 +21,5 @@ export function needsYouAria(total: number | null, status: "ok" | "error" | "loa
   const n = needsYouCount(total, status);
   if (n === null) return "Needs you: loading";
   if (n === "?") return "Needs you: the count could not be read. Open Home to see what is waiting.";
-  return total === 0 ? "Needs you: nothing is waiting on you" : `Needs you: ${total} ${total === 1 ? "thing is" : "things are"} waiting on you`;
+  return total === 0 ? "Needs you: nothing on the Home list. Inbox, Leads and Comments have their own counts in the menu" : `Needs you: ${total} ${total === 1 ? "thing is" : "things are"} waiting on you`;
 }

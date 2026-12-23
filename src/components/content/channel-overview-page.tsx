@@ -40,6 +40,9 @@ import { CHANNEL_PAGES, CONNECT_A_CHANNEL, CONTENT_CALENDAR, CONTENT_HOME } from
 import { figure } from "@/lib/content-console";
 import { reconnectHref } from "@/lib/integrations-connect";
 import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { flattenMetaIntegration } from "@/lib/integrations-meta";
+import { formatSyncedInZone, metricsWords } from "@/lib/integrations-row";
 import { useAuth } from "@/providers/auth-provider";
 
 /** Posts shown before "Show all". */
@@ -80,6 +83,12 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
   // The shared connection rule (`lib/channel-connection.ts`): the same words and states as Create and Connected accounts.
   const conn = hub.data ? providerConnection(hub.data, provider) : null;
   const data = read.data;
+  // ★A3-18: the schedule can report success while THIS business's numbers did not update; the api keeps a record per business and channel, shown as text beside the figures, in the business's zone.
+  // ★A DAY IS PRINTED ONLY IN A ZONE THE BUSINESS HAS (loaded, and set): while loading, on a failed read or with no zone chosen the line still shows, WITHOUT the day, and never in India time.
+  const { zone } = useBusinessZoneState();
+  const syncRow = hub.data ? flattenMetaIntegration(Array.isArray(hub.data.integrations) ? hub.data.integrations : []).find((r) => r.provider === provider) : undefined;
+  // not while the reconnect banner already says the login needs renewing
+  const stale = conn === "not_connected" || conn === "needs_reconnect" ? null : metricsWords(syncRow?.syncState, channel, view.name, (iso) => (zone ? formatSyncedInZone(iso, zone) : ""));
 
   return (
     <>
@@ -116,6 +125,9 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
         <>
           {conn === "needs_reconnect" ? <ReconnectBanner name={view.name} href={reconnectHref(`/dashboard/content/${channel}`, provider)} /> : null}
           {conn === "needs_page" || conn === "needs_instagram" || conn === "needs_login_choice" ? <SetupBanner name={view.name} words={CONNECTION_WORDS[conn]} /> : null}
+          {/* the login has no Pages permission: the fix is a fresh Meta sign-in that asks for Pages, started from Connected accounts (that row has a Connect button) and returning here */}
+          {conn === "needs_pages_login" ? <SetupBanner name={view.name} words={CONNECTION_WORDS[conn]} href={reconnectHref(`/dashboard/content/${channel}`, provider)} cta={CONNECTION_WORDS.needs_pages_login} /> : null}
+          {stale ? <p role="status" className="text-sm text-muted-foreground">{stale}</p> : null}
           {read.isError ? (
             <ErrorState what={`${view.name} numbers`} reason="Peakhour could not read them just now. Nothing has changed." onRetry={() => void read.refetch()} />
           ) : !data ? (
@@ -134,14 +146,14 @@ function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: R
 }
 
 /** The login works but posts cannot go out yet (a Page to choose, an Instagram account to link): the same words as Connected accounts, and the one place that fixes it. */
-function SetupBanner({ name, words }: { name: string; words: string }) {
+function SetupBanner({ name, words, href = CONNECT_A_CHANNEL, cta = "Open Connected accounts" }: { name: string; words: string; href?: string; cta?: string }) {
   return (
     <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
       <span className="min-w-0 flex-1">
         <strong className="font-semibold">{words}.</strong> Until then, {name} posts cannot be sent from Peakhour.
       </span>
       <Button asChild size="sm" variant="outline">
-        <Link href={CONNECT_A_CHANNEL}>Open Connected accounts</Link>
+        <Link href={href}>{cta}</Link>
       </Button>
     </div>
   );

@@ -1,4 +1,5 @@
 import type { ActionCost } from "@/lib/action-cost";
+import type { TileDelta } from "@/components/console/tile";
 import type { ConsolePrice } from "@/components/console/price";
 import type { CatalogItem } from "@/hooks/use-commerce-catalog";
 import type { InventoryItem } from "@/hooks/use-inventory";
@@ -72,10 +73,15 @@ export function stockFilterOf(item: InventoryItem): Exclude<StockFilter, "all">[
 export type StockExtra = "any" | "selling" | "not_selling" | "not_counted";
 export const STOCK_EXTRAS: ReadonlyArray<{ key: StockExtra; label: string }> = [
   { key: "any", label: "Any" },
-  { key: "selling", label: `Sold in the last ${COMMERCE_WINDOW_DAYS} days` },
-  { key: "not_selling", label: `Not sold in the last ${COMMERCE_WINDOW_DAYS} days` },
+  { key: "selling", label: `Sold in the last ${COMMERCE_WINDOW_DAYS} days (paid orders)` },
+  { key: "not_selling", label: `Not sold in the last ${COMMERCE_WINDOW_DAYS} days (paid orders only)` },
   { key: "not_counted", label: "Stock not counted" },
 ];
+/** "Of 200 products, 1 sold in the last 30 days (paid orders only)": the context a "not sold" count needs, so 199 beside 3 paid orders does not read as an error. */
+export function soldSummary(items: readonly InventoryItem[]): string {
+  const sold = items.filter((i) => i.unitsSold > 0).length;
+  return `Of ${items.length} ${items.length === 1 ? "product" : "products"}, ${sold} sold in the last ${COMMERCE_WINDOW_DAYS} days (paid orders only).`;
+}
 export function matchesStockExtra(item: InventoryItem, extra: StockExtra): boolean {
   if (extra === "selling") return item.unitsSold > 0;
   if (extra === "not_selling") return item.unitsSold === 0;
@@ -210,4 +216,99 @@ export function productsCsv(rows: readonly CatalogItem[], money: (minor: number 
   const head = ["Product", "Listing health", "Issues", "Price", "Status"].map(cell).join(",");
   const body = rows.map((r) => [r.title || "Untitled product", `${listingPct(r.health.qualityScore)}%`, r.health.issues.join("; "), money(r.priceMinor, r.currency), r.status].map(cell).join(","));
   return [head, ...body].join("\n");
+}
+
+/** One read the Needs you header depends on. `atLeast` marks a count the api could not give in full (shown as "N+"). */
+export type NeedsRead = { state: "pending" } | { state: "error" } | { state: "ok"; count: number; atLeast?: boolean };
+
+/** The recommendations read: the api's counts of the WHOLE list by kind when it sends them, else only the total (an older api). */
+export type NeedsRecs =
+  | { state: "pending" }
+  | { state: "error" }
+  | { state: "ok"; total: number; kinds?: { price: number; offer: number; other: number } };
+
+/**
+ * The Needs you header on Commerce, by kind ("2 price tests · 3 stock or listing jobs · 1 offer idea · 4 reviews"), from the api's COUNTS of the whole list
+ * (`totalsByKind`, each recommendation in one bucket), never from the one page of items shown. With an older api that sends only the total it says "N to decide".
+ * States are never flattened: while recommendations or reviews are pending it is "…"; a failed recommendations read is "?" (a worked read is never "?");
+ * a failed reviews read says "couldn't read reviews" (the caller offers a retry) instead of dropping them or saying "Nothing waiting"; a failed offers read adds
+ * "couldn't read offers" (the Offers row below is missing then; the offer count itself comes from the recommendations read).
+ */
+export function needsYouHeader(recs: NeedsRecs, reviews: NeedsRead, offers: NeedsRead, cod: NeedsRead = { state: "ok", count: 0 }): { text: string; reviewsFailed: boolean; offersFailed: boolean; codFailed: boolean } {
+  const codFailed = cod.state === "error";
+  const reviewsFailed = reviews.state === "error";
+  const offersFailed = offers.state === "error";
+  if (recs.state === "error") return { text: "?", reviewsFailed, offersFailed, codFailed };
+  if (recs.state === "pending" || reviews.state === "pending" || cod.state === "pending") return { text: "…", reviewsFailed: false, offersFailed: false, codFailed: false };
+  const part = (n: number, one: string, many: string) => (n > 0 ? `${n} ${n === 1 ? one : many}` : null);
+  const kinds = recs.kinds;
+  const parts: Array<string | null> = [
+    ...(kinds
+      ? [part(kinds.price, "price test", "price tests"), part(kinds.other, "stock or listing job", "stock or listing jobs"), part(kinds.offer, "offer idea", "offer ideas")]
+      : [part(recs.total, "to decide", "to decide")]),
+    cod.state === "ok" ? (cod.count > 0 ? `${cod.count}${cod.atLeast ? "+" : ""} COD ${cod.count === 1 && !cod.atLeast ? "order" : "orders"}` : null) : null,
+    reviews.state === "ok" ? (reviews.count > 0 ? `${reviews.count}${reviews.atLeast ? "+" : ""} ${reviews.count === 1 && !reviews.atLeast ? "review" : "reviews"}` : null) : "couldn't read reviews",
+    offersFailed ? "couldn't read offers" : null,
+    codFailed ? "couldn't read COD orders" : null,
+  ];
+  const text = parts.filter((x): x is string => x !== null).join(" · ");
+  return { text: text || "Nothing waiting", reviewsFailed, offersFailed, codFailed };
+}
+
+/**
+ * The cash-on-delivery row of Needs you: how many orders are on hold and how long the oldest has been waiting since it was PLACED (the api sends no time the hold began, so
+ * the words say "placed", never "held"). `null` is no row: nothing is on hold. `atLeast` is the api's flag that more are held than it listed ("3+"). An order with no usable time
+ * counts and never sets "oldest"; a time a little ahead of the clock (skew) reads as 0 hours, not as missing.
+ */
+export function codOnHoldRow(rows: ReadonlyArray<{ placedAt: string | null }>, atLeast: boolean, now: number): { count: number; atLeast: boolean; oldest: string | null } | null {
+  if (rows.length === 0) return null;
+  const times = rows.map((r) => (r.placedAt ? Date.parse(r.placedAt) : Number.NaN)).filter((t) => !Number.isNaN(t));
+  let oldest: string | null = null;
+  if (times.length > 0) {
+    const hours = Math.max(0, Math.floor((now - Math.min(...times)) / 3_600_000));
+    oldest = hours < 1 ? "placed less than an hour ago" : hours < 48 ? `placed ${hours} ${hours === 1 ? "hour" : "hours"} ago` : `placed ${Math.floor(hours / 24)} days ago`;
+  }
+  return { count: rows.length, atLeast, oldest };
+}
+
+/** The "was" price shown beside a price: only a compare-at that is really above the price (the api checks this too; an older or odd value never shows). */
+export function wasPriceLabel(item: { priceMinor: number | null; compareAtMinor?: number | null; currency: string | null }, money: (minor: number | null, currency: string | null) => string): string | null {
+  const was = item.compareAtMinor;
+  if (typeof was !== "number" || item.priceMinor === null || was <= item.priceMinor) return null;
+  return money(was, item.currency);
+}
+
+/** "138 in stock · 4 sold out" for the Stores card's Products tile, from the api's split. Null when the api sent none (an older api): the tile keeps its plain source line, never a guessed split. */
+/**
+ * Whether the Products tile may say "Synced". The sync read is the ACTIVE store's, so another store's card never borrows it (owner review 2026-12-23): it needs a check that has run, no failure
+ * since, and the card to be the active store.
+ */
+export function showSyncedPill(sync: { syncedAt?: string | null; failedAt?: string | null } | undefined, cardMerchantId: string | undefined, activeMerchantId: string | undefined): boolean {
+  if (!sync?.syncedAt || !cardMerchantId || cardMerchantId !== activeMerchantId) return false;
+  return !(sync.failedAt && new Date(sync.failedAt) > new Date(sync.syncedAt));
+}
+
+export function stockSplitLine(inv: { inStock?: number; soldOut?: number } | undefined, formatNumber: (n: number) => string): string | null {
+  if (!inv || typeof inv.inStock !== "number" || typeof inv.soldOut !== "number") return null;
+  return `${formatNumber(inv.inStock)} in stock · ${formatNumber(inv.soldOut)} sold out`;
+}
+
+/**
+ * The "Products at risk of selling out" change line: "▲ 4 more than 30 days ago". Fewer is good (▼, green), more is bad (▲, red).
+ * ★No prior (the api could not tell it, or an older api sent none) is NO line, never "no change" and never a count from zero.
+ */
+export function atRiskDelta(now: number, prior: { count: number; windowDays: number } | null | undefined): TileDelta | undefined {
+  if (!prior || !Number.isFinite(prior.count) || !Number.isFinite(now)) return undefined;
+  const diff = now - prior.count;
+  const vs = `than ${prior.windowDays} days ago`;
+  if (diff === 0) return { value: "no change", tone: "flat", vs: `from ${prior.windowDays} days ago` };
+  return diff > 0 ? { value: `${diff} more`, tone: "bad", arrow: "▲", vs } : { value: `${-diff} fewer`, tone: "good", arrow: "▼", vs };
+}
+
+/** "all since 20 Nov": a rising theme whose every mention is recent, with the first one's day in the business's time zone. Null when it is not that. */
+export function themeSinceLine(t: { trend: string | null; count: number; recentCount: number; firstMentionAt: string | null }, zone: string): string | null {
+  if (t.trend !== "rising" || t.recentCount !== t.count || !t.firstMentionAt) return null;
+  const d = new Date(t.firstMentionAt);
+  if (Number.isNaN(d.getTime())) return null;
+  return `all since ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: zone }).format(d)}`;
 }

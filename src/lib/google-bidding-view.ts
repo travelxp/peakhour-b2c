@@ -7,6 +7,7 @@ import type {
   GoogleChannelType,
 } from "@/lib/api/google-ads";
 import { formatGoogleMoney } from "@/lib/google-ads-view";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * ★★G-14b — what the Google panel's bidding control SAYS and DECIDES (RMF
@@ -128,7 +129,7 @@ export function googleBiddingProblem(type: GoogleChannelType | undefined, d: Goo
   const n = typed(d.target);
   if (d.pick === "TARGET_CPA") return Number.isFinite(n) && n > 0 ? null : "Enter the cost per conversion you want, greater than 0.";
   if (!Number.isFinite(n) || n < GOOGLE_ROAS_PERCENT.min || n > GOOGLE_ROAS_PERCENT.max) {
-    return `Enter a target ROAS from ${GOOGLE_ROAS_PERCENT.min}% to ${GOOGLE_ROAS_PERCENT.max.toLocaleString("en")}%.`;
+    return `Enter a target ROAS from ${GOOGLE_ROAS_PERCENT.min}% to ${fmtNum(GOOGLE_ROAS_PERCENT.max)}%.`;
   }
   return null;
 }

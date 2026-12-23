@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { mapNeedsYou } from "@/hooks/use-needs-you";
+import type { NeedsYouWire } from "@/lib/api/console-home";
 import {
+  navBadgeAtLeast,
   PILLAR_NAV,
   STUDIO_FEATURE,
   activePillar,
@@ -8,6 +11,7 @@ import {
   growthSubs,
   isPillarActive,
   navBadgeCount,
+  navBadgeUnreadable,
   navGroupsFor,
   pillarForPath,
   type NavGroup,
@@ -373,19 +377,89 @@ describe("which pillar is active, the crumb, and the counts", () => {
     const needs = { byPillar: { content: [1, 2, 3] }, alsoWaiting: { inbox: null, leads: null, comments: null } };
     expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: 7 })).toBe(7);
     expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: 0 })).toBeNull(); // the page lists none: no badge, even though fixes still count in the header
-    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null })).toBe(3);
+    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null })).toBeNull(); // no list count: no badge, never a row count under a drafts sentence
   });
 
+  it("a person who does not look after Content has NO Needs your OK badge (hidden), not the content slice", () => {
+    const needs = { byPillar: { content: [1, 2, 3] }, alsoWaiting: { inbox: null, leads: null, comments: null } };
+    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null, needsOkHidden: true })).toBeNull();
+  });
+
+  it("★A PERSON OUTSIDE CONTENT READS THE API'S COUNT, which sums the fixes' counts and keeps 'at least': a fix row of 50 is 50+, never one row", () => {
+    const rows = [{ kind: "fix", count: 50, atLeast: true }];
+    const needs = { byPillar: { content: rows }, alsoWaiting: { inbox: null, leads: null, comments: 2 }, needsOkHidden: true as const, contentWaiting: 50, contentWaitingAtLeast: true };
+    expect(navBadgeCount("content", needs)).toBe(52);
+    expect(navBadgeAtLeast("content", needs)).toBe(true);
+    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null })).toBeNull();
+    // the api could not read it: no badge, never a count of the rows the page holds
+    expect(navBadgeCount("content", { ...needs, contentWaiting: null, alsoWaiting: { inbox: null, leads: null, comments: null } })).toBeNull();
+  });
+
+  it("★A QUEUE THIS PERSON DOES NOT LOOK AFTER SHOWS NO BADGE and its count is left out of the Content sum (Settings > Team)", () => {
+    const needs = { byPillar: { content: [1] }, alsoWaiting: { inbox: 4, leads: 3, comments: 5 }, alsoWaitingAtLeast: { inbox: true as const, leads: true as const, comments: true as const }, contentWaiting: 22 };
+    const hide = (...q: Array<"inbox" | "leads" | "comments">) => ({ ...needs, alsoWaitingHidden: q });
+    expect(navBadgeCount("inbox", hide("inbox"))).toBeNull();
+    expect(navBadgeCount("leads", hide("leads"))).toBeNull();
+    expect(navBadgeCount("content-comments", hide("comments"))).toBeNull();
+    expect(navBadgeCount("content", hide("comments"))).toBe(22); // not 27: the hidden comments are not summed
+    expect(navBadgeAtLeast("content", hide("comments"))).toBe(false);
+    expect(navBadgeAtLeast("content-comments", hide("comments"))).toBe(false);
+    expect(navBadgeAtLeast("inbox", hide("inbox"))).toBe(false);
+    expect(navBadgeAtLeast("leads", hide("leads"))).toBe(false);
+    // the queues a person holds still show
+    expect(navBadgeCount("inbox", hide("leads"))).toBe(4);
+    expect(navBadgeCount("leads", hide("inbox"))).toBe(3);
+    expect(navBadgeCount("content", hide("inbox"))).toBe(27);
+    expect(navBadgeCount("inbox", needs)).toBe(4);
+  });
+  it("★A COMMENTS COUNT THAT COULD NOT BE READ MAKES THE CONTENT BADGE UNKNOWN (null), never a sum with 0; hidden comments are the exception", () => {
+    const base = { byPillar: { content: [1] }, contentWaiting: 22 };
+    expect(navBadgeCount("content", { ...base, alsoWaiting: { inbox: null, leads: null, comments: null } })).toBeNull();
+    expect(navBadgeCount("content", { ...base, alsoWaiting: { inbox: null, leads: null, comments: null }, alsoWaitingHidden: ["comments"] })).toBe(22);
+    expect(navBadgeCount("content", { ...base, alsoWaiting: { inbox: null, leads: null, comments: 3 } })).toBe(25);
+  });
   it("counts: never a 0 and never a guess", () => {
     const needs = {
       byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [1], commerce: [1] },
       alsoWaiting: { inbox: 4, leads: null, comments: 5 },
     };
-    expect(navBadgeCount("content", needs)).toBe(8); // 3 drafts + 5 comments, as the prototype's Content (8)
-    expect(navBadgeCount("content-needs-ok", needs)).toBe(3);
+    const withList = { ...needs, needsOkCount: 20, contentWaiting: 22 };
+    expect(navBadgeCount("content", withList)).toBe(27); // the api's ONE content count (22: the 20-row queue + 2 fixes outside it) + 5 comments
+    expect(navBadgeCount("content", { ...needs, needsOkCount: 20, contentWaiting: null })).toBeNull(); // unreadable: no number, never the part we have
+    expect(navBadgeCount("content-needs-ok", withList)).toBe(20);
+    // a capped source: the badge says "at least", never the capped number as exact
+    expect(navBadgeAtLeast("content", withList)).toBe(false);
+    expect(navBadgeAtLeast("content", { ...withList, contentWaitingAtLeast: true })).toBe(true);
+    expect(navBadgeAtLeast("inbox", { ...needs, alsoWaitingAtLeast: { inbox: true } })).toBe(true);
+    expect(navBadgeAtLeast("growth", { ...needs, contentWaitingAtLeast: true })).toBe(false);
     expect(navBadgeCount("content-comments", needs)).toBe(5);
     expect(navBadgeCount("growth", needs)).toBe(2);
     expect(navBadgeCount("growth-decisions", needs)).toBe(2);
+    // A5-19: the Presence badges carry the api's ONE change row's count (not the number of rows, and not other presence rows). The fixture goes THROUGH mapNeedsYou, as the app does.
+    const through = (presence: unknown[], sources: Record<string, boolean> = { summary: true, attention: true, needsOk: true, presence: true }) =>
+      mapNeedsYou({ total: 1, byPillar: { presence }, alsoWaiting: { inbox: 0, leads: 0, comments: 0, googleReviews: 0 }, alsoWaitingReasons: {}, alsoWaitingAtLeast: {}, sources, generatedAt: "2026-12-05T12:00:00Z" } as unknown as NeedsYouWire, false, new Date("2026-12-05T12:00:00Z"));
+    const change = (extra: Record<string, unknown> = {}) => ({ id: "presence:changes", pillar: "presence", kind: "decision", title: "T", href: "/dashboard/presence/requests", verb: "Review change", since: null, ...extra });
+    const other = { id: "alert:presence_listing", pillar: "presence", kind: "fix", title: "x", href: "/h", verb: "Fix", since: null };
+    const three = through([change({ count: 3 }), other]);
+    expect(navBadgeCount("presence-requests", three)).toBe(3);
+    expect(navBadgeCount("presence", three)).toBe(3); // the collapsed pillar shows the same waiting count
+    expect(navBadgeCount("presence", through([other]))).toBeNull();
+    expect(navBadgeCount("presence", through([change()]))).toBe(1); // one change: a plain row with no count
+    expect(navBadgeAtLeast("presence", through([change({ count: 1000, atLeast: true })]))).toBe(true);
+    expect(navBadgeAtLeast("presence", three)).toBe(false);
+    // holiday hours are their own row (the api splits them as Do next does): the badge adds the two rows
+    const holiday = { ...change({ count: 2 }), id: "presence:holiday-hours" };
+    expect(navBadgeCount("presence-requests", through([change({ count: 3 }), holiday]))).toBe(5);
+    expect(navBadgeCount("presence", through([holiday]))).toBe(2);
+    expect(navBadgeAtLeast("presence", through([change({ count: 3 }), { ...holiday, atLeast: true }]))).toBe(true);
+    // the api could not read them (sources.presence false): the badge says so, it is not hidden and not 0
+    const unreadable = through([], { summary: true, attention: true, needsOk: true, presence: false });
+    expect(navBadgeUnreadable("presence", unreadable)).toBe(true);
+    expect(navBadgeUnreadable("presence-requests", unreadable)).toBe(true);
+    expect(navBadgeUnreadable("presence", three)).toBe(false);
+    expect(navBadgeUnreadable("presence", through([], { summary: true, attention: true, needsOk: true }))).toBe(false); // an editor is not asked: nothing to say
+    expect(navBadgeUnreadable("growth", unreadable)).toBe(false);
+    expect(navBadgeCount("presence-requests", needs)).toBeNull();
     expect(navBadgeCount("studio", needs)).toBe(1);
     expect(navBadgeCount("inbox", needs)).toBe(4);
     expect(navBadgeCount("leads", needs)).toBeNull(); // unreadable: no badge, not 0

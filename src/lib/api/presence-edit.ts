@@ -38,6 +38,8 @@ export const presenceEditApi = {
   },
 
   /** Every open change of the business (every place), for the holiday set card. */
+  /** "Why" for holiday-hours changes: last year's stored figure for the day, per change id, or null when there is nothing honest to say. */
+  holidayWhy: (ids: string[]) => api.get<{ items: Record<string, { day: string; directions: number } | null> }>(`/v1/presence/changes/holiday-why?ids=${ids.join(",")}`),
   openChanges: () => api.get<{ items: ChangeCardData[] }>("/v1/presence/changes?status=open&field=specialHours&limit=200"),
 
   propose: (body: ProposeBody) =>

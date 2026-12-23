@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 /**
  * Typed adapter for Commerce > Orders (cash on delivery): `/v1/commerce/cod-orders/*`, peakhour-api src/v1/routes/commerce/orders.ts. Those routes are the Shopify app's
  * own Orders handlers, so the types here are the subset of `helpers/orders-page.ts` this page draws. Pure: path builders, types and the sentences a screen shows.
@@ -12,6 +13,8 @@ export const codOrdersPaths = {
   page: (win: number | { from: string; to: string }) => `${BASE}/page?${typeof win === "number" ? `days=${win}` : `from=${encodeURIComponent(win.from)}&to=${encodeURIComponent(win.to)}`}`,
   table: (filter: CodOrdersFilter, cursor?: string | null) => `${BASE}/table?filter=${encodeURIComponent(filter)}&limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
   onHold: `${BASE}/on-hold`,
+  /** One order of this store by id, whatever list it would be on (the Inbox's "Open order" link). 404 = gone or not this store's. */
+  order: (id: string) => `${BASE}/order/${encodeURIComponent(id)}`,
   writes: `${BASE}/writes`,
   releaseHold: (id: string) => `${BASE}/${encodeURIComponent(id)}/release-hold`,
   cancel: (id: string) => `${BASE}/${encodeURIComponent(id)}/cancel`,
@@ -160,7 +163,7 @@ export function orderMoney(total: { amount: string; currency: string } | null): 
   const n = Number(total.amount);
   if (!Number.isFinite(n)) return "-";
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency: total.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+    return fmtNum(n, { style: "currency", currency: total.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
   } catch {
     return `${n.toFixed(2)} ${total.currency}`;
   }

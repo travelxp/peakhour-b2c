@@ -715,6 +715,72 @@ export function requestSteps(c: Pick<ChangeCardData, "status" | "createdAt" | "s
   return steps;
 }
 
+export interface StandStep {
+  title: string;
+  note: string | null;
+  /** Said from the network's own label (`With <label>`, `After <label>`), never a hard-coded network. */
+  pill: string;
+}
+
+/** Who prepared a request, the one wording the row and "Where this stands" share. Null when the api did not say. */
+export function preparerWords(preparedBy: ChangeCardData["preparedBy"]): string | null {
+  return preparedBy === "peakhour" ? "Prepared by Peakhour" : preparedBy === "assistant" ? "Prepared by Ask Peakhour" : preparedBy === "person" ? "Prepared by your team" : null;
+}
+
+/**
+ * "Where this stands" (Presence > Requests): the four stops a change passes, each with where it is. Prepared by, Your approval, With <network>, Live on <network>.
+ * Built only from what the api holds (group, times, who prepared and approved it): a stop is "Done" only when its time or its group says so.
+ * Every network name and the live wording come from the network's entry (`label`), never a hard-coded one.
+ *
+ * ★A CHANGE THAT NEVER WENT (declined, expired) says "Not sent" at the stop it stopped at. ONE THAT WAS SENT AND THEN REFUSED OR FAILED reached the network stop, so that stop says
+ * "Refused by <label>" (with the network's reason) or "Failed with <label>", never "Not sent"; only the stop after it is "Not live".
+ */
+export function standSteps(
+  c: Pick<ChangeCardData, "createdAt" | "preparedBy" | "approvedBy" | "submittedAt" | "liveAt" | "status" | "reason" | "notSent">,
+  group: RequestGroupId,
+  label: string,
+  when: (iso: string) => string,
+): StandStep[] {
+  const real = (t: string | null | undefined): t is string => !!t && !Number.isNaN(Date.parse(t));
+  const prepared: StandStep = { title: preparerWords(c.preparedBy) ?? "Prepared", note: real(c.createdAt) ? when(c.createdAt) : null, pill: "Done" };
+  const approvedAt = c.approvedBy && real(c.approvedBy.at) ? c.approvedBy.at : null;
+  const wentOut = real(c.submittedAt);
+  // ★REFUSED COUNTS AS HAVING REACHED THE NETWORK even when the api gave no send time: the network's own refusal is the proof it was sent.
+  const refused = c.reason?.code === "network_rejected" || c.notSent === "network_rejected";
+  const failedAfterSend = wentOut && !refused && (c.status === "failed" || c.notSent === "failed");
+  const sent = wentOut || refused || group === "with_network" || group === "live" || group === "network_changed";
+  // ★APPROVED IS DONE, WHATEVER HAPPENED AFTER. "Not sent" is only for a change nobody approved (declined, expired, never decided).
+  const approval: StandStep =
+    group === "needs_you"
+      ? { title: "Your approval", note: null, pill: "Waiting on you" }
+      : c.approvedBy
+        ? { title: "Your approval", note: approvedAt ? when(approvedAt) : null, pill: "Done" }
+        : sent
+          ? { title: "Your approval", note: null, pill: "Done" }
+          : { title: "Your approval", note: null, pill: "Not sent" };
+  const networkDone = group === "live" || group === "network_changed";
+  const stillWithNetwork = group === "with_network";
+  const reasonNote = c.reason?.message?.trim() || null;
+  const withNetwork: StandStep = refused
+    ? { title: `Refused by ${label}`, note: reasonNote, pill: "Refused" }
+    : failedAfterSend
+      ? { title: `Failed with ${label}`, note: reasonNote, pill: "Failed" }
+      : wentOut && !networkDone && !stillWithNetwork
+        ? // sent, then the change ended some other way (replaced, expired, blocked after the send): the network stop was reached
+          { title: `Sent to ${label}`, note: when(c.submittedAt as string), pill: "Done" }
+        : {
+            title: `With ${label}`,
+            note: `${label} checks some changes before it shows them`,
+            pill: networkDone ? "Done" : stillWithNetwork ? `With ${label}` : group === "needs_you" ? "After approval" : "Not sent",
+          };
+  const live: StandStep = {
+    title: `Live on ${label}`,
+    note: "Then we compare calls and directions before and after",
+    pill: networkDone ? "Done" : refused || failedAfterSend || (wentOut && !stillWithNetwork) ? "Not live" : stillWithNetwork || group === "needs_you" ? `After ${label}` : "Not sent",
+  };
+  return [prepared, approval, withNetwork, live];
+}
+
 /** A short "before → after" for a row: each side on one line, cut where long. */
 export function shortChange(field: string, before: unknown, after: unknown): string {
   const say = (v: unknown) => {
@@ -1194,4 +1260,17 @@ export function mergeChanges(open: readonly ChangeCardData[], history: readonly 
   const byId = new Map<string, ChangeCardData>();
   for (const c of [...history, ...open]) byId.set(c.id, c);
   return [...byId.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? 1 : -1));
+}
+
+/**
+ * The "Why" line under a holiday-hours change, from last year's STORED figure for the same day: "Last year 31 customers asked Acme for directions on 25 Dec."
+ * The network's name comes from its data (`label`), never typed here. Nothing when there is no honest figure: never a zero, a guess or another day.
+ * (The prototype's tail, "and found the shop closed while it said open", is not said: what the network showed that day last year is not stored.)
+ */
+export function holidayWhyLine(label: string, why: { day: string; directions: number } | null | undefined): string | null {
+  if (!why || !Number.isFinite(why.directions) || why.directions < 1) return null;
+  const d = new Date(`${why.day}T00:00:00.000Z`);
+  if (Number.isNaN(d.getTime())) return null;
+  const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(d);
+  return `Last year ${why.directions} ${why.directions === 1 ? "customer" : "customers"} asked ${label} for directions on ${day}.`;
 }

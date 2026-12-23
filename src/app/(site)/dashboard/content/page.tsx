@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useMemo } from "react";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
@@ -18,11 +19,13 @@ import { useContentResults } from "@/hooks/use-content-results";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { DidCard } from "../overview/_components/did-card";
 import { completeWindow, contentViews, summaryDown, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
-import { postVisits, summaryStatus } from "@/lib/home-v2";
+import { windowFrom } from "@/lib/activity";
+import { postVisits, postVisitsPrior, summaryStatus } from "@/lib/home-v2";
 import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
 import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
 import { channelName } from "@/lib/channel-catalogue";
 import { moneyLabel, naFromApi, ordersLabel, salesTile } from "@/lib/content-results-view";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * Content home (template T1): what needs you, four totals, what Peakhour did, and the channels at full width.
@@ -44,22 +47,24 @@ const HEALTH: Record<ChannelHealth, { tone: StatusTone; word: string }> = {
 };
 
 function ContentHome() {
-  const w = useWindow();
+  // FIGS: the window is cut on the BUSINESS zone's days (null until the api answers: then the UTC day, and the window is recut when the zone arrives)
+  const { zone: businessZone, ready: zoneReady } = useBusinessZoneState();
+  const w = useWindow(businessZone);
   const needs = useDoNext("content");
   const act = useJobActions();
   const summary = useHomeSummary();
-  const log = useWorkLogSummary({ pillar: "content", author: "peakhour", window: w });
+  const log = useWorkLogSummary({ pillar: "content", author: "peakhour", window: { days: w.days, ...(windowFrom(w, zoneReady) ? { from: windowFrom(w, zoneReady) } : {}) } });
   const { user } = useAuth();
   const locale = user?.preferences?.numberFormat || undefined;
   // visits from posts: Google Analytics' Organic Social channel, asked for the page's window when it is one GA offers
-  const gaDays = [7, 28, 90].includes(w.days) ? w.days : undefined;
-  const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: false });
+  const gaDays = [7, 30, 90].includes(w.days) ? w.days : undefined;
+  const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: gaDays !== undefined && w.compare });
 
   const widgets = useMemo(() => {
-    const m = new Map<ContentChannelKey, { health: ChannelHealth; needsApproval: number }>();
+    const m = new Map<ContentChannelKey, { health: ChannelHealth; needsApproval: number; needsAction: number }>();
     for (const c of summary.data?.channels ?? []) {
       const k = contentChannelKey(c.key);
-      if (k) m.set(k, { health: c.health, needsApproval: c.counts.needsApproval });
+      if (k) m.set(k, { health: c.health, needsApproval: c.counts.needsApproval, needsAction: c.counts.needsAction ?? 0 });
     }
     return m;
   }, [summary.data]);
@@ -110,7 +115,7 @@ function ContentHome() {
         ) : (
           <Tile label="Leads" na={results.data ? naFromApi(results.data.leadsReason) : results.isError ? "Couldn't read leads from posts" : "…"} source="LinkedIn forms and buying comments" />
         )}
-        <VisitsTile ga={ga.data} loading={ga.isPending} failed={ga.isError} locale={locale} />
+        <VisitsTile ga={ga.data} loading={ga.isPending} failed={ga.isError} locale={locale} vs={gaDays && w.compare ? w.compareLabel : undefined} />
         {stillLoading ? (
           <Tile label="Views" value="…" source="channels that report views" />
         ) : views.now === null ? (
@@ -129,7 +134,7 @@ function ContentHome() {
         </div>
         <TileGrid>
           {CONTENT_CHANNEL_KEYS.map((key) => (
-            <ChannelTile key={key} channelKey={key} row={numbers.find((n) => n.key === key)} sales={results.data?.salesByChannel[key]} health={widgets.get(key)?.health ?? "disconnected"} />
+            <ChannelTile key={key} channelKey={key} row={numbers.find((n) => n.key === key)} sales={results.data?.salesByChannel[key]} health={widgets.get(key)?.health ?? "disconnected"} needsAction={widgets.get(key)?.needsAction ?? 0} />
           ))}
         </TileGrid>
       </section>
@@ -138,15 +143,17 @@ function ContentHome() {
 }
 
 /** Site visits from posts: Google Analytics' Organic Social sessions. A reason only when Google Analytics is not connected or could not be read. */
-function VisitsTile({ ga, loading, failed, locale }: { ga: AnalyticsInsightsResponse | undefined; loading: boolean; failed: boolean; locale?: string }) {
+function VisitsTile({ ga, loading, failed, locale, vs }: { ga: AnalyticsInsightsResponse | undefined; loading: boolean; failed: boolean; locale?: string; vs?: string }) {
   const source = "Organic social visits in Google Analytics";
   if (loading) return <Tile label="Site visits" value="…" source={source} />;
   const v = postVisits(ga, failed);
   if ("na" in v) return <Tile label="Site visits" na={v.na} source={source} />;
-  return <Tile label="Site visits" value={v.value.toLocaleString(locale)} source={`${source} · ${ga?.period ?? "its own period"}`} />;
+  const prior = postVisitsPrior(ga);
+  // the change is shown only when Google Analytics answered for the window before (a page window GA does not offer has none); never a made-up zero
+  return <Tile label="Site visits" value={fmtNum(v.value)} delta={vs && prior !== null ? deltaOf(v.value, prior, { vs }) : undefined} source={`${source} · ${ga?.period ?? "its own period"}`} />;
 }
 
-function ChannelTile({ channelKey, row, sales, health }: { channelKey: ContentChannelKey; row?: ChannelNumbers; sales?: { money: readonly { amount: string; currency: string }[]; orders: number }; health: ChannelHealth }) {
+function ChannelTile({ channelKey, row, sales, health, needsAction }: { channelKey: ContentChannelKey; row?: ChannelNumbers; sales?: { money: readonly { amount: string; currency: string }[]; orders: number }; health: ChannelHealth; needsAction: number }) {
   const h = HEALTH[health];
   const reason = row?.status === "na" || row?.status === "error" ? row.reason : undefined;
   return (
@@ -170,6 +177,7 @@ function ChannelTile({ channelKey, row, sales, health }: { channelKey: ContentCh
       )}
       {sales && row?.status === "ok" && row.views !== null ? <span className="text-micro text-muted-foreground">{figure(row.views)}{row.cut ? "+" : ""} views · {ordersLabel(sales.orders)}</span> : null}
       {!sales && row?.status === "ok" && row.note ? <span className="text-micro text-muted-foreground">{row.note}</span> : null}
+      {needsAction > 0 ? <span className="text-micro text-destructive">{needsAction} {needsAction === 1 ? "post needs" : "posts need"} a fix</span> : null}
       <span>
         <StatusPill tone={h.tone}>{h.word}</StatusPill>
       </span>

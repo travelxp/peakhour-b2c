@@ -173,3 +173,8 @@ export function useUncoveredWords(location: string | undefined, network: string 
 export function useSuggestDescription(listingId: string | undefined) {
   return useMutation({ mutationFn: (network?: string) => presenceEditApi.suggestDescription(listingId as string, network) });
 }
+
+/** Last year's figure for one holiday-hours change (null: nothing honest to say). Only asked for a holiday change. */
+export function useHolidayWhy(changeId: string, enabled: boolean) {
+  return useQuery({ queryKey: ["presence", "changes", "holiday-why", changeId], queryFn: async () => (await presenceEditApi.holidayWhy([changeId])).items[changeId] ?? null, enabled, staleTime: 5 * 60_000, refetchOnWindowFocus: false });
+}

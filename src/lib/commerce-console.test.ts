@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   consolePriceOf,
+  needsYouHeader,
+  codOnHoldRow,
+  wasPriceLabel,
+  showSyncedPill, stockSplitLine,
   coverWords,
   filterProducts,
   filterPromos,
@@ -160,5 +164,129 @@ describe("promos", () => {
   it("never prints 0% for nothing sent", () => {
     expect(rateOf(0, 0)).toBe("?");
     expect(rateOf(97, 100)).toBe("97%");
+  });
+});
+
+describe("the Commerce Needs you header", () => {
+  const ok = (count: number, atLeast?: boolean) => ({ state: "ok" as const, count, ...(atLeast ? { atLeast } : {}) });
+  const recs = { state: "ok" as const, total: 9, kinds: { price: 2, offer: 1, other: 6 } };
+  it("counts by kind from the server totals, leaves out a kind with none, and says so when nothing waits", () => {
+    expect(needsYouHeader(recs, ok(4), ok(1)).text).toBe("2 price tests · 6 stock or listing jobs · 1 offer idea · 4 reviews");
+    expect(needsYouHeader({ state: "ok", total: 1, kinds: { price: 0, offer: 0, other: 1 } }, ok(1), ok(0)).text).toBe("1 stock or listing job · 1 review");
+    expect(needsYouHeader({ state: "ok", total: 0, kinds: { price: 0, offer: 0, other: 0 } }, ok(0), ok(0)).text).toBe("Nothing waiting");
+  });
+  it("an api that sends only the total reads \"N to decide\", never a question mark for a read that worked", () => {
+    expect(needsYouHeader({ state: "ok", total: 5 }, ok(2), ok(0)).text).toBe("5 to decide · 2 reviews");
+  });
+  it("a capped review count reads N+", () => {
+    expect(needsYouHeader(recs, ok(20, true), ok(0)).text).toContain("20+ reviews");
+  });
+  it("is an ellipsis while recommendations or reviews are pending, and a question mark only when recommendations failed", () => {
+    expect(needsYouHeader({ state: "pending" }, ok(1), ok(1)).text).toBe("…");
+    expect(needsYouHeader(recs, { state: "pending" }, ok(1)).text).toBe("…");
+    expect(needsYouHeader({ state: "error" }, ok(1), ok(1)).text).toBe("?");
+  });
+  it("a failed reviews read says so and flags a retry; it is never dropped or read as nothing", () => {
+    const h = needsYouHeader({ state: "ok", total: 0, kinds: { price: 0, offer: 0, other: 0 } }, { state: "error" }, ok(0));
+    expect(h).toEqual({ text: "couldn't read reviews", reviewsFailed: true, offersFailed: false, codFailed: false });
+  });
+  it("a failed offers read says so and flags a retry; the offer count still comes from the recommendations", () => {
+    const h = needsYouHeader(recs, ok(0), { state: "error" });
+    expect(h.text).toBe("2 price tests · 6 stock or listing jobs · 1 offer idea · couldn't read offers");
+    expect(h.offersFailed).toBe(true);
+  });
+});
+
+describe("cash-on-delivery on hold in Needs you", () => {
+  const NOW = Date.parse("2026-12-23T12:00:00Z");
+  const at = (hoursAgo: number) => ({ placedAt: new Date(NOW - hoursAgo * 3_600_000).toISOString() });
+  it("is no row when nothing is on hold", () => {
+    expect(codOnHoldRow([], false, NOW)).toBeNull();
+  });
+  it("counts the orders and says how long the oldest has waited, in hours then days", () => {
+    expect(codOnHoldRow([at(1), at(5), at(2)], false, NOW)).toEqual({ count: 3, atLeast: false, oldest: "placed 5 hours ago" });
+    expect(codOnHoldRow([at(1.2)], false, NOW)).toEqual({ count: 1, atLeast: false, oldest: "placed 1 hour ago" });
+    expect(codOnHoldRow([at(72)], false, NOW)?.oldest).toBe("placed 3 days ago");
+  });
+  it("a time a little ahead of the clock reads as 0 hours, not as missing", () => {
+    expect(codOnHoldRow([{ placedAt: new Date(NOW + 60_000).toISOString() }], false, NOW)?.oldest).toBe("placed less than an hour ago");
+    expect(codOnHoldRow([at(0.2)], false, NOW)?.oldest).toBe("placed less than an hour ago");
+  });
+  it("an order with no usable time counts but never sets 'oldest'; the api's more-than-listed flag is kept", () => {
+    expect(codOnHoldRow([{ placedAt: null }, { placedAt: "garbage" }], true, NOW)).toEqual({ count: 2, atLeast: true, oldest: null });
+  });
+  it("the header counts COD orders; a failed COD read says so and is never a zero", () => {
+    const ok = (n: number) => ({ state: "ok" as const, count: n });
+    const recs = { state: "ok" as const, total: 0, kinds: { price: 0, offer: 0, other: 0 } };
+    expect(needsYouHeader(recs, ok(4), ok(0), ok(3)).text).toBe("3 COD orders · 4 reviews");
+    const failed = needsYouHeader(recs, ok(4), ok(0), { state: "error" });
+    expect(failed.text).toBe("4 reviews · couldn't read COD orders");
+    expect(failed.codFailed).toBe(true);
+    // more held than listed: "3+", never a flat 3
+    expect(needsYouHeader(recs, ok(0), ok(0), { state: "ok", count: 3, atLeast: true }).text).toBe("3+ COD orders");
+    // a COD read still pending is pending ("…"), never "Nothing waiting"
+    expect(needsYouHeader(recs, ok(0), ok(0), { state: "pending" }).text).toBe("…");
+  });
+});
+
+describe("wasPriceLabel", () => {
+  const money = (m: number | null) => `₹${m}`;
+  it("shows a compare-at only when it is above the price", () => {
+    expect(wasPriceLabel({ priceMinor: 16200, compareAtMinor: 19000, currency: "INR" }, money)).toBe("₹19000");
+    expect(wasPriceLabel({ priceMinor: 16200, compareAtMinor: 16200, currency: "INR" }, money)).toBeNull();
+    expect(wasPriceLabel({ priceMinor: 16200, compareAtMinor: null, currency: "INR" }, money)).toBeNull();
+    expect(wasPriceLabel({ priceMinor: 16200, currency: "INR" }, money)).toBeNull();
+    expect(wasPriceLabel({ priceMinor: null, compareAtMinor: 100, currency: "INR" }, money)).toBeNull();
+  });
+});
+
+describe("stockSplitLine", () => {
+  const n = (x: number) => String(x);
+  it("says in stock and sold out from the api's split, and nothing when the api sent none (never a guessed split or a 0)", () => {
+    expect(stockSplitLine({ inStock: 138, soldOut: 4 }, n)).toBe("138 in stock · 4 sold out");
+    expect(stockSplitLine({ inStock: 10, soldOut: 0 }, n)).toBe("10 in stock · 0 sold out");
+    expect(stockSplitLine({ inStock: 10 }, n)).toBeNull();
+    expect(stockSplitLine(undefined, n)).toBeNull();
+  });
+});
+
+describe("showSyncedPill", () => {
+  const ok = { syncedAt: "2026-12-22T10:00:00Z" };
+  it("shows for the active store after a clean check", () => {
+    expect(showSyncedPill(ok, "m1", "m1")).toBe(true);
+  });
+  it("another store's card never borrows the active store's sync", () => {
+    expect(showSyncedPill(ok, "m2", "m1")).toBe(false);
+    expect(showSyncedPill(ok, "m1", undefined)).toBe(false);
+  });
+  it("hides when no check has run or the last check failed", () => {
+    expect(showSyncedPill({}, "m1", "m1")).toBe(false);
+    expect(showSyncedPill(undefined, "m1", "m1")).toBe(false);
+    expect(showSyncedPill({ ...ok, failedAt: "2026-12-22T11:00:00Z" }, "m1", "m1")).toBe(false);
+    expect(showSyncedPill({ ...ok, failedAt: "2026-12-22T09:00:00Z" }, "m1", "m1")).toBe(true);
+  });
+});
+
+describe("atRiskDelta and themeSinceLine (GAPS-4)", () => {
+  it("more at risk is bad (▲), fewer is good (▼), equal is flat", async () => {
+    const { atRiskDelta } = await import("./commerce-console");
+    const p = { count: 3, windowDays: 30 };
+    expect(atRiskDelta(7, p)).toEqual({ value: "4 more", tone: "bad", arrow: "▲", vs: "than 30 days ago" });
+    expect(atRiskDelta(2, p)).toEqual({ value: "1 fewer", tone: "good", arrow: "▼", vs: "than 30 days ago" });
+    expect(atRiskDelta(3, p)).toEqual({ value: "no change", tone: "flat", vs: "from 30 days ago" });
+  });
+  it("no prior is no line, never zero", async () => {
+    const { atRiskDelta } = await import("./commerce-console");
+    expect(atRiskDelta(7, null)).toBeUndefined();
+    expect(atRiskDelta(7, undefined)).toBeUndefined();
+  });
+  it("'all since 20 Nov' only for a rising theme whose every mention is recent, on the business's own day", async () => {
+    const { themeSinceLine } = await import("./commerce-console");
+    const t = { trend: "rising", count: 6, recentCount: 6, firstMentionAt: "2026-11-19T20:00:00Z" };
+    expect(themeSinceLine(t, "Asia/Kolkata")).toBe("all since 20 Nov");
+    expect(themeSinceLine(t, "America/New_York")).toBe("all since 19 Nov");
+    expect(themeSinceLine({ ...t, recentCount: 4 }, "Asia/Kolkata")).toBeNull();
+    expect(themeSinceLine({ ...t, trend: "steady" }, "Asia/Kolkata")).toBeNull();
+    expect(themeSinceLine({ ...t, firstMentionAt: null }, "Asia/Kolkata")).toBeNull();
   });
 });

@@ -5,7 +5,7 @@ import { act } from "react";
 
 /** STOCK30: "All" is the catalogue, the sales banner tells the truth, and "Not now" sets a restock suggestion aside. */
 const h = vi.hoisted(() => ({
-  inv: {} as { data?: unknown; isPending: boolean; error: unknown; refetch: () => void },
+  inv: {} as { data?: unknown; isPending: boolean; isFetching?: boolean; error: unknown; refetch: () => void },
   plan: {} as { data?: unknown; isPending: boolean; isError: boolean; error: unknown; refetch: () => void },
   notNow: { data: { days: 30, items: [] as Array<{ sourceProductId: string; until: string }> } },
   setAside: { mutate: vi.fn(), isPending: false },
@@ -78,6 +78,14 @@ describe("Stock page (STOCK30)", () => {
     expect(alert).toContain("Couldn't read stock for 25 products");
     expect(alert).toContain("unknown, not zero");
     expect(alert).toContain("Canvas tote, Zip hoodie, and 23 more");
+    // the banner carries its own Try again, which reads the stock again
+    await act(async () => { btn("Try again")?.click(); });
+    expect(h.inv.refetch).toHaveBeenCalledTimes(1);
+    // while it reads again the button is disabled and says so
+    h.inv = { ...h.inv, isFetching: true };
+    await show();
+    const busy = btn("Reading…") as HTMLButtonElement | undefined;
+    expect(busy?.disabled).toBe(true);
   });
 
   it("Not now sets the suggestion aside; a set-aside product leaves the restock plan until shown again", async () => {
@@ -92,5 +100,21 @@ describe("Stock page (STOCK30)", () => {
     expect(container.textContent).toContain("0 products at risk");
     await act(async () => { btn("Show 1 set aside with Not now")?.click(); });
     expect(container.textContent).toContain("1 product at risk");
+  });
+  it("a product the api says already has a proposal shows In Needs you after a fresh load", async () => {
+    h.plan = { data: { candidates: [{ ...cand, proposed: true }], scanned: 199, vendors: [], leadTimeDays: 5, targetCoverDays: 20 }, isPending: false, isError: false, error: null, refetch: vi.fn() };
+    await show();
+    expect(container.textContent).toContain("In Needs you");
+  });
+  it("a proposals read that failed (proposed null) shows neither the pill nor Propose, says so, and Retry reads again", async () => {
+    const refetch = vi.fn();
+    h.plan = { data: { candidates: [{ ...cand, proposed: null }], scanned: 199, vendors: [], leadTimeDays: 5, targetCoverDays: 20 }, isPending: false, isError: false, error: null, refetch };
+    await show();
+    await act(async () => { btn("All199")?.click(); });
+    expect(container.textContent).not.toContain("In Needs you");
+    expect(btn("Propose")).toBeUndefined();
+    expect(container.textContent).toContain("Couldn't check which restocks are already in Needs you");
+    await act(async () => { btn("Retry")?.click(); });
+    expect(refetch).toHaveBeenCalled();
   });
 });

@@ -61,7 +61,9 @@ export type NavBadgeKey =
   | "studio"
   | "growth"
   | "growth-decisions"
-  | "growth-setup";
+  | "growth-setup"
+  | "presence"
+  | "presence-requests";
 
 export interface NavSub {
   href: string;
@@ -238,13 +240,14 @@ export const PILLAR_NAV: NavGroup[] = [
         ],
       }),
       pillar("/dashboard/presence", "Presence", MapPin, {
+        badge: "presence",
         feature: "presence.nav",
         upsellTagline: "Own your Google Business Profile, listings and local reviews from one place.",
         subItems: [
           sub("/dashboard/presence", "Home", { matches: ["/dashboard/presence/edit"] }),
           sub("/dashboard/presence/listing", "Listing"),
           sub("/dashboard/presence/reviews", "Reviews", { matches: ["/dashboard/presence/review-poster"] }),
-          sub("/dashboard/presence/requests", "Requests"),
+          sub("/dashboard/presence/requests", "Requests", { badge: "presence-requests" }),
         ],
       }),
       pillar("/dashboard/website/traffic", "Website", Globe, {
@@ -344,30 +347,77 @@ export function crumbFor(pathname: string, groups: NavGroup[]): string[] {
  * How many a badge counts, from the merged "Needs you" read. `null` means nothing to show (zero or unreadable): a badge is
  * never "0" and never a guess. Pillar counts: Content = drafts and fixes plus comments (queue), Inbox and Leads = their queues.
  */
+export type NavBadgeNeeds = { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; needsOkHidden?: true; contentWaiting?: number | null; contentWaitingAtLeast?: boolean; alsoWaitingAtLeast?: { inbox?: true; leads?: true; comments?: true }; presenceReadable?: boolean; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null }
+  /** ★Queues this person does not look after (Settings > Team: `useNeedsYou().alsoWaitingHidden`): their badges are null and their counts are left out of a sum, so a hidden queue's number never shows in the sidebar. */
+  alsoWaitingHidden?: ReadonlyArray<string>;
+};
+
 export function navBadgeCount(
   key: NavBadgeKey,
-  needs: { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null } },
+  needs: NavBadgeNeeds,
 ): number | null {
   const n = (v: number | null | undefined) => (v && v > 0 ? v : null);
   const len = (p: string) => needs.byPillar[p]?.length ?? 0;
+  const hidden = (q: "inbox" | "leads" | "comments") => needs.alsoWaitingHidden?.includes(q) === true;
   switch (key) {
     case "inbox":
-      return n(needs.alsoWaiting.inbox);
+      return hidden("inbox") ? null : n(needs.alsoWaiting.inbox);
     case "leads":
-      return n(needs.alsoWaiting.leads);
-    case "content":
-      return n(len("content") + (needs.alsoWaiting.comments ?? 0));
+      return hidden("leads") ? null : n(needs.alsoWaiting.leads);
+    case "content": {
+      // ★a person outside Content has its decisions hidden BY THE API, which sums only the fixes left (count by count, "50+" when capped) into this one number; the nav never counts rows itself
+      // The api's ONE content count (the queue plus fixes and other decisions) and the comments. Unreadable (null): no badge, never a number made of the part we have.
+      // ★a comments count that could not be read (null) and is not hidden makes the badge unknown: null, never `?? 0` (a partial number shown as the whole)
+      if (needs.contentWaiting == null) return null;
+      if (!hidden("comments") && needs.alsoWaiting.comments == null) return null;
+      return n(needs.contentWaiting + (hidden("comments") ? 0 : needs.alsoWaiting.comments ?? 0));
+    }
     case "content-needs-ok":
-      // the page's own list length when the api sends it (one count, read from one list); else the content slice as before
-      return n(needs.needsOkCount ?? len("content"));
+      // the page's own list length (one count, read from one list). Hidden or without it there is no honest count of drafts: no badge, never a row count.
+      return needs.needsOkHidden ? null : n(needs.needsOkCount);
     case "content-comments":
-      return n(needs.alsoWaiting.comments);
+      return hidden("comments") ? null : n(needs.alsoWaiting.comments);
     case "studio":
       return n(len("studio"));
     case "growth":
     case "growth-decisions":
       return n(len("growth"));
+    case "presence":
+    case "presence-requests": {
+      // changes a teammate sent for approval: the api's ONE row (`presence:changes`), whose count is the Requests page's waiting chip. Only an approver is sent it. One change is a plain row (no count): it is 1.
+      // Holiday hours are their own row (`presence:holiday-hours`, the same split Do next makes): the badge is the two rows added.
+      const rows = presenceChangeRows(needs);
+      return n(rows.length ? rows.reduce((t, r) => t + (r.count ?? 1), 0) : null);
+    }
     default:
       return null; // running-jobs, support-waiting, studio-shortlist and growth-setup have their own sources
+  }
+}
+
+const presenceChangeRows = (needs: NavBadgeNeeds): Array<{ count?: number; atLeast?: boolean }> =>
+  (needs.byPillar.presence ?? []).filter((r) => ["presence:changes", "presence:holiday-hours"].includes((r as { id?: string }).id ?? "")) as Array<{ count?: number; atLeast?: boolean }>;
+
+/** True when the api said the count behind this badge could not be read: the badge then says so (a "?"), it is never hidden or 0. Only the Presence badges have such a flag today. */
+export function navBadgeUnreadable(key: NavBadgeKey, needs: NavBadgeNeeds): boolean {
+  return (key === "presence" || key === "presence-requests") && needs.presenceReadable === false;
+}
+
+/** True when the number `navBadgeCount` gave is a floor (a source stopped at its cap): the badge reads "50+", never the capped number as if exact. */
+export function navBadgeAtLeast(key: NavBadgeKey, needs: NavBadgeNeeds): boolean {
+  const hidden = (q: "inbox" | "leads" | "comments") => needs.alsoWaitingHidden?.includes(q) === true;
+  switch (key) {
+    case "inbox":
+      return !hidden("inbox") && needs.alsoWaitingAtLeast?.inbox === true;
+    case "leads":
+      return !hidden("leads") && needs.alsoWaitingAtLeast?.leads === true;
+    case "content":
+      return needs.contentWaitingAtLeast === true || (!hidden("comments") && needs.alsoWaitingAtLeast?.comments === true);
+    case "content-comments":
+      return !hidden("comments") && needs.alsoWaitingAtLeast?.comments === true;
+    case "presence":
+    case "presence-requests":
+      return presenceChangeRows(needs).some((r) => r.atLeast === true);
+    default:
+      return false;
   }
 }

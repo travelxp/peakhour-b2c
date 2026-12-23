@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 import Link from "next/link";
 import { ChannelLogo, ChannelLogoStack } from "@/components/console/channel-logo";
 import { StatusPill } from "@/components/console/status-pill";
@@ -26,7 +27,7 @@ export function costPerResult(set: Pick<AudienceSet, "outcome">): string | null 
   const o = set.outcome;
   if (!o || typeof o.spend !== "number" || !o.currency || !o.conversions || o.conversions <= 0) return null;
   try {
-    return `${new Intl.NumberFormat(undefined, { style: "currency", currency: o.currency, maximumFractionDigits: 2 }).format(o.spend / o.conversions)} / result`;
+    return `${fmtNum(o.spend / o.conversions, { style: "currency", currency: o.currency, maximumFractionDigits: 2 })} / result`;
   } catch {
     return null;
   }
@@ -36,6 +37,25 @@ export function usedIn(set: Pick<AudienceSet, "outcome" | "status">): string {
   const n = set.outcome?.campaignIds.length ?? 0;
   if (n > 0) return `${n} ${n === 1 ? "campaign" : "campaigns"}`;
   return set.status === "applied" ? "On a campaign" : "Not used";
+}
+
+/**
+ * "On each channel", read-only: per channel whether Peakhour has worked out this audience there and how big it is, and whether it was pushed.
+ * ★Nothing here is pushed from a library: an audience is only created on a channel when a campaign that uses it starts, so the library says
+ * "not created on the channel yet" until the audience is on a campaign, and never claims more (the api keeps no per-channel record of a push).
+ * ★An applied audience therefore never NAMES a channel as the one it is in use on: "On a campaign (channel not recorded)". A channel is named only if the api says so (it does not today).
+ */
+export function channelPanel(set: Pick<AudienceSet, "channels" | "status">): Array<{ key: string; label: string; built: string; pushed: string }> {
+  return MATRIX_COLUMNS.map((c) => {
+    const entry = set.channels.find((x) => c.platforms.includes(x.platform));
+    const cell = matrixCell(set, c.platforms);
+    return {
+      key: c.key,
+      label: c.label,
+      built: entry ? `Built for this channel · ${cell.text}` : "Not worked out for this channel yet",
+      pushed: !entry ? "Not on the channel" : set.status === "applied" ? "On a campaign (channel not recorded)" : "Not created on the channel yet: it is made there when a campaign that uses it starts",
+    };
+  });
 }
 
 /** Audiences by channel (T2 table): what each channel reported for each audience. */
@@ -64,6 +84,14 @@ export function AudienceMatrix({ sets, muted }: { sets: AudienceSet[]; muted?: b
                 <Link href={`/dashboard/growth/campaigns/audiences/${s.id}`} className="font-semibold underline-offset-2 hover:underline">{s.name}</Link>
                 {s.status === "discarded" && <> <StatusPill tone="med">Discarded</StatusPill></>}
                 {s.description && <span className="block text-muted-foreground">{s.description}</span>}
+                <details className="mt-1 text-sm font-normal">
+                  <summary className="cursor-pointer text-muted-foreground">On each channel</summary>
+                  <ul className="mt-1 space-y-1">
+                    {channelPanel(s).map((p) => (
+                      <li key={p.key}><span className="font-medium">{p.label}</span> · {p.built}<span className="block text-muted-foreground">{p.pushed}</span></li>
+                    ))}
+                  </ul>
+                </details>
               </th>
               <td className="px-3 py-2">{originLabel(s.source)}</td>
               {MATRIX_COLUMNS.map((c) => {

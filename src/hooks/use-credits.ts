@@ -174,7 +174,6 @@ export function capRecoveryCta(balance: MeteredBalance): { href: string; label: 
 
 export const CREDITS_KEY = "/v1/dashboard/credits";
 const RATE_CARD_KEY = "/v1/dashboard/credits/rate-card";
-const HISTORY_KEY = "/v1/dashboard/credits/history";
 
 // ── Hooks ──────────────────────────────────────────────────────────────────
 
@@ -205,20 +204,6 @@ export function useCreditsRateCard() {
     queryKey: [RATE_CARD_KEY],
     queryFn: () => api.get<{ useCases: RateCardUseCase[] }>("/v1/dashboard/credits/rate-card"),
     enabled: isAuthenticated,
-    staleTime: 5 * 60_000,
-  });
-}
-
-/**
- * Fetches 30-day daily Peaks consumption from ts_usage_meters.
- * Powers the usage history drawer on the Peaks page.
- */
-export function useCreditsHistory() {
-  const { isAuthenticated, org } = useAuth();
-  return useQuery<{ days: CreditsHistoryDay[]; total: number }>({
-    queryKey: [HISTORY_KEY, org?._id ?? null],
-    queryFn: () => api.get<{ days: CreditsHistoryDay[]; total: number }>("/v1/dashboard/credits/history"),
-    enabled: isAuthenticated && !!org?._id,
     staleTime: 5 * 60_000,
   });
 }

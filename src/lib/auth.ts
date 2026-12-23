@@ -65,6 +65,10 @@ export interface AuthBusiness {
   businessCategory?: string | null;
   businessType?: string | null;
   onboarding?: { completed: boolean };
+  /** The one business currency (ISO 4217) the api resolves: store first, else product majority, else ad account. null = truly unknown. */
+  currency?: string | null;
+  /** The business's country (ISO-2) when the api sends it; the default number locale when the person chose none. */
+  country?: string | null;
 }
 
 export interface BusinessSummary {
@@ -314,19 +318,44 @@ export interface TeamMember {
 
 export type MemberArea = "support" | "sales" | "content" | "owner";
 
-export const MEMBER_AREAS: ReadonlyArray<{ value: MemberArea; label: string; hint: string }> = [
-  { value: "support", label: "Support", hint: "Inbox conversations waiting on a person" },
-  { value: "sales", label: "Sales", hint: "New and unanswered leads" },
-  { value: "content", label: "Content", hint: "Comments and drafts waiting for an OK" },
-  { value: "owner", label: "Owner", hint: "Account, billing and approvals" },
-];
-
 export interface PendingInvite {
   email: string;
   role: string;
+  /** The areas the person joins with (Settings > Team). Absent on an invite sent before areas. */
+  areas?: MemberArea[];
   invitedBy: string;
   createdAt: string;
   expiresAt: string;
+}
+
+/** How an area is told about its queue: at once, or one summary a day at `at` ("09:00", "18:30") in the business time zone. */
+export type AreaTell = { mode: "now" } | { mode: "daily"; at: string };
+
+export interface TeamAreaRow {
+  area: MemberArea;
+  label: string;
+  /** What the area covers in the merchant's words (empty for Content, whose queues are named in `queues`). */
+  covers: string;
+  queues: Array<{ label: string; href: string }>;
+  people: Array<{ userId: string; name: string; email?: string }>;
+  /** Nobody holds the area, so its queue goes to the org owner. */
+  coveredByOwner: boolean;
+  /** How the area is told. Absent for Content: it has no alert to time, so the page offers no setting for it. */
+  tell?: AreaTell;
+}
+
+export interface TeamAreasAnswer {
+  areas: TeamAreaRow[];
+  owner: { userId: string; name: string } | null;
+  /** The business time zone, null when the business has none or it cannot be read. See `timeZoneInForce` for the clock a daily summary really keeps. */
+  timeZone: string | null;
+  /** ★The zone a daily summary is really sent in: the business's own, or India time when it has none (the api's fallback). The page names THIS one and never guesses. */
+  timeZoneInForce?: string;
+  /** True when `timeZoneInForce` is the fallback because the business has no readable zone. */
+  zoneIsFallback?: boolean;
+  /** The business zone could not be read (a failed read or a name the runtime does not know): said so, with a retry, never "no zone set". */
+  timeZoneUnreadable?: true;
+  defaultDailyAt: string;
 }
 
 export async function getTeamMembers(): Promise<{ members: TeamMember[] }> {
@@ -335,9 +364,18 @@ export async function getTeamMembers(): Promise<{ members: TeamMember[] }> {
 
 export async function inviteTeamMember(
   email: string,
-  role: string
-): Promise<{ message: string; email: string; role: string }> {
-  return api.post("/v1/auth/team/invite", { email, role });
+  role: string,
+  areas: MemberArea[] = []
+): Promise<{ message: string; email: string; role: string; areas: MemberArea[]; expiresAt?: string }> {
+  return api.post("/v1/auth/team/invite", { email, role, ...(areas.length > 0 ? { areas } : {}) });
+}
+
+export async function getTeamAreas(): Promise<TeamAreasAnswer> {
+  return api.get<TeamAreasAnswer>("/v1/auth/team/areas");
+}
+
+export async function updateAreaTelling(area: MemberArea, tell: AreaTell): Promise<{ area: MemberArea; tell: AreaTell }> {
+  return api.put<{ area: MemberArea; tell: AreaTell }>(`/v1/auth/team/areas/${area}/telling`, tell);
 }
 
 export async function getPendingInvites(): Promise<{ invites: PendingInvite[] }> {
@@ -350,8 +388,8 @@ export async function revokeInvite(email: string): Promise<{ message: string }> 
   );
 }
 
-export async function resendInvite(email: string): Promise<{ message: string; email: string }> {
-  return api.post<{ message: string; email: string }>(
+export async function resendInvite(email: string): Promise<{ message: string; email: string; expiresAt?: string }> {
+  return api.post<{ message: string; email: string; expiresAt?: string }>(
     `/v1/auth/team/invite/${encodeURIComponent(email)}/resend`,
     {}
   );

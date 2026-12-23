@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useOwnOfferBudget, useSetOwnOfferBudget } from "@/hooks/use-own-offer-budget";
+import { fmtNum } from "@/lib/number-format";
 
 export const OWN_BUDGET_TITLE = "Your own offer budget";
 export const OWN_BUDGET_HELP = "Used only while your store has no paid orders in the last 30 days. Once orders come in, Peakhour sets the budget from your margin again.";
@@ -77,7 +78,7 @@ export function OwnOfferBudgetRow() {
     save.mutate(parsed);
   };
   const savedLine = saved && code !== null && decimals !== null && !mismatch
-    ? `Set to ${saved.currency} ${(saved.amountMinor / 10 ** decimals).toLocaleString("en", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}.`
+    ? `Set to ${saved.currency} ${fmtNum((saved.amountMinor / 10 ** decimals), { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}.`
     : null;
 
   return (

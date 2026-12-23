@@ -463,7 +463,7 @@ export function chatAskedLine(askedAt: string): string {
 export function leftToConfirmLine(d: { total: number; toAnswer: number; window: { days: number } }): string {
   const chats = `${d.total} ${d.total === 1 ? "chat" : "chats"} in the last ${d.window.days} days where the assistant told the shopper it would check.`;
   const left = d.toAnswer === 0 ? "None are still to answer." : d.toAnswer === 1 ? "1 is still to answer." : `${d.toAnswer} are still to answer.`;
-  return `${chats} ${left}`;
+  return `${chats} ${left} This is the assistant's own list, not the Inbox's count of every open conversation right now.`;
 }
 
 /** The line over "Still open from earlier": questions shoppers asked, on any channel and of any age, that no chat of the window holds. */

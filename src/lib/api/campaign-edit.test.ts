@@ -23,7 +23,15 @@ describe("campaignEditApi", () => {
   });
   it("reads the log as a list, and undoes by the change's id", async () => {
     vi.spyOn(api, "get").mockResolvedValue({ changes: [{ id: "c1" }] });
-    expect(await campaignEditApi.changes("google", "77")).toEqual([{ id: "c1" }]);
+    const list = await campaignEditApi.changes("google", "77");
+    // ★A plain object, never an array with a property hung on it: a copy of the list would lose `more`.
+    expect(list).toEqual({ entries: [{ id: "c1" }], more: false });
+    expect(Array.isArray(list)).toBe(false);
+    vi.spyOn(api, "get").mockResolvedValue({ changes: [{ id: "c1" }], more: true });
+    expect((await campaignEditApi.changes("google", "77")).more).toBe(true);
+    // An answer with no list is an empty list, never a crash.
+    vi.spyOn(api, "get").mockResolvedValue({});
+    expect(await campaignEditApi.changes("google", "77")).toEqual({ entries: [], more: false });
     const post = vi.spyOn(api, "post").mockResolvedValue({});
     await campaignEditApi.undo("google", "77", "c1");
     expect(post.mock.calls[0]![0]).toBe("/v1/growth/campaign-edit/google/77/changes/c1/undo");
@@ -51,6 +59,8 @@ describe("words", () => {
   it("words values; an empty end date is 'Runs until stopped', never blank", () => {
     expect(valueText("dailyBudget", 12.5, money)).toBe("$12.5 a day");
     expect(valueText("endDate", null, money)).toBe("Runs until stopped");
+    // A status in any row (edit, undo or action) reads in the merchant's word, whatever the channel calls it.
+    expect([valueText("campaignStatus", "DISABLE", money), valueText("adStatus", "ENABLED", money), valueText("keywordStatus", "PAUSED", money), valueText("campaignStatus", "CAMPAIGN_PAUSED", money)]).toEqual(["Paused", "Running", "Paused", "Paused"]);
     expect(valueText("countries", ["IN", "GB"], money)).toBe("IN, GB");
     expect(valueText("network", ["search", "search_partners"], money)).toBe("Search partners");
     expect(valueText("network", ["search"], money)).toBe("Google Search only");

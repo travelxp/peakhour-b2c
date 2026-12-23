@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import type {
   ContentLedgerResponse,
   LedgerAnalytics,
@@ -39,7 +40,7 @@ import type {
  * @package peakhour-b2c
  */
 
-const NUM = new Intl.NumberFormat("en-US");
+const NUM = { format: (n: number) => fmtNum(n) };
 
 /**
  * A date as a shopkeeper writes it.

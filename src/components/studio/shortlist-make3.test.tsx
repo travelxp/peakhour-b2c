@@ -129,6 +129,22 @@ describe("Shortlist tabs and chips", () => {
     expect(host.textContent).not.toContain("Not for a post yet ·");
   });
 
+  it("a link to a preview that lives on the other tab switches to that tab (never 'gone')", async () => {
+    search = "item=p9";
+    await mount(<ShortlistPage />);
+    expect(replaceMock).toHaveBeenCalledWith(expect.stringContaining("tab=scratch"), expect.anything());
+    expect(host.textContent).not.toContain("gone or not yours");
+  });
+
+  it("a preview the channel chip hides still opens from its link", async () => {
+    search = "item=p3";
+    await mount(<ShortlistPage />);
+    expect(host.textContent).toContain("Ten hampers on a desk");
+    await click(button(/^Instagram/));
+    expect(host.textContent).toContain("Ten hampers on a desk");
+    expect(host.textContent).not.toContain("gone or not yours");
+  });
+
   it("pressing a tab writes it to the address and clears the open item", async () => {
     search = "item=p1";
     await mount(<ShortlistPage />);

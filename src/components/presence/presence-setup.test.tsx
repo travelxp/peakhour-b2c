@@ -13,6 +13,7 @@ vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; chil
 // the steps load as their own chunk in the app; here they are drawn at once so the markup can be read
 const lazy = vi.hoisted(() => ({ steps: null as unknown as { PresenceSetup: (p: never) => unknown } }));
 vi.mock("next/dynamic", () => ({ default: () => (p: object) => createElement(lazy.steps.PresenceSetup as never, p as never) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1", name: "Acme Bakes" } }) }));
 vi.mock("@/lib/api", () => ({
   ApiError: class extends Error {},
   api: { get: async () => { throw new Error("no network in this test"); }, put: async () => undefined, post: async () => undefined },
@@ -153,10 +154,47 @@ describe("the steps", () => {
   });
   it("the check says what was sent, when it arrives, and that a reminder is coming; and the ready-while-you-wait card links to Web pages", () => {
     const html = draw({ ...VIEW, draft: { ...DRAFT, confirmedAt: "2026-12-01T00:00:00Z" }, place: { ref: "p/1", via: "created", linked: true }, connection: { ...VIEW.connection, state: "connected", managedCount: 1, managesPlace: true } }, READ);
-    expect(html).toContain("A postcard was sent on 3 Dec.");
-    expect(html).toContain("usually arrives by 8 Dec");
+    expect(html).toContain("postcard sent 3 Dec");
+    expect(html).toContain("Usually arrives in about 5 days.");
     expect(html).toContain("We will email you a reminder");
     expect(html).toContain('href="/dashboard/website/pages"');
     expect(html).toContain("start after Acme has verified the listing");
+  });
+});
+
+describe("the check block, as drawn (postcard sent, to where, how long, enter the code)", () => {
+  const placed: SetupView = { ...VIEW, draft: { ...DRAFT, confirmedAt: "2026-12-01T00:00:00Z" }, place: { ref: "p/1", via: "created", linked: true }, connection: { ...VIEW.connection, state: "connected", managedCount: 1, managesPlace: true } };
+  it("★★★says where the postcard went and how long its code is good, when the api told it, and offers Enter the code", () => {
+    const html = draw(placed, { ...READ, sentTo: "12 MG Road, Kochi", codeValidDays: 30 });
+    expect(html).toContain("postcard sent 3 Dec");
+    expect(html).toContain("Postcard to 12 MG Road, Kochi");
+    expect(html).toContain("Usually arrives in about 5 days. The code on it is valid for 30 days.");
+    expect(html).toMatch(/<a[^>]*href="#setup-code"[^>]*>Enter the code<\/a>/);
+  });
+  it("★★★claims nothing the api did not say: no address, no validity, no arrival when they are unknown", () => {
+    const html = draw(placed, { ...READ, expectedBy: null });
+    expect(html).toContain("postcard sent 3 Dec");
+    expect(html).not.toContain("Postcard to");
+    expect(html).not.toContain("valid for");
+    expect(html).not.toContain("Usually arrives");
+  });
+  it("★★no sent day, no block (never an invented date)", () => {
+    const html = draw(placed, { ...READ, requestedAt: null, sentTo: "12 MG Road, Kochi", codeValidDays: 30 });
+    expect(html).not.toContain("check-block");
+    expect(html).not.toContain("Postcard to");
+  });
+  it("where Peakhour cannot take the code, Enter the code opens the network's own page", () => {
+    const html = draw(placed, { ...READ, complete: false });
+    expect(html).toMatch(/<a[^>]*href="https:\/\/manage.example"[^>]*>Enter the code<\/a>/);
+  });
+});
+
+describe("A3-14: a stopped login reads in the one connection word", () => {
+  it("the create step says 'Needs reconnecting' (CONNECTION_WORDS), not its own wording", () => {
+    const view: SetupView = { ...VIEW, draft: { ...DRAFT, confirmedAt: "2026-12-01T00:00:00Z" }, connection: { ...VIEW.connection, state: "needs_reconnect", managedCount: 0 } };
+    const qc = new QueryClient();
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(lazy.steps.PresenceSetup as never, { network: "net_a", view } as never)));
+    expect(html).toContain("Acme: Needs reconnecting. Reconnect it to go on.");
+    expect(html).not.toContain("stopped accepting");
   });
 });

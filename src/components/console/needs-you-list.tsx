@@ -57,16 +57,19 @@ const PILLAR_PILL: Partial<Record<Pillar, string>> = {
 const ALSO_HREF: Record<keyof AlsoWaiting, { label: string; href: string }> = {
   inbox: { label: "Inbox", href: "/dashboard/inbox" },
   leads: { label: "Leads", href: "/dashboard/leads" },
-  comments: { label: "Comments", href: "/dashboard/content/comments" },
+  // this count is the unread X mentions only (Instagram, Facebook and LinkedIn comments are read live on the Comments page): named for what it counts
+  comments: { label: "X mentions", href: "/dashboard/content/comments" },
   googleReviews: { label: "Google reviews", href: "/dashboard/presence/reviews" },
 };
 
 /**
  * The uncounted "Also waiting" line: queues that keep their own badges (rule E8). A `null` count reads "?" (unreadable), never 0.
- * Example: `<AlsoWaitingLine alsoWaiting={needs.alsoWaiting} />`
+ * Example: `<AlsoWaitingLine alsoWaiting={needs.alsoWaiting} hidden={needs.alsoWaitingHidden} />` (always pass `hidden`: a queue this person does not look after is left out, never printed as "?")
  */
-export function AlsoWaitingLine({ alsoWaiting, only, reasons, atLeast }: { alsoWaiting: AlsoWaiting; only?: (keyof AlsoWaiting)[]; reasons?: Partial<Record<keyof AlsoWaiting, string>>; atLeast?: Partial<Record<keyof AlsoWaiting, true>> }) {
-  const keys = (Object.keys(ALSO_HREF) as (keyof AlsoWaiting)[]).filter((k) => !only || only.includes(k));
+export function AlsoWaitingLine({ alsoWaiting, only, reasons, atLeast, hidden }: { alsoWaiting: AlsoWaiting; only?: (keyof AlsoWaiting)[]; reasons?: Partial<Record<keyof AlsoWaiting, string>>; atLeast?: Partial<Record<keyof AlsoWaiting, true>>; hidden?: (keyof AlsoWaiting)[] }) {
+  const keys = (Object.keys(ALSO_HREF) as (keyof AlsoWaiting)[]).filter((k) => (!only || only.includes(k)) && !hidden?.includes(k));
+  // every queue is one this person does not look after: no line at all, not a bare "Also waiting"
+  if (keys.length === 0) return null;
   return (
     <p className="text-sm text-muted-foreground" data-slot="also-waiting">
       Also waiting (not counted above):{" "}
@@ -86,9 +89,9 @@ export function AlsoWaitingLine({ alsoWaiting, only, reasons, atLeast }: { alsoW
  * The "Needs you" card. Rows have an icon, title and meta, ONE verb button (with a price when it costs Peaks) and an optional pillar pill.
  * `status="error"` shows "Couldn't load ..." with Try again and NEVER the empty text (rule E1); `loading` shows a list skeleton.
  * `summary` is the right-hand text in the header ("3 to approve · 5 comments"). Pass `alsoWaiting` to add the uncounted line.
- * Example: `<NeedsYouList items={needs.byPillar.content} status={needs.status} onRetry={needs.refetch} alsoWaiting={needs.alsoWaiting} />`
+ * Example: `<NeedsYouList items={needs.byPillar.content} status={needs.status} onRetry={needs.refetch} alsoWaiting={needs.alsoWaiting} alsoHidden={needs.alsoWaitingHidden} />`
  */
-export function NeedsYouList({ items, status = "ok", onRetry, title = "Needs you", summary, alsoWaiting, alsoReasons, alsoAtLeast, alsoOnly, emptyText = "Nothing is waiting on you.", className }: {
+export function NeedsYouList({ items, status = "ok", onRetry, title = "Needs you", summary, alsoWaiting, alsoReasons, alsoAtLeast, alsoHidden, alsoOnly, emptyText = "Nothing is waiting on you.", className }: {
   items: NeedsYouRow[];
   status?: "ok" | "error" | "loading";
   onRetry?: () => void;
@@ -99,6 +102,8 @@ export function NeedsYouList({ items, status = "ok", onRetry, title = "Needs you
   alsoReasons?: Partial<Record<keyof AlsoWaiting, string>>;
   /** Counts that stopped at a cap, from `useNeedsYou().alsoWaitingAtLeast`. */
   alsoAtLeast?: Partial<Record<keyof AlsoWaiting, true>>;
+  /** Queues this person does not look after, from `useNeedsYou().alsoWaitingHidden`. */
+  alsoHidden?: (keyof AlsoWaiting)[];
   alsoOnly?: (keyof AlsoWaiting)[];
   emptyText?: string;
   className?: string;
@@ -147,7 +152,7 @@ export function NeedsYouList({ items, status = "ok", onRetry, title = "Needs you
           ))}
         </ul>
       )}
-      {alsoWaiting && status === "ok" ? <AlsoWaitingLine alsoWaiting={alsoWaiting} only={alsoOnly} reasons={alsoReasons} atLeast={alsoAtLeast} /> : null}
+      {alsoWaiting && status === "ok" ? <AlsoWaitingLine alsoWaiting={alsoWaiting} only={alsoOnly} reasons={alsoReasons} atLeast={alsoAtLeast} hidden={alsoHidden} /> : null}
     </section>
   );
 }

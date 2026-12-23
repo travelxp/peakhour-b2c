@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import { Suspense } from "react";
 import dynamic from "next/dynamic";
 import { useQuery } from "@tanstack/react-query";
@@ -17,7 +18,8 @@ import { useHomeTiles } from "@/hooks/use-home-tiles";
 import { useHomeViews } from "@/hooks/use-content-views";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { displayBusinessName } from "@/lib/business-name";
-import { greeting, homeLoading, onlyPending, quickActions, selectTiles, setupPlace, summaryStatus, tilesWithData, updatedWord, type GaInput } from "@/lib/home-v2";
+import { windowFrom } from "@/lib/activity";
+import { greeting, homeLoading, onlyPending, quickActions, selectTiles, setupPlace, summaryStatus, tilesWithData, updatedWord, windowQueryOf, type GaInput } from "@/lib/home-v2";
 import type { BusinessApp } from "@/lib/api/business-apps";
 import { AskBox } from "./_components/ask-box";
 import { DidCard } from "./_components/did-card";
@@ -42,19 +44,21 @@ interface DashboardDiscovery {
  */
 function HomePage() {
   const { org, business, user } = useAuth();
-  const w = useWindow();
+  // FIGS: the window is cut on the BUSINESS zone's days (null until the api answers: then the UTC day, and the window is recut when the zone arrives)
+  const { zone: businessZone, ready: zoneReady } = useBusinessZoneState();
+  const w = useWindow(businessZone);
   const days = Math.min(Math.max(w.days, 1), 90);
   const doNext = useDoNext("home");
   const act = useJobActions();
   const tiles = useHomeTiles(days);
-  // Google Analytics reads its own windows (7, 28, 30, 90): ask for the page's when it is one of them, so the tile and its change cover the same days
-  const gaDays = [7, 28, 90].includes(days) ? days : undefined;
+  // Google Analytics reads its own windows (7, 30, 90): ask for the page's when it is one of them, so the tile and its change cover the same days
+  const gaDays = [7, 30, 90].includes(days) ? days : undefined;
   const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: gaDays !== undefined });
   // Post views (a business without a store): the same channel figure Content home and Results show. The channel summary starts with the tiles; the row waits for it so the tile is never added after the row has drawn.
   const { views, resolved: viewsResolved, compareLabel: viewsCompareLabel } = useHomeViews(days, true, tiles.data ? tiles.data.currency === null : tiles.isError ? false : null);
   const setup = useHomeSetup();
   const ideas = useHomeIdeas();
-  const did = useWorkLogSummary({ window: w, author: "peakhour" });
+  const did = useWorkLogSummary({ window: { days: w.days, ...(windowFrom(w, zoneReady) ? { from: windowFrom(w, zoneReady) } : {}) }, author: "peakhour" });
   const discovery = useQuery({
     queryKey: ["dashboard-discovery", org?._id, business?._id],
     queryFn: () => api.get<DashboardDiscovery>("/v1/onboarding/discovery"),
@@ -64,7 +68,7 @@ function HomePage() {
   const locale = user?.preferences?.numberFormat || undefined;
   const g = ga.data;
   const gaInput: GaInput | null = g ? { connected: g.connected, pending: g.pending, sessions: g.funnel ? g.funnel.sessions : null, prevSessions: g.compare?.available ? (g.compare.funnel?.sessions ?? null) : null, period: g.period ?? null, windowDays: g.windowDays ?? null } : null;
-  const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days, views, viewsCompareLabel });
+  const models = selectTiles({ windowQuery: windowQueryOf(days, w.compare, new Date(), { zone: businessZone }), zone: businessZone, tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days, views, viewsCompareLabel });
   // Setup waits for the numbers to settle, so it does not jump from the top to the bottom when they arrive
   const { settled, performanceLoading } = homeLoading({ tilesPending: tiles.isPending, gaPending: ga.isPending, viewsUnresolved: !viewsResolved });
   // Setup never waits on or moves for the Post views tile
@@ -108,7 +112,7 @@ function HomePage() {
 
       <div className="grid items-start gap-3.5 [grid-template-columns:minmax(0,1.65fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1">
         <DoNextList title="Do next" jobs={doNext.jobs} status={doNext.status} failed={doNext.failed} onRetry={doNext.refetch} onAction={act} locale={locale} />
-        <Recommends ideas={ideas.ideas} status={ideas.status} onRetry={ideas.refetch} drop={ideas.drop} restore={ideas.restore} send={ideas.send} />
+        <Recommends ideas={ideas.ideas} watching={ideas.watching} unlock={ideas.unlock} failed={ideas.failed} status={ideas.status} onRetry={ideas.refetch} drop={ideas.drop} restore={ideas.restore} send={ideas.send} />
       </div>
 
       <DidCard rows={did.raw?.rows ?? []} status={summaryStatus(did.status, !!did.raw)} onRetry={did.refetch} windowWord={w.window === "custom" ? `last ${days} days` : `last ${w.days} days`} note={did.note} />

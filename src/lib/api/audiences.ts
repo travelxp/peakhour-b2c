@@ -529,8 +529,12 @@ export interface AudienceHypothesisAttribute {
   values: string[];
 }
 
+/** What an audience is built from, read by the api from its stored targeting: your customers, your site's visitors, roles and searches, interests. `null` = it names none of these (only a place or an age). */
+export type AudienceKind = "customers" | "visitors" | "roles" | "interests";
+
 export interface AudienceSet {
   id: string;
+  kind?: AudienceKind | null;
   name: string;
   description?: string;
   source: AudienceSource;
@@ -641,6 +645,7 @@ type StatusFilter =
 export type AudienceSetsQuery = StatusFilter & {
   platform?: string;
   source?: AudienceSource;
+  kind?: AudienceKind;
   q?: string;
   limit?: number;
   offset?: number;
@@ -651,6 +656,8 @@ export interface AudienceSetsResponse {
   /** The true total, not the page size — so the header can say "23 audiences"
    *  rather than a number that silently equals the page. */
   total: number;
+  /** How many audiences each chip would show under the current search and filters (the kind filter aside). */
+  kindCounts?: { all: number } & Record<AudienceKind, number>;
   limit: number;
   offset: number;
 }
@@ -783,6 +790,12 @@ export const audienceLibraryApi = {
     const qs = params.toString();
     return api.get<AudienceSetsResponse>(`/v1/audiences/sets${qs ? `?${qs}` : ""}`);
   },
+
+  /** What Peakhour already worked out for this business and the business has not added yet. */
+  listSuggested: () => api.get<{ sets: AudienceSet[] }>("/v1/audiences/sets/suggested"),
+
+  /** Add a suggestion to the library. Library only: nothing is created on any channel and nothing is charged. */
+  addSuggested: (id: string) => api.post<{ set: AudienceSet; alreadySaved: boolean }>(`/v1/audiences/sets/${id}/add`),
 
   /** One audience, with the channels it is already known to work on. */
   getSet: (id: string, signal?: AbortSignal) => (signal ? api.request<AudienceSetResponse>(`/v1/audiences/sets/${id}`, { method: "GET", signal }) : api.get<AudienceSetResponse>(`/v1/audiences/sets/${id}`)),

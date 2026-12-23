@@ -52,4 +52,14 @@ describe("the draft calls", () => {
     expect(body.channelShares).toEqual({ meta: 100 });
     expect(body).not.toHaveProperty("draftedBy");
   });
+  it("\u2605a save sends the boolean the plan has: true stays true, false stays false, and a plan with NO value sends none (the api's default, on, stands)", () => {
+    const base = draftPlan({ goal: "orders", text: "x", budget: 100 }, { id: "p", now: new Date("2026-12-07T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "absent", linkedin: "absent", x: "absent" } });
+    expect((planToBody({ ...base, excludeRecentBuyers: true }) as Record<string, unknown>).excludeRecentBuyers).toBe(true);
+    expect((planToBody({ ...base, excludeRecentBuyers: false }) as Record<string, unknown>).excludeRecentBuyers).toBe(false);
+    expect(planToBody({ ...base, excludeRecentBuyers: undefined })).not.toHaveProperty("excludeRecentBuyers");
+    // ★an api-shaped draft that lacks the field (an older api) is not switched OFF by the first save
+    const { excludeRecentBuyers: _gone, ...apiShaped } = base;
+    expect(planToBody(apiShaped as never)).not.toHaveProperty("excludeRecentBuyers");
+    expect(base.excludeRecentBuyers).toBe(true);
+  });
 });

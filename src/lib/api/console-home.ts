@@ -54,9 +54,17 @@ export interface NeedsYouWire {
   alsoWaiting: AlsoWaitingWire;
   /** Rows on Content › Needs your OK (the queue's own total), when the api sends it. */
   needsOkCount?: number;
+  /** True when `needsOkCount` is absent because this person does not hold the Content area (not because it could not be read). */
+  needsOkHidden?: true;
+  /** Everything in Content that waits on the merchant: the queue plus the fixes and other decision rows outside it. Null when the queue could not be read. */
+  contentWaiting?: number | null;
+  /** True when a source behind `contentWaiting` stopped at its cap: the badge reads "50+". */
+  contentWaitingAtLeast?: true;
   alsoWaitingReasons: Partial<Record<keyof AlsoWaitingWire, string>>;
   alsoWaitingAtLeast: Partial<Record<keyof AlsoWaitingWire, true>>;
-  sources: { summary: boolean; attention: boolean; needsOk: boolean };
+  /** Queues this person does not look after (their count is null on purpose, not unreadable). */
+  alsoWaitingHidden?: Array<keyof AlsoWaitingWire>;
+  sources: { summary: boolean; attention: boolean; needsOk: boolean; presence?: boolean };
   generatedAt: string;
 }
 
@@ -101,8 +109,8 @@ export interface WorkLogSummaryWire {
 }
 
 /** Home's "What Peakhour did": one row per verb and pillar over the window (the api groups; nothing is merged here). */
-export const getWorkLogSummary = (days: number, opts: { pillar?: WirePillar; author?: "peakhour" | "all" } = {}) =>
-  api.get<WorkLogSummaryWire>("/v1/work-log", { mode: "summary", days: String(days), ...(opts.pillar ? { pillar: opts.pillar } : {}), ...(opts.author ? { author: opts.author } : {}) });
+export const getWorkLogSummary = (days: number, opts: { pillar?: WirePillar; author?: "peakhour" | "all"; from?: string } = {}) =>
+  api.get<WorkLogSummaryWire>("/v1/work-log", { mode: "summary", days: String(days), ...(opts.from ? { from: opts.from } : {}), ...(opts.pillar ? { pillar: opts.pillar } : {}), ...(opts.author ? { author: opts.author } : {}) });
 
 export interface WorkLogPageWire {
   entries: WorkLogEntryWire[];
@@ -112,8 +120,9 @@ export interface WorkLogPageWire {
   generatedAt: string;
 }
 
-export function getWorkLog(args: { pillar?: WirePillar; days?: number; limit?: number; cursor?: string } = {}) {
+export function getWorkLog(args: { pillar?: WirePillar; days?: number; from?: string; limit?: number; cursor?: string } = {}) {
   const params: Record<string, string> = {};
+  if (args.from) params.from = args.from;
   if (args.pillar) params.pillar = args.pillar;
   if (args.days) params.days = String(args.days);
   if (args.limit) params.limit = String(args.limit);
@@ -165,12 +174,18 @@ export interface ActivityQuery {
   status?: ActivityStatusWire;
   by?: ActivityByWire;
   days?: number;
+  /** The first day the page prints (YYYY-MM-DD); the api starts the rows at that day's midnight in the business zone. */
+  from?: string;
 }
 
 
 export interface SalesFigureWire {
+  /** Paid orders only. */
   valueMinor: number;
+  /** Paid orders. */
   orders: number;
+  /** Placed orders: not cancelled, not a test order, paid or not. */
+  placed?: number;
 }
 
 export interface SalesPartWire {
@@ -183,6 +198,9 @@ export interface SalesPartWire {
 
 export interface HomeTilesWire {
   windowDays: number;
+  /** The business zone the days are cut in, and the local days the window covers (both inclusive). Absent on an older api. */
+  zone?: string;
+  days?: { from: string; to: string };
   window: { from: string; to: string };
   prior: { from: string; to: string };
   currency: string | null;
@@ -200,6 +218,8 @@ export interface HomeTilesWire {
   leads: { now: number; prev: number };
   /** Home V2 additions (absent on an older api). */
   orders?: { now: number | null; prev: number | null };
+  /** Placed orders beside the paid count in `orders`. */
+  ordersPlaced?: { now: number | null; prev: number | null };
   avgOrderMinor?: { now: number | null; prev: number | null };
   /** Daily, oldest first, `windowDays` entries ending today; `sales` and `orders` are null when there is no readable store. */
   series?: { sales: number[] | null; orders: number[] | null; leads: number[] };

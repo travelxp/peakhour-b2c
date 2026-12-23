@@ -10,7 +10,19 @@ vi.mock("@/providers/auth-provider", () => ({
   useAuth: () => ({ user: { _id: "u1", name: "Ada", preferences: { inboxAlerts: { newLead: false } } }, refreshUser: async () => {}, org: { _id: "o1" }, orgs: [{ _id: "o1", role: "owner" }], business: { _id: "b1" } }),
 }));
 vi.mock("@/hooks/use-wa-conversations", () => ({}));
-vi.mock("@/hooks/use-control-plane", () => ({ useOrgMembers: () => ({}) }));
+const membersRead = vi.hoisted(() => ({ value: {} as { data?: unknown; isLoading?: boolean; isError?: boolean } }));
+vi.mock("@/hooks/use-control-plane", () => ({ useOrgMembers: () => membersRead.value }));
+const buttons = vi.hoisted(() => ({ clicks: [] as Array<(() => void) | undefined> }));
+vi.mock("@/components/ui/button", async (orig) => {
+  const real = await orig<typeof import("@/components/ui/button")>();
+  return {
+    ...real,
+    Button: (p: React.ComponentProps<typeof real.Button>) => {
+      buttons.clicks.push(p.onClick as (() => void) | undefined);
+      return real.Button(p as never);
+    },
+  };
+});
 
 const { Bubble, DaySeparator } = await import("./message-bubble");
 const { ThreadHeader } = await import("./thread-header");
@@ -174,6 +186,84 @@ describe("Settings: inbox emails", () => {
     expect(h).toContain('id="alert-assigned"');
     for (const other of ["A shopper is waiting for a reply", "A new lead arrives", "A review of two stars or fewer"]) expect(h).not.toContain(other);
     expect(h).not.toContain("These emails go to owners and admins");
+  });
+  it("★ONCE AREAS ARE IN USE AN ADMIN'S NOTE SAYS SETTINGS > TEAM DECIDES and which switches reach them; with no area in use it is the old note", () => {
+    try {
+      membersRead.value = { data: [{ userId: "u1", areas: ["sales"] }, { userId: "u2", areas: ["support"] }] };
+      const html = renderToStaticMarkup(<InboxAlertsCard role="admin" />);
+      expect(html).toContain("Settings › Team decides who is told about each kind");
+      expect(html).toContain("a new lead arrives");
+      expect(html).toContain("The others do nothing until you hold that area");
+      membersRead.value = { data: [{ userId: "u1", areas: [] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="admin" />)).toContain("These emails go to owners and admins");
+      membersRead.value = { data: [{ userId: "u1", areas: [] }, { userId: "u2", areas: ["support"] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="owner" />)).toContain("All of these switches reach you");
+    } finally {
+      membersRead.value = {};
+    }
+  });
+  it("★AREAS ARE IN USE THE WAY THE API ROUTES THEM (review round 13): Content alone, or a viewer's stale area, is not in use; a non-viewer with Support, Sales or Owner is", () => {
+    try {
+      for (const data of [[{ userId: "u1", role: "admin", areas: [] }, { userId: "u2", role: "editor", areas: ["content"] }], [{ userId: "u1", role: "admin", areas: [] }, { userId: "u2", role: "viewer", areas: ["support"] }]]) {
+        membersRead.value = { data };
+        expect(renderToStaticMarkup(<InboxAlertsCard role="admin" />)).toContain("These emails go to owners and admins");
+      }
+      membersRead.value = { data: [{ userId: "u1", role: "admin", areas: ["sales"] }, { userId: "u2", role: "editor", areas: ["support"] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="admin" />)).toContain("Settings › Team decides who is told about each kind");
+    } finally {
+      membersRead.value = {};
+    }
+  });
+  it("★A CO-OWNER FOLLOWS THEIR AREAS, THE ORG OWNER HEARS EVERYTHING (as the api's pickPeople): the same role \"owner\", told apart by isOwner", () => {
+    try {
+      membersRead.value = { data: [{ userId: "u1", areas: ["sales"], isOwner: false }, { userId: "u2", areas: ["support"] }] };
+      const co = renderToStaticMarkup(<InboxAlertsCard role="owner" />);
+      expect(co).toContain("These switches reach you");
+      expect(co).toContain("a new lead arrives");
+      membersRead.value = { data: [{ userId: "u1", areas: ["sales"], isOwner: true }, { userId: "u2", areas: ["support"] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="owner" />)).toContain("All of these switches reach you");
+    } finally {
+      membersRead.value = {};
+    }
+  });
+  it("★AN OWNER OR ADMIN WHOSE MEMBER READ FAILED IS TOLD SO WITH A RETRY, not shown the plain note", () => {
+    membersRead.value = { isError: true };
+    try {
+      for (const role of ["owner", "admin"]) {
+        const html = renderToStaticMarkup(<InboxAlertsCard role={role} />);
+        expect(html).toContain("Couldn&#x27;t read who is told about each queue");
+        expect(html).toContain("Retry");
+        expect(html).not.toContain("These emails go to owners and admins");
+      }
+      membersRead.value = { isError: true, data: [{ userId: "u1", areas: [] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="admin" />)).not.toContain("Couldn&#x27;t read who is told");
+    } finally {
+      membersRead.value = {};
+    }
+  });
+  it("★A MEMBER LIST THAT COULD NOT BE READ SAYS SO, but a refetch that fails while a list is already held does not hide the switches behind a warning", () => {
+    membersRead.value = { isError: true };
+    try {
+      expect(renderToStaticMarkup(<InboxAlertsCard role="editor" />)).toContain("Could not read which areas you look after");
+      expect(renderToStaticMarkup(<InboxAlertsCard role="editor" />)).toContain("Try again");
+      membersRead.value = { isError: true, data: [{ userId: "u1", areas: ["support"] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="editor" />)).not.toContain("Could not read which areas you look after");
+    } finally {
+      membersRead.value = {};
+    }
+  });
+  it("★A MEMBER LIST THAT COULD NOT BE READ OFFERS A TRY AGAIN that reads it again (refetch), not a reload", () => {
+    const refetch = vi.fn();
+    membersRead.value = { isError: true, refetch } as never;
+    buttons.clicks.length = 0;
+    try {
+      renderToStaticMarkup(<InboxAlertsCard role="editor" />);
+      expect(buttons.clicks.at(-1)).toBeTypeOf("function");
+      buttons.clicks.at(-1)!();
+      expect(refetch).toHaveBeenCalledTimes(1);
+    } finally {
+      membersRead.value = {};
+    }
   });
   it("a viewer and nobody see nothing: they get no emails", () => {
     for (const role of ["viewer", null]) expect(renderToStaticMarkup(<InboxAlertsCard role={role} />), String(role)).toBe("");

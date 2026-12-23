@@ -7,6 +7,7 @@
  */
 import { formatDateLabel } from "@/lib/scheduler/format";
 import { parseCap, peaksWord } from "@/lib/wordpress-ai-images";
+import { fmtNum } from "@/lib/number-format";
 
 export { parseCap, peaksWord };
 
@@ -69,6 +70,8 @@ export interface AutoWriteChannelRow {
   canSelf: boolean;
   /** The connections could not be read just now: `connected` is a placeholder, say the connection is unknown. */
   connectionUnknown?: boolean;
+  /** The login exists and is stopped: say "Needs reconnecting", never "Not connected" (A3-13). */
+  needsReconnect?: boolean;
 }
 
 export interface AutoWriteStatus {
@@ -180,6 +183,7 @@ export const CHANNEL_COPY = {
   heading: "Per channel",
   ownersOnly: "Owners and admins only",
   notConnected: "Not connected yet. This is saved and starts when you connect it.",
+  needsReconnect: "Needs reconnecting. This is saved and starts again when you reconnect it.",
   connectionUnknown: "Could not check whether this is connected. Your choice is saved.",
   allOff: "Every connected channel is Off, so Peakhour writes nothing by itself and charges nothing.",
   confirmTitle: "Post by itself on this channel?",
@@ -241,7 +245,7 @@ export function pauseLine(p: Pick<AutoWritePause, "since" | "skipped">, timeZone
 
 /** "Used this month: 450 of 5,000 Peaks." */
 export function usageLine(s: Pick<AutoWriteStatus, "usedPeaks" | "monthlyCapPeaks">): string | null {
-  return s.monthlyCapPeaks === null ? null : `Used this month: ${s.usedPeaks.toLocaleString("en-US")} of ${peaksWord(s.monthlyCapPeaks)}.`;
+  return s.monthlyCapPeaks === null ? null : `Used this month: ${fmtNum(s.usedPeaks)} of ${peaksWord(s.monthlyCapPeaks)}.`;
 }
 
 /** The one plain sentence in the confirmation: the job, the price, the limit, and that nothing posts without an OK. */

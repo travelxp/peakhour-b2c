@@ -123,6 +123,8 @@ export interface CampaignPlan {
   startedByName?: string;
   /** Hold out a region to measure what the ads caused. */
   holdout: boolean;
+  /** Leave out people who bought in the last 30 days. The api's view always carries the boolean (an older plan reads false: it keeps what it was built with); a new plan has true, and a plan with no value yet sends none, so the api's default (on) stands. Applied by Start only, for shoppers who agreed to marketing; today only Instagram and Facebook (Meta) take the customer list, and every other channel says so. */
+  excludeRecentBuyers?: boolean;
   overlap: OverlapChoice;
   /** Typed per-channel settings the merchant set, `channelSettings[channel][rowKey]`; the shape of a value is the row's `type` (channel-settings-spec.ts). */
   channelSettings: ChannelSettingsValues;
@@ -144,6 +146,8 @@ export interface CampaignPlan {
   abandonAt?: string;
   /** What Start did on each channel; absent until Start has run. */
   start?: PlanStart;
+  /** The api's clock when it answered this read (ISO). With the moment the read arrived it gives the page the server's time, whatever the person's own clock says. */
+  serverNow?: string;
   /** How the plan ended (spend, results, and the holdout comparison); absent until it has ended and been counted. */
   result?: PlanResult;
   createdAt: string;
@@ -250,10 +254,24 @@ export interface PlanEvent {
   undone: boolean;
 }
 
+/** What Start did about leaving out recent buyers on one channel. A count of people, never an address. */
+export interface PlanExclusion {
+  channel: SettingsChannelKey;
+  state: "applied" | "not_built" | "no_buyers" | "not_possible" | "failed" | "off";
+  message: string;
+  people?: number;
+}
+
 export interface PlanStart {
   at: string;
-  outcome: "all_started" | "rolled_back" | "nothing_created";
+  /** ★The SERVER's cutoff for this Start (server time): the moment the api finalises a Start that never ended. The page judges it on the server's clock (`serverNow` of the same read), never a constant of its own. */
+  deadline?: string;
+  outcome: "in_progress" | "all_started" | "rolled_back" | "nothing_created" | "interrupted";
+  /** Whether the held-back region was really kept free of ads (the api says so only when no live channel reached it). */
+  holdoutKept?: boolean;
   channels: PlanChannelResult[];
+  /** The recent-buyers exclusion, per channel. A plan that opted out gets an "off" row for every channel Start was asked about; absent only when Start did not get that far (or the plan is from before the field). */
+  exclusions?: PlanExclusion[];
 }
 
 const MS_DAY = 86_400_000;
@@ -433,6 +451,7 @@ export function draftPlan(brief: PlanBrief, o: DraftOptions): CampaignPlan {
     rebalance: true,
     stockGuard: true,
     holdout: false,
+    excludeRecentBuyers: true,
     overlap: "pause_old",
     channelSettings: {},
     productIds: [],
@@ -607,9 +626,11 @@ export function channelStateWord(state: ChannelState): { word: string; tone: "ok
 /** The headline for what Start did: what exists and what spends, in one sentence. */
 export function startHeadline(outcome: PlanStart["outcome"]): string {
   switch (outcome) {
+    case "in_progress": return "Your campaign is being started. This page updates when each channel answers.";
     case "all_started": return "Your campaign is created on every channel you chose.";
     case "rolled_back": return "One channel could not start, so everything made was paused. Nothing is spending.";
     case "nothing_created": return "Nothing was created and nothing is spending. Fix what each channel needs, then start again.";
+    case "interrupted": return "Start was interrupted before it finished. What was made is listed below; start again to finish the rest.";
   }
 }
 
@@ -617,9 +638,38 @@ export function startHeadline(outcome: PlanStart["outcome"]): string {
 
 export interface ProfitGuardAnswer {
   limitPerOrder: number | null;
+  /** What Peakhour aims to pay for one order (75% of the limit); absent or null where the limit is. */
+  aimPerOrder?: number | null;
   currency: string;
-  reason?: "no_store" | "no_orders" | "no_costs";
-  basis?: { windowDays: number; orders: number; revenue: number; margin: number; uncostedShare: number };
+  reason?: "no_store" | "no_orders" | "no_costs" | "fees_exceed_margin";
+  basis?: { windowDays: number; orders: number; revenue: number; /** The product margin before the payment fee. */ margin: number; /** The margin after the payment fee; the limit comes from this. */ netMargin?: number; /** The payment fee over the window, in money; 0 when unset. */ feeTotal?: number; uncostedShare: number; /** Revenue per order. */ averageOrder?: number | null; /** What the products on an average order cost. */ costPerOrder?: number | null; /** The store's payment fee in percent, taken off the limit; null when the merchant has not set it. */ paymentFeePct?: number | null };
+}
+
+/** One of the plan's products and its days of stock left (`GET /v1/growth/plans/:id/cover`). `daysOfCover` is null with no sales to measure by; `stockKnown` false means the store does not count it. */
+export interface PlanCoverProduct {
+  id: string;
+  title: string;
+  daysOfCover: number | null;
+  inStock: boolean;
+  stockKnown: boolean;
+  unitsSold: number;
+  /** ★The api's own verdict (the stock guard pauses by it): out of stock, or under the guard's days while the guard is on. The page keeps no rule of its own. */
+  atRisk: boolean;
+}
+
+/** One audience's size on one channel: a count, under the platform's minimum, not published by the channel, or not counted yet. */
+export type PlanReachRead = { kind: "count"; value: number } | { kind: "below_floor" } | { kind: "unsupported" } | { kind: "unknown" };
+export interface PlanAudienceRead { id: string; name: string; /** `not_found` for a deleted id or one that is not an id at all; the api answers an entry for every id it was asked about. */ state?: "ok" | "not_found"; reads: Array<{ channel: string; reach: PlanReachRead }> }
+/** The occasion the plan ends near and the last day an order can arrive for it (null when the shipping policy has no delivery days: `missing` says which fact). */
+export interface PlanShipBy { occasion: { key: string; name: string; date: string }; shipBy: string | null; dispatchDays: number | null; deliveryDays: number | null; runsPastShipBy: boolean; missing?: string }
+export interface PlanFactsAnswer { shipBy: PlanShipBy | null; shipByFailed: boolean; audiences: PlanAudienceRead[]; audiencesFailed: boolean }
+
+export interface PlanCoverAnswer {
+  thresholdDays: number;
+  guardOn: boolean;
+  products: PlanCoverProduct[];
+  /** Product ids the plan holds that the catalog no longer does. */
+  missing: string[];
 }
 
 export interface ForecastRange {
@@ -641,6 +691,7 @@ export function profitGuardReason(r: ProfitGuardAnswer["reason"]): string {
   switch (r) {
     case "no_store": return "Connect your store, and Peakhour works the limit out from your own margin.";
     case "no_orders": return "Your store has no recent orders to work it out from.";
+    case "fees_exceed_margin": return "Your payment fees take all of what is left after what your products cost, so there is no limit per order to work out.";
     case "no_costs": return "Your products have no cost recorded, so the margin per order cannot be worked out.";
     default: return "It cannot be worked out just now.";
   }
@@ -678,6 +729,8 @@ export function planToBody(plan: CampaignPlan): PlanBody {
     stockGuard: plan.stockGuard,
     ...(plan.stockGuardDays !== undefined ? { stockGuardDays: plan.stockGuardDays } : {}),
     holdout: plan.holdout,
+    // ★SENT ONLY WHEN THE PLAN HAS A VALUE (the person's choice, or the api's own boolean): a draft the api made without the field is not turned OFF by a save, the api's default (on for a new plan) stands.
+    ...(plan.excludeRecentBuyers !== undefined ? { excludeRecentBuyers: plan.excludeRecentBuyers } : {}),
     overlap: plan.overlap,
     channelSettings: plan.channelSettings,
     productIds: plan.productIds,
@@ -761,6 +814,9 @@ export const planApi = {
   suggestions: (currency: string, today: string) => api.get<PlanSuggestionsAnswer>(`${BASE}/suggestions`, { currency, today }),
   profitGuard: (currency: string) => api.get<ProfitGuardAnswer>(`${BASE}/profit-guard`, { currency }),
   forecast: (id: string) => api.get<ForecastAnswer>(`${BASE}/${encodeURIComponent(id)}/forecast`),
+  /** The plan's products by name, with days of stock left. Reads only. */
+  cover: (id: string) => api.get<PlanCoverAnswer>(`${BASE}/${encodeURIComponent(id)}/cover`),
+  facts: (id: string) => api.get<PlanFactsAnswer>(`${BASE}/${encodeURIComponent(id)}/facts`),
   /** Every setting each channel offers; the b2c holds no copy. */
   settingsSpec: () => api.get<SettingsSpecAnswer>(`${BASE}/settings-spec`),
   /** What Start would find, read from the saved plan. */

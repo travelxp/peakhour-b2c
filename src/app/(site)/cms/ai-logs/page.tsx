@@ -33,6 +33,7 @@ import {
 import { TimeRangeSelector } from "@/components/cms/ai/time-range-selector";
 import { StatusChip } from "@/components/cms/ai/status-chip";
 import { formatMs, formatTokens, formatUsd, formatDateTime } from "@/components/cms/ai/format";
+import { fmtNum } from "@/lib/number-format";
 
 interface LogRow {
   timestamp: string;
@@ -135,7 +136,7 @@ export default function AiLogsPage() {
             onChange={(e) => { setModelId(e.target.value); setPage(0); }}
           />
           <div className="flex items-center justify-end gap-2 text-sm text-muted-foreground">
-            {isLoading ? "Loading…" : `${total.toLocaleString()} matches`}
+            {isLoading ? "Loading…" : `${fmtNum(total)} matches`}
           </div>
         </CardContent>
       </Card>

@@ -1,7 +1,10 @@
-import type { AdPlatform, ChannelsResponse, DecisionView, Figure, HomeResponse, HomeWindowKey, Money, WindowRange } from "@/lib/api/growth-v2";
+import { formatDayRange } from "@/lib/home-v2";
+import type { AdPlatform, CampaignGoalKey, ChannelsResponse, DecisionView, Figure, HomeResponse, HomeWindowKey, Money, WindowRange } from "@/lib/api/growth-v2";
+import type { CampaignPlan, PlanGoalKey } from "@/lib/api/campaign-plan";
+import { PLAN_APPS } from "@/lib/api/campaign-plan";
 import type { ConsoleWindow } from "@/components/console/window";
 import type { TileDelta, TileProps } from "@/components/console/tile";
-import { absentReason, figureValue, formatCount, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
+import { absentReason, figureValue, formatCount, formatDay, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
 
 /**
  * Pure helpers behind the Growth pages of the Console redesign (home, campaigns, decisions). No React, so they are unit tested.
@@ -11,16 +14,16 @@ import { absentReason, figureValue, formatCount, formatMoney, formatPercent, uni
 // -- The window ---------------------------------------------------------------------------
 
 /**
- * The Growth api reads the picker's own windows: 7d, 28d, 90d and Custom (`from` and `to`, both days inside). They all follow the
+ * The Growth api reads the picker's own windows: 7d, 30d, 90d and Custom (`from` and `to`, both days inside). They all follow the
  * picker, so `follows` is always true; it stays in the shape so callers that state a window of their own keep working (rule A1).
  * The api's windows end yesterday (today is never in one), so "last 7 days" is the 7 whole days before today.
  */
 export function growthWindow(w: Pick<ConsoleWindow, "window"> & Partial<Pick<ConsoleWindow, "from" | "to">>): { key: HomeWindowKey; follows: boolean; words: string; range?: WindowRange } {
   if (w.window === "7d") return { key: "7d", follows: true, words: "last 7 days" };
-  if (w.window === "28d") return { key: "28d", follows: true, words: "last 28 days" };
+  if (w.window === "30d") return { key: "30d", follows: true, words: "last 30 days" };
   if (w.window === "90d") return { key: "90d", follows: true, words: "last 90 days" };
-  if (w.from && w.to) return { key: "custom", follows: true, words: `${w.from} to ${w.to}`, range: { from: w.from, to: w.to } };
-  return { key: "28d", follows: true, words: "last 28 days" };
+  if (w.from && w.to) return { key: "custom", follows: true, words: formatDayRange(w.from, w.to) ?? `${w.from} to ${w.to}`, range: { from: w.from, to: w.to } };
+  return { key: "30d", follows: true, words: "last 30 days" };
 }
 
 // -- Tiles ---------------------------------------------------------------------------------
@@ -169,28 +172,220 @@ export function billedBy(ops: ReadonlyArray<{ platform: AdPlatform }>): string {
 
 export type CampaignFilter = "all" | "running" | AdPlatform;
 
-/** What a status word says, as a pill tone and the word itself (colour is never the only signal). */
-export function statusTone(status: string): "ok" | "high" | "med" | "crit" {
-  const s = status.toLowerCase();
-  if (s.includes("reject") || s.includes("problem") || s.includes("fail")) return "crit";
-  if (s.includes("pause") || s.includes("ended") || s.includes("draft") || s.includes("complete") || s.includes("archiv")) return "med";
-  if (s.includes("reduc") || s.includes("learning") || s.includes("limited") || s.includes("review") || s.includes("over")) return "high";
-  return "ok";
+/** The status groups "More filters" offers: a campaign is in exactly one. */
+export type StatusGroup = "running" | "paused" | "ended" | "draft" | "problem" | "other";
+export const STATUS_GROUPS: ReadonlyArray<{ key: StatusGroup; label: string }> = [
+  { key: "running", label: "Running" },
+  { key: "paused", label: "Paused" },
+  { key: "ended", label: "Ended" },
+  { key: "draft", label: "Draft or in review" },
+  { key: "problem", label: "Has a problem" },
+  { key: "other", label: "Other" },
+];
+
+/** The words of a status, whole ("with_issues" is "with" and "issues"; "suspended" is never "ended"). */
+const wordsOf = (status: string): string[] => status.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+const PROBLEM = /^(suspend|disabl|reject|fail|disapprov|issue|problem|error|unavailabl|billing)/;
+/** The words of a campaign that is over: ended, removed, cancelled, stopped, deleted (or on its way to it). */
+const ENDED = /^(ended|expired|complete|completed|archived|finished|removed|cancel+ed|stopped|deleted|deletion)$/;
+/** The words of a campaign the platform is serving or could serve. A status with none of these is `other`, never Running. */
+const RUNNING = /^(active|running|enabl|live|serving|delivering|learning|limited|reduc|over|process|preapproved)/;
+
+/**
+ * The ONE place a status word becomes a group. A problem is checked before an end (so "suspended" and "disabled" are not "ended"), whole words are read (so "unpaused" is not
+ * "paused"), every review status is draft or in review, and what is left runs. The tone, the Running chip and More filters all read this, so they cannot disagree.
+ */
+export function statusGroup(status: string): StatusGroup {
+  const w = wordsOf(status);
+  // ★A NEGATION COMES FIRST: "not delivering", "no delivery", "inactive" are not Running whatever running word follows.
+  if (w.some((x) => x === "not" || x === "no" || x === "inactive" || x === "non") && !w.some((x) => PROBLEM.test(x) || ENDED.test(x) || x === "paused" || x === "pause")) return "other";
+  if (w.some((x) => PROBLEM.test(x))) return "problem";
+  if (w.some((x) => x === "paused" || x === "pause")) return "paused";
+  if (w.some((x) => ENDED.test(x))) return "ended";
+  if (w.some((x) => x === "draft" || x.startsWith("review") || x === "waiting" || x === "pending")) return "draft";
+  return w.some((x) => RUNNING.test(x)) ? "running" : "other";
 }
 
-export const isRunning = (status: string) => statusTone(status) === "ok" || status.toLowerCase().includes("learning");
+/** What a status word says, as a pill tone and the word itself (colour is never the only signal). */
+export function statusTone(status: string): "ok" | "high" | "med" | "crit" {
+  const g = statusGroup(status);
+  if (g === "problem") return "crit";
+  if (g === "paused" || g === "ended" || g === "other") return "med";
+  const w = wordsOf(status);
+  if (g === "draft") return w.includes("draft") ? "med" : "high";
+  return w.some((x) => /^(reduc|learning|limited|over)/.test(x)) ? "high" : "ok";
+}
+
+export const isRunning = (status: string) => statusGroup(status) === "running";
 
 /** A campaign row. `outside`: an X campaign made outside Peakhour (in X Ads Manager), listed read-only with the ad account it is in; its page opens in that account. */
-export type CampaignRow = ChannelsResponse["campaigns"][number] & { outside?: { account: string; accountName: string } };
+export type CampaignRow = ChannelsResponse["campaigns"][number] & {
+  outside?: { account: string; accountName: string };
+  /** A drafted plan waiting for Start: it has no campaign on any channel yet, so it spends nothing and has no results. `href` opens the plan; `channels` are the apps it would run on. */
+  waiting?: { href: string; channels: AdPlatform[] };
+};
 
-/** The campaigns the chip and search leave in. `query` is matched against the name and the platform's words. */
-export function filterCampaigns(rows: readonly CampaignRow[], filter: CampaignFilter, query: string): CampaignRow[] {
+/** The extra filters behind "More filters"; empty means no limit. */
+export interface MoreFilters {
+  status?: StatusGroup;
+  goal?: CampaignGoalKey;
+}
+
+/** The channel words of a row: a draft's chosen channels ("No channel chosen" when it has none yet), otherwise the one platform's label. One place for the table, search and the CSV. */
+export function channelWords(c: Pick<CampaignRow, "platform" | "waiting">): string {
+  if (c.waiting) return c.waiting.channels.length > 0 ? c.waiting.channels.map((p) => PLATFORM_APPS[p].label).join(", ") : "No channel chosen";
+  return PLATFORM_APPS[c.platform].label;
+}
+
+/** The campaigns the chip, search and "More filters" leave in. `query` is matched against the name and the platform's words. */
+export function filterCampaigns(rows: readonly CampaignRow[], filter: CampaignFilter, query: string, more: MoreFilters = {}): CampaignRow[] {
   const q = query.trim().toLowerCase();
   return rows.filter((c) => {
     if (filter === "running" && !isRunning(c.status)) return false;
-    if (filter !== "all" && filter !== "running" && c.platform !== filter) return false;
-    return q === "" || c.name.toLowerCase().includes(q) || PLATFORM_APPS[c.platform].label.toLowerCase().includes(q);
+    if (filter !== "all" && filter !== "running" && !(c.waiting ? c.waiting.channels.includes(filter) : c.platform === filter)) return false;
+    if (more.status && statusGroup(c.status) !== more.status) return false;
+    if (more.goal && c.goal?.key !== more.goal) return false;
+    return q === "" || c.name.toLowerCase().includes(q) || channelWords(c).toLowerCase().includes(q);
   });
+}
+
+/** The goals the listed campaigns have, once each in the order met: what the Goal filter offers. */
+export function goalsIn(rows: readonly CampaignRow[]): Array<{ key: CampaignGoalKey; label: string }> {
+  const seen = new Map<CampaignGoalKey, string>();
+  for (const c of rows) if (c.goal && !seen.has(c.goal.key)) seen.set(c.goal.key, c.goal.label);
+  return [...seen].map(([key, label]) => ({ key, label }));
+}
+
+/** The status as a word: "Ended 30 Nov" for a finished campaign that recorded its end, the status as stored otherwise. */
+export function statusWord(c: Pick<CampaignRow, "status" | "endsOn" | "waiting">): string {
+  if (c.waiting) return "Waiting on you";
+  // "active" is "Running" and "completed" is "Ended": the words the table draws.
+  const word = c.status.toLowerCase() === "active" ? "Running" : statusGroup(c.status) === "ended" ? "Ended" : c.status.charAt(0).toUpperCase() + c.status.slice(1);
+  return c.endsOn && statusGroup(c.status) === "ended" ? `Ended ${formatDay(c.endsOn)}` : word;
+}
+
+/** "3–30 Nov", "28 Oct – 3 Nov", or one date for a one-day window: the days the figures cover (`to` exclusive, as the api sends it). "" when either end is not a date. */
+export function windowRangeWords(from: string, to: string): string {
+  const end = Date.parse(`${to.slice(0, 10)}T00:00:00.000Z`);
+  if (Number.isNaN(end) || Number.isNaN(Date.parse(`${from.slice(0, 10)}T00:00:00.000Z`))) return "";
+  const last = new Date(end - 86_400_000).toISOString().slice(0, 10);
+  const a = formatDay(from), b = formatDay(last);
+  if (!a || !b) return "";
+  if (from.slice(0, 10) === last) return a;
+  // ★A window across two years names both years; the days collapse to "3–30 Nov" only inside one month of one year.
+  const ya = from.slice(0, 4), yb = last.slice(0, 4);
+  if (ya !== yb) return `${a} ${ya} – ${b} ${yb}`;
+  const [da, ma] = a.split(" "), [, mb] = b.split(" ");
+  return ma === mb ? `${da}–${b}` : `${a} – ${b}`;
+}
+
+/** A cell of the table: the text, and why when it is a dash. */
+export interface Cell {
+  text: string;
+  /** The reason a figure is not there, for the cell's tooltip; absent when the cell has its figure. */
+  why?: string;
+}
+
+const REASONS: Record<string, string> = {
+  channel_runs_several_campaigns: "Orders are credited to the channel, not to one campaign, and this channel runs several.",
+  credit_is_per_channel: "Orders are credited to the channel, not to one campaign.",
+  goal_is_leads: "This campaign is for leads, so it has no sales or orders.",
+  leads_not_measured: "This channel does not report leads for this campaign.",
+  leads_unreadable: "The leads could not be read just now.",
+  nothing_to_divide_by: "Nothing yet to work it out from.",
+  // One sentence per goal: a campaign for something other than orders has no sales, orders or return, and says what it is for.
+  goal_is_visits: "This campaign is for visits to your site, so it has no sales or orders.",
+  goal_is_awareness: "This campaign is for people getting to know you, so it has no sales or orders.",
+  goal_is_engagement: "This campaign is for engagement, so it has no sales or orders.",
+  goal_is_installs: "This campaign is for app installs, so it has no sales or orders.",
+  not_managed: "Peakhour does not run this campaign, so there is no daily budget to show or change here.",
+  unreadable: "The daily budget could not be read just now.",
+};
+/** Reasons that end in the window ("no_leads_held_this_week"): one sentence each, read by prefix. */
+const REASON_PREFIXES: ReadonlyArray<readonly [string, string]> = [["no_leads_held_this_", "No leads from this campaign were recorded in this window."]];
+const whyOf = (f: Parameters<typeof absentReason>[0]): string => {
+  const r = f !== undefined && "absent" in f ? f.absent : undefined;
+  const byPrefix = r !== undefined ? REASON_PREFIXES.find(([p]) => r.startsWith(p))?.[1] : undefined;
+  return (r !== undefined ? REASONS[r] : undefined) ?? byPrefix ?? absentReason(f) ?? "Not available yet";
+};
+const dash = (f: Parameters<typeof absentReason>[0]): Cell => ({ text: "–", why: whyOf(f) });
+
+/**
+ * The five result cells of a campaign row, one unit per column: sales in money, orders as a count, return as a multiple, cost per result per order or per lead.
+ * A lead campaign shows leads and cost per lead and says "leads, not sales"; it never shows a made-up return or a 0 in sales.
+ */
+export function campaignCells(c: CampaignRow, planCurrency: string, plan?: PlanResult): { sales: Cell; orders: Cell; ret: Cell; cost: Cell } {
+  // A cost is in the currency the campaign's own spend is in, then the plan's.
+  const money = (m: Money | Figure | undefined) => formatMoney(figureValue(m)!, moneyCurrency(m as Money | undefined) || moneyCurrency(c.spend) || planCurrency);
+  if (c.waiting) return { sales: { text: "not started" }, orders: { text: "–", why: "Not started yet: nothing has run." }, ret: { text: "–", why: "Not started yet: nothing has run." }, cost: { text: "–", why: "Not started yet: nothing has run." } };
+  if (c.goal?.key === "leads") {
+    const leads = figureValue(c.leads);
+    return {
+      sales: { text: "leads, not sales" },
+      orders: leads === undefined ? dash(c.leads) : { text: `${formatCount(leads)} ${leads === 1 ? "lead" : "leads"}` },
+      ret: { text: "n/a" },
+      cost: figureValue(c.costPerLead) === undefined ? dash(c.costPerLead) : { text: `${money(c.costPerLead)} / lead` },
+    };
+  }
+  const orders = figureValue(c.orders);
+  const roas = figureValue(c.roas);
+  // ★The plan counts something other than orders (bookings, calls, installs...): the result columns are THAT, from the campaign's own outcomes and efficiency, never orders.
+  if (plan && plan.kind !== "sales") {
+    const outcomes = figureValue(c.outcomes);
+    return {
+      sales: figureValue(c.sales) === undefined ? dash(c.sales) : { text: money(c.sales) },
+      orders: outcomes === undefined ? dash(c.outcomes) : { text: formatCount(outcomes) },
+      ret: roas === undefined ? dash(c.roas) : { text: `${roas.toFixed(1)}×` },
+      // ★A plan judged on RETURN has no cost per result: that cell is a dash with its reason, never a multiple under a cost heading.
+      cost: plan.metric === "roas" ? { text: "–", why: "This plan is judged on return, so there is no cost per result." } : figureValue(c.efficiency) === undefined ? dash(c.efficiency) : { text: efficiencyText(plan.metric, c.efficiency, moneyCurrency(c.spend) || planCurrency, unitFor(plan.kind).one) },
+    };
+  }
+  return {
+    sales: figureValue(c.sales) === undefined ? dash(c.sales) : { text: money(c.sales) },
+    orders: orders === undefined ? dash(c.orders) : { text: formatCount(orders) },
+    ret: roas === undefined ? dash(c.roas) : { text: `${roas.toFixed(1)}×` },
+    cost: figureValue(c.costPerOrder) === undefined ? dash(c.costPerOrder) : { text: `${money(c.costPerOrder)} / order` },
+  };
+}
+
+/** What the plan counts and how it judges it: the result columns follow this. Absent with no plan (every result is then absent anyway). */
+export interface PlanResult { kind: ChannelsResponse["outcome"]["kind"]; metric: ChannelsResponse["efficiency"]["metric"] }
+export function planResultOf(c: Pick<ChannelsResponse, "mandate" | "outcome" | "efficiency">): PlanResult | undefined {
+  return c.mandate === "none" || !c.outcome ? undefined : { kind: c.outcome.kind, metric: c.efficiency?.metric ?? "cost_per_outcome" };
+}
+/** The header of the count column: Orders for a sales plan, otherwise what the plan counts (Bookings, Calls, Installs...). */
+export function resultHeader(c: Pick<ChannelsResponse, "mandate" | "outcome" | "efficiency">): string {
+  const plan = planResultOf(c);
+  if (!plan || plan.kind === "sales") return "Orders";
+  const many = unitFor(plan.kind).many;
+  return `${many.charAt(0).toUpperCase()}${many.slice(1)}`;
+}
+
+/** The Total row: the whole business over the window, from the same figures Home reads (never the sum of the rows, which credit does not split). */
+export function totalCells(c: ChannelsResponse, planCurrency: string): { spend: Cell; sales: Cell; orders: Cell; ret: Cell; cost: Cell } {
+  const t = c.totals;
+  const plan = planResultOf(c);
+  if (plan && plan.kind !== "sales") {
+    const outcomes = figureValue(t.outcomes);
+    const m = (x: Money | Figure | undefined) => formatMoney(figureValue(x)!, moneyCurrency(x as Money | undefined) || planCurrency);
+    const roas = figureValue(t.roas);
+    return {
+      spend: figureValue(t.spend) === undefined ? dash(t.spend) : { text: m(t.spend) },
+      sales: figureValue(t.sales) === undefined ? dash(t.sales) : { text: m(t.sales) },
+      orders: outcomes === undefined ? dash(t.outcomes) : { text: formatCount(outcomes) },
+      ret: roas === undefined ? dash(t.roas) : { text: `${roas.toFixed(1)}×` },
+      cost: figureValue(t.efficiency) === undefined ? dash(t.efficiency) : { text: efficiencyText(plan.metric, t.efficiency, moneyCurrency(t.spend) || planCurrency, unitFor(plan.kind).one) },
+    };
+  }
+  const money = (m: Money | Figure | undefined) => formatMoney(figureValue(m)!, moneyCurrency(m as Money | undefined) || planCurrency);
+  const roas = figureValue(t.roas);
+  return {
+    spend: figureValue(t.spend) === undefined ? dash(t.spend) : { text: money(t.spend) },
+    sales: figureValue(t.sales) === undefined ? dash(t.sales) : { text: money(t.sales) },
+    orders: figureValue(t.orders) === undefined ? dash(t.orders) : { text: formatCount(figureValue(t.orders)!) },
+    ret: roas === undefined ? dash(t.roas) : { text: `${roas.toFixed(1)}×` },
+    cost: figureValue(t.costPerOrder) === undefined ? dash(t.costPerOrder) : { text: `${money(t.costPerOrder)} / order` },
+  };
 }
 
 /**
@@ -203,8 +398,8 @@ export function efficiencyText(metric: ChannelsResponse["efficiency"]["metric"],
 }
 
 /** Ad spend per platform for the "Ad spend by channel" card: the share of the total, only from platforms with a spend figure. */
-export function spendByPlatform(c: ChannelsResponse): Array<{ platform: AdPlatform; spend: number; share: number; efficiency: Figure; currency: string }> {
-  const rows = c.health.filter((h) => "value" in h.spend && h.spend.value > 0).map((h) => ({ platform: h.platform, spend: (h.spend as { value: number }).value, efficiency: h.efficiency, currency: (h.spend as { currency: string }).currency }));
+export function spendByPlatform(c: ChannelsResponse): Array<{ platform: AdPlatform; spend: number; share: number; efficiency: Figure; currency: string; /** Sales over spend for the channel, when the api has both. */ roas?: number }> {
+  const rows = c.health.filter((h) => "value" in h.spend && h.spend.value > 0).map((h) => ({ platform: h.platform, spend: (h.spend as { value: number }).value, efficiency: h.efficiency, currency: (h.spend as { currency: string }).currency, ...(figureValue(h.roas) !== undefined ? { roas: figureValue(h.roas)! } : {}) }));
   // A share is within one currency: without a plan each channel is in its own campaigns' currency, and two currencies are never added.
   const totalOf = (currency: string) => rows.filter((r) => r.currency === currency).reduce((s, r) => s + r.spend, 0);
   return rows.map((r) => ({ ...r, share: totalOf(r.currency) > 0 ? r.spend / totalOf(r.currency) : 0 })).sort((a, b) => b.spend - a.spend);
@@ -249,24 +444,38 @@ export function spendConfirmLabel(c: ReturnType<typeof spendCommitment>): string
 
 const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
-/** The visible campaigns as CSV text (what "Download CSV" saves). An absent figure is empty, never 0. */
-export function campaignsCsv(rows: readonly CampaignRow[], metric: ChannelsResponse["efficiency"]["metric"]): string {
-  const head = ["Campaign", "Channel", "Status", "Daily budget", "Ad spend", "Currency", "Sales", "Results", metric === "roas" ? "Return" : "Cost per result"];
+/**
+ * The visible campaigns as CSV text (what "Download CSV" saves): the table's columns, each in its own unit, following the same outcome branch as `campaignCells` (a plan that counts bookings,
+ * calls or installs saves THOSE and their cost, never orders). An absent figure is empty, never 0. The daily budget column is empty for a campaign that is not managed here.
+ */
+export function campaignsCsv(rows: readonly CampaignRow[], planCurrency = "", plan?: PlanResult): string {
+  const other = plan && plan.kind !== "sales" ? plan : undefined;
+  const countHeader = other ? (() => { const many = unitFor(other.kind).many; return `${many.charAt(0).toUpperCase()}${many.slice(1)}`; })() : "Orders";
+  const head = ["Campaign", "Channel", "Goal", "Status", "Currency", "Ad spend", "Daily budget", "Sales", countHeader, "Leads", "Return", "Cost per result", "Cost per result unit"];
   const num = (f: Money | Figure | undefined) => {
     const v = figureValue(f);
     return v === undefined ? "" : String(v);
   };
-  const body = rows.map((c) => [
-    c.name,
-    PLATFORM_APPS[c.platform].label,
-    c.status,
-    num(c.dailyBudget),
-    num(c.spend),
-    moneyCurrency(c.spend),
-    num(c.sales),
-    num(c.outcomes),
-    num(c.efficiency),
-  ]);
+  const body = rows.map((c) => {
+    const lead = c.goal?.key === "leads";
+    const count = other ? c.outcomes : c.orders;
+    const cost = lead ? c.costPerLead : other ? c.efficiency : c.costPerOrder;
+    return [
+      c.name,
+      channelWords(c),
+      c.goal?.label ?? "",
+      statusWord(c),
+      moneyCurrency(c.spend) || planCurrency,
+      num(c.spend),
+      c.managed === false || c.waiting ? "" : num(c.dailyBudget),
+      lead ? "" : num(c.sales),
+      lead ? "" : num(count),
+      lead ? num(c.leads) : "",
+      lead ? "" : num(c.roas),
+      other?.metric === "roas" && !lead ? "" : num(cost),
+      lead ? "lead" : other?.metric === "roas" ? "" : other ? unitFor(other.kind).one : "order",
+    ];
+  });
   return [head, ...body].map((r) => r.map((x) => csvCell(String(x))).join(",")).join("\n");
 }
 
@@ -345,4 +554,38 @@ export function whatChangedLines(home: HomeResponse, openDecisions: number | und
   }
   if (openDecisions !== undefined && openDecisions > 0) out.push(`${openDecisions} ${openDecisions === 1 ? "decision is" : "decisions are"} waiting on you.`);
   return out;
+}
+
+// -- Plans waiting for Start ---------------------------------------------------------------------------
+
+/** The goal words the api uses for a campaign's objective (api `goalOfObjective`), so a plan's row and a campaign's row say the same thing. */
+export const GOAL_WORDS: Record<CampaignGoalKey, string> = { orders: "More orders", leads: "More leads", visits: "More visits to my site", awareness: "More people know us", engagement: "More engagement", installs: "More app installs" };
+const PLAN_GOAL_KEY: Record<PlanGoalKey, CampaignGoalKey> = { orders: "orders", win_back: "orders", leads: "leads", visits: "visits", awareness: "awareness", boost_post: "engagement" };
+const SETTINGS_PLATFORM: Record<string, AdPlatform> = { meta: "meta", google: "google_ads", linkedin: "linkedin", x: "x", tiktok: "tiktok" };
+
+/**
+ * A drafted plan (or one saved paused) that nobody has started is a row: "Waiting on you", no spend, nothing started. It is read from the plans engine's own list (the one read
+ * the started plans use), never made up from campaigns; a plan that was started has its campaigns, which are the rows. Its channels are the apps it would run on.
+ */
+export function planDraftRows(plans: readonly CampaignPlan[], currency: string): CampaignRow[] {
+  return plans
+    .filter((p) => p.status === "draft" || p.status === "saved_paused")
+    .map((p) => {
+      // An app key this build does not know is skipped, and a plan with no brief reads as an orders plan: a draft row must never break the page.
+      const channels = [...new Set(Object.entries(p.apps ?? {}).filter(([, a]) => a?.on).map(([k]) => PLAN_APPS.find((d) => d.key === k)?.channel).map((ch) => (ch ? SETTINGS_PLATFORM[ch] : undefined)).filter((x): x is AdPlatform => x !== undefined))];
+      const key = (p.brief?.goal ? PLAN_GOAL_KEY[p.brief.goal] : undefined) ?? "orders";
+      return {
+        id: `plan:${p.id}`,
+        platform: channels[0] ?? "meta",
+        name: p.name,
+        status: "waiting on you",
+        dailyBudget: { absent: "not_started" },
+        spend: { value: 0, currency },
+        outcomes: { absent: "not_started" },
+        efficiency: { absent: "not_started" },
+        sales: { absent: "not_started" },
+        goal: { key, label: GOAL_WORDS[key] },
+        waiting: { href: `/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(p.id)}`, channels },
+      } satisfies CampaignRow;
+    });
 }

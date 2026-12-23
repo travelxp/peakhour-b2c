@@ -4,7 +4,7 @@
  * Fix link exists only where the api named one.
  */
 
-import { CHANNEL_WORDS, type CampaignPlan, type PlanChannelResult, type PlanFix } from "@/lib/api/campaign-plan";
+import { CHANNEL_WORDS, goalByKey, type CampaignPlan, type PlanChannelResult, type PlanFix } from "@/lib/api/campaign-plan";
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
 
 /** Who is speaking when a PLATFORM refuses: the apps' names as the merchant knows them ("Instagram and Facebook says: ..."), never the company's. */
@@ -22,6 +22,52 @@ export function reviewWords(raw: string | undefined): string | undefined {
     case "paused": case "campaign_paused": case "adset_paused": return "Paused";
     default: return k.replace(/_/g, " ");
   }
+}
+
+/** What the page says once the server's cutoff for a Start has passed and the api has not finalised it yet: the page keeps checking, it never calls the Start failed on its own. */
+export const START_SLOW_LINE = "Taking longer than usual. This page keeps checking and updates when Start finishes.";
+
+/** Older api reads carry no `start.deadline`: the cutoff the api uses for a Start is a quarter of an hour from its `at`. Used ONLY when the read carries no deadline. */
+const FALLBACK_DEADLINE_MS = 15 * 60_000;
+
+/**
+ * ★THE SERVER'S TIME (round 9): the api's clock when it answered (`serverNow`) plus the time that has passed here since the read arrived. The person's own clock only measures the gap, so a clock that is
+ * wrong, or a time zone that differs, cannot decide whether a Start is late. A read with no `serverNow` (an older api) falls back to the local time.
+ */
+export function serverTime(plan: Pick<CampaignPlan, "serverNow">, receivedAt: number, localNow: number): number {
+  const s = plan.serverNow ? Date.parse(plan.serverNow) : NaN;
+  return Number.isFinite(s) ? s + Math.max(0, localNow - receivedAt) : localNow;
+}
+
+/** The moment (server time) the api finalises this Start as interrupted, or undefined when the record has neither a deadline nor a readable `at`. */
+export function startDeadline(plan: Pick<CampaignPlan, "start">): number | undefined {
+  const d = plan.start?.deadline ? Date.parse(plan.start.deadline) : NaN;
+  if (Number.isFinite(d)) return d;
+  const at = plan.start?.at ? Date.parse(plan.start.at) : NaN;
+  return Number.isFinite(at) ? at + FALLBACK_DEADLINE_MS : undefined;
+}
+
+/**
+ * ★THE ONE QUESTION "IS START STILL RUNNING?" (every screen asks this, none re-derives it). It is the plan's STATUS and nothing else: while the status is `starting` the editor and Start stay locked until the api
+ * finalises the plan (`started` or `start_failed`), whatever any clock says. A final status is never running.
+ */
+export function startRunning(plan: Pick<CampaignPlan, "status">): boolean {
+  return plan.status === "starting";
+}
+
+/**
+ * A Start that is running but past the server's cutoff (`now` is SERVER time: `serverTime`): the page says "Taking longer", keeps the plan read-only and keeps asking, slowly, until the api says how it ended.
+ * A record with no deadline and no readable `at` counts as stalled. It is still running: this only changes the words and the pace.
+ */
+export function startStalled(plan: Pick<CampaignPlan, "status" | "start">, now: number): boolean {
+  if (!startRunning(plan)) return false;
+  const deadline = startDeadline(plan);
+  return deadline === undefined || now >= deadline;
+}
+
+/** A campaign the start made may be live or paused-but-present (started, created paused, or a rollback that failed): the audience choice and the plan stay locked for it. ONE rule for the lock and the exclusion lines. */
+export function mayBeLive(plan: Pick<CampaignPlan, "start">): boolean {
+  return (plan.start?.channels ?? []).some((c) => c.state === "started" || c.state === "created_paused" || c.state === "rollback_failed");
 }
 
 /**
@@ -109,12 +155,20 @@ export function canRetryChannel(plan: Pick<CampaignPlan, "status">, c: Pick<Plan
  * The headline for what Start left, from the channels themselves: it never says "nothing is spending" while a channel is running (a retry can start one channel at a time).
  * With no channel record it says nothing was started.
  */
-export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">): string {
+/** `now` is SERVER time (`serverTime`); with none given the Start is not yet late. */
+export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">, now: number = 0): string {
+  // ★A START THAT IS RUNNING SAYS SO BEFORE ANYTHING ELSE: its channels are empty until the first one answers, and "nothing has been created" would be wrong. Past the server's cutoff it says it is taking longer.
+  if (startStalled(plan, now)) return START_SLOW_LINE;
+  if (startRunning(plan)) return "Starting now. This page updates when each channel answers.";
+  const lead = plan.start?.outcome === "interrupted" ? "Start was interrupted before it finished. " : "";
+  return lead + channelsHeadline(plan);
+}
+
+function channelsHeadline(plan: Pick<CampaignPlan, "start">): string {
   const ch = plan.start?.channels ?? [];
   const running = ch.filter((c) => c.state === "started");
   const wait = ch.filter((c) => c.state !== "started");
   if (ch.length === 0) return "Nothing has been created from this plan.";
-  if (plan.status === "starting") return "Starting now. This page updates when each channel answers.";
   if (wait.length === 0) return "Your campaign is created on every channel you chose.";
   const live = ch.some((c) => c.state === "rollback_failed");
   const names = (list: PlanChannelResult[]) => list.map((c) => CHANNEL_WORDS[c.channel]).join(" and ");
@@ -133,15 +187,25 @@ export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">): s
  * "What happens next" for a plan Start left behind, in plain words and only what is true of the record: the end date it runs to, what watches it, and where its results land.
  * A plan with no channel running says nothing is running (never promises a result for a start that did not happen).
  */
-export function nextWords(plan: Pick<CampaignPlan, "status" | "endDate" | "stockGuard" | "rebalance" | "start">): string[] {
+export function nextWords(plan: Pick<CampaignPlan, "status" | "endDate" | "stockGuard" | "rebalance" | "start"> & { holdout?: boolean; holdoutRegion?: unknown; brief?: { goal: string } }): string[] {
   const running = plan.start?.channels.some((c) => c.state === "started") ?? false;
   const paused = plan.start?.channels.some((c) => c.state === "created_paused") ?? false;
   if (!running && !paused) return [];
   const out: string[] = [];
   if (running) out.push(`It runs until ${plan.endDate}, or until you pause it.`);
+  if (running) out.push(`The first spend, clicks and ${goalByKey(plan.brief?.goal).result} show on Campaigns once the channels report them, usually by the next day.`);
   if (paused) out.push("A campaign made paused stays paused until you switch it on.");
   if (running && plan.stockGuard) out.push("Peakhour pauses it if the products run low on stock, and tells you here with an Undo for 24 hours.");
   if (running && plan.rebalance) out.push("Each week Peakhour moves budget toward the channel that brings results at the lower cost, and records every move.");
-  if (running) out.push("When it ends, how it did shows here and on each campaign's Overview.");
+  if (running) out.push(`When it ends, how it did shows here and on each campaign's Overview${plan.holdout && plan.holdoutRegion && plan.start?.holdoutKept ? ", with the region you held back as the comparison, so you see what the ads caused" : ""}.`);
   return out;
+}
+
+/**
+ * What Start did about leaving out recent buyers, one line per channel (keyed by the channel), in the api's own words (it already says where a channel cannot take a customer list).
+ * A plan that opted out shows its "off" line (the api records one on every channel it was asked about). Nothing unless a campaign was made and may be live (started, created paused or a failed rollback): a rolled-back or nothing-created start says nothing about exclusions.
+ */
+export function exclusionLines(plan: Pick<CampaignPlan, "start">): Array<{ channel: string; message: string }> {
+  if (!mayBeLive(plan)) return [];
+  return (plan.start?.exclusions ?? []).filter((e) => e.message.trim() !== "").map((e) => ({ channel: e.channel, message: e.message }));
 }
