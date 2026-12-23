@@ -18,10 +18,11 @@ import { Tile, TileGrid, type TileDelta } from "@/components/console/tile";
 import { CartMessagePreview, CartsList } from "@/components/commerce/carts-list";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
-import { useCartOptions, useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
+import { useCartOptions, useSaveWaSettings, useWaFunnel, useWaOverview } from "@/hooks/use-wa-marketing";
 import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, safeZone, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
-import { rateOf } from "@/lib/commerce-console";
 import { useLocale } from "@/hooks/use-locale";
+import { FunnelCard, FunnelTiles, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
+import { funnelDays, funnelWindowLine, buttonRowWords, setupBannerSentence, setupRowWords, setupSteps, setupSummary, type CartStatusExtras } from "@/lib/carts-ac";
 
 const DELAYS = [30, 60, 120, 360, 1440];
 /** Quiet hours start (the hour reminders stop) and end (the hour they start again): the choices. The api accepts any whole hours from 8 am to 10 pm with 2 open; a saved value outside these is kept in the list. */
@@ -42,19 +43,26 @@ export function CartsPage() {
 }
 
 function CartsBody() {
+  // ★ the funnel follows the page's window picker (coordinator 2026-12-23): the api answers for 7, 14, 30, 60 or 90 days (the nearest to a custom range)
   const q = useWaOverview();
   if (q.isPending) return <LoadingState shape="tiles" label="Loading your cart reminders" />;
   if (q.isError || !q.data) return <ErrorState what="your cart reminders" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   if (!q.data.supported) return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
   // Not keyed by the stored settings: a remount after a save would reset the form and lose the "Saved." confirmation.
-  return <WinBackView data={q.data} />;
+  return <WinBackView data={q.data} onRetry={() => void q.refetch()} />;
 }
 
-export function WinBackView({ data }: { data: WaOverview }) {
+export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () => void }) {
   const save = useSaveWaSettings();
   const options = useCartOptions();
-  const { formatDate } = useLocale();
+  const { formatDate, formatDateTime } = useLocale();
   const w = useWindow();
+  // the funnel is its own read, so a window change never resets this form (review round 2)
+  const funnelQ = useWaFunnel(funnelDays(w.days));
+  const retry = () => {
+    onRetry?.();
+    void funnelQ.refetch?.();
+  };
   const c = data.settings.cartRecovery;
   const f = data.settings.frequencyCap;
   const [enabled, setEnabled] = useState(c.enabled);
@@ -69,6 +77,12 @@ export function WinBackView({ data }: { data: WaOverview }) {
   const [confirmOff, setConfirmOff] = useState(false);
 
   const banner = readinessCopy(data.recovery.ready, data.stopped);
+  // ★ the funnel for the page's window: a failed funnel read is null (said in words, never zeros); until it answers, the status's own funnel (the api's default window, labelled with its own window) stands in
+  const funnel = funnelQ.isError ? null : funnelQ.data ? funnelQ.data.recovery.funnel : data.recovery.funnel;
+  const extras: CartStatusExtras = { ...data.recovery, funnel };
+  const steps = setupSteps({ ready: data.recovery.ready, shopifyOptIn: extras.shopifyOptIn, test: extras.test });
+  const summary = setupSummary(steps);
+  const button = extras.cartButton;
   const delays = withCurrent(DELAYS, delay);
 
   function commit() {
@@ -97,9 +111,17 @@ export function WinBackView({ data }: { data: WaOverview }) {
         <div role="status" data-tone={banner.tone} className="rounded-lg border bg-muted/40 p-4">
           <p className="font-medium">{banner.heading}</p>
           <p className="mt-1 text-sm text-muted-foreground">{banner.body}</p>
+          {banner.retry && <Button type="button" variant="outline" size="sm" className="mt-2" onClick={retry}>Try again</Button>}
         </div>
       )}
-      <CartTiles second={c.secondReminder} />
+      <CartTiles extras={extras} remindersOn={c.enabled} second={c.secondReminder} />
+      {steps.length > 0 && !summary.complete && (
+        <div role="status" data-setup-banner className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-4 text-sm">
+          <span><b>Setup: {summary.done} of {summary.total} done.</b> {setupBannerSentence(steps, extras.shopifyConsentField)}</span>
+          <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/carts/setup">Finish setup</Link></Button>
+        </div>
+      )}
+      <FunnelCard extras={extras} remindersOn={c.enabled} onRetry={retry} />
       <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
         <WeeklyRecovered />
       </section>
@@ -216,6 +238,19 @@ export function WinBackView({ data }: { data: WaOverview }) {
             <Input id="wb-days" className="w-28" inputMode="numeric" value={days} disabled={save.isPending} onChange={(e) => { touch(); setDays(e.target.value); }} />
           </div>
         </div>
+        {steps.length > 0 && !summary.complete && (
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm" data-setup-row>
+            <span><b>Setup</b> {setupRowWords(steps).replace(/^Setup /, "")}</span>
+            <Link className="underline" href="/dashboard/commerce/carts/setup">See steps</Link>
+          </div>
+        )}
+        {button && (
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm" data-button-row>
+            <span><b>Get my cart on WhatsApp button</b> {buttonRowWords(button).text}</span>
+            <Link className="underline" href="/dashboard/commerce/carts/button">{buttonRowWords(button).action}</Link>
+          </div>
+        )}
+        {extras.test && <p className="text-micro text-muted-foreground" data-last-test>Last test: {lastTestWords(extras.test, formatDateTime)}</p>}
         <div className="flex flex-col gap-1.5">
           <h3 className="text-sm font-semibold">The message</h3>
           <CartMessagePreview />
@@ -228,6 +263,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
           <Button onClick={onSave} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</Button>
           <span className="text-micro text-muted-foreground">Turning reminders off asks first and stops messages that are already waiting.</span>
         </div>
+        <TestSender extras={extras} />
       </section>
       <ConfirmAction
         open={confirmOff}
@@ -251,7 +287,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
 }
 
 /** The four tiles in the page's window, each against the window before. A change is left out, with the reason, where the window before is not wholly in the 60 days cart records are kept. */
-function CartTiles({ second }: { second: boolean }) {
+function CartTiles({ extras, remindersOn, second }: { extras: CartStatusExtras; remindersOn: boolean; second: boolean }) {
   const w = useWindow();
   const q = useCartsDetail(w);
   const { formatNumber } = useLocale();
@@ -272,16 +308,24 @@ function CartTiles({ second }: { second: boolean }) {
   return (
     <>
       <TileGrid>
-        <Tile label="Carts watched" value={formatNumber(cur.watched)} delta={delta(cur.watched, prior.watched)} source="left with a phone number and consent" />
-        <Tile label="Reminders sent" value={formatNumber(cur.reminded)} delta={delta(cur.reminded, prior.reminded)} source={`up to ${second ? 2 : 1} per cart`} />
-        <Tile label="Carts recovered" value={formatNumber(cur.recovered)} delta={recoveredDelta} source={`${rateOf(cur.recovered, cur.watched)} of carts · ordered after a reminder`} />
+        {/* ★ AC (owner 2026-12-23, review round 1): older api (funnel absent) keeps the old two tiles and an orders tile with no rate; otherwise the first three tiles come from the funnel, in its own window. */}
+        {extras.funnel === undefined ? (
+          <>
+            <Tile label="Carts watched" value={formatNumber(cur.watched)} delta={delta(cur.watched, prior.watched)} source="left with a phone number and consent" />
+            <Tile label="Reminders sent" value={formatNumber(cur.reminded)} delta={delta(cur.reminded, prior.reminded)} source={`up to ${second ? 2 : 1} per cart`} />
+            <Tile label="Orders after a reminder" value={formatNumber(cur.recovered)} delta={recoveredDelta} source="checkout completed after a reminder" />
+          </>
+        ) : (
+          <FunnelTiles funnel={extras.funnel} remindersOn={remindersOn} compare={w.compare} formatNumber={formatNumber} />
+        )}
         <Tile
-          label="Recovered sales"
+          label="Sales after a reminder"
           value={cur.recoveredByCurrency.length === 0 ? "None yet" : cur.recoveredByCurrency.map((x) => moneyMinor(x.minor, x.currency, formatNumber)).join(" + ")}
           delta={sameMoney ? delta(salesNow.minor, salesBefore.minor) : undefined}
-          source="counted in store sales, not Growth"
+          source="some would have come back anyway"
         />
       </TileGrid>
+      {remindersOn && extras.funnel && funnelWindowLine(extras.funnel, w.days) ? <p role="note" className="text-micro text-muted-foreground" data-funnel-window>{funnelWindowLine(extras.funnel, w.days)}</p> : null}
       {d.partial ? (
         <p role="note" className="text-micro text-muted-foreground">There are more carts than can be read at once, so these figures are for the newest carts only and are lower than the real totals. No change is shown. Choose a shorter period for whole figures.</p>
       ) : !d.coverage.current ? (

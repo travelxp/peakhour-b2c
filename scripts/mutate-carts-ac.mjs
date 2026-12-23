@@ -1,0 +1,69 @@
+/**
+ * Mutation harness for the ABANDONED CARTS view guards (lane AC-UI, owner 2026-12-23).
+ *
+ * WHAT THIS DEFENDS: three rules in src/lib/carts-ac.ts. (1) Setup step 3 is done only when Shopify's consent was seen: a null read is "Could not check", never done.
+ * (2) The funnel card draws only reasons with a count, says "Counts start when reminders are on" with reminders off, and never draws a null read as zeros.
+ * (3) A Shopify admin link is built only from a safe shop handle; none for null. Each mutant breaks one rule and the spec must fail on it.
+ *
+ * Discipline: each anchor appears exactly once; the spec is green at baseline; files are restored from an in-memory copy (also on a signal); a runner that crashed is not a kill.
+ *
+ * Run: node scripts/mutate-carts-ac.mjs
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { execPath } from "node:process";
+
+const TARGET = "src/lib/carts-ac.ts";
+const SPECS = ["src/lib/carts-ac.test.ts", "src/components/commerce/carts-ac.test.tsx"];
+const VITEST = "node_modules/vitest/vitest.mjs";
+
+const MUTANTS = [
+  { name: "step 3 done on a null read", anchor: 'if (o === null) return "unknown";', mutated: 'if (o === null) return "done";' },
+  { name: "step 3 done when not seen", anchor: 'return o.seen ? "done" : "todo";', mutated: 'return "done";' },
+  { name: "step 3 not seen on a null read", anchor: 'if (o === null) return "unknown";', mutated: 'if (o === null) return "todo";' },
+  { name: "funnel bars drawn for zero counts", anchor: ".filter((r) => r.count > 0)", mutated: "" },
+  { name: "funnel drawn with reminders off", anchor: 'if (!remindersOn) return { kind: "off" };', mutated: "" },
+  { name: "null funnel drawn as zeros", anchor: 'if (funnel === null) return { kind: "unread" };', mutated: 'if (funnel === null) funnel = { windowDays: 0, abandoned: 0, reminded: 0, orderedAfterReminder: 0, orderedWithoutReminder: 0, excluded: {}, valueLeft: [] };' },
+  { name: "absent funnel drawn as a card", anchor: 'if (funnel === undefined) return { kind: "hidden" };', mutated: "" },
+  { name: "shopify link built for any handle", anchor: 'if (!handle || !/^[a-z0-9][a-z0-9-]*$/i.test(handle)) return null;', mutated: "if (!handle) return null;" },
+  { name: "shopify link built for a null handle", anchor: 'if (!handle || !/^[a-z0-9][a-z0-9-]*$/i.test(handle)) return null;', mutated: 'if (false) return null;' },
+  { name: "could-get-a-reminder drops the cart-button hold", anchor: " + (x.covered_by_cart_button ?? 0);", mutated: ";" },
+  { name: "any 404 is absent", anchor: "e.status === 404 && e.code === \"NOT_FOUND\" && e.message === ROUTE_NOT_FOUND_MESSAGE", mutated: "e.status === 404" },
+  { name: "whatsapp unread drawn as not ready", anchor: 'b.whatsappReady === null ? "unread"', mutated: 'false ? "unread"' },
+];
+
+const original = readFileSync(TARGET, "utf8");
+const restore = () => writeFileSync(TARGET, original);
+let stop = false;
+for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => { stop = true; });
+
+const run = () => spawnSync(execPath, [VITEST, "run", ...SPECS], { encoding: "utf8", env: process.env });
+const base = run();
+if (base.status !== 0) {
+  console.error("baseline is not green; fix the specs first\n" + base.stdout.slice(-800));
+  process.exit(2);
+}
+let survived = 0;
+try {
+  for (const m of MUTANTS) {
+    if (stop) break;
+    const n = original.split(m.anchor).length - 1;
+    if (n !== 1) throw new Error(`anchor for "${m.name}" appears ${n} times, need exactly 1`);
+    writeFileSync(TARGET, original.replace(m.anchor, () => m.mutated));
+    const r = run();
+    restore();
+    const out = (r.stdout ?? "") + (r.stderr ?? "");
+    const failed = r.status !== 0 && /Tests\s+\d+ failed/.test(out);
+    const crashed = r.status !== 0 && !failed;
+    if (crashed) throw new Error(`runner crashed on "${m.name}"\n${out.slice(-600)}`);
+    console.log(`${failed ? "KILLED  " : "SURVIVED"} ${m.name}`);
+    if (!failed) survived++;
+  }
+} finally {
+  restore();
+}
+if (survived) {
+  console.error(`${survived} mutant(s) survived`);
+  process.exit(1);
+}
+console.log("all mutants killed; file restored");
