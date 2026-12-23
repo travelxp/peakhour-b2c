@@ -80,6 +80,8 @@ export interface NeedsYou {
   /** A queue count that stopped at a cap: show "at least". */
   alsoWaitingAtLeast: Partial<Record<keyof AlsoWaiting, true>>;
   alsoWaitingHidden: Array<keyof AlsoWaiting>;
+  /** False when the api says the waiting listing changes could not be read (`sources.presence`): the Presence badges then say so, never hide. Absent/true otherwise (an editor is not asked). */
+  presenceReadable?: boolean;
   status: "ok" | "error" | "loading";
   refetch: () => void;
 }
@@ -130,6 +132,7 @@ export function mapNeedsYou(answer: NeedsYouWire | undefined, failed: boolean, n
     alsoWaitingReasons: answer?.alsoWaitingReasons ?? {},
     alsoWaitingAtLeast: answer?.alsoWaitingAtLeast ?? {},
     alsoWaitingHidden: answer?.alsoWaitingHidden ?? [],
+    presenceReadable: answer?.sources?.presence !== false,
     status: unreadable ? "error" : answer ? "ok" : "loading",
   };
 }
