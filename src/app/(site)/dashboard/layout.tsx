@@ -24,6 +24,7 @@ import { CommandMenu } from "@/components/molecules/command-menu";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
 import { ConsoleHeader } from "@/components/dashboard/console-header";
 import { AskContextProvider } from "@/providers/ask-context-provider";
+import { BusinessZoneBanner, BusinessZoneProvider } from "@/providers/business-zone-provider";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Fragment, useEffect } from "react";
 import { useNumberLocale } from "@/hooks/use-number-locale";
@@ -188,6 +189,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
+    <BusinessZoneProvider>
     <AskContextProvider>
     {/* `h-svh` is load-bearing, and it is what makes the `overflow-auto`
         further down actually mean something. SidebarProvider ships
@@ -365,6 +367,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               inherits that page's own measure, which is only possible once
               every route has been migrated onto it. */}
           <div className="mx-auto mb-4 flex w-full max-w-360 flex-col gap-2 empty:hidden sm:mb-6">
+            <BusinessZoneBanner />
             <TrialExpiryBanner />
             <CreditCapBanner />
             <AdvertisingDeclarationBanner />
@@ -385,5 +388,6 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
     </SidebarProvider>
     </AskContextProvider>
+    </BusinessZoneProvider>
   );
 }

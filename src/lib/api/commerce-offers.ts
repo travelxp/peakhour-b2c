@@ -480,17 +480,14 @@ export function salesProfitWords(
 
 const trim1 = (n: number): string => String(Math.round(n * 10) / 10);
 
-/** The days a run covers, counting the start day and the last day, in the person's own locale and order ("9-15 Dec" or "Dec 9 - 15"). The store's own time zone when it has one the browser knows. */
+/** The days a run covers, counting the start day and the last day, in the person's own locale and order ("9-15 Dec" or "Dec 9 - 15"), on the STORE'S time zone. ★NO ZONE (or one the browser does not know) IS NO DAYS: null, never the browser's own zone (owner 2026-12-23). */
 export function runDaysWords(start: Date, hours: number | null, timeZone: string | null, locale?: string): string | null {
-  if (hours === null || !Number.isFinite(hours) || hours <= 0) return null;
+  if (hours === null || !Number.isFinite(hours) || hours <= 0 || !timeZone) return null;
   const last = new Date(start.getTime() + hours * 3_600_000 - 60_000);
-  const opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
-  const range = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, o).formatRange(start, last);
   try {
-    return range({ ...opts, ...(timeZone ? { timeZone } : {}) });
+    return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone }).formatRange(start, last);
   } catch {
-    // a zone (or locale) the browser does not know: the same words in the browser's own
-    return new Intl.DateTimeFormat(undefined, opts).formatRange(start, last);
+    return null;
   }
 }
 

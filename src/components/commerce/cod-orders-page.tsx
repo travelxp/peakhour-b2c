@@ -13,7 +13,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-
 import { StatusPill } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { ordersWindowOf, type OrdersWindow } from "@/lib/orders-window";
-import { useOrdersZone } from "@/components/commerce/orders-window-picker";
+import { useOrdersZoneState } from "@/components/commerce/orders-window-picker";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
@@ -50,9 +50,29 @@ function StaleNotice({ what, onRetry }: { what: string; onRetry: () => void }) {
 }
 
 function Body() {
+  // ★NO WINDOW, AND NO ORDERS READ, UNTIL THE BUSINESS ZONE IS KNOWN: "today" and the custom range's end come from it, and a window built on the browser's zone would be the wrong day (and a wrong query that is then redone).
+  const { zone, status, retry, unset } = useOrdersZoneState();
+  if (zone === null) {
+    if (status === "error") return <ErrorState what="your business time zone" reason="Orders need it to know which day is today. Nothing was changed." onRetry={retry} />;
+    if (status === "pending") return <LoadingState shape="tiles" label="Loading your orders" />;
+    // ★NO BUSINESS OPEN: nothing to ask for, the page's own "pick a business" state draws (the zone prompt is for a business that holds no zone)
+    if (!unset) return <EmptyState title="Pick a business" text="Orders belong to a business. Open one to see its orders." />;
+    // read and settled, and the business holds no zone (none chosen, none from its store, no default for its country): ask for one rather than build "today" on the browser's
+    return (
+      <EmptyState
+        title="Pick your business time zone"
+        text="Orders need it to know which day is today. Nothing is read until you pick one."
+        action={<Button asChild size="sm"><Link href="/dashboard/settings">Open Settings</Link></Button>}
+      />
+    );
+  }
+  return <OrdersBody zone={zone} />;
+}
+
+function OrdersBody({ zone }: { zone: string }) {
   // the report's window is the page's picker (30 days on a Commerce page); the list below it is "recent" and keeps its own
   const params = useSearchParams();
-  const win = ordersWindowOf(params ?? new URLSearchParams(), new Date(), useOrdersZone());
+  const win = ordersWindowOf(params ?? new URLSearchParams(), new Date(), zone);
   const page = useCodOrdersPage(win.kind === "range" ? { from: win.from, to: win.to } : win.days);
   // the last page that loaded: a custom range the api refuses is a problem for the tiles, not for the page
   const [good, setGood] = useState<PageData | null>(null);

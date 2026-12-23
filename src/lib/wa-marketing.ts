@@ -9,6 +9,7 @@ import { numberFormatter } from "./number-format";
 
 import { dayInZone } from "@/lib/orders-window";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 export type Ready = "ready" | "no_whatsapp" | "template_not_approved" | "no_template";
 
 export interface WaSettings {
@@ -205,7 +206,7 @@ export const NOT_UNDOABLE = "Once a promo starts sending it cannot be cancelled 
 
 /** The confirmation dialog's body: exactly what is about to happen, in numbers the merchant just saw. */
 export function confirmSentence(size: number, estimateLine: string, scheduledFor: Date | null, formatWhen?: (d: Date) => string): string {
-  const when = scheduledFor ? `at ${formatWhen ? formatWhen(scheduledFor) : scheduledFor.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}` : "now";
+  const when = scheduledFor ? `at ${formatWhen ? formatWhen(scheduledFor) : formatInBusinessZone(scheduledFor, undefined, { dateStyle: "medium", timeStyle: "short" })}` : "now";
   const who = `${size} ${size === 1 ? "shopper" : "shoppers"}`;
   return `This will send a WhatsApp message to ${who}, starting ${when}. ${estimateLine} ${NOT_UNDOABLE}`;
 }

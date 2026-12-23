@@ -53,13 +53,14 @@ import { STUDIO_COPY } from "@/lib/studio-copy";
 import { BATCH_COPY } from "@/lib/studio-batch-copy";
 import { cn } from "@/lib/utils";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 const B = BATCH_COPY;
 
 const tileName = (p: BatchPreview) => p.productTitle ?? p.headline ?? `Preview ${p.index + 1}`;
 const creativeHref = (creativeId: string) => `${STUDIO_ROUTES.home}/c/${encodeURIComponent(creativeId)}`;
 const dateLabel = (iso: string | undefined) => {
   const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(d) : "";
+  return d && !Number.isNaN(d.getTime()) ? formatInBusinessZone(d, undefined, { day: "numeric", month: "short" }) : "";
 };
 
 export interface BatchTileProps {

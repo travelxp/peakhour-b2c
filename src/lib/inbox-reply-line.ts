@@ -7,7 +7,7 @@
  * note and the window badge.
  */
 
-import { DEFAULT_TEAM_TIME_ZONE, teamTimeZone } from "@/lib/team-time-zone";
+import { DEFAULT_TEAM_TIME_ZONE, knownTeamTimeZone } from "@/lib/team-time-zone";
 import type { MarkStorage } from "@/lib/inbox-view";
 
 /** Every time shown to the team is in ONE zone (the business's, else India time): see `lib/team-time-zone.ts`. */
@@ -16,17 +16,20 @@ export const TEAM_TIME_ZONE = DEFAULT_TEAM_TIME_ZONE;
 /** "11:04 am" in India time, for a moment given as an ISO string or a number. Empty for something that is not a time. */
 export function istClock(at: string | number | null | undefined): string {
   const t = typeof at === "number" ? at : at ? Date.parse(at) : NaN;
-  if (!Number.isFinite(t)) return "";
-  return new Date(t).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: teamTimeZone() }).toLowerCase();
+  const timeZone = knownTeamTimeZone();
+  // ★NO ZONE, NO TIME (never UTC): the screen says the zone is unset or could not be read
+  if (!Number.isFinite(t) || !timeZone) return "";
+  return new Date(t).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone }).toLowerCase();
 }
 
 /** "17 Dec, 11:04 am" for another day than today, else the clock alone; in India time. */
 export function istSince(at: string | number | null | undefined, now: number): string {
   const t = typeof at === "number" ? at : at ? Date.parse(at) : NaN;
-  if (!Number.isFinite(t)) return "";
-  const day = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { timeZone: teamTimeZone() });
+  const timeZone = knownTeamTimeZone();
+  if (!Number.isFinite(t) || !timeZone) return "";
+  const day = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { timeZone });
   if (day(t) === day(now)) return istClock(t);
-  return `${new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: teamTimeZone() })}, ${istClock(t)}`;
+  return `${new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone })}, ${istClock(t)}`;
 }
 
 const MINUTE = 60_000;

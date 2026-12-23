@@ -171,7 +171,7 @@ export function TopIssues({ s }: { s: ReputationSummary }) {
             <li key={t.theme} className="flex flex-wrap items-center gap-2 border-t py-2 text-sm first:border-t-0">
               <span className="flex min-w-32 flex-1 flex-col gap-px">
                 <b className="font-semibold capitalize">{t.theme.replace(/_/g, " ")}</b>
-                <span className="text-micro text-muted-foreground">{[t.product ? `${t.product.name} · ${t.count} ${t.count === 1 ? "review" : "reviews"}` : t.negativeCount > 0 ? `${t.negativeCount} negative of ${t.count}` : `${t.count} mentions`, themeSinceLine({ trend: t.trend ?? null, count: t.count, recentCount: t.recentCount ?? 0, firstMentionAt: t.firstMentionAt ?? null }, zone)].filter(Boolean).join(", ")}</span>
+                <span className="text-micro text-muted-foreground">{[t.product ? `${t.product.name} · ${t.count} ${t.count === 1 ? "review" : "reviews"}` : t.negativeCount > 0 ? `${t.negativeCount} negative of ${t.count}` : `${t.count} mentions`, zone ? themeSinceLine({ trend: t.trend ?? null, count: t.count, recentCount: t.recentCount ?? 0, firstMentionAt: t.firstMentionAt ?? null }, zone) : null].filter(Boolean).join(", ")}</span>
               </span>
               {t.trend && <StatusPill tone={t.trend === "rising" ? "high" : "med"}>{t.trend === "rising" ? "Rising" : "Steady"}</StatusPill>}
               {t.negativeCount > 0 &&

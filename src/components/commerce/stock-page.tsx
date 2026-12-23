@@ -23,6 +23,7 @@ import { leadTimeWords, refusalSentence } from "@/lib/api/commerce-console";
 import { Input } from "@/components/ui/input";
 import { salesReadNote, stockNotCountedNote, stockPhrase, stockReadFailedNote } from "@/lib/stock-count";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 type Diagnose = ReturnType<typeof useInventoryDiagnosis>;
 type Brief = ReturnType<typeof useReplenisherBrief>;
 const StockActionsContext = createContext<{ diagnose: Diagnose; brief: Brief } | null>(null);
@@ -261,7 +262,7 @@ function StockDetail({ item, until, windowDays, candidate, coveredOnOrder, leadT
         ))}
         <Button asChild variant="ghost"><Link href="/dashboard/commerce/products">Open product</Link></Button>
       </div>
-      {candidate && until && <span className="text-micro text-muted-foreground">Set aside until {new Date(until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}. It stays out of the restock plan until then.</span>}
+      {candidate && until && <span className="text-micro text-muted-foreground">Set aside until {formatInBusinessZone(until, undefined, { day: "numeric", month: "short" })}. It stays out of the restock plan until then.</span>}
       {candidate && <span className="text-micro text-muted-foreground">A proposal goes to Needs you for approval. Peakhour never orders from your supplier.</span>}
     </section>
   );

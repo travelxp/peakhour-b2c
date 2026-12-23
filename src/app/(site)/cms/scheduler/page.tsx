@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useLocale } from "@/hooks/use-locale";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -49,6 +50,7 @@ const ITEM_STATUS_ORDER = [
 const RULE_STATUS_ORDER = ["active", "paused", "completed", "expired"];
 
 export default function CmsSchedulerPage() {
+  const { formatDateTime } = useLocale(); // the staff clock (IST), never the browser's zone
   const { data, isLoading, isError } = useQuery({
     queryKey: ["cms:scheduler-health"],
     queryFn: () => api.get<SchedulerHealth>("/v1/cms/scheduler-health"),
@@ -149,7 +151,7 @@ export default function CmsSchedulerPage() {
           </Card>
 
           <p className="text-right text-xs text-muted-foreground">
-            Snapshot at {new Date(data.generatedAt).toLocaleString()}
+            Snapshot at {formatDateTime(data.generatedAt)}
           </p>
         </>
       )}

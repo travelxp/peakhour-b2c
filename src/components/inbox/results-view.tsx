@@ -1,6 +1,7 @@
 "use client";
 
 import { useBusinessZone } from "@/hooks/use-business-zone";
+import { PickZonePrompt, useBusinessZoneStatus } from "@/providers/business-zone-provider";
 import { useState } from "react";
 import { CheckCircle2, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -107,9 +108,11 @@ export function ResultsView() {
   const [exportMessage, setExportMessage] = useState<string | null>(null);
 
   const problem = rangeProblem(w.from, w.to);
-  const ok = !problem;
-  const now = paramsOfWindow(w.from, w.to, "all", timeZone);
-  const prior = paramsOfWindow(w.prevFrom, w.prevTo, "all", timeZone);
+  // ★NO ZONE, NO QUERY: the window's days are the business's own, so nothing is asked until the zone is known (never UTC or the browser's zone)
+  const zoneStatus = useBusinessZoneStatus();
+  const ok = !problem && Boolean(timeZone);
+  const now = paramsOfWindow(w.from, w.to, "all", timeZone ?? "");
+  const prior = paramsOfWindow(w.prevFrom, w.prevTo, "all", timeZone ?? "");
   const results = useSupportResults(now, ok);
   const priorResults = useSupportResults(prior, ok && w.compare && w.prevFrom !== null);
   const wa = useSupportResults({ ...now, channel: "whatsapp" }, ok);
@@ -133,6 +136,7 @@ export function ResultsView() {
   }
 
   if (problem) return <ErrorState what="support results" reason={problem} />;
+  if (!timeZone) return zoneStatus === "pending" ? <LoadingState shape="tiles" label="Loading support results" /> : <PickZonePrompt />;
   if (results.isPending) return <LoadingState shape="tiles" label="Loading support results" />;
   if (results.isError || !m || !revenue) return <ErrorState what="support results" reason="Your conversations are not affected." onRetry={() => void results.refetch()} />;
 

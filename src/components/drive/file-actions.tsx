@@ -92,6 +92,7 @@ function dayLabel(iso: string, zone: string): string {
 /** "Made Sat 28 Nov" on a file Studio made, in the business's own time zone (never the browser's). */
 export function MadeLine({ item }: { item: Pick<MediaItem, "madeIn" | "createdAt"> }) {
   const zone = useBusinessZone();
-  if (item.madeIn !== "studio") return null;
+  // ★NO ZONE, NO DAY: the line is left out (never a day in UTC or the browser's zone, never "Made Zone not set")
+  if (item.madeIn !== "studio" || !zone) return null;
   return <p className="text-[13px] text-muted-foreground">Made {dayLabel(item.createdAt, zone)}</p>;
 }

@@ -16,6 +16,8 @@ import path from "node:path";
 export default defineConfig({
   test: {
     environment: "node",
+    // the held business zone every plain formatter reads is "UTC" in a unit test (the CI host's own zone), so a test never depends on the machine it runs on; a test of the no-zone states calls `forgetTeamTimeZone()`
+    setupFiles: ["./src/test-held-zone.ts"],
     include: ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.{ts,mjs}"],
   },
   resolve: {

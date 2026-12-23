@@ -42,6 +42,7 @@ import {
 } from "@/lib/whatsapp-people";
 import { useConversation } from "@/hooks/use-control-plane-conversation";
 import { useDayNow } from "@/hooks/use-day-now";
+import { useZoneProblem, ZoneProblem } from "@/providers/business-zone-provider";
 import { useMerchantContacts, useWhatsAppPeople } from "@/hooks/use-control-plane";
 import { PersonPicker } from "@/components/control-plane/person-picker";
 
@@ -59,18 +60,16 @@ import { PersonPicker } from "@/components/control-plane/person-picker";
  */
 
 /**
- * The zone the dates are in, and `null` until the browser has mounted: the
- * business's own zone, else the viewer's setting, else the browser's. The
- * browser's differs between the server and the client, so none is read before
- * hydration (the same `useSyncExternalStore` read as the Activity tab).
+ * The zone the dates are in, and `null` until the browser has mounted AND the business's own zone is known: the business's zone only (owner 2026-12-23), never the viewer's old saved zone, the
+ * browser's or UTC. (`preference` is kept for callers and is not read.)
  */
-export function useDisplayZone(businessZone: string | null | undefined, preference: string | null | undefined): string | null {
+export function useDisplayZone(businessZone: string | null | undefined): string | null {
   const mounted = useSyncExternalStore(
     () => () => {},
     () => true,
     () => false,
   );
-  return mounted ? displayTimeZone(businessZone || preference) : null;
+  return mounted ? displayTimeZone(businessZone) : null;
 }
 
 function Skeleton({ label }: { label: string }) {
@@ -84,20 +83,21 @@ function Skeleton({ label }: { label: string }) {
 }
 
 export function ConversationThread({
-  timeZonePreference,
   currentUserId,
   isAdmin,
   numbersHref,
 }: {
   /** The viewer's own zone, when they have set one (used only when the business has none). */
-  timeZonePreference: string | null | undefined;
+  /** Not read any more (owner 2026-12-23: the business zone only); callers may still pass it. */
+  timeZonePreference?: string | null | undefined;
   currentUserId: string | null;
   isAdmin: boolean;
   /** The Settings tab, with the page's other parameters kept. */
   numbersHref: string;
 }) {
   const people = useWhatsAppPeople();
-  const timeZone = useDisplayZone(people.data?.timeZone, timeZonePreference);
+  const timeZone = useDisplayZone(people.data?.timeZone);
+  const zoneProblem = useZoneProblem();
   const contacts = useMerchantContacts();
 
   const [picked, setPicked] = useState<string | null>(null);
@@ -157,6 +157,17 @@ export function ConversationThread({
   }
 
   const contactsWaiting = contacts.isPending && contacts.fetchStatus === "fetching";
+  // ★NO ZONE: unset or unreadable says so (with the fix / Retry); the skeleton is only for the read in flight
+  if (!timeZone && !people.isLoading && zoneProblem) {
+    return (
+      <Card>
+        {header}
+        <CardContent>
+          <ZoneProblem />
+        </CardContent>
+      </Card>
+    );
+  }
   if (people.isLoading || !timeZone || (list.length === 0 && contactsWaiting)) {
     return (
       <Card>

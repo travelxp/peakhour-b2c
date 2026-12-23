@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/providers/auth-provider";
-import { formatDate } from "@/lib/locale";
+import { useLocale } from "@/hooks/use-locale";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { TIKTOK_FEED_COPY as COPY, isForbidden, skippedLine, tiktokErrorStatus, tiktokTrackingApi } from "@/lib/tiktok-tracking";
 
@@ -30,7 +30,8 @@ type Pending = "rotate" | "off" | null;
 export function TikTokCatalogFeed() {
   const queryClient = useQueryClient();
   const feed = useTikTokFeed();
-  const { user, org, orgs } = useAuth();
+  const { org, orgs } = useAuth();
+  const { formatDate } = useLocale(); // the BUSINESS's zone
   const canEdit = driveAbilities(orgs?.find((o) => o._id === org?._id)?.role).canEdit;
   const [shownUrl, setShownUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -98,7 +99,7 @@ export function TikTokCatalogFeed() {
   const stats = [
     typeof data.itemCount === "number" ? `${data.itemCount} products in the feed` : null,
     skippedLine(data.skipped),
-    data.lastFetchedAt ? `TikTok last read it on ${formatDate(data.lastFetchedAt, user?.preferences ?? null)}` : null,
+    data.lastFetchedAt ? `TikTok last read it on ${formatDate(data.lastFetchedAt)}` : null,
   ].filter(Boolean);
 
   return (

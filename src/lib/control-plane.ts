@@ -381,24 +381,6 @@ export function isClock(v: string): boolean {
 }
 
 /**
- * The browser's IANA zone, for the quiet-hours default.
- *
- * ⚠️★★A DEFAULT THE PERSON CAN SEE AND CHANGE, NOT ONE THE API SUPPLIES. The
- * api requires `tz` and deliberately does NOT default it to the business's
- * zone: a merchant setting quiet hours for a teammate abroad would then set
- * them in the wrong day. **Pre-filling the BROWSER's zone has the same failure
- * mode** — an Owner in Mumbai editing a teammate in London — so the control has
- * to show the value it is about to send, which is what this is for.
- */
-export function browserTimeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-}
-
-/**
  * Is this a time zone the platform can actually resolve?
  *
  * ⚠️★★"NON-EMPTY" IS NOT A TIME ZONE. 🚫A first version checked only that

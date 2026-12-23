@@ -1,4 +1,5 @@
 import { fmtNum } from "@/lib/number-format";
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * Typed adapter for Commerce > Orders (cash on delivery): `/v1/commerce/cod-orders/*`, peakhour-api src/v1/routes/commerce/orders.ts. Those routes are the Shopify app's
  * own Orders handlers, so the types here are the subset of `helpers/orders-page.ts` this page draws. Pure: path builders, types and the sentences a screen shows.
@@ -145,11 +146,13 @@ export function placedWords(iso: string | null, now: Date = new Date()): string 
   if (!iso) return "-";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "-";
-  const day = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
-  const gap = Math.round((day(now) - day(d)) / 86_400_000);
-  if (gap === 0) return `today ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`;
+  // ★THE BUSINESS'S DAYS AND CLOCK (never the browser's): with no zone known the time is a dash
+  const key = (x: Date) => formatInBusinessZone(x, "en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
+  if (!key(d)) return "-";
+  const gap = Math.round((Date.parse(`${key(now)}T00:00:00Z`) - Date.parse(`${key(d)}T00:00:00Z`)) / 86_400_000);
+  if (gap === 0) return `today ${formatInBusinessZone(d, [], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`;
   if (gap === 1) return "yesterday";
-  return d.toLocaleDateString([], { day: "numeric", month: "short" });
+  return formatInBusinessZone(d, [], { day: "numeric", month: "short" });
 }
 
 /** A whole-number percentage of `part` in `whole`, or null when `whole` is 0 or unknown: never a made-up 0%. */

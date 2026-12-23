@@ -8,6 +8,7 @@ import { figure } from "@/lib/content-console";
 import { moneyLabel, ordersLabel, salesComparable } from "@/lib/content-results-view";
 import { GROWTH_HOME } from "@/lib/growth-v2-nav";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * The per-channel parts of a channel page (Content > Channels): what each page counts, which columns its posts table has and which words it
  * uses. The page component is ONE (ChannelOverviewPage); everything that differs between LinkedIn, Instagram, Facebook, Threads, X and
@@ -371,8 +372,8 @@ export const workPill = (k: WorkRow["kind"]) => WORK_PILL[k];
 export function whenLabel(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const day = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" }).format(d);
-  const time = new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "2-digit", hour12: false }).format(d);
+  const day = formatInBusinessZone(d, "en-GB", { weekday: "short", day: "numeric", month: "short" });
+  const time = formatInBusinessZone(d, "en-GB", { hour: "numeric", minute: "2-digit", hour12: false });
   return `${day}, ${time}`;
 }
 

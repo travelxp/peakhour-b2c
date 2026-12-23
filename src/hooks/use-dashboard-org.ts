@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { canChangeCategory, categoryLabel } from "@/lib/business-category";
+import { SUBSCRIPTION_CARD_KEY } from "@/lib/api/billing-settings";
 
 /** Shape of `/v1/dashboard/org` as relevant to plan/trial surfaces.
  *  Other fields (taxonomy, integrations, business meta) are returned by
@@ -12,6 +13,7 @@ export interface DashboardOrgPlanSummary {
   name?: string;
   /** The signed-in business's own category (FR), and the labelled list the select offers; the api is the one source of the 17. */
   businessCategory?: string;
+  businessType?: string | null;
   businessCategoryOptions?: Array<{ value: string; label: string }>;
   subscription?: {
     /** The org's base row's tier key, or null when no live base row covers
@@ -68,6 +70,17 @@ export interface DashboardOrgPlanSummary {
     trialEndsAt?: string | null;
   }>;
   createdAt?: string;
+  /** Settings > General: what the page reads beside the plan. `canEditGeneral` is the api's own answer (owner or admin); a reader below it gets the phone masked. */
+  websiteUrl?: string | null;
+  taxonomy?: { sectors?: string[] } | null;
+  location?: { country?: string } | null;
+  address?: { line1: string; line2?: string; city: string; region?: string; postalCode?: string; country: string } | null;
+  canEditGeneral?: boolean;
+  /** THE BUSINESS TIME ZONE (one value, owner or admin sets it): the zone in force for the business, and whether someone chose it. Posts, reports and quiet hours follow it. */
+  businessTimeZone?: { timeZone?: string | null; chosen?: boolean; /** The api could not read the zone: an error with a retry, never "no zone". */ error?: boolean };
+  contact?: { phone: string | null; phoneMasked: string | null; email: string | null };
+  /** The buyer's billing profile as General shows it: the legal name and the ONE tax number for the address country, with its label. */
+  invoiceDetails?: { legalName: string | null; taxNumber: string | null; taxNumbers?: Record<string, string>; taxLabel: string | null; billingEmail: string | null; /** The registration on file does not match the business's state (the api's words); null when it does. */ taxNotice?: string | null };
 }
 
 export interface TrialExtendResponse {
@@ -101,12 +114,12 @@ export function dashboardOrgKey(orgId: string | null | undefined, businessId: st
  * — the auth context's business is the gate for "we know which business
  * to fetch for" (the endpoint answers for the signed-in business).
  */
-export function useDashboardOrg() {
+export function useDashboardOrg(opts?: { enabled?: boolean }) {
   const { org, business, isAuthenticated } = useAuth();
   return useQuery<DashboardOrgPlanSummary>({
     queryKey: dashboardOrgKey(org?._id, business?._id),
     queryFn: () => api.get<DashboardOrgPlanSummary>("/v1/dashboard/org"),
-    enabled: isAuthenticated && !!org?._id && !!business?._id,
+    enabled: isAuthenticated && !!org?._id && !!business?._id && (opts?.enabled ?? true),
     // 60s staleTime — plan/trial state changes infrequently. Banner +
     // badge re-render against the cached value; the extend mutation
     // invalidates the cache to force a fresh fetch immediately after
@@ -137,6 +150,8 @@ export function useExtendTrial() {
       queryClient.invalidateQueries({
         predicate: (q) => q.queryKey[0] === DASHBOARD_ORG_KEY,
       });
+      // ★THE SUBSCRIPTION CARD SHOWS THE TRIAL'S END TOO (and whether the extension is used): it is refreshed with the org, wherever the extension was asked for
+      queryClient.invalidateQueries({ queryKey: [SUBSCRIPTION_CARD_KEY] });
     },
   });
 }

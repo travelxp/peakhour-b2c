@@ -33,7 +33,7 @@ const idea = (o: Partial<WaitingOfferIdea> = {}): WaitingOfferIdea => ({
 
 let container: HTMLDivElement;
 let root: Root;
-const show = (ideas: WaitingOfferIdea[], codeWriting: "on" | "stage" = "on", canDecide = true) => act(() => root.render(<WaitingIdeas ideas={ideas} codeWriting={codeWriting} canDecide={canDecide} />));
+const show = (ideas: WaitingOfferIdea[], codeWriting: "on" | "stage" = "on", canDecide = true) => act(() => root.render(<WaitingIdeas ideas={ideas} codeWriting={codeWriting} canDecide={canDecide} timezone="UTC" />));
 const btn = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(label)) as HTMLButtonElement | undefined;
 const radio = (v: string) => container.querySelector(`button[role="radio"][value="${v}"]`) as HTMLButtonElement;
 

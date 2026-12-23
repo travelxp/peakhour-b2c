@@ -19,7 +19,6 @@
  *   1. Channel target list (read-only badges per channel)
  *   2. <ScheduleTimePicker /> for the anchor
  *   3. <StaggerStrategyChooser /> chips
- *   4. <TimezoneBanner /> when audience tz differs from user tz
  *   5. <ScheduleConfirmCard /> with live preview
  *   6. <ScheduleConflictWarning /> when the smart-time engine adjusted
  *   7. Commit button + auto-approve checkbox (gated by plan tier)
@@ -49,7 +48,6 @@ import { ScheduleTimePicker } from "./schedule-time-picker";
 import { StaggerStrategyChooser } from "./stagger-strategy-chooser";
 import { ScheduleConfirmCard } from "./schedule-confirm-card";
 import { ScheduleConflictWarning } from "./schedule-conflict-warning";
-import { TimezoneBanner } from "./timezone-banner";
 import { ChannelIconCompact } from "@/components/brand/channel-icon";
 import { useSchedulePreview } from "./use-schedule-preview";
 import { useBestTimes } from "./use-best-times";
@@ -429,7 +427,6 @@ export function SchedulerComposer({
       </div>
 
       {!zoneKnown && <ZoneGateNote zone={zoneState} />}
-      <TimezoneBanner timezone={timezone} storageKey="composer-tz-banner" />
 
       <ScheduleConfirmCard
         timezone={timezone}

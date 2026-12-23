@@ -25,6 +25,7 @@ import { EmptyState } from "@/components/molecules/empty-state";
 import { FRESH_COPY, NO_APPROVED_DRAFT } from "@/lib/fresh-recurring";
 import { FreshRecurringForm } from "./fresh-recurring-form";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * The calendar's "Recurring" tab — manage recurring schedule rules
  * (scd_recurring_rules). Lists each rule with its cadence, next run,
@@ -66,7 +67,7 @@ function formatWhen(iso?: string): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString(undefined, {
+  return formatInBusinessZone(d, undefined, {
     month: "short",
     day: "numeric",
     hour: "numeric",

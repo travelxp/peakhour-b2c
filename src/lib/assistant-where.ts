@@ -8,6 +8,7 @@
  */
 import { canPauseAssistant } from "@/lib/inbox-desk";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 export type AssistantKind = "off" | "in_theme" | "testing" | "on_store" | "paused";
 export type AssistantEmbed = "on" | "off" | "unknown";
 export type BadgeTone = "success" | "warning" | "neutral";
@@ -56,7 +57,7 @@ export function whatsappNumberLine(n: AssistantWhere["whatsappNumber"], locale =
   if (n.maskedNumber) parts.push(`Answers from ${n.maskedNumber}`);
   if (n.checkedAt) {
     const d = new Date(n.checkedAt);
-    if (!Number.isNaN(d.getTime())) parts.push(`health checked ${d.toLocaleString(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`);
+    if (!Number.isNaN(d.getTime())) parts.push(`health checked ${formatInBusinessZone(d, locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`);
   }
   return parts.length ? parts.join(" · ") : null;
 }

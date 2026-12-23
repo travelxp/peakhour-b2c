@@ -49,15 +49,14 @@ const unreadRows = (rows: Draft[]): Draft[] => rows.map((d) => unreadView(d));
 export default function ContentPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { user, business } = useAuth();
-  const prefs = user?.preferences ?? null;
+  const { business } = useAuth();
   const [view, setView] = useState<"card" | "table">("table");
   // "Write an issue" busy guard: creates a blank idea, then routes into the strategist write flow.
   const [creatingDraft, setCreatingDraft] = useState(false);
   // Sheet state lives at page level so it survives any row re-render during the sheet's open lifecycle.
   const [repurposeSource, setRepurposeSource] = useState<RepurposeSource | null>(null);
   const reuse = (draftId: string) => setRepurposeSource({ type: "draft", draftId });
-  const contentColumns = useMemo(() => getContentColumns(prefs, (draftId) => setRepurposeSource({ type: "draft", draftId })), [prefs]);
+  const contentColumns = useMemo(() => getContentColumns((draftId) => setRepurposeSource({ type: "draft", draftId })), []);
 
   const enqueueJob = useEnqueueJob();
   // a reading job already running: Read and Finish stay off until it ends (the server also dedupes by key, but a person should see why nothing starts)

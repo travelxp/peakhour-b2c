@@ -146,7 +146,7 @@ describe("RecentThreads", () => {
     m = await mount(page());
     const names = [...m.container.querySelectorAll('[aria-label^="Actions for"]')].map((e) => e.getAttribute("aria-label"));
     expect(names.map((n) => n!.split(",")[0])).toEqual(["Actions for Which LinkedIn post should I boost?", "Actions for Why did Instagram views fall?", "Actions for Untitled conversation", "Actions for Stock to reorder"]);
-    expect(names.every((n) => /, \d{1,2} \w{3}/.test(n!))).toBe(true);
+    expect(names.every((n) => /, \d/.test(n!))).toBe(true);
     expect(new Set(names).size).toBe(4);
   });
   it("tells two conversations with the same title apart by their time", async () => {

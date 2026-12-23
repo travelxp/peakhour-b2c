@@ -11,6 +11,7 @@ import { useDashboardOrg, useExtendTrial } from "@/hooks/use-dashboard-org";
 import { activeBusiness, trialWarningDays } from "@/lib/plan-status";
 import { useAuth } from "@/providers/auth-provider";
 
+import { formatInBusinessZone, DATE_FULL } from "@/lib/zoned-format";
 /**
  * Surfaces when a trial is within the final 3 days. Includes a single
  * one-click "Extend by 7 days" CTA when the customer's self-serve
@@ -52,7 +53,7 @@ export function TrialExpiryBanner() {
         toast.success(
           `Trial extended by ${res.addedDays} days`,
           {
-            description: `New end date: ${new Date(res.trialEndsAt).toLocaleDateString()}`,
+            description: `New end date: ${formatInBusinessZone(res.trialEndsAt, undefined, DATE_FULL)}`,
           }
         );
       },

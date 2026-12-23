@@ -2,7 +2,7 @@
 
 import { SENTIMENT_CONFIG, label } from "@/lib/content-labels";
 import { Badge } from "@/components/ui/badge";
-import { formatDate } from "@/lib/locale";
+import { useLocale } from "@/hooks/use-locale";
 import { channelName } from "@/lib/channel-catalogue";
 import { type Draft } from "../columns";
 import { adRatingText } from "./old-issues";
@@ -22,6 +22,7 @@ export function ArticleCard({
   onRepurpose: () => void;
 }) {
   // an issue still "ingested" has not been read: a placeholder tag row (made when Kind was chosen first) shows no rating, no tags and no paid reuse
+  const { formatDate } = useLocale(); // the BUSINESS's zone
   const unread = draft.status === "ingested";
   const t = unread ? undefined : draft.tags;
   return (
@@ -85,7 +86,7 @@ export function ArticleCard({
         <div className="flex items-center justify-between">
           <AdScoreBar score={t?.adPotentialScore} why={t?.adPotentialWhy} unprocessable={draft.unprocessable} />
           <span className="text-xs text-muted-foreground">
-            {formatDate(draft.publishedAt, null)}
+            {formatDate(draft.publishedAt)}
           </span>
         </div>
 

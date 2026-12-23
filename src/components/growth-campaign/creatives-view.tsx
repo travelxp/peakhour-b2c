@@ -55,6 +55,7 @@ import {
   type BadgeTone,
 } from "@/lib/creative-review-copy";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 const ALL_PLATFORMS = "__all__";
 /** The most pages the Getting tired filter fetches by itself (20 creatives a page). */
 const TIRED_MAX_PAGES = 10;
@@ -324,7 +325,7 @@ function CreativeList({
 function formatDay(iso: string | null): string | null {
   if (!iso) return null;
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? null : formatInBusinessZone(d, undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
 function CreativeCard({ item, insight, onChanged }: { item: CreativeReviewItem; insight: CreativeInsight | undefined; onChanged: () => Promise<unknown> }) {

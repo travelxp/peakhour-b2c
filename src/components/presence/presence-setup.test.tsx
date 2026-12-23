@@ -14,6 +14,8 @@ vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; chil
 const lazy = vi.hoisted(() => ({ steps: null as unknown as { PresenceSetup: (p: never) => unknown } }));
 vi.mock("next/dynamic", () => ({ default: () => (p: object) => createElement(lazy.steps.PresenceSetup as never, p as never) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1", name: "Acme Bakes" } }) }));
+// the business has a known zone here (UTC, as these days were written): with no zone known the check block draws no day at all (SETGEN round 14: never a guessed clock)
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "UTC", useBusinessZoneState: () => ({ zone: "UTC", ready: true, failed: false, unset: false, retry: () => {} }) }));
 vi.mock("@/lib/api", () => ({
   ApiError: class extends Error {},
   api: { get: async () => { throw new Error("no network in this test"); }, put: async () => undefined, post: async () => undefined },

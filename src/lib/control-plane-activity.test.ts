@@ -390,9 +390,8 @@ describe("displayTimeZone", () => {
     // ⚠️`preferences.timezone` is free text. `Asia/Kolkta` is the likeliest
     // mistake on the form that writes it, and `Intl` answers a RangeError —
     // which, thrown from a render, takes the whole page to an error boundary.
-    const tz = displayTimeZone("Asia/Kolkta");
-    expect(tz).not.toBe("Asia/Kolkta");
-    expect(() => new Intl.DateTimeFormat("en-GB", { timeZone: tz })).not.toThrow();
+    // (owner 2026-12-23: no readable zone is NO zone, never the browser's and never UTC)
+    expect(displayTimeZone("Asia/Kolkta")).toBeNull();
   });
 
   it("TRIMS the zone it hands back, having trimmed the one it validated", () => {
@@ -402,7 +401,7 @@ describe("displayTimeZone", () => {
     //  another is not a guard.**
     const tz = displayTimeZone(" Asia/Kolkata ");
     expect(tz).toBe("Asia/Kolkata");
-    expect(() => new Intl.DateTimeFormat("en-GB", { timeZone: tz })).not.toThrow();
+    expect(() => new Intl.DateTimeFormat("en-GB", { timeZone: tz as string })).not.toThrow();
   });
 
   it("keeps the zone the merchant TYPED, not its canonical spelling", () => {
@@ -412,13 +411,8 @@ describe("displayTimeZone", () => {
     expect(displayTimeZone("Asia/Kolkata")).toBe("Asia/Kolkata");
   });
 
-  it("falls back to a resolvable zone when they have set none", () => {
-    // ★It must be a zone `Intl` accepts, whatever the host is — the callers
-    //  pass it straight into `DateTimeFormat`.
-    for (const absent of [null, undefined, ""]) {
-      const tz = displayTimeZone(absent);
-      expect(() => new Intl.DateTimeFormat("en-GB", { timeZone: tz })).not.toThrow();
-    }
+  it("★with no zone set it is NO zone: never the browser's, never UTC (owner 2026-12-23)", () => {
+    for (const absent of [null, undefined, "", "   "]) expect(displayTimeZone(absent)).toBeNull();
   });
 });
 

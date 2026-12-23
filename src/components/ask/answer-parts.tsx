@@ -38,6 +38,7 @@ import { PLANS_KEY } from "@/components/growth-campaign/use-plan-drafts";
 import type { SettingValue } from "@/lib/channel-settings-spec";
 import { cn } from "@/lib/utils";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /** Its own words, not the plan page's: nothing may treat this text as an allow signal. */
 const SAVE_CONFIRM = "Saves this one setting to the plan, paused. Nothing starts and nothing spends.";
 const SEND_CONFIRM = "Sends your answer to Ask Peakhour";
@@ -70,7 +71,7 @@ export type AnsweredBy = ReadonlyMap<string, { by: string; at: string }>;
 /** "Picked by Tara, 6 Dec, 09:41": who answered and when (RA-ASK-11). A time that does not parse is left out. */
 export function pickedLine(by: { by: string; at: string }): string {
   const d = new Date(by.at);
-  const when = Number.isNaN(d.getTime()) ? "" : `, ${d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
+  const when = Number.isNaN(d.getTime()) ? "" : `, ${formatInBusinessZone(d, "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
   return `Picked by ${by.by}${when}. It can no longer be changed here; ask again to change it.`;
 }
 

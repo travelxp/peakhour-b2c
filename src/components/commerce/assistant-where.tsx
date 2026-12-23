@@ -20,6 +20,7 @@ import {
   type Badge,
 } from "@/lib/assistant-where";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 const TONE: Record<Badge["tone"], string> = {
   success: "bg-success/15 text-success-on-tint",
   warning: "bg-warning/15 text-warning-on-tint",
@@ -28,7 +29,7 @@ const TONE: Record<Badge["tone"], string> = {
 
 const dayText = (iso: string | null): string => {
   const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "";
+  return d && !Number.isNaN(d.getTime()) ? formatInBusinessZone(d, "en-GB", { day: "numeric", month: "short" }) : "";
 };
 
 function BadgePill({ badge }: { badge: Badge }) {

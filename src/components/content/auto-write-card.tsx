@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
+import { useBusinessZoneValue } from "@/providers/business-zone-provider";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { TOP_UP_HREF } from "@/lib/policy-builder";
 import { Button } from "@/components/ui/button";
@@ -97,6 +98,7 @@ function ChannelModesSection({ status, busy, canChange, onChannel }: { status: A
 
 /** The card, as a pure view of the api's status. */
 export function AutoWriteCardView(p: ViewProps) {
+  const businessZone = useBusinessZoneValue(); // the pause day is the business's day: none while the zone is unknown
   const { status } = p;
   const usage = usageLine(status);
   const limitCap = parseCap(p.limitText);
@@ -211,7 +213,7 @@ export function AutoWriteCardView(p: ViewProps) {
         {status.pause && status.jobs.some((j) => j.enabled) ? (
           <div role="status" className="rounded-lg border border-warning/40 bg-warning/15 p-3 text-sm text-warning-on-tint" data-testid="auto-write-paused">
             <p>
-              <span className="font-medium">{AUTO_WRITE_COPY.pausedTitle}</span> {pauseLine(status.pause)}
+              <span className="font-medium">{AUTO_WRITE_COPY.pausedTitle}</span> {pauseLine(status.pause, businessZone)}
             </p>
             {p.canChange ? (
               <Link href={TOP_UP_HREF} className="mt-1 inline-block font-medium underline underline-offset-2" data-testid="auto-write-topup">

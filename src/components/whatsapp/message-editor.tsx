@@ -51,6 +51,7 @@ import {
   type CheckLine,
 } from "@/lib/wa-template-editor";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 const STUDIO = "/v1/meta/whatsapp/studio";
 const noticeKey = (id: string) => ["wa-channel", "notice", id] as const;
 
@@ -159,7 +160,7 @@ export function applyWords(d: Draft, c: Components): Partial<Draft> {
 
 const dayText = (iso: string | null): string => {
   const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "";
+  return d && !Number.isNaN(d.getTime()) ? formatInBusinessZone(d, "en-GB", { day: "numeric", month: "short" }) : "";
 };
 
 /** One message: opens a saved one (`id`) or a new one (from `?name=&language=&from=` for another language, or the start screen). */

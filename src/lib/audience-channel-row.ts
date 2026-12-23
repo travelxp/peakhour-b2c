@@ -1,6 +1,7 @@
 import type { AudienceChannel, AudienceChannelGap, AudienceResolutionResponse } from "@/lib/api/audiences";
 import { attributeLabel, REACH_FORMAT } from "@/lib/audience-library-rules";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * One line of "Can each channel reach them?" (Growth › Audiences › one audience), worked out from what the api already says about a
  * channel: the stored entry (`AudienceChannel`) and, once asked, the resolution response. Pure, so every state the design draws is a test.
@@ -53,7 +54,7 @@ export function valueGapWords(gaps: ReadonlyArray<AudienceChannelGap>): string[]
 const day = (iso: string | undefined): string | undefined => {
   if (!iso) return undefined;
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? undefined : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return Number.isNaN(d.getTime()) ? undefined : formatInBusinessZone(d, "en-GB", { day: "numeric", month: "short" });
 };
 
 type Size = { kind: "counted"; n: number } | { kind: "few" } | { kind: "none" };
