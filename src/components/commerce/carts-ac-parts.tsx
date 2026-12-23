@@ -4,10 +4,13 @@ import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { Tile } from "@/components/console/tile";
+import { tileDeltaOf } from "@/lib/api/commerce-console";
+import { rateOf } from "@/lib/commerce-console";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
-import { buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -103,6 +106,8 @@ export function DryRunCard() {
   const q = useCartDryRun(true);
   const { formatNumber, formatDateTime, formatDate } = useLocale();
   const [all, setAll] = useState(false);
+  // ★ an older api has no dry-run route: a 404 / NOT_FOUND is "absent", the card is not drawn (an error nobody could clear is worse than nothing)
+  if (q.isError && isAbsentRead(q.error as { status?: number; code?: string } | null)) return null;
   return (
     <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" data-dry-run>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -160,6 +165,43 @@ export function DryRunTable({ rows, all, onAll, formatNumber, fmt, fmtDate }: { 
         Showing {shown.length} of {rows.length}. Same rules as the real reminders, read from Shopify now.{" "}
         {!all && rows.length > FIRST && <button type="button" className="underline" onClick={onAll}>Show all {rows.length}</button>}
       </p>
+    </>
+  );
+}
+
+/**
+ * The first three tiles from the funnel. ★ They are labelled with the FUNNEL's own window ("last 28 days", "vs the 28 days before"), never the page's (review 2026-12-23).
+ * Reminders off: "Counts start when reminders are on", not zeros. null: could not be read. "Orders after a reminder" takes numerator and denominator both from the funnel (one window).
+ */
+export function FunnelTiles({ funnel, remindersOn, compare, formatNumber }: { funnel: NonNullable<CartStatusExtras["funnel"]> | null; remindersOn: boolean; compare: boolean; formatNumber: (n: number) => string }) {
+  if (!remindersOn) {
+    const na = "Counts start when reminders are on";
+    return (
+      <>
+        <Tile label="Checkouts left" na={na} />
+        <Tile label="Could get a reminder" na={na} />
+        <Tile label="Orders after a reminder" na={na} />
+      </>
+    );
+  }
+  if (funnel === null) {
+    return (
+      <>
+        <Tile label="Checkouts left" na="Could not be read" source="every abandoned checkout Shopify reports" />
+        <Tile label="Could get a reminder" na="Could not be read" source="had a phone and WhatsApp consent" />
+        <Tile label="Orders after a reminder" na="Could not be read" source="checkout completed after a reminder" />
+      </>
+    );
+  }
+  const vs = funnelVsLabel(funnel.windowDays);
+  const change = (a: number, b: number | null | undefined) => (typeof b === "number" && compare ? tileDeltaOf(a, b, vs) : undefined);
+  const could = couldGetReminder(funnel);
+  const last = `last ${funnel.windowDays} days`;
+  return (
+    <>
+      <Tile label="Checkouts left" value={formatNumber(funnel.abandoned)} delta={change(funnel.abandoned, funnel.prior?.abandoned)} source={`every abandoned checkout Shopify reports · ${last}`} />
+      <Tile label="Could get a reminder" value={formatNumber(could)} source={`${funnel.abandoned > 0 ? `${rateOf(could, funnel.abandoned)} of checkouts · ` : ""}had a phone and WhatsApp consent · ${last}`} />
+      <Tile label="Orders after a reminder" value={formatNumber(funnel.orderedAfterReminder)} source={`${funnel.reminded > 0 ? `${rateOf(funnel.orderedAfterReminder, funnel.reminded)} of reminded · ` : ""}checkout completed after a reminder · ${last}`} />
     </>
   );
 }

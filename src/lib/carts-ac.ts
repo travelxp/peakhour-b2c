@@ -6,7 +6,7 @@
  * `null` = the api tried and could not read it (the part SAYS so, with Retry), a value = show it. A failed read is never shown as zero, never as "not seen", never as "no consent".
  */
 
-export type FunnelReason = "no_phone" | "not_opted_in" | "opted_out" | "consent_read_failed" | "held_quiet_hours" | "over_cap" | "too_old" | "send_failed";
+export type FunnelReason = "no_phone" | "not_opted_in" | "opted_out" | "consent_read_failed" | "held_quiet_hours" | "over_cap" | "too_old" | "send_failed" | "covered_by_cart_button";
 
 export interface Funnel {
   windowDays: number;
@@ -78,6 +78,7 @@ export const FUNNEL_ORDER: ReadonlyArray<{ key: "reminded" | "orderedWithoutRemi
   { key: "send_failed", label: "WhatsApp couldn't deliver" },
   { key: "over_cap", label: "Over your message limit" },
   { key: "held_quiet_hours", label: "Waiting for quiet hours to end" },
+  { key: "covered_by_cart_button", label: "Already sent the cart by the button" },
   { key: "too_old", label: "Too late: reminders were off" },
 ];
 
@@ -267,4 +268,36 @@ export function setupRowWords(steps: SetupStep[]): string {
 export function buttonRowWords(b: CartButtonStatus): { text: string; action: string } {
   if (b.enabled === null) return { text: "Couldn't read the cart button setting.", action: "Open" };
   return b.enabled ? { text: "On, in the cart page and cart drawer.", action: "Change" } : { text: "Off until you turn it on.", action: "Set it up" };
+}
+
+// -- review round 1 (coordinator 2026-12-23) ----------------------------------------------------------------------------------------
+
+/** ★ "Could get a reminder" = everyone with a phone and consent: reminded (this includes those who then ordered) + held for quiet hours + over the limit + the send failed + held because the cart button already sent the link. */
+export function couldGetReminder(f: Funnel): number {
+  const x = f.excluded;
+  return f.reminded + (x.held_quiet_hours ?? 0) + (x.over_cap ?? 0) + (x.send_failed ?? 0) + (x.covered_by_cart_button ?? 0);
+}
+
+/** The funnel's own window in a change line: never the page's compare label (the funnel answers 7, 28 or 90 days, not the page's window). */
+export const funnelVsLabel = (windowDays: number): string => `vs the ${windowDays} days before`;
+
+/** One line when the page's window is not the funnel's ("Checkout counts: last 28 days"); nothing when they match or the funnel is absent. */
+export function funnelWindowLine(funnelWindowDays: number | undefined, pageDays: number): string {
+  return funnelWindowDays && funnelWindowDays !== pageDays ? `Checkout counts: last ${funnelWindowDays} days` : "";
+}
+
+/** The hint under the cart button switch. */
+export function buttonHintWords(enabled: boolean | null): string {
+  return enabled === null ? "Couldn't read the cart button setting." : enabled ? "On, in the cart page and cart drawer." : "Off until you turn it on.";
+}
+
+/** ★ A 404 / NOT_FOUND from a route an older api does not have means "absent": the part is not drawn. Never an error nobody can clear. */
+export function isAbsentRead(e: { status?: number; code?: string } | null | undefined): boolean {
+  return !!e && (e.status === 404 || e.code === "NOT_FOUND");
+}
+
+/** A setup row's number is its place in the steps the store can see (an older api leaves rows out). */
+export function stepNumber(steps: SetupStep[], key: StepKey): number | null {
+  const i = steps.findIndex((s) => s.key === key);
+  return i < 0 ? null : i + 1;
 }

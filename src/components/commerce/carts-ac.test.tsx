@@ -162,3 +162,26 @@ describe("money follows the currency's own decimals (never /100)", () => {
     expect(f("KWD", 410000)).toMatch(/KWD\s?410\.000 is still in carts/);
   });
 });
+
+describe("review round 1", () => {
+  it("dry run: a 404 or NOT_FOUND is absent and draws nothing; another failure draws the error with Try again; a 200 draws rows", async () => {
+    const { DryRunCard } = await import("./carts-ac-parts");
+    dry.value = { isPending: false, isError: true, error: { status: 404 }, data: undefined, refetch: vi.fn() };
+    expect(renderToStaticMarkup(<DryRunCard />)).toBe("");
+    dry.value = { isPending: false, isError: true, error: { code: "NOT_FOUND" }, data: undefined, refetch: vi.fn() };
+    expect(renderToStaticMarkup(<DryRunCard />)).toBe("");
+    dry.value = { isPending: false, isError: true, error: { status: 500, code: "INTERNAL" }, data: undefined, refetch: vi.fn() };
+    expect(renderToStaticMarkup(<DryRunCard />)).toContain("Try again");
+    dry.value = { isPending: true };
+  });
+  it("the button hint says On, in the cart page and cart drawer when it is on", () => {
+    const on = renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: true, embedSeen: null, counts: null } })} onRetry={() => {}} />);
+    expect(on).toContain("On, in the cart page and cart drawer.");
+    expect(on).not.toContain("Off until you turn it on.");
+  });
+  it("setup rows are numbered by position: with no consent step, the test is step 3", () => {
+    const out = renderToStaticMarkup(<SetupView data={data({ test: null })} onRecheck={() => {}} />);
+    expect(out).toContain('data-step="3"');
+    expect(out).not.toContain('data-step="4"');
+  });
+});

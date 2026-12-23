@@ -183,12 +183,14 @@ export const STATUS_LABEL: Record<Broadcast["status"], string> = {
   cancelled: "Cancelled",
 };
 
-export function readinessCopy(ready: Ready, stopped: boolean): { tone: "info" | "warning"; heading: string; body: string } | null {
+export function readinessCopy(ready: Ready, stopped: boolean): { tone: "info" | "warning"; heading: string; body: string; /** The read failed: the banner offers Try again. */ retry?: boolean } | null {
   if (stopped) return { tone: "warning", heading: "Your emergency stop is on", body: "Nothing is sent while it is on. Turn it off in Autopilot when you want messages to go out again." };
   switch (ready) {
     case "ready":
-    case "unknown":
       return null;
+    case "unknown":
+      // ★ a failed read of WhatsApp is its own state (review 2026-12-23): never "not connected", and nothing is sent while it is unread
+      return { tone: "warning", heading: "We couldn't check WhatsApp", body: "Nothing was changed. Try again in a moment.", retry: true };
     case "no_whatsapp":
       return { tone: "warning", heading: "Connect WhatsApp first", body: "Messages are sent from your own WhatsApp Business number. Connect it, then come back here." };
     case "template_not_approved":

@@ -3,6 +3,12 @@ import {
   CONSENT_STEP_WORDS,
   FUNNEL_ORDER,
   buttonRowWords,
+  buttonHintWords,
+  couldGetReminder,
+  funnelVsLabel,
+  funnelWindowLine,
+  isAbsentRead,
+  stepNumber,
   buttonSavedLine,
   funnelDays,
   consentStepState,
@@ -147,5 +153,48 @@ describe("coordinator decisions 2026-12-23", () => {
     expect(buttonSavedLine(b({ saved: 0 }))).toBe("");
     expect(buttonSavedLine(b(null))).toBe("");
     expect(buttonSavedLine(undefined)).toBe("");
+  });
+});
+
+describe("review round 1", () => {
+  it("could-get-a-reminder = reminded + quiet hours + over cap + send failed + held by the cart button, nothing else", () => {
+    const f = funnel({ reminded: 386, excluded: { held_quiet_hours: 9, over_cap: 11, send_failed: 3, covered_by_cart_button: 4, not_opted_in: 402, no_phone: 151, opted_out: 14, too_old: 5, consent_read_failed: 7 } });
+    expect(couldGetReminder(f)).toBe(386 + 9 + 11 + 3 + 4);
+    expect(couldGetReminder(funnel({ excluded: {}, reminded: 5 }))).toBe(5);
+  });
+  it("the cart-button hold has its own bar", () => {
+    const v = funnelView(funnel({ excluded: { covered_by_cart_button: 4 } }), true);
+    expect(v.kind === "rows" && v.rows.some((r) => r.key === "covered_by_cart_button")).toBe(true);
+  });
+  it("the funnel's window labels follow the funnel, never the page", () => {
+    expect(funnelVsLabel(28)).toBe("vs the 28 days before");
+    expect(funnelWindowLine(28, 28)).toBe("");
+    expect(funnelWindowLine(28, 30)).toBe("Checkout counts: last 28 days");
+    expect(funnelWindowLine(undefined, 30)).toBe("");
+  });
+  it("the button hint says On when it is on", () => {
+    expect(buttonHintWords(true)).toBe("On, in the cart page and cart drawer.");
+    expect(buttonHintWords(false)).toBe("Off until you turn it on.");
+    expect(buttonHintWords(null)).toBe("Couldn't read the cart button setting.");
+  });
+  it("a 404 or NOT_FOUND from an endpoint is absent, any other failure is not", () => {
+    expect(isAbsentRead({ status: 404 })).toBe(true);
+    expect(isAbsentRead({ code: "NOT_FOUND" })).toBe(true);
+    expect(isAbsentRead({ status: 500, code: "INTERNAL" })).toBe(false);
+    expect(isAbsentRead(null)).toBe(false);
+  });
+  it("setup rows are numbered by their place in the steps", () => {
+    const steps = setupSteps({ ready: "ready", test: null });
+    expect(stepNumber(steps, "test")).toBe(3);
+    expect(stepNumber(setupSteps({ ready: "ready", shopifyOptIn: null, test: null }), "test")).toBe(4);
+    expect(stepNumber(steps, "consent")).toBeNull();
+  });
+});
+
+import { readinessCopy } from "./wa-marketing";
+describe("ready unknown", () => {
+  it("is a failed read with its own wording and a retry, unlike no_whatsapp", () => {
+    expect(readinessCopy("unknown", false)).toMatchObject({ heading: "We couldn't check WhatsApp", retry: true });
+    expect(readinessCopy("no_whatsapp", false)?.retry).toBeUndefined();
   });
 });

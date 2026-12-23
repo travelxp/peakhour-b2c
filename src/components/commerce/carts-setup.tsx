@@ -14,7 +14,7 @@ import { DryRunCard, TestSender, lastTestWords } from "@/components/commerce/car
 import { CartMessagePreview } from "@/components/commerce/carts-list";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
-import { consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
+import { stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
 import type { WaOverview } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -66,11 +66,11 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
       )}
       <section className="rounded-lg border bg-card px-4 py-1">
         <ol className="m-0 list-none p-0">
-          <Row n={1} state={stateOf("whatsapp")} title="Connect WhatsApp" body={r.whatsappNumber ? `Reminders go from your own number: ${r.whatsappNumber}.` : "Reminders go from your own WhatsApp number."} />
-          <Row n={2} state={stateOf("template")} title="Reminder message approved by Meta" body={`${stateOf("template") === "done" ? "Approved. " : ""}Peakhour wrote it; Meta must approve it before anything is sent.`} />
+          <Row n={stepNumber(steps, "whatsapp") ?? 1} state={stateOf("whatsapp")} title="Connect WhatsApp" body={r.whatsappNumber ? `Reminders go from your own number: ${r.whatsappNumber}.` : "Reminders go from your own WhatsApp number."} />
+          <Row n={stepNumber(steps, "template") ?? 2} state={stateOf("template")} title="Reminder message approved by Meta" body={`${stateOf("template") === "done" ? "Approved. " : ""}Peakhour wrote it; Meta must approve it before anything is sent.`} />
           {r.shopifyOptIn !== undefined && (
             <Row
-              n={3}
+              n={stepNumber(steps, "consent") ?? 3}
               state={consentStepState(r.shopifyOptIn) ?? "todo"}
               title="Ask shoppers for WhatsApp consent at checkout"
               body={'Shopify shows a "Send me offers on WhatsApp" box at checkout only when you turn it on. Peakhour can\'t change or read this setting, so we mark this step done when the first shopper agrees.'}
@@ -100,7 +100,7 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
           )}
           {r.test !== undefined && (
             <Row
-              n={4}
+              n={stepNumber(steps, "test") ?? 4}
               state={stateOf("test")}
               title="Send yourself a test"
               body={r.test ? lastTestWords(r.test, formatDateTime) : "Sends the reminder to the number in your own profile, so a test can never message a shopper."}

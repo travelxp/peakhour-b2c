@@ -318,3 +318,58 @@ describe("a broadcast row", () => {
     expect(out).not.toContain("Delivered");
   });
 });
+
+describe("review round 1: the funnel tiles and the readiness banner", () => {
+  const t = (n: number) => ({ watched: n, reminded: n, recovered: 1, recoveredByCurrency: [{ currency: "INR", minor: 149900 }] });
+  const withDetail = <T,>(run: () => T): T => {
+    detailState.value = { isPending: false, isError: false, data: { weeks: [], priorWeeks: [], weekStarts: [], priorWeekStarts: [], priorOfWeek: [], byReminder: [], tiles: { current: t(40), prior: t(20) }, fees: null, insights: [], timeZone: "Asia/Kolkata", coverage: { current: true, prior: true, keptDays: 60, keptSince: "2026-10-23" }, partial: false } };
+    try {
+      return run();
+    } finally {
+      detailState.value = { isPending: true, isError: false, data: undefined };
+    }
+  };
+  const funnel = { windowDays: 7, abandoned: 100, reminded: 40, orderedAfterReminder: 8, orderedWithoutReminder: 10, excluded: { held_quiet_hours: 5, over_cap: 3, send_failed: 2, covered_by_cart_button: 1, not_opted_in: 30 }, valueLeft: [], prior: { abandoned: 80, reminded: 30 } };
+  const ov = (extras: Record<string, unknown>, enabled = true, ready: WaOverview["recovery"]["ready"] = "ready") => {
+    const base = overview({}, ready);
+    return { ...base, settings: { ...base.settings, cartRecovery: { ...base.settings.cartRecovery, enabled } }, recovery: { ...base.recovery, ...extras } } as WaOverview;
+  };
+  it("labels the funnel tiles with the funnel's window, never the page's, and says so when the page differs", () => {
+    const out = withDetail(() => renderToStaticMarkup(<WinBackView data={ov({ funnel })} />));
+    expect(out).toContain("last 7 days");
+    expect(out).toContain("vs the 7 days before");
+    expect(out).toContain("Checkout counts: last 7 days");
+    expect(out).toContain("Could get a reminder");
+  });
+  it("could get a reminder counts everyone with a phone and consent (40+5+3+2+1)", () => {
+    const out = withDetail(() => renderToStaticMarkup(<WinBackView data={ov({ funnel })} />));
+    expect(out).toMatch(/Could get a reminder<\/span><span[^>]*>51</);
+  });
+  it("orders after a reminder takes both figures from the funnel: 8 of 40 reminded", () => {
+    const out = withDetail(() => renderToStaticMarkup(<WinBackView data={ov({ funnel })} />));
+    expect(out).toMatch(/Orders after a reminder<\/span><span[^>]*>8</);
+    expect(out).toContain("20% of reminded");
+  });
+  it("an older api (funnel absent) keeps Carts watched and Reminders sent", () => {
+    const out = withDetail(() => renderToStaticMarkup(<WinBackView data={ov({})} />));
+    expect(out).toContain("Carts watched");
+    expect(out).toContain("Reminders sent");
+    expect(out).not.toContain("Checkouts left");
+  });
+  it("reminders off: the funnel tiles say counts start when reminders are on, with no figures", () => {
+    const out = withDetail(() => renderToStaticMarkup(<WinBackView data={ov({ funnel }, false)} />));
+    expect(out).toContain("Counts start when reminders are on");
+    expect(out).not.toMatch(/Checkouts left<\/span><span[^>]*>100</);
+  });
+  it("a funnel that could not be read says so, never zero", () => {
+    const out = withDetail(() => renderToStaticMarkup(<WinBackView data={ov({ funnel: null })} />));
+    expect(out).toContain("Could not be read");
+    expect(out).not.toMatch(/Checkouts left<\/span><span[^>]*>0</);
+  });
+  it("ready unknown is a failed read with its own banner and Try again, not 'Connect WhatsApp'", () => {
+    const out = renderToStaticMarkup(<WinBackView data={ov({}, true, "unknown")} />);
+    expect(out).toContain("We couldn&#x27;t check WhatsApp");
+    expect(out).toContain("Try again");
+    expect(out).not.toContain("Connect WhatsApp first");
+  });
+});

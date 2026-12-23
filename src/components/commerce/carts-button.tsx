@@ -9,7 +9,7 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { useLocale } from "@/hooks/use-locale";
-import { sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
+import { buttonHintWords, sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
 import { BRAND_COLORS } from "@/components/brand/brand-colors";
 import { moneyMinor, type WaOverview } from "@/lib/wa-marketing";
 
@@ -55,7 +55,7 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
           <Switch id="cb-enabled" checked={b.enabled === true} disabled={save.isPending || b.enabled === null} onCheckedChange={(v) => save.mutate({ cartButton: { enabled: v } })} />
           <Label htmlFor="cb-enabled" className="flex flex-col items-start gap-px">
             <span className="font-semibold">Show the button in my store</span>
-            <span className="text-micro font-normal text-muted-foreground">{b.enabled === null ? "Couldn't read the cart button setting." : "Off until you turn it on."}</span>
+            <span className="text-micro font-normal text-muted-foreground">{buttonHintWords(b.enabled)}</span>
           </Label>
         </div>
         {b.enabled === null && <p role="alert" className="text-sm text-destructive" data-button-unread>Couldn&apos;t read the cart button setting. <button type="button" className="underline" onClick={onRetry}>Try again</button></p>}

@@ -152,8 +152,8 @@ export function PromosBody() {
   if (overview.isError || !overview.data) return <ErrorState what="your promo messages" reason="Nothing was sent." onRetry={() => void overview.refetch()} />;
   const d = overview.data;
   // Promos need the stop to be off and WhatsApp connected; the cart reminder's template approval is not their concern.
-  const banner = d.stopped ? readinessCopy("ready", true) : d.recovery.ready === "no_whatsapp" ? readinessCopy("no_whatsapp", false) : null;
-  const blocked = d.stopped ? "Your emergency stop is on, so a promo cannot be sent." : d.recovery.ready === "no_whatsapp" ? "Connect WhatsApp to send a promo." : null;
+  const banner = d.stopped ? readinessCopy("ready", true) : d.recovery.ready === "no_whatsapp" || d.recovery.ready === "unknown" ? readinessCopy(d.recovery.ready, false) : null;
+  const blocked = d.stopped ? "Your emergency stop is on, so a promo cannot be sent." : d.recovery.ready === "no_whatsapp" ? "Connect WhatsApp to send a promo." : d.recovery.ready === "unknown" ? "We couldn't check WhatsApp, so a promo can't be sent right now." : null;
   const enabled = d.settings.broadcasts.enabled;
   // `?item=new` opens the composer in the detail (the header's "New promo"); an old `?new=1` or `?draft=<id>` link still lands in the same place.
   const wanted = item || (oldDraft ? promoKey("draft", oldDraft) : composing ? "new" : null);
@@ -220,6 +220,7 @@ export function PromosBody() {
         <div role="status" className="rounded-lg border bg-muted/40 p-4">
           <p className="font-medium">{banner.heading}</p>
           <p className="mt-1 text-sm text-muted-foreground">{banner.body}</p>
+          {banner.retry && <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => void overview.refetch()}>Try again</Button>}
         </div>
       )}
       <SwitchCard on={enabled} />
