@@ -132,6 +132,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Errors land in the query state (isUnreachable), never thrown to callers.
     await refetch();
   }, [refetch]);
+  const autoResolveAttempted = useRef(false); // declared before the effects that reset it (react-hooks/immutability)
   // Another tab switched org/business: drop what this tab cached under the old scope and re-read /me (no re-broadcast: no echo).
   useEffect(
     () =>
@@ -168,7 +169,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // server. switchOrg resets the latch so a freshly-switched org
   // gets a clean attempt; a logout/login cycle remounts the provider,
   // resetting the ref naturally.
-  const autoResolveAttempted = useRef(false);
   useEffect(() => {
     if (autoResolveAttempted.current) return;
     if (state.isLoading || !state.isAuthenticated) return;
