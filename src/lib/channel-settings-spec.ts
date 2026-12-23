@@ -62,6 +62,8 @@ export interface SettingRow {
   docs?: string;
   /** The day the channel's docs were read for this row (YYYY-MM-DD). */
   checkedAt?: string;
+  /** `secondary`: read from a secondary source, not the channel's own api page. */
+  readFrom?: "secondary";
 }
 
 export interface ChannelSpec {
@@ -78,6 +80,7 @@ export interface ChannelSpec {
   apiVersion?: string;
   docsUrl?: string;
   checkedAt?: string;
+  readFrom?: "secondary";
 }
 
 export interface SettingsSpecAnswer { channels: ChannelSpec[] }

@@ -161,7 +161,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const active = detail.status === "active" || detail.status === "enabled";
 
   // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
-  const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
+  const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id, detail.account) });
   const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data), [fromPlan, changesLog.data]);
   const targetingEdits = Object.fromEntries(Object.entries(extras).filter(([k]) => k.startsWith(TARGETING_PREFIX)).map(([k, e]) => [k.slice(TARGETING_PREFIX.length), e.to]));
   const targetingChange = linkedinTargetingChange(audienceBase.rows, targetingEdits);
@@ -627,7 +627,7 @@ function undoKeywordWords(from: unknown, to: unknown): string {
 
 function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
+  const q = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id, detail.account) });
   const [undoing, setUndoing] = React.useState<ChangeEntry | null>(null);
   const undo = useMutation({
     mutationFn: (e: ChangeEntry) => campaignEditApi.undo(detail.channel, detail.id, e.id),
@@ -651,7 +651,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: Campaig
           {list.map((e) => (
             <li key={e.id} className="space-y-1 px-3 py-2.5 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <b>{e.kind === "undo" ? `${whoOf(e)} undid a change` : e.kind === "action" ? `${whoOf(e)} ${(e.changes[0]?.label ?? "made a change").replace(/^./, (ch) => ch.toLowerCase())}` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}${e.adSetId ? ` on ad set ${detail.adSets?.find((s) => s.id === e.adSetId)?.name ?? "(not listed here)"}` : ""}`}</b>
+                <b>{e.source === "channel" ? `Changed in ${manager}: ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}` : e.kind === "undo" ? `${whoOf(e)} undid a change` : e.kind === "action" ? `${whoOf(e)} ${(e.changes[0]?.label ?? "made a change").replace(/^./, (ch) => ch.toLowerCase())}` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}${e.adSetId ? ` on ad set ${detail.adSets?.find((s) => s.id === e.adSetId)?.name ?? "(not listed here)"}` : ""}`}</b>
                 <span className="text-micro text-muted-foreground">{when(e.at)}</span>
                 {e.relearn && <StatusPill tone="learn">Restarts learning</StatusPill>}
                 {e.partial && <StatusPill tone="med">Only part was saved</StatusPill>}

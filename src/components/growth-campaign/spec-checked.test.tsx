@@ -33,6 +33,11 @@ describe("where a channel's settings were checked", () => {
     expect(line.textContent).toContain("Checked against Marketing API v27.0 on 23 Dec 2026");
     expect(line.querySelector("a")!.getAttribute("href")).toBe("https://developers.facebook.com/docs/marketing-api/");
   });
+  it("says so when the channel was read from secondary sources", async () => {
+    specs.current = { x: { ...meta({ apiVersion: "Ads API v12", checkedAt: "2026-12-04", readFrom: "secondary" }), key: "x" } };
+    await render(<ChannelSettingsPanel plan={plan} money={(n) => `${n}`} onSetting={() => undefined} />);
+    expect(document.querySelector("[data-slot=spec-checked]")!.textContent).toContain("read from secondary sources");
+  });
   it("says nothing when the api sent no version (no invented check)", async () => {
     specs.current = { meta: meta({}) };
     await render(<ChannelSettingsPanel plan={plan} money={(n) => `${n}`} onSetting={() => undefined} />);

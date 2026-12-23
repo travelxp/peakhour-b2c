@@ -42,7 +42,8 @@ export interface ChangeEntryValue {
 export interface ChangeEntry {
   id: string;
   /** A person's edit, or one the engine made on its own. */
-  source: "person" | "agent";
+  /** `channel`: made in the channel's own ads manager and found by the sync; it has no undo. */
+  source: "person" | "agent" | "channel";
   /** "action": a one-off the person did on the page (a keyword paused, an ad turned on): who and when, never undoable. */
   kind: "edit" | "undo" | "action";
   at: string;
@@ -64,7 +65,7 @@ export const campaignEditApi = {
   /** The setting keys a running campaign of this channel lets Peakhour write today (from the api, so a channel lane that adds one lights it up here). */
   writable: (channel: SettingsChannelKey) => api.get<{ channel: string; settings: string[]; editable: boolean }>(`${BASE}/${encodeURIComponent(channel)}/settings`),
   save: (channel: SettingsChannelKey, id: string, input: SaveInput) => api.post<EditSaved>(path(channel, id, "/edit"), input),
-  changes: (channel: SettingsChannelKey, id: string) => api.get<{ changes: ChangeEntry[] }>(path(channel, id, "/changes")).then((r) => r.changes),
+  changes: (channel: SettingsChannelKey, id: string, account?: string) => api.get<{ changes: ChangeEntry[] }>(path(channel, id, account ? `/changes?account=${encodeURIComponent(account)}` : "/changes")).then((r) => r.changes),
   undo: (channel: SettingsChannelKey, id: string, changeId: string) => api.post<EditSaved>(path(channel, id, `/changes/${encodeURIComponent(changeId)}/undo`), {}),
 };
 
@@ -80,7 +81,8 @@ export function refusalOf(err: unknown, fallback: string): { message: string; pa
 }
 
 /** "You" for the signed-in person's own edit, "A teammate" for another's, "Peakhour" for the engine's. */
-export function whoOf(e: Pick<ChangeEntry, "source" | "mine">): string {
+export function whoOf(e: Pick<ChangeEntry, "source" | "mine">, manager?: string): string {
+  if (e.source === "channel") return manager ?? "The channel";
   return e.source === "agent" ? "Peakhour" : e.mine ? "You" : "A teammate";
 }
 
