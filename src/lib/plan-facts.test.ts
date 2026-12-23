@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlanCoverAnswer, ProfitGuardAnswer } from "@/lib/api/campaign-plan";
-import { stockTrouble, runsPastShipBy, audienceLine, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, reachWords, shipByLine } from "./plan-facts";
+import { recentBuyersNote, stockTrouble, runsPastShipBy, audienceLine, coverLine, landingStock, limitNotes, limitWords, listWords, productNames, reachWords, shipByLine } from "./plan-facts";
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const p = (title: string, over: Partial<PlanCoverAnswer["products"][number]> = {}) => ({ id: title, title, daysOfCover: 10, inStock: true, stockKnown: true, unitsSold: 30, atRisk: false, ...over });
@@ -94,7 +94,10 @@ describe("productNames", () => {
 describe("CAMPNEW facts: fee notes, ship-by and audience size", () => {
   it("names a payment fee that was read and says what was not", () => {
     expect(limitNotes({ limitPerOrder: 1, currency: "INR", basis: { windowDays: 30, orders: 1, revenue: 1, margin: 1, uncostedShare: 0, paymentFeePct: 2 } } as never)).toContain("The 2% payment fee is taken off.");
-    expect(limitNotes(undefined)).toContain("Payment fees are not taken off");
+    // ★round 10: no basis, no claim about the fee
+    expect(limitNotes(undefined)).not.toContain("ayment fee");
+    expect(limitNotes({ limitPerOrder: null, currency: "INR" } as never)).not.toContain("ayment fee");
+    expect(limitNotes({ limitPerOrder: 1, currency: "INR", basis: { windowDays: 30, orders: 1, revenue: 1, margin: 1, uncostedShare: 0 } } as never)).toContain("Payment fees are not taken off");
     expect(limitNotes(undefined)).toContain("Delivery cost is not recorded");
   });
   it("words the ship-by day and never invents one", () => {
@@ -116,6 +119,16 @@ describe("CAMPNEW facts: fee notes, ship-by and audience size", () => {
     expect(audienceLine(meta, ["instagram", "google_search"])).toMatch(/^Past buyers: Instagram about 5,400/);
     expect(audienceLine(meta, ["instagram", "google_search"])).not.toContain("Facebook");
     expect(audienceLine(meta, ["instagram", "facebook"])).toContain("Instagram and Facebook");
+  });
+});
+
+describe("recentBuyersNote", () => {
+  it("says what Start does, and names each channel that cannot take a customer list, up front", () => {
+    expect(recentBuyersNote(true, [])).toBe("At Start, people who bought in the last 30 days and agreed to marketing are left out. Their addresses are scrambled before they leave Peakhour.");
+    expect(recentBuyersNote(true, ["Google", "LinkedIn"])).toContain("Google and LinkedIn cannot take a customer list yet, so nobody is left out there.");
+  });
+  it("★off says they will see the ads, and names no channel", () => {
+    expect(recentBuyersNote(false, ["Google"])).toBe("People who bought recently will see these ads too.");
   });
 });
 

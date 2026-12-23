@@ -77,3 +77,26 @@ describe("Start over a stale pre-flight", () => {
     expect(startButton().disabled).toBe(false);
   });
 });
+
+describe("round 7: a start that is still running locks the plan", () => {
+  it("★a plan whose record says in_progress (status starting) opens the started view, never the editor", async () => {
+    h.plan = { ...draftPlan({ goal: "leads", text: "Sell hampers", budget: 30000 }, { id: "p1", now: new Date("2026-12-05T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "absent", linkedin: "absent", x: "absent", tiktok: "absent" } as never }), status: "starting", start: { at: new Date().toISOString(), outcome: "in_progress", channels: [] } };
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<PlanScreen />); });
+    expect(startButton()).toBeUndefined();
+    expect(document.querySelector("[data-testid=edit]")).toBeNull();
+    expect(host.textContent).toContain("See what was created");
+  });
+  it("★round 9 (B9): a Start past the server's deadline STILL locks the plan (read-only) until the api finalises it, and says it is taking longer", async () => {
+    h.plan = { ...draftPlan({ goal: "leads", text: "Sell hampers", budget: 30000 }, { id: "p1", now: new Date("2026-12-05T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "absent", linkedin: "absent", x: "absent", tiktok: "absent" } as never }), status: "starting", start: { at: new Date(Date.now() - 20 * 60_000).toISOString(), outcome: "in_progress", channels: [] } };
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<PlanScreen />); });
+    expect(host.textContent).toContain("See what was created");
+    expect(host.textContent).toContain("Taking longer than usual");
+    expect(document.querySelector("[data-testid=edit]")).toBeNull();
+  });
+});
