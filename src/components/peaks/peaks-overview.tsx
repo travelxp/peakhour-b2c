@@ -81,7 +81,7 @@ export function PeaksOverview() {
           value={data ? fmt(data.current.total) : undefined}
           na={usedNa ?? (data ? undefined : "Reading your use…")}
           delta={delta ? { value: delta.value, tone: "flat", vs: w.compareLabel, srWord: "" } : undefined}
-          source={data ? `${range}, all pillars` : undefined}
+          source={data ? `${range}, whole account, all pillars` : undefined}
         />
         <Tile
           label="Most used by"

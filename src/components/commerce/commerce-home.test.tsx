@@ -32,6 +32,7 @@ vi.mock("@/components/commerce/approve-rec-button", () => ({ ApproveRecButton: (
 vi.mock("@/components/console/window-picker", () => ({ useWindow: () => h.win }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (n: number) => `₹${n}` }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatRelativeTime: () => "just now" }) }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: vi.fn() }) }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.parse("2026-12-23T10:00:00Z") }));
 vi.mock("@/hooks/use-commerce-summary", () => ({ useCommerceSummary: (...args: unknown[]) => (h.summaryArgs.push(args), h.summary), useAtRiskPrior: (w: unknown) => (h.priorArgs.push(w), h.prior) }));
 vi.mock("@/hooks/use-commerce-console", () => ({

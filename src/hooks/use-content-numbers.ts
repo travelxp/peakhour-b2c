@@ -385,6 +385,8 @@ export function partialFigure(
 
 /** The headline "Views" figure of Content home, Content Results and Home's Post views tile: ONE definition, so the three cannot disagree. */
 export interface ContentViews {
+  /** The channels whose views are in `now` (state "ok"). */
+  channels?: readonly string[];
   state: "loading" | "ok" | "na";
   now: number | null;
   prev: number | null;
@@ -403,7 +405,8 @@ export function contentViews(numbers: readonly ChannelNumbers[], opts: { summary
   if (opts.summaryFailed) return { state: "na", now: null, prev: null, na: "Couldn't read which channels are connected", note: null, atLeast: false };
   if (!opts.connectedKnown || numbers.some((r) => VIEW_CAPABLE.has(r.key) && r.status === "loading")) return { state: "loading", now: null, prev: null, na: null, note: null, atLeast: false };
   const f = partialFigure(numbers, (r) => r.views, (r) => r.prevViews, VIEW_CAPABLE, opts);
-  if (f.now !== null) return { state: "ok", now: f.now, prev: f.prev, na: null, note: f.note, atLeast: f.atLeast };
+  // which channels the figure counts, so a caveat about one channel (X reports late) is said only when it is in the number
+  if (f.now !== null) return { state: "ok", now: f.now, prev: f.prev, na: null, note: f.note, atLeast: f.atLeast, channels: numbers.filter((r) => r.status === "ok" && VIEW_CAPABLE.has(r.key) && r.views != null).map((r) => r.key) };
   const failed = numbers.filter((r) => r.status === "error" && VIEW_CAPABLE.has(r.key)).map((r) => opts.channelName(r.key));
   // every capable channel is unavailable: say the first reason (not "no platform has shared views" when e.g. the window has no complete day)
   const firstReason = firstUnavailableReason(numbers, VIEW_CAPABLE);

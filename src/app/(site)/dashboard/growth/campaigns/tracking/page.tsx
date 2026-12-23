@@ -5,12 +5,12 @@ import { CampaignsTabs } from "@/components/growth-v2/campaigns-tabs";
 import { TrackingView } from "@/components/growth-campaign/tracking-view";
 import type { TrackingWindow } from "@/lib/api/growth";
 
-/** The api reads 7, 28 or 90 days; a custom range in the address is read as the default 28. */
-const WINDOWS: ReadonlyArray<TrackingWindow> = ["7d", "28d", "90d"];
+/** The api reads 7, 30 or 90 days; a custom range in the address is read as the default 30. */
+const WINDOWS: ReadonlyArray<TrackingWindow> = ["7d", "30d", "90d"];
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const raw = (await searchParams).window;
-  const window = WINDOWS.find((w) => w === raw) ?? "28d";
+  const window = WINDOWS.find((w) => w === raw) ?? "30d";
   return (
     <PageShell width="standard">
       <PageHeader

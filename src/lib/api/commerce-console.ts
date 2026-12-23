@@ -1,6 +1,7 @@
 import type { ConsoleWindow } from "@/components/console/window";
 import type { TileDelta } from "@/components/console/tile";
 import { periodDelta, deltaText } from "@/lib/period-delta";
+import { formatDayRange } from "@/lib/home-v2";
 import { mayAct } from "@/lib/autonomy";
 
 /**
@@ -55,8 +56,12 @@ export interface WindowView {
 }
 
 export interface SalesFigures {
+  /** Paid orders only. */
   gmvMinor: number;
+  /** Paid orders. */
   orderCount: number;
+  /** Placed orders: not cancelled, not a test order, paid or not. Absent on an older api. */
+  placedCount?: number;
   aovMinor: number;
 }
 
@@ -69,6 +74,8 @@ export interface SalesWindow {
   current: SalesFigures | null;
   prior: SalesFigures | null;
   byOwner: { store: OwnerPart; growth: OwnerPart; content: OwnerPart } | null;
+  /** Why `byOwner` is null while the orders were read (the paid-campaign read failed). Absent on an older api. */
+  byOwnerReason?: string | null;
 }
 
 export interface ReviewFigures {
@@ -205,9 +212,9 @@ export interface VendorTerm {
 
 // -- helpers -------------------------------------------------------------------------------
 
-/** Window words for a source line: "last 28 days" or "12 Nov to 9 Dec". */
+/** Window words for a source line: "last 30 days" or "12 Nov – 9 Dec" (the window's own day labels, which are the business's days, printed as dates and never as raw ISO). */
 export function windowWords(w: Pick<ConsoleWindow, "window" | "days" | "from" | "to">): string {
-  return w.window === "custom" ? `${w.from} to ${w.to}` : `last ${w.days} days`;
+  return w.window === "custom" ? (formatDayRange(w.from, w.to) ?? `${w.from} to ${w.to}`) : `last ${w.days} days`;
 }
 
 /**

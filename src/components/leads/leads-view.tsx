@@ -1,5 +1,6 @@
 "use client";
 
+import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 import Link from "next/link";
 import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -57,7 +58,7 @@ export function LeadsView() {
   const q = search.trim().toLowerCase();
   const shown = leadsForChip(leads.rows, chip, user?._id).filter((r) => (source === "all" || r.source === source) && (!q || r.name.toLowerCase().includes(q) || r.snippet.toLowerCase().includes(q)));
   const heldLead = params.get("item") ? leads.rows.find((r) => r.id === params.get("item")) : undefined;
-  const bySource = sourceCounts(leads.rows, now, 28);
+  const bySource = sourceCounts(leads.rows, now, COMMERCE_WINDOW_DAYS);
   // A lead the link names but this page does not hold: older than the read (when ANY read came back full), else gone or not this business's. Never "gone" while a read was capped.
   const unlisted = () =>
     leads.capped ? (
@@ -133,7 +134,7 @@ export function LeadsView() {
       <section className="rounded-lg border bg-card" aria-label="Sources">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <h2 className="text-base font-semibold">Sources</h2>
-          <span className="text-sm text-muted-foreground">last 28 days</span>
+          <span className="text-sm text-muted-foreground">last {COMMERCE_WINDOW_DAYS} days</span>
         </div>
         <div className="divide-y text-sm">
           <SourceRow title="Buying questions in comments" text="Found by Peakhour in your LinkedIn comments" pill={`${bySource.comment} ${bySource.comment === 1 ? "lead" : "leads"}`} />

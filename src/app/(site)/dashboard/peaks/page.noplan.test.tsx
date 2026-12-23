@@ -29,7 +29,6 @@ vi.mock("@/hooks/use-credits", async (orig) => ({
   ...(await orig<typeof import("@/hooks/use-credits")>()),
   useCreditsBalance: () => ({ data: h.loading ? undefined : h.balance, isLoading: h.loading }),
   useCreditsRateCard: () => ({ data: { useCases: [] }, isLoading: false }),
-  useCreditsHistory: () => ({ data: undefined, isLoading: false }),
   useCreditsWindowLimits: () => ({}),
 }));
 
