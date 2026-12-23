@@ -11,7 +11,7 @@ const h = vi.hoisted(() => ({ accounts: undefined as unknown, campaigns: [] as u
 
 vi.mock("@ui-sdk/react/button", () => ({ Button: ({ children, ...p }: React.ComponentProps<"button">) => <button type="button" {...p}>{children}</button> }));
 vi.mock("./setting-editors/parts", () => ({ SMALL_BTN_CLS: "btn" }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 vi.mock("@/components/audience/save-audience-dialog", () => ({ SaveAudienceDialog: () => null }));
 vi.mock("@/components/audience/use-saved-audience-dialog", () => ({ UseSavedAudienceDialog: () => null }));
 vi.mock("@/lib/api/linkedin-ads", () => ({
@@ -70,6 +70,29 @@ describe("LinkedIn alarms", () => {
 });
 
 describe("LinkedIn parts", () => {
+  it("★★round 16: a sync that read NO spend never says it did; one that did says so; a reconnect and a rate limit get their own words (the one hook the page's Refresh also uses)", async () => {
+    const { toast } = await import("sonner");
+    const { ApiError } = await import("@/lib/api");
+    vi.mocked(toast.success).mockClear(); vi.mocked(toast.info).mockClear(); vi.mocked(toast.error).mockClear();
+    await mount(<LinkedInSyncButton id="c1" />);
+    h.sync.mockResolvedValueOnce({ performance: {} });
+    await act(async () => { button(/Refresh figures/)!.click(); });
+    await flush();
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("no spend"));
+    expect(toast.success).not.toHaveBeenCalled();
+    h.sync.mockResolvedValueOnce({ performance: { spend: 12, lastUpdated: "2026-12-23T10:00:00Z" } });
+    await act(async () => { button(/Refresh figures/)!.click(); });
+    await flush();
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("refreshed"));
+    h.sync.mockRejectedValueOnce(new ApiError("NEEDS_REAUTH", "x", 401));
+    await act(async () => { button(/Refresh figures/)!.click(); });
+    await flush();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("reconnect"), expect.objectContaining({ action: expect.objectContaining({ label: "Reconnect" }) }));
+    h.sync.mockRejectedValueOnce(new ApiError("RATE_LIMITED", "x", 429));
+    await act(async () => { button(/Refresh figures/)!.click(); });
+    await flush();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("rate-limiting"), undefined);
+  });
   it("Refresh figures now posts the sync for this campaign", async () => {
     await mount(<LinkedInSyncButton id="c1" />);
     await act(async () => { button(/Refresh figures/)!.click(); });

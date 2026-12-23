@@ -279,6 +279,20 @@ describe("Google campaign page: bidding history and ads", () => {
     await flush();
     expect(h.setAdStatus).toHaveBeenCalledWith("c1", "11~5", "PAUSED");
   });
+  it("★★round 16: a pause that crossed the turn-on (409 PAUSED_MEANWHILE) reads the campaign and its Changes again, not only a toast", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.tab = "ads";
+    h.setAdStatus.mockRejectedValueOnce(new ApiError("PAUSED_MEANWHILE", "Paused by a teammate meanwhile.", 409));
+    const seen: string[] = [];
+    const spy = vi.spyOn(QueryClient.prototype, "invalidateQueries").mockImplementation(async (f?: { queryKey?: readonly unknown[] }) => { seen.push(String(f?.queryKey?.[0])); });
+    try {
+      await mount();
+      seen.length = 0;
+      await act(async () => { button(/google pause ad linen shirts/i)!.click(); });
+      await flush();
+      expect(seen).toEqual(expect.arrayContaining(["growth-campaign-detail", "growth-campaign-changes"]));
+    } finally { spy.mockRestore(); }
+  });
   it("turning an ad on needs the owner or an admin; removing asks first", async () => {
     h.tab = "ads"; h.canSpend = false;
     await mount();

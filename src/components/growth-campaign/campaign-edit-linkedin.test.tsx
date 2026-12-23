@@ -38,6 +38,7 @@ vi.mock("./setting-editors", () => ({
 vi.mock("@/lib/api/campaign-performance", () => ({ campaignPerformanceApi: { read: (...a: unknown[]) => h.performance(...a) } }));
 vi.mock("@/lib/api/meta-ads", () => ({ metaAdsApi: { insights: async () => [], insightsByLevel: (...a: unknown[]) => h.adInsights(...a), setStatus: (...a: unknown[]) => h.setStatus(...a) } }));
 vi.mock("@/lib/api/google-ads", () => ({ googleAdsApi: { setAdStatus: (...a: unknown[]) => h.setAdStatus(...a), setStatus: async () => undefined } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 vi.mock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: { setStatus: async () => undefined, syncCampaign: (...a: unknown[]) => h.sync(...a) } }));
 vi.mock("@/lib/api/x-ads", () => ({ xAdsApi: { setCampaignStatus: async () => undefined } }));
 vi.mock("@/lib/api/tiktok-ads", () => ({ tiktokAdsApi: { setStatus: async () => undefined } }));
@@ -146,6 +147,16 @@ describe("★RG-P-10 the Ads tab does not claim what it did not ask", () => {
     expect(refresh).toBeTruthy();
     await act(async () => { refresh!.click(); });
     expect(h.sync).toHaveBeenCalledWith("c1");
+  });
+  it("★★round 16: the page's Refresh uses the shared sync: a refused reconnect answers with the Reconnect action, not the raw message", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.sync.mockReset().mockRejectedValue(new ApiError("NEEDS_REAUTH", "raw api words", 401));
+    h.detail = { channel: "linkedin", id: "c1", name: "L", status: "active", current: { name: "L" }, ads: [], spendUnread: true };
+    await mount();
+    const refresh = [...document.querySelectorAll("button")].find((b) => b.textContent === "Refresh");
+    await act(async () => { refresh!.click(); });
+    const { toast } = await import("sonner");
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith(expect.stringContaining("reconnect"), expect.objectContaining({ action: expect.anything() }));
   });
   it("a LinkedIn ad is never shown with the campaign's status as its own", async () => {
     h.detail = { channel: "linkedin", id: "c1", name: "L", status: "active", current: { name: "L" }, ads: [{ id: "u1", name: "Ad", status: "unknown", statusUnknown: true }] };

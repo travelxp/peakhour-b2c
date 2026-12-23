@@ -45,19 +45,18 @@ export function statusWord(raw: unknown): string | undefined {
 
 /** The newest logged status change of the campaign itself (not an ad's, not an edit, not an undone one): when it happened and the status it left the campaign in. */
 function newestCampaignStatusEntry(log: readonly ChangeEntry[] | undefined): { at: string; to: unknown } | undefined {
-  let best: { at: string; to: unknown } | undefined;
+  let best: { at: string; to: unknown; unconfirmed: boolean } | undefined;
   for (const e of log ?? []) {
     // A person's action, or an undo that put the status back (its `to` is the status it restored), is a change into that status at its own time.
     if ((e.kind !== "action" && e.kind !== "undo") || e.undone) continue;
     for (const c of e.changes) {
-      // ★A change whose answer never came (unconfirmed) is not a known status: the header never dates "paused 10 Dec" from it (2026-12-23 review round 15).
-      if (c.unconfirmed) continue;
       // Compared as moments (Date.parse), never as text: two ISO strings of different precision or offset do not sort as the times they are.
       const t = Date.parse(e.at);
-      if (c.setting === "campaignStatus" && !Number.isNaN(t) && (best === undefined || t > Date.parse(best.at))) best = { at: e.at, to: c.to };
+      // ★The NEWEST status entry decides, confirmed or not (2026-12-23 review round 16): a change whose answer never came leaves the status unknown, so the header names NO day, and an OLDER confirmed entry never stands in for it ("paused 1 Dec" when the real pause was 10 Dec).
+      if (c.setting === "campaignStatus" && !Number.isNaN(t) && (best === undefined || t > Date.parse(best.at))) best = { at: e.at, to: c.to, unconfirmed: c.unconfirmed === true };
     }
   }
-  return best;
+  return best && !best.unconfirmed ? { at: best.at, to: best.to } : undefined;
 }
 
 /**

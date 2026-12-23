@@ -1,5 +1,6 @@
 "use client";
 
+import { refreshAfterPausedMeanwhile } from "@/lib/ad-status-crossed";
 import { VIEWER_PAUSE_NOTE, useCanPause } from "./use-can-pause";
 import * as React from "react";
 import Link from "next/link";
@@ -48,7 +49,7 @@ export function MetaAdsTab({ detail, canSpend, onChanged }: { detail: CampaignDe
   const setStatus = useMutation({
     mutationFn: ({ id, next }: { id: string; next: "ACTIVE" | "PAUSED" }) => metaAdsApi.setStatus("ad", id, next),
     onSuccess: (_d, v) => { toast.success(v.next === "PAUSED" ? "Ad paused." : "Ad switched on."); refresh(); },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "The ad's status did not change."),
+    onError: (e) => { refreshAfterPausedMeanwhile(qc, e); toast.error(e instanceof Error ? e.message : "The ad's status did not change."); },
   });
   const add = useMutation({
     mutationFn: () => campaignAdsApi.add(detail.id, { adAccountId: detail.account ?? "", adSetId: adSetId ?? "", creativeId: pick, idempotencyKey: keyFor(pick) }),

@@ -1,5 +1,6 @@
 "use client";
 
+import { refreshAfterPausedMeanwhile, adNameFromCache } from "@/lib/ad-status-crossed";
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -55,7 +56,7 @@ import { GoogleTargetingSection, useGoogleTargetingEdit, type GoogleTargetingEdi
 import { XEngagementTiles, useXAnalytics } from "./x-overview-tiles";
 import { MetaAdSetSettings } from "./meta-adset-settings";
 import { AD_SET_LEVEL_EXTRAS, adSetExtraKey, adSetOfExtraKey, adSetsBudgetWords, afterLanded, reviewAdSets, type AdSetEdits } from "./meta-adset-edit";
-import { LinkedInAudienceCard, LinkedInCampaignNotice, LinkedInOverviewExtras, LinkedInStatusActions } from "./linkedin-campaign-parts";
+import { LinkedInAudienceCard, LinkedInCampaignNotice, LinkedInOverviewExtras, LinkedInStatusActions, useLinkedInSync } from "./linkedin-campaign-parts";
 
 function moneyIn(currency: string | undefined) {
   // Unknown currency: the number alone, never a guessed symbol.
@@ -249,11 +250,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   });
 
   // LinkedIn's "spend not read yet": its performance sync is run for this campaign, then the page reads it again (2026-12-23 owner decision, round 15).
-  const syncSpend = useMutation({
-    mutationFn: () => linkedInAdsApi.syncCampaign(detail.id),
-    onSuccess: () => { toast.success("Spend read from LinkedIn."); void qc.invalidateQueries({ queryKey: ["linkedin-managed-campaigns"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); refetch(); },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "LinkedIn did not give the spend. Try again in a moment."),
-  });
+  const syncSpend = useLinkedInSync(detail.id, () => { void refetch(); });
 
   // A Google campaign Google never confirmed, or one with no ad account on file, has no settings and no ads Peakhour can read: those tabs are not drawn (the note says why).
   const loggedChanges = changesLog.data?.entries.length;
@@ -435,7 +432,7 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
       if (detail.channel === "tiktok") await tiktokAdsApi.setAdStatus(detail.id, v.id, v.to === "active" ? "ACTIVE" : "PAUSED");
     },
     onSuccess: (_d, v) => { toast.success(v.to === "paused" ? "Ad paused." : "Ad resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "The ad did not change."),
+    onError: (e) => { refreshAfterPausedMeanwhile(qc, e); toast.error(e instanceof Error ? e.message : "The ad did not change."); },
   });
   // A channel this page did not ask for its ads says so, in place of "reported no ads".
   if (detail.adsListed === false) return <EmptyState title="Ads are not listed here" text={`Peakhour does not read this campaign's ads from ${manager} yet. Open ${manager} to see and change them.`} action={<Button asChild size="sm" variant="outline"><a href={managerUrl} target="_blank" rel="noreferrer noopener">Open {manager}</a></Button>} />;
@@ -650,6 +647,8 @@ function undoKeywordWords(from: unknown, to: unknown): string {
 
 function ChangesTab({ detail, money, manager, canUndo, plan, zone, zoneRead, noBusiness, onRetryBusiness }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined; zone: string | undefined; zoneRead?: CampaignZone; noBusiness?: boolean; onRetryBusiness?: () => void }) {
   const qc = useQueryClient();
+  // ★The ads another business read are never this one's: the cache scan for an ad's name is scoped to this business (2026-12-23 review round 16).
+  const businessId = useOptionalAuth()?.business?._id ?? "none";
   const q = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
   const [undoing, setUndoing] = React.useState<ChangeEntry | null>(null);
   const undo = useMutation({
@@ -672,11 +671,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone, zoneRead, noB
   const adName = (id: string) => {
     const a = detail.ads.find((x) => x.id === id);
     if (a && !a.unnamed) return a.name;
-    for (const [, rows] of qc.getQueriesData<Array<{ id: string; name: string; unnamed?: boolean }>>({ queryKey: ["growth-campaign-adset-ads"] })) {
-      const hit = rows?.find((x) => x.id === id);
-      if (hit && !hit.unnamed) return hit.name;
-    }
-    return undefined;
+    return adNameFromCache(qc, businessId, id);
   };
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">

@@ -59,16 +59,22 @@ function syncRefusal(err: unknown): { text: string; reconnect?: boolean } | null
   return null;
 }
 
-/** "Refresh figures now": pulls the campaign's live figures from LinkedIn into Peakhour. Spends nothing, so no confirm; open to every role the api lets read. */
-export function LinkedInSyncButton({ id }: { id: string }) {
+/**
+ * The one LinkedIn "refresh the figures" mutation, with its error handling (reconnect, rate limit, ad account refusals). The header button and the campaign page's "spend not read yet"
+ * Refresh both use it (2026-12-23 review round 16: the page's own copy had none of these answers). A sync that came back with no spend (never read) does not claim it was read.
+ */
+export function useLinkedInSync(id: string, onDone?: () => void) {
   const qc = useQueryClient();
-  const sync = useMutation({
+  return useMutation({
     mutationFn: () => linkedInAdsApi.syncCampaign(id),
-    onSuccess: () => {
-      toast.success("Figures refreshed from LinkedIn.");
+    onSuccess: (res) => {
+      const read = res?.performance?.lastUpdated !== undefined && res.performance.spend !== undefined;
+      if (read) toast.success("Figures refreshed from LinkedIn.");
+      else toast.info("LinkedIn answered, but it has no spend for this campaign yet.");
       void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY });
       void qc.invalidateQueries({ queryKey: ["growth-campaign-performance"] });
       void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] });
+      onDone?.();
     },
     onError: (err) => {
       const r = syncRefusal(err);
@@ -79,6 +85,11 @@ export function LinkedInSyncButton({ id }: { id: string }) {
       else toastUnhandledApiError(err, "refresh the figures", "LinkedIn");
     },
   });
+}
+
+/** "Refresh figures now": pulls the campaign's live figures from LinkedIn into Peakhour. Spends nothing, so no confirm; open to every role the api lets read. */
+export function LinkedInSyncButton({ id }: { id: string }) {
+  const sync = useLinkedInSync(id);
   return (
     <SdkButton className={SMALL_BTN_CLS} disabled={sync.isPending} onClick={() => sync.mutate()}>
       <RefreshCw className={`mr-1.5 size-3.5 ${sync.isPending ? "animate-spin" : ""}`} aria-hidden />
