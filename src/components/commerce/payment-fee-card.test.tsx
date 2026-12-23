@@ -12,15 +12,17 @@ const h = vi.hoisted(() => ({
   business: { _id: "b1" } as { _id: string } | null,
   noStore: false,
   merchant: "m1" as string | undefined,
+  zone: "Asia/Kolkata" as string | null,
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-payment-fee", () => ({ usePaymentFee: () => h.q, useSetPaymentFee: () => h.save }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => h.zone }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ merchantId: h.merchant }) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.business }) }));
 vi.mock("@/components/commerce/commerce-states", () => ({ isNoStore: () => h.noStore }));
 
-const { PaymentFeeCard, FEE_OWNER_ONLY, FEE_SAVE_ERROR, FEE_READ_ERROR } = await import("./payment-fee-card");
+const { PaymentFeeCard, setLine, exampleLine, FEE_OWNER_ONLY, FEE_SAVE_ERROR, FEE_READ_ERROR } = await import("./payment-fee-card");
 
 const view = (over: Partial<PaymentFeeView> = {}): PaymentFeeView => ({ applies: true, reason: null, paymentFeePct: 2, unsetLabel: "before payment fees", ...over });
 
@@ -42,6 +44,7 @@ beforeEach(() => {
   h.business = { _id: "b1" };
   h.noStore = false;
   h.merchant = "m1";
+  h.zone = "Asia/Kolkata";
   h.q = { data: view(), isPending: false, error: null, refetch: vi.fn() };
   h.save = { mutate: vi.fn(), isPending: false };
   container = document.createElement("div");
@@ -65,13 +68,11 @@ describe("Payment fee card", () => {
   it("has the anchor id payment-fee and sits as a section the Offer results link can target", () => {
     show();
     expect(container.querySelector("section#payment-fee")).not.toBeNull();
-    expect(container.textContent).not.toMatch(/₹|£|\$/);
   });
 
-  it("set: shows the fee in the field, the Set pill and Set by you", () => {
+  it("set: shows the fee in the field and the Set pill", () => {
     show();
     expect(input().value).toBe("2");
-    expect(container.textContent).toContain("Set by you");
     expect(container.textContent).toContain("Set");
     expect(btn("Clear")).toBeDefined();
   });
@@ -184,5 +185,46 @@ describe("Payment fee card", () => {
     h.merchant = "m2";
     show();
     expect(input().value).toBe("2");
+  });
+});
+
+describe("who set it, and when (OF-6)", () => {
+  // 22 Dec 23:30 UTC is already 23 Dec in Kolkata: the date is the BUSINESS's zone, never the browser's
+  const AT = "2026-12-22T23:30:00.000Z";
+  const fee = (over: Partial<PaymentFeeView>) => view({ setAt: AT, setBy: null, ...over });
+  it("by the viewer: Set by you, with the date in the business zone", () => {
+    expect(setLine(fee({ setBy: { you: true, name: null } }), "Asia/Kolkata")).toBe("Set by you · 23 Dec");
+    expect(setLine(fee({ setBy: { you: true, name: null } }), "America/New_York")).toBe("Set by you · 22 Dec");
+  });
+  it("by someone else: their name; unreadable name: a teammate", () => {
+    expect(setLine(fee({ setBy: { you: false, name: "Asha Rao" } }), "Asia/Kolkata")).toBe("Set by Asha Rao · 23 Dec");
+    expect(setLine(fee({ setBy: { you: false, name: null } }), "Asia/Kolkata")).toBe("Set by a teammate · 23 Dec");
+  });
+  it("nothing known about who: only the date", () => {
+    expect(setLine(fee({ setBy: null }), "Asia/Kolkata")).toBe("23 Dec");
+  });
+  it("a fee set before the api held the date, or not set at all: no line", () => {
+    expect(setLine(view({ setAt: null, setBy: null }), "Asia/Kolkata")).toBeNull();
+    expect(setLine(view({ paymentFeePct: null, setAt: AT, setBy: { you: true, name: null } }), "Asia/Kolkata")).toBeNull();
+  });
+  it("no business zone known: the date is left off, never the browser's", () => {
+    expect(setLine(fee({ setBy: { you: true, name: null } }), null)).toBe("Set by you");
+    expect(setLine(fee({ setBy: null }), null)).toBeNull();
+  });
+  it("the card never says Set by you for a teammate's fee", () => {
+    h.q = { ...h.q, data: fee({ setBy: { you: false, name: "Asha Rao" } }) };
+    show();
+    expect(container.textContent).toContain("Set by Asha Rao");
+    expect(container.textContent).not.toContain("Set by you");
+  });
+  it("an old fee draws no set line at all", () => {
+    show();
+    expect(container.querySelector('[data-slot="payment-fee-set-line"]')).toBeNull();
+  });
+  it("the example uses the store's currency symbol, and bare numbers when it is unknown", () => {
+    expect(exampleLine("INR")).toContain("₹2 of every ₹100");
+    expect(exampleLine("USD")).toContain("$2 of every $100");
+    expect(exampleLine(null)).toContain("2 of every 100");
+    expect(exampleLine(null)).not.toMatch(/[₹£$]/);
   });
 });

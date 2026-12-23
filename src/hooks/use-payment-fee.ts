@@ -16,6 +16,14 @@ export interface PaymentFeeView {
   reason: string | null;
   paymentFeePct: number | null;
   unsetLabel: string;
+  /**
+   * Who set the fee and when (the Console's read only). `setAt` is null for a fee set before the api held it: the card then shows NO "set" line.
+   * `setBy.you`: the viewer set it; else `name` is the teammate's name, or null when it could not be read ("a teammate"). `setBy` null with a `setAt`: only the date is known.
+   */
+  setAt?: string | null;
+  setBy?: { you: boolean; name: string | null } | null;
+  /** The store's currency (ISO code), or null when unknown: the example sentence then uses bare numbers. */
+  storeCurrency?: string | null;
 }
 
 export const PAYMENT_FEE_KEY = "commerce-payment-fee";
