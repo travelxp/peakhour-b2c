@@ -91,7 +91,7 @@ describe("Ask markdown safety net", () => {
     expect(root.querySelectorAll("code").length).toBeGreaterThanOrEqual(3);
   });
   it("stops the link before trailing . : ~ and links only allowlisted paths", async () => {
-    const { hrefs } = await hrefsOf("Open /dashboard/inbox. Then /dashboard/leads: and /dashboard/calendar~ but not /dashboard/settings/team or /dashboard/billing.");
+    const { hrefs } = await hrefsOf("Open /dashboard/inbox. Then /dashboard/leads: and /dashboard/calendar~ but not /dashboard/settings/danger or /dashboard/billing.");
     expect(hrefs).toEqual(["/dashboard/inbox", "/dashboard/leads", "/dashboard/calendar"]);
   });
   it("does not link a path with a disallowed query (phone-number-like item)", async () => {
