@@ -29,6 +29,8 @@ export interface TileProps {
   href?: string;
   /** The reason there is no number ("TikTok shares views after its review"). Shows instead of the value, never 0 (rule E2). */
   na?: string;
+  /** The delta is still being read: its line's height is kept so the tile does not jump when it arrives. */
+  deltaPending?: boolean;
   className?: string;
 }
 
@@ -41,7 +43,7 @@ const TONE_WORD: Record<DeltaTone, string> = { good: "better", bad: "worse", fla
  * source line and link. Pass `na` instead of `value` when the number cannot be shown; the reason replaces it.
  * Example: `<Tile label="Orders" value="31" delta={{ value: "22%", tone: "good", vs: w.compareLabel }} source="organic post links only" />`
  */
-export function Tile({ label, value, unit, delta, source, href, na, className }: TileProps) {
+export function Tile({ label, value, unit, delta, deltaPending, source, href, na, className }: TileProps) {
   const body = (
     <>
       <span className="text-sm text-muted-foreground">{label}</span>
@@ -61,6 +63,7 @@ export function Tile({ label, value, unit, delta, source, href, na, className }:
           {(delta.srWord ?? TONE_WORD[delta.tone]) ? <span className="sr-only"> ({delta.srWord ?? TONE_WORD[delta.tone]})</span> : null}
         </span>
       )}
+      {deltaPending && !delta && !na && <span aria-hidden data-slot="tile-delta-pending" className="text-micro">&nbsp;</span>}
       {source && <span className="text-micro text-muted-foreground">{source}</span>}
     </>
   );
