@@ -22,14 +22,17 @@ export function InboxAlertsCard({ role }: { role: string | null }) {
   const [saving, setSaving] = useState<InboxAlertKey | null>(null);
   // Settings > Team: an editor is also emailed about the queues of the areas they hold, so those switches are theirs too. Read only for an editor; owners and admins already see all four.
   const members = useOrgMembers({ enabled: role === "editor" || canSeeInboxAlerts(role) });
-  const myAreas = (members.data ?? []).find((m) => m.userId === user?._id)?.areas ?? [];
+  const me = (members.data ?? []).find((m) => m.userId === user?._id);
+  const myAreas = me?.areas ?? [];
   const visible = alertsForRole(role, myAreas);
   // ★areas in use: an owner's or admin's note says Settings > Team decides, and which of these switches reach them (read from the same member list)
   const areasInUse = (members.data ?? []).some((m) => (m.areas?.length ?? 0) > 0);
-  const teamNote = canSeeInboxAlerts(role) && members.data && areasInUse ? inboxAlertsTeamNote(reachingAlerts(role, myAreas, areasInUse)) : null;
+  const teamNote = canSeeInboxAlerts(role) && members.data && areasInUse ? inboxAlertsTeamNote(reachingAlerts(role, myAreas, areasInUse, me?.isOwner === true)) : null;
   // an editor's area switches depend on the member list: say so while it loads, and when it cannot be read, instead of showing a shorter list as if it were the whole one
   const areasPending = role === "editor" && members.isLoading;
   const areasFailed = role === "editor" && members.isError && !members.data;
+  // ★an owner or admin whose member list could not be read is told so (with a retry), never shown the "these emails go to owners and admins" note as if nobody else decided
+  const teamUnreadable = canSeeInboxAlerts(role) && members.isError && !members.data;
   if (visible.length === 0 && !areasPending && !areasFailed) return null;
   const on = alertSwitches(user?.preferences?.inboxAlerts);
 
@@ -81,7 +84,13 @@ export function InboxAlertsCard({ role }: { role: string | null }) {
             <Button type="button" size="sm" variant="outline" onClick={() => void members.refetch()}>Try again</Button>
           </p>
         )}
-        <p className="text-xs text-muted-foreground">{canSeeInboxAlerts(role) ? (teamNote ?? INBOX_ALERTS_NOTE) : visible.length > 1 ? INBOX_ALERTS_AREA_NOTE : INBOX_ALERTS_EDITOR_NOTE}</p>
+        {teamUnreadable && (
+          <p className="flex flex-wrap items-center gap-2 text-xs text-destructive" role="alert">
+            Couldn&apos;t read who is told about each queue, so these switches may not all reach you.
+            <Button type="button" size="sm" variant="outline" onClick={() => void members.refetch()}>Retry</Button>
+          </p>
+        )}
+        {!teamUnreadable && <p className="text-xs text-muted-foreground">{canSeeInboxAlerts(role) ? (teamNote ?? INBOX_ALERTS_NOTE) : visible.length > 1 ? INBOX_ALERTS_AREA_NOTE : INBOX_ALERTS_EDITOR_NOTE}</p>}
       </CardContent>
     </Card>
   );

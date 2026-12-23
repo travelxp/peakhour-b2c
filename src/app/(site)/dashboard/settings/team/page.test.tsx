@@ -47,7 +47,8 @@ const session = vi.hoisted(() => ({ orgId: "org1" as string | null, loading: fal
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: session.orgId ? { _id: session.orgId } : null, orgs: session.orgId ? [{ _id: session.orgId, role: session.role }] : [], user: { _id: "o" }, isLoading: session.loading }) }));
 const invalidate = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: invalidate }) }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d }) }));
+const formatDateMock = vi.hoisted(() => vi.fn((d: string, ...rest: unknown[]) => (void rest, d)));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: formatDateMock }) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
@@ -94,8 +95,8 @@ describe("Settings > Team page", () => {
     await flush();
 
     await act(async () => chip("Areas of Joseph", "Sales").click());
-    // Joseph's save is waiting on its read: his chips are off, Priya's are on
-    expect(chip("Areas of Joseph", "Support").disabled).toBe(true);
+    // ★Joseph's WRITE is answered, so he is free at once even though his read is still out (review round 12); Priya's chips are on too
+    expect(chip("Areas of Joseph", "Support").disabled).toBe(false);
     expect(chip("Areas of Priya", "Support").disabled).toBe(false);
 
     await act(async () => chip("Areas of Priya", "Support").click());
@@ -129,16 +130,16 @@ describe("Settings > Team page", () => {
     expect(host.textContent).not.toContain("Could not refresh the list");
   });
 
-  it("★A SAVED CHOICE SHOWS AT ONCE AND SURVIVES A READ THAT IS DISCARDED: the chip is on before any read answers, and busy lasts until a read has really been shown", async () => {
+  it("★A SAVED CHOICE SHOWS AT ONCE AND SURVIVES A READ THAT IS DISCARDED: the chip is on before any read answers, and busy ends when the WRITE is answered (the read runs in the background)", async () => {
     const first = defer<{ members: TeamMember[] }>();
     const stuck = defer<{ members: TeamMember[] }>();
     getTeamMembers.mockResolvedValueOnce({ members: [asha, member("m1", "Joseph", [])] }).mockReturnValueOnce(first.promise).mockReturnValueOnce(stuck.promise);
     await act(async () => root.render(<Page />));
     await flush();
     await act(async () => chip("Areas of Joseph", "Sales").click());
-    // the save is answered, its read is still out: the new choice is already on screen, and Joseph is still busy
+    // ★the save is answered, its read is still out: the new choice is already on screen and Joseph is NOT held back by the read
     expect(chip("Areas of Joseph", "Sales").getAttribute("aria-pressed")).toBe("true");
-    expect(chip("Areas of Joseph", "Sales").disabled).toBe(true);
+    expect(chip("Areas of Joseph", "Sales").disabled).toBe(false);
     await act(async () => stuck.resolve({ members: [asha, member("m1", "Joseph", ["sales"])] }));
     await flush();
     expect(chip("Areas of Joseph", "Sales").disabled).toBe(false);
@@ -192,7 +193,7 @@ describe("Settings > Team page", () => {
     await act(async () => root.render(<Page />));
     await flush();
     await act(async () => chip("Areas of Joseph", "Sales").click());
-    expect(chip("Areas of Joseph", "Support").disabled).toBe(true);
+    expect(chip("Areas of Joseph", "Support").disabled).toBe(false);
     updateMemberAreas.mockImplementationOnce(() => priyaSave.promise);
     await act(async () => chip("Areas of Priya", "Support").click());
     await flush();
@@ -405,6 +406,77 @@ describe("Settings > Team page", () => {
     await act(async () => fail.reject(new Error("boom")));
     await flush();
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("★AN INVITATION IS SENT WHEN THE POST ANSWERS, NOT WHEN THE READ AFTER IT DOES (review round 12): the form is reset and the toast shown while the list read is still out", async () => {
+    getTeamMembers.mockResolvedValueOnce({ members: [asha] });
+    inviteTeamMember.mockResolvedValue({ expiresAt: new Date(Date.now() + 3 * 86_400_000 + 3_600_000).toISOString() });
+    await act(async () => root.render(<Page />));
+    await flush();
+    getTeamMembers.mockImplementation(() => new Promise<never>(() => undefined)); // every read from now on never answers
+    const input = host.querySelector<HTMLInputElement>('input[type="email"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "new@x.co");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await flush();
+    expect(toast.success).toHaveBeenCalledWith("Invitation sent to new@x.co, with a link that works for 3 days.");
+    expect(host.querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe("");
+  });
+
+  it("★AN ANSWER FOR THE ORGANIZATION JUST LEFT IS NOT SHOWN (review round 12): a read still out when the last organization goes away lands on a page that has none, and shows nothing", async () => {
+    const late = defer<{ members: TeamMember[] }>();
+    getTeamMembers.mockReturnValueOnce(late.promise);
+    await act(async () => root.render(<Page />));
+    await flush();
+    session.orgId = null;
+    await act(async () => root.render(<Page />));
+    await flush();
+    await act(async () => late.resolve({ members: [asha, member("m1", "Joseph", [])] }));
+    await flush();
+    expect(host.textContent).toContain("No organization yet");
+    expect(host.textContent).not.toContain("Joseph");
+  });
+
+  it("★A READ THAT LANDS AFTER THE SWITCHER MOVED ON IS DROPPED: org1's people never show under org2, even when org2's own read is slower", async () => {
+    const late = defer<{ members: TeamMember[] }>();
+    const slow2 = defer<{ members: TeamMember[] }>();
+    getTeamMembers.mockReturnValueOnce(late.promise).mockReturnValueOnce(slow2.promise);
+    await act(async () => root.render(<Page />));
+    await flush();
+    session.orgId = "org2";
+    await act(async () => root.render(<Page />));
+    await flush();
+    await act(async () => late.resolve({ members: [asha, member("m1", "Joseph", [])] }));
+    await flush();
+    expect(host.textContent).not.toContain("Joseph");
+    await act(async () => slow2.resolve({ members: [asha, member("m2", "Priya", [])] }));
+    await flush();
+    expect(host.textContent).toContain("Priya");
+  });
+
+  it("★ONE SECTION THAT CANNOT BE SHOWN DOES NOT TAKE THE OTHERS WITH IT: an answer for the people that cannot be put on screen still lets the Areas card and the invitations show", async () => {
+    getTeamMembers.mockResolvedValue({}); // applying it throws
+    getTeamAreas.mockResolvedValue({ ...areasAnswer, areas: [{ area: "support", label: "Support", covers: "x", queues: [], people: [{ userId: "o", name: "Asha" }], coveredByOwner: false, tell: { mode: "now" } }] });
+    await act(async () => root.render(<Page />));
+    await flush();
+    // the people could not be shown (the page says so, with its retry) but the Areas card has its answer
+    expect(host.textContent).toContain("your team");
+    expect(host.textContent).toContain("Support");
+    expect(host.textContent).not.toContain("Could not read the areas");
+  });
+
+  it("★INVITATION DATES ARE WRITTEN IN THE BUSINESS ZONE the Areas card names (the api's zone in force), not the browser's", async () => {
+    getTeamMembers.mockResolvedValue({ members: [asha] });
+    getTeamAreas.mockResolvedValue({ ...areasAnswer, timeZone: null, timeZoneInForce: "America/New_York", zoneIsFallback: false } as never);
+    getPendingInvites.mockResolvedValue({ invites: [{ email: "new@x.co", role: "editor", invitedBy: "o", createdAt: "2026-12-01T23:30:00Z", expiresAt: "2026-12-08T23:30:00Z" }] as never });
+    formatDateMock.mockClear();
+    await act(async () => root.render(<Page />));
+    await flush();
+    const zones = formatDateMock.mock.calls.map((c) => (c[1] as { timeZone?: string } | undefined)?.timeZone);
+    expect(zones).toContain("America/New_York");
+    getPendingInvites.mockResolvedValue({ invites: [] as never[] });
   });
 
   it("★THE INVITE TOAST IS WRITTEN HERE from the api's expiresAt, not from the api's message", async () => {

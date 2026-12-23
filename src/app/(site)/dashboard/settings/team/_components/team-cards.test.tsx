@@ -106,6 +106,18 @@ describe("MembersCard, round-1 review", () => {
     expect(renderToStaticMarkup(<MembersCard {...props} members={[...members, co]} />)).toContain("Role of Chitra");
     expect(renderToStaticMarkup(<MembersCard {...props} members={[...members, co]} currentRole="admin" currentUserId="m" />)).not.toContain("Role of Chitra");
   });
+  it("★THE FOOTER NAMES THE ZONE THE API SAYS IS IN FORCE (review round 12), and the pick-your-zone hint follows zoneIsFallback", () => {
+    const render = (over: Record<string, unknown>) => renderToStaticMarkup(<AreasCard areas={{ ...answer(), ...over } as never} failed={false} onRetry={noop} canEdit={false} busyAreas={new Set()} onTell={noop} />);
+    const fallback = render({ timeZone: null, timeZoneInForce: "Asia/Kolkata", zoneIsFallback: true });
+    expect(fallback).toContain("Kolkata");
+    expect(fallback).toContain("Pick your business time zone in Settings › General");
+    // the zone is the API's, not a copy kept here: whatever it names is what the footer says
+    expect(render({ timeZone: null, timeZoneInForce: "Europe/London", zoneIsFallback: true })).toContain("London");
+    const own = render({ timeZone: "America/New_York", timeZoneInForce: "America/New_York", zoneIsFallback: false });
+    expect(own).toContain("New York");
+    expect(own).not.toContain("Pick your business time zone");
+    expect(own).not.toContain("Kolkata");
+  });
   it("★THE AREAS FOOTER NAMES THE ZONE AS THE PICKER DOES, and with no business zone says to pick one (a link), never 'India time'", () => {
     const withZone = renderToStaticMarkup(<AreasCard areas={answer()} failed={false} onRetry={noop} canEdit={false} busyAreas={new Set()} onTell={noop} />);
     expect(withZone).toContain("Kolkata");

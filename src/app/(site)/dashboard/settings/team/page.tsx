@@ -56,6 +56,9 @@ export default function TeamPage() {
   const [membersFailed, setMembersFailed] = useState(false);
   const [areasFailed, setAreasFailed] = useState(false);
   const [invitesFailed, setInvitesFailed] = useState(false);
+  // ★DATES ARE THE BUSINESS'S, never the browser's: the invitations' "invited" and "expires" are written in the zone the Areas card names (the api's zone in force). Until the areas have loaded it is the person's own setting.
+  const businessZone = areas?.timeZoneInForce ?? areas?.timeZone ?? undefined;
+  const formatInZone = (d: string) => formatDate(d, { day: "numeric", month: "short", year: "numeric", ...(businessZone ? { timeZone: businessZone } : {}) });
   // people with a save in flight (a Set, so two quick saves on different people do not clear each other) and a counter so a slow older read never overwrites a newer one
   const [busyUsers, setBusyUsers] = useState<ReadonlySet<string>>(new Set());
   const loadSeq = useRef(0);
@@ -100,17 +103,29 @@ export default function TeamPage() {
     const seq = ++loadSeq.current;
     const [m, a, i] = await Promise.allSettled([getTeamMembers(), getTeamAreas(), isAdmin ? getPendingInvites() : Promise.resolve({ invites: [] as PendingInvite[] })]);
     if (seq !== loadSeq.current) return seq; // a newer read started meanwhile: its answer is the one to show
-    // ★THE APPLY STEP CANNOT STRAND A WAITER: whatever throws while the answer is put on screen, the read still counts as shown and the people waiting for it are let go
+    // ★AN ANSWER IS FOR THE ORGANIZATION IT WAS ASKED IN: one that lands after the switcher moved on (or after the last organization was left) is dropped, never shown under another one's name. Nobody waits on it: the newer read (or the null-org release) frees them.
+    if (orgNow.current !== orgId) return seq;
+    // ★THE APPLY STEP CANNOT STRAND A WAITER, AND ONE SECTION CANNOT TAKE THE OTHERS WITH IT: each section is put on screen in its own try; a section that cannot be shown is a section that failed (said so, never left on the old list as if it were fresh), and the read still counts as shown
+    const apply = (section: () => void, failed: (v: boolean) => void) => {
+      try {
+        section();
+      } catch {
+        failed(true);
+      }
+    };
     try {
-      if (m.status === "fulfilled") setMembers(m.value.members.map((x) => (pendingAreas.current.has(busyKey(orgId, x.userId)) ? { ...x, areas: pendingAreas.current.get(busyKey(orgId, x.userId)) } : x)));
-      setMembersFailed(m.status === "rejected");
-      if (a.status === "fulfilled") setAreas({ ...a.value, areas: a.value.areas.map((r) => (pendingTell.current.has(busyKey(orgId, r.area)) ? { ...r, tell: pendingTell.current.get(busyKey(orgId, r.area)) } : r)) });
-      setAreasFailed(a.status === "rejected");
-      if (i.status === "fulfilled") setInvites(i.value.invites);
-      setInvitesFailed(i.status === "rejected");
-    } catch {
-      // an answer that cannot be put on screen is a read that failed: say so, never leave the page on the old list as if it were fresh
-      setMembersFailed(true);
+      apply(() => {
+        if (m.status === "fulfilled") setMembers(m.value.members.map((x) => (pendingAreas.current.has(busyKey(orgId, x.userId)) ? { ...x, areas: pendingAreas.current.get(busyKey(orgId, x.userId)) } : x)));
+        setMembersFailed(m.status === "rejected");
+      }, setMembersFailed);
+      apply(() => {
+        if (a.status === "fulfilled") setAreas({ ...a.value, areas: a.value.areas.map((r) => (pendingTell.current.has(busyKey(orgId, r.area)) ? { ...r, tell: pendingTell.current.get(busyKey(orgId, r.area)) } : r)) });
+        setAreasFailed(a.status === "rejected");
+      }, setAreasFailed);
+      apply(() => {
+        if (i.status === "fulfilled") setInvites(i.value.invites);
+        setInvitesFailed(i.status === "rejected");
+      }, setInvitesFailed);
     } finally {
       shownSeq.current = Math.max(shownSeq.current, seq);
       settle();
@@ -155,6 +170,8 @@ export default function TeamPage() {
       setInvitesFailed(false);
       // no organization any more (a sign-out, the last one left): nothing will ever be read, so nobody may keep waiting for a read to be shown
       if (!orgId) {
+        // ★a read still out for the organization just left must not be shown now (it would put the old people back on a page that has none): its number is no longer the newest
+        loadSeq.current++;
         const waiting = waiters.current;
         waiters.current = [];
         for (const w of waiting) w.resolve();
@@ -177,6 +194,11 @@ export default function TeamPage() {
   // ★a change of areas, role or telling also changes what Needs you shows each person (their queues), so it is read again too (one invalidation: both keys)
   const refreshShared = () => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === CONTROL_PLANE_MEMBERS_KEY || q.queryKey[0] === needsYouKey(undefined)[0] });
 
+  /** The read after a save, and the shared lists after it, off the save's path: nothing waits on it. */
+  const refreshInBackground = (startedIn: string | null) => {
+    void followUp(startedIn).finally(() => void refreshShared());
+  };
+
   const run = async (userId: string, what: string, act: () => Promise<unknown>, done?: string, undo?: () => void, settleFirst?: () => void) => {
     const startedIn = orgId;
     const mark = busyKey(startedIn, userId);
@@ -189,9 +211,9 @@ export default function TeamPage() {
       say(startedIn, "error", failure(err, `Could not ${what}. Try again in a moment.`));
     } finally {
       settleFirst?.();
-      // busy until the save's OWN read (or a newer one) has been shown, so a discarded read can never leave the old answer on screen
-      await followUp(startedIn);
-      void refreshShared();
+      // ★BUSY ENDS WHEN THE WRITE IS ANSWERED, NOT WHEN THE READ AFTER IT IS SHOWN (review round 12: a slow or hung read kept a saved person disabled). The read starts NOW, in the background: starting it takes the newest number at once, so a read that was out before the write is discarded
+      // and cannot put the old answer back, and the choice already on screen (the pending overlay, then the answer) keeps the screen right until it lands.
+      void refreshInBackground(startedIn);
       // another organization is on screen: the switch already cleared this one's entries, and the same key there is not ours to clear
       if (orgNow.current === startedIn) {
         setBusyUsers((cur) => {
@@ -252,8 +274,8 @@ export default function TeamPage() {
       say(startedIn, "error", failure(err, "Could not save that. Try again in a moment."));
     } finally {
       pendingTell.current.delete(key);
-      await followUp(startedIn);
-      void refreshShared();
+      // busy ends when the write is answered; the read that shows the api's answer runs in the background (see `run`)
+      refreshInBackground(startedIn);
       if (orgNow.current === startedIn) {
         setBusyAreas((cur) => {
           const next = new Set(cur);
@@ -269,7 +291,8 @@ export default function TeamPage() {
     try {
       const res = await inviteTeamMember(email, role, picked);
       say(startedIn, "success", `Invitation sent to ${email}, with ${linkWords(res.expiresAt)}.`);
-      await followUp(startedIn);
+      // ★the form resets on the POST's success; the list catches up in the background
+      refreshInBackground(startedIn);
       return true;
     } catch (err) {
       say(startedIn, "error", failure(err, "Could not send the invitation. Try again in a moment."));
@@ -284,7 +307,7 @@ export default function TeamPage() {
     try {
       const res = await resendInvite(email);
       say(startedIn, "success", `Invitation sent again to ${email}, with ${linkWords(res.expiresAt)}.`);
-      await followUp(startedIn);
+      refreshInBackground(startedIn);
     } catch (err) {
       say(startedIn, "error", failure(err, "Could not send the invitation again."));
     } finally {
@@ -303,7 +326,7 @@ export default function TeamPage() {
     try {
       await revokeInvite(email);
       say(startedIn, "success", "Invitation revoked");
-      await followUp(startedIn);
+      refreshInBackground(startedIn);
     } catch (err) {
       say(startedIn, "error", failure(err, "Could not revoke the invitation."));
     }
@@ -358,7 +381,7 @@ export default function TeamPage() {
         <>
           <AreasCard areas={areas} failed={areasFailed} onRetry={() => void load()} canEdit={isAdmin} busyAreas={inThisOrg(busyAreas) as ReadonlySet<MemberArea>} onTell={onTell} />
 
-          {isAdmin ? <InviteCard key={orgId} invites={invites} invitesFailed={invitesFailed} onRetry={() => void load()} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={inThisOrg(resending)} formatDate={formatDate} emailId={emailId} /> : null}
+          {isAdmin ? <InviteCard key={orgId} invites={invites} invitesFailed={invitesFailed} onRetry={() => void load()} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={inThisOrg(resending)} formatDate={formatInZone} emailId={emailId} /> : null}
         </>
       )}
     </PageShell>

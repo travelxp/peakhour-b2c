@@ -202,6 +202,33 @@ describe("Settings: inbox emails", () => {
       membersRead.value = {};
     }
   });
+  it("★A CO-OWNER FOLLOWS THEIR AREAS, THE ORG OWNER HEARS EVERYTHING (as the api's pickPeople): the same role \"owner\", told apart by isOwner", () => {
+    try {
+      membersRead.value = { data: [{ userId: "u1", areas: ["sales"], isOwner: false }, { userId: "u2", areas: ["support"] }] };
+      const co = renderToStaticMarkup(<InboxAlertsCard role="owner" />);
+      expect(co).toContain("These switches reach you");
+      expect(co).toContain("a new lead arrives");
+      membersRead.value = { data: [{ userId: "u1", areas: ["sales"], isOwner: true }, { userId: "u2", areas: ["support"] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="owner" />)).toContain("All of these switches reach you");
+    } finally {
+      membersRead.value = {};
+    }
+  });
+  it("★AN OWNER OR ADMIN WHOSE MEMBER READ FAILED IS TOLD SO WITH A RETRY, not shown the plain note", () => {
+    membersRead.value = { isError: true };
+    try {
+      for (const role of ["owner", "admin"]) {
+        const html = renderToStaticMarkup(<InboxAlertsCard role={role} />);
+        expect(html).toContain("Couldn&#x27;t read who is told about each queue");
+        expect(html).toContain("Retry");
+        expect(html).not.toContain("These emails go to owners and admins");
+      }
+      membersRead.value = { isError: true, data: [{ userId: "u1", areas: [] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="admin" />)).not.toContain("Couldn&#x27;t read who is told");
+    } finally {
+      membersRead.value = {};
+    }
+  });
   it("★A MEMBER LIST THAT COULD NOT BE READ SAYS SO, but a refetch that fails while a list is already held does not hide the switches behind a warning", () => {
     membersRead.value = { isError: true };
     try {

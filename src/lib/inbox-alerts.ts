@@ -34,9 +34,10 @@ export const INBOX_ALERTS_AREA_NOTE = "We email you when a conversation is assig
  * ★ONCE AREAS ARE IN USE, Settings > Team decides who is told about each kind of alert, so an owner's or admin's four switches are not all live: only the kinds that reach them do (the org owner and anyone in the Owner area, or an admin who holds no area, hear every queue; an admin who holds only Support or Sales hears that queue). Pure.
  * `inUse` is whether any member holds an area. Returns the keys of the switches that reach this person.
  */
-export function reachingAlerts(role: string | null | undefined, areas: readonly string[], inUse: boolean): InboxAlertKey[] {
+export function reachingAlerts(role: string | null | undefined, areas: readonly string[], inUse: boolean, isOwner = false): InboxAlertKey[] {
   const all = alertsForRole(role, areas).map((a) => a.key);
-  if (!canSeeInboxAlerts(role) || !inUse || role === "owner" || areas.length === 0 || areas.includes("owner")) return all;
+  // ★`isOwner` (the ORG owner), not `role === "owner"`: the api (`pickPeople`) puts only the org owner in the Owner area for good. A co-owner (role "owner") with areas follows THEM, like an admin; with none, they are in the Owner area's fallback and hear everything.
+  if (!canSeeInboxAlerts(role) || !inUse || isOwner || areas.length === 0 || areas.includes("owner")) return all;
   return alertsForRole("editor", areas).map((a) => a.key);
 }
 

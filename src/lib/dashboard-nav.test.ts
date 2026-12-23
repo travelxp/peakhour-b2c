@@ -392,6 +392,23 @@ describe("which pillar is active, the crumb, and the counts", () => {
     expect(navBadgeCount("content", { ...needs, contentWaiting: null, alsoWaiting: { inbox: null, leads: null, comments: null } })).toBeNull();
   });
 
+  it("★A QUEUE THIS PERSON DOES NOT LOOK AFTER SHOWS NO BADGE and its count is left out of the Content sum (Settings > Team)", () => {
+    const needs = { byPillar: { content: [1] }, alsoWaiting: { inbox: 4, leads: 3, comments: 5 }, alsoWaitingAtLeast: { inbox: true as const, leads: true as const, comments: true as const }, contentWaiting: 22 };
+    const hide = (...q: Array<"inbox" | "leads" | "comments">) => ({ ...needs, alsoWaitingHidden: q });
+    expect(navBadgeCount("inbox", hide("inbox"))).toBeNull();
+    expect(navBadgeCount("leads", hide("leads"))).toBeNull();
+    expect(navBadgeCount("content-comments", hide("comments"))).toBeNull();
+    expect(navBadgeCount("content", hide("comments"))).toBe(22); // not 27: the hidden comments are not summed
+    expect(navBadgeAtLeast("content", hide("comments"))).toBe(false);
+    expect(navBadgeAtLeast("content-comments", hide("comments"))).toBe(false);
+    expect(navBadgeAtLeast("inbox", hide("inbox"))).toBe(false);
+    expect(navBadgeAtLeast("leads", hide("leads"))).toBe(false);
+    // the queues a person holds still show
+    expect(navBadgeCount("inbox", hide("leads"))).toBe(4);
+    expect(navBadgeCount("leads", hide("inbox"))).toBe(3);
+    expect(navBadgeCount("content", hide("inbox"))).toBe(27);
+    expect(navBadgeCount("inbox", needs)).toBe(4);
+  });
   it("counts: never a 0 and never a guess", () => {
     const needs = {
       byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [1], commerce: [1] },

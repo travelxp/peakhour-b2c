@@ -344,7 +344,10 @@ export function crumbFor(pathname: string, groups: NavGroup[]): string[] {
  * How many a badge counts, from the merged "Needs you" read. `null` means nothing to show (zero or unreadable): a badge is
  * never "0" and never a guess. Pillar counts: Content = drafts and fixes plus comments (queue), Inbox and Leads = their queues.
  */
-export type NavBadgeNeeds = { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; needsOkHidden?: true; contentWaiting?: number | null; contentWaitingAtLeast?: boolean; alsoWaitingAtLeast?: { inbox?: true; leads?: true; comments?: true }; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null } };
+export type NavBadgeNeeds = { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; needsOkHidden?: true; contentWaiting?: number | null; contentWaitingAtLeast?: boolean; alsoWaitingAtLeast?: { inbox?: true; leads?: true; comments?: true }; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null };
+  /** ★Queues this person does not look after (Settings > Team: `useNeedsYou().alsoWaitingHidden`): their badges are null and their counts are left out of a sum, so a hidden queue's number never shows in the sidebar. */
+  alsoWaitingHidden?: ReadonlyArray<string>;
+};
 
 export function navBadgeCount(
   key: NavBadgeKey,
@@ -352,21 +355,22 @@ export function navBadgeCount(
 ): number | null {
   const n = (v: number | null | undefined) => (v && v > 0 ? v : null);
   const len = (p: string) => needs.byPillar[p]?.length ?? 0;
+  const hidden = (q: "inbox" | "leads" | "comments") => needs.alsoWaitingHidden?.includes(q) === true;
   switch (key) {
     case "inbox":
-      return n(needs.alsoWaiting.inbox);
+      return hidden("inbox") ? null : n(needs.alsoWaiting.inbox);
     case "leads":
-      return n(needs.alsoWaiting.leads);
+      return hidden("leads") ? null : n(needs.alsoWaiting.leads);
     case "content": {
       // ★a person outside Content has its decisions hidden BY THE API, which sums only the fixes left (count by count, "50+" when capped) into this one number; the nav never counts rows itself
       // The api's ONE content count (the queue plus fixes and other decisions) and the comments. Unreadable (null): no badge, never a number made of the part we have.
-      return needs.contentWaiting == null ? null : n(needs.contentWaiting + (needs.alsoWaiting.comments ?? 0));
+      return needs.contentWaiting == null ? null : n(needs.contentWaiting + (hidden("comments") ? 0 : needs.alsoWaiting.comments ?? 0));
     }
     case "content-needs-ok":
       // the page's own list length (one count, read from one list). Hidden or without it there is no honest count of drafts: no badge, never a row count.
       return needs.needsOkHidden ? null : n(needs.needsOkCount);
     case "content-comments":
-      return n(needs.alsoWaiting.comments);
+      return hidden("comments") ? null : n(needs.alsoWaiting.comments);
     case "studio":
       return n(len("studio"));
     case "growth":
@@ -379,15 +383,16 @@ export function navBadgeCount(
 
 /** True when the number `navBadgeCount` gave is a floor (a source stopped at its cap): the badge reads "50+", never the capped number as if exact. */
 export function navBadgeAtLeast(key: NavBadgeKey, needs: NavBadgeNeeds): boolean {
+  const hidden = (q: "inbox" | "leads" | "comments") => needs.alsoWaitingHidden?.includes(q) === true;
   switch (key) {
     case "inbox":
-      return needs.alsoWaitingAtLeast?.inbox === true;
+      return !hidden("inbox") && needs.alsoWaitingAtLeast?.inbox === true;
     case "leads":
-      return needs.alsoWaitingAtLeast?.leads === true;
+      return !hidden("leads") && needs.alsoWaitingAtLeast?.leads === true;
     case "content":
-      return needs.contentWaitingAtLeast === true || needs.alsoWaitingAtLeast?.comments === true;
+      return needs.contentWaitingAtLeast === true || (!hidden("comments") && needs.alsoWaitingAtLeast?.comments === true);
     case "content-comments":
-      return needs.alsoWaitingAtLeast?.comments === true;
+      return !hidden("comments") && needs.alsoWaitingAtLeast?.comments === true;
     default:
       return false;
   }

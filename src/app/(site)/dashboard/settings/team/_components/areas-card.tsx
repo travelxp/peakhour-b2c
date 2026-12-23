@@ -19,9 +19,6 @@ export interface AreasCardProps {
   onTell: (area: MemberArea, tell: AreaTell) => void;
 }
 
-// what the api's sweep keeps a business with no time zone on (peakhour-api notifications/held-alerts.ts FALLBACK_ZONE): the footer names the zone really in force
-const SUMMARY_FALLBACK_ZONE = "Asia/Kolkata";
-
 const TELL_CHOICES = [
   { value: "now", label: "Told at once" },
   { value: "daily", label: "Daily summary" },
@@ -46,6 +43,9 @@ function Covers({ row }: { row: TeamAreaRow }) {
 
 /** Settings > Team, Areas: who sees and is told about each queue, and how each area is told (at once, or one daily summary at a time in the business time zone). Owner and Admin change how. */
 export function AreasCard({ areas, failed, onRetry, canEdit, busyAreas, onTell }: AreasCardProps) {
+  // ★THE ZONE IN FORCE comes from the api (`timeZoneInForce`: the business's own, or the fallback the sweep really uses); the page keeps no copy of the fallback. `zoneIsFallback` says the hint to pick a zone applies.
+  const inForce = areas?.timeZoneInForce ?? areas?.timeZone ?? null;
+  const isFallback = areas ? (areas.zoneIsFallback ?? !areas.timeZone) : false;
   return (
     <Card>
       <CardHeader className="flex-row items-baseline justify-between gap-3 pb-3">
@@ -92,8 +92,8 @@ export function AreasCard({ areas, failed, onRetry, canEdit, busyAreas, onTell }
               ))}
             </ul>
             <p className="mt-3 text-xs text-muted-foreground">
-              {AREAS_FALLBACK_LINE} Times are in {zoneLabel(areas.timeZone ?? SUMMARY_FALLBACK_ZONE)}.
-              {areas.timeZone ? null : areas.timeZoneUnreadable ? (
+              {AREAS_FALLBACK_LINE} {inForce ? <>Times are in {zoneLabel(inForce)}.</> : "Times are in the business time zone."}
+              {!isFallback ? null : areas.timeZoneUnreadable ? (
                 <> We could not read your business time zone, so this stands in for it. <button type="button" className="underline underline-offset-2" onClick={onRetry}>Try again</button></>
               ) : (
                 <> No business time zone is set yet, so this stands in for it. <Link href="/dashboard/settings" className="underline underline-offset-2">Pick your business time zone in Settings › General</Link>.</>

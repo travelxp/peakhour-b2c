@@ -343,8 +343,12 @@ export interface TeamAreaRow {
 export interface TeamAreasAnswer {
   areas: TeamAreaRow[];
   owner: { userId: string; name: string } | null;
-  /** The business time zone a daily summary keeps; null when the business has none (India time then). */
+  /** The business time zone, null when the business has none or it cannot be read. See `timeZoneInForce` for the clock a daily summary really keeps. */
   timeZone: string | null;
+  /** ★The zone a daily summary is really sent in: the business's own, or India time when it has none (the api's fallback). The page names THIS one and never guesses. */
+  timeZoneInForce?: string;
+  /** True when `timeZoneInForce` is the fallback because the business has no readable zone. */
+  zoneIsFallback?: boolean;
   /** The business zone could not be read (a failed read or a name the runtime does not know): said so, with a retry, never "no zone set". */
   timeZoneUnreadable?: true;
   defaultDailyAt: string;

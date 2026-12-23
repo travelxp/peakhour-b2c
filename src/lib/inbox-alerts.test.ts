@@ -57,7 +57,11 @@ describe("the inbox alert switches", () => {
 
 describe("which switches reach an owner or admin once areas are in use", () => {
   it("the owner, the Owner area and an admin with no area hear everything; an admin with one area hears that queue (and assigned); with no area in use every switch is live", () => {
-    expect(reachingAlerts("owner", ["support"], true)).toHaveLength(4);
+    expect(reachingAlerts("owner", ["support"], true, true)).toHaveLength(4); // the org owner
+    // ★a CO-OWNER (role "owner", not the org owner) follows their areas, as the api's pickPeople does; with none they are in the Owner area's fallback
+    expect([...reachingAlerts("owner", ["sales"], true, false)].sort()).toEqual(["assigned", "newLead"]);
+    expect(reachingAlerts("owner", [], true, false)).toHaveLength(4);
+    expect(reachingAlerts("owner", ["owner"], true, false)).toHaveLength(4);
     expect(reachingAlerts("admin", [], true)).toHaveLength(4);
     expect(reachingAlerts("admin", ["owner"], true)).toHaveLength(4);
     expect([...reachingAlerts("admin", ["sales"], true)].sort()).toEqual(["assigned", "newLead"]);
