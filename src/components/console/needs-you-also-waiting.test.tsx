@@ -10,7 +10,7 @@ describe("AlsoWaitingLine hides queues this person does not look after", () => {
     expect(html).not.toContain("?");
     expect(html).not.toContain("Inbox");
     expect(html).not.toContain("Leads");
-    expect(html).toContain("Comments 4");
+    expect(html).toContain("X mentions 4");
   });
   it("an unreadable queue that is NOT hidden still reads ?", () => {
     const html = renderToStaticMarkup(<AlsoWaitingLine alsoWaiting={{ ...counts, leads: null } as never} />);
