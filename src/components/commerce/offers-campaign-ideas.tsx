@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -36,8 +37,17 @@ export function makePromoHref(title: string): string {
 }
 
 /** Campaign ideas: written by Peakhour. "Make a promo" opens a WhatsApp promo message in Promo messages with the idea as its name; "Plan a campaign" opens Growth for ads. Not now is a safety action, so an editor may press it. */
-export function CampaignIdeas({ ideas }: { ideas: Recommendation[] }) {
+export function CampaignIdeas({ ideas, focusId = null }: { ideas: Recommendation[]; focusId?: string | null }) {
   const { canAct } = useCommerceAccess();
+  // the idea a link names (`?item=`): marked, and scrolled to once
+  const scrolledTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusId || scrolledTo.current === focusId) return;
+    const el = document.querySelector<HTMLElement>(`[data-idea-id="${focusId.replace(/[^0-9A-Za-z_-]/g, "")}"]`);
+    if (!el) return;
+    scrolledTo.current = focusId;
+    el.scrollIntoView?.({ block: "center" });
+  }, [focusId, ideas]);
   const dismiss = useDismissOfferIdea();
   const { formatNumber } = useLocale();
   if (ideas.length === 0) return <EmptyState title={NO_CAMPAIGN_TITLE} text={NO_CAMPAIGN_TEXT} />;
@@ -46,7 +56,7 @@ export function CampaignIdeas({ ideas }: { ideas: Recommendation[] }) {
       {ideas.map((i) => {
         const busy = dismiss.isPending && dismiss.variables?.id === i.id;
         return (
-          <li key={i.id} className="flex flex-wrap items-center gap-2.5 border-t py-2.5 text-sm first:border-t-0">
+          <li key={i.id} data-idea-id={i.id} aria-current={focusId === i.id ? "true" : undefined} className={`flex flex-wrap items-center gap-2.5 border-t py-2.5 text-sm first:border-t-0${focusId === i.id ? " rounded-md ring-2 ring-primary/40" : ""}`}>
             <span className="flex min-w-48 flex-1 flex-col gap-px">
               <b>{i.title}</b>
               {(i.reasonSummary || i.subtitle) && <span className="text-micro text-muted-foreground">{i.reasonSummary || i.subtitle}</span>}
