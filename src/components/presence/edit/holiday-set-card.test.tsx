@@ -26,8 +26,7 @@ describe("the holiday set card points to Settings > Autonomy for Send by itself"
     st.can = true;
     st.waiting = { data: [], isPending: false, isError: false, refetch() {} };
     const h = html();
-    expect(h).toContain("/dashboard/settings/autonomy");
-    expect(h).toContain("is for owners and admins only");
+    expect(h).toContain("Send by itself is set in Settings › Autonomy and is for owners and admins only.");
   });
 });
 

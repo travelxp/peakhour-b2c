@@ -141,9 +141,13 @@ const TIMES: Record<number, string> = { 1: "once", 2: "twice" };
  * "You answered a similar delivery review twice this month. Open them to keep this reply consistent. Free." (prototype, Presence > Reviews), or nothing.
  * The topic is the api's own word for what the reviews share (never typed here); the count is the api's.
  */
-export function similarLine(similar: QueueReview["similar"]): string | null {
+const LATE = /\b(late|later|delay(s|ed)?|took (too )?long|days? (late|to arrive)|slow)\b/i;
+
+export function similarLine(similar: QueueReview["similar"], ownText?: string): string | null {
   if (!similar || similar.count < 1) return null;
-  const topic = similar.topic.trim();
+  // the drawn "late-delivery" is said only when the topic is delivery AND this review itself speaks of lateness; otherwise the api's own topic word
+  const raw = similar.topic.trim();
+  const topic = raw === "delivery" && ownText && LATE.test(ownText) ? "late-delivery" : raw;
   const times = TIMES[similar.count] ?? `${similar.count} times`;
   return `You answered a similar${topic ? ` ${topic}` : ""} review ${times} this month.`;
 }

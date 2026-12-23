@@ -72,7 +72,7 @@ export function HolidaySetCard({ listingId }: { listingId: string | undefined })
         ))}
       </fieldset>
       {!canSet ? <p className="text-xs text-muted-foreground">Only an owner or admin can change this.</p> : null}
-      <p className="text-xs text-muted-foreground">Send by itself is also set in <Link className="underline" href="/dashboard/settings/autonomy">Settings › Autonomy</Link> and is for owners and admins only.</p>
+      <p className="text-xs text-muted-foreground">Ask me first · Send by itself. Send by itself is set in Settings › Autonomy and is for owners and admins only.</p>
       {set.setMode.isError ? <p role="alert" className="text-sm text-destructive">{errorWords(set.setMode.error)}</p> : null}
 
       {canSet && mode !== "off" ? (

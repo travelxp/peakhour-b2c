@@ -60,6 +60,13 @@ describe("lines", () => {
     expect(similarLine({ topic: "packaging", count: 4, ids: [] })).toBe("You answered a similar packaging review 4 times this month.");
     expect(similarLine({ topic: " ", count: 2, ids: [] })).toBe("You answered a similar review twice this month.");
   });
+  it("says late-delivery only for a delivery topic whose own review speaks of lateness", () => {
+    const sim = { topic: "delivery", count: 2, ids: [] };
+    expect(similarLine(sim, "Delivery took 9 days, so late")).toBe("You answered a similar late-delivery review twice this month.");
+    expect(similarLine(sim, "The courier was lovely")).toBe("You answered a similar delivery review twice this month.");
+    expect(similarLine({ ...sim, topic: "packaging" }, "so late")).toBe("You answered a similar packaging review twice this month.");
+    expect(similarLine(sim)).toBe("You answered a similar delivery review twice this month.");
+  });
   it("Show the N says the count it can open, and nothing when the api sent no ids", () => {
     expect(similarShowLabel({ topic: "delivery", count: 2, ids: ["a", "b"] })).toEqual({ label: "Show the 2", ids: ["a", "b"] });
     expect(similarShowLabel({ topic: "delivery", count: 9, ids: ["a", "b", "c", "d", "e"] })?.label).toBe("Show the latest 5");

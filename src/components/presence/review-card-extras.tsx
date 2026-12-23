@@ -18,7 +18,7 @@ import { autoReplyView, heldWords, shownPeaks, similarLine, similarShowLabel, su
 /** The place, what Peakhour noticed (complaint, order, sensitive), the shared Support status and the "similar" line. */
 export function ReviewBadges({ item }: { item: QueueReview }) {
   const pills = triagePills(item);
-  const similar = similarLine(item.similar);
+  const similar = similarLine(item.similar, item.body);
   return (
     <div className="mt-1.5 flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-1.5 text-micro text-muted-foreground">
