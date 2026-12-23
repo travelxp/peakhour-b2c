@@ -16,7 +16,7 @@ import {
   type VendorTerm,
 } from "@/lib/api/commerce-console";
 import type { AssistantWhere } from "@/lib/assistant-where";
-import { useRefreshKnowledge } from "@/hooks/use-knowledge-base";
+import { useRefreshKnowledge } from "@/hooks/use-refresh-knowledge";
 
 /**
  * Hooks over the Commerce Console's phase-3 endpoints (adapter: `@/lib/api/commerce-console`). Each read is keyed by org, business and the active store,
