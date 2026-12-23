@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupByPlan } from "./campaign-plan-group";
+import { groupByPlan, isListNarrowed } from "./campaign-plan-group";
 import { draftPlan, type CampaignPlan, type PlanChannelResult } from "@/lib/api/campaign-plan";
 import type { CampaignRow } from "./growth-console";
 
@@ -49,5 +49,24 @@ describe("groupByPlan", () => {
     const b = plan("p2", "start_failed", [{ channel: "meta", state: "rolled_back", platformCampaignId: "m1" }]);
     const { groups } = groupByPlan([row("meta", "m1", 1)], [a, b]);
     expect(groups.map((g) => g.plan.id)).toEqual(["p1"]);
+  });
+});
+
+describe("isListNarrowed (round 11)", () => {
+  const none = { filter: "all", search: "", more: {}, account: "", onDefaultWindow: true };
+  it("is false by default, and for a search of only spaces", () => {
+    expect(isListNarrowed(none)).toBe(false);
+    expect(isListNarrowed({ ...none, search: "   " })).toBe(false);
+  });
+  it.each([
+    ["a platform chip", { filter: "meta" }],
+    ["the Running chip", { filter: "running" }],
+    ["a search", { search: "hampers" }],
+    ["a More status", { more: { status: "paused" } }],
+    ["a More goal", { more: { goal: "orders" } }],
+    ["an ad account", { account: "act_1" }],
+    ["a window other than the default", { onDefaultWindow: false }],
+  ])("★%s narrows the list", (_label, over) => {
+    expect(isListNarrowed({ ...none, ...over })).toBe(true);
   });
 });

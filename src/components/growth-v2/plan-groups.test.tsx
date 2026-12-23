@@ -34,6 +34,20 @@ describe("Campaigns grouped under their plan", () => {
     expect(early).toContain("Starting");
     expect(early).not.toContain("Taking longer");
   });
+  it("★round 11: a retry plan with a made Meta channel is not said to have made nothing; under a filter its header-only group is not drawn at all", () => {
+    const retry: CampaignPlan = { ...base, id: "p7", name: "Retry plan", status: "starting", start: { at: "2026-12-22T10:00:00Z", outcome: "in_progress", channels: [{ channel: "meta", state: "started", platformCampaignId: "m7" }, { channel: "google", state: "refused" }] } };
+    // the Running filter (or a search) left no rows: the plan's campaign is only filtered out
+    expect(groupByPlan([], [retry], { listEmptyStarting: false }).groups).toEqual([]);
+    // nothing narrows the list, yet the campaign is not in it yet: the words do not say nothing was made
+    const listed = renderToStaticMarkup(<PlanGroups groups={groupByPlan([], [retry]).groups} data={data} now={0} />);
+    expect(listed).toContain("Retry plan");
+    expect(listed).toContain("Its campaigns are not in this list yet");
+    expect(listed).not.toContain("No campaign is made yet");
+    // a fresh Start with no channel made says so
+    const fresh: CampaignPlan = { ...base, id: "p8", name: "Fresh plan", status: "starting", start: { at: "2026-12-22T10:00:00Z", outcome: "in_progress", channels: [] } };
+    const none = renderToStaticMarkup(<PlanGroups groups={groupByPlan([], [fresh]).groups} data={data} now={0} />);
+    expect(none).toContain("No campaign is made yet");
+  });
   it("★RG-P-01 a TikTok campaign joins its plan group and the table instead of crashing the page", () => {
     const plan: CampaignPlan = { ...base, id: "p2", name: "TikTok plan", status: "started", start: { at: "x", outcome: "all_started", channels: [{ channel: "tiktok", state: "started", campaignId: "t1" }] } };
     const { groups, rest } = groupByPlan([row("tiktok", "t1", 20)], [plan]);

@@ -23,7 +23,23 @@ function idsOf(c: PlanChannelResult): string[] {
 
 export const rowKey = (row: Pick<CampaignRow, "platform" | "id">): string => `${PLATFORM_PANEL[row.platform]}:${row.id}`;
 
-export function groupByPlan(rows: readonly CampaignRow[], plans: readonly CampaignPlan[]): { groups: PlanGroup[]; rest: CampaignRow[] } {
+/**
+ * ★DOES ANYTHING NARROW THE CAMPAIGNS LIST? (round 11) A platform chip or Running, a search, a More-filter (status or goal), an ad account, or a window other than the default. While it does, a starting plan's
+ * header-only group is not drawn: its campaigns may only be filtered out, and an empty group would say nothing is made.
+ */
+export function isListNarrowed(f: { filter: string; search: string; more: { status?: unknown; goal?: unknown }; account: string; onDefaultWindow: boolean }): boolean {
+  return f.filter !== "all" || f.search.trim() !== "" || !!f.more.status || !!f.more.goal || f.account !== "" || !f.onDefaultWindow;
+}
+
+/** A channel result that made a campaign on the platform (it may still be paused, or need rolling back by hand): the plan has something made. */
+const MADE_STATES: ReadonlySet<string> = new Set(["started", "created_paused", "rollback_failed"]);
+export const hasMadeChannel = (plan: Pick<CampaignPlan, "start">): boolean => (plan.start?.channels ?? []).some((c) => MADE_STATES.has(c.state));
+
+/**
+ * `listEmptyStarting` (default true): a `starting` plan with no campaign rows is listed as a header-only group. The screen passes false while a filter, a search or a window narrows the list: an
+ * empty group there would say nothing is made when its campaigns are only filtered out (round 11).
+ */
+export function groupByPlan(rows: readonly CampaignRow[], plans: readonly CampaignPlan[], opts: { listEmptyStarting?: boolean } = {}): { groups: PlanGroup[]; rest: CampaignRow[] } {
   // A row is found by Peakhour's row id or by the platform's own campaign id, whichever Start recorded.
   const byKey = new Map<string, CampaignRow>();
   for (const r of rows) {
@@ -52,7 +68,7 @@ export function groupByPlan(rows: readonly CampaignRow[], plans: readonly Campai
       items.push({ channel, row, result: plan.start.channels.find((c) => c.channel === channel) ?? { channel, state: "created_paused", campaignId: row.id } });
     }
     // ★A `starting` plan with no campaign rows yet is still listed, as a header-only group (round 11): a fresh Start is always visible, never missing until its first channel answers.
-    if (items.length === 0 && plan.status !== "starting") continue;
+    if (items.length === 0 && !(plan.status === "starting" && opts.listEmptyStarting !== false)) continue;
     const spends = items.map((i) => i.row.spend);
     const values = spends.map(figureValue);
     const currencies = new Set(spends.map((s) => moneyCurrency(s)));

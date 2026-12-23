@@ -46,7 +46,7 @@ import {
 } from "@/lib/growth-console";
 import type { CampaignGoalKey } from "@/lib/api/growth-v2";
 import { usePlanDrafts, useStartedPlans } from "@/components/growth-campaign/use-plan-drafts";
-import { groupByPlan, type PlanGroup } from "@/lib/campaign-plan-group";
+import { groupByPlan, hasMadeChannel, isListNarrowed, type PlanGroup } from "@/lib/campaign-plan-group";
 import { channelStateWord } from "@/lib/api/campaign-plan";
 import { startedPill } from "@/components/growth-campaign/started-screen";
 import { BilledInLabel } from "./billed-in-label";
@@ -110,8 +110,10 @@ export function CampaignsScreen() {
   // ★A FAILED READ OVERRIDES THE CACHED NUMBER on this page: the strip shows no number, not the last one another visit published.
   const anyReadFailed = q.isError || drafts.isError || meta.failed || outside.failed;
   const started = useStartedPlans();
+  // ★A FILTER, A SEARCH, A MORE-FILTER, AN AD ACCOUNT OR A NON-DEFAULT WINDOW NARROWS THE LIST (round 11): a starting plan's campaigns may only be filtered out, so its header-only group is not drawn then.
+  const narrowed = isListNarrowed({ filter, search, more, account, onDefaultWindow });
   // Campaigns a plan made sit together under the plan; the table keeps every other campaign.
-  const { groups, rest: shown } = useMemo(() => groupByPlan(filtered, started.plans), [filtered, started.plans]);
+  const { groups, rest: shown } = useMemo(() => groupByPlan(filtered, started.plans, { listEmptyStarting: !narrowed }), [filtered, started.plans, narrowed]);
   // The chip counts follow the More filters and the ad account too, so a number is what the chip would list (search is not applied: it is the box above the table).
   const chips = useMemo(() => {
     const platforms = (Object.keys(PLATFORM_APPS) as Array<keyof typeof PLATFORM_APPS>).filter((p) => rows.some((c) => (c.waiting ? c.waiting.channels.includes(p) : c.platform === p)));
@@ -192,7 +194,7 @@ export function CampaignsScreen() {
 
 /**
  * Campaigns started from a plan, grouped under the plan (phase 4, G8): its name, whether it is fully started, and one line per channel campaign with its own status and spend.
- * A plan with no campaign in the list is not shown. Spend is summed only when every campaign reports it in one currency.
+ * A plan with no campaign in the list is not shown, EXCEPT a `starting` plan while nothing narrows the list: it is a header-only group so a fresh Start is always listed ("No campaign is made yet" when no channel is made, "Its campaigns are not in this list yet" when one is). Spend is summed only when every campaign reports it in one currency.
  */
 export function PlanGroups({ groups, data, now }: { groups: PlanGroup[]; data: ChannelsResponse; /** the server's time (`useStartedPlans().clock`) */ now: number }) {
   if (groups.length === 0) return null;
@@ -206,7 +208,7 @@ export function PlanGroups({ groups, data, now }: { groups: PlanGroup[]; data: C
             <header className="flex flex-wrap items-center gap-2 px-4 py-2.5">
               <h2 className="font-display text-[0.9375rem] font-semibold">{g.plan.name}</h2>
               <StatusPill tone={pill.tone}>{pill.word}</StatusPill>
-              <span className="text-sm text-muted-foreground">{g.items.length === 0 ? "No campaign is made yet" : `${g.items.length} ${g.items.length === 1 ? "campaign" : "campaigns"} from one plan`}{g.spend ? ` · ${formatMoney(g.spend.value, g.spend.currency || planCurrency)} ad spend` : ""}</span>
+              <span className="text-sm text-muted-foreground">{g.items.length === 0 ? (hasMadeChannel(g.plan) ? "Its campaigns are not in this list yet" : "No campaign is made yet") : `${g.items.length} ${g.items.length === 1 ? "campaign" : "campaigns"} from one plan`}{g.spend ? ` · ${formatMoney(g.spend.value, g.spend.currency || planCurrency)} ad spend` : ""}</span>
               <Link className="ml-auto text-sm text-state-info-on-tint hover:underline" href={`${CAMPAIGNS_ROUTE}/${encodeURIComponent(g.plan.id)}/started`}>What Start did</Link>
             </header>
             {g.items.length > 0 && <ul className="divide-y border-t">
