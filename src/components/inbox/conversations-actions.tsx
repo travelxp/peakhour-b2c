@@ -8,7 +8,7 @@ import { useNeedsYou } from "@/hooks/use-needs-you";
 /** The header's right side: how many conversations are open right now (every open one, not the assistant's own "left to confirm" list; a count only once it is known) and the way to Support results. */
 export function ConversationsActions() {
   const needs = useNeedsYou();
-  const n = needs.alsoWaiting.inbox;
+  const n = needs.alsoWaitingHidden.includes("inbox") ? null : needs.alsoWaiting.inbox;
   return (
     <>
       {typeof n === "number" && n > 0 && <StatusPill tone="high">{n} open {n === 1 ? "conversation" : "conversations"}</StatusPill>}

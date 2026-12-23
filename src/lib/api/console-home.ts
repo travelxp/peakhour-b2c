@@ -54,12 +54,16 @@ export interface NeedsYouWire {
   alsoWaiting: AlsoWaitingWire;
   /** Rows on Content › Needs your OK (the queue's own total), when the api sends it. */
   needsOkCount?: number;
+  /** True when `needsOkCount` is absent because this person does not hold the Content area (not because it could not be read). */
+  needsOkHidden?: true;
   /** Everything in Content that waits on the merchant: the queue plus the fixes and other decision rows outside it. Null when the queue could not be read. */
   contentWaiting?: number | null;
   /** True when a source behind `contentWaiting` stopped at its cap: the badge reads "50+". */
   contentWaitingAtLeast?: true;
   alsoWaitingReasons: Partial<Record<keyof AlsoWaitingWire, string>>;
   alsoWaitingAtLeast: Partial<Record<keyof AlsoWaitingWire, true>>;
+  /** Queues this person does not look after (their count is null on purpose, not unreadable). */
+  alsoWaitingHidden?: Array<keyof AlsoWaitingWire>;
   sources: { summary: boolean; attention: boolean; needsOk: boolean; presence?: boolean };
   generatedAt: string;
 }

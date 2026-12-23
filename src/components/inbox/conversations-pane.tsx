@@ -48,6 +48,7 @@ import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState } from "@/components/console/page-states";
 import { ConversationList, ListShortcutHint, useListShortcuts } from "@/components/inbox/conversation-list";
 import { useNeedsYou } from "@/hooks/use-needs-you";
+import { needsYouChipCount, needsYouTabCount } from "@/lib/inbox-chip-count";
 import { useDeleteNote, useDeskTags, useDeskTeam, usePresence, useSetPriority, useThreadNotes, useChatAssistant, useTeamTimeZone } from "@/hooks/use-inbox-desk";
 import {
   ASSIGNEE_FILTERS,
@@ -327,7 +328,9 @@ export function ConversationsPane({
   //  them has loaded (a search narrows the list, so it is not a count). Never a 0 for "not read".
   const chipCountKey = chipOfFilters(status, assignee);
   const complete = listState === "ready" && !pagesRemain && !q && channel === "all" && !deskFiltered && topic === null;
-  const chipCount: number | null = chipCountKey === "needs_you" && typeof needs.alsoWaiting.inbox === "number" ? needs.alsoWaiting.inbox : complete ? rows.length : null;
+  // ★a person who does not look after Support has the Inbox queue HIDDEN: no count of it, whatever the answer still carries
+  const inboxHidden = needs.alsoWaitingHidden.includes("inbox");
+  const chipCount = needsYouChipCount({ chipKey: chipCountKey, hidden: inboxHidden, alsoInbox: needs.alsoWaiting.inbox, complete, rowCount: rows.length });
 
   // ── the unread dot: kept in this browser ──────────────────────────────────────────────────────────────────────────────
   const marksKey = readMarksKey(user?._id, business?._id);
@@ -1033,7 +1036,7 @@ export function ConversationsPane({
           <div role="group" aria-label="Which conversations" className="flex gap-0.5 border-b px-1.5">
             {CONVERSATION_TABS.map((t) => {
               // ★THE TEAM'S COUNT ONLY WHEN THE LIST IS THE TEAM'S: with a channel, assignee, tag or priority filter on, it would name rows the list does not show
-              const count = t.key === "needs_you" && channel === "all" && !deskFiltered && topic === null ? (chipCountKey === "needs_you" && chipCount !== null ? chipCount : needs.alsoWaiting.inbox) : null;
+              const count = t.key === "needs_you" && channel === "all" && !deskFiltered && topic === null ? needsYouTabCount({ chipKey: chipCountKey, chipCount, hidden: inboxHidden, alsoInbox: needs.alsoWaiting.inbox }) : null;
               return (
                 <button
                   key={t.key}
