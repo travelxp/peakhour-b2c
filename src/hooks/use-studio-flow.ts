@@ -172,7 +172,14 @@ export function useProductImages(enabled = true) {
 // ── Mutations ─────────────────────────────────────────────────────────────────────────────────────────────
 
 export function useCreateBrief() {
-  return useMutation({ mutationFn: (body: BriefBody) => studioApi.createBrief(body) });
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: BriefBody) => studioApi.createBrief(body),
+    // a brief made for a plan changes that plan's "Made in Studio" list: it is read again, so the way back shows it
+    onSuccess: (_data, body) => {
+      if (body.planId) void qc.invalidateQueries({ queryKey: ["plan-creatives"] });
+    },
+  });
 }
 
 export function usePatchBrief(id: string | undefined) {

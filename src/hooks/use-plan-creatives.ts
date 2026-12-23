@@ -17,9 +17,11 @@ export function usePlanCreatives(planId: string) {
   return useQuery({
     // org AND business in the key: another business's plan never shares a cache entry
     queryKey: ["plan-creatives", org?._id ?? null, business?._id ?? null, planId],
-    queryFn: () => api.get<{ items: PlanCreative[] }>(`/v1/creative/for-plan/${encodeURIComponent(planId)}`),
+    queryFn: () => api.get<{ items: PlanCreative[]; total?: number }>(`/v1/creative/for-plan/${encodeURIComponent(planId)}`),
     enabled: isAuthenticated && !!org?._id && !!business?._id,
     staleTime: 15_000,
+    // coming back from Studio (a new client navigation) always asks again
+    refetchOnMount: "always",
     retry: false,
   });
 }

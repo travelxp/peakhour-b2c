@@ -132,6 +132,8 @@ export function BriefScreen({
   const savedId = embedded ? null : params.get("c");
   /** `?plan=<id>` (a Growth plan's "Make 2 more versions"): the plan this is made for, stored on the brief when it is created, and the way back. */
   const planParam = embedded ? null : params.get("plan");
+  // ★checked ONCE: the body and the way back both use it (an id that is not an id is neither sent nor linked)
+  const planId = planParam && /^[a-f0-9]{24}$/i.test(planParam) ? planParam : null;
 
   const availability = useStudioAvailability();
   const { proTools } = useStudioPrefs();
@@ -314,7 +316,7 @@ export function BriefScreen({
   const saysSomething = form.productIds.length > 0 || (words ? form.line.trim() : form.scene.trim()) !== "";
   const body: BriefBody = {
     kind: form.kind,
-    ...(planParam && /^[a-f0-9]{24}$/i.test(planParam) ? { planId: planParam } : {}),
+    ...(planId ? { planId } : {}),
     ...(planIdea ? { ideaId: planIdea.id, ideaKind: PLAN_IDEA_KIND } : idea ? { ideaId: idea.id, ideaKind: idea.kind } : {}),
     productIds: form.productIds,
     line: form.line.trim(),
@@ -561,8 +563,9 @@ export function BriefScreen({
   return (
     <>
       <div ref={rootRef}>
-      {planParam && /^[a-f0-9]{24}$/i.test(planParam) ? (
-        <p className="mb-2 text-sm"><Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(planParam)}`}>Back to the plan</Link></p>
+      {planId ? (
+        // the plan editor that is mounted: /growth/campaigns/new/plan?draft=<planId>
+        <p className="mb-2 text-sm"><Link className="underline" href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(planId)}`}>Back to the plan</Link></p>
       ) : null}
       <BriefView
         status={status}

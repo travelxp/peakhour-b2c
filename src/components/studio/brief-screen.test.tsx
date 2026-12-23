@@ -382,7 +382,7 @@ describe("A5-18: a plan's Make 2 more versions", () => {
     searchStr = `plan=${PLAN}`;
     patch.mockResolvedValue({ brief: {}, warnings: [] });
     await render({ free: false });
-    expect(host.querySelector(`a[href="/dashboard/growth/campaigns/${PLAN}"]`)?.textContent).toBe("Back to the plan");
+    expect(host.querySelector(`a[href="/dashboard/growth/campaigns/new/plan?draft=${PLAN}"]`)?.textContent).toBe("Back to the plan");
     await type("A tea garden at sunrise");
     await settle();
     expect(create.mock.calls[0]![0]).toMatchObject({ planId: PLAN });

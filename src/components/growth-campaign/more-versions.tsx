@@ -4,9 +4,14 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/providers/auth-provider";
 import { STUDIO_FEATURE } from "@/lib/dashboard-nav";
+import { STUDIO_PATHS } from "@/lib/studio-flow";
 import type { CampaignPlan } from "@/lib/api/campaign-plan";
-import { usePlanCreatives } from "@/hooks/use-plan-creatives";
+import { usePlanCreatives, type PlanCreative } from "@/hooks/use-plan-creatives";
 import { PlanRow } from "./ui-bits";
+
+/** A plan id as the api writes it. ★Checked in ONE place: the link, the row and the list all use it, so an id that is not an id is neither sent to Studio nor read from the api. */
+const PLAN_ID = /^[a-f0-9]{24}$/i;
+export const validPlanId = (id: string | undefined | null): string | null => (id && PLAN_ID.test(id) ? id : null);
 
 /** How many versions the button makes. */
 export const MORE_VERSIONS = 2;
@@ -15,7 +20,8 @@ export const MORE_VERSIONS = 2;
 export function moreVersionsHref(plan: Pick<CampaignPlan, "productIds"> & { id?: string }): string {
   const params = new URLSearchParams({ kind: "image", count: String(MORE_VERSIONS) });
   // the plan travels with the link: Studio stores it on what it makes and offers the way back
-  if (plan.id) params.set("plan", plan.id);
+  const planId = validPlanId(plan.id);
+  if (planId) params.set("plan", planId);
   const products = plan.productIds.slice(0, 3);
   if (products.length > 0) params.set("products", products.join(","));
   return `/dashboard/studio/new?${params.toString()}`;
@@ -29,6 +35,7 @@ export function MoreVersionsRow({ plan }: { plan: Pick<CampaignPlan, "productIds
   const { entitlements } = useAuth();
   if (!entitlements?.features?.includes(STUDIO_FEATURE)) return null;
   const href = moreVersionsHref(plan);
+  const planId = validPlanId(plan.id);
   return (
     <>
       <PlanRow
@@ -36,17 +43,32 @@ export function MoreVersionsRow({ plan }: { plan: Pick<CampaignPlan, "productIds
         note="Studio makes two more looks for the ad. You see its price there, in Peaks, before anything is charged."
         action={<Button asChild size="sm" variant="outline"><Link href={href}>Make {MORE_VERSIONS} more versions</Link></Button>}
       />
-      {plan.id ? <MadeForPlan planId={plan.id} /> : null}
+      {planId ? <MadeForPlan planId={planId} /> : null}
     </>
   );
 }
 
-/** What Studio made for this plan (read free): one line each, opening it in Studio. Nothing is shown while there is none, or while it loads; a failed read says so. */
+/** Where a made-for-plan creative opens: a brief that was never pressed, or whose previews failed, goes back to the plan screen (to continue); anything further along has its own page. */
+const openHref = (c: PlanCreative, planId: string): string =>
+  c.status === "brief" || c.status === "previews_failed"
+    ? `/dashboard/studio/new?c=${encodeURIComponent(c.id)}&plan=${encodeURIComponent(planId)}`
+    : STUDIO_PATHS.creative(c.id);
+
+/** The line beside a creative follows its status: what was made, not a count of zero. */
+export function madeLine(c: Pick<PlanCreative, "status" | "previewsReady">): string {
+  if (c.status === "brief") return "Nothing made yet";
+  if (c.status === "making_previews") return "Making...";
+  if (c.status === "previews_failed") return "Previews failed";
+  return c.previewsReady > 0 ? `${c.previewsReady} ${c.previewsReady === 1 ? "preview" : "previews"} ready` : "Finished";
+}
+
+/** What Studio made for this plan (read free): one line each, opening it in Studio. Nothing is shown while there is none, or while it loads; a failed read says so. The api sends the newest 20 and the total, so "and N more" is true. */
 function MadeForPlan({ planId }: { planId: string }) {
   const q = usePlanCreatives(planId);
   if (q.isError) return <PlanRow note="What Studio made for this plan could not be read just now." action={<Button size="sm" variant="outline" onClick={() => void q.refetch()}>Try again</Button>} />;
   const items = q.data?.items ?? [];
   if (items.length === 0) return null;
+  const more = Math.max(0, (q.data?.total ?? items.length) - items.length);
   return (
     <PlanRow
       title="Made in Studio for this plan"
@@ -54,10 +76,11 @@ function MadeForPlan({ planId }: { planId: string }) {
         <ul className="flex flex-col gap-1">
           {items.map((c) => (
             <li key={c.id}>
-              <Link className="underline" href={`/dashboard/studio/new?c=${encodeURIComponent(c.id)}&plan=${encodeURIComponent(planId)}`}>{c.headline || "Untitled"}</Link>
-              <span className="text-muted-foreground"> · {c.previewsReady} {c.previewsReady === 1 ? "preview" : "previews"} ready</span>
+              <Link className="underline" href={openHref(c, planId)}>{c.headline || "Untitled"}</Link>
+              <span className="text-muted-foreground"> · {madeLine(c)}</span>
             </li>
           ))}
+          {more > 0 ? <li className="text-muted-foreground">and {more} more</li> : null}
         </ul>
       }
     />
