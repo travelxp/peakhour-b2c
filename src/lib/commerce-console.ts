@@ -72,10 +72,15 @@ export function stockFilterOf(item: InventoryItem): Exclude<StockFilter, "all">[
 export type StockExtra = "any" | "selling" | "not_selling" | "not_counted";
 export const STOCK_EXTRAS: ReadonlyArray<{ key: StockExtra; label: string }> = [
   { key: "any", label: "Any" },
-  { key: "selling", label: `Sold in the last ${COMMERCE_WINDOW_DAYS} days` },
-  { key: "not_selling", label: `Not sold in the last ${COMMERCE_WINDOW_DAYS} days` },
+  { key: "selling", label: `Sold in the last ${COMMERCE_WINDOW_DAYS} days (paid orders)` },
+  { key: "not_selling", label: `Not sold in the last ${COMMERCE_WINDOW_DAYS} days (paid orders only)` },
   { key: "not_counted", label: "Stock not counted" },
 ];
+/** "Of 200 products, 1 sold in the last 30 days (paid orders only)": the context a "not sold" count needs, so 199 beside 3 paid orders does not read as an error. */
+export function soldSummary(items: readonly InventoryItem[]): string {
+  const sold = items.filter((i) => i.unitsSold > 0).length;
+  return `Of ${items.length} ${items.length === 1 ? "product" : "products"}, ${sold} sold in the last ${COMMERCE_WINDOW_DAYS} days (paid orders only).`;
+}
 export function matchesStockExtra(item: InventoryItem, extra: StockExtra): boolean {
   if (extra === "selling") return item.unitsSold > 0;
   if (extra === "not_selling") return item.unitsSold === 0;
