@@ -163,6 +163,18 @@ describe("LinkedInPageAdAccount", () => {
     for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(select()).not.toBeNull();
   });
+  it("a request that never reached the api (not an ApiError) also says it could not load, never nothing", async () => {
+    h.get.mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await mount();
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(container.textContent).toContain("Couldn't load this Page's ad account.");
+  });
 });
 
 describe("where it is mounted", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { metricsWords, formatSyncedInZone, syncWords, groupCount, needsPageChoice, offersReconnect, rowAction, rowDetail, rowName, rowStatus, type RowInput } from "./integrations-row";
+import { formatCheckedInZone, metricsWords, formatSyncedInZone, syncWords, groupCount, needsPageChoice, offersReconnect, rowAction, rowDetail, rowName, rowStatus, type RowInput } from "./integrations-row";
 
 const base: RowInput = { provider: "beehiiv", name: "Beehiiv", availability: "live", connected: false };
 const row = (o: Partial<RowInput>): RowInput => ({ ...base, ...o });
@@ -146,5 +146,17 @@ describe("metricsWords (A3-18)", () => {
     expect(metricsWords({ metrics: { x: { lastFailedAt: "bad" } } }, "x", "X", f)).toBe("Your X numbers did not update.");
     expect(metricsWords({ metrics: { x: { lastOkAt: "2026-12-12T00:00:00Z" } } }, "x", "X", f)).toBeNull();
     expect(metricsWords(undefined, "x", "X", f)).toBeNull();
+  });
+});
+
+describe("formatCheckedInZone (Google last-checked time, business zone)", () => {
+  const now = new Date("2026-12-22T19:00:00Z"); // 00:30 on 23 Dec in Asia/Kolkata, still 22 Dec in UTC
+  it("★'today' is the BUSINESS's day, not UTC's or the browser's", () => {
+    expect(formatCheckedInZone("2026-12-22T18:00:00Z", "Asia/Kolkata", now)).toBe("22 Dec, 23:30");
+    expect(formatCheckedInZone("2026-12-22T18:00:00Z", "UTC", now)).toBe("18:00 today");
+  });
+  it("24-hour time, and '' for a date it cannot read", () => {
+    expect(formatCheckedInZone("2026-12-22T19:00:00Z", "Asia/Kolkata", now)).toBe("00:30 today");
+    expect(formatCheckedInZone("not a date", "UTC", now)).toBe("");
   });
 });
