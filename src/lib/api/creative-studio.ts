@@ -24,6 +24,8 @@ export const PREVIEW_COUNTS: readonly PreviewCount[] = [2, 4, 6];
 
 /** The plan as the api keeps it. Photos pair to products by position. */
 export interface StudioBrief {
+  /** The Growth campaign plan it was made for (the api's `briefView`): the creative page's way back. Absent: not made for a plan. */
+  planId?: string;
   ideaId?: string;
   ideaKind?: string;
   productIds: string[];
@@ -56,6 +58,8 @@ export interface BriefBody {
   kind?: "image" | "words";
   ideaId?: string;
   ideaKind?: string;
+  /** The Growth campaign plan this was made for (`?plan=`). Create only: a patch never sends it. */
+  planId?: string;
   /** 0 to 3 products. The plan must still say something: a scene or a product (picture), a line or a product (words). */
   productIds: string[];
   line: string;
@@ -75,7 +79,7 @@ export interface BriefBody {
 }
 
 /** `platform: null` puts the choice back to none chosen; `use: null` and `referenceMediaId: null` take theirs away. */
-export type BriefPatch = Partial<Omit<BriefBody, "kind" | "platform" | "use" | "referenceMediaId">> & { platform?: string | null; use?: BriefUse | null; referenceMediaId?: string | null };
+export type BriefPatch = Partial<Omit<BriefBody, "kind" | "planId" | "platform" | "use" | "referenceMediaId">> & { platform?: string | null; use?: BriefUse | null; referenceMediaId?: string | null };
 
 export interface CreatedBrief {
   creativeId: string;

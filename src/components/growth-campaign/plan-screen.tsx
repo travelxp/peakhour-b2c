@@ -24,6 +24,8 @@ import { ActionButton } from "./sdk-controls";
 import { openAsk } from "@/lib/dashboard-events";
 import { BackLink, Steps } from "./ui-bits";
 import { usePlanContext } from "./use-plan-context";
+import { START_SLOW_LINE, startRunning, startStalled } from "@/lib/plan-started";
+import { useStartClock } from "./use-start-clock";
 import { usePlan, usePlanCover, usePlanFacts, usePlanForecast, usePlanPreflight, useProfitGuard, useSavePlan, useStartPlan } from "./use-plan-drafts";
 
 /** What the estimate depends on. The forecast reads the SAVED plan, so it is asked again after a save that changed any of these. */
@@ -60,6 +62,7 @@ function changedLine(conflicts: string[]): string {
 export function PlanScreen() {
   const draftId = useSearchParams()?.get("draft") ?? "";
   const q = usePlan(draftId);
+  const clock = useStartClock(q.data, q.dataUpdatedAt);
   if (q.isPending) return <PageShell width="wide"><h1 className="sr-only">Campaign plan</h1><LoadingState shape="form" label="Loading the plan" /></PageShell>;
   if (q.isError && !(q.error instanceof ApiError && q.error.status === 404)) {
     return (
@@ -79,11 +82,12 @@ export function PlanScreen() {
       </PageShell>
     );
   }
-  if (q.data.status === "started" || q.data.status === "starting") {
+  // ★A START THAT IS STILL RUNNING locks the plan like a started one: its status is `starting` (the api writes the status and the in_progress record in the SAME claim), so the editor is never opened under it
+  if (q.data.status === "started" || startRunning(q.data)) {
     return (
       <PageShell width="narrow">
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
-        <PageHeader title={q.data.name} description="This plan has been started, so it can no longer be changed here." />
+        <PageHeader title={q.data.name} description={startStalled(q.data, clock) ? START_SLOW_LINE : "This plan has been started, so it can no longer be changed here."} />
         <Button asChild><Link href={`/dashboard/growth/campaigns/${encodeURIComponent(q.data.id)}/started`}>See what was created</Link></Button>
       </PageShell>
     );
