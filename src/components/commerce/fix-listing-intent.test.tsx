@@ -32,7 +32,7 @@ describe("Fix listing landed on from an Ask button (?fix=)", () => {
   it("asks for the price once and says what it is, but writes nothing", () => {
     act(() => root.render(<FixListing productId="src1" intent="details" />));
     expect(h.quote).toHaveBeenCalledTimes(1);
-    expect(h.quote.mock.calls[0]![0]).toBe("src1");
+    expect(h.quote.mock.calls[0]![0]).toEqual({ ref: "src1", parts: ["details"] });
     expect(container.textContent).toContain("Fix description with AI");
     // the paid step is never started by landing
     expect(h.draft).not.toHaveBeenCalled();

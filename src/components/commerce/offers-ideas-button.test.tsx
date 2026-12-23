@@ -109,6 +109,16 @@ describe("Get campaign ideas", () => {
     expect(container.textContent).toContain("2 campaign ideas written");
   });
 
+  it("the notice cannot set the header's width: capped, shrinkable, and breaks an unbroken token (the header's actions track is shrink-0)", () => {
+    show();
+    act(() => btn("Get campaign ideas")!.click());
+    act(() => [...document.body.querySelectorAll("button")].filter((b) => b.textContent === "Get campaign ideas").pop()!.click());
+    const opts = h.ideas.mutate.mock.calls[0]![1] as { onSuccess: (a: unknown) => void };
+    act(() => opts.onSuccess({ created: 0, reason: "nothing_new", message: "Everything Peakhour found is already waiting for you or was answered recently. ".repeat(4) }));
+    const cls = container.querySelector('[data-slot="ideas-notice"]')!.className;
+    for (const c of ["max-w-sm", "min-w-0", "wrap-break-word"]) expect(cls).toContain(c);
+  });
+
   it("nothing found does not move the tab and is not a problem", () => {
     show();
     act(() => btn("Get campaign ideas")!.click());
