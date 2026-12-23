@@ -202,7 +202,7 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date, zon
   };
 }
 
-export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel, ideaId }: { seedText: string; /** The Plan idea this post is written for (`?idea=`): the draft is tied to it, and an idea with a draft opens that draft. */ ideaId?: string | null; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; /** Rewrites the address in ONE step: `keepDrafts` leaves `?drafts=1` on it (a delete from the list leaves the batch but not the list). */ onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null }): Session {
+export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel, ideaId }: { seedText: string; /** The content idea this post is written for (`?idea=`, from the Strategist): the draft is tied to it, and an idea with a draft opens that draft. */ ideaId?: string | null; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; /** Rewrites the address in ONE step: `keepDrafts` leaves `?drafts=1` on it (a delete from the list leaves the batch but not the list). */ onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
   // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
   const clock = useTeamClock();

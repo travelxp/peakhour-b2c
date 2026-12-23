@@ -19,7 +19,7 @@ import { toast } from "sonner";
 /**
  * Content > Create: write the post once, repurpose it for other channels (each priced first), and schedule or publish each version at its own time.
  * `?text=` seeds the box (a Plan idea or a Studio idea passes its words), `?label=` names where it came from, `?photo=` is a Drive file's public link to attach (Drive's "Use in a post"), `?batch=` opens a saved draft, `?draft=` a draft that has no Create batch (see `DraftLink`), `?drafts=1` the Drafts list.
- * `?idea=<id>` (Plan's Write it) ties the draft to that idea: one open draft per idea, so an idea that has one opens it.
+ * `?idea=<id>` (the Strategist's "Use it elsewhere" > Make a post from it) ties the draft to that content idea: one open draft per idea, so an idea that has one opens it. Plan's Write it rows are Studio ideas and carry no `idea=`.
  * `?channel=<key>` (a channel page's New post or Reuse) starts with that channel as the original's channel. TikTok has its own step, which opens over Create: `?channel=tiktok`
  * for a new post, `?item=<id>` for the choices of a saved one (see `TikTokStep`).
  */
@@ -48,7 +48,7 @@ function Create() {
   const photoParam = params?.get("photo") ?? null;
   const photo = photoParam && /^https:\/\//i.test(photoParam) ? photoParam : null;
   const channel = params?.get("channel") ?? null;
-  // `?idea=<id>`: the Plan idea this post is written for. An idea with a draft opens THAT draft (one open draft per idea); with none, the page starts as usual and the draft, once saved, is tied to the idea.
+  // `?idea=<id>`: the content idea this post is written for (from the Strategist, not Plan). An idea with a draft opens THAT draft (one open draft per idea); with none, the page starts as usual and the draft, once saved, is tied to the idea.
   const ideaParam = params?.get("idea") ?? null;
   const ideaId = ideaParam && /^[0-9a-f]{24}$/i.test(ideaParam) ? ideaParam : null;
   // `?drafts=1` opens the Drafts list (the Needs your OK "Your drafts" tile links there)
@@ -62,23 +62,39 @@ function Create() {
   };
   const item = params?.get("item") ?? null;
   const { business } = useAuth();
-  // ★the business is part of the key: an idea's draft read for one business is never shown for another
-  const existing = useQuery({ queryKey: ["content-create-idea-draft", business?._id ?? null, ideaId], enabled: !!ideaId && !batch && !draftParam, staleTime: 0, retry: false, queryFn: () => contentCreate.forIdea(ideaId!) });
-  const existingId = existing.data?.id ?? null;
+  const gate = !!ideaId && !batch && !draftParam;
+  // ★THE LOOKUP IS READ ONCE, WHEN THE PAGE OPENS: `gcTime: 0` (no cached answer of an earlier visit is ever used), `isFetchedAfterMount` (only an answer fetched after THIS mount counts), no refetch on focus or reconnect.
+  // A later change (another tab made a draft meanwhile) is the create's own `existing` answer, which saves the typed words as a separate draft: a refetch never unmounts a workspace that is showing.
+  const existing = useQuery({ queryKey: ["content-create-idea-draft", business?._id ?? null, ideaId], enabled: gate, gcTime: 0, staleTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, queryFn: () => contentCreate.forIdea(ideaId!) });
+  type Looked = { idea: string; id: string | null; failed: boolean; conflict: string | null };
+  const lookedOf = (r: { data?: { id: string | null } | undefined; error: unknown; isError: boolean }, idea: string): Looked => {
+    const conflict = r.error instanceof ApiError && r.error.status === 409 ? r.error.message : null;
+    return { idea, id: r.isError ? null : (r.data?.id ?? null), failed: r.isError && !conflict, conflict };
+  };
+  const [first, setFirst] = useState<Looked | null>(null);
+  useEffect(() => {
+    if (!gate || !ideaId || !existing.isFetchedAfterMount || existing.isFetching || first?.idea === ideaId) return;
+    if (existing.isSuccess || existing.isError) setFirst(lookedOf(existing, ideaId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lookedOf reads only its arguments
+  }, [gate, ideaId, existing.isFetchedAfterMount, existing.isFetching, existing.isSuccess, existing.isError, first]);
+  // the FIRST answer for THIS idea decides; any later one is ignored
+  const mine = first && first.idea === ideaId ? first : null;
+  const existingId = mine?.id ?? null;
   const openedFor = useRef<string | null>(null);
-  // ★A lookup that FAILED (not the 409 above, which has its own sentence) is not "no draft": the page says so and offers a retry, so a second draft is never made on a guess
-  const lookupFailed = existing.isError && !(existing.error instanceof ApiError && existing.error.status === 409);
-  // ★held while the idea is being looked up (and for the render before its draft's address lands), so the box is never typed into and saved as a second draft
-  const lookingUp = !!ideaId && !batch && !draftParam && (existing.isLoading || !!existingId);
-  // ★THE IDEA'S DRAFT IS SOMEONE ELSE'S (409 "<Name> is writing this idea."): the api's own sentence, once, in the page's usual toast. The page stays as it is (no draft is opened, none is made).
+  // ★A lookup that FAILED (not the 409 below, which has its own sentence) is not "no draft": the page says so and offers a retry, so a second draft is never made on a guess. Same gate as `lookingUp`.
+  const lookupFailed = gate && !!mine?.failed;
+  // ★held until the first answer is in (and while the found draft's address lands), so the box is never typed into and saved as a second draft; once the workspace shows, nothing here unmounts it
+  const lookingUp = gate && (!mine || !!existingId);
+  // ★THE IDEA'S DRAFT IS SOMEONE ELSE'S (409 "<Name> is writing this idea."): the api's own sentence, once, in the page's usual toast, and the page opens UNTIED (no `ideaId` to the workspace), so the words typed here
+  // save as a draft of their own: nothing is thrown away and nothing is written into theirs.
+  const conflict = mine?.conflict ?? null;
   const told = useRef<string | null>(null);
   useEffect(() => {
-    const err = existing.error;
-    if (err instanceof ApiError && err.status === 409 && told.current !== ideaId) {
+    if (conflict && told.current !== ideaId) {
       told.current = ideaId;
-      toast.error(err.message);
+      toast.error(conflict);
     }
-  }, [existing.error, ideaId]);
+  }, [conflict, ideaId]);
   useEffect(() => {
     // the idea already has an open draft: open it (once per idea), replacing the seed, never a second draft
     if (existingId && !batch && openedFor.current !== existingId) {
@@ -104,6 +120,7 @@ function Create() {
       next.delete("idea");
       next.delete("text");
       next.delete("label");
+      next.delete("photo");
     }
     // opening or leaving a draft leaves the list
     if (!opts?.keepDrafts) next.delete("drafts");
@@ -134,11 +151,11 @@ function Create() {
           onGo={(href) => router.replace(href)}
         />
       ) : lookupFailed ? (
-        <ErrorState what="this idea's draft" reason="Peakhour could not check whether this idea already has a draft, so nothing was started." onRetry={() => void existing.refetch()} />
+        <ErrorState what="this idea's draft" reason="Peakhour could not check whether this idea already has a draft, so nothing was started." onRetry={() => void existing.refetch().then((r) => { if (ideaId) setFirst(lookedOf(r, ideaId)); })} />
       ) : lookingUp ? (
         <LoadingState shape="list" label="Opening your draft" />
       ) : (
-        <CreateWorkspace seedText={text} seedPhoto={photo} seedLabel={label} batchParam={batch} onBatch={onBatch} channel={channel} ideaId={ideaId} draftsOpen={draftsOpen} onDrafts={setDrafts} />
+        <CreateWorkspace seedText={text} seedPhoto={photo} seedLabel={label} batchParam={batch} onBatch={onBatch} channel={channel} ideaId={conflict ? null : ideaId} draftsOpen={draftsOpen} onDrafts={setDrafts} />
       )}
       <TikTokStep channel={channel} item={item} onItem={(id) => setTikTok(id ? { item: id } : {})} onNew={() => setTikTok({ channel: "tiktok" })} />
       <p className="text-sm text-muted-foreground">

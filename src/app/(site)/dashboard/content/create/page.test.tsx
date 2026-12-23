@@ -44,7 +44,7 @@ let qc: QueryClient;
 beforeEach(() => { qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); h.forIdea.mockReset(); h.toastError.mockReset(); h.replace.mockClear(); h.ideaId = undefined; });
 
 describe("Create page address", () => {
-  it("adds and removes only `batch`, leaving `text` and `label` as they were", async () => {
+  it("adds `batch` and keeps the seed; leaving the draft takes `batch` and the seed (`text`, `label`) off together", async () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);
@@ -153,19 +153,21 @@ describe("Create with ?idea= (Plan's Write it): one open draft per idea", () => 
     expect(h.ideaId).toBe(IDEA);
     act(() => root.unmount());
   });
-  it("★an idea whose open draft is someone else's (409) is told once, in their words; no draft opens", async () => {
+  it("★an idea whose open draft is someone else's (409) is told once, in their words; no draft opens, and the workspace mounts UNTIED (ideaId null) so the typed words save as a draft of their own", async () => {
     h.query = `text=Hello&idea=${IDEA}`;
     h.forIdea.mockRejectedValue(new ApiError("CONFLICT", "Priya Shah is writing this idea.", 409));
     const root = await render();
     expect(h.toastError).toHaveBeenCalledTimes(1);
     expect(h.toastError).toHaveBeenCalledWith("Priya Shah is writing this idea.");
     expect(h.replace).not.toHaveBeenCalled();
+    expect(h.ideaId).toBeNull();
     act(() => root.unmount());
   });
   it("★\"Write another post\" (leaving the idea's draft) drops the idea, its words and its label from the address", async () => {
-    h.query = `text=Hello&label=Idea&idea=${IDEA}&batch=bbbbbbbbbbbbbbbbbbbbbbbb`;
+    h.query = `text=Hello&label=Idea&photo=${encodeURIComponent("https://m.test/p.png")}&idea=${IDEA}&batch=bbbbbbbbbbbbbbbbbbbbbbbb`;
     const root = await render();
     h.onBatch!(null);
+    // the seed's photo goes with the rest: it is not the next post's
     expect(h.replace).toHaveBeenLastCalledWith("/dashboard/content/create", { scroll: false });
     act(() => root.unmount());
   });
@@ -179,6 +181,43 @@ describe("Create with ?idea= (Plan's Write it): one open draft per idea", () => 
     await act(async () => { (([...document.querySelectorAll("button")].find((b) => /try again/i.test(b.textContent ?? ""))) as HTMLButtonElement).click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(h.forIdea).toHaveBeenCalledTimes(2);
+    expect(h.ideaId).toBe(IDEA);
+    act(() => root.unmount());
+  });
+  it("★a REFETCH of the lookup never unmounts a workspace that is already showing (only the first answer after mount counts)", async () => {
+    h.query = `text=Hello&idea=${IDEA}`;
+    h.forIdea.mockResolvedValue({ id: null });
+    const root = await render();
+    expect(h.ideaId).toBe(IDEA);
+    h.forIdea.mockResolvedValue({ id: "cccccccccccccccccccccccc" });
+    await act(async () => { await qc.refetchQueries({ queryKey: ["content-create-idea-draft"] }); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(h.replace).not.toHaveBeenCalled();
+    expect(h.ideaId).toBe(IDEA);
+    act(() => root.unmount());
+  });
+  it("★a cached lookup of an earlier visit is never acted on: only an answer fetched after this mount counts", async () => {
+    h.query = `text=Hello&idea=${IDEA}`;
+    qc.setQueryData(["content-create-idea-draft", "biz1", IDEA], { id: "dddddddddddddddddddddddd" });
+    h.forIdea.mockResolvedValue({ id: null });
+    const root = await render();
+    expect(h.forIdea).toHaveBeenCalledTimes(1);
+    expect(h.replace).not.toHaveBeenCalledWith(expect.stringContaining("dddddddddddddddddddddddd"), expect.anything());
+    expect(h.ideaId).toBe(IDEA);
+    act(() => root.unmount());
+  });
+  it("★a failed lookup is shown as an error only while the page is waiting on an idea (the same gate as the hold): once a draft is in the address the error is gone", async () => {
+    h.query = `text=Hello&idea=${IDEA}`;
+    h.forIdea.mockRejectedValue(new ApiError("INTERNAL", "boom", 500));
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(document.body.textContent).toContain("Try again");
+    h.query = `text=Hello&idea=${IDEA}&batch=A`;
+    await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
+    expect(document.body.textContent).not.toContain("Try again");
     expect(h.ideaId).toBe(IDEA);
     act(() => root.unmount());
   });
