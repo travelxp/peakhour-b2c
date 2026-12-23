@@ -24,6 +24,7 @@ import {
 } from "@/lib/api/campaign-plan";
 import { useCreativeInsights } from "@/hooks/use-creative-insights";
 import { CUT_BACK_LINE, appName, audienceLine, metaAppsWords, recentBuyersNote, coverLine, landingStock, runsPastShipBy, stockTrouble, limitNotes, limitWords, listWords, productNames, shipByLine } from "@/lib/plan-facts";
+import { channelName } from "@/lib/channel-catalogue";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
 import { MetaPostRow } from "./meta-post-row";

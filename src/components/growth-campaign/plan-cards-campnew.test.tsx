@@ -301,7 +301,7 @@ describe("Ship-by, audience sizes, policy check and tagged links", () => {
     expect(nothing).not.toContain("Start has already run for this plan.");
     expect(switchLocked(html(plan))).toBe(false);
     // ★a start record that says it is still running locks the switch even when the plan's own status has not caught up
-    expect(switchLocked(html({ ...plan, status: "draft", start: { at: "x", outcome: "in_progress", channels: [] } }))).toBe(true);
+    expect(switchLocked(html({ ...plan, status: "starting", start: { at: "x", outcome: "in_progress", channels: [] } }))).toBe(true);
   });
   it("\u2605every Meta app counts as able to take a customer list (the exclusion is an ad-set field, so a Messenger-only plan is covered); a plan with no Meta app says nobody is left out", () => {
     const html = (p: unknown) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><WhoCard plan={p as never} update={() => {}} /></QueryClientProvider>);

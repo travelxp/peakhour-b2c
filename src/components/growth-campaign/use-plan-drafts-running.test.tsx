@@ -61,7 +61,8 @@ describe("B8/B9/B13: the page judges a Start on the SERVER's clock", () => {
     vi.setSystemTime(new Date("2026-12-22T10:00:00Z"));
     const spy = vi.spyOn(globalThis, "setTimeout");
     const p = plan("p", "starting", { at: "2026-12-22T10:00:00Z", deadline: "2027-06-22T10:00:00Z", outcome: "in_progress", channels: [] }, { serverNow: "2026-12-22T10:00:00Z" });
-    function Line() { const clock = useStartClock(p, Date.now()); return <p>{startedHeadline(p as never, clock)}</p>; }
+    const received = Date.now();
+    function Line() { const clock = useStartClock(p, received); return <p>{startedHeadline(p as never, clock)}</p>; }
     const el = document.createElement("div");
     root = createRoot(el);
     act(() => root!.render(<Line />));

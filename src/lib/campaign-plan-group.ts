@@ -33,7 +33,7 @@ export function groupByPlan(rows: readonly CampaignRow[], plans: readonly Campai
   const taken = new Set<string>();
   const groups: PlanGroup[] = [];
   for (const plan of plans) {
-    if (!plan.start || (plan.status !== "started" && plan.status !== "start_failed")) continue;
+    if (!plan.start || (plan.status !== "started" && plan.status !== "start_failed" && plan.status !== "starting")) continue;
     const items: PlanGroup["items"] = [];
     for (const result of plan.start.channels) {
       for (const id of idsOf(result)) {

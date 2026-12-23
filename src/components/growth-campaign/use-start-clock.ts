@@ -15,9 +15,10 @@ export const MAX_TIMER_MS = 2 ** 31 - 1;
 export function useServerClock(plans: ReadonlyArray<Pick<CampaignPlan, "serverNow" | "start" | "status">>, receivedAt: number): number {
   const [local, setLocal] = React.useState(() => Date.now());
   // the read arrived at `receivedAt`, so the local time is at least that
-  const localNow = Math.max(local, receivedAt);
+  const recv = Number.isFinite(receivedAt) ? receivedAt : 0;
+  const localNow = Math.max(local, recv);
   const first = plans.find((p) => p.serverNow);
-  const serverNow = first ? serverTime(first, receivedAt, localNow) : localNow;
+  const serverNow = first ? serverTime(first, recv, localNow) : localNow;
   const next = plans
     .filter(startRunning)
     .map(startDeadline)

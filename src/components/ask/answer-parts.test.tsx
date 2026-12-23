@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { installDomStubs, mount, click, byName, settle, type Mounted } from "./__tests__/dom";
 
 const h = vi.hoisted(() => ({ role: "admin" as string | null, get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), plan: null as unknown, send: vi.fn() }));
@@ -293,6 +295,29 @@ describe("progress", () => {
     m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } })));
     await settle(60);
     expect(m.container.textContent).toContain("Did not finish");
+  });
+  it("★round 9 (B11): a Start past the server's deadline is asked again every 30 seconds, not every 3: no read before 30 s, one at 30 s (fake timers)", async () => {
+    vi.useFakeTimers();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      h.get.mockReset().mockImplementation(async () => ({ plan: { ...plan, status: "starting", serverNow: "2026-12-22T10:40:00Z", start: { at: "2026-12-22T10:00:00Z", deadline: "2026-12-22T10:15:00Z", outcome: "in_progress", channels: [] } } }));
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => { root.render(<QueryClientProvider client={qc}>{draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } }))}</QueryClientProvider>); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      const reads = () => h.get.mock.calls.filter((c) => String(c[0]).startsWith("/v1/growth/plans/")).length;
+      const first = reads();
+      expect(first).toBeGreaterThan(0);
+      expect(container.textContent).toContain("Taking longer than usual");
+      await act(async () => { await vi.advanceTimersByTimeAsync(28_000); });
+      expect(reads()).toBe(first);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_500); });
+      expect(reads()).toBe(first + 1);
+    } finally {
+      act(() => root.unmount());
+      vi.useRealTimers();
+    }
   });
   it("a draft plan is Not started: no polling and no Stop", async () => {
     h.get.mockResolvedValue({ plan: { ...plan, status: "saved_paused" } });
