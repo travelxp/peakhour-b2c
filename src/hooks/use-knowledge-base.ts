@@ -1,11 +1,11 @@
 "use client";
 
-import { REQUESTS_KEY, SUGGESTIONS_KEY, useKbRequests, useKbSuggestions } from "@/hooks/use-kb-lists";
-import { INSIGHTS_KEY } from "@/hooks/use-insights";
+import { SUGGESTIONS_KEY, useKbRequests, useKbSuggestions } from "@/hooks/use-kb-lists";
 import { CREDITS_KEY } from "@/hooks/use-credits";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
+import { ENTRIES_KEY, FINDINGS_KEY, useRefreshKnowledge } from "@/hooks/use-refresh-knowledge";
 import {
   FINDINGS_ERRORS_MAX,
   FINDINGS_POLL_MS,
@@ -36,9 +36,8 @@ import { FINDINGS_PAGE, KB_LIST_LIMIT, type KbFinding, type KbEntry, type KbFind
 
 // The two list hooks live in their own small module so the Shopper assistant page can count them without this whole file.
 export { useKbRequests, useKbSuggestions };
+export { useRefreshKnowledge };
 
-const ENTRIES_KEY = "kb-entries";
-const FINDINGS_KEY = "kb-findings";
 
 export type EntryFilter = { source: "" | "owner" | "import" | "learned"; status: "active" | "expired" | "archived"; q: string };
 
@@ -68,22 +67,6 @@ export function useKbEntry(id: string | null) {
     enabled: isAuthenticated && !!org?._id && !!id,
     retry: false,
   });
-}
-
-/** Everything a knowledge change makes stale: entries, requests, suggestions, findings, Insights and the Shopper assistant's Left to confirm list. Every knowledge mutation (and the chat ones) refreshes this. */
-export function useRefreshKnowledge() {
-  const qc = useQueryClient();
-  return () => {
-    void qc.invalidateQueries({ queryKey: [ENTRIES_KEY] });
-    void qc.invalidateQueries({ queryKey: [REQUESTS_KEY] });
-    // an edit changes what the policy check says; an approval or a dismissal changes what is still suggested
-    void qc.invalidateQueries({ queryKey: [SUGGESTIONS_KEY] });
-    void qc.invalidateQueries({ queryKey: [FINDINGS_KEY] });
-    // an answered question changes what Insights says is still open
-    void qc.invalidateQueries({ queryKey: [INSIGHTS_KEY] });
-    // the Shopper assistant's "Left to confirm" list is made of the chats behind these requests
-    void qc.invalidateQueries({ queryKey: ["commerce-console", "left-to-confirm"] });
-  };
 }
 
 export function useCreateKbEntry() {
