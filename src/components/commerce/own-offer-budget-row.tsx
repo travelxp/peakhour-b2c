@@ -9,6 +9,7 @@ import { fmtNum } from "@/lib/number-format";
 
 export const OWN_BUDGET_TITLE = "Your own offer budget";
 export const OWN_BUDGET_HELP = "Your store has no paid orders in the last 30 days, so Peakhour has no margin to set an offer budget from. Set the most you are happy to give away in discounts.";
+export const OWN_BUDGET_HELP_NEUTRAL = "If your store has no paid orders in the last 30 days, Peakhour uses this as your offer budget.";
 export const OWN_BUDGET_OWNER_ONLY = "Only an owner or admin can change this.";
 export const OWN_BUDGET_BAD_AMOUNT = "Enter an amount of at least 1, or leave it empty to clear it.";
 export const OWN_BUDGET_NO_CURRENCY = "Your store's currency isn't known yet, so a budget can't be set.";
@@ -85,7 +86,7 @@ export function OwnOfferBudgetRow() {
   return (
     <div data-slot="own-offer-budget" className="flex flex-col gap-2 border-t pt-3">
       <h3 id="own-offer-budget-title" className="text-sm font-medium">{OWN_BUDGET_TITLE}</h3>
-      <p className="text-sm text-muted-foreground">{view.helpLine || OWN_BUDGET_HELP}</p>
+      <p className="text-sm text-muted-foreground">{view.inUse === true ? (view.helpLine || OWN_BUDGET_HELP) : OWN_BUDGET_HELP_NEUTRAL}</p>
       {unknownCurrency && <p className="text-sm text-muted-foreground">{OWN_BUDGET_NO_CURRENCY}</p>}
       {!unknownCurrency && mismatch && (
         <p className="text-sm text-muted-foreground">{`Your own offer budget is in ${saved!.currency}, but your store sells in ${code}. Set it again in ${code}.`}</p>

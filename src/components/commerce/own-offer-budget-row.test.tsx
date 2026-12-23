@@ -74,6 +74,8 @@ describe("Own offer budget row", () => {
     h.q = { data: { ...base, inUse: null } };
     show();
     expect(container.textContent).toContain("Couldn't check whether your store needs its own budget");
+    expect(container.textContent).toContain("If your store has no paid orders in the last 30 days, Peakhour uses this");
+    expect(container.textContent).not.toContain("Your store has no paid orders in the last 30 days, so");
     expect(container.querySelector("#own-offer-budget-input")).not.toBeNull();
   });
 
