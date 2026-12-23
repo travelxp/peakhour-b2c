@@ -172,6 +172,8 @@ export function conflictLine(i: ComposeConflictItem, endsOn?: (iso: string | nul
 /** The sentence for a refused call. The api's message is already the merchant's sentence; a few codes get a plainer lead. */
 export function composeFailure(e: unknown): string {
   if (e instanceof ApiError) {
+    // ★the charge could not be confirmed: said as it is, and never "nothing was charged" (it may have been). Trying again is free.
+    if (e.code === "CHARGE_UNCONFIRMED") return e.message || "We couldn't confirm the charge. Check again in a moment.";
     if (e.status === 429 && e.code === "CREDITS_EXHAUSTED") return "You have no Peaks left for this. Top up and try again.";
     // the api says who may do it ("Only an owner or admin can approve an offer."); never one fixed sentence for every 403
     if (e.status === 403) return e.message || "You do not have permission to do that.";

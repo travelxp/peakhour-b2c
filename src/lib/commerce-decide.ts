@@ -6,6 +6,7 @@
  */
 
 import { ApiError } from "@/lib/api";
+import { peaksWord } from "@/lib/activity";
 
 const LEVEL: Record<string, number> = { viewer: 10, editor: 20, admin: 30, owner: 40 };
 
@@ -38,7 +39,23 @@ export interface ApprovalToast {
  * (not an offer, or an offer its store type cannot create) changed nothing on the store, and the toast says so. ★A state this does not know
  * is read as "saved, not confirmed set up", never as a success.
  */
+/**
+ * ★The dashboard approve may settle an unpaid composer offer and say so: `charged: true` (with `peaks` when it knows). Said only when the api says it; absent, nothing is said about Peaks.
+ * The figure is the nearest 5, with no currency.
+ */
+export function chargedLine(answerOrDetails: unknown): string | undefined {
+  if (!isObj(answerOrDetails) || answerOrDetails.charged !== true) return undefined;
+  const peaks = answerOrDetails.peaks;
+  return typeof peaks === "number" && peaks > 0 ? `${peaksWord(peaks)} charged.` : "Peaks were charged.";
+}
+
 export function approvalToast(answer: unknown): ApprovalToast {
+  const t = approvalToastBase(answer);
+  const c = chargedLine(answer);
+  return c ? { ...t, description: [t.description, c].filter(Boolean).join(" ") } : t;
+}
+
+function approvalToastBase(answer: unknown): ApprovalToast {
   const offer = isObj(answer) && isObj(answer.offer) ? answer.offer : null;
   const state = offer && typeof offer.state === "string" ? offer.state : null;
   const message = offer && typeof offer.message === "string" && offer.message ? offer.message : undefined;
@@ -83,6 +100,17 @@ const UNKNOWN_REFUSAL = "This could not be approved, and nothing was changed.";
 export function approvalFailure(error: unknown): string {
   const RETRY = "Please try again.";
   if (!(error instanceof ApiError)) return RETRY;
+  // ★a refusal may also say the dashboard settled the composer's charge first
+  const charged = chargedLine(error.details);
+  const said = failureSentence(error, RETRY);
+  return charged ? `${said} ${charged}` : said;
+}
+
+function failureSentence(error: ApiError, RETRY: string): string {
+  // the offer or its charge could not be read: nothing was approved, and trying again is the fix
+  if (error.status === 503 && error.code === "TRY_AGAIN") return "We couldn't read this offer just now. Nothing was approved. Try again in a moment.";
+  // a composer press is still starting this offer
+  if (error.code === "APPROVAL_IN_PROGRESS") return "This offer is still being started from another press. Wait a moment, then check Offers › Running.";
   if (error.status >= 500 || error.code === "PARSE_ERROR" || error.status === 0) return RETRY;
   if (error.status === 429) return "Too many requests. Wait a minute, then try again.";
   if (error.code === "OFFER_NOT_READY" && error.message) return error.message;

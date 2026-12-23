@@ -1932,4 +1932,22 @@ describe("OfferComposer", () => {
     expect(btn("Approve to finish")).toBeDefined();
     expect(btn("Describe another offer")).toBeUndefined();
   });
+
+  it("SO6: CHARGE_UNCONFIRMED shows the api's sentence, keeps the key, and never says nothing was charged", async () => {
+    await openPreview();
+    const o = await approveOnce();
+    const key1 = lastCall(h.approve.mutate)[0] as { actionKey?: unknown };
+    for (const msg of ["We couldn't confirm the charge. Check again in a moment.", ""]) {
+      await act(() => (o as unknown as { onError: (e: unknown) => void }).onError(new ApiError("CHARGE_UNCONFIRMED", msg, 503)));
+      expect(container.textContent).toContain("We couldn't confirm the charge. Check again in a moment.");
+      expect(container.textContent!.toLowerCase()).not.toContain("nothing was charged");
+      expect(container.textContent!.toLowerCase()).not.toContain("nothing was saved");
+    }
+    // a 503 that is not TRY_AGAIN is a lost reply: the session is held and a press again is free if it went through
+    expect(btn("Approve offer")!.textContent).toContain("(free if your earlier press went through)");
+    await act(() => btn("Approve offer")!.click());
+    const c = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => c.click());
+    expect((lastCall(h.approve.mutate)[0] as { actionKey?: unknown }).actionKey).toBe(key1.actionKey);
+  });
 });
