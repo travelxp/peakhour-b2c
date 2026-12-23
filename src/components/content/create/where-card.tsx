@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CONNECT_A_CHANNEL } from "@/lib/content-nav";
 import { Button } from "@/components/ui/button";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { CREATE_ORDER, versionName } from "@/lib/content-create-versions";
@@ -68,7 +69,7 @@ export function WhereCard({ s, onAdd, onOpen }: { s: Session; onAdd: (channel: s
               </li>
             ))}
           </ul>
-          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" asChild><Link href="/dashboard/settings/integrations">Open Connected accounts</Link></Button>
+          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" asChild><Link href={CONNECT_A_CHANNEL}>Open Connected accounts</Link></Button>
         </div>
       )}
     </aside>

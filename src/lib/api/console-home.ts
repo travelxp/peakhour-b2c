@@ -60,7 +60,7 @@ export interface NeedsYouWire {
   contentWaitingAtLeast?: true;
   alsoWaitingReasons: Partial<Record<keyof AlsoWaitingWire, string>>;
   alsoWaitingAtLeast: Partial<Record<keyof AlsoWaitingWire, true>>;
-  sources: { summary: boolean; attention: boolean; needsOk: boolean };
+  sources: { summary: boolean; attention: boolean; needsOk: boolean; presence?: boolean };
   generatedAt: string;
 }
 

@@ -37,7 +37,7 @@ describe("Presence says what it does", () => {
   it("the connect card promises reviews, not call and click figures nothing shows", () => {
     // the network's name arrives as the adapter's label, never typed in the card
     expect(card).toContain("Connect your listing to get your ${label} reviews in one inbox and reply to them there.");
-    expect(card).toContain("stopped accepting our access. Reconnect to resume.");
+    expect(card).toContain("${presenceConnectionWords(\"needs_reconnect\")}. Reconnect to resume.");
     expect(card).not.toContain("sync calls, direction requests and website clicks");
     expect(card).not.toContain("resume insights and reviews");
   });

@@ -17,7 +17,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
 }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz-1" } }), useOptionalAuth: () => ({ business: { _id: "biz-1" } }) }));
-const h = vi.hoisted(() => ({ read: vi.fn(), integrations: vi.fn() }));
+const h = vi.hoisted(() => ({ read: vi.fn(), integrations: vi.fn(), zone: vi.fn() }));
+vi.mock("@/lib/api", async (orig) => {
+  const real = await orig<typeof import("@/lib/api")>();
+  // only the zone read is answered; any other path fails loudly
+  return { ...real, api: { ...real.api, get: (path: string) => (path === "/v1/inbox-desk/team-zone" ? h.zone() : Promise.reject(new Error(`unexpected api.get ${path}`))) } };
+});
 vi.mock("@/lib/api/channel-page", () => ({ channelPageApi: { read: h.read } }));
 vi.mock("@/lib/nav-queries", async (orig) => {
   const real = await orig<typeof import("@/lib/nav-queries")>();
@@ -58,6 +63,8 @@ beforeEach(() => {
   query = "";
   h.read.mockReset();
   h.integrations.mockReset();
+  h.zone.mockReset();
+  h.zone.mockResolvedValue({ hoursTimeZone: "Asia/Kolkata", businessTimeZone: "Asia/Kolkata" });
   h.integrations.mockResolvedValue(connected("linkedin_content"));
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -223,6 +230,68 @@ describe("states", () => {
     expect(text()).not.toContain("Views by week");
   });
 
+  it("A3-18: a connected Instagram whose numbers stopped updating says since when and why, in the business's zone, and keeps the page", async () => {
+    h.integrations.mockResolvedValue(connected("facebook", { account: { extra: { pages: [{ pageId: "pa", pageName: "Page A", instagramAccountId: "iga" }], selectedPageId: "pa" } }, syncState: { metrics: { instagram: { lastOkAt: "2026-12-12T20:00:00Z", lastFailedAt: "2026-12-20T05:00:00Z", lastError: "the app is rate limited, retrying" } } } }));
+    h.read.mockResolvedValue(data("instagram"));
+    await mount("instagram");
+    // 12 Dec 20:00 UTC is already 13 Dec in India: the business's day, not the browser's
+    // the machine's locale orders day and month (13 Dec or Dec 13); the DAY is the business's: 13, not the 12th a UTC or US reading would give
+    expect(text()).toMatch(/Your Instagram numbers have not updated since (13 Dec|Dec 13): the app is rate limited, retrying\./);
+    expect(text()).toContain("Posts");
+  });
+
+  it("A3-18: with no good read on record it says when the try failed, never 'not read yet'", async () => {
+    h.integrations.mockResolvedValue(connected("facebook", { account: { extra: { pages: [{ pageId: "pa", pageName: "Page A", instagramAccountId: "iga" }], selectedPageId: "pa" } }, syncState: { metrics: { instagram: { lastFailedAt: "2026-12-20T05:00:00Z", lastError: "a permission is missing" } } } }));
+    h.read.mockResolvedValue(data("instagram"));
+    await mount("instagram");
+    expect(text()).toMatch(/Your Instagram numbers did not update on (20 Dec|Dec 20): a permission is missing\./);
+    expect(text()).not.toContain("not been read");
+  });
+
+  const metaRow = (extra: Record<string, unknown> = {}) => connected("facebook", { account: { extra: { pages: [{ pageId: "pa", pageName: "Page A", instagramAccountId: "iga" }], selectedPageId: "pa" } }, syncState: { metrics: { instagram: { lastOkAt: "2026-12-12T20:00:00Z", lastFailedAt: "2026-12-20T05:00:00Z", lastError: "the app is rate limited, retrying" } } }, ...extra });
+
+  it("A3-18: with no known zone (the read failed) the warning still shows, WITHOUT a day, never in India time", async () => {
+    h.zone.mockRejectedValue(new Error("down"));
+    h.integrations.mockResolvedValue(metaRow());
+    h.read.mockResolvedValue(data("instagram"));
+    await mount("instagram");
+    expect(text()).toContain("Your Instagram numbers did not update: the app is rate limited, retrying.");
+    expect(text()).not.toContain("update on");
+    expect(text()).not.toContain("since");
+  });
+
+  it("A3-18: a business with no zone set (the api answers both null) gets the warning without a day, never Kolkata's", async () => {
+    h.zone.mockResolvedValue({ hoursTimeZone: null, businessTimeZone: null });
+    h.integrations.mockResolvedValue(metaRow());
+    h.read.mockResolvedValue(data("instagram"));
+    await mount("instagram");
+    expect(text()).toContain("Your Instagram numbers did not update: the app is rate limited, retrying.");
+    expect(text()).not.toContain("update on");
+    expect(text()).not.toContain("since");
+  });
+
+  it("A3-18: the line is not shown beside the reconnect banner, which already says the login needs renewing", async () => {
+    h.integrations.mockResolvedValue(connected("linkedin_content", { connected: false, status: "needs_reauth", syncState: { metrics: { linkedin: { lastFailedAt: "2026-12-20T05:00:00Z", lastError: "the login needs reconnecting" } } } }));
+    h.read.mockResolvedValue(data("linkedin"));
+    await mount("linkedin");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("needs you to log in again");
+    expect(text()).not.toContain("numbers did not update");
+  });
+
+  it("A3-18: the merged Meta row the api serves (the posting row's record carried over a newer WhatsApp row) shows the same line", async () => {
+    h.integrations.mockResolvedValue(connected("facebook", { account: { extra: { pages: [{ pageId: "pa", pageName: "Page A", instagramAccountId: "iga" }], selectedPageId: "pa", whatsappAccounts: [{ id: "w" }] } }, syncState: { lastOkAt: "2026-12-21T00:00:00Z", metrics: { instagram: { lastOkAt: "2026-12-12T20:00:00Z", lastFailedAt: "2026-12-20T05:00:00Z", lastError: "the app is rate limited, retrying" } } } }));
+    h.read.mockResolvedValue(data("instagram"));
+    await mount("instagram");
+    expect(text()).toMatch(/Your Instagram numbers have not updated since (13 Dec|Dec 13): the app is rate limited, retrying\./);
+  });
+
+  it("A3-18: nothing is said while the numbers read fine, and another channel's failure is not this channel's", async () => {
+    h.integrations.mockResolvedValue(connected("facebook", { account: { extra: { pages: [{ pageId: "pa", pageName: "Page A", instagramAccountId: "iga" }], selectedPageId: "pa" } }, syncState: { metrics: { facebook: { lastOkAt: "2026-12-20T05:00:00Z" }, instagram: { lastFailedAt: "2026-12-20T05:00:00Z", lastError: "a permission is missing" } } } }));
+    h.read.mockResolvedValue(data("facebook"));
+    await mount("facebook");
+    expect(text()).not.toContain("numbers have not");
+  });
+
   it("a broken login says so with Reconnect, and keeps the page", async () => {
     h.integrations.mockResolvedValue(connected("linkedin_content", { connected: false, status: "needs_reauth" }));
     h.read.mockResolvedValue(data("linkedin"));
@@ -243,6 +312,18 @@ describe("states", () => {
     expect(text()).not.toContain("Instagram is not connected");
     expect(link(/Open Connected accounts/)?.getAttribute("href")).toBe("/dashboard/integrations");
     expect(text()).toContain("Posts");
+  });
+
+  it("a Pages-less login (WhatsApp or ads only) says 'Connect your Facebook Page' with a link back through Connected accounts, never 'Needs reconnecting'", async () => {
+    h.integrations.mockResolvedValue({
+      integrations: [{ provider: "facebook", connected: true, status: "active", account: { extra: { pages: [{ pageId: "pa", pageName: "Page A", instagramAccountId: "iga" }], selectedPageId: "pa" } } }],
+      metaPublish: { facebook: { canPublish: false, why: "no_pages_login" }, instagram: { canPublish: false, why: "no_pages_login" } },
+    });
+    h.read.mockResolvedValue(data("instagram"));
+    await mount("instagram");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Connect your Facebook Page");
+    expect(text()).not.toContain("needs you to log in again");
+    expect(link(/Connect your Facebook Page/)?.getAttribute("href")).toContain("/dashboard/integrations?returnTo=");
   });
 
   it("says when boost suggestions could not be read, instead of showing none", async () => {

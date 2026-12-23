@@ -6,6 +6,60 @@ import { isRecoverableStatus, showsComingSoon } from "@/lib/integration-card-sta
 import { resolveProvider, savedMetaPageId } from "@/lib/integrations-meta";
 import { CONNECTION_WORDS, metaRefusal, type MetaPublishAnswer } from "@/lib/channel-connection";
 
+export interface SyncState {
+  lastOkAt?: string;
+  lastFailedAt?: string;
+  lastError?: string;
+  /** Shopify: when the orders were last read in full. */
+  ordersOkAt?: string;
+  /** Shopify: an orders pass that failed and has not been answered by a later orders read. */
+  ordersFailedAt?: string;
+  ordersError?: string;
+  /** The metric syncs (post figures), per channel, each answered by its own last good read (api `integrations/metrics-sync-status.ts`). */
+  metrics?: Record<string, { lastOkAt?: string; lastFailedAt?: string; lastError?: string }>;
+}
+
+/**
+ * "last synced <time> · last try failed <time>": the sync words of a row, from the ONE sync shape (A3-8/9/10). A passing failure no longer disappears; a failure older than the last
+ * success is never sent. With no success on record and a failure: "not synced yet · last try failed <time>". Empty when the api sent nothing.
+ */
+export function syncWords(row: Pick<RowInput, "lastSyncAt" | "syncState">, formatSynced: (iso: string) => string): string[] {
+  const s = row.syncState;
+  // ★WHEN THE API SENT A SYNC STATE, ITS lastOkAt IS THE ONLY "last synced": `row.lastSyncAt` is the connection's other sync (catalog, orders), and pairing it with this failure could say "synced" after the failed try.
+  const ok = s ? s.lastOkAt : row.lastSyncAt;
+  const parts: string[] = [];
+  if (s?.lastFailedAt) {
+    const failed = `last try failed ${formatSynced(s.lastFailedAt)}${s.lastError ? ` (${s.lastError})` : ""}`;
+    parts.push(ok ? `last synced ${formatSynced(ok)} · ${failed}` : `not synced yet · ${failed}`);
+  } else if (ok) {
+    parts.push(`synced ${formatSynced(ok)}`);
+  }
+  if (s?.ordersFailedAt) parts.push(`${s.ordersOkAt ? `orders read ${formatSynced(s.ordersOkAt)} · ` : ""}orders: last try failed ${formatSynced(s.ordersFailedAt)}${s.ordersError ? ` (${s.ordersError})` : ""}`);
+  else if (s?.ordersOkAt) parts.push(`orders read ${formatSynced(s.ordersOkAt)}`);
+  return parts;
+}
+
+/**
+ * A3-18: what a channel page says beside its figures when the last try to read them failed. With a good read on record: "Your Instagram numbers have not updated since 12 Dec: <why>."
+ * With none: "Your Instagram numbers did not update on 20 Dec: <why>." (never "not read yet": nothing says they were never read). `formatSynced` dates in the BUSINESS's zone; a date it cannot
+ * format (empty) leaves its clause out. Null while the figures are fine or no read has been tried (the api sends a failure only while it is newer than that channel's last good read).
+ */
+export function metricsWords(state: SyncState | undefined, channel: string, name: string, formatSynced: (iso: string) => string): string | null {
+  const m = state?.metrics?.[channel];
+  if (!m?.lastFailedAt) return null;
+  const okDay = m.lastOkAt ? formatSynced(m.lastOkAt) : "";
+  const failedDay = formatSynced(m.lastFailedAt);
+  const lead = okDay ? `Your ${name} numbers have not updated since ${okDay}` : failedDay ? `Your ${name} numbers did not update on ${failedDay}` : `Your ${name} numbers did not update`;
+  return `${lead}${m.lastError ? `: ${m.lastError}` : ""}.`;
+}
+
+/** A day in the BUSINESS's time zone ("12 Dec"), never the person's or the browser's. Pure. */
+export function formatSyncedInZone(iso: string, zone: string, locale?: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat(locale, { timeZone: zone, month: "short", day: "numeric" }).format(d);
+}
+
 export interface RowInput {
   provider: string;
   name: string;
@@ -15,6 +69,8 @@ export interface RowInput {
   status?: string;
   lastError?: string;
   lastSyncAt?: string;
+  /** One shape for every sync (api `integrations/sync-state.ts`): when it last worked, when the last try failed (only while newer), and in a few words why. */
+  syncState?: SyncState;
   account?: { name: string; extra?: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
@@ -83,7 +139,7 @@ export function rowDetail(row: RowInput, formatSynced: (iso: string) => string):
   if (row.connected) {
     if (needsPageChoice(row)) return "Choose the Page this business uses. Posting, ads and messages are paused until you do.";
     const email = typeof row.account?.extra?.email === "string" ? row.account.extra.email : "";
-    const parts = [row.account?.name, email, row.lastSyncAt ? `synced ${formatSynced(row.lastSyncAt)}` : ""].filter((p): p is string => !!p);
+    const parts = [row.account?.name, email, ...syncWords(row, formatSynced)].filter((p): p is string => !!p);
     return parts.join(" · ") || "Connected";
   }
   if (showsComingSoon(row.availability, row.status)) return "Coming soon";
@@ -100,9 +156,12 @@ const CHANNEL_LINKS: Record<string, string> = { linkedin_content: "/dashboard/co
 const CAMPAIGNS = "/dashboard/growth/campaigns";
 
 /** The one main action. A connected row may also have Manage, which is separate (everything the old box held lives under it). */
-export function rowAction(row: RowInput): RowAction {
+export function rowAction(row: RowInput, metaPublish?: MetaPublishAnswer): RowAction {
   if (isRecoverableStatus(row.status)) return offersReconnect(row) ? { kind: "reconnect" } : { kind: "none" };
   if (row.connected) {
+    // A Pages / Instagram card whose login has no Pages permission (a WhatsApp or ads login): its fix is a fresh Meta sign-in that asks for Pages, so it has a Connect button (same sign-in as an unconnected card).
+    const key = row.provider === "facebook_pages" ? "facebook" : row.provider === "instagram" ? "instagram" : null;
+    if (key && metaRefusal(metaPublish?.[key]) === "needs_pages_login") return { kind: "connect" };
     const channel = CHANNEL_LINKS[row.provider];
     if (channel) return { kind: "link", href: channel, label: "Open channel" };
     if (row.provider.endsWith("_ads")) return { kind: "link", href: CAMPAIGNS, label: "Open Campaigns" };

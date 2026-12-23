@@ -88,8 +88,11 @@ export function clock12(h: number, mi: number): string {
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
-/** A weekly slot (`dayOfWeek` 0 = Sunday, `hour`) on one zone's clock, shown on another's: the next occurrence after `now`. */
-export function slotInZone(slot: { dayOfWeek: number; hour: number }, from: string, to: string, now: Date): string {
+/**
+ * A weekly slot (`dayOfWeek` 0 = Sunday, `hour`) on the zone `from`, as the same moment on the zone `to` (the next occurrence after `now`): its weekday, hour and minute there. PURE.
+ * ★THE ONE CONVERSION for a best time the api worked out on the business's clock: the line that names it and the time Create offers both come through here, so they cannot disagree.
+ */
+export function convertSlot(slot: { dayOfWeek: number; hour: number }, from: string, to: string, now: Date): { dayOfWeek: number; hour: number; minute: number } {
   const today = wallOf(now.getTime(), from);
   for (let i = 0; i <= 7; i++) {
     const day = new Date(Date.UTC(today.y, today.mo - 1, today.d + i));
@@ -97,9 +100,15 @@ export function slotInZone(slot: { dayOfWeek: number; hour: number }, from: stri
     const at = instantOfWall(day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), slot.hour, 0, from);
     if (at <= now.getTime()) continue;
     const w = wallOf(at, to);
-    return `${DAYS[new Date(Date.UTC(w.y, w.mo - 1, w.d)).getUTCDay()]} ${clock12(w.h, w.mi)}`;
+    return { dayOfWeek: new Date(Date.UTC(w.y, w.mo - 1, w.d)).getUTCDay(), hour: w.h, minute: w.mi };
   }
-  return `${DAYS[slot.dayOfWeek]} ${clock12(slot.hour, 0)}`;
+  return { dayOfWeek: slot.dayOfWeek, hour: slot.hour, minute: 0 };
+}
+
+/** A weekly slot on one zone's clock, shown on another's: "Tue 7 pm". */
+export function slotInZone(slot: { dayOfWeek: number; hour: number }, from: string, to: string, now: Date): string {
+  const c = convertSlot(slot, from, to, now);
+  return `${DAYS[c.dayOfWeek]} ${clock12(c.hour, c.minute)}`;
 }
 
 /** A time of day in one zone (today's date there), shown on another zone's clock. */

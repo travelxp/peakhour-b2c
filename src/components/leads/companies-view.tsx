@@ -13,7 +13,7 @@ import { useWindow } from "@/components/console/window-picker";
 import { linkedInContentApi } from "@/lib/api/linkedin-content";
 import { useLeadCompanies, useStartLead } from "@/hooks/use-leads";
 import type { LeadCompanyGroup } from "@/lib/api/leads";
-import { companiesFromEngagers, kindsLine, leadOfCompany, peopleNotGrouped, type CompanyRow } from "@/lib/companies";
+import { companiesFromEngagers, kindsLine, leadOfCompany, peopleEngagements, type CompanyRow } from "@/lib/companies";
 
 const initialsOf = (t: string) => t.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
@@ -39,7 +39,7 @@ export function CompaniesView() {
   if (q.isError) return <ErrorState what="the companies" reason="This is a problem loading LinkedIn engagement, not a sign that nobody is looking." onRetry={() => void q.refetch()} />;
 
   const all = companiesFromEngagers(q.data);
-  const people = peopleNotGrouped(q.data);
+  const people = peopleEngagements(q.data);
   const term = search.trim().toLowerCase();
   // Until the leads read answers, nobody is called "not yet a lead": a failed read says so instead of offering a lead that may already exist.
   const groups = leadCos.data?.companies;
@@ -86,7 +86,12 @@ export function CompaniesView() {
       <section className="rounded-lg border bg-card p-4" aria-label="Where this comes from">
         <h2 className="text-base font-semibold">Where this comes from</h2>
         <p className="mt-2 text-sm">Reactions, comments, shares and mentions by company Pages on your LinkedIn posts, read each time posts sync, for the last {w.days} days.</p>
-        <p className="mt-2 text-sm text-muted-foreground">{people > 0 ? `${people} ${people === 1 ? "person" : "people"} engaged too, but their company is not read from their profile, so they are not counted here.` : "People who engaged as themselves are not counted here: their company is not read from their profile."}</p>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground">
+            {people > 0 ? `People's companies are not read from their profiles, so their ${people} ${people === 1 ? "engagement isn't" : "engagements aren't"} counted here in this window.` : "People who engaged as themselves are not counted here: their company is not read from their profile."}
+          </p>
+          <Button asChild size="sm" variant="outline"><Link href="/dashboard/content/linkedin">Open LinkedIn</Link></Button>
+        </div>
       </section>
     </div>
   );

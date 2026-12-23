@@ -53,4 +53,8 @@ describe("filterByMetaAccount", () => {
     expect(filterByMetaAccount(base, live, "act_2").map((r) => r.id)).toEqual(["2", "3"]);
     expect(filterByMetaAccount(base, live, "").map((r) => r.id)).toEqual(["1", "2", "3"]);
   });
+  it("a plan waiting on you has no account, so an account filter leaves it in", () => {
+    const base = [row("1", "meta"), { ...row("plan:p", "meta"), waiting: { href: "/x", channels: ["meta" as const] } }];
+    expect(filterByMetaAccount(base, new Map(), "act_2").map((r) => r.id)).toEqual(["plan:p"]);
+  });
 });

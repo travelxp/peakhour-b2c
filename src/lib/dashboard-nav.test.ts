@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { mapNeedsYou } from "@/hooks/use-needs-you";
+import type { NeedsYouWire } from "@/lib/api/console-home";
 import {
   navBadgeAtLeast,
   PILLAR_NAV,
@@ -9,6 +11,7 @@ import {
   growthSubs,
   isPillarActive,
   navBadgeCount,
+  navBadgeUnreadable,
   navGroupsFor,
   pillarForPath,
   type NavGroup,
@@ -394,6 +397,31 @@ describe("which pillar is active, the crumb, and the counts", () => {
     expect(navBadgeCount("content-comments", needs)).toBe(5);
     expect(navBadgeCount("growth", needs)).toBe(2);
     expect(navBadgeCount("growth-decisions", needs)).toBe(2);
+    // A5-19: the Presence badges carry the api's ONE change row's count (not the number of rows, and not other presence rows). The fixture goes THROUGH mapNeedsYou, as the app does.
+    const through = (presence: unknown[], sources: Record<string, boolean> = { summary: true, attention: true, needsOk: true, presence: true }) =>
+      mapNeedsYou({ total: 1, byPillar: { presence }, alsoWaiting: { inbox: 0, leads: 0, comments: 0, googleReviews: 0 }, alsoWaitingReasons: {}, alsoWaitingAtLeast: {}, sources, generatedAt: "2026-12-05T12:00:00Z" } as unknown as NeedsYouWire, false, new Date("2026-12-05T12:00:00Z"));
+    const change = (extra: Record<string, unknown> = {}) => ({ id: "presence:changes", pillar: "presence", kind: "decision", title: "T", href: "/dashboard/presence/requests", verb: "Review change", since: null, ...extra });
+    const other = { id: "alert:presence_listing", pillar: "presence", kind: "fix", title: "x", href: "/h", verb: "Fix", since: null };
+    const three = through([change({ count: 3 }), other]);
+    expect(navBadgeCount("presence-requests", three)).toBe(3);
+    expect(navBadgeCount("presence", three)).toBe(3); // the collapsed pillar shows the same waiting count
+    expect(navBadgeCount("presence", through([other]))).toBeNull();
+    expect(navBadgeCount("presence", through([change()]))).toBe(1); // one change: a plain row with no count
+    expect(navBadgeAtLeast("presence", through([change({ count: 1000, atLeast: true })]))).toBe(true);
+    expect(navBadgeAtLeast("presence", three)).toBe(false);
+    // holiday hours are their own row (the api splits them as Do next does): the badge adds the two rows
+    const holiday = { ...change({ count: 2 }), id: "presence:holiday-hours" };
+    expect(navBadgeCount("presence-requests", through([change({ count: 3 }), holiday]))).toBe(5);
+    expect(navBadgeCount("presence", through([holiday]))).toBe(2);
+    expect(navBadgeAtLeast("presence", through([change({ count: 3 }), { ...holiday, atLeast: true }]))).toBe(true);
+    // the api could not read them (sources.presence false): the badge says so, it is not hidden and not 0
+    const unreadable = through([], { summary: true, attention: true, needsOk: true, presence: false });
+    expect(navBadgeUnreadable("presence", unreadable)).toBe(true);
+    expect(navBadgeUnreadable("presence-requests", unreadable)).toBe(true);
+    expect(navBadgeUnreadable("presence", three)).toBe(false);
+    expect(navBadgeUnreadable("presence", through([], { summary: true, attention: true, needsOk: true }))).toBe(false); // an editor is not asked: nothing to say
+    expect(navBadgeUnreadable("growth", unreadable)).toBe(false);
+    expect(navBadgeCount("presence-requests", needs)).toBeNull();
     expect(navBadgeCount("studio", needs)).toBe(1);
     expect(navBadgeCount("inbox", needs)).toBe(4);
     expect(navBadgeCount("leads", needs)).toBeNull(); // unreadable: no badge, not 0
