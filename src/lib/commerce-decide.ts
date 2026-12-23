@@ -6,7 +6,6 @@
  */
 
 import { ApiError } from "@/lib/api";
-import { peaksWord } from "@/lib/activity";
 
 const LEVEL: Record<string, number> = { viewer: 10, editor: 20, admin: 30, owner: 40 };
 
@@ -41,12 +40,12 @@ export interface ApprovalToast {
  */
 /**
  * ★The dashboard approve may settle an unpaid composer offer and say so: `charged: true` (with `peaks` when it knows). Said only when the api says it; absent, nothing is said about Peaks.
- * The figure is the nearest 5, with no currency.
+ * ★A charge is the exact figure the ledger took (up to 2 decimals, trailing zeros dropped, no currency), like the Shopify app; the nearest-5 rule is for quotes only.
  */
 export function chargedLine(answerOrDetails: unknown): string | undefined {
   if (!isObj(answerOrDetails) || answerOrDetails.charged !== true) return undefined;
   const peaks = answerOrDetails.peaks;
-  return typeof peaks === "number" && peaks > 0 ? `${peaksWord(peaks)} charged.` : "Peaks were charged.";
+  return typeof peaks === "number" && peaks > 0 ? `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(peaks)} ${peaks === 1 ? "Peak" : "Peaks"} charged.` : "Peaks were charged.";
 }
 
 export function approvalToast(answer: unknown): ApprovalToast {

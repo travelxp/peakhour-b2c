@@ -114,8 +114,11 @@ describe("leftOutLines (OA1-8, H1)", () => {
 });
 
 describe("dashboard approve charge fields and refusals (SO6)", () => {
-  it("says Peaks were charged, to the nearest 5 with no currency, only when the answer says charged", () => {
-    expect(approvalToast({ offer: { state: "created" }, charged: true, peaks: 17 }).description).toBe("15 Peaks charged.");
+  it("says the exact Peaks charged (2 decimals at most, no currency), only when the answer says charged", () => {
+    expect(approvalToast({ offer: { state: "created" }, charged: true, peaks: 17 }).description).toBe("17 Peaks charged.");
+    expect(approvalToast({ offer: { state: "created" }, charged: true, peaks: 12.5 }).description).toBe("12.5 Peaks charged.");
+    expect(approvalToast({ offer: { state: "created" }, charged: true, peaks: 1 }).description).toBe("1 Peak charged.");
+    expect(approvalToast({ offer: { state: "created" }, charged: true, peaks: 12.345 }).description).toBe("12.35 Peaks charged.");
     expect(approvalToast({ offer: { state: "created" }, charged: true }).description).toBe("Peaks were charged.");
     expect(approvalToast({ offer: { state: "created" }, charged: true, peaks: 17 }).description).not.toMatch(/[₹£$]/);
     expect(approvalToast({ offer: { state: "created" }, charged: false, peaks: 15 }).description).toBeUndefined();
