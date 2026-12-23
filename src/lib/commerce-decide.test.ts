@@ -112,3 +112,25 @@ describe("leftOutLines (OA1-8, H1)", () => {
     expect(leftOutLines(planFacts({ feesBlocked: 1 }))).toEqual(["1 product waits for channel fees. Set your channel fees so we can check its margin."]);
   });
 });
+
+describe("dashboard approve charge fields and refusals (SO6)", () => {
+  it("says the exact Peaks charged (2 decimals at most, no currency), only when the answer says charged", () => {
+    expect(approvalToast({ offer: { state: "created" }, charged: true, peaks: 17 }).description).toBe("17 Peaks charged.");
+    expect(approvalToast({ offer: { state: "created" }, charged: true, peaks: 12.5 }).description).toBe("12.5 Peaks charged.");
+    expect(approvalToast({ offer: { state: "created" }, charged: true, peaks: 1 }).description).toBe("1 Peak charged.");
+    expect(approvalToast({ offer: { state: "created" }, charged: true, peaks: 12.345 }).description).toBe("12.35 Peaks charged.");
+    expect(approvalToast({ offer: { state: "created" }, charged: true }).description).toBe("Peaks were charged.");
+    expect(approvalToast({ offer: { state: "created" }, charged: true, peaks: 17 }).description).not.toMatch(/[₹£$]/);
+    expect(approvalToast({ offer: { state: "created" }, charged: false, peaks: 15 }).description).toBeUndefined();
+    expect(approvalToast({ offer: { state: "created" } }).description).toBeUndefined();
+    expect(approvalToast({ offer: { state: "not_supported", message: "Saved." }, charged: true, peaks: 20 }).description).toBe("Saved. 20 Peaks charged.");
+  });
+  it("a refusal that carries the charge says it; one without says nothing about Peaks", () => {
+    expect(approvalFailure(new ApiError("CONFLICT", "Could not be set up.", 409, undefined, { charged: true, peaks: 15 }))).toContain("15 Peaks charged.");
+    expect(approvalFailure(new ApiError("CONFLICT", "Could not be set up.", 409))).not.toContain("Peaks");
+  });
+  it("503 TRY_AGAIN offers a retry and says nothing was approved; APPROVAL_IN_PROGRESS says a press is running", () => {
+    expect(approvalFailure(new ApiError("TRY_AGAIN", "x", 503))).toBe("We couldn't read this offer just now. Nothing was approved. Try again in a moment.");
+    expect(approvalFailure(new ApiError("APPROVAL_IN_PROGRESS", "x", 409))).toContain("still being started");
+  });
+});
