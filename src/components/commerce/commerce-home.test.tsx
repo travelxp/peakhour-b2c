@@ -124,7 +124,8 @@ describe("Commerce home tiles and Stores card", () => {
   });
 
   it("★a failed prior read is no line (never '0 more'), and the count stays", async () => {
-    h.prior = { isPending: false, isSuccess: false, isError: true };
+    // even with an older answer still held by the query, a failed read draws no line
+    h.prior = { ...priorOk(3, 28), isSuccess: false, isError: true };
     await show();
     const t = tile("Products at risk of selling out")!;
     expect(t.textContent).toContain("7");
