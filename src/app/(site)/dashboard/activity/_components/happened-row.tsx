@@ -18,7 +18,7 @@ const FIX_LABEL = { reconnect: "Reconnect", add_peaks: "Add Peaks", open: "Open 
 const timeOf = (iso: string): string => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /** One item of What happened: who, what, status and what it cost, with its result one press away. A failure explains itself and offers the fix that matches. */
-export function HappenedRow({ entry, role, focused, days = 28 }: { entry: ActivityEntryWire; role: OrgRole; focused: boolean; days?: number }) {
+export function HappenedRow({ entry, role, focused, days = 30, from }: { entry: ActivityEntryWire; role: OrgRole; focused: boolean; days?: number; from?: string }) {
   return (
     <li className={cn("grid gap-2 border-t py-3 first:border-t-0", focused && "rounded-md bg-primary/5 ring-1 ring-primary")} data-outcome={entry.outcome}>
       <div className="flex flex-wrap items-center gap-2.5">
@@ -32,16 +32,16 @@ export function HappenedRow({ entry, role, focused, days = 28 }: { entry: Activi
         ) : null}
       </div>
       {entry.failure ? <FailureCard entry={entry} role={role} /> : null}
-      {groupItemCount(entry) ? <GroupItems id={entry.id} days={days} count={groupItemCount(entry)!} /> : null}
+      {groupItemCount(entry) ? <GroupItems id={entry.id} days={days} from={from} count={groupItemCount(entry)!} /> : null}
     </li>
   );
 }
 
 /** "Show the 14": the conversations behind a grouped row, read only when it is opened. Each opens Inbox. */
-function GroupItems({ id, days, count }: { id: string; days: number; count: number }) {
+function GroupItems({ id, days, from, count }: { id: string; days: number; from?: string; count: number }) {
   const [open, setOpen] = useState(false);
   const [openedAt, setOpenedAt] = useState(0);
-  const q = useGroupDetail(id, days, open);
+  const q = useGroupDetail(id, days, open, from);
   const qc = useQueryClient();
   // A day that has left the window is a fact, not a failure. It counts only while the row is open and the 404 came AFTER it was opened (an old cached 404, or one met on a page load, reloads nothing).
   const gone = open && q.isError && groupGone(q.error) && q.errorUpdatedAt >= openedAt;

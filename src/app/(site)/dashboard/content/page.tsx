@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useMemo } from "react";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,9 @@ const HEALTH: Record<ChannelHealth, { tone: StatusTone; word: string }> = {
 };
 
 function ContentHome() {
-  const w = useWindow();
+  // FIGS: the window is cut on the BUSINESS zone's days (null until the api answers: then the UTC day, and the window is recut when the zone arrives)
+  const { zone: businessZone } = useBusinessZoneState();
+  const w = useWindow(businessZone);
   const needs = useDoNext("content");
   const act = useJobActions();
   const summary = useHomeSummary();

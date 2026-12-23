@@ -129,10 +129,10 @@ export function useRefreshOnNewDay(nextDayAt: string | undefined): void {
   }, [nextDayAt, qc]);
 }
 
-export function useGroupDetail(id: string, days: number, enabled: boolean) {
+export function useGroupDetail(id: string, days: number, enabled: boolean, from?: string) {
   const { business } = useAuth();
   const d = Math.min(Math.max(Math.floor(days), 1), 90);
-  return useQuery({ queryKey: ["activity", business?._id ?? "none", "group", id, d], queryFn: () => getGroupDetail(id, d), retry: (n, e) => !groupGone(e) && n < 1, enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
+  return useQuery({ queryKey: ["activity", business?._id ?? "none", "group", id, d, from ?? ""], queryFn: () => getGroupDetail(id, d, from), retry: (n, e) => !groupGone(e) && n < 1, enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
 }
 
 /** When a job that was running is no longer running, What happened reloads by itself (the finished item shows at the top without a refresh). */

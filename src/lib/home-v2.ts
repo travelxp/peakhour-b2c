@@ -7,6 +7,7 @@ import type { DoNextJobWire, HomeIdeasWire, HomeSetupWire, IdeaUnlockWire } from
 import type { HomeTilesWire } from "@/lib/api/console-home";
 import { formatStoreMoney } from "@/lib/home-overview";
 import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
+import { dayInZone } from "@/lib/orders-window";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -106,7 +107,7 @@ export interface TileInput {
   /** "vs prior 27 days": the real length of the span Post views covers. */
   viewsCompareLabel?: string;
   /** Post views: the SAME figure as the Views tile on Content home and Results (`contentViews`). Absent for a business with a store, or with no channel connected. */
-  views?: { state: "loading" | "ok" | "na"; now: number | null; prev: number | null; na: string | null; note?: string | null; atLeast?: boolean } | null;
+  views?: { state: "loading" | "ok" | "na"; now: number | null; prev: number | null; na: string | null; note?: string | null; atLeast?: boolean; channels?: readonly string[] } | null;
 }
 
 const nf = (n: number, locale?: string) => n.toLocaleString(locale);
@@ -129,13 +130,19 @@ export function formatDayRange(from: string | undefined | null, to: string | und
 }
 
 /** The query string that opens a page on the window Home shows: "" for the default (30 days), `?window=7d` / `90d`, or the custom days. Compare off is carried. */
-export function windowQueryOf(rawDays: number | undefined, compare: boolean, now: Date = new Date()): string {
+export function windowQueryOf(rawDays: number | undefined, compare: boolean, now: Date = new Date(), opts: { custom?: { from: string; to: string } | null; zone?: string | null } = {}): string {
   const days = rawDays === undefined ? undefined : Math.min(Math.max(Math.floor(rawDays), 1), 90);
   const q = new URLSearchParams();
-  if (days === 7) q.set("window", "7d");
+  // ★A CUSTOM RANGE IS CARRIED AS PICKED (its own from and to), not rebuilt from a day count
+  if (opts.custom) {
+    q.set("window", "custom");
+    q.set("from", opts.custom.from);
+    q.set("to", opts.custom.to);
+  } else if (days === 7) q.set("window", "7d");
   else if (days === 90) q.set("window", "90d");
   else if (days !== undefined && days !== COMMERCE_WINDOW_DAYS) {
-    const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    // the business's today (its zone), not the browser's or UTC's
+    const to = new Date(`${dayInZone(now, opts.zone ?? null)}T00:00:00.000Z`);
     q.set("window", "custom");
     q.set("from", new Date(to.getTime() - (days - 1) * 86_400_000).toISOString().slice(0, 10));
     q.set("to", to.toISOString().slice(0, 10));
@@ -200,7 +207,8 @@ export function selectTiles(i: TileInput): TileModel[] {
         const shown = placed ?? t.orders.now;
         const prevShown = placed !== null ? prevPlaced : t.orders.prev;
         const od2 = cmp ? deltaOf(shown, prevShown, {}) : od;
-        out.push({ key: "orders", label: "Orders", href: commerceHref, value: nf(shown, i.locale), ...(placed !== null ? { note: `${nf(t.orders.now, i.locale)} paid` } : {}), ...(dates ? { dates } : {}), ...arrowless(od2, cmp && prevShown != null ? `from ${nf(prevShown, i.locale)}` : undefined), ...(hasSeries(t.series?.orders) ? { series: t.series!.orders! } : {}) });
+        out.push({ key: "orders", label: "Orders", href: commerceHref, value: nf(shown, i.locale), ...(placed !== null ? { note: `${nf(t.orders.now, i.locale)} paid` } : {}), ...(dates ? { dates } : {}), ...arrowless(od2, cmp && prevShown != null ? `from ${nf(prevShown, i.locale)}` : undefined), // ★the sparkline is PAID orders per day while the figure is PLACED: a line that does not match its number is dropped when placed is shown (the api sends no placed series)
+      ...(placed === null && hasSeries(t.series?.orders) ? { series: t.series!.orders! } : {}) });
       }
       if (t.avgOrderMinor?.now != null) {
         const ad = cmp ? deltaOf(t.avgOrderMinor.now, t.avgOrderMinor.prev, {}) : undefined;
@@ -242,7 +250,7 @@ export function selectTiles(i: TileInput): TileModel[] {
     } else if (!storeConnected && pv) {
       if (pv.now !== null) {
         const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
-        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale) + (pv.atLeast ? "+" : ""), note: [pv.note ? `${pv.note} · impressions, up to yesterday` : "Impressions, up to yesterday", "the latest 2 days may still read low (X reports late)", cmp && pv.prev != null ? i.viewsCompareLabel : ""].filter(Boolean).join(" · "), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
+        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale) + (pv.atLeast ? "+" : ""), note: [pv.note ? `${pv.note} · impressions, up to yesterday` : "Impressions, up to yesterday", pv.channels?.includes("x") ? "the latest 2 days may still read low (X reports late)" : "", cmp && pv.prev != null ? i.viewsCompareLabel : ""].filter(Boolean).join(" · "), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
       } else {
         out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: null, na: pv.na ?? "No platform has shared views yet" });
       }

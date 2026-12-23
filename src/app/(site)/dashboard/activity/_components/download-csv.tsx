@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import { Download, Loader2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
@@ -15,7 +16,9 @@ import { downloadBlob } from "@/lib/download";
 /** The list as a file, with the same window and filters as the page. Fetched with the session cookie, so an expired session is a message and not a dead tab. */
 export function DownloadCsv() {
   const params = useSearchParams();
-  const w = useWindow();
+  // FIGS: the window is cut on the BUSINESS zone's days (null until the api answers: then the UTC day, and the window is recut when the zone arrives)
+  const { zone: businessZone } = useBusinessZoneState();
+  const w = useWindow(businessZone);
   const [busy, setBusy] = useState(false);
   const status = parseStatusParam(params.get("status"));
   async function download() {

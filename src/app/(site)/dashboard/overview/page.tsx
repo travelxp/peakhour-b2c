@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import { Suspense } from "react";
 import dynamic from "next/dynamic";
 import { useQuery } from "@tanstack/react-query";
@@ -42,7 +43,9 @@ interface DashboardDiscovery {
  */
 function HomePage() {
   const { org, business, user } = useAuth();
-  const w = useWindow();
+  // FIGS: the window is cut on the BUSINESS zone's days (null until the api answers: then the UTC day, and the window is recut when the zone arrives)
+  const { zone: businessZone } = useBusinessZoneState();
+  const w = useWindow(businessZone);
   const days = Math.min(Math.max(w.days, 1), 90);
   const doNext = useDoNext("home");
   const act = useJobActions();
@@ -64,7 +67,7 @@ function HomePage() {
   const locale = user?.preferences?.numberFormat || undefined;
   const g = ga.data;
   const gaInput: GaInput | null = g ? { connected: g.connected, pending: g.pending, sessions: g.funnel ? g.funnel.sessions : null, prevSessions: g.compare?.available ? (g.compare.funnel?.sessions ?? null) : null, period: g.period ?? null, windowDays: g.windowDays ?? null } : null;
-  const models = selectTiles({ windowQuery: windowQueryOf(days, w.compare), tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days, views, viewsCompareLabel });
+  const models = selectTiles({ windowQuery: windowQueryOf(days, w.compare, new Date(), { custom: w.window === "custom" ? { from: w.from, to: w.to } : null, zone: businessZone }), tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days, views, viewsCompareLabel });
   // Setup waits for the numbers to settle, so it does not jump from the top to the bottom when they arrive
   const { settled, performanceLoading } = homeLoading({ tilesPending: tiles.isPending, gaPending: ga.isPending, viewsUnresolved: !viewsResolved });
   // Setup never waits on or moves for the Post views tile

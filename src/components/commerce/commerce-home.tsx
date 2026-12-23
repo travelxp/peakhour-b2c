@@ -17,6 +17,7 @@ import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
 import { useCommerceSummary } from "@/hooks/use-commerce-summary";
 import { useSalesWindow, useSyncStatus } from "@/hooks/use-commerce-console";
+import { formatDayRange } from "@/lib/home-v2";
 import { sharePct, tileDeltaOf, windowWords, type OwnerPart, type SalesWindow } from "@/lib/api/commerce-console";
 import { useCommerceActivity } from "@/hooks/use-commerce-activity";
 import { useCommerceCatalog } from "@/hooks/use-commerce-catalog";
@@ -169,7 +170,7 @@ function HomeTiles() {
         value: money(win.current!.gmvMinor, cur),
         delta: tileDeltaOf(win.current!.gmvMinor, win.prior?.gmvMinor, w.compareLabel),
         // FIGS: sales are PAID orders; the placed count (not cancelled, not a test order) sits beside it, so "11 orders · 3 paid" never reads as a contradiction
-        source: `${win.current!.placedCount !== undefined ? `${formatNumber(win.current!.placedCount)} orders · ${formatNumber(win.current!.orderCount)} paid` : `${formatNumber(win.current!.orderCount)} paid orders`} · ${windowWords(w)} (${w.from} to ${w.to})`,
+        source: `${win.current!.placedCount !== undefined ? `${formatNumber(win.current!.placedCount)} orders · ${formatNumber(win.current!.orderCount)} paid` : `${formatNumber(win.current!.orderCount)} paid orders`} · ${windowWords(w)}${w.window === "custom" ? "" : ` (${formatDayRange(w.from, w.to) ?? `${w.from} to ${w.to}`})`}`,
       }
     : { value: money(od.gmvMinor, cur), delta: undefined, source: `${formatNumber(od.orderCount)} orders · all store orders · last ${od.windowDays} days` };
   const aovTile = win

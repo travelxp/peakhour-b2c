@@ -163,7 +163,7 @@ describe("selectTiles", () => {
     expect(v).toMatchObject({ state: "ok", now: 4, prev: 5, note: "Without Facebook (couldn't read it)" });
     const m = selectTiles({ ...base, tiles: tiles(noStore), views: v }).find((x) => x.key === "views")!;
     expect(m.value).toBe("4");
-    expect(m.note).toBe("Without Facebook (couldn't read it) · impressions, up to yesterday · the latest 2 days may still read low (X reports late)");
+    expect(m.note).toBe("Without Facebook (couldn't read it) · impressions, up to yesterday");
     expect(m.from).toBe("from 5");
   });
   it("a failed newsletter does not make the views partial; two failed channels are listed with one join", () => {
@@ -262,7 +262,7 @@ describe("selectTiles", () => {
     expect(contentViews(naRows, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names }).na).toBe("No complete day yet");
   });
   it("the compare label is added to the Post views note only when a change is drawn", () => {
-    const v = (prev: number | null) => selectTiles({ ...base, tiles: tiles(noStore), views: { state: "ok", now: 18, prev, na: null, note: null, atLeast: false }, viewsCompareLabel: "vs prior 28 days" }).find((x) => x.key === "views")!;
+    const v = (prev: number | null) => selectTiles({ ...base, tiles: tiles(noStore), views: { state: "ok", now: 18, prev, na: null, note: null, atLeast: false, channels: ["x"] }, viewsCompareLabel: "vs prior 28 days" }).find((x) => x.key === "views")!;
     expect(v(15).note).toBe("Impressions, up to yesterday · the latest 2 days may still read low (X reports late) · vs prior 28 days");
     expect(v(null).note).toBe("Impressions, up to yesterday · the latest 2 days may still read low (X reports late)");
   });
@@ -321,9 +321,9 @@ describe("selectTiles", () => {
     expect(completeWindow(w, "2026-12-17").compareLabel).toBe("vs prior 27 days");
     expect(completeWindow({ ...w, compare: false }, "2026-12-17").compareLabel).toBe("");
     const m = selectTiles({ ...base, tiles: tiles(noStore), views: contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names }) });
-    expect(m.find((x) => x.key === "views")!.note).toBe("Impressions, up to yesterday · the latest 2 days may still read low (X reports late)");
+    expect(m.find((x) => x.key === "views")!.note).toBe("Impressions, up to yesterday");
     const labelled = selectTiles({ ...base, viewsCompareLabel: "vs prior 27 days", tiles: tiles(noStore), views: contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names }) });
-    expect(labelled.find((x) => x.key === "views")!.note).toBe("Impressions, up to yesterday · the latest 2 days may still read low (X reports late) · vs prior 27 days");
+    expect(labelled.find((x) => x.key === "views")!.note).toBe("Impressions, up to yesterday · vs prior 27 days");
     expect(resultsHref(500, true)).toBe("/dashboard/content/results?window=90d");
   });
   it("a cut channel list gives a lower bound with '+', no change, and its own note (not 'no earlier figure')", () => {
@@ -470,5 +470,31 @@ describe("FIGS: one definition per figure on Home", () => {
     expect([orders.value, orders.note, orders.dates, orders.href]).toEqual(["11", "3 paid", "1–30 Dec", "/dashboard/commerce?window=7d"]);
     expect(m.find((x) => x.key === "sales")!.note).toBe("Paid orders only");
     expect(selectTiles({ ...base, tiles: tiles(noStore) }).find((x) => x.key === "leads")!.label).toBe("Leads");
+  });
+});
+
+describe("FIGS round 1: windows, caveats and sparkline", () => {
+  const ch = (key: ChannelNumbers["key"], views: number | null, prevViews: number | null): ChannelNumbers => ({ key, status: "ok", views, prevViews, engagements: null, prevEngagements: null, followers: null });
+  const noStore = { currency: null, orders: undefined, avgOrderMinor: undefined } as const;
+  const viewsNote = (nums: ChannelNumbers[]) => {
+    const views = contentViews(nums, { summaryFailed: false, connectedKnown: true, compare: false, channelName: (k) => k });
+    return selectTiles({ ...base, tiles: tiles(noStore), views }).find((t) => t.key === "views")!.note ?? "";
+  };
+  it("the 'X reports late' caveat is said only when X is one of the counted channels", () => {
+    expect(viewsNote([ch("facebook", 14, 10), ch("x", 5, 4)])).toContain("X reports late");
+    expect(viewsNote([ch("facebook", 14, 10), ch("instagram", 4, 5)])).not.toContain("X reports late");
+  });
+  it("the Orders tile drops the paid-orders sparkline when it shows the placed count", () => {
+    const withPlaced = tiles();
+    (withPlaced as { ordersPlaced?: unknown }).ordersPlaced = { now: 11, prev: 9 };
+    expect(selectTiles({ ...base, tiles: withPlaced }).find((t) => t.key === "orders")!.series).toBeUndefined();
+    const without = tiles();
+    (without as { ordersPlaced?: unknown }).ordersPlaced = undefined;
+    expect(selectTiles({ ...base, tiles: without }).find((t) => t.key === "orders")!.series).toBeDefined();
+  });
+  it("windowQueryOf carries a custom range as picked, and builds its own custom dates in the business zone", () => {
+    expect(windowQueryOf(12, true, new Date("2026-12-05T20:00:00Z"), { custom: { from: "2026-11-20", to: "2026-12-01" } })).toBe("?window=custom&from=2026-11-20&to=2026-12-01");
+    // 12 days not a preset: today in Kolkata is already 6 Dec at 20:00Z on the 5th
+    expect(windowQueryOf(12, true, new Date("2026-12-05T20:00:00Z"), { zone: "Asia/Kolkata" })).toBe("?window=custom&from=2026-11-25&to=2026-12-06");
   });
 });

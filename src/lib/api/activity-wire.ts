@@ -42,7 +42,7 @@ export interface GroupDetailWire {
   total: number;
 }
 /** What is inside a grouped row ("Show the 14"). */
-export const getGroupDetail = (id: string, days: number) => api.get<GroupDetailWire>("/v1/work-log/group", { id, days: String(days) });
+export const getGroupDetail = (id: string, days: number, from?: string) => api.get<GroupDetailWire>("/v1/work-log/group", { id, days: String(days), ...(from ? { from } : {}) });
 
 export const ACTIVITY_CSV_PATH = "/v1/work-log/csv";
 export const activityCsvQuery = (q: ActivityQuery): string => new URLSearchParams(activityParams(q)).toString();

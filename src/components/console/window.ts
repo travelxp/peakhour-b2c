@@ -26,9 +26,9 @@ export interface ConsoleWindow {
   /** The window before, same length; null when compare is off. */
   prevFrom: string | null;
   prevTo: string | null;
-  /** Plain words: "Last 28 days compared with the 28 before". */
+  /** Plain words: "Last 30 days compared with the 30 before". */
   label: string;
-  /** Words for a delta line: "vs prior 28 days" ("" when compare is off). */
+  /** Words for a delta line: "vs prior 30 days" ("" when compare is off). */
   compareLabel: string;
   /** Number of days in the window. */
   days: number;
