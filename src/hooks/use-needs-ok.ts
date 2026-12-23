@@ -126,6 +126,8 @@ export interface ScheduledOne {
   channel: string;
   at: string;
   itemId: string;
+  /** `false` for the newsletter's LinkedIn job: its id is the batch's and it is not on the Calendar. */
+  onCalendar?: false;
 }
 
 /** The writes, one function each (the contract's routes). Each throws the api's error; the screen words it. */
