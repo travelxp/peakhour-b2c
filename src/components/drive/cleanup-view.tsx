@@ -13,6 +13,7 @@ import { cleanupTotals, type UntickedFile } from "@/lib/drive/copy";
 import { GATHER_PAGE, gatherIds, needsList, pruneUnticked, readGroups } from "@/lib/drive/cleanup-pick";
 import { invalidateDrive } from "@/lib/drive/invalidate";
 import { CLEANUP_PER_CALL, afterCleanup, bigFilesTip, cleanupRow, fileCountText, fileWhere, gbShort, heldCopiesText, moveButtonText, movedLine } from "@/lib/drive/tab-copy";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * Clean up (Drive tabs). Peakhour suggests, the person decides, and nothing moves without one confirm.
@@ -259,7 +260,7 @@ function GroupRow({
         <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
           <div className="text-[15px] font-medium">{copy.title}</div>
           <div className="mt-0.5 text-[13px] text-muted-foreground">{copy.why}</div>
-          {groupOn && left < g.count && <div className="mt-0.5 text-[13px] text-foreground/80">{left === 0 ? "No files chosen" : `${fileCountText(left)} of ${g.count.toLocaleString("en-US")} chosen`}</div>}
+          {groupOn && left < g.count && <div className="mt-0.5 text-[13px] text-foreground/80">{left === 0 ? "No files chosen" : `${fileCountText(left)} of ${fmtNum(g.count)} chosen`}</div>}
         </label>
         <div className="whitespace-nowrap text-sm text-foreground/80">{gbShort(bytes)}</div>
         {onToggleFile && (
@@ -400,7 +401,7 @@ export function CleanupConfirm({ c }: { c: CleanupController }) {
       open={c.confirmOpen}
       onOpenChange={c.setConfirmOpen}
       title={`${moveButtonText(c.totals.count)}?`}
-      what={`${c.totals.count > CLEANUP_PER_CALL ? `One press moves up to ${CLEANUP_PER_CALL.toLocaleString("en-US")} files; press again for the rest. Together they free ${gbShort(c.totals.bytes)}.` : `Frees ${gbShort(c.totals.bytes)} now.`} You can bring any of them back for 30 days, then they are gone for good. Files that came into use since we last looked are left alone.`}
+      what={`${c.totals.count > CLEANUP_PER_CALL ? `One press moves up to ${fmtNum(CLEANUP_PER_CALL)} files; press again for the rest. Together they free ${gbShort(c.totals.bytes)}.` : `Frees ${gbShort(c.totals.bytes)} now.`} You can bring any of them back for 30 days, then they are gone for good. Files that came into use since we last looked are left alone.`}
       cost={0}
       confirmLabel="Move to Trash"
       pending={c.move.isPending}

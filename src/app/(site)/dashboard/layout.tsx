@@ -25,7 +25,8 @@ import { SidebarNav } from "@/components/dashboard/sidebar-nav";
 import { ConsoleHeader } from "@/components/dashboard/console-header";
 import { AskContextProvider } from "@/providers/ask-context-provider";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
+import { useNumberLocale } from "@/hooks/use-number-locale";
 import { useQueryClient } from "@tanstack/react-query";
 import { chunkOrNothing } from "@/lib/lazy-chunk";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -139,6 +140,8 @@ function DashboardShellSkeleton() {
 function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isLoading, isAuthenticated, entitlements, business } = useAuth();
+  // The number locale is module state: pages that format numbers but never read auth re-render only if the page area remounts on a change (review round 2; rare: a settings change or a late /me).
+  const numberLocaleKey = useNumberLocale();
   // Whether a mandate exists decides whether Growth shows First run. The same
   // query feeds the Rules screen, so this is one request, not two.
   const rules = useGrowthV2RulesForShell();
@@ -366,7 +369,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             <CreditCapBanner />
             <AdvertisingDeclarationBanner />
           </div>
-          {children}
+          <Fragment key={numberLocaleKey}>{children}</Fragment>
           {/* Room for the fixed bottom bar (h-14 plus the home-indicator inset), so the last card's actions clear it. */}
           <div aria-hidden className="h-[calc(4.5rem+env(safe-area-inset-bottom))] shrink-0 md:hidden" />
           </div>

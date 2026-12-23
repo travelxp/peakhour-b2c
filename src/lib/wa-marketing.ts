@@ -1,3 +1,4 @@
+import { numberFormatter } from "./number-format";
 /**
  * WhatsApp cart recovery and broadcasts: shapes and words (lane I3d).
  *
@@ -239,7 +240,7 @@ export function notSentLine(c: BroadcastCounts): string {
 export function moneyMinor(minor: number, currency: string, formatNumber?: (n: number, o?: Intl.NumberFormatOptions) => string): string {
   try {
     const opts: Intl.NumberFormatOptions = { style: "currency", currency };
-    const f = new Intl.NumberFormat(undefined, opts);
+    const f = numberFormatter(opts);
     const digits = f.resolvedOptions().maximumFractionDigits ?? 2;
     return formatNumber ? formatNumber(minor / 10 ** digits, opts) : f.format(minor / 10 ** digits);
   } catch {
@@ -444,7 +445,7 @@ export function feesLine(fees: { currency: string; totalMinor: number } | null, 
   if (!fees) return "Message fees are billed by Meta to your WhatsApp account. We cannot estimate them for your currency. No Peaks are used.";
   let digits = 2;
   try {
-    digits = new Intl.NumberFormat(undefined, { style: "currency", currency: fees.currency }).resolvedOptions().maximumFractionDigits ?? 2;
+    digits = numberFormatter({ style: "currency", currency: fees.currency }).resolvedOptions().maximumFractionDigits ?? 2;
   } catch {
     /* an unknown currency code: money below falls back to the minor-unit wording */
   }

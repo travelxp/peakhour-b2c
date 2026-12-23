@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 /**
  * "How customers found you" on the Presence home (`GET /v1/presence/found-by`): the listing's latest month of search terms, split into
  * searches for the business's name and searches for what it sells. The words for every state live here (no jsdom in this repo's tests).
@@ -27,7 +28,7 @@ export type FoundByView =
       note: string | null;
     };
 
-const count = (n: number): string => n.toLocaleString("en-US");
+const count = (n: number): string => fmtNum(n);
 
 export function foundByView(res: FoundByResponse | undefined, networkLabel: string): FoundByView | null {
   if (!res) return null;

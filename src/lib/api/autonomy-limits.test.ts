@@ -34,6 +34,9 @@ describe("budgetStatus", () => {
     expect(budgetStatus({ budget: null, used: null, reached: false })).toMatch(/^No limit/);
     expect(budgetStatus({ budget: 500, used: 120.4, reached: false })).toBe("It has used 120 of 500 Peaks this month.");
     expect(budgetStatus({ budget: 500, used: 500, reached: true })).toMatch(/has stopped/);
+    // a used figure that could not be read is never shown as 0 used
+    expect(budgetStatus({ budget: 500, used: null, reached: false })).toMatch(/couldn.t read/);
+    expect(budgetStatus({ budget: 500, used: null, reached: false })).not.toMatch(/used 0/);
   });
 });
 

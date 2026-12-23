@@ -5,6 +5,7 @@
  * ★A MISSING FIGURE IS NEVER A ZERO: `current: null` is "no figure", and a tile says so in words. ★NO NETWORK IS NAMED: its name arrives as a label.
  */
 import { deltaOf, type TileDelta } from "@/components/console/tile";
+import { fmtNum } from "@/lib/number-format";
 
 export type FigureKey = "calls" | "directions" | "websiteClicks" | "views";
 export type NeedLevel = "urgent" | "high" | "ok";
@@ -98,7 +99,7 @@ export const OVERVIEW_TILES = [
 const shopName = (s: ShopRef): string => s.title?.trim() || s.locationName;
 /** "24 Dec" from a UTC date. */
 const dayWords = (d: string): string => new Date(`${d}T00:00:00.000Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-const count = (n: number): string => n.toLocaleString("en-US");
+const count = (n: number): string => fmtNum(n);
 
 /**
  * The line under the Profile views tile. The split only when the api says the WHOLE window has it (it adds up to the total beside it); otherwise

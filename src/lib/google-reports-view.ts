@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import { ApiError } from "@/lib/api";
 import { formatGoogleMoney, googleAdsErrorMessage, googleChannelTypeLabel } from "@/lib/google-ads-view";
 import type {
@@ -133,8 +134,8 @@ export function googleSearchTermStatusLabel(v: string | undefined): string {
 
 // ── Numbers ──────────────────────────────────────────────────────────────
 
-const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-const CONVERSIONS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const COUNT = { format: (n: number) => fmtNum(n, { maximumFractionDigits: 0 }) };
+const CONVERSIONS = { format: (n: number) => fmtNum(n, { maximumFractionDigits: 2 }) };
 
 export function formatGoogleCount(n: number | undefined): string {
   return typeof n === "number" && Number.isFinite(n) ? COUNT.format(n) : "—";

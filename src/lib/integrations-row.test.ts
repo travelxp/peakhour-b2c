@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatSyncedInZone, syncWords, groupCount, needsPageChoice, offersReconnect, rowAction, rowDetail, rowName, rowStatus, type RowInput } from "./integrations-row";
+import { metricsWords, formatSyncedInZone, syncWords, groupCount, needsPageChoice, offersReconnect, rowAction, rowDetail, rowName, rowStatus, type RowInput } from "./integrations-row";
 
 const base: RowInput = { provider: "beehiiv", name: "Beehiiv", availability: "live", connected: false };
 const row = (o: Partial<RowInput>): RowInput => ({ ...base, ...o });
@@ -132,5 +132,19 @@ describe("review round 1 (b2c)", () => {
     expect(rowStatus(row, answer)).toEqual({ tone: "high", label: "Connect your Facebook Page" });
     expect(rowAction(row, { facebook: { canPublish: true } })).toEqual({ kind: "none" });
     expect(rowAction(row)).toEqual({ kind: "none" });
+  });
+});
+
+describe("metricsWords (A3-18)", () => {
+  const f = (iso: string) => (iso.startsWith("2026-12-12") ? "12 Dec" : iso.startsWith("2026-12-20") ? "20 Dec" : "");
+  it("says since when with a good read on record, and when it failed without one (never 'not read yet')", () => {
+    expect(metricsWords({ metrics: { instagram: { lastOkAt: "2026-12-12T00:00:00Z", lastFailedAt: "2026-12-20T00:00:00Z", lastError: "why" } } }, "instagram", "Instagram", f)).toBe("Your Instagram numbers have not updated since 12 Dec: why.");
+    expect(metricsWords({ metrics: { instagram: { lastFailedAt: "2026-12-20T00:00:00Z", lastError: "why" } } }, "instagram", "Instagram", f)).toBe("Your Instagram numbers did not update on 20 Dec: why.");
+  });
+  it("leaves a clause out when its date cannot be formatted, and says nothing without a failure", () => {
+    expect(metricsWords({ metrics: { x: { lastOkAt: "bad", lastFailedAt: "2026-12-20T00:00:00Z" } } }, "x", "X", f)).toBe("Your X numbers did not update on 20 Dec.");
+    expect(metricsWords({ metrics: { x: { lastFailedAt: "bad" } } }, "x", "X", f)).toBe("Your X numbers did not update.");
+    expect(metricsWords({ metrics: { x: { lastOkAt: "2026-12-12T00:00:00Z" } } }, "x", "X", f)).toBeNull();
+    expect(metricsWords(undefined, "x", "X", f)).toBeNull();
   });
 });
