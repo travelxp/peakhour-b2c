@@ -17,11 +17,10 @@ afterEach(() => { if (root) act(() => root!.unmount()); root = null; document.bo
 async function press(body: Record<string, unknown>) {
   const qc = new QueryClient();
   const spy = vi.spyOn(qc, "invalidateQueries");
-  let mutate!: (b: never) => Promise<unknown>;
-  function Probe() { mutate = useCreateBrief().mutateAsync as never; return null; }
+  function Probe() { const m = useCreateBrief(); return <button type="button" onClick={() => void m.mutateAsync(body as never)} />; }
   root = createRoot(document.body.appendChild(document.createElement("div")));
   await act(async () => root!.render(<QueryClientProvider client={qc}><Probe /></QueryClientProvider>));
-  await act(async () => { await mutate(body as never); });
+  await act(async () => { document.querySelector("button")!.click(); });
   return spy;
 }
 
