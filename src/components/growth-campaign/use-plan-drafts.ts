@@ -23,8 +23,8 @@ function useBusinessKey(): string | undefined {
 export function usePlanDrafts(): { drafts: CampaignPlan[]; ready: boolean; isError: boolean; refetch: () => void } {
   const businessId = useBusinessKey();
   const q = useQuery({ queryKey: [PLANS_KEY, businessId, "list"], queryFn: () => planApi.list(), enabled: !!businessId, staleTime: 15_000 });
-  // ★a plan whose Start is running is not a draft (its status can still read draft while the record says in_progress): it is listed with the started plans, as Starting
-  const drafts = (q.data?.plans ?? []).filter((p) => (p.status === "draft" || p.status === "saved_paused") && !startRunning(p));
+  // ★a plan whose Start is running has status `starting`, so it is never a draft here: it is listed with the started plans, as Starting (round 11: the status and the in_progress record are written in one claim, so a draft never reads in_progress)
+  const drafts = (q.data?.plans ?? []).filter((p) => p.status === "draft" || p.status === "saved_paused");
   return { drafts, ready: !!businessId && !q.isPending, isError: q.isError, refetch: () => void q.refetch() };
 }
 

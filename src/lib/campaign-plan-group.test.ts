@@ -29,6 +29,15 @@ describe("groupByPlan", () => {
     expect(groupByPlan([row("meta", "m1")], [{ ...plan("p2", "draft", [{ channel: "meta", state: "started", platformCampaignId: "m1" }]) }]).groups).toEqual([]);
   });
 
+  it("★round 11: a `starting` plan with no campaign rows yet is a header-only group, so a fresh Start is always listed; a started plan with none still is not", () => {
+    const fresh = plan("p9", "starting", []);
+    const { groups } = groupByPlan([row("meta", "other")], [fresh]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.items).toEqual([]);
+    expect(groups[0]!.spend).toBeUndefined();
+    expect(groupByPlan([row("meta", "other")], [plan("p8", "started", [])]).groups).toEqual([]);
+  });
+
   it("★spend is summed only when every campaign reports it in one currency", () => {
     const p = plan("p1", "started", [{ channel: "meta", state: "started", platformCampaignId: "m1" }, { channel: "google", state: "started", campaignId: "g1" }]);
     expect(groupByPlan([row("meta", "m1", 10), row("google_ads", "g1", 5, "USD")], [p]).groups[0]!.spend).toBeUndefined();

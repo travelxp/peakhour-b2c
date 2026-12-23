@@ -82,7 +82,7 @@ export function PlanScreen() {
       </PageShell>
     );
   }
-  // ★A START THAT IS STILL RUNNING locks the plan like a started one (its record says in_progress while the plan may still read draft): the editor is never opened under it
+  // ★A START THAT IS STILL RUNNING locks the plan like a started one: its status is `starting` (the api writes the status and the in_progress record in the SAME claim), so the editor is never opened under it
   if (q.data.status === "started" || startRunning(q.data)) {
     return (
       <PageShell width="narrow">

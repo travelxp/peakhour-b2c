@@ -51,7 +51,8 @@ export function groupByPlan(rows: readonly CampaignRow[], plans: readonly Campai
       taken.add(rowKey(row));
       items.push({ channel, row, result: plan.start.channels.find((c) => c.channel === channel) ?? { channel, state: "created_paused", campaignId: row.id } });
     }
-    if (items.length === 0) continue;
+    // ★A `starting` plan with no campaign rows yet is still listed, as a header-only group (round 11): a fresh Start is always visible, never missing until its first channel answers.
+    if (items.length === 0 && plan.status !== "starting") continue;
     const spends = items.map((i) => i.row.spend);
     const values = spends.map(figureValue);
     const currencies = new Set(spends.map((s) => moneyCurrency(s)));

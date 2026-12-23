@@ -206,10 +206,10 @@ export function PlanGroups({ groups, data, now }: { groups: PlanGroup[]; data: C
             <header className="flex flex-wrap items-center gap-2 px-4 py-2.5">
               <h2 className="font-display text-[0.9375rem] font-semibold">{g.plan.name}</h2>
               <StatusPill tone={pill.tone}>{pill.word}</StatusPill>
-              <span className="text-sm text-muted-foreground">{g.items.length} {g.items.length === 1 ? "campaign" : "campaigns"} from one plan{g.spend ? ` · ${formatMoney(g.spend.value, g.spend.currency || planCurrency)} ad spend` : ""}</span>
+              <span className="text-sm text-muted-foreground">{g.items.length === 0 ? "No campaign is made yet" : `${g.items.length} ${g.items.length === 1 ? "campaign" : "campaigns"} from one plan`}{g.spend ? ` · ${formatMoney(g.spend.value, g.spend.currency || planCurrency)} ad spend` : ""}</span>
               <Link className="ml-auto text-sm text-state-info-on-tint hover:underline" href={`${CAMPAIGNS_ROUTE}/${encodeURIComponent(g.plan.id)}/started`}>What Start did</Link>
             </header>
-            <ul className="divide-y border-t">
+            {g.items.length > 0 && <ul className="divide-y border-t">
               {g.items.map(({ channel, row, result }) => (
                 <li key={`${channel}:${row.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm">
                   <span className="inline-flex min-w-40 items-center gap-1.5 whitespace-nowrap"><ChannelLogoStack channels={PLATFORM_APPS[row.platform].logos} size={13} />{PLATFORM_APPS[row.platform].label}</span>
@@ -218,7 +218,7 @@ export function PlanGroups({ groups, data, now }: { groups: PlanGroup[]; data: C
                   <span className="text-muted-foreground" title={channelStateWord(result.state).word}>{figureText(row.spend, (n) => formatMoney(n, moneyCurrency(row.spend) || planCurrency))}</span>
                 </li>
               ))}
-            </ul>
+            </ul>}
           </div>
         );
       })}
