@@ -350,6 +350,14 @@ describe("review round 1: the funnel tiles and the readiness banner", () => {
     expect(out).toMatch(/Orders after a reminder<\/span><span[^>]*>8</);
     expect(out).toContain("20% of reminded");
   });
+  it("the could-get change comes from a full prior, computed the same way; a prior without a breakdown shows no change", () => {
+    const prior = { abandoned: 80, reminded: 30, orderedAfterReminder: 2, orderedWithoutReminder: 5, excluded: { held_quiet_hours: 4, over_cap: 1, covered_by_cart_button: 2 }, valueLeft: [] };
+    const full = withDetail(() => renderToStaticMarkup(<WinBackView data={ov({ funnel: { ...funnel, prior } })} />));
+    // now 51, before 37: up 14 against the 7 days before
+    expect(full).toMatch(/Could get a reminder[\s\S]*?14/);
+    const thin = withDetail(() => renderToStaticMarkup(<WinBackView data={ov({ funnel: { ...funnel, prior: { abandoned: 80, reminded: 30 } } })} />));
+    expect(thin).not.toMatch(/Could get a reminder<\/span><span[^>]*>51<\/span><span[^>]*data-tone/);
+  });
   it("an older api (funnel absent) keeps Carts watched and Reminders sent", () => {
     const out = withDetail(() => renderToStaticMarkup(<WinBackView data={ov({})} />));
     expect(out).toContain("Carts watched");

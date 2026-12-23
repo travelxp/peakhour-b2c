@@ -4,6 +4,8 @@ import {
   FUNNEL_ORDER,
   buttonRowWords,
   buttonHintWords,
+  couldGetPrior,
+  funnelWindowOf,
   couldGetReminder,
   funnelVsLabel,
   funnelWindowLine,
@@ -144,8 +146,8 @@ describe("coordinator decisions 2026-12-23", () => {
     expect(dryRunWords({ verdict: "opted_out", at: "S", firstTime: null }, fmt, fmtDate).why).toBe("shopper sent STOP on D(S)");
     expect(dryRunWords({ verdict: "opted_out", at: null, firstTime: null }, fmt, fmtDate).why).toBe("shopper sent STOP");
   });
-  it("the funnel asks for the nearest of 7, 28, 90 days", () => {
-    expect([7, 30, 28, 90, 14, 60].map(funnelDays)).toEqual([7, 28, 28, 90, 7, 90]);
+  it("the funnel asks for the page's own days: the nearest of 7, 14, 30, 60, 90", () => {
+    expect([7, 30, 28, 90, 14, 60, 45, 100, 3].map(funnelDays)).toEqual([7, 30, 30, 90, 14, 60, 30, 90, 7]);
   });
   it("the saved-carts line needs a count above zero", () => {
     const b = (counts: { saved: number } | null) => ({ enabled: true, whatsappReady: true, embedSeen: null, counts: counts && { ...counts, ordered: 0, newContacts: 0, windowDays: 28 } });
@@ -168,8 +170,12 @@ describe("review round 1", () => {
   });
   it("the funnel's window labels follow the funnel, never the page", () => {
     expect(funnelVsLabel(28)).toBe("vs the 28 days before");
-    expect(funnelWindowLine(28, 28)).toBe("");
-    expect(funnelWindowLine(28, 30)).toBe("Checkout counts: last 28 days");
+    expect(funnelWindowLine({ windowDays: 30 }, 30)).toBe("");
+    expect(funnelWindowLine({ windowDays: 30 }, 45)).toBe("Checkout counts: last 30 days");
+    // an api without ?days answers no windowDays: that is 30
+    expect(funnelWindowLine({}, 30)).toBe("");
+    expect(funnelWindowLine({}, 7)).toBe("Checkout counts: last 30 days");
+    expect(funnelWindowLine(null, 30)).toBe("");
     expect(funnelWindowLine(undefined, 30)).toBe("");
   });
   it("the button hint says On when it is on", () => {
@@ -196,5 +202,21 @@ describe("ready unknown", () => {
   it("is a failed read with its own wording and a retry, unlike no_whatsapp", () => {
     expect(readinessCopy("unknown", false)).toMatchObject({ heading: "We couldn't check WhatsApp", retry: true });
     expect(readinessCopy("no_whatsapp", false)?.retry).toBeUndefined();
+  });
+});
+
+describe("funnel prior (coordinator round 2)", () => {
+  const prior = { abandoned: 80, reminded: 30, orderedAfterReminder: 2, orderedWithoutReminder: 5, excluded: { held_quiet_hours: 4, over_cap: 1, send_failed: 0, covered_by_cart_button: 2, not_opted_in: 20 }, valueLeft: [] };
+  it("the could-get change is computed from prior the same way as the current figure", () => {
+    expect(couldGetPrior(prior)).toBe(30 + 4 + 1 + 0 + 2);
+  });
+  it("hidden while prior is absent, null, or has no breakdown to compute from", () => {
+    expect(couldGetPrior(undefined)).toBeNull();
+    expect(couldGetPrior(null)).toBeNull();
+    expect(couldGetPrior({ abandoned: 80, reminded: 30 } as never)).toBeNull();
+  });
+  it("the funnel window is 30 when the api sends none", () => {
+    expect(funnelWindowOf({})).toBe(30);
+    expect(funnelWindowOf({ windowDays: 7 })).toBe(7);
   });
 });

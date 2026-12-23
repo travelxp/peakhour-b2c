@@ -10,7 +10,7 @@ import { rateOf } from "@/lib/commerce-console";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
-import { couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +25,7 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
   const view = funnelView(extras.funnel, remindersOn);
   if (view.kind === "hidden") return null;
   const f = extras.funnel;
-  const days = f?.windowDays;
+  const days = f ? funnelWindowOf(f) : undefined;
   const noConsent = f?.excluded?.not_opted_in ?? 0;
   const savedLine = buttonSavedLine(extras.cartButton);
   const left = (f?.valueLeft ?? []).map((v) => moneyMinor(v.minor, v.currency, formatNumber)).join(" + ");
@@ -193,14 +193,15 @@ export function FunnelTiles({ funnel, remindersOn, compare, formatNumber }: { fu
       </>
     );
   }
-  const vs = funnelVsLabel(funnel.windowDays);
+  const win = funnelWindowOf(funnel);
+  const vs = funnelVsLabel(win);
   const change = (a: number, b: number | null | undefined) => (typeof b === "number" && compare ? tileDeltaOf(a, b, vs) : undefined);
   const could = couldGetReminder(funnel);
-  const last = `last ${funnel.windowDays} days`;
+  const last = `last ${win} days`;
   return (
     <>
       <Tile label="Checkouts left" value={formatNumber(funnel.abandoned)} delta={change(funnel.abandoned, funnel.prior?.abandoned)} source={`every abandoned checkout Shopify reports · ${last}`} />
-      <Tile label="Could get a reminder" value={formatNumber(could)} source={`${funnel.abandoned > 0 ? `${rateOf(could, funnel.abandoned)} of checkouts · ` : ""}had a phone and WhatsApp consent · ${last}`} />
+      <Tile label="Could get a reminder" value={formatNumber(could)} delta={change(could, couldGetPrior(funnel.prior))} source={`${funnel.abandoned > 0 ? `${rateOf(could, funnel.abandoned)} of checkouts · ` : ""}had a phone and WhatsApp consent · ${last}`} />
       <Tile label="Orders after a reminder" value={formatNumber(funnel.orderedAfterReminder)} source={`${funnel.reminded > 0 ? `${rateOf(funnel.orderedAfterReminder, funnel.reminded)} of reminded · ` : ""}checkout completed after a reminder · ${last}`} />
     </>
   );

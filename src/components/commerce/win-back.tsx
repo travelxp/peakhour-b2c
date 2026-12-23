@@ -43,7 +43,7 @@ export function CartsPage() {
 }
 
 function CartsBody() {
-  // ★ the funnel follows the page's window picker (coordinator 2026-12-23): the api answers for 7, 28 or 90 days
+  // ★ the funnel follows the page's window picker (coordinator 2026-12-23): the api answers for 7, 14, 30, 60 or 90 days (the nearest to a custom range)
   const q = useWaOverview(funnelDays(useWindow().days));
   if (q.isPending) return <LoadingState shape="tiles" label="Loading your cart reminders" />;
   if (q.isError || !q.data) return <ErrorState what="your cart reminders" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
@@ -318,7 +318,7 @@ function CartTiles({ extras, remindersOn, second }: { extras: CartStatusExtras; 
           source="some would have come back anyway"
         />
       </TileGrid>
-      {remindersOn && extras.funnel && funnelWindowLine(extras.funnel.windowDays, w.days) ? <p role="note" className="text-micro text-muted-foreground" data-funnel-window>{funnelWindowLine(extras.funnel.windowDays, w.days)}</p> : null}
+      {remindersOn && extras.funnel && funnelWindowLine(extras.funnel, w.days) ? <p role="note" className="text-micro text-muted-foreground" data-funnel-window>{funnelWindowLine(extras.funnel, w.days)}</p> : null}
       {d.partial ? (
         <p role="note" className="text-micro text-muted-foreground">There are more carts than can be read at once, so these figures are for the newest carts only and are lower than the real totals. No change is shown. Choose a shorter period for whole figures.</p>
       ) : !d.coverage.current ? (

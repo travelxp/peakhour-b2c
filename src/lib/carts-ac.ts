@@ -9,7 +9,8 @@
 export type FunnelReason = "no_phone" | "not_opted_in" | "opted_out" | "consent_read_failed" | "held_quiet_hours" | "over_cap" | "too_old" | "send_failed" | "covered_by_cart_button";
 
 export interface Funnel {
-  windowDays: number;
+  /** The window the counts are for. An api without `?days` sends none: that is 30 (api STATUS_WINDOW_DAYS). */
+  windowDays?: number;
   abandoned: number;
   reminded: number;
   orderedAfterReminder: number;
@@ -17,7 +18,7 @@ export interface Funnel {
   excluded: Partial<Record<FunnelReason, number>>;
   valueLeft: Array<{ currency: string; minor: number }>;
   /** The same-length window before (for the tiles' change). Absent or null: no change figure is drawn. */
-  prior?: { abandoned: number; reminded: number } | null;
+  prior?: Omit<Funnel, "prior" | "windowDays"> | null;
 }
 
 /** "no_access": Shopify refuses Peakhour customer data at all (protected-customer-data approval or scope), a wider block than "refused" (coordinator 2026-12-23). */
@@ -247,9 +248,18 @@ export function buttonSavedLine(b: CartButtonStatus | undefined): string {
   return typeof n === "number" && n > 0 ? `Also ${n} ${n === 1 ? "cart" : "carts"} saved on WhatsApp with the button.` : "";
 }
 
-/** The overview read asks the funnel for 7, 28 or 90 days: the nearest to the page's window. */
-export function funnelDays(windowDays: number): 7 | 28 | 90 {
-  return windowDays <= 14 ? 7 : windowDays >= 60 ? 90 : 28;
+/** The overview read asks the funnel for the page's own days; the api takes 7, 14, 30, 60 or 90, so a custom range asks for the nearest (the lower one on a tie). */
+export const FUNNEL_DAYS = [7, 14, 30, 60, 90] as const;
+export function funnelDays(windowDays: number): (typeof FUNNEL_DAYS)[number] {
+  return FUNNEL_DAYS.reduce((best, d) => (Math.abs(d - windowDays) < Math.abs(best - windowDays) ? d : best));
+}
+
+/** The funnel's window in days: what the api says, or 30 when it sends none. */
+export const funnelWindowOf = (f: { windowDays?: number }): number => f.windowDays ?? 30;
+
+/** "Could get a reminder" for the window before, the same way as now; null while prior is absent or has no breakdown (the figure cannot be computed, so no change is drawn). */
+export function couldGetPrior(prior: Funnel["prior"]): number | null {
+  return prior && prior.excluded && typeof prior.reminded === "number" ? couldGetReminder(prior as Funnel) : null;
 }
 
 /** The setup row in Reminder settings: "Setup 3 of 4 done: WhatsApp consent at checkout not seen yet." The first open step, named. */
@@ -278,12 +288,14 @@ export function couldGetReminder(f: Funnel): number {
   return f.reminded + (x.held_quiet_hours ?? 0) + (x.over_cap ?? 0) + (x.send_failed ?? 0) + (x.covered_by_cart_button ?? 0);
 }
 
-/** The funnel's own window in a change line: never the page's compare label (the funnel answers 7, 28 or 90 days, not the page's window). */
+/** The funnel's own window in a change line: never the page's compare label (the funnel answers its own window, not the page's). */
 export const funnelVsLabel = (windowDays: number): string => `vs the ${windowDays} days before`;
 
-/** One line when the page's window is not the funnel's ("Checkout counts: last 28 days"); nothing when they match or the funnel is absent. */
-export function funnelWindowLine(funnelWindowDays: number | undefined, pageDays: number): string {
-  return funnelWindowDays && funnelWindowDays !== pageDays ? `Checkout counts: last ${funnelWindowDays} days` : "";
+/** One line when the page's window is not the funnel's ("Checkout counts: last 30 days"); nothing when they match or the funnel is absent. */
+export function funnelWindowLine(funnel: { windowDays?: number } | null | undefined, pageDays: number): string {
+  if (!funnel) return "";
+  const n = funnelWindowOf(funnel);
+  return n !== pageDays ? `Checkout counts: last ${n} days` : "";
 }
 
 /** The hint under the cart button switch. */
