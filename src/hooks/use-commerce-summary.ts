@@ -24,6 +24,9 @@ export interface CommerceSummary {
     atRisk: number;
     /** Retail value of on-hand stock in the store's minor units (not cost basis). */
     stockValueRetailMinor: number;
+    /** Products with stock to sell, and products counted at none; absent on an older api. A product whose stock is not counted is in `inStock`. */
+    inStock?: number;
+    soldOut?: number;
   };
   assistedOrders: { revenueMinor: number; count: number };
   storefront: { impressions: number; clicks: number; addToCart: number };
