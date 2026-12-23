@@ -228,6 +228,8 @@ describe("selectTiles", () => {
     expect(resultsHref(7, true)).toBe("/dashboard/content/results?window=7d");
     expect(resultsHref(90, false)).toBe("/dashboard/content/results?window=90d&compare=off");
     expect(resultsHref(14, true, new Date("2026-12-18T10:00:00Z"))).toBe("/dashboard/content/results?window=custom&from=2026-12-05&to=2026-12-18");
+    // FIGS review: the days are the business zone's, not UTC: 00:30 on 19 Dec in Kolkata is still 18 Dec 19:00 UTC
+    expect(resultsHref(14, true, new Date("2026-12-18T19:00:00Z"), "Asia/Kolkata")).toBe("/dashboard/content/results?window=custom&from=2026-12-06&to=2026-12-19");
     const v = contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names });
     expect(selectTiles({ ...base, days: 7, tiles: tiles(noStore), views: v }).find((x) => x.key === "views")!.href).toBe("/dashboard/content/results?window=7d");
   });

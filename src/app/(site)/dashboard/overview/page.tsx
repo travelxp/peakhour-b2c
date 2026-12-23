@@ -18,6 +18,7 @@ import { useHomeTiles } from "@/hooks/use-home-tiles";
 import { useHomeViews } from "@/hooks/use-content-views";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { displayBusinessName } from "@/lib/business-name";
+import { windowFrom } from "@/lib/activity";
 import { greeting, homeLoading, onlyPending, quickActions, selectTiles, setupPlace, summaryStatus, tilesWithData, updatedWord, windowQueryOf, type GaInput } from "@/lib/home-v2";
 import type { BusinessApp } from "@/lib/api/business-apps";
 import { AskBox } from "./_components/ask-box";
@@ -44,7 +45,7 @@ interface DashboardDiscovery {
 function HomePage() {
   const { org, business, user } = useAuth();
   // FIGS: the window is cut on the BUSINESS zone's days (null until the api answers: then the UTC day, and the window is recut when the zone arrives)
-  const { zone: businessZone } = useBusinessZoneState();
+  const { zone: businessZone, ready: zoneReady } = useBusinessZoneState();
   const w = useWindow(businessZone);
   const days = Math.min(Math.max(w.days, 1), 90);
   const doNext = useDoNext("home");
@@ -57,7 +58,7 @@ function HomePage() {
   const { views, resolved: viewsResolved, compareLabel: viewsCompareLabel } = useHomeViews(days, true, tiles.data ? tiles.data.currency === null : tiles.isError ? false : null);
   const setup = useHomeSetup();
   const ideas = useHomeIdeas();
-  const did = useWorkLogSummary({ window: w.window === "custom" ? { days: w.days } : w, author: "peakhour" });
+  const did = useWorkLogSummary({ window: { days: w.days, ...(windowFrom(w, zoneReady) ? { from: windowFrom(w, zoneReady) } : {}) }, author: "peakhour" });
   const discovery = useQuery({
     queryKey: ["dashboard-discovery", org?._id, business?._id],
     queryFn: () => api.get<DashboardDiscovery>("/v1/onboarding/discovery"),
@@ -67,7 +68,7 @@ function HomePage() {
   const locale = user?.preferences?.numberFormat || undefined;
   const g = ga.data;
   const gaInput: GaInput | null = g ? { connected: g.connected, pending: g.pending, sessions: g.funnel ? g.funnel.sessions : null, prevSessions: g.compare?.available ? (g.compare.funnel?.sessions ?? null) : null, period: g.period ?? null, windowDays: g.windowDays ?? null } : null;
-  const models = selectTiles({ windowQuery: windowQueryOf(days, w.compare, new Date(), { custom: w.window === "custom" ? { from: w.from, to: w.to } : null, zone: businessZone }), tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days, views, viewsCompareLabel });
+  const models = selectTiles({ windowQuery: windowQueryOf(days, w.compare, new Date(), { zone: businessZone }), zone: businessZone, tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days, views, viewsCompareLabel });
   // Setup waits for the numbers to settle, so it does not jump from the top to the bottom when they arrive
   const { settled, performanceLoading } = homeLoading({ tilesPending: tiles.isPending, gaPending: ga.isPending, viewsUnresolved: !viewsResolved });
   // Setup never waits on or moves for the Post views tile

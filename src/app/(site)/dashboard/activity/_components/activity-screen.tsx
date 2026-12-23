@@ -24,6 +24,7 @@ import {
   type ByFilter,
   type ActivityPillar,
   type StatusFilter,
+  windowFrom,
 } from "@/lib/activity";
 import { chipWords } from "@/lib/activity-counts";
 import { ActivityTiles } from "./activity-tiles";
@@ -38,12 +39,12 @@ export function ActivityScreen() {
   const router = useRouter();
   const pathname = usePathname();
   // FIGS: the window is cut on the BUSINESS zone's days (null until the api answers: then the UTC day, and the window is recut when the zone arrives)
-  const { zone: businessZone } = useBusinessZoneState();
+  const { zone: businessZone, ready: zoneReady } = useBusinessZoneState();
   const w = useWindow(businessZone);
   // A custom range in the URL falls back to a preset; every read and the header use the same clamped days.
   const days = activityDays(w);
   // FIGS (A4-21): rows start at the business-zone midnight of the day the header prints (a custom range falls back to a preset, so it sends none)
-  const from = w.window === "custom" ? undefined : w.from;
+  const from = windowFrom(w, zoneReady);
   const { orgs, org } = useAuth();
   const role = orgs?.find((o) => o._id === org?._id)?.role;
   const focusJobId = params.get("jobId");

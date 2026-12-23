@@ -20,7 +20,7 @@ import { useAuth } from "@/providers/auth-provider";
 export interface UseWorkLogArgs {
   /** Filter to one pillar. */
   pillar?: Pillar;
-  /** The page window; only `days` is read (a custom range counts back from today, up to 90 days). */
+  /** The page window: `days` (a custom range counts back from today, up to 90 days) and, when the business zone is known, `from`, the first day, so the api cuts the same days. */
   window: { days: number; from?: string };
 }
 

@@ -20,7 +20,7 @@ describe("growthWindow: the api reads 7d, 30d, 90d and Custom", () => {
     expect(growthWindow({ window: "custom", from: "2026-10-01", to: "2026-10-09" })).toEqual({
       key: "custom",
       follows: true,
-      words: "2026-10-01 to 2026-10-09",
+      words: "1–9 Oct",
       range: { from: "2026-10-01", to: "2026-10-09" },
     });
   });

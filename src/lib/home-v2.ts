@@ -104,6 +104,8 @@ export interface TileInput {
   compare: boolean;
   /** The page window, in days: Google Analytics' change is shown only when it covers the same days. */
   days?: number;
+  /** The business zone, so the results link is built on the same days the tiles read. */
+  zone?: string | null;
   /** "vs prior 27 days": the real length of the span Post views covers. */
   viewsCompareLabel?: string;
   /** Post views: the SAME figure as the Views tile on Content home and Results (`contentViews`). Absent for a business with a store, or with no channel connected. */
@@ -153,21 +155,9 @@ export function windowQueryOf(rawDays: number | undefined, compare: boolean, now
 }
 
 /** Content Results for the window Home shows, in Results' own window parameters, so the figure there is the one on Home. */
-export function resultsHref(rawDays: number | undefined, compare: boolean, now: Date = new Date()): string {
-  // the same 1 to 90 clamp as Home's channel window
-  const days = rawDays === undefined ? undefined : Math.min(Math.max(Math.floor(rawDays), 1), 90);
-  const q = new URLSearchParams();
-  if (days === 7) q.set("window", "7d");
-  else if (days === 90) q.set("window", "90d");
-  else if (days !== undefined && days !== COMMERCE_WINDOW_DAYS) {
-    const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-    q.set("window", "custom");
-    q.set("from", new Date(to.getTime() - (days - 1) * 86_400_000).toISOString().slice(0, 10));
-    q.set("to", to.toISOString().slice(0, 10));
-  }
-  if (!compare) q.set("compare", "off");
-  const s = q.toString();
-  return `/dashboard/content/results${s ? `?${s}` : ""}`;
+export function resultsHref(rawDays: number | undefined, compare: boolean, now: Date = new Date(), zone: string | null = null): string {
+  // ★built on windowQueryOf, so the dates are the BUSINESS zone's (never the browser's or UTC's) and the same N days Home reads
+  return `/dashboard/content/results${windowQueryOf(rawDays, compare, now, { zone })}`;
 }
 
 /** Only still-pending tiles: the block stays a skeleton (never the "connect" message, never a layout jump) until the tile settles. */
@@ -246,13 +236,13 @@ export function selectTiles(i: TileInput): TileModel[] {
     // Post views = the channels' own reported views, never a sum of per-post measurements (that read is empty for most businesses). No sparkline: the channel reads give no daily series.
     const pv = i.views;
     if (!storeConnected && pv && pv.state === "loading") {
-      out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: null, pending: true });
+      out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp, undefined, i.zone), value: null, pending: true });
     } else if (!storeConnected && pv) {
       if (pv.now !== null) {
         const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
-        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale) + (pv.atLeast ? "+" : ""), note: [pv.note ? `${pv.note} · impressions, up to yesterday` : "Impressions, up to yesterday", pv.channels?.includes("x") ? "the latest 2 days may still read low (X reports late)" : "", cmp && pv.prev != null ? i.viewsCompareLabel : ""].filter(Boolean).join(" · "), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
+        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp, undefined, i.zone), value: nf(pv.now, i.locale) + (pv.atLeast ? "+" : ""), note: [pv.note ? `${pv.note} · impressions, up to yesterday` : "Impressions, up to yesterday", pv.channels?.includes("x") ? "the latest 2 days may still read low (X reports late)" : "", cmp && pv.prev != null ? i.viewsCompareLabel : ""].filter(Boolean).join(" · "), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
       } else {
-        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: null, na: pv.na ?? "No platform has shared views yet" });
+        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp, undefined, i.zone), value: null, na: pv.na ?? "No platform has shared views yet" });
       }
     }
   }

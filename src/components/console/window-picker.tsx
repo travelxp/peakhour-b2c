@@ -6,13 +6,6 @@ import { cn } from "@/lib/utils";
 import { dayInZone } from "@/lib/orders-window";
 import { DEFAULT_WINDOW, WINDOW_PRESETS, profileForPath, resolveWindow, windowParams, type ConsoleWindow, type WindowKey } from "./window";
 
-/**
- * The page's time window, read from the URL (`?window=7d|30d|90d|custom`, `?compare=off`, `&from=&to=` for custom; an old `28d` link reads as the 30-day default).
- * Default 30d against the prior 30 on every page (owner 2026-12-21). Returns `{from,to,prevFrom,prevTo,label}` (+ `window`, `compare`, `compareLabel`) and `set(...)`
- * to change it. Dates are UTC "YYYY-MM-DD"; `prevFrom`/`prevTo` are null when compare is off.
- * Example: `const w = useWindow(); useThing({ from: w.from, to: w.to });`
- * With `timeZone`, "today" is that zone's calendar day (a business ahead of UTC at 02:00 is already on the next day), so Custom keeps today.
- */
 /** How often the page checks whether the business's day has turned. A page left open past midnight must not keep a window cut on yesterday. */
 export const DAY_TICK_MS = 30_000;
 
@@ -36,6 +29,13 @@ export function useBusinessDay(timeZone: string | null): string {
   return day;
 }
 
+/**
+ * The page's time window, read from the URL (`?window=7d|30d|90d|custom`, `?compare=off`, `&from=&to=` for custom; an old `28d` link reads as the 30-day default).
+ * Default 30d against the prior 30 on every page (owner 2026-12-21). Returns `{from,to,prevFrom,prevTo,label}` (+ `window`, `compare`, `compareLabel`) and `set(...)`
+ * to change it. Dates are UTC "YYYY-MM-DD"; `prevFrom`/`prevTo` are null when compare is off.
+ * Example: `const w = useWindow(); useThing({ from: w.from, to: w.to });`
+ * With `timeZone`, "today" is that zone's calendar day (a business ahead of UTC at 02:00 is already on the next day), so Custom keeps today.
+ */
 export function useWindow(timeZone: string | null = null): ConsoleWindow & { set: (next: Parameters<typeof windowParams>[0]) => void } {
   const params = useSearchParams();
   const router = useRouter();

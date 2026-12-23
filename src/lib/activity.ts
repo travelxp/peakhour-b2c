@@ -208,6 +208,14 @@ export function runningMeta(job: Job): string {
   return parts.filter(Boolean).join(" · ");
 }
 
+/**
+ * ★THE PRINTED START DAY IS SENT ONLY WHEN THE BUSINESS ZONE IS KNOWN (FIGS review): before the zone has loaded, when its read failed, or when the business has none, the window's `from` is a UTC date
+ * and the api would count back 29 or 31 days from it. In those cases the page sends the day count alone. A custom range never sends one (it falls back to a preset).
+ */
+export function windowFrom(w: { window: string; from: string }, zoneReady: boolean): string | undefined {
+  return zoneReady && w.window !== "custom" ? w.from : undefined;
+}
+
 /** The window Activity reads: a preset, 1 to 90 days. A custom range in the URL (the picker offers none here) falls back to the default 30 days, never an unbounded read. */
 export function activityDays(w: { window: string; days: number }): number {
   if (w.window === "custom") return COMMERCE_WINDOW_DAYS;

@@ -6,6 +6,7 @@ import { Boxes, Percent, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { useWindow } from "@/components/console/window-picker";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import { Progress } from "@/components/ui/progress";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { WorkLog, type WorkLogRow } from "@/components/console/work-log";
@@ -152,7 +153,8 @@ function HomeTiles() {
   const wa = useWaOverview();
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
-  const w = useWindow();
+  // ★ the business zone, as on Home, Activity and Content: the window's days are the business's, not the browser's (FIGS review)
+  const w = useWindow(useBusinessZoneState().zone);
   const sales = useSalesWindow(w);
 
   if (summary.isPending) return <LoadingState shape="tiles" label="Loading your store numbers" />;
@@ -298,19 +300,19 @@ const OWNERS: Array<{ key: "store" | "growth" | "content"; label: string; href?:
 
 /** Each paid order counts once, by the attribution owner rule: Growth credited it, else a post did, else it is the store's own. The three rows add up to the Sales tile. */
 function SalesByOwner() {
-  const w = useWindow();
+  const w = useWindow(useBusinessZoneState().zone);
   const q = useSalesWindow(w);
   if (q.isPending) return <LoadingState shape="list" label="Loading the sales split" className="[&>div]:border-0 [&>div]:p-0" />;
   if (q.isError || !q.data) return <ErrorState what="the sales split by owner" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
-  return <OwnerRows data={q.data} words={windowWords(w)} />;
+  return <OwnerRows data={q.data} words={windowWords(w)} onRetry={() => void q.refetch()} />;
 }
 
-export function OwnerRows({ data, words }: { data: SalesWindow; words: string }) {
+export function OwnerRows({ data, words, onRetry }: { data: SalesWindow; words: string; onRetry?: () => void }) {
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
   if (!data.ordersRead) return <p className="text-sm text-muted-foreground">Not counted yet: connect order access to see who each sale came from.</p>;
   // a failed read is said as a failed read (never an empty split or a re-attribution), with the api's reason
-  if (!data.byOwner) return <p role="status" className="text-sm text-muted-foreground">{data.byOwnerReason ?? "Who each sale came from could not be read just now."}</p>;
+  if (!data.byOwner) return <ErrorState what="the sales split by owner" reason={data.byOwnerReason ?? "Who each sale came from could not be read just now."} onRetry={onRetry} />;
   const by = data.byOwner;
   const counted = (p: OwnerPart): p is { gmvMinor: number; orderCount: number } => p.gmvMinor !== null;
   const total = [by.store, by.growth, by.content].reduce((n, p) => n + (counted(p) ? p.gmvMinor : 0), 0);
