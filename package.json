@@ -23,7 +23,7 @@
     "blocks:drift": "tsx scripts/check-shadcnblocks-drift.ts"
   },
   "dependencies": {
-    "@ai-sdk/react": "^4.0.32",
+    "@ai-sdk/react": "^4.0.214",
     "@base-ui/react": "^1.9.0",
     "@base-ui/utils": "^0.5.0",
     "@dnd-kit/core": "^6.3.1",
@@ -35,9 +35,9 @@
     "@tailwindcss/typography": "^0.5.19",
     "@tanstack/react-query": "^5.100.2",
     "@tanstack/react-table": "^8.21.3",
-    "@ui-sdk/core": "0.1.0-beta.24",
-    "@ui-sdk/react": "0.1.0-beta.24",
-    "ai": "^7.0.29",
+    "@ui-sdk/core": "0.1.0-beta.26",
+    "@ui-sdk/react": "0.1.0-beta.26",
+    "ai": "^7.1.18",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
