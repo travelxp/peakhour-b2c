@@ -94,7 +94,10 @@ describe("productNames", () => {
 describe("CAMPNEW facts: fee notes, ship-by and audience size", () => {
   it("names a payment fee that was read and says what was not", () => {
     expect(limitNotes({ limitPerOrder: 1, currency: "INR", basis: { windowDays: 30, orders: 1, revenue: 1, margin: 1, uncostedShare: 0, paymentFeePct: 2 } } as never)).toContain("The 2% payment fee is taken off.");
-    expect(limitNotes(undefined)).toContain("Payment fees are not taken off");
+    // ★round 10: no basis, no claim about the fee
+    expect(limitNotes(undefined)).not.toContain("ayment fee");
+    expect(limitNotes({ limitPerOrder: null, currency: "INR" } as never)).not.toContain("ayment fee");
+    expect(limitNotes({ limitPerOrder: 1, currency: "INR", basis: { windowDays: 30, orders: 1, revenue: 1, margin: 1, uncostedShare: 0 } } as never)).toContain("Payment fees are not taken off");
     expect(limitNotes(undefined)).toContain("Delivery cost is not recorded");
   });
   it("words the ship-by day and never invents one", () => {

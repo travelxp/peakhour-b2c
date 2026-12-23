@@ -9,7 +9,7 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id:
 const insightItems = vi.hoisted(() => ({ current: {} as Record<string, unknown>, failed: false }));
 vi.mock("@/hooks/use-creative-insights", () => ({ useCreativeInsights: () => ({ items: insightItems.current, isError: insightItems.failed, refetch: () => {} }) }));
 
-const { GoalCard, BudgetCard, LandCard, OfferCard, WhereCard, WhoCard, AdsCard, describeSet, placesWords } = await import("./plan-sections");
+const { GoalCard, BudgetCard, LandCard, OfferCard, WhereCard, WhoCard, AdsCard, adPlatformName, describeSet, placesWords } = await import("./plan-sections");
 const { draftPlan } = await import("@/lib/api/campaign-plan");
 
 const plan = draftPlan({ goal: "orders", text: "Sell hampers", budget: 30000 }, { id: "p", now: new Date("2026-12-05T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "connected", linkedin: "connected" } as never });
@@ -112,17 +112,18 @@ describe("Budget card: stock today", () => {
     expect(h).toContain("your stock");
     expect(h).not.toContain("Today:");
   });
-  it("★round 9 (A6): while the stock is read again the KEPT line stays, dimmed and marked (after save); it is never blanked to Reading", () => {
+  it("★round 9 (A6): while the stock is read again the KEPT line stays, dimmed and marked (reading again); it is never blanked to Reading", () => {
     const h = renderToStaticMarkup(<BudgetCard plan={plan} update={upd} money={money} cover={cover([p("A", { daysOfCover: 41 })], { isPlaceholderData: true })} />);
     expect(h).toContain("Today: 41 days of A");
-    expect(h).toContain("(after save)");
+    expect(h).toContain("(reading again)");
+    expect(h).not.toContain("(after save)");
     expect(h).toContain("data-stale");
     expect(h).not.toContain("Reading your stock");
   });
   it("★round 9 (A7): the landing page's stock line is dimmed and marked while the stock is read again", () => {
     const h = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} cover={cover([p("A")], { isPlaceholderData: true })} />);
     expect(h).toContain("data-stale");
-    expect(h).toContain("(after save)");
+    expect(h).toContain("(reading again)");
     const fresh = renderToStaticMarkup(<LandCard plan={plan} update={() => {}} cover={cover([p("A")])} />);
     expect(fresh).not.toContain("data-stale");
   });
@@ -359,6 +360,17 @@ describe("Ad card pill follows the policy check", () => {
     expect(h).toContain("Not checked");
     expect(h).not.toContain(">Approved<");
   });
+  it("★round 10 (A9): a failed read shows ONE error row with Try again, and a pill is Not checked only for an ad with no answer read (a failed background refetch keeps the answer already read)", () => {
+    insightItems.failed = true;
+    insightItems.current = { a: { placements: [], tired: { state: "unknown" } } };
+    const h = render([ad("a", "allow"), ad("b", "allow")]);
+    insightItems.failed = false;
+    insightItems.current = {};
+    expect(h).toContain("Couldn&#x27;t load ad sizes.");
+    expect(h).toContain("Try again");
+    expect(h.split("Not checked").length - 1).toBe(1);
+    expect(h).toContain(">Approved<");
+  });
   it("★round 9 (A10): a place with NO apps field (an older api) is kept; one whose apps hold none that are on is dropped", () => {
     const qc = new QueryClient();
     qc.setQueryData(["growth-creatives", "approved-by-channel"], { creatives: [ad("x", "allow")] });
@@ -368,6 +380,11 @@ describe("Ad card pill follows the policy check", () => {
     insightItems.current = {};
     expect(h).toContain("old place");
     expect(h).not.toContain("other app");
+  });
+  it("★round 10: an unknown ad platform key reads Other ad platform, never the raw key", () => {
+    expect(adPlatformName("pinterest_ads")).toBe("Other ad platform");
+    expect(adPlatformName("tiktok")).toBe("TikTok");
+    expect(adPlatformName("google_ads")).toBe("Google");
   });
   it("★round 9 (A11): a TikTok ad row says TikTok, not X", () => {
     const qc = new QueryClient();

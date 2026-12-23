@@ -110,7 +110,9 @@ export function limitWords(guard: ProfitGuardAnswer | undefined, money: (n: numb
  * What the limit leaves out, said once under the goal card. The payment fee is read when the merchant has set it in Store details; delivery cost is not recorded on orders, so it is never claimed.
  */
 export function limitNotes(guard: ProfitGuardAnswer | undefined): string {
-  const fee = guard?.basis?.paymentFeePct;
+  // ★THE PAYMENT-FEE STATE IS CLAIMED ONLY FROM A BASIS THE API SENT (round 10): no basis (no limit worked out, or the read failed) says nothing about the fee, never "not taken off".
+  if (!guard?.basis) return "Delivery cost is not recorded on your orders, so it is not taken off.";
+  const fee = guard.basis.paymentFeePct;
   const paid = fee != null ? (fee > 0 ? `The ${fee}% payment fee is taken off.` : "Your payment fee is set to none.") : "Payment fees are not taken off: set your payment fee in Store details to include it.";
   return `${paid} Delivery cost is not recorded on your orders, so it is not taken off.`;
 }

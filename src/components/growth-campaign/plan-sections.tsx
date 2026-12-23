@@ -177,7 +177,7 @@ function StockRows({ plan, cover }: { plan: CampaignPlan; cover?: CoverRead }) {
   const trouble = stockTrouble(cover.data);
   // ★WHILE THE STOCK IS READ AGAIN (a save) the kept answer stays, dimmed and marked: it is never blanked to "Reading".
   const stale = !!cover.isPlaceholderData;
-  return line ? <div className={cn(stale && "opacity-60")} data-stale={stale ? "" : undefined}><PlanRow lead={trouble ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={stale ? `${line} (after save)` : line} /></div> : null;
+  return line ? <div className={cn(stale && "opacity-60")} data-stale={stale ? "" : undefined}><PlanRow lead={trouble ? <AlertTriangle className="size-4 text-warning" aria-hidden /> : <Check className="size-4 text-success" aria-hidden />} note={stale ? `${line} (reading again)` : line} /></div> : null;
 }
 
 /** The occasion line under the dates: the day orders must be in by, or what is missing to say it. Nothing when the plan is near no occasion. */
@@ -391,6 +391,8 @@ export function WhoCard({ plan, update, facts }: Pick<SectionProps, "plan" | "up
 
 /** The ad row's platform name, for every platform an approved ad can carry. */
 const AD_PLATFORM_NAMES: Record<string, string> = { google_ads: "Google", linkedin: "LinkedIn", x: "X", tiktok: "TikTok" };
+/** An ad's platform in words: an unknown key is "Other ad platform", never the raw key (round 10). */
+export const adPlatformName = (platform: string): string => AD_PLATFORM_NAMES[platform] ?? "Other ad platform";
 
 /** What a creative shows in, in words: "Feed 1:1, Stories 9:16". Cut at the first four places. */
 export function placesWords(places: ReadonlyArray<{ label: string; shape: string | null }>): string {
@@ -418,7 +420,7 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
         // ★THE API SAYS WHICH APPS EACH PLACE BELONGS TO: a place with none (or none that is on) is dropped, so Messenger and Threads places never show on a Facebook-only plan.
         const places = insights.items[c.id]?.placements?.filter((p) => p.apps === undefined || p.apps.some((a) => onKeys.includes(a)));
         const bad = (places ?? []).filter((p) => !p.fits);
-        const app = c.platform === "meta" ? metaAppsWords(onKeys) : (AD_PLATFORM_NAMES[c.platform] ?? c.platform);
+        const app = c.platform === "meta" ? metaAppsWords(onKeys) : adPlatformName(c.platform);
         return (
           <PlanRow
             key={c.id}
@@ -430,11 +432,11 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
               {(c.policyChanges ?? []).map((p, i) => <span key={`${p.field}:${p.before}:${p.after}:${i}`} className="block">{p.sentence}</span>)}
               {bad.length > 0 && <span className="block">Does not fit: {bad.slice(0, 2).map((p) => `${p.label}, ${(p.issues[0] ?? "does not fit").toLowerCase()}`).join("; ")}.</span>}
             </>}
-            action={c.preflight?.decision === "block" ? <StatusPill tone="crit">Blocked</StatusPill> : c.preflight && c.preflight.decision !== "allow" ? <StatusPill tone="high">Check</StatusPill> : bad.length > 0 ? <StatusPill tone="med">Check</StatusPill> : insights.isError ? <StatusPill tone="med">Not checked</StatusPill> : insights.isPending ? undefined : <StatusPill tone="ok">Approved</StatusPill>}
+            action={c.preflight?.decision === "block" ? <StatusPill tone="crit">Blocked</StatusPill> : c.preflight && c.preflight.decision !== "allow" ? <StatusPill tone="high">Check</StatusPill> : bad.length > 0 ? <StatusPill tone="med">Check</StatusPill> : !insights.items[c.id] && insights.isError ? <StatusPill tone="med">Not checked</StatusPill> : insights.isPending ? undefined : <StatusPill tone="ok">Approved</StatusPill>}
           />
         );
       })}
-      {insights.isError && shown.length > 0 && <PlanRow note="The places each ad shows in could not be read just now." action={<Button size="sm" variant="outline" onClick={() => insights.refetch()}>Try again</Button>} />}
+      {insights.isError && shown.length > 0 && <div className="px-4 py-3"><ErrorState what="ad sizes" reason="They could not be checked just now, so no ad is marked as fitting." onRetry={() => insights.refetch()} /></div>}
       <MoreVersionsRow plan={plan} />
       <PlanRow note="Every ad has a version for each place it shows. Copy is checked against each channel's rules and your blocked words when Peakhour writes it." />
     </PlanCard>
@@ -464,7 +466,7 @@ export function LandCard({ plan, update, cover, landingCheck, checkStale = false
     <PlanCard id="plan-landing" num={7} title="Where people land">
       {landingCheck && <CheckRow check={landingCheck} stale={checkStale} />}
       <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} note="Every ad link is tagged with where it came from (the channel and the ad), so an order can be traced back to the ad that brought it. A tag already on your page address is kept." />
-      {stock && <div className={cn(stockStale && "opacity-60")} data-stale={stockStale ? "" : undefined}><PlanRow lead={stock.state === "ok" ? <Check className="size-4 text-success" aria-hidden /> : <AlertTriangle className={cn("size-4", stock.state === "out" ? "text-destructive" : "text-warning")} aria-hidden />} title={stockStale ? `${stock.text} (after save)` : stock.text} note={stock.state === "ok" ? "Every product in this plan is counted and in stock." : stock.state === "out" ? "An ad for it would send shoppers to a product they cannot buy." : "Peakhour cannot say these products are in stock."} /></div>}
+      {stock && <div className={cn(stockStale && "opacity-60")} data-stale={stockStale ? "" : undefined}><PlanRow lead={stock.state === "ok" ? <Check className="size-4 text-success" aria-hidden /> : <AlertTriangle className={cn("size-4", stock.state === "out" ? "text-destructive" : "text-warning")} aria-hidden />} title={stockStale ? `${stock.text} (reading again)` : stock.text} note={stock.state === "ok" ? "Every product in this plan is counted and in stock." : stock.state === "out" ? "An ad for it would send shoppers to a product they cannot buy." : "Peakhour cannot say these products are in stock."} /></div>}
       <div className="space-y-1 px-4 py-3 text-sm">
         <Field className="block space-y-1">
           <FieldLabel className="font-medium">Page address</FieldLabel>
