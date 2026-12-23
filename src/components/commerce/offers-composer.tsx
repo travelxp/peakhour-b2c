@@ -120,7 +120,7 @@ function ComposerBody({ business }: { business: string | null }) {
   // an approved session is never offered "Start again" and is never abandoned
   const [sessionSaved, setSessionSaved] = useState(false);
   // a requote or a refine was answered SESSION_CLOSED: the lost press had approved the session, so the card moves to its saved state
-  const [closed, setClosed] = useState<{ sid: string; n: number; rec: string | null; mode: "row" | "repair" | "unknown" }>({ sid: "", n: 0, rec: null, mode: "row" });
+  const [closed, setClosed] = useState<{ sid: string; n: number; rec: string | null; mode: "row" | "repair" | "unknown" | "terminal" }>({ sid: "", n: 0, rec: null, mode: "row" });
   const [cardPending, setCardPending] = useState(false);
 
   // the open session, for the best-effort close when the merchant leaves. Set where it changes (never read in render), so an answer that arrives for a session that is no longer the open one is told apart and dropped.
@@ -188,9 +188,9 @@ function ComposerBody({ business }: { business: string | null }) {
     knownSavedRef.current = true;
     setSavedState();
     // "composed" always names its row (api round 23): the card can resume it free and read or poll it; an older api names none
-    // composed + recommendationId: the row exists (read or poll it). composed + repairable: no row, Approve finishes it at the confirmed price. composed with neither: the row could not be read, so it is saved but unknown. No status at all (an older api): a lost press decided it, as a row.
+    // composed + recommendationId: the row exists (read or poll it). composed + repairable: no row, Approve finishes it at the confirmed price. composed + repairable:false: no row and it cannot be finished (terminal). Composed with neither: the row could not be read, so it is saved but unknown. No status at all (an older api): a lost press decided it, as a row.
     const rec = st === "composed" && typeof d?.recommendationId === "string" ? d.recommendationId : null;
-    const mode = st === "composed" && !rec ? (d?.repairable === true ? "repair" : "unknown") : "row";
+    const mode = st === "composed" && !rec ? (d?.repairable === true ? "repair" : d?.repairable === false ? "terminal" : "unknown") : "row";
     setClosed((c) => ({ sid, n: c.n + 1, rec, mode }));
     setError(null);
     return true;
@@ -352,7 +352,7 @@ function ComposerBody({ business }: { business: string | null }) {
   );
 }
 
-function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onClosed, onSaved, onPending, onMaybeSaved, sessionClosed, closedRowId, closedMode }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void, reopen?: boolean) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void; onMaybeSaved: (m: boolean) => void; sessionClosed: number; closedRowId?: string | null; closedMode?: "row" | "repair" | "unknown" }) {
+function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onClosed, onSaved, onPending, onMaybeSaved, sessionClosed, closedRowId, closedMode }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void, reopen?: boolean) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void; onMaybeSaved: (m: boolean) => void; sessionClosed: number; closedRowId?: string | null; closedMode?: "row" | "repair" | "unknown" | "terminal" }) {
   const money = useCommerceMoney();
   const access = useCommerceAccess();
   const approve = useComposeApprove();
@@ -383,6 +383,15 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     if (!sessionClosed) return;
     const mode = closedMode ?? "row";
     setRepair(mode === "repair");
+    if (mode === "terminal") {
+      // no row and it cannot be finished: only a new description is offered, never a priced Approve
+      setUnknown(false);
+      setDescribeAgain(true);
+      setPhase("held");
+      setHeldNote("This offer can't be finished. Describe it again to make a new one.");
+      setError(null);
+      return;
+    }
     setUnknown(mode === "unknown");
     if (mode === "unknown") {
       // the row could not be read: never a priced Approve and never Start again; the merchant can check again
@@ -709,6 +718,17 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           }
           const repairDetails = e instanceof ApiError ? (e.details as { repair?: boolean } | undefined) : undefined;
           // a repair whose numbers changed: nothing was charged, the session stays closed; only a new description is offered
+          // a repair refused for content carries repair:true and the api ends the session; a 402, 429 or CREDITS_EXHAUSTED keeps the repair card so the merchant can top up and press again
+          const topUp = e instanceof ApiError && (e.status === 402 || e.status === 429 || e.code === "CREDITS_EXHAUSTED");
+          if (e instanceof ApiError && repairDetails?.repair === true && !topUp && e.code !== "QUOTE_REQUIRED" && e.code !== "PREVIEW_CHANGED") {
+            markMaybeSaved(false);
+            setRepair(false);
+            setDescribeAgain(true);
+            setPhase("held");
+            setHeldNote(`${consoleSentence(e.message) ?? "This offer can't be finished."} Nothing was charged. Describe it again to make a new one.`);
+            setError(null);
+            return;
+          }
           if (e instanceof ApiError && e.code === "PREVIEW_CHANGED" && repairDetails?.repair === true) {
             markMaybeSaved(false);
             setRepair(false);

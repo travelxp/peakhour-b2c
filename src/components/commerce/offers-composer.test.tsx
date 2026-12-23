@@ -1986,4 +1986,43 @@ describe("OfferComposer", () => {
     expect(btn("Approve to finish")).toBeUndefined();
     expect(h.requote.mutate).not.toHaveBeenCalled();
   });
+
+  for (const via of ["refine", "requote"] as const) {
+    it(`SO6 round 44 (${via}): composed with repairable:false is terminal: only Describe another offer`, async () => {
+      await closedWith(via, { status: "composed", repairable: false });
+      expect(container.textContent).toContain("This offer can't be finished. Describe it again to make a new one.");
+      expect(btn("Describe another offer")).toBeDefined();
+      for (const l of ["Approve offer", "Approve to finish", "Try again", "Check again"]) expect(btn(l)).toBeUndefined();
+    });
+  }
+  it("SO6 round 44: a repair refused for content shows its own sentence and only Describe another offer; a top-up refusal keeps the repair card", async () => {
+    for (const code of ["TARGET_AMBIGUOUS", "CRITIC_DROPPED", "INVALID_PRODUCT", "COPY_FAILED_CHECK"]) {
+      const c = await repairCard();
+      await act(() => (c[1] as { onError: (e: unknown) => void }).onError(new ApiError(code, "That product is not in your store.", 422, undefined, { repair: true })));
+      expect(container.textContent).toContain("That product is not in your store. Nothing was charged. Describe it again to make a new one.");
+      expect(btn("Describe another offer")).toBeDefined();
+      expect(btn("Approve to finish")).toBeUndefined();
+      act(() => root.unmount());
+      root = createRoot(container);
+    }
+    const c = await repairCard();
+    await act(() => (c[1] as { onError: (e: unknown) => void }).onError(new ApiError("CREDITS_EXHAUSTED", "Not enough Peaks.", 429, undefined, { repair: true })));
+    expect(btn("Approve to finish")).toBeDefined();
+    expect(btn("Describe another offer")).toBeUndefined();
+  });
+  it("SO6 round 44: the reopen requote stays reachable on an older api (SESSION_CLOSED with no status after a lost reply)", async () => {
+    await openPreview();
+    const o1 = await approveOnce();
+    await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
+    await act(() => btn("30%")!.click());
+    const r1 = lastCall(h.refine.mutate)[1] as { onError: (e: unknown) => void };
+    await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
+    await act(() => btn("Try again")!.click());
+    const q = lastCall(h.approve.mutate)[1] as { onError: (e: unknown) => void };
+    await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
+    expect(h.requote.mutate).toHaveBeenCalled();
+    const rq = lastCall(h.requote.mutate)[1] as { onSuccess: (a: unknown) => void };
+    await act(() => rq.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
+    expect(container.querySelector("[data-slot=composer-earlier]")).not.toBeNull();
+  });
 });
