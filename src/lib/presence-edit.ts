@@ -758,25 +758,25 @@ export function standSteps(
         : sent
           ? { title: "Your approval", note: null, pill: "Done" }
           : { title: "Your approval", note: null, pill: "Not sent" };
-  const googleDone = group === "live" || group === "network_changed";
+  const networkDone = group === "live" || group === "network_changed";
   const stillWithNetwork = group === "with_network";
   const reasonNote = c.reason?.message?.trim() || null;
   const withNetwork: StandStep = refused
     ? { title: `Refused by ${label}`, note: reasonNote, pill: "Refused" }
     : failedAfterSend
       ? { title: `Failed with ${label}`, note: reasonNote, pill: "Failed" }
-      : wentOut && !googleDone && !stillWithNetwork
+      : wentOut && !networkDone && !stillWithNetwork
         ? // sent, then the change ended some other way (replaced, expired, blocked after the send): the network stop was reached
           { title: `Sent to ${label}`, note: when(c.submittedAt as string), pill: "Done" }
         : {
             title: `With ${label}`,
             note: `${label} checks some changes before it shows them`,
-            pill: googleDone ? "Done" : stillWithNetwork ? `With ${label}` : group === "needs_you" ? "After approval" : "Not sent",
+            pill: networkDone ? "Done" : stillWithNetwork ? `With ${label}` : group === "needs_you" ? "After approval" : "Not sent",
           };
   const live: StandStep = {
     title: `Live on ${label}`,
     note: "Then we compare calls and directions before and after",
-    pill: googleDone ? "Done" : refused || failedAfterSend || (wentOut && !stillWithNetwork) ? "Not live" : stillWithNetwork || group === "needs_you" ? `After ${label}` : "Not sent",
+    pill: networkDone ? "Done" : refused || failedAfterSend || (wentOut && !stillWithNetwork) ? "Not live" : stillWithNetwork || group === "needs_you" ? `After ${label}` : "Not sent",
   };
   return [prepared, approval, withNetwork, live];
 }
