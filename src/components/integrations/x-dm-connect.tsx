@@ -8,7 +8,7 @@ import { ConnectTargetDialog } from "@/components/integrations/connect-target-di
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CAP_RANGE_ERROR, LOAD_FAILED, REFRESH_FAILED, X_DM_COPY, capReachedLine, isNotReleased, parseCap, priceLine, usageLine, xDmErrorMessage, type XDmStatus } from "@/lib/x-dm";
+import { capRangeError, LOAD_FAILED, REFRESH_FAILED, X_DM_COPY, capReachedLine, isNotReleased, parseCap, priceLine, usageLine, xDmErrorMessage, type XDmStatus } from "@/lib/x-dm";
 
 const STATUS_KEY = ["x-dm-status"] as const;
 const RETURN_TO = "/dashboard/integrations";
@@ -36,7 +36,7 @@ function CapForm({ status, busy, onCap }: { status: XDmStatus; busy: boolean; on
       onSubmit={(e) => {
         e.preventDefault();
         const v = parseCap(String(new FormData(e.currentTarget).get("cap") ?? ""));
-        setLocalError(v === null ? CAP_RANGE_ERROR : null);
+        setLocalError(v === null ? capRangeError() : null);
         if (v !== null) onCap(v);
       }}
     >
@@ -48,7 +48,7 @@ function CapForm({ status, busy, onCap }: { status: XDmStatus; busy: boolean; on
         {X_DM_COPY.saveLimit}
       </Button>
       <span id="x-dm-cap-help" className={`text-xs ${localError ? "text-destructive" : "text-muted-foreground"}`} role={localError ? "alert" : undefined}>
-        {localError ?? CAP_RANGE_ERROR}
+        {localError ?? capRangeError()}
       </span>
     </form>
   );

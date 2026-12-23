@@ -9,6 +9,7 @@ import {
   formatNumber as _formatNumber,
   formatRelativeTime as _formatRelativeTime,
   localeOf,
+  numberLocaleForCountry,
 } from "@/lib/locale";
 
 /**
@@ -19,9 +20,11 @@ import {
  *   return <span>{formatDate(item.publishedAt)}</span>;
  */
 export function useLocale() {
-  const { user, org } = useAuth();
+  const { user, org, business } = useAuth();
   const prefs = user?.preferences ?? null;
-  const orgCurrency = org?.currency ?? null;
+  // ★One business currency (A1-14): the business's, else the org's; never a guessed "USD".
+  const currency = business?.currency ?? org?.currency ?? null;
+  const numberDefault = numberLocaleForCountry(business?.country);
 
   const formatDate = useCallback(
     (date: string | Date | null | undefined, options?: Intl.DateTimeFormatOptions) =>
@@ -35,14 +38,14 @@ export function useLocale() {
   );
 
   const formatCurrency = useCallback(
-    (amount: number) => _formatCurrency(amount, prefs, orgCurrency),
-    [prefs, orgCurrency],
+    (amount: number) => _formatCurrency(amount, prefs, currency, numberDefault),
+    [prefs, currency, numberDefault],
   );
 
   const formatNumber = useCallback(
     (value: number, options?: Intl.NumberFormatOptions) =>
-      _formatNumber(value, prefs, options),
-    [prefs],
+      _formatNumber(value, prefs, options, numberDefault),
+    [prefs, numberDefault],
   );
 
   const formatRelativeTime = useCallback(

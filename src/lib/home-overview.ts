@@ -7,6 +7,7 @@
 import { minorToMajor } from "@/lib/money";
 import { waitingFor, type NeedsYouGroup, type NeedsYouItem, type Pillar } from "@/hooks/use-needs-you";
 import type { NeedsYouRow } from "@/components/console/needs-you-list";
+import { fmtNum, numberLocale } from "@/lib/number-format";
 
 // ── Needs you, grouped by pillar ───────────────────────────
 
@@ -45,10 +46,12 @@ export function needsYouSummary(total: number | null, byPillar: Record<Pillar, N
 /** A money amount from minor units in the store currency, in the member's number format. Never a hardcoded symbol. */
 export function formatStoreMoney(minor: number, currency: string, locale?: string): string {
   const major = minorToMajor(minor, currency);
+  const loc = locale ?? numberLocale(currency);
   try {
-    return new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: major % 1 === 0 ? 0 : 2 }).format(major);
+    return fmtNum(major, { style: "currency", currency, maximumFractionDigits: major % 1 === 0 ? 0 : 2 }, loc);
   } catch {
-    return `${major.toLocaleString(locale)} ${currency}`;
+    // an unknown currency code: the bare number in the SAME locale, then the code (review round 2: the fallback honours `locale` too)
+    return `${fmtNum(major, undefined, loc)} ${currency}`;
   }
 }
 

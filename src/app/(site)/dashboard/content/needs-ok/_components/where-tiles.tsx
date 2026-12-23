@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { CONTENT_CALENDAR, CONTENT_CREATE } from "@/lib/content-nav";
+import { fmtNum } from "@/lib/number-format";
 
 function WhereTile({ label, n, text, href, here }: { label: string; n: number; text: string; href?: string; here?: boolean }) {
   const body = (
     <>
       <span className="font-semibold text-muted-foreground">{label}</span>
-      <b className="font-display text-[1.375rem] font-semibold leading-tight tabular-nums">{n.toLocaleString("en-US")}</b>
+      <b className="font-display text-[1.375rem] font-semibold leading-tight tabular-nums">{fmtNum(n)}</b>
       <span className="text-muted-foreground">{text}</span>
     </>
   );

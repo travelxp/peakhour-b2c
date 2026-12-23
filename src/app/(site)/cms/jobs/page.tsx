@@ -43,6 +43,7 @@ import {
   resolveShowChildren,
   type ChildrenMode,
 } from "./kind-filter";
+import { fmtNum } from "@/lib/number-format";
 
 const STATUS_OPTIONS = ["pending", "running", "done", "failed", "cancelled"] as const;
 
@@ -238,7 +239,7 @@ export default function CmsJobsPage() {
             </div>
           )}
           <div className="col-span-full flex items-center justify-end text-sm text-muted-foreground">
-            {listFailed ? "—" : listWaiting ? "Waiting…" : isPending ? "Loading…" : `${total.toLocaleString()} matches`}
+            {listFailed ? "—" : listWaiting ? "Waiting…" : isPending ? "Loading…" : `${fmtNum(total)} matches`}
           </div>
         </CardContent>
       </Card>

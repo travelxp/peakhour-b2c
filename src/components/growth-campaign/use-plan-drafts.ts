@@ -5,6 +5,8 @@ import { planApi, type CampaignPlan, type PlanDraftAnswer, type PlanDraftRequest
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
 import { CREDITS_KEY } from "@/hooks/use-credits";
 import { useAuth } from "@/providers/auth-provider";
+import { serverTime, startRunning, startStalled } from "@/lib/plan-started";
+import { useServerClock } from "./use-start-clock";
 
 /**
  * The plans saved on the server for the signed-in business (CA-1). The key carries the business, so switching business never shows another's plans.
@@ -21,22 +23,34 @@ function useBusinessKey(): string | undefined {
 export function usePlanDrafts(): { drafts: CampaignPlan[]; ready: boolean; isError: boolean; refetch: () => void } {
   const businessId = useBusinessKey();
   const q = useQuery({ queryKey: [PLANS_KEY, businessId, "list"], queryFn: () => planApi.list(), enabled: !!businessId, staleTime: 15_000 });
+  // ★a plan whose Start is running has status `starting`, so it is never a draft here: it is listed with the started plans, as Starting (round 11: the status and the in_progress record are written in one claim, so a draft never reads in_progress)
   const drafts = (q.data?.plans ?? []).filter((p) => p.status === "draft" || p.status === "saved_paused");
   return { drafts, ready: !!businessId && !q.isPending, isError: q.isError, refetch: () => void q.refetch() };
 }
 
 /** Plans that were started (or tried): the Campaigns list groups their campaigns, and a campaign page says which plan it came from. Same read as the drafts, so it costs no second request. */
-export function useStartedPlans(): { plans: CampaignPlan[]; ready: boolean } {
+export function useStartedPlans(): { plans: CampaignPlan[]; ready: boolean; clock: number } {
   const businessId = useBusinessKey();
   const q = useQuery({ queryKey: [PLANS_KEY, businessId, "list"], queryFn: () => planApi.list(), enabled: !!businessId, staleTime: 15_000 });
-  return { plans: (q.data?.plans ?? []).filter((p) => p.status === "started" || p.status === "start_failed"), ready: !!businessId && !q.isPending };
+  // ★A START THAT IS TAKING LONGER IS LISTED WITH THE STARTED PLANS (round 9), with a "Taking longer" pill from the same server clock
+  const plans = (q.data?.plans ?? []).filter((p) => p.status === "started" || p.status === "start_failed" || startRunning(p));
+  const clock = useServerClock(plans, q.dataUpdatedAt);
+  return { plans, ready: !!businessId && !q.isPending, clock };
 }
 
 /** How often a plan that is still starting is read again. */
 export const PLAN_POLL_MS = 3000;
+/** How often once the server's cutoff has passed and the api has not finalised it: slowly, and never stopping until a final status. */
+export const SLOW_POLL_MS = 30_000;
 
-/** How long until a plan is read again: every few seconds while Start is running, never otherwise. */
-export const planRefetchMs = (status: string | undefined): number | false => (status === "starting" ? PLAN_POLL_MS : false);
+/**
+ * How long until a plan is read again. ★ONE RULE WITH `startRunning`: while the status is `starting` it asks every few seconds, and past the server's cutoff every 30 seconds; it NEVER stops on a
+ * non-final status. A final status (or no plan) ends it.
+ */
+export function planRefetchMs(plan: Pick<CampaignPlan, "status" | "start" | "serverNow"> | undefined, receivedAt: number, localNow: number = Date.now()): number | false {
+  if (!plan || !startRunning(plan)) return false;
+  return startStalled(plan, serverTime(plan, receivedAt, localNow)) ? SLOW_POLL_MS : PLAN_POLL_MS;
+}
 
 /** One plan by id; `error` is set for a plan that is not this business's (404) and for any failed read. */
 export function usePlan(id: string) {
@@ -48,7 +62,7 @@ export function usePlan(id: string) {
     enabled: !!businessId && !!id,
     staleTime: 0,
     retry: false,
-    refetchInterval: (q) => planRefetchMs(q.state.data?.status),
+    refetchInterval: (q) => planRefetchMs(q.state.data, q.state.dataUpdatedAt),
   });
 }
 

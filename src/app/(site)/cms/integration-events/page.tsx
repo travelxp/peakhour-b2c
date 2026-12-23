@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/table";
 import { TimeRangeSelector } from "@/components/cms/ai/time-range-selector";
 import { formatDateTime, formatMs } from "@/components/cms/ai/format";
+import { fmtNum } from "@/lib/number-format";
 
 interface EventRow {
   timestamp: string;
@@ -225,7 +226,7 @@ function IntegrationEventsInner() {
             onChange={(e) => { setConnectionId(e.target.value); setPage(0); }}
           />
           <div className="col-span-full flex items-center justify-end text-sm text-muted-foreground">
-            {isLoading ? "Loading…" : `${total.toLocaleString()} matches`}
+            {isLoading ? "Loading…" : `${fmtNum(total)} matches`}
           </div>
         </CardContent>
       </Card>

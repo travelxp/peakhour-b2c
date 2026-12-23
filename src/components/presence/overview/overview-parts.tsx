@@ -24,6 +24,7 @@ import {
   type OverviewPlace,
   type PresenceOverviewResponse,
 } from "@/lib/presence-overview";
+import { fmtNum } from "@/lib/number-format";
 
 const LISTING = "/dashboard/presence/listing";
 const REVIEWS = "/dashboard/presence/reviews";
@@ -143,7 +144,7 @@ export function ShopsTable({ o, onPick }: { o: PresenceOverviewResponse; onPick:
               <td className="px-2 py-2 text-right tabular-nums">{fmt(o.rating.value, (v) => v.toFixed(1))}</td>
               <td className="px-2 py-2 text-right tabular-nums">{fmt(o.reviewsWaiting, String)}</td>
               <td className="px-2 py-2 text-right tabular-nums">{o.listingScore.average === null ? "No score" : `${o.listingScore.average} average`}</td>
-              <td className="px-2 py-2 text-right tabular-nums">{fmt(sumCalls, (v) => v.toLocaleString("en-US"))}</td>
+              <td className="px-2 py-2 text-right tabular-nums">{fmt(sumCalls, (v) => fmtNum(v))}</td>
               <td className="py-2 pl-3 text-micro font-normal text-muted-foreground">Totals add the shops together, over the same days</td>
             </tr>
           </tfoot>
@@ -166,7 +167,7 @@ function ShopRow({ p, onPick }: { p: OverviewPlace; onPick: (locationName: strin
       <td className="px-2 py-2 text-right tabular-nums">{p.rating === null ? "No rating" : p.rating.toFixed(1)}</td>
       <td className="px-2 py-2 text-right tabular-nums">{p.reviewsWaiting === null ? "Not known" : p.reviewsWaiting}</td>
       <td className="px-2 py-2 text-right tabular-nums">{p.listingScore === null ? "No score" : p.listingScore}</td>
-      <td className="px-2 py-2 text-right tabular-nums">{p.callsAndDirections === null ? "No figure" : p.callsAndDirections.toLocaleString("en-US")}</td>
+      <td className="px-2 py-2 text-right tabular-nums">{p.callsAndDirections === null ? "No figure" : fmtNum(p.callsAndDirections)}</td>
       <td className="py-2 pl-3">
         <StatusPill tone={NEED_TONE[p.need.level]}>{p.need.text}</StatusPill>
       </td>
@@ -181,7 +182,7 @@ export function ReputationCard({ o, onRetry }: { o: PresenceOverviewResponse; on
   const r = o.reputation;
   const topics = o.topics ?? null;
   const themeWords = (xs: readonly OverviewTopic[]): string => xs.map((t) => `${t.topic} (${t.count})`).join(" · ");
-  const head = o.rating.value === null ? "no rating yet" : `rating ${o.rating.value.toFixed(1)} from ${o.rating.reviews.toLocaleString("en-US")} ${o.rating.reviews === 1 ? "review" : "reviews"}${r?.newReviews ? ` · ${r.newReviews} new` : ""}`;
+  const head = o.rating.value === null ? "no rating yet" : `rating ${o.rating.value.toFixed(1)} from ${fmtNum(o.rating.reviews)} ${o.rating.reviews === 1 ? "review" : "reviews"}${r?.newReviews ? ` · ${r.newReviews} new` : ""}`;
   return (
     <section aria-label="Reputation" className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -263,7 +264,7 @@ export function UncoveredWords({ o }: { o: PresenceOverviewResponse }) {
               <b className="font-medium">{t.term}</b>
               <span className="block truncate text-micro text-muted-foreground">Your description does not say: {t.missing.join(", ")}</span>
             </span>
-            <span className="shrink-0 tabular-nums text-muted-foreground">{t.searches.toLocaleString("en-US")}</span>
+            <span className="shrink-0 tabular-nums text-muted-foreground">{fmtNum(t.searches)}</span>
           </li>
         ))}
       </ul>

@@ -12,6 +12,7 @@ vi.mock("@/hooks/use-role-abilities", () => ({ useRoleAbilities: () => ({ canEdi
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => `D:${d}`, formatDateTime: (d: string) => `DT:${d}` }) }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
+vi.mock("@/components/integrations/x-posting-card", () => ({ XRowPrice: () => <p data-testid="x-row-price">X posts · 20 Peaks each</p> }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock("./meta-accounts-panel", () => ({ MetaAccountsPanel: () => <div data-testid="meta-panel" /> }));
 vi.mock("./linkedin-panels", () => ({
@@ -50,6 +51,29 @@ function mount(integration: Row, extra: Partial<Parameters<typeof IntegrationRow
 }
 const btn = (label: RegExp | string) => [...container.querySelectorAll("button, a")].find((b) => (typeof label === "string" ? (b.getAttribute("aria-label") ?? b.textContent) === label : label.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))) as HTMLElement | undefined;
 const click = (el: Element | undefined) => act(() => (el as HTMLElement).click());
+
+describe("the X row", () => {
+  it("shows the price of a post under the connected row, and nothing on a row that is not X or not connected", () => {
+    mount(mk({ provider: "x", name: "X", connected: true, status: "active", account: { externalId: "1", name: "x" } }));
+    expect(container.querySelector('[data-testid="x-row-price"]')?.textContent).toBe("X posts · 20 Peaks each");
+    act(() => root.unmount());
+    root = createRoot(container);
+    mount(mk({ provider: "x", name: "X", connected: false }));
+    expect(container.querySelector('[data-testid="x-row-price"]')).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(container);
+    mount(mk({ connected: true, status: "active", account: { externalId: "1", name: "x" } }));
+    expect(container.querySelector('[data-testid="x-row-price"]')).toBeNull();
+  });
+  it("a connected X row that needs the account connected again shows no price (it cannot post)", () => {
+    for (const status of ["needs_reauth", "expired", "error"]) {
+      mount(mk({ provider: "x", name: "X", connected: true, status, account: { externalId: "1", name: "x" } }));
+      expect(container.querySelector('[data-testid="x-row-price"]')).toBeNull();
+      act(() => root.unmount());
+      root = createRoot(container);
+    }
+  });
+});
 
 describe("a row that is not connected", () => {
   it("is one line with one action: Connect, priced free, and no Manage", () => {

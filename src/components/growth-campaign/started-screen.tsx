@@ -16,17 +16,19 @@ import { useCanSpend } from "@/hooks/use-can-spend";
 import { ApiError } from "@/lib/api";
 import { CHANNEL_WORDS, channelStateWord, dailySpend, type CampaignPlan, type PlanChannelResult, type PlanEvent, type PlanResult } from "@/lib/api/campaign-plan";
 import { PLATFORM_APPS } from "@/lib/growth-console";
-import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, nextWords, reviewOfAds, reviewWords, startedHeadline } from "@/lib/plan-started";
+import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, nextWords, exclusionLines, reviewOfAds, reviewWords, startedHeadline, startRunning, startStalled } from "@/lib/plan-started";
 import { AGENT_CHANNEL, SMALL_BTN_CLS } from "./setting-editors/parts";
 import { BackLink, PlanCard, Steps } from "./ui-bits";
 import { usePlanContext } from "./use-plan-context";
 import { usePlan, usePlanEvents, useRetryChannel, useUndoPlanEvent } from "./use-plan-drafts";
+import { useStartClock } from "./use-start-clock";
 import { useCampaignDetail } from "./use-campaign-detail";
 
 /** The status pill for the whole plan: what Start left behind, in a word. */
-export function startedPill(plan: Pick<CampaignPlan, "status" | "start">): { word: string; tone: "ok" | "med" | "crit" } {
+export function startedPill(plan: Pick<CampaignPlan, "status" | "start">, now: number = 0): { word: string; tone: "ok" | "med" | "crit" } {
   if (plan.status === "started") return { word: "Started", tone: "ok" };
-  if (plan.status === "starting") return { word: "Starting", tone: "med" };
+  if (startStalled(plan, now)) return { word: "Taking longer", tone: "med" };
+  if (startRunning(plan)) return { word: "Starting", tone: "med" };
   if (plan.status === "start_failed") {
     if (plan.start?.channels.some((c) => c.state === "started")) return { word: "Partly started", tone: "med" };
     return { word: plan.start?.outcome === "rolled_back" ? "Rolled back" : "Not started", tone: "crit" };
@@ -49,6 +51,7 @@ const LOGOS: Record<PlanChannelResult["channel"], string[]> = {
  */
 export function StartedScreen({ id }: { id: string }) {
   const q = usePlan(id);
+  const clock = useStartClock(q.data, q.dataUpdatedAt);
   const { money } = usePlanContext();
   const canSpend = useCanSpend();
   const retry = useRetryChannel(id);
@@ -73,7 +76,8 @@ export function StartedScreen({ id }: { id: string }) {
       </PageShell>
     );
   }
-  const pill = startedPill(plan);
+  const exclusions = exclusionLines(plan);
+  const pill = startedPill(plan, clock);
   const planHref = `/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(plan.id)}`;
   const doRetry = (c: PlanChannelResult) => {
     retry.mutate(c.channel, {
@@ -95,13 +99,18 @@ export function StartedScreen({ id }: { id: string }) {
       <PlanCard title="On each channel" right={plan.start ? "what Start did" : undefined}>
         {plan.start ? (
           <>
-            <p role="status" className="px-4 py-3 text-sm text-muted-foreground">{startedHeadline(plan)}</p>
+            <p role="status" className="px-4 py-3 text-sm text-muted-foreground">{startedHeadline(plan, clock)}</p>
             {plan.start.channels.map((c) => <ChannelBlock key={c.channel} plan={plan} c={c} money={money} canSpend={canSpend} retrying={retry.isPending && retry.variables === c.channel} busy={retry.isPending} onRetry={() => setAsking(c)} />)}
           </>
         ) : (
           <div className="px-4 py-3 text-sm"><b className="font-medium">Nothing has been created from this plan</b><p className="text-muted-foreground">Start it from the plan, and what each channel did shows here.</p></div>
         )}
       </PlanCard>
+      {exclusions.length > 0 && (
+        <PlanCard title="People who bought recently">
+          <ul aria-label="People who bought recently" className="space-y-1 px-4 py-3 text-sm text-muted-foreground">{exclusions.map((w, i) => <li key={`${w.channel}:${i}`}>{w.message}</li>)}</ul>
+        </PlanCard>
+      )}
       {nextWords(plan).length > 0 && (
         <PlanCard title="What happens next">
           <ul className="space-y-1 px-4 py-3 text-sm text-muted-foreground">{nextWords(plan).map((w) => <li key={w}>{w}</li>)}</ul>
@@ -110,7 +119,7 @@ export function StartedScreen({ id }: { id: string }) {
       {plan.result && <PlanResultCard result={plan.result} money={money} />}
       {plan.start && plan.start.channels.some((c) => c.state === "started" || c.state === "created_paused") && <PlanEventsCard id={plan.id} canSpend={canSpend} />}
       <div className="flex flex-wrap gap-2">
-        {plan.status !== "started" && plan.status !== "starting" && <Button asChild><Link href={planHref}>Back to the plan</Link></Button>}
+        {plan.status !== "started" && (!startRunning(plan) || startStalled(plan, clock)) && <Button asChild><Link href={planHref}>Back to the plan</Link></Button>}
         <Button asChild variant={plan.status === "started" ? "default" : "outline"}><Link href="/dashboard/growth/campaigns">Back to Campaigns</Link></Button>
       </div>
       <ConfirmAction
