@@ -23,7 +23,7 @@ import { describeActionPage, stripUnsafeText } from "@/lib/search-action-page";
 import { BreakdownTable } from "@/components/console/breakdown-table";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { actionsSummary, chooseGscSiteBody, SEARCH_WINDOWS, searchWindow, snapApiWindow, syncedWords } from "@/lib/website-console";
-import { useAuth } from "@/providers/auth-provider";
+import { useRoleAbilities } from "@/hooks/use-role-abilities";
 import { useSetAskEntityIds } from "@/providers/ask-context-provider";
 
 interface ConnectionStatus {
@@ -205,8 +205,8 @@ export function SearchView() {
   });
   const [showDone, setShowDone] = useState(false);
   // a viewer reads: the api refuses a viewer's writes (viewerReadOnly), so the buttons are not drawn for one
-  const { orgs, org } = useAuth();
-  const canMark = (orgs.find((o) => o._id === org?._id)?.role || "viewer") !== "viewer";
+  // ★ A viewer is hidden from Done; while the organisations are still loading nothing is known, so the button is not hidden (no flash), and the api refuses a viewer write anyway.
+  const canMark = useRoleAbilities().canEdit !== false;
   const doneListQ = useQuery({
     queryKey: ["search-insights-done", property ?? "default"],
     queryFn: () => api.get<{ items: Array<{ query: string; headline: string; doneAt: string }> }>(`/v1/content/search-insights/done${property ? `?siteUrl=${encodeURIComponent(property)}` : ""}`),
