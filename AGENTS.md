@@ -5,6 +5,9 @@ This is the Peakhour Console: Next.js on Vercel (Node 26), with shadcn/ui compon
 ## Commands
 
 ```bash
+npm run precheck           # RUN BEFORE EVERY PUSH: tsc, lint, the repo-wide guard tests, and the tests related to your changes (a few minutes)
+npm run precheck -- --fast # the guard tests and changed-file tests only (under a minute)
+npm run precheck -- --budget # also the build + bundle budget (several minutes): when you touch a dashboard route or add a dependency
 npx tsc --noEmit           # CI runs this
 npm run lint               # eslint; CI runs this
 npx vitest run src/<area>  # a subset; run this while you work
@@ -16,7 +19,7 @@ npm run budget:update      # only when a size increase is a decision you state i
 
 CI:
 
-- **`test.yml`** runs tsc, lint and the suite.
+- **`test.yml`** runs tsc, lint and the suite. A red PR run is usually the bundle budget (a route grew past its limit) or a repo-wide guard test (colours, type floor, locale) that scans the whole tree, so `vitest --changed` never selects it: `npm run precheck` runs the guards by name, and `--budget` the build and the budget.
 - **`build-checks.yml`** runs the build, the bundle budget, and an accessibility smoke (`scripts/a11y-smoke.mjs`) against the started app.
 - **`blocks-drift.yml`** runs weekly.
 
