@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
-import { act } from "react";
+import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -19,15 +19,14 @@ describe("deciding a proposal refreshes the restock plan", () => {
   it("invalidates the replenisher query, so the Stock page's In Needs you pill does not go stale", async () => {
     const qc = new QueryClient();
     const spy = vi.spyOn(qc, "invalidateQueries");
-    let mutate: ((id: string) => void) | undefined;
     function Probe() {
-      mutate = useApproveAction().mutate;
+      const { mutate } = useApproveAction();
+      useEffect(() => { mutate("a1"); }, [mutate]);
       return null;
     }
     const el = document.createElement("div");
     const root = createRoot(el);
     await act(async () => root.render(<QueryClientProvider client={qc}><Probe /></QueryClientProvider>));
-    await act(async () => { mutate?.("a1"); });
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
     expect(spy.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey[0])).toContain(REPLENISHER_KEY);
     act(() => root.unmount());
