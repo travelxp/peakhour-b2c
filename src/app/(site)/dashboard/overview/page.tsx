@@ -19,7 +19,7 @@ import { useHomeViews } from "@/hooks/use-content-views";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { displayBusinessName } from "@/lib/business-name";
 import { windowFrom } from "@/lib/activity";
-import { greeting, homeLoading, onlyPending, quickActions, selectTiles, setupPlace, summaryStatus, tilesWithData, updatedWord, windowQueryOf, type GaInput } from "@/lib/home-v2";
+import { greeting, homeLoading, onlyPending, quickActions, selectTiles, setupPlace, summaryStatus, unlockWithoutSetupDuplicates, tilesWithData, updatedWord, windowQueryOf, type GaInput } from "@/lib/home-v2";
 import type { BusinessApp } from "@/lib/api/business-apps";
 import { AskBox } from "./_components/ask-box";
 import { DidCard } from "./_components/did-card";
@@ -112,7 +112,7 @@ function HomePage() {
 
       <div className="grid items-start gap-3.5 [grid-template-columns:minmax(0,1.65fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1">
         <DoNextList title="Do next" jobs={doNext.jobs} status={doNext.status} failed={doNext.failed} onRetry={doNext.refetch} onAction={act} locale={locale} />
-        <Recommends ideas={ideas.ideas} watching={ideas.watching} unlock={ideas.unlock} failed={ideas.failed} status={ideas.status} onRetry={ideas.refetch} drop={ideas.drop} restore={ideas.restore} send={ideas.send} />
+        <Recommends ideas={ideas.ideas} watching={ideas.watching} unlock={unlockWithoutSetupDuplicates(ideas.unlock, setup.data, setupCard !== null)} failed={ideas.failed} status={ideas.status} onRetry={ideas.refetch} drop={ideas.drop} restore={ideas.restore} send={ideas.send} />
       </div>
 
       <DidCard rows={did.raw?.rows ?? []} status={summaryStatus(did.status, !!did.raw)} onRetry={did.refetch} windowWord={w.window === "custom" ? `last ${days} days` : `last ${w.days} days`} note={did.note} />

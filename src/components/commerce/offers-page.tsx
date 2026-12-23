@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/console/confirm-action";
@@ -14,6 +14,7 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { CampaignIdeas } from "@/components/commerce/offers-campaign-ideas";
 import { OffersEngineCard } from "@/components/commerce/offers-engine-card";
 import { OfferComposer } from "@/components/commerce/offers-composer";
+import { cleanSay } from "@/lib/offer-say";
 import { WaitingIdeas } from "@/components/commerce/offers-ideas";
 import { OfferList } from "@/components/commerce/offers-running";
 import { useGetCampaignIdeas, useOffers, useWaitingIdea } from "@/hooks/use-commerce-offers";
@@ -149,6 +150,21 @@ function OffersContent() {
 function Loaded({ data }: { data: OffersData }) {
   const params = useSearchParams();
   const tab = parseTab(params?.get("tab"));
+  const pathname = usePathname();
+  const router = useRouter();
+  // ★A STARTING SENTENCE (`?say=`, from Home's offer ideas, 2026-12-23): kept here, then taken out of the address, so a reload does not refill a box the merchant emptied and the sentence is not left in history.
+  // It fills the box and sends nothing. A newer `say` replaces the kept one (the composer is keyed by it, so it starts from the new sentence).
+  const sayParam = params?.get("say") ?? null;
+  const [say, setSay] = useState(() => cleanSay(sayParam));
+  const query = params?.toString() ?? "";
+  useEffect(() => {
+    if (sayParam === null) return;
+    setSay(cleanSay(sayParam));
+    const next = new URLSearchParams(query);
+    next.delete("say");
+    const qs = next.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [sayParam, query, pathname, router]);
   const [showAllEnded, setShowAllEnded] = useState(false);
   const recs = useCommerceRecommendations();
   const access = useCommerceAccess();
@@ -219,7 +235,7 @@ function Loaded({ data }: { data: OffersData }) {
           <OfferList offers={ended} ended canDecide={canDecide} codeWriting={data.codeWriting} timezone={data.timezone} />
         </>
       )}
-      {tab === "describe" && <OfferComposer />}
+      {tab === "describe" && <OfferComposer key={say} initialText={say} />}
       {tab === "campaign" &&
         (recs.isError ? (
           <ErrorState what="campaign ideas" reason="This is a problem reading them, not an empty list." onRetry={() => void recs.refetch()} />
