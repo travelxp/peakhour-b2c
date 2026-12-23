@@ -1,5 +1,6 @@
 "use client";
 
+import { writeItHref } from "@/lib/plan-ideas";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -100,7 +101,8 @@ export function VoiceCard() {
 export function ElsewhereCard({ idea }: { idea: IdeaDetail }) {
   const others = (idea.channels ?? []).filter((c) => !["newsletter", "beehiiv", "email"].includes(c.toLowerCase()));
   if (others.length === 0) return null;
-  const href = `${CONTENT_CREATE}?text=${encodeURIComponent(idea.title)}&label=${encodeURIComponent(idea.title)}`;
+  // ★the one place a CONTENT idea is tied to its draft (`idea=`): the Plan page's Write it rows are Studio ideas and carry none
+  const href = writeItHref(CONTENT_CREATE, idea, idea.title);
   return (
     <RailCard id="idea-else" title="Use it elsewhere">
       <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
