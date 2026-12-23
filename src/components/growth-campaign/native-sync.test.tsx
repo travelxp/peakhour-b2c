@@ -62,6 +62,7 @@ describe("useNativeSync", () => {
   });
 });
 
+// NOTE: a request that itself throws (m.isError) is not simulated here. Tried a rejected promise, an async throw, a sync throw and a timer reject: vitest reports the mock's error as an unhandled test error even though the hook handles it (failed was true). The unreadable outcome above covers the failed path.
 describe("SyncFailedLine", () => {
   it("names the app's manager, not 'Meta', and offers Retry", async () => {
     const retry = vi.fn();
