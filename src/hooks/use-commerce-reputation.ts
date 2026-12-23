@@ -20,6 +20,12 @@ export interface ThemeStat {
   theme: string;
   count: number;
   negativeCount: number;
+  /** Rising or Steady by the api's rule; null when no review of the theme is dated (the page shows no pill). Absent on an older api. */
+  trend?: "rising" | "steady" | null;
+  recentCount?: number;
+  priorCount?: number;
+  /** ISO day of the earliest dated review of the theme. */
+  firstMentionAt?: string | null;
 }
 
 export interface ReputationSummary {

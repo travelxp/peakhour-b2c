@@ -1,4 +1,5 @@
 import type { ActionCost } from "@/lib/action-cost";
+import type { TileDelta } from "@/components/console/tile";
 import type { ConsolePrice } from "@/components/console/price";
 import type { CatalogItem } from "@/hooks/use-commerce-catalog";
 import type { InventoryItem } from "@/hooks/use-inventory";
@@ -285,4 +286,24 @@ export function showSyncedPill(sync: { syncedAt?: string | null; failedAt?: stri
 export function stockSplitLine(inv: { inStock?: number; soldOut?: number } | undefined, formatNumber: (n: number) => string): string | null {
   if (!inv || typeof inv.inStock !== "number" || typeof inv.soldOut !== "number") return null;
   return `${formatNumber(inv.inStock)} in stock · ${formatNumber(inv.soldOut)} sold out`;
+}
+
+/**
+ * The "Products at risk of selling out" change line: "▲ 4 more than 30 days ago". Fewer is good (▼, green), more is bad (▲, red).
+ * ★No prior (the api could not tell it, or an older api sent none) is NO line, never "no change" and never a count from zero.
+ */
+export function atRiskDelta(now: number, prior: { count: number; windowDays: number } | null | undefined): TileDelta | undefined {
+  if (!prior || !Number.isFinite(prior.count) || !Number.isFinite(now)) return undefined;
+  const diff = now - prior.count;
+  const vs = `than ${prior.windowDays} days ago`;
+  if (diff === 0) return { value: "no change", tone: "flat", vs: `from ${prior.windowDays} days ago` };
+  return diff > 0 ? { value: `${diff} more`, tone: "bad", arrow: "▲", vs } : { value: `${-diff} fewer`, tone: "good", arrow: "▼", vs };
+}
+
+/** "all since 20 Nov": a rising theme whose every mention is recent, with the first one's day in the business's time zone. Null when it is not that. */
+export function themeSinceLine(t: { trend: string | null; count: number; recentCount: number; firstMentionAt: string | null }, zone: string): string | null {
+  if (t.trend !== "rising" || t.recentCount !== t.count || !t.firstMentionAt) return null;
+  const d = new Date(t.firstMentionAt);
+  if (Number.isNaN(d.getTime())) return null;
+  return `all since ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: zone }).format(d)}`;
 }

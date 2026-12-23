@@ -30,7 +30,7 @@ import { useWaOverview } from "@/hooks/use-wa-marketing";
 import { agentLabel } from "@/lib/commerce-agents";
 import { statusMeta } from "@/lib/commerce-action-status";
 import { StatusPill } from "@/components/console/status-pill";
-import { codOnHoldRow, listingBand, needsYouHeader, showSyncedPill, stockSplitLine } from "@/lib/commerce-console";
+import { atRiskDelta, codOnHoldRow, listingBand, needsYouHeader, showSyncedPill, stockSplitLine } from "@/lib/commerce-console";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 
@@ -211,7 +211,7 @@ function HomeTiles() {
     <TileGrid>
       <Tile label="Sales" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={salesTile.value} delta={salesTile.delta} source={salesTile.source} />
       <Tile label="Average order" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={aovTile.value} delta={aovTile.delta} source={aovTile.source} />
-      <Tile label="Products at risk of selling out" href="/dashboard/commerce/stock" value={formatNumber(d.inventory.atRisk)} source={`of ${formatNumber(d.inventory.scanned)} products · from recent sales pace`} />
+      <Tile label="Products at risk of selling out" href="/dashboard/commerce/stock" value={formatNumber(d.inventory.atRisk)} delta={atRiskDelta(d.inventory.atRisk, d.inventory.atRiskPrior)} source={`of ${formatNumber(d.inventory.scanned)} products · from recent sales pace`} />
       <Tile label="Abandoned carts recovered" href="/dashboard/commerce/carts" value={recovered.value} na={recovered.na} source={recovered.source} />
     </TileGrid>
   );

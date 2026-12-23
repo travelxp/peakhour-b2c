@@ -27,6 +27,8 @@ export interface CommerceSummary {
     /** Products with stock to sell, and products counted at none; absent on an older api. A product whose stock is not counted is in `inStock`. */
     inStock?: number;
     soldOut?: number;
+    /** The at-risk count one window ago by the same rule, or null when the api could not tell it honestly (never zero); absent on an older api. */
+    atRiskPrior?: { count: number; scanned: number; asOf: string; windowDays: number } | null;
   };
   assistedOrders: { revenueMinor: number; count: number };
   storefront: { impressions: number; clicks: number; addToCart: number };
