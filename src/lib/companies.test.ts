@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EngagerScore, EngagersResponse } from "@/lib/api/linkedin-content";
-import { companiesFromEngagers, kindsLine, leadOfCompany, peopleNotGrouped } from "./companies";
+import { companiesFromEngagers, kindsLine, leadOfCompany, peopleEngagements, peopleNotGrouped } from "./companies";
 
 const e = (over: Omit<Partial<EngagerScore>, "signals"> & { signals?: Partial<EngagerScore["signals"]> }): EngagerScore => ({
   actorUrn: "urn:li:organization:1",
@@ -25,6 +25,15 @@ describe("companies from engagers", () => {
     expect(rows[0]!.name).toBe("A company Page");
     expect(rows[0]!.engagements).toBe(8);
     expect(peopleNotGrouped(data)).toBe(1);
+  });
+  it("counts the engagements of people whose company is not read (not the people)", () => {
+    const data = res([
+      e({ actorUrn: "p1", actorType: "person", signals: { commentCount: 2, totalReactions: 3, repostCount: 1 } }),
+      e({ actorUrn: "p2", actorType: "person", signals: { commentCount: 0, totalReactions: 4 } }),
+      e({ actorUrn: "o", signals: { commentCount: 9, totalReactions: 9 } }),
+    ]);
+    expect(peopleEngagements(data)).toBe(10);
+    expect(peopleEngagements(undefined)).toBe(0);
   });
   it("an absent read is no rows, not an error", () => expect(companiesFromEngagers(undefined)).toEqual([]));
   it("says what they did in words, and says so when nothing was counted", () => {

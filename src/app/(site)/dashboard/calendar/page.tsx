@@ -68,6 +68,9 @@ import { ComposeSheetProvider, useComposeSheet } from "@/components/compose/comp
 import { NewPostButton } from "@/components/compose/new-post-button";
 import { WeekCards } from "./_components/week-cards";
 import { localDay } from "@/lib/calendar-cards";
+import { anchorFromAtParam } from "@/lib/calendar-link";
+import { ItemGone } from "@/components/console/item-gone";
+import { ErrorState } from "@/components/console/page-states";
 import { CALENDAR_IDEAS_MOVED_TO, CALENDAR_TAB_LABELS, CALENDAR_TABS, parseCalendarTab } from "@/lib/calendar-tabs";
 
 // Opened on demand (item click / compose button), so neither ships in the first load.
@@ -168,6 +171,9 @@ export default function CalendarPage() {
   );
 }
 
+/** The items read's page size: a full page that lacks a linked post proves nothing about it. */
+const ITEMS_LIMIT = 500;
+
 function CalendarPageBody() {
   const composeSheet = useComposeSheet();
   // The tab lives in the URL (?tab=): read synchronously, so a deep link never flashes the calendar first, and a link to this same
@@ -202,6 +208,7 @@ function CalendarPageBody() {
   const tz = zoneState.zone ?? teamTimeZone();
   const [anchor, setAnchor] = useState<Date | null>(null);
   useEffect(() => {
+    // (a link's `?at=` re-anchors in the link effect below, which runs after this one)
     setAnchor(new Date());
     /**
      * ?compose=1 opens the composer on arrival; ?compose=<channel> opens it on that channel (parseComposeParam).
@@ -270,6 +277,33 @@ function CalendarPageBody() {
    * and without touching all eleven window/filter mutators.
    */
   const [drawerWindow, setDrawerWindow] = useState<string | null>(null);
+  /**
+   * ★A LINK TO ONE POST (`?post=<item id>&at=<ISO instant>`), armed ONLY with a valid `at` (a post named with no instant cannot be anchored, so it is not looked for). It is read from the router's params, so a link
+   * clicked while the page is mounted (a second link on the same route) arms again: the page re-anchors on the instant and the address is cleaned. `window` is the window it was armed for, set once the zone is
+   * settled (the window moves when the zone arrives); the decision is taken ONLY in that window, so a window the person moved to never decides it, and a zone-only change never clears it.
+   */
+  const [armed, setArmed] = useState<{ post: string; at: Date; window: string | null } | null>(null);
+  /** The notice's window and why: "gone" (the window was read and does not hold it) or "unchecked" (a full page lacking it proves nothing). It shows only there, and clears on any window change, Today, a shift, Escape or Dismiss. */
+  const [linkedGone, setLinkedGone] = useState<{ window: string; kind: "gone" | "unchecked" } | null>(null);
+  /** The window a LINK opened the drawer in: leaving that window closes the drawer for good (it is not pinned to come back with the window). */
+  const [linkOpened, setLinkOpened] = useState<string | null>(null);
+  const postParam = (searchParams.get("post") ?? "").trim() || null;
+  const atParam = searchParams.get("at");
+  useEffect(() => {
+    if (!postParam && !atParam) return;
+    const at = anchorFromAtParam(atParam);
+    if (postParam && at) {
+      setArmed({ post: postParam, at, window: null });
+      setAnchor(at);
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("post") || url.searchParams.has("at")) {
+      url.searchParams.delete("post");
+      url.searchParams.delete("at");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  }, [postParam, atParam]);
+  const zoneSettled = zoneState.ready || zoneState.failed || zoneState.unset;
 
   const { rangeStart, rangeEnd } = useMemo(() => {
     if (!anchor) {
@@ -310,7 +344,7 @@ function CalendarPageBody() {
     [rangeStart, rangeEnd, channelFilter, statusFilter],
   );
 
-  const { data, isLoading, refetch, isFetching } = useQuery<ListItemsResponse>({
+  const { data, isLoading, isError, refetch, isFetching } = useQuery<ListItemsResponse>({
     queryKey,
     // The other tabs have no use for the week: nothing is fetched while they are shown.
     enabled: anchor !== null && tab === "calendar",
@@ -320,7 +354,7 @@ function CalendarPageBody() {
         to: rangeEnd,
         ...(channelFilter ? { channel: channelFilter } : {}),
         ...(statusFilter ? { status: statusFilter } : {}),
-        limit: 500,
+        limit: ITEMS_LIMIT,
       }),
   });
 
@@ -332,12 +366,62 @@ function CalendarPageBody() {
    */
   const windowKey = queryKey.join("|");
   const drawerItem = useMemo(
-    () =>
-      drawerWindow === windowKey
-        ? ((data?.items ?? []).find((i) => i._id === drawerItemId) ?? null)
-        : null,
+    () => (drawerWindow === windowKey ? ((data?.items ?? []).find((i) => i._id === drawerItemId) ?? null) : null),
     [data, drawerItemId, drawerWindow, windowKey],
   );
+  // ★A LINKED POST IS DECIDED ONCE, in the window it was armed for, on its first SETTLED load there (zone settled; not loading, not fetching, not an error: a failed read shows neither the drawer nor "gone").
+  // Found: the ordinary drawer opens on it (pinned to this window, as a click does). Not found: the notice, and NO other post is opened in its place. A full page (the read's limit) that lacks the id proves nothing.
+  useEffect(() => {
+    if (!armed || armed.window !== null || !zoneSettled) return;
+    setArmed({ ...armed, window: windowKey });
+  }, [armed, zoneSettled, windowKey]);
+  useEffect(() => {
+    if (!armed || armed.window !== windowKey || !zoneSettled || !data || isFetching || isError) return;
+    if (data.items.some((i) => i._id === armed.post)) {
+      setDrawerItemId(armed.post);
+      setDrawerWindow(windowKey);
+      setLinkOpened(windowKey);
+    } else {
+      setLinkedGone({ window: windowKey, kind: data.items.length >= ITEMS_LIMIT ? "unchecked" : "gone" });
+    }
+    setArmed(null);
+  }, [armed, zoneSettled, data, isFetching, isError, windowKey]);
+  // the notice leaves with the window, and with Today or a shift (each sets a new anchor); a link not yet decided is dropped when the person moves to another window
+  useEffect(() => {
+    setLinkedGone((g) => (g !== null && g.window !== windowKey ? null : g));
+    setArmed((a) => (a !== null && a.window !== null && a.window !== windowKey ? null : a));
+    if (linkOpened !== null && linkOpened !== windowKey) {
+      setDrawerItemId(null);
+      setDrawerWindow(null);
+      setLinkOpened(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on a window change only
+  }, [windowKey]);
+  useEffect(() => {
+    setLinkedGone(null);
+  }, [anchor]);
+  // a failed read with the last answer still on screen: keep the grid, say so inline, offer the retry (a retry for a link re-anchors on its instant first)
+  const retry = () => {
+    if (armed) setAnchor(armed.at);
+    void refetch();
+  };
+  const staleNote = isError && data ? <ErrorState what="the latest posts" reason="The calendar shows what was last read." onRetry={retry} /> : null;
+  const goneNote =
+    linkedGone && linkedGone.window === windowKey ? (
+      linkedGone.kind === "gone" ? (
+        <ItemGone
+          title="This post is gone or not yours"
+          text="It may have been cancelled, moved to another time, or it belongs to another business. Nothing else was opened in its place."
+          back={{ label: "Dismiss", onClick: () => setLinkedGone(null) }}
+        />
+      ) : (
+        <ItemGone
+          title="Couldn't check for that post"
+          text={`This ${mode} holds more than ${ITEMS_LIMIT} posts, so the one you followed may be further down. Nothing was opened in its place. Narrow it with a channel or status filter.`}
+          back={{ label: "Dismiss", onClick: () => setLinkedGone(null) }}
+        />
+      )
+    ) : null;
 
   // Channel chip palette — derived from items so we don't show chips
   // for channels the business has never scheduled to. Stable order:
@@ -396,6 +480,7 @@ function CalendarPageBody() {
       } else if (e.key === "Escape") {
         setDrawerItemId(null);
         setDrawerWindow(null);
+        setLinkedGone(null);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -717,7 +802,12 @@ function CalendarPageBody() {
         <div className="grid h-100 place-items-center rounded-lg border bg-background text-sm text-muted-foreground">
           Loading your calendar…
         </div>
+      ) : isError && !data ? (
+        <ErrorState what="your calendar" reason="It could not be read just now. Nothing was changed." onRetry={retry} />
       ) : data && data.items.length === 0 ? (
+        <div className="flex flex-col gap-3">
+        {staleNote}
+        {goneNote}
         <div className="grid h-75 place-items-center rounded-lg border border-dashed bg-background p-6 text-center">
           <div>
             <div className="text-sm font-medium">Nothing scheduled yet</div>
@@ -732,9 +822,12 @@ function CalendarPageBody() {
             </div>
           </div>
         </div>
+        </div>
       ) : (
         <>
         <ZoneGateNote zone={zoneState} />
+        {staleNote}
+        {goneNote}
         <CalendarView
           items={data?.items ?? []}
           rangeStart={rangeStart}

@@ -22,7 +22,7 @@ import { useLocale } from "@/hooks/use-locale";
 import { describeActionPage, stripUnsafeText } from "@/lib/search-action-page";
 import { BreakdownTable } from "@/components/console/breakdown-table";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
-import { chooseGscSiteBody, SEARCH_WINDOWS, searchWindow, snapApiWindow, syncedWords } from "@/lib/website-console";
+import { actionsSummary, chooseGscSiteBody, SEARCH_WINDOWS, searchWindow, snapApiWindow, syncedWords } from "@/lib/website-console";
 import { useAuth } from "@/providers/auth-provider";
 import { useSetAskEntityIds } from "@/providers/ask-context-provider";
 
@@ -294,7 +294,7 @@ export function SearchView() {
           )}
         </ListCard>
 
-        <ListCard title="What to do next" aside={data.siteUrl}>
+        <ListCard title="What to do next" aside={[actionsSummary(data.actions, formatNumber, data.locked), data.siteUrl].filter(Boolean).join(" · ") || undefined}>
           {data.actions.length === 0 ? (
             <p className="text-sm text-muted-foreground">No actions right now. Once your pages gather enough search impressions, the highest-impact things to do appear here.</p>
           ) : (

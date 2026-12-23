@@ -6,7 +6,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
 import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
-import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type IdeaCheck, type OfferReach, type OffersData } from "@/lib/api/commerce-offers";
+import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type IdeaCheck, type OfferReach, type OffersData, type WaitingOfferIdea } from "@/lib/api/commerce-offers";
 
 /**
  * Commerce > Offers (GET /v1/commerce/offers and its writes). ★EVERY KEY NAMES THE ORG, THE BUSINESS AND THE STORE: a single-store business sends no
@@ -34,6 +34,22 @@ export function useOffers() {
     enabled: isAuthenticated && !!org?._id && !!business?._id,
     staleTime: 30_000,
     // A store-less business answers a 4xx; do not hammer it.
+    retry: false,
+  });
+}
+
+/**
+ * The ONE waiting idea a link names (`?item=`), read by id so an idea outside the newest page still opens, shown marked at the top. Off until `enabled`; a 404 is an answer (not waiting any more, or not
+ * this store's), never retried.
+ */
+export function useWaitingIdea(id: string | null, enabled: boolean) {
+  const store = useActiveStore();
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<{ idea: WaitingOfferIdea }>({
+    queryKey: [OFFERS_KEY, org?._id ?? null, business?._id ?? null, store.merchantId ?? null, "idea", id],
+    queryFn: () => api.get<{ idea: WaitingOfferIdea }>(store.path(offerPaths.idea(id as string))),
+    enabled: enabled && !!id && isAuthenticated && !!org?._id && !!business?._id,
+    staleTime: 30_000,
     retry: false,
   });
 }
