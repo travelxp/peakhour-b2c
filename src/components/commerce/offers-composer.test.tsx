@@ -1746,7 +1746,7 @@ describe("OfferComposer", () => {
     await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
     expect(btn("Approve offer")).toBeDefined();
     const rq = h.requote.mutate.mock.calls[h.requote.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
-    await act(() => rq.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed" })));
+    await act(() => rq.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed", recommendationId: "rec1" })));
     expect(btn("Try again")).toBeDefined();
     expect(btn("Approve offer")).toBeUndefined();
     // the closing row points to Ended
@@ -1792,7 +1792,7 @@ describe("OfferComposer", () => {
     await openPreview();
     await act(() => btn("30%")!.click());
     const r2 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
-    await act(() => r2.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed" })));
+    await act(() => r2.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed", recommendationId: "rec1" })));
     expect(btn("Try again")).toBeDefined();
     act(() => root.unmount());
     root = createRoot(container);
@@ -1893,5 +1893,97 @@ describe("OfferComposer", () => {
     await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed", recommendationId: "rec9" })));
     await act(() => btn("Try again")!.click());
     expect((lastCall(h.approve.mutate)[0] as { quoteToken: string | null }).quoteToken).toBe("tok");
+  });
+
+  // SO6 round 43: the api's SESSION_CLOSED contract, on refine and on requote
+  const closedWith = async (via: "refine" | "requote", details: unknown) => {
+    await openPreview(via === "requote" ? { ...preview, price: { ...preview.price, available: false, peaks: null, token: null } } : preview);
+    if (via === "refine") {
+      await act(() => btn("30%")!.click());
+      const r = lastCall(h.refine.mutate)[1] as { onError: (e: unknown) => void };
+      await act(() => r.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, details)));
+    } else {
+      await act(() => btn("Get a fresh price")!.click());
+      const r = lastCall(h.requote.mutate)[1] as { onError: (e: unknown) => void };
+      await act(() => r.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, details)));
+    }
+  };
+  for (const via of ["refine", "requote"] as const) {
+    const open = (details: unknown) => closedWith(via, details);
+    it(`SO6 round 43 (${via}): abandoned shows Start again, no retry card`, async () => {
+      await open({ status: "abandoned" });
+      expect(btn("Try again")).toBeUndefined();
+      expect(btn("Approve to finish")).toBeUndefined();
+      expect(btn("Start again")).toBeDefined();
+    });
+    it(`SO6 round 43 (${via}): composed with a row goes to the saved retry card with that row`, async () => {
+      await open({ status: "composed", recommendationId: "rec9" });
+      expect(btn("Try again")).toBeDefined();
+      expect(btn("Start again")).toBeUndefined();
+      await act(() => btn("Try again")!.click());
+      expect((lastCall(h.approve.mutate)[0] as { quoteToken: string | null }).quoteToken).toBe(via === "refine" ? "tok" : null);
+    });
+    it(`SO6 round 43 (${via}): composed and repairable shows the repair line and Approve sends no token`, async () => {
+      await open({ status: "composed", repairable: true });
+      expect(container.textContent).toContain("Your earlier press didn't finish. Approve to finish it at the price you confirmed.");
+      expect(container.textContent).toContain("The confirmed price is charged once.");
+      expect(btn("Start again")).toBeUndefined();
+      expect(btn("Discard")).toBeUndefined();
+      await act(() => btn("Approve to finish")!.click());
+      expect((lastCall(h.approve.mutate)[0] as { quoteToken: string | null }).quoteToken).toBeNull();
+    });
+    it(`SO6 round 43 (${via}): composed with neither is saved but unknown: Check again, never Start again or a priced Approve`, async () => {
+      await open({ status: "composed" });
+      expect(container.textContent).toContain("couldn't check");
+      expect(btn("Start again")).toBeUndefined();
+      expect(btn("Approve offer")).toBeUndefined();
+      expect(btn("Try again")).toBeUndefined();
+      await act(() => btn("Check again")!.click());
+      const r = lastCall(h.requote.mutate)[1] as { onError: (e: unknown) => void };
+      await act(() => r.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed", recommendationId: "rec2" })));
+      expect(btn("Try again")).toBeDefined();
+      expect(btn("Check again")).toBeUndefined();
+    });
+  }
+
+  const repairCard = async () => {
+    await closedWith("refine", { status: "composed", repairable: true });
+    await act(() => btn("Approve to finish")!.click());
+    return lastCall(h.approve.mutate);
+  };
+  it("SO6 round 43: a repair approve that charged says the Peaks used; one that did not charge names none", async () => {
+    const c = await repairCard();
+    vi.mocked(toast.success).mockClear();
+    await act(() => (c[1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true, liveState: "live" } }));
+    expect(String(vi.mocked(toast.success).mock.calls[0]![0])).toContain("15 Peaks used.");
+    act(() => root.unmount());
+    root = createRoot(container);
+    const c2 = await repairCard();
+    vi.mocked(toast.success).mockClear();
+    await act(() => (c2[1] as { onSuccess: (r: unknown) => void }).onSuccess({ approved: true, charged: false, peaks: 0, start: { approved: true, liveState: "live" } }));
+    expect(String(vi.mocked(toast.success).mock.calls[0]![0])).not.toContain("Peaks");
+  });
+  it("SO6 round 43: PREVIEW_CHANGED with repair:true charged nothing: only Describe another offer", async () => {
+    const c = await repairCard();
+    await act(() => (c[1] as { onError: (e: unknown) => void }).onError(new ApiError("PREVIEW_CHANGED", "Changed.", 409, undefined, { preview, refine, repair: true })));
+    expect(container.textContent).toContain("The numbers changed since you confirmed, so nothing was charged. Describe it again to see the new offer.");
+    expect(btn("Describe another offer")).toBeDefined();
+    expect(btn("Approve to finish")).toBeUndefined();
+    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Start again")).toBeUndefined();
+  });
+  it("SO6 round 43: QUOTE_REQUIRED on a repair shows the priced Approve from the answer, or Start again without one", async () => {
+    const c = await repairCard();
+    await act(() => (c[1] as { onError: (e: unknown) => void }).onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409, undefined, { preview, refine })));
+    expect(btn("Approve offer")).toBeDefined();
+    expect(btn("Approve to finish")).toBeUndefined();
+    expect(h.requote.mutate).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    root = createRoot(container);
+    const c2 = await repairCard();
+    await act(() => (c2[1] as { onError: (e: unknown) => void }).onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
+    expect(btn("Start again")).toBeDefined();
+    expect(btn("Approve to finish")).toBeUndefined();
+    expect(h.requote.mutate).not.toHaveBeenCalled();
   });
 });
