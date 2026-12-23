@@ -51,6 +51,7 @@ vi.mock("./_components/linkedin-panels", async () => {
     },
   };
 });
+vi.mock("@/components/growth/use-measurement-health-query", () => ({ useMeasurementHealthQuery: () => ({ dataUpdatedAt: 0, isError: false }) }));
 vi.mock("./_components/google-status-notice", async () => ({ GoogleStatusNotice: () => <div data-testid="google-notice" />, GOOGLE_STATUS_PROVIDERS: new Set(["google_analytics", "google_search_console", "google_business_profile"]) }));
 vi.mock("./_components/linkedin-page-ad-account", () => ({ LinkedInPageAdAccount: () => null }));
 vi.mock("@/components/ads/ad-account-choice", () => ({ AdAccountChoice: () => null }));

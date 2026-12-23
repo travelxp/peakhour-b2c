@@ -18,7 +18,7 @@ import { resolveProvider, isMetaVirtual, metaDisconnectCopy, metaAdsCardServed }
 import { isRecoverableStatus } from "@/lib/integration-card-state";
 import type { MetaPublishAnswer } from "@/lib/channel-connection";
 import { useBusinessZone } from "@/hooks/use-business-zone";
-import { formatSyncedInZone, needsPageChoice, rowAction, rowDetail, rowName, rowStatus } from "@/lib/integrations-row";
+import { formatCheckedInZone, formatSyncedInZone, needsPageChoice, rowAction, rowDetail, rowName, rowStatus } from "@/lib/integrations-row";
 import { Integration, PROVIDER_ICONS, PROVIDER_TILES } from "./shared";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { StatusPill } from "@/components/console/status-pill";
@@ -111,7 +111,7 @@ export function IntegrationRow({
   const isRecoverable = isRecoverableStatus(integration.status);
   const status = rowStatus(integration, metaPublish);
   const action = rowAction(integration, metaPublish);
-  const detail = rowDetail(integration, (iso) => formatSyncedInZone(iso, businessZone));
+  const detail = rowDetail(integration, (iso) => formatSyncedInZone(iso, businessZone), (iso) => formatCheckedInZone(iso, businessZone));
   const isShopify = resolveProvider(integration.provider) === "shopify";
   // Manage holds what a working connection has; a broken row also gets it when it carries cards of its own (TikTok's pixel and feed, paused).
   const hasManage = integration.connected || (isRecoverable && !!manageExtras);

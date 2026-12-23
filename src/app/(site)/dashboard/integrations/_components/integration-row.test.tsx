@@ -232,3 +232,41 @@ describe("a row that needs a choice before it works", () => {
     expect(btn("Manage Facebook")!.getAttribute("aria-expanded")).toBe("true");
   });
 });
+
+describe("a Google account row (Connected accounts, Website and Google)", () => {
+  const google = (o: Partial<Row>) => mk({ provider: "google_analytics", name: "Google Analytics", category: "analytics", authType: "oauth2", connected: true, status: "active", ...o });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-23T04:00:00Z")); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("a check that answered: Connected, and 'Last checked 08:15 today' in the business zone", () => {
+    mount(google({ lastCheckedAt: "2026-12-23T02:45:00Z", lastCheckOk: true }));
+    expect(container.textContent).toContain("Last checked 08:15 today");
+    expect(container.textContent).toContain("Connected");
+    expect(container.textContent).not.toContain("Status unknown");
+  });
+  it("a check made on another day shows the date and the time", () => {
+    mount(google({ lastCheckedAt: "2026-12-21T02:45:00Z", lastCheckOk: true }));
+    expect(container.textContent).toContain("Last checked 21 Dec, 08:15");
+  });
+  it("a check that failed says 'Status unknown', keeps its last-checked time and is not called Connected", () => {
+    mount(google({ lastCheckedAt: "2026-12-23T02:45:00Z", lastCheckOk: false }));
+    expect(container.textContent).toContain("Status unknown");
+    expect(container.textContent).toContain("Last checked 08:15 today");
+    expect(container.textContent).not.toContain("Connected");
+  });
+  it("no check has run: 'Status unknown' and no invented time", () => {
+    mount(google({}));
+    expect(container.textContent).toContain("Status unknown");
+    expect(container.textContent).not.toContain("ast checked");
+  });
+  it("after another part of the line, it reads lower case: 'name · last checked ...'", () => {
+    mount(google({ provider: "google_business_profile", name: "Business Profile", account: { externalId: "1", name: "Table Story Foods, Panampilly Nagar" }, lastCheckedAt: "2026-12-23T02:45:00Z", lastCheckOk: true }));
+    expect(container.textContent).toContain("Table Story Foods, Panampilly Nagar · last checked 08:15 today");
+  });
+  it("a row that is not a Google account never shows the pill or the line", () => {
+    mount(mk({ connected: true, status: "active", lastCheckedAt: "2026-12-23T02:45:00Z", lastCheckOk: false }));
+    expect(container.textContent).toContain("Connected");
+    expect(container.textContent).not.toContain("Status unknown");
+    expect(container.textContent).not.toContain("ast checked");
+  });
+});

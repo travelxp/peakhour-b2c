@@ -1,6 +1,7 @@
 "use client";
 
 import { GoogleStatusNotice, GOOGLE_STATUS_PROVIDERS } from "./_components/google-status-notice";
+import { useMeasurementHealthQuery } from "@/components/growth/use-measurement-health-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -223,6 +224,16 @@ export default function IntegrationsPage() {
     // The first read paints from the cache a nav-link prefetch warmed (lib/nav-prefetch.ts), then revalidates.
     initialRows.current = loadIntegrations({ allowCached: true });
   }, [org?._id, business?._id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ★THE GOOGLE ROWS' "Last checked" IS STAMPED BY THE HEALTH READ, which finishes AFTER this list was read. When a read lands that began after this page opened
+  // (first visit, or Try again on the Google notice), read the list again so the rows show it. The same query the health panel and the notice share, so no extra Google call.
+  const health = useMeasurementHealthQuery();
+  const openedAt = useRef(Date.now());
+  const healthReadAt = health.dataUpdatedAt;
+  useEffect(() => {
+    if (!org || !healthReadAt || healthReadAt < openedAt.current) return;
+    void loadIntegrations();
+  }, [healthReadAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The api sent the merchant back without the acknowledgement: ask again,
   // rather than showing a generic error. The provider comes from the

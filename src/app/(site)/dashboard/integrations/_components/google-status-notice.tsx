@@ -1,10 +1,11 @@
 "use client";
 
+import { GOOGLE_CHECKED_PROVIDERS } from "@/lib/integrations-row";
 import { Button } from "@/components/ui/button";
 import { useMeasurementHealthQuery } from "@/components/growth/use-measurement-health-query";
 
 /** The Google accounts the notice speaks for. */
-export const GOOGLE_STATUS_PROVIDERS: ReadonlySet<string> = new Set(["google_analytics", "google_search_console", "google_business_profile"]);
+export const GOOGLE_STATUS_PROVIDERS: ReadonlySet<string> = GOOGLE_CHECKED_PROVIDERS;
 
 /** The drawn sentence (Connected accounts, "Website and Google"), word for word. */
 export const GOOGLE_STATUS_UNREADABLE =
