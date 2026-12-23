@@ -32,6 +32,7 @@ import { acceptTests, chainsOf, COST_NOTE, leftOutLines, decisionLine, decisionW
 
 // ★BELOW THE FOLD AND SELDOM OPENED: loaded after the page, so the route's first load stays under its budget
 const TaxCard = dynamic(() => import("@/components/commerce/tax-card").then((m) => m.TaxCard), { loading: () => <LoadingState shape="table" label="Loading" /> });
+const PaymentFeeCard = dynamic(() => import("@/components/commerce/payment-fee-card").then((m) => m.PaymentFeeCard), { loading: () => <LoadingState shape="table" label="Loading" /> });
 
 type Brief = ReturnType<typeof usePricerBrief>;
 const BriefContext = createContext<Brief | null>(null);
@@ -87,6 +88,7 @@ export function PricingPage() {
     <CommerceGate name="Pricing">
       <OffersMovedBanner />
       <TaxCard />
+      <PaymentFeeCard />
       <PricingBody />
     </CommerceGate>
   );
