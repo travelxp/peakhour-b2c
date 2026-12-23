@@ -16,6 +16,7 @@ import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { flattenMetaIntegration, savedMetaPageId } from "@/lib/integrations-meta";
 import { navLabel } from "@/lib/nav-copy";
 import { metaRefusal, type MetaPublishAnswer } from "@/lib/channel-connection";
+import { fmtNum } from "@/lib/number-format";
 
 export type MetaComposeChannel = "facebook" | "instagram" | "threads";
 
@@ -178,7 +179,7 @@ export function metaPostProblems(channel: MetaComposeChannel, draft: MetaDraft):
   }
   const length = metaTextLength(channel, text);
   if (length > rules.maxChars) {
-    out.push(`${rules.label} allows ${rules.maxChars.toLocaleString("en-US")} characters. This is ${length.toLocaleString("en-US")}.`);
+    out.push(`${rules.label} allows ${fmtNum(rules.maxChars)} characters. This is ${fmtNum(length)}.`);
   }
   if (rules.maxHashtags !== undefined) {
     const tags = countHashtags(text);

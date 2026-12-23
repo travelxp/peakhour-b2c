@@ -123,6 +123,8 @@ export interface CampaignPlan {
   startedByName?: string;
   /** Hold out a region to measure what the ads caused. */
   holdout: boolean;
+  /** Leave out people who bought in the last 30 days. The api's view always carries the boolean (an older plan reads false: it keeps what it was built with); a new plan has true, and a plan with no value yet sends none, so the api's default (on) stands. Applied by Start only, for shoppers who agreed to marketing; today only Instagram and Facebook (Meta) take the customer list, and every other channel says so. */
+  excludeRecentBuyers?: boolean;
   overlap: OverlapChoice;
   /** Typed per-channel settings the merchant set, `channelSettings[channel][rowKey]`; the shape of a value is the row's `type` (channel-settings-spec.ts). */
   channelSettings: ChannelSettingsValues;
@@ -144,6 +146,8 @@ export interface CampaignPlan {
   abandonAt?: string;
   /** What Start did on each channel; absent until Start has run. */
   start?: PlanStart;
+  /** The api's clock when it answered this read (ISO). With the moment the read arrived it gives the page the server's time, whatever the person's own clock says. */
+  serverNow?: string;
   /** How the plan ended (spend, results, and the holdout comparison); absent until it has ended and been counted. */
   result?: PlanResult;
   createdAt: string;
@@ -250,12 +254,24 @@ export interface PlanEvent {
   undone: boolean;
 }
 
+/** What Start did about leaving out recent buyers on one channel. A count of people, never an address. */
+export interface PlanExclusion {
+  channel: SettingsChannelKey;
+  state: "applied" | "not_built" | "no_buyers" | "not_possible" | "failed" | "off";
+  message: string;
+  people?: number;
+}
+
 export interface PlanStart {
   at: string;
-  outcome: "all_started" | "rolled_back" | "nothing_created";
+  /** ★The SERVER's cutoff for this Start (server time): the moment the api finalises a Start that never ended. The page judges it on the server's clock (`serverNow` of the same read), never a constant of its own. */
+  deadline?: string;
+  outcome: "in_progress" | "all_started" | "rolled_back" | "nothing_created" | "interrupted";
   /** Whether the held-back region was really kept free of ads (the api says so only when no live channel reached it). */
   holdoutKept?: boolean;
   channels: PlanChannelResult[];
+  /** The recent-buyers exclusion, per channel. A plan that opted out gets an "off" row for every channel Start was asked about; absent only when Start did not get that far (or the plan is from before the field). */
+  exclusions?: PlanExclusion[];
 }
 
 const MS_DAY = 86_400_000;
@@ -435,6 +451,7 @@ export function draftPlan(brief: PlanBrief, o: DraftOptions): CampaignPlan {
     rebalance: true,
     stockGuard: true,
     holdout: false,
+    excludeRecentBuyers: true,
     overlap: "pause_old",
     channelSettings: {},
     productIds: [],
@@ -609,9 +626,11 @@ export function channelStateWord(state: ChannelState): { word: string; tone: "ok
 /** The headline for what Start did: what exists and what spends, in one sentence. */
 export function startHeadline(outcome: PlanStart["outcome"]): string {
   switch (outcome) {
+    case "in_progress": return "Your campaign is being started. This page updates when each channel answers.";
     case "all_started": return "Your campaign is created on every channel you chose.";
     case "rolled_back": return "One channel could not start, so everything made was paused. Nothing is spending.";
     case "nothing_created": return "Nothing was created and nothing is spending. Fix what each channel needs, then start again.";
+    case "interrupted": return "Start was interrupted before it finished. What was made is listed below; start again to finish the rest.";
   }
 }
 
@@ -710,6 +729,8 @@ export function planToBody(plan: CampaignPlan): PlanBody {
     stockGuard: plan.stockGuard,
     ...(plan.stockGuardDays !== undefined ? { stockGuardDays: plan.stockGuardDays } : {}),
     holdout: plan.holdout,
+    // ★SENT ONLY WHEN THE PLAN HAS A VALUE (the person's choice, or the api's own boolean): a draft the api made without the field is not turned OFF by a save, the api's default (on for a new plan) stands.
+    ...(plan.excludeRecentBuyers !== undefined ? { excludeRecentBuyers: plan.excludeRecentBuyers } : {}),
     overlap: plan.overlap,
     channelSettings: plan.channelSettings,
     productIds: plan.productIds,

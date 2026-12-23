@@ -21,6 +21,7 @@ import { driveAbilities } from "@/lib/drive/files-state";
 import { DRIVE_TABS, tabFromParam } from "@/lib/drive/tabs";
 import { uploadQueue } from "@/lib/drive/upload-engine";
 import { cn } from "@/lib/utils";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * Drive (D4 + D9): everything the business makes and owns, in one place. Replaces the old Media page at /dashboard/media.
@@ -161,9 +162,9 @@ function DriveHome() {
           key: t.id,
           label: t.label,
           // A count is shown only once it is known: a failed read draws no number, never a 0.
-          ...(t.id === "files" && summary.data ? { count: summary.data.fileCount.toLocaleString("en-US") } : {}),
-          ...(t.id === "cleanup" && cleanup.q.data ? { count: cleanup.movableCount.toLocaleString("en-US") } : {}),
-          ...(t.id === "trash" && summary.data ? { count: summary.data.trashCount.toLocaleString("en-US") } : {}),
+          ...(t.id === "files" && summary.data ? { count: fmtNum(summary.data.fileCount) } : {}),
+          ...(t.id === "cleanup" && cleanup.q.data ? { count: fmtNum(cleanup.movableCount) } : {}),
+          ...(t.id === "trash" && summary.data ? { count: fmtNum(summary.data.trashCount) } : {}),
         }))}
       />
       <div className="mt-4">

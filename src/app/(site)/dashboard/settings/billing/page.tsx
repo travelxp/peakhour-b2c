@@ -1,4 +1,5 @@
 "use client";
+import { fmtNum } from "@/lib/number-format";
 
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
@@ -56,11 +57,11 @@ import {
 function money(amount: number, currency: string | null): string {
   if (!currency) return String(amount);
   try {
-    return new Intl.NumberFormat(undefined, {
+    return fmtNum(amount, {
       style: "currency",
       currency,
       maximumFractionDigits: 0,
-    }).format(amount);
+    });
   } catch {
     return `${currency} ${amount}`;
   }

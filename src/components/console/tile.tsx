@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { fmtNum } from "@/lib/number-format";
 
 export type DeltaTone = "good" | "bad" | "flat";
 
@@ -94,7 +95,7 @@ export function deltaOf(now: number | null | undefined, prior: number | null | u
   if (now === prior) return { value: "no change", tone: "flat", vs: opts.vs };
   const diff = now - prior;
   let value: string;
-  if (opts.asPoints) value = `${Math.abs(diff).toLocaleString("en-US", { maximumFractionDigits: 1 })}`;
+  if (opts.asPoints) value = `${fmtNum(Math.abs(diff), { maximumFractionDigits: 1 })}`;
   else {
     if (prior === 0) return undefined;
     value = `${Math.round(Math.abs(diff / prior) * 100)}%`;

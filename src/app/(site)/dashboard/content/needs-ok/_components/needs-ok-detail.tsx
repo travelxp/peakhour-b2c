@@ -11,6 +11,7 @@ import type { NeedsOkRow, RemoveReason } from "@/hooks/use-needs-ok";
 import type { useNeedsOkActions } from "@/hooks/use-needs-ok-actions";
 import { REMOVE_REASONS, approveBlock, chosenOf, dayLabel, editInCreate, effectiveAt, whenLabel } from "@/lib/content-needs-ok";
 import { ChannelRow } from "./channel-row";
+import { fmtNum } from "@/lib/number-format";
 
 type Actions = ReturnType<typeof useNeedsOkActions>;
 
@@ -19,7 +20,7 @@ const PreviewSection = lazy(() => import("./preview-section"));
 const NotNowMenu = lazy(() => import("./not-now-menu"));
 
 
-const peaksWords = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "Peak" : "Peaks"}`;
+const peaksWords = (n: number) => `${fmtNum(n)} ${n === 1 ? "Peak" : "Peaks"}`;
 
 /** "Written by Peakhour on 30 Nov · 40 Peaks, already used. Approving is free." */
 export function madeLine(row: NeedsOkRow, zone: string): string {

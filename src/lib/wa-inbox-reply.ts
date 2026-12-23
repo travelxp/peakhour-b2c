@@ -17,6 +17,7 @@
 
 import { ApiError } from "@/lib/api";
 import { STUDIO_LIST_CAP } from "@/lib/wa-studio-limits";
+import { fmtNum } from "@/lib/number-format";
 
 export { STUDIO_LIST_CAP };
 
@@ -680,7 +681,7 @@ function replyErrorCopyOf(err: unknown, kind: ReplyPayload["kind"], threadId: st
       return {
         ...base,
         title: "This reply is too long",
-        detail: `${serverMessage(err, `It must be at most ${DM_REPLY_TEXT_MAX.toLocaleString("en-US")} characters.`)} ${NOTHING_SENT}`,
+        detail: `${serverMessage(err, `It must be at most ${fmtNum(DM_REPLY_TEXT_MAX)} characters.`)} ${NOTHING_SENT}`,
       };
     case "WHATSAPP_UNAVAILABLE":
       return {
@@ -737,10 +738,10 @@ function replyErrorCopyOf(err: unknown, kind: ReplyPayload["kind"], threadId: st
         //  not a text length, are what it judged.
         detail:
           kind === "template"
-            ? `Each template value must be filled in, at most ${TEMPLATE_VALUE_MAX.toLocaleString("en-US")} characters, with no line break or tab. ${NOTHING_SENT}`
+            ? `Each template value must be filled in, at most ${fmtNum(TEMPLATE_VALUE_MAX)} characters, with no line break or tab. ${NOTHING_SENT}`
             : kind === "product" || kind === "checkout" || kind === "media"
               ? `${serverMessage(err, "Check what you chose and try again.")} ${NOTHING_SENT}`
-              : `It must not be empty, and must be at most ${replyTextMax(threadId).toLocaleString("en-US")} characters. ${NOTHING_SENT}`,
+              : `It must not be empty, and must be at most ${fmtNum(replyTextMax(threadId))} characters. ${NOTHING_SENT}`,
       };
     // Inbox rich messages. Each one is refused BEFORE anything is claimed or sent, so each says so.
     case "MEDIA_REFUSED":
@@ -951,7 +952,7 @@ export const TEMPLATE_CONTENT_MAX = 4096;
  *  TEMPLATE_PARAMS after the click (review R2); the preview already knows. */
 export function templateContentProblem(preview: string): string | null {
   return preview.length > TEMPLATE_CONTENT_MAX
-    ? `With these values the message is ${preview.length.toLocaleString("en-US")} characters; the most is ${TEMPLATE_CONTENT_MAX.toLocaleString("en-US")}.`
+    ? `With these values the message is ${fmtNum(preview.length)} characters; the most is ${fmtNum(TEMPLATE_CONTENT_MAX)}.`
     : null;
 }
 
@@ -963,7 +964,7 @@ export function templateValueProblem(v: string): string | null {
   //  R3): it refuses the value, the api answers SEND_FAILED, and the person is
   //  told to check for a message that cannot exist.
   if (/ {5,}/.test(v)) return "A value can't contain more than four spaces in a row.";
-  if (v.length > TEMPLATE_VALUE_MAX) return `At most ${TEMPLATE_VALUE_MAX.toLocaleString("en-US")} characters.`;
+  if (v.length > TEMPLATE_VALUE_MAX) return `At most ${fmtNum(TEMPLATE_VALUE_MAX)} characters.`;
   return null;
 }
 
@@ -971,7 +972,7 @@ export function templateValueProblem(v: string): string | null {
 export function textProblem(text: string, max: number = REPLY_TEXT_MAX): string | null {
   const t = text.trim();
   if (!t) return "Write a reply first.";
-  if (t.length > max) return `At most ${max.toLocaleString("en-US")} characters (this is ${t.length.toLocaleString("en-US")}).`;
+  if (t.length > max) return `At most ${fmtNum(max)} characters (this is ${fmtNum(t.length)}).`;
   return null;
 }
 
@@ -1213,7 +1214,7 @@ export function teachPayload(question: string, answer: string): { ok: true; payl
   if (!title) return { ok: false, problem: "Write the customer's question first." };
   if (!content) return { ok: false, problem: "Write the answer first." };
   if (title.length > KB_TITLE_MAX) return { ok: false, problem: `The question can be at most ${KB_TITLE_MAX} characters (this is ${title.length}).` };
-  if (content.length > KB_CONTENT_MAX) return { ok: false, problem: `The answer can be at most ${KB_CONTENT_MAX.toLocaleString("en-US")} characters.` };
+  if (content.length > KB_CONTENT_MAX) return { ok: false, problem: `The answer can be at most ${fmtNum(KB_CONTENT_MAX)} characters.` };
   // no tags and no channel limit: the entry answers on every channel, as one written on the Knowledge page with none chosen
   return { ok: true, payload: { title, content, tags: [], channels: [] } };
 }

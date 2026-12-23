@@ -9,6 +9,7 @@
 
 import { ApiError } from "@/lib/api";
 import { OWN_ANSWER_ON_5XX, canReply, type ReplyErrorCopy } from "@/lib/wa-inbox-reply";
+import { fmtNum } from "@/lib/number-format";
 
 /** The longest reply the api takes on a storefront chat. */
 export const STOREFRONT_REPLY_MAX = 2000;
@@ -89,7 +90,7 @@ export function deliveryLine(d: StorefrontDelivery | null | undefined): string |
 export function storefrontTextProblem(text: string): string | null {
   const t = text.trim();
   if (!t) return "Write a reply first.";
-  if (t.length > STOREFRONT_REPLY_MAX) return `At most ${STOREFRONT_REPLY_MAX.toLocaleString("en-US")} characters (this is ${t.length.toLocaleString("en-US")}).`;
+  if (t.length > STOREFRONT_REPLY_MAX) return `At most ${fmtNum(STOREFRONT_REPLY_MAX)} characters (this is ${fmtNum(t.length)}).`;
   return null;
 }
 
@@ -129,7 +130,7 @@ export function storefrontReplyError(err: unknown): ReplyErrorCopy {
       return {
         ...base,
         title: "This reply can't be sent as written",
-        detail: `It must not be empty, and must be at most ${STOREFRONT_REPLY_MAX.toLocaleString("en-US")} characters. ${NOTHING_SENT}`,
+        detail: `It must not be empty, and must be at most ${fmtNum(STOREFRONT_REPLY_MAX)} characters. ${NOTHING_SENT}`,
       };
     case "FORBIDDEN":
       return { ...base, title: "You don't have permission to reply", detail: `Replying to visitors needs Editor access or above. ${NOTHING_SENT}` };

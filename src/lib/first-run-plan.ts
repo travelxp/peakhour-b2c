@@ -1,6 +1,7 @@
 import type { FirstRunDraftResponse } from "@/lib/api/growth-v2";
 import { OUTCOME_UNIT, formatMoney } from "@/lib/growth-v2-figure";
 import { chosenLines, lineOffer, lineShares, lineTarget, parseAmount, resolveTarget, selectedOffer, type FirstRunAnswers } from "@/lib/growth-v2-firstrun";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * The two sentences of "Your first plan" that are worked out from the answers (Growth › Get started): what the plan would cost at most,
@@ -21,7 +22,7 @@ export interface OutcomeEstimate {
   words: string | undefined;
 }
 
-const plural = (n: number, one: string, many: string) => (n === 1 ? `${n} ${one}` : `${n.toLocaleString("en-US")} ${many}`);
+const plural = (n: number, one: string, many: string) => (n === 1 ? `${n} ${one}` : `${fmtNum(n)} ${many}`);
 
 export function outcomeEstimate(draft: FirstRunDraftResponse, answers: FirstRunAnswers): OutcomeEstimate {
   const ceiling = parseAmount(answers.ceiling);

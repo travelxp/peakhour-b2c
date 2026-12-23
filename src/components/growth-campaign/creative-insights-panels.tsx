@@ -1,4 +1,5 @@
 "use client";
+import { fmtNum } from "@/lib/number-format";
 
 import { useState } from "react";
 import { toast } from "sonner";
@@ -17,7 +18,7 @@ import { StudioLink } from "./studio-link";
 
 /** Money in the currency the ads were bought in (not the organisation's), two decimals. */
 function money(amount: number, currency: string): string {
-  return new Intl.NumberFormat(undefined, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+  return fmtNum(amount, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 /** How one ad reads in each place it can run. A row that does not fit says why. */

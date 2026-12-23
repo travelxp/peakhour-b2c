@@ -8,6 +8,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
+import { fmtNum } from "@/lib/number-format";
 
 export interface TrendSeries {
   /** Key into each data row. */
@@ -36,7 +37,7 @@ export function TrendChart({
   dateKey = "date",
   height = 220,
   emptyLabel = "Not enough history yet to chart a trend.",
-  valueFormatter = (v: number) => v.toLocaleString(),
+  valueFormatter = (v: number) => fmtNum(v),
 }: {
   data: Array<Record<string, string | number>>;
   series: TrendSeries[];

@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 /**
  * Typed adapter for Commerce > Orders (cash on delivery): `/v1/commerce/cod-orders/*`, peakhour-api src/v1/routes/commerce/orders.ts. Those routes are the Shopify app's
  * own Orders handlers, so the types here are the subset of `helpers/orders-page.ts` this page draws. Pure: path builders, types and the sentences a screen shows.
@@ -162,7 +163,7 @@ export function orderMoney(total: { amount: string; currency: string } | null): 
   const n = Number(total.amount);
   if (!Number.isFinite(n)) return "-";
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency: total.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+    return fmtNum(n, { style: "currency", currency: total.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
   } catch {
     return `${n.toFixed(2)} ${total.currency}`;
   }

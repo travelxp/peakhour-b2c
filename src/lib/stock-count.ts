@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 /**
  * Stock not counted (CF-7). The api marks a product whose stock nothing says (no variant rows and
  * stock not tracked) with `stockKnown: false` and `stock: null`. Such a product is treated as
@@ -44,7 +45,7 @@ export function stockNotCountedNote(stockUnknown: number | undefined): string | 
   if (n < 1) return null;
   return n === 1
     ? "1 product doesn't track stock, so it is counted on sales alone."
-    : `${n.toLocaleString("en-US")} products don't track stock, so they are counted on sales alone.`;
+    : `${fmtNum(n)} products don't track stock, so they are counted on sales alone.`;
 }
 
 /** Products whose stock the last sync could not read (`InventorySummary.stockReadFailed`): `count` is all of them, `items` the first few by name. */
