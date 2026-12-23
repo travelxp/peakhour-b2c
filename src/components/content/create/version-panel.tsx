@@ -1,6 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { CONNECTION_WORDS } from "@/lib/channel-connection";
+import { CONNECT_A_CHANNEL } from "@/lib/content-nav";
+import { reconnectHref } from "@/lib/integrations-connect";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { ChannelLogo } from "@/components/console/channel-logo";
@@ -14,6 +18,7 @@ import { PhotosRow } from "./photos-row";
 import { PostCheckCard } from "./post-check-card";
 import { VersionPreview } from "./version-preview";
 import type { Session } from "./use-create-session";
+import { fmtNum } from "@/lib/number-format";
 
 const X_LIMIT = PLATFORM_LIMITS.x.maxChars;
 const limitOf = (platform: string): number | null => (platform in PLATFORM_LIMITS ? PLATFORM_LIMITS[platform as keyof typeof PLATFORM_LIMITS].maxChars : null);
@@ -86,7 +91,23 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
           {bestTime && <p className="text-xs text-muted-foreground">{bestTime}</p>}
         </div>
       )}
-      {!locked && !connected && <p role="status" className="text-sm text-muted-foreground">{name} is not connected, so this article cannot be published from here. Send it to Needs your OK to keep it, or connect the site first.</p>}
+      {/* ★ A3-12: a site whose login needs renewing says so in the one connection rule's words and offers Reconnect (back to Create); only a site read as never connected says "not connected"; a list not read yet says so, never "not connected". */}
+      {!locked && !connected && s.blogStates[v.platform] === "unknown" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {s.integrationsFailed ? (
+            <>Could not read whether {name} is connected. <Button type="button" size="sm" variant="outline" className="ml-1 h-7 px-2 text-xs" onClick={s.retryIntegrations}>Try again</Button></>
+          ) : (
+            <>Reading whether {name} is connected.</>
+          )}
+        </p>
+      )}
+      {!locked && !connected && s.blogStates[v.platform] === "needs_reconnect" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {name}: {CONNECTION_WORDS.needs_reconnect}, so this article cannot be published from here. Send it to Needs your OK to keep it, or{" "}
+          <Link href={reconnectHref("/dashboard/content/create", v.platform)} className="font-medium text-foreground underline">Reconnect</Link> the site first.
+        </p>
+      )}
+      {!locked && !connected && s.blogStates[v.platform] !== "unknown" && s.blogStates[v.platform] !== "needs_reconnect" && <p role="status" className="text-sm text-muted-foreground">{name} is not connected, so this article cannot be published from here. Send it to Needs your OK to keep it, or <Link href={CONNECT_A_CHANNEL} className="font-medium text-foreground underline">connect the site</Link> first.</p>}
       {!locked && (
         <div className="flex flex-wrap gap-2 border-t pt-3">
           {hasOwnEdits(v) && <p className="basis-full text-xs text-muted-foreground">You edited this version, so writing it again replaces your words.</p>}
@@ -195,7 +216,7 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
               <div key={i} className="space-y-1">
                 <div className="flex items-center gap-2">
                   <label htmlFor={`x-thread-${i}`} className="text-xs text-muted-foreground">Part {i + 1}</label>
-                  <span className={`ml-auto text-xs ${over ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{n.toLocaleString("en-US")} / {X_LIMIT}</span>
+                  <span className={`ml-auto text-xs ${over ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{fmtNum(n)} / {X_LIMIT}</span>
                   {!locked && (
                     <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" disabled={(v.thread?.length ?? 0) <= 1} onClick={() => s.setVersionThread("x", (v.thread ?? []).filter((_, j) => j !== i))}>
                       Remove part {i + 1}
@@ -217,7 +238,7 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
       {/* Preview shows the pictures inside the post as the channel draws them; the box to add or remove them is Edit's */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {mode === "edit" || locked ? <PhotosRow channel={v.platform} name={name} urls={v.mediaUrls} locked={locked} onChange={(urls) => s.setVersionMedia(v.platform, urls)} /> : <span />}
-        {limit && <span className={`text-xs ${count > limit ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{count.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}</span>}
+        {limit && <span className={`text-xs ${count > limit ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{fmtNum(count)} / {fmtNum(limit)}</span>}
       </div>
 
       {!locked && problems.length > 0 && count > 0 && <p role="alert" className="text-sm text-destructive-on-tint">{problems.join(" ")}</p>}

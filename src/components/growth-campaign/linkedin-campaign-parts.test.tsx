@@ -75,11 +75,19 @@ describe("LinkedIn parts", () => {
     const { ApiError } = await import("@/lib/api");
     vi.mocked(toast.success).mockClear(); vi.mocked(toast.info).mockClear(); vi.mocked(toast.error).mockClear();
     await mount(<LinkedInSyncButton id="c1" />);
-    h.sync.mockResolvedValueOnce({ performance: {} });
+    h.sync.mockResolvedValueOnce({ performance: { spend: 12 } });
     await act(async () => { button(/Refresh figures/)!.click(); });
     await flush();
-    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("no spend"));
+    // ★Round 17: no stamped lastUpdated is a failed store, said so with a Retry that runs the sync again.
+    expect(toast.error).toHaveBeenCalledWith("LinkedIn's figures couldn't be saved.", expect.objectContaining({ action: expect.objectContaining({ label: "Retry" }) }));
     expect(toast.success).not.toHaveBeenCalled();
+    const retryCalls = h.sync.mock.calls.length;
+    const lastErr = vi.mocked(toast.error).mock.calls.at(-1)![1] as unknown as { action: { onClick: () => void } };
+    h.sync.mockResolvedValueOnce({ performance: { spend: 12, lastUpdated: "2026-12-23T10:00:00Z" } });
+    await act(async () => { lastErr.action.onClick(); });
+    await flush();
+    expect(h.sync.mock.calls.length).toBe(retryCalls + 1);
+    vi.mocked(toast.success).mockClear();
     h.sync.mockResolvedValueOnce({ performance: { spend: 12, lastUpdated: "2026-12-23T10:00:00Z" } });
     await act(async () => { button(/Refresh figures/)!.click(); });
     await flush();

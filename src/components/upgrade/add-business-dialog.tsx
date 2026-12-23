@@ -1,4 +1,5 @@
 "use client";
+import { fmtNum } from "@/lib/number-format";
 
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useEffect, useRef, useState } from "react";
@@ -68,7 +69,7 @@ interface PlansResponse {
  *  kept, so the price here and the amount the payment step states agree. */
 function money(amount: number, currency: string): string {
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount);
+    return fmtNum(amount, { style: "currency", currency });
   } catch {
     return `${currency} ${amount}`;
   }

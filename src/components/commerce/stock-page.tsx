@@ -138,7 +138,11 @@ function StockBody() {
           )}
           {readFailed && (
             <div role="alert" className="flex flex-col gap-1 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning-on-tint">
-              <p className="font-medium">{readFailed.text}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium">{readFailed.text}</p>
+                {/* drawn: the banner carries "Try again" (Commerce > Stock partial read) */}
+                <Button size="sm" variant="outline" disabled={inv.isFetching} onClick={() => void inv.refetch()}>{inv.isFetching ? "Reading…" : "Try again"}</Button>
+              </div>
               {readFailed.names.length > 0 && (
                 <p className="text-micro">
                   {readFailed.names.join(", ")}
@@ -277,6 +281,9 @@ function RestockPlan({ setAside }: { setAside: Map<string, string> }) {
   return (
     <section className="flex flex-col gap-2">
     <div className="flex flex-wrap items-baseline gap-2"><h2 className="font-display text-[0.9375rem] font-semibold">Restock plan</h2><span className="ml-auto text-sm text-muted-foreground">{rows.length} {rows.length === 1 ? "product" : "products"} at risk</span></div>
+    {rows.some((c) => c.proposed === null) && (
+      <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Couldn&apos;t check which restocks are already in Needs you. <Button size="sm" variant="outline" onClick={() => void plan.refetch()}>Retry</Button></p>
+    )}
     {asideCount > 0 && <Button size="sm" variant="ghost" className="self-start" aria-pressed={showAside} onClick={() => setShowAside((v) => !v)}>{showAside ? "Hide" : "Show"} {asideCount} set aside with Not now</Button>}
     <BreakdownTable
       caption="Restock plan"
@@ -294,9 +301,9 @@ function RestockPlan({ setAside }: { setAside: Map<string, string> }) {
           key: "action",
           header: "",
           render: (c: RestockCandidate) =>
-            proposed.has(c.sourceProductId) ? (
+            proposed.has(c.sourceProductId) || c.proposed === true ? (
               <StatusPill tone="gold">In Needs you</StatusPill>
-            ) : (
+            ) : c.proposed === null ? null /* the api could not check: neither the pill nor Propose, which could make a second row */ : (
               <Button
                 size="sm"
                 variant="outline"

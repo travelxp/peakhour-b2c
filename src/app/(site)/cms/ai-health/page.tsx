@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { KpiCard } from "@/components/cms/ai/kpi-card";
 import { formatMs, formatUsd, formatDateTime } from "@/components/cms/ai/format";
+import { fmtNum } from "@/lib/number-format";
 
 interface HealthResponse {
   mongoPingMs: number | null;
@@ -149,7 +150,7 @@ export default function AiHealthPage() {
         <KpiCard
           label="24h requests"
           icon={Activity}
-          value={isLoading || !data ? "—" : data.last24h.requests.toLocaleString()}
+          value={isLoading || !data ? "—" : fmtNum(data.last24h.requests)}
           hint={data ? `${data.last24h.fallbacks} fallback${data.last24h.fallbacks === 1 ? "" : "s"}` : undefined}
         />
         <KpiCard
@@ -213,7 +214,7 @@ export default function AiHealthPage() {
                   </div>
                   <div className="mt-1 flex justify-between text-xs text-muted-foreground">
                     <span>granularity: {r.granularity || "—"}</span>
-                    <span>{r.count >= 0 ? `${r.count.toLocaleString()} rows` : "count unavailable"}</span>
+                    <span>{r.count >= 0 ? `${fmtNum(r.count)} rows` : "count unavailable"}</span>
                   </div>
                 </div>
               ))}
@@ -334,7 +335,7 @@ function IngestHealthPanel() {
               <KpiCard
                 label="24h events"
                 icon={Activity}
-                value={data.summary.eventsLast24h.toLocaleString()}
+                value={fmtNum(data.summary.eventsLast24h)}
                 hint={`${data.summary.errorsLast24h} errors / ${data.summary.partialFailuresLast24h} partial`}
                 tone={
                   data.summary.errorsLast24h + data.summary.partialFailuresLast24h > 0

@@ -7,6 +7,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { ACTIVITY_KEY } from "@/hooks/use-commerce-activity";
 import { AUTONOMY_KEY } from "@/hooks/use-commerce-autonomy";
+import { REPLENISHER_KEY } from "@/hooks/use-commerce-replenisher";
 import {
   ACTIONABLE_STATUSES,
   executeErrorToast,
@@ -68,6 +69,8 @@ function useInvalidateActions() {
     qc.invalidateQueries({ queryKey: [ACTIONS_KEY, id] });
     qc.invalidateQueries({ queryKey: [ACTIVITY_KEY, id] });
     qc.invalidateQueries({ queryKey: [AUTONOMY_KEY, id] });
+    // ★ deciding a restock proposal (Needs you or Home) changes what the Stock page says is "In Needs you"; without this the pill would go stale for the cache window.
+    qc.invalidateQueries({ queryKey: [REPLENISHER_KEY, id] });
   };
 }
 

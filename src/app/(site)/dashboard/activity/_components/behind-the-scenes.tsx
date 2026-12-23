@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { Button } from "@/components/ui/button";
 import { useUpkeep } from "@/hooks/use-activity";
+import { fmtNum } from "@/lib/number-format";
 
 /** "Behind the scenes": the routine jobs that let the work above happen. Read only when opened; never counted above or on Home. */
 export function BehindTheScenes({ days }: { days: number }) {
@@ -13,7 +14,7 @@ export function BehindTheScenes({ days }: { days: number }) {
   return (
     <details className="rounded-lg border bg-card px-4 py-3" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary className="cursor-pointer font-display text-[0.9375rem] font-semibold">
-        Behind the scenes{q.data ? ` · ${q.data.total.toLocaleString("en-US")} routine ${q.data.total === 1 ? "job" : "jobs"}, all free` : ""}
+        Behind the scenes{q.data ? ` · ${fmtNum(q.data.total)} routine ${q.data.total === 1 ? "job" : "jobs"}, all free` : ""}
       </summary>
       <div className="mt-2 grid gap-2">
         <p className="text-sm text-muted-foreground">Upkeep Peakhour does so the work above can happen. It is never counted above or on Home. If upkeep needs you, it shows in Needs you as a fix.</p>

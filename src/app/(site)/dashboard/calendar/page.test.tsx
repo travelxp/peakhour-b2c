@@ -65,7 +65,7 @@ vi.mock("@/lib/scheduler/client", () => ({
 }));
 vi.mock("@/components/scheduler", () => ({ CalendarView: (p: { onItemMove?: unknown }) => <div data-view="grid" data-drag={p.onItemMove ? "on" : "off"} />, TimezoneBanner: () => null }));
 vi.mock("@/components/brand/channel-icon", () => ({ ChannelIconCompact: () => null }));
-vi.mock("./_components/calendar-item-drawer", () => ({ CalendarItemDrawer: () => null }));
+vi.mock("./_components/calendar-item-drawer", () => ({ CalendarItemDrawer: ({ item }: { item: { _id: string } }) => <div data-drawer={item._id} /> }));
 vi.mock("@/components/compose/compose-new-sheet", () => ({
   ComposeNewSheet: (props: { open: boolean; channel?: string | null }) => {
     h.sheet(props);
@@ -133,6 +133,160 @@ describe("calendar ?compose=", () => {
     expect(sheetEl()).toBeNull();
     await act(async () => button("New post")!.click());
     expect(sheetEl()?.getAttribute("data-channel")).toBe("");
+  });
+});
+
+describe("calendar ?post=&at= (a link to one scheduled post)", () => {
+  const item = (id: string) => ({ _id: id, channel: "linkedin", status: "queued", scheduledAtUtc: "2026-06-10T09:00:00.000Z", audienceTimezone: "UTC", payload: { text: "hi" } });
+  const drawer = () => document.body.querySelector("[data-drawer]")?.getAttribute("data-drawer") ?? null;
+  const key = (k: string) => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: k })); });
+  const AT = "at=2026-06-10T09%3A00%3A00.000Z";
+  it("anchors on the INSTANT, opens that post's drawer, then drops the params", async () => {
+    h.items = [item("i1"), item("i2")];
+    await mount(`?post=i2&${AT}`);
+    const from = h.listItems.mock.calls.at(-1)![0].from as Date;
+    const to = h.listItems.mock.calls.at(-1)![0].to as Date;
+    const at = new Date("2026-06-10T09:00:00.000Z").getTime();
+    expect(from.getTime()).toBeLessThanOrEqual(at);
+    expect(to.getTime()).toBeGreaterThan(at);
+    expect(drawer()).toBe("i2"); // the one named, never the first
+    expect(window.location.search).toBe("");
+  });
+  it("holds in a zone far from UTC too (the window is chosen from the instant)", async () => {
+    zone.v = { zone: "Pacific/Kiritimati", ready: true, failed: false, unset: false, retry: () => {} };
+    h.items = [item("i1")];
+    await mount(`?post=i1&at=2026-06-10T09%3A00%3A00.000Z`);
+    const { from, to } = h.listItems.mock.calls.at(-1)![0] as { from: Date; to: Date };
+    expect(from.getTime()).toBeLessThanOrEqual(Date.parse("2026-06-10T09:00:00.000Z"));
+    expect(to.getTime()).toBeGreaterThan(Date.parse("2026-06-10T09:00:00.000Z"));
+  });
+  it("an id the window does not hold opens nothing and says so", async () => {
+    h.items = [item("i1")];
+    await mount(`?post=zz&${AT}`);
+    expect(drawer()).toBeNull();
+    expect(host.textContent).toContain("This post is gone or not yours");
+  });
+  it("★the notice shows in an EMPTY week too (no other items)", async () => {
+    h.items = [];
+    await mount(`?post=zz&${AT}`);
+    expect(host.textContent).toContain("This post is gone or not yours");
+    expect(host.textContent).toContain("Nothing scheduled yet");
+  });
+  it("★the notice leaves with the window, and Escape clears it", async () => {
+    h.items = [item("i1")];
+    await mount(`?post=zz&${AT}`);
+    expect(host.textContent).toContain("gone or not yours");
+    await key("ArrowRight");
+    expect(host.textContent).not.toContain("gone or not yours");
+    await key("ArrowLeft");
+    expect(host.textContent).not.toContain("gone or not yours"); // decided once: it does not come back
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(`?post=zz&${AT}`);
+    expect(host.textContent).toContain("gone or not yours");
+    await key("Escape");
+    expect(host.textContent).not.toContain("gone or not yours");
+  });
+  it("★the drawer is one-shot: leave the window and come back, and it does not reopen", async () => {
+    h.items = [item("i1")];
+    await mount(`?post=i1&${AT}`);
+    expect(drawer()).toBe("i1");
+    await key("ArrowRight");
+    expect(drawer()).toBeNull();
+    await key("ArrowLeft");
+    expect(drawer()).toBeNull();
+  });
+  it("★a failed read shows 'Couldn't load' with Try again, and neither the drawer nor 'gone'; a successful retry then opens the drawer", async () => {
+    h.listItems.mockImplementationOnce(async () => { throw new Error("down"); });
+    h.items = [item("i1")];
+    await mount(`?post=i1&${AT}`);
+    expect(host.textContent).toContain("Couldn't load your calendar");
+    expect(drawer()).toBeNull();
+    expect(host.textContent).not.toContain("gone or not yours");
+    await act(async () => button("Try again")!.click());
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(drawer()).toBe("i1");
+  });
+  it("is read once: StrictMode's second render still opens the post", async () => {
+    h.items = [item("i1")];
+    window.history.replaceState(null, "", `/dashboard/calendar?post=i1&${AT}`);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => { root.render(<React.StrictMode><QueryClientProvider client={client}><CalendarPage /></QueryClientProvider></React.StrictMode>); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(drawer()).toBe("i1");
+  });
+  const wait = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  const rerender = (client: QueryClient) => act(async () => { root.render(<QueryClientProvider client={client}><CalendarPage /></QueryClientProvider>); });
+  it("★decides only once the zone is settled: items that arrive BEFORE the zone do not decide, and the zone arriving (a new window) does not clear the link", async () => {
+    zone.v = { zone: null, ready: false, failed: false, unset: false, retry: () => {} };
+    h.items = [item("i1")];
+    window.history.replaceState(null, "", `/dashboard/calendar?post=i1&${AT}`);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await rerender(client);
+    await wait();
+    expect(drawer()).toBeNull();
+    expect(host.textContent).not.toContain("gone or not yours"); // not decided against the fallback zone's window
+    zone.v = { zone: "Pacific/Kiritimati", ready: true, failed: false, unset: false, retry: () => {} };
+    await rerender(client);
+    await wait();
+    expect(drawer()).toBe("i1");
+  });
+  it("★with stale data a failed refresh keeps the grid and shows an inline retry, not the full error", async () => {
+    h.items = [item("i1")];
+    window.history.replaceState(null, "", "/dashboard/calendar");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await rerender(client);
+    await wait();
+    expect(host.querySelector("[data-view]")).not.toBeNull();
+    h.listItems.mockImplementation(async () => { throw new Error("down"); });
+    await act(async () => { await client.invalidateQueries({ queryKey: ["scheduler:items"] }); });
+    await wait();
+    expect(host.querySelector("[data-view]")).not.toBeNull(); // the grid stays
+    expect(host.textContent).toContain("The calendar shows what was last read");
+    expect(host.textContent).toContain("Try again");
+  });
+  it("★a SECOND link on the same route (page mounted) re-arms: it re-anchors and opens that post", async () => {
+    h.items = [item("i1"), item("i2")];
+    await mount("");
+    expect(drawer()).toBeNull();
+    await act(async () => {
+      window.history.replaceState(null, "", `/dashboard/calendar?post=i2&${AT}`);
+      notifyUrl();
+    });
+    await wait();
+    expect(drawer()).toBe("i2");
+    expect(window.location.search).toBe("");
+  });
+  it("a link whose `at` has no offset, or no `at` at all, is not armed (never 'gone')", async () => {
+    h.items = [item("i1")];
+    await mount("?post=zz&at=2026-06-10T09:00:00");
+    expect(host.textContent).not.toContain("gone or not yours");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount("?post=zz");
+    expect(host.textContent).not.toContain("gone or not yours");
+  });
+  it("★a full page (500 items) that lacks the post says it could not check, not gone", async () => {
+    h.items = Array.from({ length: 500 }, (_, i) => item(`n${i}`));
+    await mount(`?post=zz&${AT}`);
+    expect(host.textContent).toContain("Couldn't check for that post");
+    expect(host.textContent).not.toContain("gone or not yours");
+  });
+  it("★moving to another window before the link is decided drops it: nothing opens or says gone there", async () => {
+    let release: (v: unknown) => void = () => {};
+    h.listItems.mockImplementationOnce(() => new Promise((r) => { release = r; }));
+    await mount(`?post=i1&${AT}`);
+    await key("ArrowRight");
+    await act(async () => release({ items: [item("i1")] }));
+    await wait();
+    expect(drawer()).toBeNull();
+    expect(host.textContent).not.toContain("gone or not yours");
+  });
+  it("with no link the page opens on today and no drawer", async () => {
+    h.items = [item("i1")];
+    await mount("");
+    expect(drawer()).toBeNull();
+    expect(host.textContent).not.toContain("gone or not yours");
   });
 });
 

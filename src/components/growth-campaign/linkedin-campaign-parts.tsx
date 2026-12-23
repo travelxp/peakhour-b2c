@@ -23,6 +23,7 @@ import { Button as SdkButton } from "@ui-sdk/react/button";
 import { SMALL_BTN_CLS } from "./setting-editors/parts";
 import { TargetingDialog, editorTargeting } from "./linkedin-targeting-dialog";
 import { useOptionalAuth } from "@/providers/auth-provider";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * LinkedIn parts of the campaign page and the Campaigns page, carried over from the old "Manage a channel" LinkedIn panel: refresh the figures now, the two alarms
@@ -43,7 +44,7 @@ export function useLinkedInManaged() {
 export function moneyText(value: number | undefined, currency?: string): string {
   if (typeof value !== "number") return "—";
   if (currency) {
-    try { return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(value); } catch { /* unknown ISO code: plain number below */ }
+    try { return fmtNum(value, { style: "currency", currency, maximumFractionDigits: 2 }); } catch { /* unknown ISO code: plain number below */ }
   }
   const rounded = Math.round(value * 100) / 100;
   return currency ? `${currency} ${rounded}` : String(rounded);
@@ -65,12 +66,12 @@ function syncRefusal(err: unknown): { text: string; reconnect?: boolean } | null
  */
 export function useLinkedInSync(id: string, onDone?: () => void) {
   const qc = useQueryClient();
-  return useMutation({
+  const sync = useMutation({
     mutationFn: () => linkedInAdsApi.syncCampaign(id),
     onSuccess: (res) => {
-      const read = res?.performance?.lastUpdated !== undefined && res.performance.spend !== undefined;
-      if (read) toast.success("Figures refreshed from LinkedIn.");
-      else toast.info("LinkedIn answered, but it has no spend for this campaign yet.");
+      // ★A sync that came back with no `lastUpdated` means Peakhour's store of the figures FAILED (2026-12-23 review round 17), never "no spend yet": it says so, with a Retry. The success words need the stamp.
+      if (res?.performance?.lastUpdated) toast.success("Figures refreshed from LinkedIn.");
+      else toast.error("LinkedIn's figures couldn't be saved.", { action: { label: "Retry", onClick: () => sync.mutate() } });
       void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY });
       void qc.invalidateQueries({ queryKey: ["growth-campaign-performance"] });
       void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] });
@@ -85,6 +86,7 @@ export function useLinkedInSync(id: string, onDone?: () => void) {
       else toastUnhandledApiError(err, "refresh the figures", "LinkedIn");
     },
   });
+  return sync;
 }
 
 /** "Refresh figures now": pulls the campaign's live figures from LinkedIn into Peakhour. Spends nothing, so no confirm; open to every role the api lets read. */
@@ -288,7 +290,7 @@ export function LinkedInOverviewExtras({ id }: { id: string }) {
   return (
     <div className="space-y-2" data-slot="linkedin-overview-extras">
       <TileGrid>
-        <Tile label="Qualified leads" value={q ? q.toLocaleString() : undefined} na={q ? undefined : "No lead has been scored as qualified yet"} source="Scored by Peakhour, never charged · leads land in your Inbox" />
+        <Tile label="Qualified leads" value={q ? fmtNum(q) : undefined} na={q ? undefined : "No lead has been scored as qualified yet"} source="Scored by Peakhour, never charged · leads land in your Inbox" />
         <Tile label="Cost per qualified lead" value={q && spent !== undefined ? moneyText(spent / q, row.currency) : undefined} na={q && spent !== undefined ? undefined : "Needs a qualified lead to work out"} source="Ad spend divided by qualified leads" />
       </TileGrid>
       <p className="text-micro text-muted-foreground">

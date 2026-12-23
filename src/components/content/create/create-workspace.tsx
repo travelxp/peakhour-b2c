@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CONNECT_A_CHANNEL } from "@/lib/content-nav";
 import Link from "next/link";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -52,8 +53,8 @@ export function continueWords(title: string | null | undefined): string {
   return words.length > 6 ? `${words.slice(0, 6).join(" ")}…` : words.join(" ");
 }
 
-export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel, draftsOpen = false, onDrafts }: { seedText: string; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null; /** The Drafts list is open (`?drafts=1`: the Needs your OK tile links there). */ draftsOpen?: boolean; onDrafts?: (open: boolean) => void }) {
-  const s = useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel });
+export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, onBatch, channel, ideaId, draftsOpen = false, onDrafts }: { seedText: string; /** `?idea=`: the content idea this post is written for. */ ideaId?: string | null; seedPhoto?: string | null; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null; /** The Drafts list is open (`?drafts=1`: the Needs your OK tile links there). */ draftsOpen?: boolean; onDrafts?: (open: boolean) => void }) {
+  const s = useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel, ideaId });
   // the count on the Drafts button is the list's own first page (Everyone), the same number Needs your OK's tile shows
   const draftList = useCreateDrafts(false);
   const [active, setActive] = useState<string>("original");
@@ -93,7 +94,7 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
         <EmptyState
           title="Finish setting up a channel to post"
           text={`${fixable.map((c) => `${versionName(c)}: ${s.connections![c].words}`).join(". ")}. Fix it on Connected accounts and come back; your text is not lost.`}
-          action={<Button asChild><Link href="/dashboard/settings/integrations">Open Connected accounts</Link></Button>}
+          action={<Button asChild><Link href={CONNECT_A_CHANNEL}>Open Connected accounts</Link></Button>}
         />
       );
     }
@@ -101,7 +102,7 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
       <EmptyState
         title="Connect a channel to post"
         text="Create posts to LinkedIn, Instagram, Facebook, X or Threads. Connect one and come back; your text is not lost."
-        action={<Button asChild><Link href="/dashboard/settings/integrations">Connect a channel</Link></Button>}
+        action={<Button asChild><Link href={CONNECT_A_CHANNEL}>Connect a channel</Link></Button>}
       />
     );
   }
@@ -163,7 +164,7 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
         <div role="status" className={cn("flex flex-wrap items-center gap-2 rounded-lg border px-3.5 py-2.5 text-sm", NOTICE_TONE[s.notice.tone])}>
           <span className="min-w-0 flex-1"><strong className="font-semibold">{s.notice.bold}</strong> {s.notice.rest}</span>
           {s.notice.reload && <Button size="sm" variant="outline" disabled={busy} onClick={() => void s.reload()}>Load them again</Button>}
-          {s.notice.reconnect && <Button size="sm" variant="outline" asChild><Link href="/dashboard/settings/integrations">Open Connected accounts</Link></Button>}
+          {s.notice.reconnect && <Button size="sm" variant="outline" asChild><Link href={CONNECT_A_CHANNEL}>Open Connected accounts</Link></Button>}
           {s.notice.retry?.map((p) => {
             const v = s.all.find((x) => x.platform === p);
             return v ? <RetryButton key={p} s={s} v={v} /> : <Button key={p} size="sm" variant="outline" disabled={busy} onClick={() => void s.retry(p)}>Try {versionName(p)} again</Button>;
@@ -183,7 +184,7 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
           <span className="min-w-0 flex-1"><strong className="font-semibold">We could not read your LinkedIn account.</strong> LinkedIn cannot be posted to until we can.</span>
           <Button size="sm" variant="outline" onClick={s.linkedin.retry}>Try again</Button>
-          <Button size="sm" variant="outline" asChild><Link href="/dashboard/settings/integrations">Open Connected accounts</Link></Button>
+          <Button size="sm" variant="outline" asChild><Link href={CONNECT_A_CHANNEL}>Open Connected accounts</Link></Button>
         </div>
       )}
 
