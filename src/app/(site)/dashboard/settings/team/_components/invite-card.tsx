@@ -23,6 +23,8 @@ export interface InviteCardProps {
   /** The invitations being sent again, by e-mail. */
   resending: ReadonlySet<string>;
   formatDate: (d: string) => string;
+  /** Whether the business zone the dates are written in is known: "loading" shows "…", "unreadable" says so with a Retry (the dates are never written in another zone). Absent = ready. */
+  dateZone?: "ready" | "loading" | "unreadable";
   /** The e-mail field's id, so the page's Invite button can focus it. */
   emailId: string;
 }
@@ -31,7 +33,7 @@ export interface InviteCardProps {
 const SENDING = "Sending…";
 
 /** Settings > Team, Invite someone: email, role (Member to start), area or areas (more than one allowed); pending invites with Send again. */
-export function InviteCard({ invites, invitesFailed, onRetry, onInvite, onResend, onRevoke, resending, formatDate, emailId }: InviteCardProps) {
+export function InviteCard({ invites, invitesFailed, onRetry, onInvite, onResend, onRevoke, resending, formatDate, dateZone = "ready", emailId }: InviteCardProps) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("editor");
   const [areas, setAreas] = useState<MemberArea[]>([]);
@@ -107,11 +109,21 @@ export function InviteCard({ invites, invitesFailed, onRetry, onInvite, onResend
                     <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
                       <span>{roleLabel(inv.role)}</span>
                       {where.length > 0 ? <span>· {where.join(", ")}</span> : null}
-                      <span className="inline-flex items-center gap-1">
-                        <Clock aria-hidden="true" className="size-3" />
-                        invited {formatDate(inv.createdAt)}
-                      </span>
-                      <span>· expires {formatDate(inv.expiresAt)}</span>
+                      {dateZone === "unreadable" ? (
+                        <span className="inline-flex items-center gap-1">
+                          <Clock aria-hidden="true" className="size-3" />
+                          Couldn&apos;t read the time zone ·{" "}
+                          <button type="button" className="underline underline-offset-2" onClick={onRetry}>Retry</button>
+                        </span>
+                      ) : (
+                        <>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock aria-hidden="true" className="size-3" />
+                            invited {dateZone === "loading" ? "…" : formatDate(inv.createdAt)}
+                          </span>
+                          <span>· expires {dateZone === "loading" ? "…" : formatDate(inv.expiresAt)}</span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <Button variant="ghost" size="sm" disabled={resending.has(inv.email)} onClick={() => onResend(inv.email)}>

@@ -58,6 +58,8 @@ export default function TeamPage() {
   const [invitesFailed, setInvitesFailed] = useState(false);
   // ★DATES ARE THE BUSINESS'S, never the browser's: the invitations' "invited" and "expires" are written in the zone the Areas card names (the api's zone in force). Until the areas have loaded it is the person's own setting.
   const businessZone = areas?.timeZoneInForce ?? areas?.timeZone ?? undefined;
+  // ★HELD until the zone is read ("…"), and when it cannot be read the dates are replaced by "Couldn't read the time zone · Retry": never the person's own zone, never India time
+  const dateZone: "ready" | "loading" | "unreadable" = areasFailed || areas?.timeZoneUnreadable || (areas && !businessZone) ? "unreadable" : !areas ? "loading" : "ready";
   const formatInZone = (d: string) => formatDate(d, { day: "numeric", month: "short", year: "numeric", ...(businessZone ? { timeZone: businessZone } : {}) });
   // people with a save in flight (a Set, so two quick saves on different people do not clear each other) and a counter so a slow older read never overwrites a newer one
   const [busyUsers, setBusyUsers] = useState<ReadonlySet<string>>(new Set());
@@ -86,6 +88,8 @@ export default function TeamPage() {
   };
   // what the person chose and the api has not answered yet: every read shown meanwhile carries it, so a read cannot put the old answer back over a choice in flight
   const pendingAreas = useRef(new Map<string, MemberArea[]>());
+  // ★a role chosen and not yet answered is carried over every read like pendingAreas, so busy ending with the write can never show the old role again (a second click would send a change for a role that is already set, or a removal of someone already gone)
+  const pendingRole = useRef(new Map<string, string>());
   const pendingTell = useRef(new Map<string, AreaTell>());
 
   const settle = () => {
@@ -115,7 +119,15 @@ export default function TeamPage() {
     };
     try {
       apply(() => {
-        if (m.status === "fulfilled") setMembers(m.value.members.map((x) => (pendingAreas.current.has(busyKey(orgId, x.userId)) ? { ...x, areas: pendingAreas.current.get(busyKey(orgId, x.userId)) } : x)));
+        if (m.status === "fulfilled")
+          setMembers(
+            m.value.members.map((x) => {
+              const k = busyKey(orgId, x.userId);
+              const role = pendingRole.current.get(k);
+              const withRole = role === undefined ? x : { ...x, role, ...(role === "viewer" ? { areas: [] } : {}) };
+              return pendingAreas.current.has(k) ? { ...withRole, areas: pendingAreas.current.get(k) } : withRole;
+            }),
+          );
         setMembersFailed(m.status === "rejected");
       }, setMembersFailed);
       apply(() => {
@@ -226,8 +238,24 @@ export default function TeamPage() {
   };
 
   const onRole = (userId: string, role: string) => {
-    // ★A Viewer holds no area: the api clears the person's areas with the role, and the page says so in one line
-    return run(userId, "change the role", () => updateMemberRole(userId, role), roleChangedWords(role, members?.find((x) => x.userId === userId)));
+    const startedIn = orgId;
+    const key = busyKey(startedIn, userId);
+    const person = members?.find((x) => x.userId === userId);
+    const words = roleChangedWords(role, person);
+    // ★A Viewer holds no area: the api clears the person's areas with the role, and the page says so in one line. SHOWN AT ONCE, put back if the save fails (the same rule as areas)
+    let before: { role: string; areas?: MemberArea[] } | undefined;
+    pendingRole.current.set(key, role);
+    setMembers((cur) => cur?.map((m) => (m.userId === userId ? ((before ??= { role: m.role, areas: m.areas }), { ...m, role, ...(role === "viewer" ? { areas: [] } : {}) }) : m)) ?? cur);
+    return run(
+      userId,
+      "change the role",
+      () => updateMemberRole(userId, role),
+      words,
+      () => {
+        if (orgNow.current === startedIn && before !== undefined) setMembers((cur) => cur?.map((m) => (m.userId === userId ? { ...m, role: before!.role, areas: before!.areas } : m)) ?? cur);
+      },
+      () => void pendingRole.current.delete(key),
+    );
   };
   // ★SHOWN AT ONCE: the chosen areas are put on the person before the save is answered, and put back if it fails, so a read that is discarded or late cannot show the old ones
   // The list sent is exactly what was chosen. An area the page does not know (stored by a newer api) is NOT merged back in: the api is strict and refuses an unknown one, so a save that carried it would fail for everyone.
@@ -253,7 +281,19 @@ export default function TeamPage() {
       () => void pendingAreas.current.delete(key),
     );
   };
-  const onRemove = (userId: string) => run(userId, "remove that person", () => removeMember(userId), "Member removed");
+  const onRemove = (userId: string) => {
+    const startedIn = orgId;
+    // ★on success the person leaves the list AT ONCE (busy ends with the write): a second Remove on the same row would be a 404 NOT_MEMBER
+    return run(
+      userId,
+      "remove that person",
+      async () => {
+        await removeMember(userId);
+        if (orgNow.current === startedIn) setMembers((cur) => cur?.filter((m) => m.userId !== userId) ?? cur);
+      },
+      "Member removed",
+    );
+  };
 
   const onTell = async (area: MemberArea, tell: AreaTell) => {
     const startedIn = orgId;
@@ -325,6 +365,8 @@ export default function TeamPage() {
     const startedIn = orgId;
     try {
       await revokeInvite(email);
+      // ★gone from the list at once (the read that follows runs in the background): a second Revoke on the same row would fail
+      if (orgNow.current === startedIn) setInvites((cur) => cur.filter((i) => i.email !== email));
       say(startedIn, "success", "Invitation revoked");
       refreshInBackground(startedIn);
     } catch (err) {
@@ -381,7 +423,7 @@ export default function TeamPage() {
         <>
           <AreasCard areas={areas} failed={areasFailed} onRetry={() => void load()} canEdit={isAdmin} busyAreas={inThisOrg(busyAreas) as ReadonlySet<MemberArea>} onTell={onTell} />
 
-          {isAdmin ? <InviteCard key={orgId} invites={invites} invitesFailed={invitesFailed} onRetry={() => void load()} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={inThisOrg(resending)} formatDate={formatInZone} emailId={emailId} /> : null}
+          {isAdmin ? <InviteCard key={orgId} invites={invites} invitesFailed={invitesFailed} onRetry={() => void load()} onInvite={onInvite} onResend={onResend} onRevoke={onRevoke} resending={inThisOrg(resending)} formatDate={formatInZone} dateZone={dateZone} emailId={emailId} /> : null}
         </>
       )}
     </PageShell>

@@ -92,11 +92,17 @@ export function AreasCard({ areas, failed, onRetry, canEdit, busyAreas, onTell }
               ))}
             </ul>
             <p className="mt-3 text-xs text-muted-foreground">
-              {AREAS_FALLBACK_LINE} {inForce ? <>Times are in {zoneLabel(inForce)}.</> : "Times are in the business time zone."}
-              {!isFallback ? null : areas.timeZoneUnreadable ? (
-                <> We could not read your business time zone, so this stands in for it. <button type="button" className="underline underline-offset-2" onClick={onRetry}>Try again</button></>
+              {AREAS_FALLBACK_LINE}{" "}
+              {areas.timeZoneUnreadable ? (
+                // ★a zone that could not be read is NEVER named as India time: say it could not be read, with a retry
+                <>Times are in your business time zone, which couldn&apos;t be read just now. <button type="button" className="underline underline-offset-2" onClick={onRetry}>Try again</button></>
               ) : (
-                <> No business time zone is set yet, so this stands in for it. <Link href="/dashboard/settings" className="underline underline-offset-2">Pick your business time zone in Settings › General</Link>.</>
+                <>
+                  {inForce ? <>Times are in {zoneLabel(inForce)}.</> : "Times are in the business time zone."}
+                  {!isFallback ? null : (
+                    <> No business time zone is set yet, so this stands in for it. <Link href="/dashboard/settings" className="underline underline-offset-2">Pick your business time zone in Settings › General</Link>.</>
+                  )}
+                </>
               )}
             </p>
           </>

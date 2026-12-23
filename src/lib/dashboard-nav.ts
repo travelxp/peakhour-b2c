@@ -347,7 +347,7 @@ export function crumbFor(pathname: string, groups: NavGroup[]): string[] {
  * How many a badge counts, from the merged "Needs you" read. `null` means nothing to show (zero or unreadable): a badge is
  * never "0" and never a guess. Pillar counts: Content = drafts and fixes plus comments (queue), Inbox and Leads = their queues.
  */
-export type NavBadgeNeeds = { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; contentWaiting?: number | null; contentWaitingAtLeast?: boolean; alsoWaitingAtLeast?: { inbox?: true; leads?: true; comments?: true }; presenceReadable?: boolean; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null }
+export type NavBadgeNeeds = { byPillar: Record<string, unknown[]>; needsOkCount?: number | null; needsOkHidden?: true; contentWaiting?: number | null; contentWaitingAtLeast?: boolean; alsoWaitingAtLeast?: { inbox?: true; leads?: true; comments?: true }; presenceReadable?: boolean; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null }
   /** ★Queues this person does not look after (Settings > Team: `useNeedsYou().alsoWaitingHidden`): their badges are null and their counts are left out of a sum, so a hidden queue's number never shows in the sidebar. */
   alsoWaitingHidden?: ReadonlyArray<string>;
 };
@@ -367,7 +367,10 @@ export function navBadgeCount(
     case "content": {
       // ★a person outside Content has its decisions hidden BY THE API, which sums only the fixes left (count by count, "50+" when capped) into this one number; the nav never counts rows itself
       // The api's ONE content count (the queue plus fixes and other decisions) and the comments. Unreadable (null): no badge, never a number made of the part we have.
-      return needs.contentWaiting == null ? null : n(needs.contentWaiting + (hidden("comments") ? 0 : needs.alsoWaiting.comments ?? 0));
+      // ★a comments count that could not be read (null) and is not hidden makes the badge unknown: null, never `?? 0` (a partial number shown as the whole)
+      if (needs.contentWaiting == null) return null;
+      if (!hidden("comments") && needs.alsoWaiting.comments == null) return null;
+      return n(needs.contentWaiting + (hidden("comments") ? 0 : needs.alsoWaiting.comments ?? 0));
     }
     case "content-needs-ok":
       // the page's own list length (one count, read from one list). Hidden or without it there is no honest count of drafts: no badge, never a row count.

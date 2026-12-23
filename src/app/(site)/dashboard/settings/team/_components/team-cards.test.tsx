@@ -24,7 +24,10 @@ const answer = (over: Partial<TeamAreasAnswer["areas"][number]> = {}): TeamAreas
 describe("AreasCard time zone", () => {
   it("★A ZONE THAT COULD NOT BE READ SAYS SO WITH A TRY AGAIN, not 'no zone is set'", () => {
     const html = renderToStaticMarkup(<AreasCard areas={{ ...answer(), timeZone: null, timeZoneUnreadable: true } as never} failed={false} onRetry={noop} canEdit={false} busyAreas={new Set()} onTell={noop} />);
-    expect(html).toContain("We could not read your business time zone");
+    // ★never named as India time: it says it could not be read
+    expect(html).toContain("Times are in your business time zone, which couldn&#x27;t be read just now");
+    expect(html).not.toContain("Kolkata");
+    expect(html).not.toContain("India");
     expect(html).toContain("Try again");
     expect(html).not.toContain("No business time zone is set yet");
     const none = renderToStaticMarkup(<AreasCard areas={{ ...answer(), timeZone: null } as never} failed={false} onRetry={noop} canEdit={false} busyAreas={new Set()} onTell={noop} />);
@@ -178,6 +181,18 @@ describe("round-2 review", () => {
     expect((html.match(/disabled=""/g) ?? []).length).toBeGreaterThanOrEqual(2);
     const free = renderToStaticMarkup(<AreasCard areas={two} failed={false} onRetry={noop} canEdit busyAreas={new Set()} onTell={noop} />);
     expect(free).not.toContain('disabled=""');
+  });
+  it("★THE DATES WAIT FOR THE BUSINESS ZONE: held as an ellipsis while it is read, and replaced by 'Couldn't read the time zone' with a Retry when it cannot be", () => {
+    const render = (dateZone: "ready" | "loading" | "unreadable") => renderToStaticMarkup(<InviteCard invites={[{ email: "new@x.co", role: "editor", invitedBy: "o", createdAt: "2026-12-01", expiresAt: "2026-12-08" } as never]} invitesFailed={false} onRetry={noop} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={new Set()} formatDate={(d) => `on ${d}`} dateZone={dateZone} emailId="e" />);
+    const loading = render("loading");
+    expect(loading).toContain("invited …");
+    expect(loading).toContain("expires …");
+    expect(loading).not.toContain("on 2026-12-01");
+    const bad = render("unreadable");
+    expect(bad).toContain("Couldn&#x27;t read the time zone");
+    expect(bad).toContain("Retry");
+    expect(bad).not.toContain("on 2026-12-01");
+    expect(render("ready")).toContain("invited on 2026-12-01");
   });
   it("a pending invitation shows when it expires beside when it was invited", () => {
     const html = renderToStaticMarkup(<InviteCard invites={[{ email: "new@x.co", role: "editor", invitedBy: "o", createdAt: "2026-12-01", expiresAt: "2026-12-08" } as never]} invitesFailed={false} onRetry={noop} onInvite={async () => true} onResend={noop} onRevoke={noop} resending={new Set()} formatDate={(d) => `on ${d}`} emailId="e" />);

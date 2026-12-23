@@ -202,6 +202,18 @@ describe("Settings: inbox emails", () => {
       membersRead.value = {};
     }
   });
+  it("★AREAS ARE IN USE THE WAY THE API ROUTES THEM (review round 13): Content alone, or a viewer's stale area, is not in use; a non-viewer with Support, Sales or Owner is", () => {
+    try {
+      for (const data of [[{ userId: "u1", role: "admin", areas: [] }, { userId: "u2", role: "editor", areas: ["content"] }], [{ userId: "u1", role: "admin", areas: [] }, { userId: "u2", role: "viewer", areas: ["support"] }]]) {
+        membersRead.value = { data };
+        expect(renderToStaticMarkup(<InboxAlertsCard role="admin" />)).toContain("These emails go to owners and admins");
+      }
+      membersRead.value = { data: [{ userId: "u1", role: "admin", areas: ["sales"] }, { userId: "u2", role: "editor", areas: ["support"] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="admin" />)).toContain("Settings › Team decides who is told about each kind");
+    } finally {
+      membersRead.value = {};
+    }
+  });
   it("★A CO-OWNER FOLLOWS THEIR AREAS, THE ORG OWNER HEARS EVERYTHING (as the api's pickPeople): the same role \"owner\", told apart by isOwner", () => {
     try {
       membersRead.value = { data: [{ userId: "u1", areas: ["sales"], isOwner: false }, { userId: "u2", areas: ["support"] }] };

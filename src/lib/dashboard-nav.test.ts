@@ -412,6 +412,12 @@ describe("which pillar is active, the crumb, and the counts", () => {
     expect(navBadgeCount("content", hide("inbox"))).toBe(27);
     expect(navBadgeCount("inbox", needs)).toBe(4);
   });
+  it("★A COMMENTS COUNT THAT COULD NOT BE READ MAKES THE CONTENT BADGE UNKNOWN (null), never a sum with 0; hidden comments are the exception", () => {
+    const base = { byPillar: { content: [1] }, contentWaiting: 22 };
+    expect(navBadgeCount("content", { ...base, alsoWaiting: { inbox: null, leads: null, comments: null } })).toBeNull();
+    expect(navBadgeCount("content", { ...base, alsoWaiting: { inbox: null, leads: null, comments: null }, alsoWaitingHidden: ["comments"] })).toBe(22);
+    expect(navBadgeCount("content", { ...base, alsoWaiting: { inbox: null, leads: null, comments: 3 } })).toBe(25);
+  });
   it("counts: never a 0 and never a guess", () => {
     const needs = {
       byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [1], commerce: [1] },

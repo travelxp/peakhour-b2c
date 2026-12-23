@@ -26,7 +26,8 @@ export function InboxAlertsCard({ role }: { role: string | null }) {
   const myAreas = me?.areas ?? [];
   const visible = alertsForRole(role, myAreas);
   // ★areas in use: an owner's or admin's note says Settings > Team decides, and which of these switches reach them (read from the same member list)
-  const areasInUse = (members.data ?? []).some((m) => (m.areas?.length ?? 0) > 0);
+  // ★computed the way the api's `routed` is: a NON-VIEWER who holds Support, Sales or Owner (Content alone, or a viewer's stale area, does not route anything)
+  const areasInUse = (members.data ?? []).some((m) => m.role !== "viewer" && (m.areas ?? []).some((a) => a === "support" || a === "sales" || a === "owner"));
   const teamNote = canSeeInboxAlerts(role) && members.data && areasInUse ? inboxAlertsTeamNote(reachingAlerts(role, myAreas, areasInUse, me?.isOwner === true)) : null;
   // an editor's area switches depend on the member list: say so while it loads, and when it cannot be read, instead of showing a shorter list as if it were the whole one
   const areasPending = role === "editor" && members.isLoading;
