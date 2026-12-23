@@ -386,6 +386,16 @@ export function readableUnlock(unlock: unknown): IdeaUnlockWire[] {
   );
 }
 
+/**
+ * ★ONE HOME PER JOB (owner rule; found on dev 2026-12-23): while the Setup card is on Home with a store step still to do, the "Connect your store" unlock row is dropped, so the same job is not offered twice.
+ * It reads the card's own outstanding steps (`outstandingSteps`), never its own guess. Setup has no country step, so the "country" row always stays. A hidden card or a done step leaves the row as it was.
+ */
+export function unlockWithoutSetupDuplicates(unlock: IdeaUnlockWire[], setup: HomeSetupWire | undefined, setupCardShown: boolean): IdeaUnlockWire[] {
+  if (!setupCardShown || !setup) return unlock;
+  const storeOpen = outstandingSteps(setup).some((s) => s.key === "store");
+  return storeOpen ? unlock.filter((u) => u.key !== "store") : unlock;
+}
+
 /** The ideas answer after one idea is dismissed. `failed` is cleared: the error is for a server answer that had no ideas, not for an emptied card. */
 export function withoutIdea(d: HomeIdeasWire | undefined, key: string): HomeIdeasWire | undefined {
   return d ? { ...d, ideas: d.ideas.filter((i) => i.key !== key), failed: [] } : d;

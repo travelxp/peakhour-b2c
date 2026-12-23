@@ -18,6 +18,7 @@ import { ApiError, api, newActionKey, whileKeepalive } from "@/lib/api";
 import { offerPaths } from "@/lib/api/commerce-offers";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { useAuth } from "@/providers/auth-provider";
+import { cleanSay } from "@/lib/offer-say";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
 import { scopeEpoch } from "@/lib/plan-stash";
 import { NOT_SET_UP_HEAD, alreadyPaid, blockersFailure, consoleSentence, lostReply, possiblySaved, savedRow, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, startedPending, termsRows, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
@@ -69,7 +70,7 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
 const EARLIER_PRESS = "(free if your earlier press went through)";
 const PRICE_DOWN = "We can't price this offer right now. Nothing was charged. Try again in a few minutes.";
 
-export function OfferComposer() {
+export function OfferComposer({ initialText = "" }: { initialText?: string } = {}) {
   const blockers = useComposeBlockers();
   const store = useActiveStore();
   const { business } = useAuth();
@@ -101,10 +102,10 @@ export function OfferComposer() {
   }
   if (!blockers.data) return null;
   // a store switch drops the old card and everything it held
-  return <ComposerBody key={`${business?._id ?? "none"}:${store.merchantId ?? "none"}`} business={business?._id ?? null} />;
+  return <ComposerBody key={`${business?._id ?? "none"}:${store.merchantId ?? "none"}`} business={business?._id ?? null} initialText={cleanSay(initialText)} />;
 }
 
-function ComposerBody({ business }: { business: string | null }) {
+function ComposerBody({ business, initialText }: { business: string | null; initialText: string }) {
   // the business the page is on now, read from the auth cache when asked (the layout may have unmounted this card on a loading screen, so no effect of a parent can be relied on)
   const currentBusiness = useCurrentBusinessId();
   // a scope change (a business switch) moves the cookie before ["me"] refreshes: one that began since this card mounted also forbids the close
@@ -114,7 +115,7 @@ function ComposerBody({ business }: { business: string | null }) {
   const requote = useComposeRequote();
   const abandon = useComposeAbandon();
   const access = useCommerceAccess();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [answer, setAnswer] = useState<ComposeAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   // an approved session is never offered "Start again" and is never abandoned
