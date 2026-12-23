@@ -46,12 +46,13 @@ export interface CommerceSummary {
 
 const SUMMARY_KEY = "commerce-summary";
 
-export function useCommerceSummary() {
+/** `w`: the page's window (its from and to), so the at-risk count and its change line follow the 7d/28d/90d picker. None: the api's default, the last 28 days. */
+export function useCommerceSummary(w?: { from: string; to: string }) {
   const store = useActiveStore();
   const { isAuthenticated, org } = useAuth();
   return useQuery<CommerceSummary>({
-    queryKey: [SUMMARY_KEY, org?._id ?? null, store.merchantId ?? null],
-    queryFn: () => api.get<CommerceSummary>(store.path("/v1/commerce/summary")),
+    queryKey: [SUMMARY_KEY, org?._id ?? null, store.merchantId ?? null, w?.from ?? null, w?.to ?? null],
+    queryFn: () => api.get<CommerceSummary>(store.path(w ? `/v1/commerce/summary?from=${w.from}&to=${w.to}` : "/v1/commerce/summary")),
     enabled: isAuthenticated && !!org?._id,
     staleTime: 5 * 60_000,
     // A missing store returns 4xx (NO_STORE_CONNECTED) — don't hammer it.

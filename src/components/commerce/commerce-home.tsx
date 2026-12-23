@@ -167,11 +167,11 @@ function NeedsYouCard() {
 }
 
 function HomeTiles() {
-  const summary = useCommerceSummary();
+  const w = useWindow();
+  const summary = useCommerceSummary(w);
   const wa = useWaOverview();
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
-  const w = useWindow();
   const sales = useSalesWindow(w);
 
   if (summary.isPending) return <LoadingState shape="tiles" label="Loading your store numbers" />;
@@ -243,7 +243,7 @@ function DidCard() {
 function StoresCard() {
   const stores = useCommerceStores();
   const active = useActiveStore();
-  const summary = useCommerceSummary();
+  const summary = useCommerceSummary(useWindow());
   const catalog = useCommerceCatalog(1, 100);
   const { formatNumber, formatRelativeTime } = useLocale();
 

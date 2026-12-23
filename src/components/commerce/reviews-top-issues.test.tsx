@@ -57,6 +57,21 @@ describe("Top issues trend pill", () => {
     expect(undated!.textContent).not.toMatch(/Rising|Steady/);
   });
 
+  it("names the product only when the api names it, and counts the window's new reviews", async () => {
+    await act(() =>
+      root.render(
+        <TopIssues
+          s={{ ...(summary([theme({ theme: "dented_box", count: 6, trend: "rising", recentCount: 6, firstMentionAt: "2026-11-19T20:00:00Z", product: { id: "p1", name: "Christmas festive hamper" } }), theme({ theme: "slow_delivery", count: 4, product: null })]) as object), reviewsInWindow: 38 } as never}
+        />,
+      ),
+    );
+    const [named, unnamed] = rows();
+    expect(named!.textContent).toContain("Christmas festive hamper · 6 reviews, all since 20 Nov");
+    expect(unnamed!.textContent).not.toContain("·");
+    expect(container.textContent).toContain("from 38 new reviews");
+    expect(container.textContent).not.toContain("analysed reviews");
+  });
+
   it("an older api that sends no trend shows no pill", async () => {
     await act(() => root.render(<TopIssues s={summary([{ theme: "x", count: 2, negativeCount: 1 }])} />));
     expect(container.textContent).not.toMatch(/Rising|Steady/);
