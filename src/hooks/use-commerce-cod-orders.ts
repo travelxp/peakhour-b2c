@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import { codOrdersPaths, type CodOnHold, type CodOrdersFilter, type CodOrdersPage, type CodOrdersTable, type CodWriteAnswer, type CodWritesStatus } from "@/lib/api/commerce-cod-orders";
+import { codOrdersPaths, type CodOnHold, type CodOrderRow, type CodOrdersFilter, type CodOrdersPage, type CodOrdersTable, type CodWriteAnswer, type CodWritesStatus } from "@/lib/api/commerce-cod-orders";
 
 /**
  * Commerce > Orders (cash on delivery). ★EVERY KEY NAMES THE ORG, THE BUSINESS AND THE STORE, like the Offers hooks, so a switch never shows the last business's orders.
@@ -35,6 +35,18 @@ export const COD_ORDERS_PAGE_OPTIONS = { staleTime: 30_000, retry: false, placeh
 export function useCodOnHold(enabled = true) {
   const { store, enabled: on, base } = useScope();
   return useQuery<CodOnHold>({ queryKey: [...base, "on-hold"], queryFn: () => api.get<CodOnHold>(store.path(codOrdersPaths.onHold)), enabled: on && enabled, staleTime: 30_000, retry: false });
+}
+
+/** The ONE order a link names (`?order=`), read by id so a prepaid or older order that no list holds still opens. Off until `enabled`; a 404 is an answer (gone or not this store's), never retried. */
+export function useCodOrder(id: string | null, enabled: boolean) {
+  const { store, enabled: on, base } = useScope();
+  return useQuery<{ connected: boolean; row: CodOrderRow }>({
+    queryKey: [...base, "order", id],
+    queryFn: () => api.get<{ connected: boolean; row: CodOrderRow }>(store.path(codOrdersPaths.order(id as string))),
+    enabled: on && enabled && !!id,
+    staleTime: 30_000,
+    retry: false,
+  });
 }
 
 /** A chip's rows, a page at a time (`fetchNextPage` follows the api's `nextCursor`). */
