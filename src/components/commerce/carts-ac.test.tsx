@@ -138,3 +138,19 @@ describe("ButtonView", () => {
     expect(out).not.toContain("Carts saved on WhatsApp");
   });
 });
+
+describe("money follows the currency's own decimals (never /100)", () => {
+  const fmtNum = (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-US", o).format(n);
+  const row = (currency: string, totalMinor: number) => ({ leftAt: "2026-12-20T10:00:00Z", totalMinor, currency, phoneMask: null, verdict: "no_phone" as const, at: null, firstTime: null });
+  it("dry-run totals: JPY has no decimals, KWD has three", () => {
+    const out = renderToStaticMarkup(<DryRunTable rows={[row("JPY", 5900), row("KWD", 5900)]} all onAll={() => {}} formatNumber={fmtNum} fmt={(s) => s} />);
+    expect(out).toContain("¥5,900");
+    expect(out).not.toContain("¥59");
+    expect(out).toMatch(/KWD\s?5\.900/);
+  });
+  it("funnel value left: JPY and KWD", () => {
+    const f = (currency: string, minor: number) => renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...funnel, valueLeft: [{ currency, minor }] } }} remindersOn onRetry={() => {}} />);
+    expect(f("JPY", 410000)).toContain("¥410,000 is still in carts");
+    expect(f("KWD", 410000)).toMatch(/KWD\s?410\.000 is still in carts/);
+  });
+});
