@@ -2,7 +2,7 @@
 import type { WorkLogSummaryRowWire } from "@/lib/api/console-home";
 
 /** Only these Growth rows are a price or budget change; other Growth rows (a plan started, a report) are not. */
-const CHANGE_IDS = ["summary:growth:stock_pause", "summary:growth:rebalance", "summary:growth:overlap_pause"] as const;
+const CHANGE_IDS = ["summary:growth:stock_pause", "summary:growth:rebalance", "summary:growth:cost_cut", "summary:growth:overlap_pause"] as const;
 
 export function tileCounts(rows: readonly Pick<WorkLogSummaryRowWire, "id" | "count" | "pillar">[]): { posts: number; chats: number; changes: number } {
   const n = (id: string): number => rows.filter((r) => r.id === id).reduce((t, r) => t + r.count, 0);
