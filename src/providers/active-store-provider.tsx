@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "@/providers/auth-provider";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
 import { resolveActiveStore, storeKeyFor, withStore, type CommerceStore } from "@/lib/commerce-store";
@@ -41,9 +42,16 @@ export function ActiveStoreProvider({ children }: { children: ReactNode }) {
   // in localStorage (a per-viewer convenience: it can be empty or throw, and the
   // primary store is then the answer).
   const [picked, setPicked] = useState<Record<string, string>>({});
+  // ★A LINK NAMES ITS STORE (`?store=<merchantId>`: Home reads every store of the business, an Inbox order belongs to one). Read from the router's own params, so a CLIENT-SIDE navigation (a Home link
+  // click, no page load) applies it too. When it names one of this business's stores it is the pick (and is kept as the pick); a name that is not one of the stores is ignored.
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const linkedStore = params?.get("store") ?? null;
+  const linked = linkedStore && stores.some((x) => x.merchantId === linkedStore) ? linkedStore : null;
   const saved = businessId ? (picked[businessId] ?? readSaved(businessId)) : null;
 
-  const pick = useCallback(
+  const apply = useCallback(
     (merchantId: string) => {
       if (!businessId) return;
       setPicked((prev) => ({ ...prev, [businessId]: merchantId }));
@@ -54,6 +62,36 @@ export function ActiveStoreProvider({ children }: { children: ReactNode }) {
       }
     },
     [businessId],
+  );
+
+  /** The current address without `store` (and the rest as it is), or null when it has none. */
+  const withoutStore = useCallback((): string | null => {
+    const q = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+    if (!q.has("store")) return null;
+    q.delete("store");
+    const rest = q.toString();
+    return `${pathname ?? ""}${rest ? `?${rest}` : ""}`;
+  }, [pathname]);
+
+  // ★THE LINK'S STORE IS A ONE-TIME NAME, NOT A STANDING CHOICE: once applied it leaves the address (when the link carries no `order` or `item` that still depends on it; the page that consumes those drops `store`
+  // with them), so a later pick and a refresh keep the merchant's own choice.
+  useEffect(() => {
+    if (!linked || !businessId) return;
+    apply(linked);
+    if (params?.has("order") || params?.has("item")) return;
+    const next = withoutStore();
+    if (next) router.replace(next, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when the link's store (or the business) changes
+  }, [linked, businessId]);
+
+  /** The merchant's own pick: it also takes a stale `?store=` off the address, so a refresh does not undo it. */
+  const pick = useCallback(
+    (merchantId: string) => {
+      apply(merchantId);
+      const next = withoutStore();
+      if (next) router.replace(next, { scroll: false });
+    },
+    [apply, withoutStore, router],
   );
 
   const value = useMemo<ActiveStore>(() => {

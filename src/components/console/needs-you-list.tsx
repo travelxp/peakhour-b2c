@@ -57,7 +57,8 @@ const PILLAR_PILL: Partial<Record<Pillar, string>> = {
 const ALSO_HREF: Record<keyof AlsoWaiting, { label: string; href: string }> = {
   inbox: { label: "Inbox", href: "/dashboard/inbox" },
   leads: { label: "Leads", href: "/dashboard/leads" },
-  comments: { label: "Comments", href: "/dashboard/content/comments" },
+  // this count is the unread X mentions only (Instagram, Facebook and LinkedIn comments are read live on the Comments page): named for what it counts
+  comments: { label: "X mentions", href: "/dashboard/content/comments" },
   googleReviews: { label: "Google reviews", href: "/dashboard/presence/reviews" },
 };
 

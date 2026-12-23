@@ -44,7 +44,7 @@ describe("NeedsYouList", () => {
     expect(html).toContain("· 12 Peaks");
     expect(html).toContain("Inbox");
     expect(html).toContain("Leads ?");
-    expect(html).toContain("Comments 0");
+    expect(html).toContain("X mentions 0");
   });
 });
 
