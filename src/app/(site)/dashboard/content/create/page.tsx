@@ -12,6 +12,8 @@ import { TikTokStep } from "@/components/content/create/tiktok-step";
 import { CONTENT_HOME, CONTENT_NEEDS_OK } from "@/lib/content-nav";
 import { contentCreate } from "@/lib/api/content-create";
 import { ApiError } from "@/lib/api";
+import { useAuth } from "@/providers/auth-provider";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { toast } from "sonner";
 
 /**
@@ -59,9 +61,15 @@ function Create() {
     router.replace(query ? `${path}?${query}` : path, { scroll: false });
   };
   const item = params?.get("item") ?? null;
-  const existing = useQuery({ queryKey: ["content-create-idea-draft", ideaId], enabled: !!ideaId && !batch && !draftParam, staleTime: 0, retry: false, queryFn: () => contentCreate.forIdea(ideaId!) });
+  const { business } = useAuth();
+  // ★the business is part of the key: an idea's draft read for one business is never shown for another
+  const existing = useQuery({ queryKey: ["content-create-idea-draft", business?._id ?? null, ideaId], enabled: !!ideaId && !batch && !draftParam, staleTime: 0, retry: false, queryFn: () => contentCreate.forIdea(ideaId!) });
   const existingId = existing.data?.id ?? null;
   const openedFor = useRef<string | null>(null);
+  // ★A lookup that FAILED (not the 409 above, which has its own sentence) is not "no draft": the page says so and offers a retry, so a second draft is never made on a guess
+  const lookupFailed = existing.isError && !(existing.error instanceof ApiError && existing.error.status === 409);
+  // ★held while the idea is being looked up (and for the render before its draft's address lands), so the box is never typed into and saved as a second draft
+  const lookingUp = !!ideaId && !batch && !draftParam && (existing.isLoading || !!existingId);
   // ★THE IDEA'S DRAFT IS SOMEONE ELSE'S (409 "<Name> is writing this idea."): the api's own sentence, once, in the page's usual toast. The page stays as it is (no draft is opened, none is made).
   const told = useRef<string | null>(null);
   useEffect(() => {
@@ -86,8 +94,17 @@ function Create() {
     // another draft or a new post: the words of a draft opened through `?draft=` are not this page's any more
     setSeeded(null);
     const next = new URLSearchParams(params?.toString() ?? "");
-    if (id) next.set("batch", id);
-    else next.delete("batch");
+    if (id) {
+      next.set("batch", id);
+      // the session made (or opened) the idea's draft itself: the lookup must not open it again
+      if (ideaId) openedFor.current = id;
+    } else {
+      next.delete("batch");
+      // ★leaving the draft (Write another post, a new post, a deleted draft, a business switch) ends the idea's hold on the page: its words and label are not the next post's
+      next.delete("idea");
+      next.delete("text");
+      next.delete("label");
+    }
     // opening or leaving a draft leaves the list
     if (!opts?.keepDrafts) next.delete("drafts");
     const query = next.toString();
@@ -116,6 +133,10 @@ function Create() {
           onSeed={(d) => { setSeeded({ id: draftParam, text: d.text, label: `your saved draft${d.title ? ` “${d.title.slice(0, 60)}”` : ""}` }); const q = new URLSearchParams(params?.toString() ?? ""); q.delete("draft"); if (d.channel) q.set("channel", d.channel); const qs = q.toString(); router.replace(qs ? `${path}?${qs}` : path, { scroll: false }); }}
           onGo={(href) => router.replace(href)}
         />
+      ) : lookupFailed ? (
+        <ErrorState what="this idea's draft" reason="Peakhour could not check whether this idea already has a draft, so nothing was started." onRetry={() => void existing.refetch()} />
+      ) : lookingUp ? (
+        <LoadingState shape="list" label="Opening your draft" />
       ) : (
         <CreateWorkspace seedText={text} seedPhoto={photo} seedLabel={label} batchParam={batch} onBatch={onBatch} channel={channel} ideaId={ideaId} draftsOpen={draftsOpen} onDrafts={setDrafts} />
       )}

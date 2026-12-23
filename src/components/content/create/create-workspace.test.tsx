@@ -21,7 +21,7 @@ const h = vi.hoisted(() => ({
   get: vi.fn(), create: vi.fn(), refresh: vi.fn(), latest: vi.fn(), save: vi.fn(), remove: vi.fn(), record: vi.fn(),
   repurpose: vi.fn(), quote: vi.fn(), recommend: vi.fn(),
   commitPlan: vi.fn(), commitNow: vi.fn(), sendAllNow: vi.fn(), sendNow: vi.fn(),
-  toastError: vi.fn(), toastSuccess: vi.fn(),
+  toastError: vi.fn(), toastSuccess: vi.fn(), toastInfo: vi.fn(),
   approve: vi.fn(), xQuote: vi.fn(), identity: vi.fn(), integrations: vi.fn(), metaPublish: vi.fn(),
   checkPost: vi.fn(), rewrite: vi.fn(), list: vi.fn(), discard: vi.fn(),
 }));
@@ -30,7 +30,7 @@ vi.mock("@/providers/auth-provider", () => ({
   useAuth: () => ({ org: { _id: "org-1" }, business: { _id: "biz-1", name: "Table Story" }, isAuthenticated: true }),
   useOptionalAuth: () => ({ org: { _id: "org-1" }, business: { _id: "biz-1", name: "Table Story" }, isAuthenticated: true }),
 }));
-vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, info: vi.fn(), error: h.toastError, warning: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, info: h.toastInfo, error: h.toastError, warning: vi.fn() } }));
 // the api keeps what was recorded: a read after a record shows it (the page reads the draft again after recording)
 const srv = vi.hoisted(() => ({ states: {} as Record<string, { state: string; itemId: string; reason?: string }>, viewer: false }));
 // the team clock: India time and known, unless a test says the settings have not answered yet
@@ -233,13 +233,17 @@ describe("A draft written for a Plan idea (?idea=)", () => {
     await click(button(/^Save draft$/));
     expect(h.create).toHaveBeenCalledWith({ originalChannel: "facebook", originalText: TEXT, originalHash: originalHash(TEXT), ideaId: IDEA });
   });
-  it("★when the api says the idea already had a draft (another press got there first), THAT draft is opened and nothing is written into it", async () => {
+  it("★when the api says the idea already had a draft (a second tab), the typed words are NEVER thrown away: they are saved as their own draft (no idea), the press carries on with it, and the merchant is told", async () => {
     extra = { ideaId: IDEA };
-    h.create.mockResolvedValue({ id: "older", updatedAt: T0, existing: true });
+    h.create.mockResolvedValueOnce({ id: "older", updatedAt: T0, existing: true }).mockResolvedValueOnce({ id: "mine", updatedAt: T0 });
+    h.get.mockResolvedValue(batch());
     await mount();
     await click(button(/^Save draft$/));
-    expect(onBatch).toHaveBeenCalledWith("older");
-    expect(h.save).not.toHaveBeenCalled();
+    expect(h.create).toHaveBeenNthCalledWith(2, { originalChannel: "facebook", originalText: TEXT, originalHash: originalHash(TEXT), ideaId: IDEA, separate: true });
+    expect(onBatch).toHaveBeenCalledWith("mine");
+    expect(onBatch).not.toHaveBeenCalledWith("older");
+    expect(h.save).toHaveBeenCalled();
+    expect(h.toastInfo).toHaveBeenCalledWith("This idea already had a draft, so your words were saved as a separate draft.");
   });
   it("★when the idea's draft is someone else's (409), the api's sentence is the whole answer: shown as it is, nothing opened, the text left alone", async () => {
     extra = { ideaId: IDEA };
@@ -1632,6 +1636,27 @@ describe("★a business with no zone is asked to choose one, never scheduled on 
     expect(document.body.textContent).toContain("Choose your business time zone");
     expect(h.get).not.toHaveBeenCalled();
     expect(button(/^Schedule/)).toBeFalsy();
+  });
+});
+
+describe("★a second tab's words with `address: false` (Save draft and open)", () => {
+  const box: { s: Session | null } = { s: null };
+  function Probe() {
+    const s = useCreateSession({ seedText: TEXT, batchParam: null, onBatch, channel: null, ideaId: "a1b2c3d4e5f60718293a4b5c" });
+    useEffect(() => { box.s = s; });
+    return null;
+  }
+  it("the separate draft is made and saved, the session does NOT move the address, and the save counts as done (no 'could not be saved')", async () => {
+    h.create.mockResolvedValueOnce({ id: "older", updatedAt: T0, existing: true }).mockResolvedValueOnce({ id: "mine", updatedAt: T0 });
+    h.get.mockResolvedValue(batch());
+    const q = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    await act(async () => root.render(<QueryClientProvider client={q}><Probe /></QueryClientProvider>));
+    await settle();
+    let ok: boolean | undefined;
+    await act(async () => { ok = await box.s!.saveDraft({ address: false }); });
+    expect(ok).toBe(true);
+    expect(onBatch).not.toHaveBeenCalled();
+    expect(h.create).toHaveBeenCalledTimes(2);
   });
 });
 

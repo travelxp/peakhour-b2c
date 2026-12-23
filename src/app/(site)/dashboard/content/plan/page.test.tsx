@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { writeItHref } from "@/lib/plan-ideas";
 
 const h = vi.hoisted(() => ({ routes: {} as Record<string, () => unknown>, studio: false, studioError: false, calls: [] as string[], bodies: [] as Array<[string, unknown]>, toasts: [] as string[] }));
 vi.mock("sonner", () => ({ toast: { error: (m: string) => h.toasts.push(m), success: (m: string) => h.toasts.push(m) } }));
@@ -179,9 +180,18 @@ describe("Content > Plan > Ideas", () => {
     await mount();
     const studio = [...container.querySelectorAll("article")].find((a) => a.textContent?.includes("Studio"));
     expect(studio?.textContent).toContain("Write it");
-    // Write it carries the idea's id, so the draft is tied to the idea (one open draft per idea)
-    expect(studio?.querySelector('a[href*="/dashboard/content/create"]')?.getAttribute("href")).toMatch(/[?&]idea=[^&]+/);
+    // ★a Studio post idea is not a content idea (its row id is `s:<id>`): Write it carries the words only, never an `idea=` the api would look up
+    const href = studio?.querySelector('a[href*="/dashboard/content/create"]')?.getAttribute("href") ?? "";
+    expect(href).toContain("text=");
+    expect(href).not.toMatch(/[?&]idea=/);
     expect(studio?.textContent).toContain("Make previews");
+  });
+
+  it("Write it sends a content idea's id (24 hex) and only that", () => {
+    const hex = "65f0c0ffee0000000000a001";
+    expect(writeItHref("/dashboard/content/create", { _id: hex, title: "T" }, "Words")).toBe(`/dashboard/content/create?text=Words&label=T&idea=${hex}`);
+    expect(writeItHref("/dashboard/content/create", { _id: "s:abc", title: "T" }, "Words")).not.toContain("idea=");
+    expect(writeItHref("/dashboard/content/create", { _id: "i1", title: "T" }, "Words")).not.toContain("idea=");
   });
 
   describe("Coming up says whether each date has an idea", () => {

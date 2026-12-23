@@ -627,13 +627,16 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       const r = await contentCreate.create({ originalChannel: o.platform, originalText: t.trim(), originalHash: originalHash(t), ...(o.mediaUrls.length > 0 ? { originalMediaUrls: o.mediaUrls } : {}), ...(ideaId ? { ideaId } : {}) });
       // the page was left while the draft was being made (a business switch): the draft belongs to where it was made, and is not taken in here
       if (epoch.current !== ep) return null;
-      // ★ONE OPEN DRAFT PER IDEA: another press (another tab, a double click) made it first. Take THAT draft, never a second; what was typed here is not written into it.
+      // ★ONE OPEN DRAFT PER IDEA: another press (another tab, a double click) made it first. What was typed here is NEVER thrown away and never written into that draft: it is saved as its own draft with no idea,
+      // and the press the merchant made carries on with it (save, publish, schedule, repurpose).
       if (r.existing) {
-        toast.info("This idea already has a draft. Opening it.");
-        batchRef.current = r.id;
-        setLeft(null);
-        onBatch(r.id);
-        return null;
+        const own = await contentCreate.create({ originalChannel: o.platform, originalText: t.trim(), originalHash: originalHash(t), ...(o.mediaUrls.length > 0 ? { originalMediaUrls: o.mediaUrls } : {}), ...(ideaId ? { ideaId, separate: true as const } : {}) });
+        if (epoch.current !== ep) return null;
+        toast.info("This idea already had a draft, so your words were saved as a separate draft.");
+        loadedAt.current = own.updatedAt;
+        adoptBatch(own.id, address);
+        invalidateCreateLists(qc);
+        return own.id;
       }
       loadedAt.current = r.updatedAt;
       adoptBatch(r.id, address);

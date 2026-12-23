@@ -12,6 +12,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: h.replace }),
   usePathname: () => "/dashboard/content/create",
 }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz1" } }) }));
 vi.mock("sonner", () => ({ toast: { error: (m: string) => h.toastError(m), info: vi.fn(), success: vi.fn() } }));
 vi.mock("@/lib/api/content-create", () => ({ contentCreate: { forIdea: h.forIdea } }));
 vi.mock("@/components/content/create/create-workspace", () => ({
@@ -53,7 +54,8 @@ describe("Create page address", () => {
     h.query = "text=Hello&batch=abc123";
     await act(async () => root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>));
     h.onBatch!(null);
-    expect(h.replace).toHaveBeenLastCalledWith("/dashboard/content/create?text=Hello", { scroll: false });
+    // ★leaving the draft also ends the seed (`text`, `label`) and the idea: they are not the next post's
+    expect(h.replace).toHaveBeenLastCalledWith("/dashboard/content/create", { scroll: false });
     act(() => root.unmount());
   });
 
@@ -158,6 +160,33 @@ describe("Create with ?idea= (Plan's Write it): one open draft per idea", () => 
     expect(h.toastError).toHaveBeenCalledTimes(1);
     expect(h.toastError).toHaveBeenCalledWith("Priya Shah is writing this idea.");
     expect(h.replace).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+  it("★\"Write another post\" (leaving the idea's draft) drops the idea, its words and its label from the address", async () => {
+    h.query = `text=Hello&label=Idea&idea=${IDEA}&batch=bbbbbbbbbbbbbbbbbbbbbbbb`;
+    const root = await render();
+    h.onBatch!(null);
+    expect(h.replace).toHaveBeenLastCalledWith("/dashboard/content/create", { scroll: false });
+    act(() => root.unmount());
+  });
+  it("★a lookup that FAILED (not the 409) is an error with Retry, not 'no draft': the box is not shown and nothing is started", async () => {
+    h.query = `text=Hello&idea=${IDEA}`;
+    h.forIdea.mockRejectedValueOnce(new ApiError("INTERNAL", "boom", 500));
+    const root = await render();
+    expect(h.ideaId).toBeUndefined();
+    expect(document.body.textContent).toContain("Try again");
+    h.forIdea.mockResolvedValueOnce({ id: null });
+    await act(async () => { (([...document.querySelectorAll("button")].find((b) => /try again/i.test(b.textContent ?? ""))) as HTMLButtonElement).click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(h.forIdea).toHaveBeenCalledTimes(2);
+    expect(h.ideaId).toBe(IDEA);
+    act(() => root.unmount());
+  });
+  it("★the workspace is held while the idea is being looked up", async () => {
+    h.query = `text=Hello&idea=${IDEA}`;
+    h.forIdea.mockReturnValue(new Promise(() => undefined));
+    const root = await render();
+    expect(h.ideaId).toBeUndefined();
     act(() => root.unmount());
   });
   it("a draft already in the address is not looked up again, and a malformed idea id is ignored", async () => {

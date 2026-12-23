@@ -24,7 +24,7 @@ import { useUrlParam } from "@/hooks/use-url-param";
 import { useAuth } from "@/providers/auth-provider";
 import { CONTENT_CALENDAR, CONTENT_CREATE } from "@/lib/content-nav";
 import { formatRelative } from "@/lib/scheduler/format";
-import { comingUp, fromStudio, type SeasonalEventRow } from "@/lib/plan-ideas";
+import { comingUp, fromStudio, writeItHref, type SeasonalEventRow } from "@/lib/plan-ideas";
 import { comingUpIdeaWord, holidayIdeasOf, holidayMakesIdeas } from "./_lib/holiday-ideas";
 import { GOAL_LABEL, GOAL_SHORT, STAGE_WORD, planApi, planKeys, type PlanIdeaRow, type PlanWeek, type WeekGoal } from "./_lib/plan-api";
 import { useAutoWrite } from "@/components/content/auto-write-card";
@@ -197,7 +197,7 @@ function Card({ id, title, aside, children }: { id: string; title: string; aside
 }
 
 function IdeaRow({ idea, busy, onSetAside }: { idea: ListIdea; busy: boolean; onSetAside: () => void }) {
-  const createHref = idea.studio ? `${CONTENT_CREATE}?text=${encodeURIComponent(idea.studio.seed)}&label=${encodeURIComponent(idea.title)}&idea=${encodeURIComponent(idea._id)}` : "";
+  const createHref = idea.studio ? writeItHref(CONTENT_CREATE, idea, idea.studio.seed) : "";
   return (
     <article className="flex flex-col gap-1.5 rounded-lg border bg-card px-4 py-3" aria-label={idea.title}>
       <div className="flex items-center gap-2">
