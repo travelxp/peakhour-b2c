@@ -380,6 +380,44 @@ describe("which pillar is active, the crumb, and the counts", () => {
     expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null })).toBeNull(); // no list count: no badge, never a row count under a drafts sentence
   });
 
+  it("a person who does not look after Content has NO Needs your OK badge (hidden), not the content slice", () => {
+    const needs = { byPillar: { content: [1, 2, 3] }, alsoWaiting: { inbox: null, leads: null, comments: null } };
+    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null, needsOkHidden: true })).toBeNull();
+  });
+
+  it("★A PERSON OUTSIDE CONTENT READS THE API'S COUNT, which sums the fixes' counts and keeps 'at least': a fix row of 50 is 50+, never one row", () => {
+    const rows = [{ kind: "fix", count: 50, atLeast: true }];
+    const needs = { byPillar: { content: rows }, alsoWaiting: { inbox: null, leads: null, comments: 2 }, needsOkHidden: true as const, contentWaiting: 50, contentWaitingAtLeast: true };
+    expect(navBadgeCount("content", needs)).toBe(52);
+    expect(navBadgeAtLeast("content", needs)).toBe(true);
+    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null })).toBeNull();
+    // the api could not read it: no badge, never a count of the rows the page holds
+    expect(navBadgeCount("content", { ...needs, contentWaiting: null, alsoWaiting: { inbox: null, leads: null, comments: null } })).toBeNull();
+  });
+
+  it("★A QUEUE THIS PERSON DOES NOT LOOK AFTER SHOWS NO BADGE and its count is left out of the Content sum (Settings > Team)", () => {
+    const needs = { byPillar: { content: [1] }, alsoWaiting: { inbox: 4, leads: 3, comments: 5 }, alsoWaitingAtLeast: { inbox: true as const, leads: true as const, comments: true as const }, contentWaiting: 22 };
+    const hide = (...q: Array<"inbox" | "leads" | "comments">) => ({ ...needs, alsoWaitingHidden: q });
+    expect(navBadgeCount("inbox", hide("inbox"))).toBeNull();
+    expect(navBadgeCount("leads", hide("leads"))).toBeNull();
+    expect(navBadgeCount("content-comments", hide("comments"))).toBeNull();
+    expect(navBadgeCount("content", hide("comments"))).toBe(22); // not 27: the hidden comments are not summed
+    expect(navBadgeAtLeast("content", hide("comments"))).toBe(false);
+    expect(navBadgeAtLeast("content-comments", hide("comments"))).toBe(false);
+    expect(navBadgeAtLeast("inbox", hide("inbox"))).toBe(false);
+    expect(navBadgeAtLeast("leads", hide("leads"))).toBe(false);
+    // the queues a person holds still show
+    expect(navBadgeCount("inbox", hide("leads"))).toBe(4);
+    expect(navBadgeCount("leads", hide("inbox"))).toBe(3);
+    expect(navBadgeCount("content", hide("inbox"))).toBe(27);
+    expect(navBadgeCount("inbox", needs)).toBe(4);
+  });
+  it("★A COMMENTS COUNT THAT COULD NOT BE READ MAKES THE CONTENT BADGE UNKNOWN (null), never a sum with 0; hidden comments are the exception", () => {
+    const base = { byPillar: { content: [1] }, contentWaiting: 22 };
+    expect(navBadgeCount("content", { ...base, alsoWaiting: { inbox: null, leads: null, comments: null } })).toBeNull();
+    expect(navBadgeCount("content", { ...base, alsoWaiting: { inbox: null, leads: null, comments: null }, alsoWaitingHidden: ["comments"] })).toBe(22);
+    expect(navBadgeCount("content", { ...base, alsoWaiting: { inbox: null, leads: null, comments: 3 } })).toBe(25);
+  });
   it("counts: never a 0 and never a guess", () => {
     const needs = {
       byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [1], commerce: [1] },

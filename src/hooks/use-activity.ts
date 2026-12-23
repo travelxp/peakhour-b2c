@@ -36,11 +36,11 @@ export function mapActivity(pages: readonly ActivityPageWire[] | undefined, fail
   return { entries, status: "ok", note: activityNote(pages), hasMore: pages[pages.length - 1]?.nextCursor != null };
 }
 
-export const activityKey = (businessId: string | undefined, q: ActivityQuery) => ["activity", businessId ?? "none", q.pillar ?? "all", q.status ?? "any", q.by ?? "anyone", q.days ?? 28] as const;
+export const activityKey = (businessId: string | undefined, q: ActivityQuery) => ["activity", businessId ?? "none", q.pillar ?? "all", q.status ?? "any", q.by ?? "anyone", q.days ?? 30, q.from ?? ""] as const;
 
 export function useActivity(q: ActivityQuery, enabled = true) {
   const { business } = useAuth();
-  const days = Math.min(Math.max(Math.floor(q.days ?? 28), 1), 90);
+  const days = Math.min(Math.max(Math.floor(q.days ?? 30), 1), 90);
   const query = useInfiniteQuery({
     queryKey: activityKey(business?._id, { ...q, days }),
     queryFn: ({ pageParam }) => getActivity({ ...q, days, limit: ACTIVITY_PAGE, ...(pageParam ? { cursor: pageParam } : {}) }),
@@ -60,24 +60,24 @@ export function useActivity(q: ActivityQuery, enabled = true) {
 }
 
 /** "Behind the scenes": loaded only when the group is opened (`enabled`). */
-export function useUpkeep(days: number, enabled: boolean) {
+export function useUpkeep(days: number, enabled: boolean, from?: string) {
   const { business } = useAuth();
   const d = Math.min(Math.max(Math.floor(days), 1), 90);
-  return useQuery({ queryKey: ["activity", business?._id ?? "none", "upkeep", d], queryFn: () => getUpkeep(d), enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
+  return useQuery({ queryKey: ["activity", business?._id ?? "none", "upkeep", d, from ?? ""], queryFn: () => getUpkeep(d, from), enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
 }
 
 /** "Peaks spent": this business's share of the Peaks ledger, after refunds. */
-export function usePeaksSpent(days: number) {
+export function usePeaksSpent(days: number, from?: string) {
   const { business } = useAuth();
   const d = Math.min(Math.max(Math.floor(days), 1), 90);
-  return useQuery({ queryKey: ["activity", business?._id ?? "none", "peaks", d], queryFn: () => getPeaksSpent(d), enabled: Boolean(business?._id), staleTime: 60_000 });
+  return useQuery({ queryKey: ["activity", business?._id ?? "none", "peaks", d, from ?? ""], queryFn: () => getPeaksSpent(d, from), enabled: Boolean(business?._id), staleTime: 60_000 });
 }
 
 /** The numbers on the filter chips. A failed read just leaves the chips without numbers (the list itself still works). */
-export function useActivityCounts(days: number) {
+export function useActivityCounts(days: number, from?: string) {
   const { business } = useAuth();
   const d = Math.min(Math.max(Math.floor(days), 1), 90);
-  return useQuery({ queryKey: ["activity", business?._id ?? "none", "counts", d], queryFn: () => getActivityCounts(d), enabled: Boolean(business?._id), staleTime: 15_000 });
+  return useQuery({ queryKey: ["activity", business?._id ?? "none", "counts", d, from ?? ""], queryFn: () => getActivityCounts(d, from), enabled: Boolean(business?._id), staleTime: 15_000 });
 }
 
 /** What is inside a grouped row, read only when it is opened. */
@@ -129,10 +129,10 @@ export function useRefreshOnNewDay(nextDayAt: string | undefined): void {
   }, [nextDayAt, qc]);
 }
 
-export function useGroupDetail(id: string, days: number, enabled: boolean) {
+export function useGroupDetail(id: string, days: number, enabled: boolean, from?: string) {
   const { business } = useAuth();
   const d = Math.min(Math.max(Math.floor(days), 1), 90);
-  return useQuery({ queryKey: ["activity", business?._id ?? "none", "group", id, d], queryFn: () => getGroupDetail(id, d), retry: (n, e) => !groupGone(e) && n < 1, enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
+  return useQuery({ queryKey: ["activity", business?._id ?? "none", "group", id, d, from ?? ""], queryFn: () => getGroupDetail(id, d, from), retry: (n, e) => !groupGone(e) && n < 1, enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
 }
 
 /** When a job that was running is no longer running, What happened reloads by itself (the finished item shows at the top without a refresh). */

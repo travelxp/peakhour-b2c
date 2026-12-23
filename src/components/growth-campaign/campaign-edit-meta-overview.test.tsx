@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 vi.setConfig({ testTimeout: 60_000 });
 const h = vi.hoisted(() => ({ tab: "overview", detail: undefined as unknown, held: vi.fn(), insights: vi.fn() }));
 
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata", useCampaignZone: () => { const z: string | undefined = "Asia/Kolkata"; return { zone: z, status: z ? "ready" : "loading", retry: () => undefined }; } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
 vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => true }));
 vi.mock("./use-can-pause", async (orig) => ({ ...(await orig<typeof import("./use-can-pause")>()), useCanPause: () => true }));
@@ -25,7 +26,7 @@ vi.mock("@/lib/api/google-ads", () => ({ googleAdsApi: {} }));
 vi.mock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: {} }));
 vi.mock("@/lib/api/x-ads", () => ({ xAdsApi: {} }));
 vi.mock("@/lib/api/tiktok-ads", () => ({ tiktokAdsApi: {} }));
-vi.mock("@/lib/api/campaign-edit", async (orig) => ({ ...(await orig<typeof import("@/lib/api/campaign-edit")>()), campaignEditApi: { writable: async () => ({ channel: "meta", settings: ["name", "dailyBudget", "lifetimeBudget"], editable: true }), save: async () => ({}), changes: async () => [], undo: async () => ({}) } }));
+vi.mock("@/lib/api/campaign-edit", async (orig) => ({ ...(await orig<typeof import("@/lib/api/campaign-edit")>()), campaignEditApi: { writable: async () => ({ channel: "meta", settings: ["name", "dailyBudget", "lifetimeBudget"], editable: true }), save: async () => ({}), changes: async () => ({ entries: [], more: false }), undo: async () => ({}) } }));
 
 const { CampaignEditScreen } = await import("./campaign-edit-screen");
 let root: Root | undefined;

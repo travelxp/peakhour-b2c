@@ -69,6 +69,8 @@ export interface NeedsYou {
   alsoWaiting: AlsoWaiting;
   /** The Needs your OK page's own count (its list length). Absent or null when it could not be read: its badge then shows nothing, never a row count. */
   needsOkCount?: number | null;
+  /** `needsOkCount` is null because this person does not look after Content (Settings > Team), not because it could not be read. */
+  needsOkHidden?: true;
   /** ONE count of what waits on the merchant in Content (the queue plus fixes and other decisions outside it), the Content badge's number. Absent or null when it could not be read. */
   contentWaiting?: number | null;
   /** `contentWaiting` stopped at a cap: show "at least". */
@@ -77,6 +79,7 @@ export interface NeedsYou {
   alsoWaitingReasons: Partial<Record<keyof AlsoWaiting, string>>;
   /** A queue count that stopped at a cap: show "at least". */
   alsoWaitingAtLeast: Partial<Record<keyof AlsoWaiting, true>>;
+  alsoWaitingHidden: Array<keyof AlsoWaiting>;
   /** False when the api says the waiting listing changes could not be read (`sources.presence`): the Presence badges then say so, never hide. Absent/true otherwise (an editor is not asked). */
   presenceReadable?: boolean;
   status: "ok" | "error" | "loading";
@@ -122,11 +125,13 @@ export function mapNeedsYou(answer: NeedsYouWire | undefined, failed: boolean, n
     byPillar,
     groups: answer?.groups ? answer.groups.map((g) => ({ pillar: g.pillar, count: g.count, titles: g.titles, more: g.more, href: g.href, verb: g.verb, ...(g.since ? { since: g.since } : {}), ...(g.atLeast ? { atLeast: true } : {}) })) : null,
     needsOkCount: answer?.needsOkCount,
+    needsOkHidden: answer?.needsOkHidden,
     contentWaiting: answer?.contentWaiting,
     contentWaitingAtLeast: answer?.contentWaitingAtLeast === true,
     alsoWaiting: answer?.alsoWaiting ?? { inbox: null, leads: null, comments: null, googleReviews: null },
     alsoWaitingReasons: answer?.alsoWaitingReasons ?? {},
     alsoWaitingAtLeast: answer?.alsoWaitingAtLeast ?? {},
+    alsoWaitingHidden: answer?.alsoWaitingHidden ?? [],
     presenceReadable: answer?.sources?.presence !== false,
     status: unreadable ? "error" : answer ? "ok" : "loading",
   };

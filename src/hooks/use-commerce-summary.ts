@@ -56,3 +56,28 @@ export function useCommerceSummary() {
     retry: false,
   });
 }
+
+/** The at-risk count as it stood when the page's window opened, by the same 30-day definition as today's count; null when the api could not tell it honestly. */
+export interface AtRiskPrior {
+  count: number;
+  scanned: number;
+  asOf: string;
+  /** The window's length: "than 28 days ago". */
+  windowDays: number;
+}
+
+/**
+ * ★ITS OWN READ (`GET /v1/commerce/summary/prior`), not part of the summary: the tile draws its count from the summary at once and the change line fills in when this arrives.
+ * A failed read is an error here and the tile shows no line (never "0 more").
+ */
+export function useAtRiskPrior(w: { from: string; to: string }) {
+  const store = useActiveStore();
+  const { isAuthenticated, org } = useAuth();
+  return useQuery<AtRiskPrior | null>({
+    queryKey: [SUMMARY_KEY, "prior", org?._id ?? null, store.merchantId ?? null, w.from, w.to],
+    queryFn: () => api.get<AtRiskPrior | null>(store.path(`/v1/commerce/summary/prior?from=${w.from}&to=${w.to}`)),
+    enabled: isAuthenticated && !!org?._id,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}

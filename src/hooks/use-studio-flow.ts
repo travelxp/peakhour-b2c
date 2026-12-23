@@ -16,7 +16,7 @@ import {
   type ShortlistResponse,
   type TweakOp,
 } from "@/lib/api/creative-studio";
-import { mergeSettings, type PostFormat, type StudioAvailability } from "@/lib/api/creative";
+import { creativeApi, mergeSettings, type PostFormat, type StudioAvailability } from "@/lib/api/creative";
 import { STUDIO_KEYS } from "@/hooks/use-studio";
 import { jobsKeys } from "@/hooks/use-jobs";
 import { CREDITS_KEY } from "@/hooks/use-credits";
@@ -172,7 +172,23 @@ export function useProductImages(enabled = true) {
 // ── Mutations ─────────────────────────────────────────────────────────────────────────────────────────────
 
 export function useCreateBrief() {
-  return useMutation({ mutationFn: (body: BriefBody) => studioApi.createBrief(body) });
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: BriefBody) => studioApi.createBrief(body),
+    // a brief made for a plan changes that plan's "Made in Studio" list: it is read again, so the way back shows it
+    onSuccess: (_data, body) => {
+      if (body.planId) void qc.invalidateQueries({ queryKey: ["plan-creatives"] });
+    },
+  });
+}
+
+/** Puts away a plan screen's brief that nothing was made from (the merchant switched picture and words): deleted through Studio's own delete, then the plan's list is read again. */
+export function useDiscardBrief() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => creativeApi.deleteCreative(id),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["plan-creatives"] }),
+  });
 }
 
 export function usePatchBrief(id: string | undefined) {

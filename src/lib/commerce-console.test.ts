@@ -266,3 +266,27 @@ describe("showSyncedPill", () => {
     expect(showSyncedPill({ ...ok, failedAt: "2026-12-22T09:00:00Z" }, "m1", "m1")).toBe(true);
   });
 });
+
+describe("atRiskDelta and themeSinceLine (GAPS-4)", () => {
+  it("more at risk is bad (▲), fewer is good (▼), equal is flat", async () => {
+    const { atRiskDelta } = await import("./commerce-console");
+    const p = { count: 3, windowDays: 30 };
+    expect(atRiskDelta(7, p)).toEqual({ value: "4 more", tone: "bad", arrow: "▲", vs: "than 30 days ago" });
+    expect(atRiskDelta(2, p)).toEqual({ value: "1 fewer", tone: "good", arrow: "▼", vs: "than 30 days ago" });
+    expect(atRiskDelta(3, p)).toEqual({ value: "no change", tone: "flat", vs: "from 30 days ago" });
+  });
+  it("no prior is no line, never zero", async () => {
+    const { atRiskDelta } = await import("./commerce-console");
+    expect(atRiskDelta(7, null)).toBeUndefined();
+    expect(atRiskDelta(7, undefined)).toBeUndefined();
+  });
+  it("'all since 20 Nov' only for a rising theme whose every mention is recent, on the business's own day", async () => {
+    const { themeSinceLine } = await import("./commerce-console");
+    const t = { trend: "rising", count: 6, recentCount: 6, firstMentionAt: "2026-11-19T20:00:00Z" };
+    expect(themeSinceLine(t, "Asia/Kolkata")).toBe("all since 20 Nov");
+    expect(themeSinceLine(t, "America/New_York")).toBe("all since 19 Nov");
+    expect(themeSinceLine({ ...t, recentCount: 4 }, "Asia/Kolkata")).toBeNull();
+    expect(themeSinceLine({ ...t, trend: "steady" }, "Asia/Kolkata")).toBeNull();
+    expect(themeSinceLine({ ...t, firstMentionAt: null }, "Asia/Kolkata")).toBeNull();
+  });
+});
