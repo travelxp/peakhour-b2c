@@ -67,7 +67,9 @@ describe("runDaysWords", () => {
     expect(runDaysWords(d, 168, "UTC", "en-US")).toMatch(/^Dec 9.*16/);
   });
   it("a zone the browser does not know falls back instead of throwing", () => {
-    expect(runDaysWords(new Date("2026-12-09T08:00:00Z"), 24, "Not/AZone")).toBeTruthy();
+    // ★a zone the browser does not know, or none, is no days (never the browser's own zone)
+    expect(runDaysWords(new Date("2026-12-09T08:00:00Z"), 24, "Not/AZone")).toBeNull();
+    expect(runDaysWords(new Date("2026-12-09T08:00:00Z"), 24, null)).toBeNull();
   });
 });
 

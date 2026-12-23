@@ -1,6 +1,7 @@
 import type { CapabilityState, PostIdea, StudioAvailability, StudioCapability } from "@/lib/api/creative";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /** Pure helpers for Studio screens. No React, no fetching: tested directly. */
 
 export const STUDIO_ROUTES = {
@@ -19,7 +20,7 @@ export function briefHref(ideaId: string): string {
 }
 
 const dateLabel = (iso: string, locale?: string) =>
-  new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
+  formatInBusinessZone(new Date(iso), locale, { day: "numeric", month: "short", year: "numeric" });
 
 /**
  * "Good until 12 Nov 2026" for a festival idea, otherwise nothing. The festival's own calendar date (`facts.date`, YYYY-MM-DD on the

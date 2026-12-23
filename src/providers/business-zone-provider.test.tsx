@@ -213,3 +213,48 @@ describe("the zone banner", () => {
     done();
   });
 });
+
+describe("★ZoneProblem: the ledger, thread, Peaks and Inbox draw it in place of a time (round 14)", () => {
+  it("unset draws the pick-a-zone prompt, a failed read draws an alert with Try again (its own retry), a known zone draws nothing", async () => {
+    const { ZoneProblem } = await import("./business-zone-provider");
+    h.zone = null;
+    h.status = "ready";
+    h.unset = true;
+    const a = draw(
+      <BusinessZoneProvider>
+        <ZoneProblem />
+      </BusinessZoneProvider>,
+    );
+    expect(a.host.querySelector('[data-slot="zone-unset"]')).not.toBeNull();
+    expect(a.host.querySelector('[data-slot="zone-error"]')).toBeNull();
+    a.done();
+    h.unset = false;
+    h.status = "error";
+    h.retry.mockClear();
+    const b = draw(
+      <BusinessZoneProvider>
+        <ZoneProblem />
+      </BusinessZoneProvider>,
+    );
+    const retry = [...b.host.querySelectorAll("button")].find((x) => x.textContent === "Try again") as HTMLButtonElement;
+    act(() => retry.click());
+    expect(h.retry).toHaveBeenCalledTimes(1);
+    expect(b.host.querySelector('[data-slot="zone-unset"]')).toBeNull();
+    b.done();
+    h.zone = "Asia/Kolkata";
+    h.status = "ready";
+    const c = draw(
+      <BusinessZoneProvider>
+        <ZoneProblem />
+      </BusinessZoneProvider>,
+    );
+    expect(c.host.innerHTML).toBe("");
+    c.done();
+  });
+
+  it("★with no known zone the plain formatter draws nothing, never UTC", async () => {
+    const { formatInBusinessZone } = await import("@/lib/zoned-format");
+    expect(formatInBusinessZone(AT, "en-US", { hour: "numeric" }, null)).toBe("");
+    expect(formatInBusinessZone(AT, "en-US", { hour: "numeric", hour12: false }, "Asia/Kolkata")).toBe("00");
+  });
+});

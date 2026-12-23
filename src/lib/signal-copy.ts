@@ -1,5 +1,6 @@
 import type { Signal, SignalProvider, SignalRail } from "@/lib/api/signals";
 
+import { formatInBusinessZone, DATE_FULL } from "@/lib/zoned-format";
 /**
  * The words this surface is allowed to use about a signal.
  *
@@ -292,7 +293,7 @@ export function formatWhen(iso: string | undefined): string {
   if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
   const days = Math.round(hours / 24);
   if (days < 30) return `${days} day${days === 1 ? "" : "s"} ago`;
-  return new Date(then).toLocaleDateString();
+  return formatInBusinessZone(then, undefined, DATE_FULL);
 }
 
 /**

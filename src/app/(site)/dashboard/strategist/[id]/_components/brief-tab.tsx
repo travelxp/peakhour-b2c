@@ -11,6 +11,7 @@ import { Loader2, Sparkles, FileText, ExternalLink } from "lucide-react";
 import { safeHref } from "@/lib/demand-insights";
 import { IdeaDetail, StreamProgress, consumeSSE } from "./shared";
 
+import { formatInBusinessZone, DATE_FULL } from "@/lib/zoned-format";
 export function BriefTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId: string; onRefresh: () => void }) {
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState<StreamProgress | null>(null);
@@ -168,7 +169,7 @@ function BriefFormatMetaPanel({
         <CardContent className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             {m.dateline && <div><p className="text-xs text-muted-foreground">Dateline</p><p className="text-sm font-medium">{m.dateline}</p></div>}
-            {m.embargoUntil && <div><p className="text-xs text-muted-foreground">Embargo until</p><p className="text-sm">{new Date(m.embargoUntil).toLocaleDateString()}</p></div>}
+            {m.embargoUntil && <div><p className="text-xs text-muted-foreground">Embargo until</p><p className="text-sm">{formatInBusinessZone(m.embargoUntil, undefined, DATE_FULL)}</p></div>}
             {m.mediaContact && (
               <div className="sm:col-span-2">
                 <p className="text-xs text-muted-foreground">Media contact</p>

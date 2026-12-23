@@ -14,9 +14,10 @@ import type { ActivityEntryWire } from "@/lib/api/console-home";
 import { cn } from "@/lib/utils";
 import { fmtNum } from "@/lib/number-format";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 const TONE: Record<ActivityEntryWire["outcome"], StatusTone> = { done: "ok", failed: "crit", cancelled: "med" };
 const FIX_LABEL = { reconnect: "Reconnect", add_peaks: "Add Peaks", open: "Open the page" } as const;
-const timeOf = (iso: string): string => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const timeOf = (iso: string): string => formatInBusinessZone(iso, "en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /** One item of What happened: who, what, status and what it cost, with its result one press away. A failure explains itself and offers the fix that matches. */
 export function HappenedRow({ entry, role, focused, days = 28 }: { entry: ActivityEntryWire; role: OrgRole; focused: boolean; days?: number }) {

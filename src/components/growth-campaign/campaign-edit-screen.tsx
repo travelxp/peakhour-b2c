@@ -55,6 +55,7 @@ import { AD_SET_LEVEL_EXTRAS, adSetExtraKey, adSetOfExtraKey, adSetsBudgetWords,
 import { LinkedInAudienceCard, LinkedInCampaignNotice, LinkedInOverviewExtras, LinkedInStatusActions } from "./linkedin-campaign-parts";
 import { fmtNum } from "@/lib/number-format";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 function moneyIn(currency: string | undefined) {
   // Unknown currency: the number alone, never a guessed symbol.
   return (n: number) => fmtNum(n, currency ? { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 });
@@ -636,7 +637,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: Campaig
   if (q.isPending) return <LoadingState shape="list" label="Loading the changes" />;
   if (q.isError) return <ErrorState what="the changes" reason={q.error instanceof Error ? q.error.message : undefined} onRetry={() => void q.refetch()} />;
   const list = q.data;
-  const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const when = (iso: string) => formatInBusinessZone(iso, undefined, { dateStyle: "medium", timeStyle: "short" });
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
       <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Changes</h2><span className="text-micro text-muted-foreground">who changed what, newest first · a change you made can be undone for 24 hours</span></header>

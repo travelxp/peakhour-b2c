@@ -43,6 +43,7 @@ import { KitFilePicker, type KitPickKind } from "./kit-file-picker";
 import { PrefillReview } from "./prefill-review";
 import { useWebsitePrefill } from "./use-website-prefill";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * The Brand Kit tab of Drive (Peakhour Drive B2). The Drive page mounts it and passes nothing it does not already have:
  *
@@ -262,7 +263,7 @@ export function BrandKitTab({ onUpload }: { onUpload?: () => void }) {
         onLogoForm={(i, form) => change({ ...draft, logos: draft.logos.map((l, j) => (j === i ? { ...l, form } : l)) })}
         onRemoveLogo={(i) => change({ ...draft, logos: removeAt(draft.logos, i) })}
         businessNames={businesses.map((b) => b.name)}
-        lastMade={lastMade.isPending ? undefined : lastMade.data ? { url: lastMade.data.publicUrl ?? "", name: lastMade.data.name, madeAt: new Date(lastMade.data.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) } : null}
+        lastMade={lastMade.isPending ? undefined : lastMade.data ? { url: lastMade.data.publicUrl ?? "", name: lastMade.data.name, madeAt: formatInBusinessZone(lastMade.data.createdAt, "en-GB", { day: "numeric", month: "short" }) } : null}
         onAddRule={(text) => {
           const r = addRule(draft, text);
           if (r.ok) {

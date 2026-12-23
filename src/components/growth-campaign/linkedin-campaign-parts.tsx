@@ -25,6 +25,7 @@ import { TargetingDialog, editorTargeting } from "./linkedin-targeting-dialog";
 import { useOptionalAuth } from "@/providers/auth-provider";
 import { fmtNum } from "@/lib/number-format";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * LinkedIn parts of the campaign page and the Campaigns page, carried over from the old "Manage a channel" LinkedIn panel: refresh the figures now, the two alarms
  * (running past its budget cap; running past its end date), the lead figures, the account note, and the audience read-out with its one-click "Looks right".
@@ -274,7 +275,7 @@ export function LinkedInOverviewExtras({ id }: { id: string }) {
   const spent = row.budget?.spent ?? perf?.spend;
   const q = perf?.qualifiedLeads;
   const synced = perf?.lastUpdated ? new Date(perf.lastUpdated) : undefined;
-  const syncedText = synced && !Number.isNaN(synced.getTime()) ? synced.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : undefined;
+  const syncedText = synced && !Number.isNaN(synced.getTime()) ? formatInBusinessZone(synced, undefined, { dateStyle: "medium", timeStyle: "short" }) : undefined;
   return (
     <div className="space-y-2" data-slot="linkedin-overview-extras">
       <TileGrid>

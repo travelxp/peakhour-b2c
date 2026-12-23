@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { formatDateTime } from "@/components/cms/ai/format";
 import type {
   ScheduleRow,
   ScheduleRun,
@@ -140,7 +141,7 @@ describe("CMS schedules page", () => {
   it("Missed: a destructive-variant badge, the due time in the tooltip, and a header line with the count", () => {
     mount();
     const tr = Array.from(host!.querySelectorAll("tbody tr")).find((r) => r.textContent?.includes("ee-missed-one"))!;
-    const due = new Date(ROWS.find((r) => r.name === "ee-missed-one")!.dueAt!).toLocaleString();
+    const due = formatDateTime(ROWS.find((r) => r.name === "ee-missed-one")!.dueAt!);
     expect(tr.querySelector(`[title="Was due at ${due}; no run arrived."]`)).not.toBeNull();
     expect(host!.querySelector('[role="alert"]')!.textContent).toContain("1 schedule missed a run");
     listAnswer = { data: response("production", [...ROWS, row({ name: "gg-missed-two", label: "Gee missed", status: "missed", dueAt: iso(20) })]), isPending: false, error: null, errorUpdatedAt: 0 };
@@ -164,7 +165,7 @@ describe("CMS schedules page", () => {
     const table = host!.querySelector("table")!.textContent!;
     expect(table).toContain("Waiting for first run");
     expect(table).not.toContain("Never ran");
-    const next = new Date(legacy.schedules[0].nextRunAt!).toLocaleString();
+    const next = formatDateTime(legacy.schedules[0].nextRunAt!);
     expect(host!.querySelector(`[title="No run recorded yet; next run ${next}."]`)).not.toBeNull();
   });
 
@@ -177,7 +178,7 @@ describe("CMS schedules page", () => {
   it("Waiting: the tooltip and the sheet say when recording began and the next run", () => {
     mount();
     const tr = Array.from(host!.querySelectorAll("tbody tr")).find((r) => r.textContent?.includes("ff-waiting-one"))!;
-    const note = `No run recorded since ${new Date(SINCE).toLocaleString()}; next run ${new Date(ROWS.find((r) => r.name === "ff-waiting-one")!.nextRunAt!).toLocaleString()}.`;
+    const note = `No run recorded since ${formatDateTime(SINCE)}; next run ${formatDateTime(ROWS.find((r) => r.name === "ff-waiting-one")!.nextRunAt!)}.`;
     expect(tr.querySelector(`[title="${note}"]`)).not.toBeNull();
     act(() => (tr as HTMLElement).click());
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain(note);

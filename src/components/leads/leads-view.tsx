@@ -29,6 +29,7 @@ import {
   type LeadSource,
 } from "@/lib/leads";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 type SourceFilter = "all" | LeadSource;
 
 const initialsOf = (t: string) => t.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
@@ -322,7 +323,7 @@ function LeadComposer({ row }: { row: LeadRow }) {
   const last = row.item.lead?.lastReplyAt;
   return (
     <div className="space-y-2">
-      {last && <p className="text-xs text-muted-foreground">Last reply sent by email on {new Date(last).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}.</p>}
+      {last && <p className="text-xs text-muted-foreground">Last reply sent by email on {formatInBusinessZone(last, "en-GB", { day: "numeric", month: "short" })}.</p>}
       <textarea
         aria-label={`Write a reply to ${row.name}`}
         className="min-h-24 w-full rounded-md border bg-background p-2 text-sm"

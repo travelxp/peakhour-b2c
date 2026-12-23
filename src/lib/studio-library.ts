@@ -2,6 +2,7 @@ import type { BulkResult, LibraryFilter, LibraryItem } from "@/lib/api/creative"
 import type { ProductImageSource, ProductImportStatus } from "@/lib/api/media";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /** Pure helpers for the Library and the memory page (UX spec S14, S15). No React, no fetching: tested directly. */
 
 export type ImportLine = { source: ProductImageSource; state: "running" | "done" | "stopped"; text: string; reason?: string };
@@ -19,7 +20,7 @@ export function importLines(imports: ProductImportStatus[], locale?: string): Im
     if (i.status === "running") return { source: i.source, state: "running", text: C.running(store) };
     if (i.status === "stopped") return { source: i.source, state: "stopped", text: C.stopped(store), reason: i.stoppedReason?.trim() || C.stoppedFallback };
     const t = i.lastRunAt ? Date.parse(i.lastRunAt) : NaN;
-    const when = Number.isNaN(t) ? null : new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(new Date(t));
+    const when = Number.isNaN(t) ? null : formatInBusinessZone(new Date(t), locale, { day: "numeric", month: "short", year: "numeric" });
     return { source: i.source, state: "done", text: C.done(store, when) };
   });
 }

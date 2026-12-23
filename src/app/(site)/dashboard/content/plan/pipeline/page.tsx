@@ -22,6 +22,7 @@ import { backBanner, type BoardFilter } from "../_lib/board-view";
 import { GetIdeasBox } from "../_components/get-ideas-box";
 import { PlanTabs } from "../_components/plan-tabs";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * Content > Plan > By stage: the same records as Ideas, by how far the work has got. Cards move by themselves as the work moves (the api derives the stage
  * from the real draft, OK and Calendar slot); nobody drags a card forward. The ⋯ menu holds the rare moves and opens only when pressed.
@@ -185,7 +186,7 @@ function Card({ record: r, busy, onBack, onKeep, onNotNow, onDelete }: { record:
   const canBack = isIdea && r.stage !== "idea" && !r.approved && r.stage !== "posted";
   // Not now and Delete are for an idea that has not been written or approved: never on a card that is waiting, going out or approved
   const notStarted = isIdea && !r.approved && (r.stage === "idea" || r.stage === "outline_ready");
-  const meta = [r.channels.join(", "), r.expiresAt ? `expires ${new Date(r.expiresAt).toLocaleDateString("en-GB", { weekday: "short" })}` : ""].filter(Boolean).join(" · ");
+  const meta = [r.channels.join(", "), r.expiresAt ? `expires ${formatInBusinessZone(r.expiresAt, "en-GB", { weekday: "short" })}` : ""].filter(Boolean).join(" · ");
   return (
     <article aria-label={r.title} className="flex flex-col gap-1 rounded-lg border bg-card px-3 py-2.5">
       <div className="flex items-start gap-1">

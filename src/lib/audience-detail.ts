@@ -1,6 +1,7 @@
 import type { AudienceSet } from "@/lib/api/audiences";
 import { attributeLabel, outcomeLine, audienceShape } from "@/lib/audience-library-rules";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * What the audience page says beyond its channels (Growth › Audiences › one audience): who they are with the parts the person changed, how it has
  * done, and what changed and when. Pure, so each sentence is a test.
@@ -39,7 +40,7 @@ export interface LogLine {
 const dayWords = (iso: string | undefined): string => {
   if (!iso) return "";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return Number.isNaN(d.getTime()) ? "" : formatInBusinessZone(d, "en-GB", { day: "numeric", month: "short" });
 };
 
 /**

@@ -1,3 +1,4 @@
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * The knowledge base page's rules (Commerce -> Knowledge base).
  *
@@ -453,7 +454,7 @@ export const HAND_OVER_HELP = "When a shopper's question is answered from this e
 /** "Asked on 10 Dec" for a chat the assistant said it would check. */
 export function chatAskedLine(askedAt: string): string {
   const d = new Date(askedAt);
-  return Number.isNaN(d.getTime()) ? "Asked recently" : `Asked on ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+  return Number.isNaN(d.getTime()) ? "Asked recently" : `Asked on ${formatInBusinessZone(d, "en-GB", { day: "numeric", month: "short" })}`;
 }
 
 /**

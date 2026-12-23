@@ -34,12 +34,13 @@ import {
   type GeneralFormValues,
 } from "@/lib/general-rules";
 
+import { numberFormatter } from "@/lib/number-format";
 /** "Indian rupee (₹ INR)": the store's currency in words, the symbol and the code. */
 export function currencyLine(code: string): string {
   try {
     const name = new Intl.DisplayNames(["en"], { type: "currency" }).of(code) ?? code;
     const words = name.split(" ").map((w, i) => (i === 0 || w === w.toUpperCase() ? w : w.toLowerCase())).join(" ");
-    const symbol = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")?.value;
+    const symbol = numberFormatter({ style: "currency", currency: code, currencyDisplay: "narrowSymbol" }, "en").formatToParts(0).find((p) => p.type === "currency")?.value;
     return symbol && symbol !== code ? `${words} (${symbol} ${code})` : `${words} (${code})`;
   } catch {
     return code;
@@ -51,7 +52,7 @@ export function numberFormatHint(code: string | null): string {
   let symbol = "";
   if (code) {
     try {
-      symbol = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")?.value ?? "";
+      symbol = numberFormatter({ style: "currency", currency: code, currencyDisplay: "narrowSymbol" }, "en").formatToParts(0).find((p) => p.type === "currency")?.value ?? "";
     } catch {
       symbol = "";
     }

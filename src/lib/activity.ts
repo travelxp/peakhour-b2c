@@ -6,6 +6,7 @@ import type { Job } from "@/hooks/use-jobs";
 import type { ActivityByWire, ActivityEntryWire, ActivityStatusWire, WirePillar } from "@/lib/api/console-home";
 import { fmtNum } from "@/lib/number-format";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 export type ActivityPillar = "all" | Extract<WirePillar, "content" | "inbox" | "growth" | "commerce" | "presence" | "studio">;
 export type StatusFilter = "any" | ActivityStatusWire | "running";
 export type ByFilter = "anyone" | ActivityByWire;
@@ -92,7 +93,7 @@ export function costWord(e: Pick<ActivityEntryWire, "outcome" | "peaks">): strin
   return e.outcome === "cancelled" ? `${peaksWord(e.peaks)}, charged in full as shown when stopping` : peaksWord(e.peaks);
 }
 
-const timeOf = (iso: string): string => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const timeOf = (iso: string): string => formatInBusinessZone(iso, "en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /** The grey line under a row: "Content · Peakhour · 09:30 · free". */
 export function metaLine(e: ActivityEntryWire): string {
@@ -124,10 +125,12 @@ export const STATUS_WORD: Record<ActivityStatusWire, string> = { done: "Complete
 
 /** "Today · Tue 1 Dec", "Yesterday · Mon 30 Nov", then "Sun 29 Nov". Local days; `now` is injectable for tests. */
 export function dayLabel(iso: string, now: Date = new Date()): string {
+  // ★THE BUSINESS'S DAYS (never the browser's): with no zone known there is no day to name, and the group has no label (the screen says the zone is unset)
   const d = new Date(iso);
-  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diff = Math.round((day(now) - day(d)) / 86_400_000);
-  const text = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+  const key = (x: Date) => formatInBusinessZone(x, "en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
+  if (!key(d)) return "";
+  const diff = Math.round((Date.parse(`${key(now)}T00:00:00Z`) - Date.parse(`${key(d)}T00:00:00Z`)) / 86_400_000);
+  const text = formatInBusinessZone(d, "en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
   return diff === 0 ? `Today · ${text}` : diff === 1 ? `Yesterday · ${text}` : text;
 }
 

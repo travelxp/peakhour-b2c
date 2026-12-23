@@ -6,6 +6,7 @@ import { Zap, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCreditsBalance, getCapStatus, spendableCap, capRecoveryCta, isNoPlan, NO_PLAN_COPY, NO_PLAN_HREF } from "@/hooks/use-credits";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * Dismissible banner that surfaces when an org approaches or hits its
  * monthly Peaks limit.
@@ -65,7 +66,7 @@ export function CreditCapBanner() {
   const walletNoun =
     balance.topUpUsable && balance.topUpBalance > 0 ? "available Peaks" : "monthly Peaks";
   // An api that sent no reset date leaves the clause out (never "Invalid Date", never a placeholder).
-  const resetDate = balance.resetAt ? new Date(balance.resetAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
+  const resetDate = balance.resetAt ? formatInBusinessZone(balance.resetAt, undefined, { month: "short", day: "numeric" }) : null;
 
   if (capStatus === "hard") {
     return (

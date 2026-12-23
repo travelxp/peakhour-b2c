@@ -1,3 +1,4 @@
+import { formatInBusinessZone, DATETIME_MEDIUM, STAFF_ZONE } from "@/lib/zoned-format";
 /** Shared formatters for the CMS AI Operations pages. */
 
 export function formatTokens(n: number | undefined | null): string {
@@ -26,5 +27,6 @@ export function formatPct(n: number | undefined | null, digits = 1): string {
 
 export function formatDateTime(d: string | Date | undefined | null): string {
   if (!d) return "—";
-  return new Date(d).toLocaleString();
+  // ★CMS (staff) screens read IST: there is no business, and so no zone provider
+  return formatInBusinessZone(d, undefined, DATETIME_MEDIUM, STAFF_ZONE) || "—";
 }

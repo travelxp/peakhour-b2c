@@ -1,4 +1,4 @@
-import { teamTimeZone } from "@/lib/team-time-zone";
+import { knownTeamTimeZone } from "@/lib/team-time-zone";
 import { ApiError } from "@/lib/api";
 import { maskedPhone } from "@/lib/mask-identifier";
 import type { ListFetchState } from "@/lib/list-fetch-state";
@@ -408,21 +408,22 @@ export function emptyListText(filter: ChannelFilter, state: WaInboxState, view: 
 const LOCALE = "en-GB";
 
 /** "9:42 am" in the team's zone. */
-export function clockLabel(iso: string | null | undefined, timeZone: string = teamTimeZone()): string {
+export function clockLabel(iso: string | null | undefined, timeZone: string | null = knownTeamTimeZone()): string {
   const t = time(iso ?? null);
-  if (!t) return "";
+  // ★NO ZONE, NO TIME: never drawn in UTC (the screen says the zone is unset or could not be read)
+  if (!t || !timeZone) return "";
   return new Date(t).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone }).toLowerCase();
 }
 
-const dayKey = (t: number, timeZone: string = teamTimeZone()): string => new Date(t).toLocaleDateString("en-CA", { timeZone });
+const dayKey = (t: number, timeZone: string | null = knownTeamTimeZone()): string => (timeZone ? new Date(t).toLocaleDateString("en-CA", { timeZone }) : "unknown");
 
 /** The calendar day before a `YYYY-MM-DD` key. ★CALENDAR ARITHMETIC, NOT "24 hours ago": on a daylight-saving day that lands on the same date. */
 const dayBefore = (key: string): string => new Date(Date.parse(`${key}T00:00:00Z`) - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 /** "Today", "Yesterday", or "3 Nov 2026". */
-export function dayLabel(iso: string | null | undefined, now: Date, timeZone: string = teamTimeZone()): string {
+export function dayLabel(iso: string | null | undefined, now: Date, timeZone: string | null = knownTeamTimeZone()): string {
   const t = time(iso ?? null);
-  if (!t) return "";
+  if (!t || !timeZone) return "";
   const day = dayKey(t, timeZone);
   if (day === dayKey(now.getTime(), timeZone)) return "Today";
   if (day === dayBefore(dayKey(now.getTime(), timeZone))) return "Yesterday";
@@ -430,12 +431,13 @@ export function dayLabel(iso: string | null | undefined, now: Date, timeZone: st
 }
 
 /** The time on a list row: the clock today, "Yesterday", then the date. */
-export function previewTime(iso: string | null | undefined, now: Date, timeZone: string = teamTimeZone()): string {
+export function previewTime(iso: string | null | undefined, now: Date, timeZone: string | null = knownTeamTimeZone()): string {
   const label = dayLabel(iso, now, timeZone);
   if (label === "") return "";
   if (label === "Today") return clockLabel(iso, timeZone);
   if (label === "Yesterday") return label;
   const t = time(iso ?? null);
+  if (!timeZone) return "";
   return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", timeZone });
 }
 
@@ -449,7 +451,7 @@ export interface DayGroup<T> {
  * Messages in the order they came, cut into days. A message with no time joins the group before it (or opens one with no
  * label): it is shown, never dropped or sorted to the top.
  */
-export function groupByDay<T extends { timestamp: string | null }>(messages: readonly T[], now: Date, timeZone: string = teamTimeZone()): Array<DayGroup<T>> {
+export function groupByDay<T extends { timestamp: string | null }>(messages: readonly T[], now: Date, timeZone: string | null = knownTeamTimeZone()): Array<DayGroup<T>> {
   const groups: Array<DayGroup<T>> = [];
   for (const m of messages) {
     const t = time(m.timestamp);

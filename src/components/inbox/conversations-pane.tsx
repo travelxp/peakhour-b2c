@@ -48,6 +48,7 @@ import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState } from "@/components/console/page-states";
 import { ConversationList, ListShortcutHint, useListShortcuts } from "@/components/inbox/conversation-list";
 import { useNeedsYou } from "@/hooks/use-needs-you";
+import { PickZonePrompt } from "@/providers/business-zone-provider";
 import { useDeleteNote, useDeskTags, useDeskTeam, usePresence, useSetPriority, useThreadNotes, useChatAssistant, useTeamTimeZone } from "@/hooks/use-inbox-desk";
 import {
   ASSIGNEE_FILTERS,
@@ -439,7 +440,9 @@ export function ConversationsPane({
   }, [selected]);
 
   const timeline = useMemo(() => timelineOf(messages ?? [], notes), [messages, notes]);
-  const teamZone = useTeamTimeZone(); // ★every time here is in the business's zone (a business with none sees the dashboard-wide pick-a-zone prompt, and this is then only the held placeholder, never India time or the browser's); also re-groups the days when it changes
+  // ★EVERY TIME HERE IS IN THE BUSINESS'S ZONE, OR NOT DRAWN: with no zone (unset, unreadable, still loading) the messages show without times and day groups, and the prompt / Retry below says why (never UTC, never India time, never the browser's)
+  const teamZoneState = useTeamTimeZone();
+  const teamZone = teamZoneState.kind === "zone" ? teamZoneState.zone : null;
   const days = useMemo(() => groupByDay(timeline, new Date(), teamZone), [timeline, teamZone]);
   // a bubble's key is its place in the whole conversation, not in its day, so a message arriving never re-keys the ones before it
   const lineKeys = useMemo(() => new Map((messages ?? []).map((m, i) => [m, i] as const)), [messages]);
@@ -799,6 +802,15 @@ export function ConversationsPane({
                 {threadState === "paused" && <WaitingForConnection what="messages" />}
                 {threadState === "error" && (
                   <ErrorState what="this conversation" reason="It did not load, so what you see is not the whole chat." onRetry={() => void threadQuery.refetch()} />
+                )}
+                {(teamZoneState.kind === "unset" || teamZoneState.kind === "none") && <PickZonePrompt />}
+                {teamZoneState.kind === "error" && (
+                  <div role="alert" data-slot="zone-error" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+                    <span>We could not read your business time zone, so times are not shown.</span>
+                    <button type="button" className="font-medium underline underline-offset-2" onClick={teamZoneState.retry}>
+                      Try again
+                    </button>
+                  </div>
                 )}
                 {days.map((g, gi) => (
                   <div key={g.key + gi} className="space-y-2">

@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { intervalSuffix } from "@/lib/billing-terms";
 import { fmtNum } from "@/lib/number-format";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * On-site payment overlay for native subscription checkout. The API's
  * /v1/billing/checkout returns a { gateway, embed, summary } payload; this
@@ -153,7 +154,7 @@ function SummaryLine({ summary }: { summary: CheckoutSummary }) {
           the trial's end (owner answer 1) or the plan held running out (D21). */}
       {summary.startsAt ? (
         <p className="mt-1 text-xs text-success-on-tint">
-          Nothing to pay until {new Date(summary.startsAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}{summary.startsAfter === "trial" ? ", when your free trial ends" : ", when your current plan ends"}.
+          Nothing to pay until {formatInBusinessZone(summary.startsAt, undefined, { day: "numeric", month: "short", year: "numeric" })}{summary.startsAfter === "trial" ? ", when your free trial ends" : ", when your current plan ends"}.
         </p>
       ) : null}
       <div className="text-muted-foreground mt-1 flex flex-wrap items-baseline justify-between gap-x-3 text-xs">

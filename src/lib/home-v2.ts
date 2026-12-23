@@ -8,6 +8,7 @@ import type { HomeTilesWire } from "@/lib/api/console-home";
 import { formatStoreMoney } from "@/lib/home-overview";
 import { fmtNum } from "@/lib/number-format";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -28,9 +29,9 @@ export function spanWords(ms: number): string {
 /** The weekday, and the time when it is within a week ("Thu, 9:00 am"). */
 function dayWord(at: Date, now: Date, locale?: string): string {
   const sameWeek = at.getTime() - now.getTime() < 7 * DAY;
-  const day = at.toLocaleDateString(locale, { weekday: "short" });
-  if (!sameWeek) return at.toLocaleDateString(locale, { day: "numeric", month: "short" });
-  return `${day}, ${at.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}`;
+  const day = formatInBusinessZone(at, locale, { weekday: "short" });
+  if (!sameWeek) return formatInBusinessZone(at, locale, { day: "numeric", month: "short" });
+  return `${day}, ${formatInBusinessZone(at, locale, { hour: "numeric", minute: "2-digit" })}`;
 }
 
 /**

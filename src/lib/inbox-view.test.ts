@@ -481,18 +481,19 @@ describe("the Console's conversation chips", () => {
 });
 
 describe("the team's time zone is the business's own (UTC when it has none, never India)", () => {
-  it("a UK business reads UK time, in winter and in summer; none set reads UTC", async () => {
+  it("a UK business reads UK time, in winter and in summer; none set (or an unreadable one) draws NO time, never UTC", async () => {
     const { setTeamTimeZone } = await import("@/lib/team-time-zone");
     try {
       setTeamTimeZone("Europe/London");
       expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("12:14 pm");
       expect(clockLabel("2026-06-17T12:14:00.000Z")).toBe("1:14 pm");
       setTeamTimeZone(undefined);
-      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("12:14 pm");
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("");
+      expect(dayLabel("2026-12-17T12:14:00.000Z", new Date("2026-12-17T13:00:00.000Z"))).toBe("");
       setTeamTimeZone("Not/AZone");
-      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("12:14 pm");
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("");
     } finally {
-      setTeamTimeZone(undefined);
+      setTeamTimeZone("UTC");
     }
   });
 });

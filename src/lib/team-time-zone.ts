@@ -7,6 +7,8 @@
 export const DEFAULT_TEAM_TIME_ZONE = "UTC";
 
 let zone = DEFAULT_TEAM_TIME_ZONE;
+/** ★Whether `zone` came from an ANSWER (the business's real zone), not from "not known yet" / "none": the placeholder is never a time anybody may be shown. */
+let known = false;
 /** Whose zone is held: a business switch drops it (the other business's zone is never carried over). */
 let heldFor: string | null = null;
 
@@ -23,7 +25,8 @@ export function isKnownZone(z: unknown): z is string {
 
 /** Set from the business's zone; an unknown or missing one is UTC (said by name on screen). */
 export function setTeamTimeZone(z: string | null | undefined): string {
-  zone = isKnownZone(z) ? z.trim() : DEFAULT_TEAM_TIME_ZONE;
+  known = isKnownZone(z);
+  zone = known ? (z as string).trim() : DEFAULT_TEAM_TIME_ZONE;
   return zone;
 }
 
@@ -45,7 +48,14 @@ export function holdTeamZoneFor(businessKey: string): void {
   if (heldFor !== businessKey) {
     heldFor = businessKey;
     zone = DEFAULT_TEAM_TIME_ZONE;
+    known = false;
   }
+}
+
+/** The business has no readable zone (unset, or the read failed): nothing is held, so no plain formatter draws a time. */
+export function forgetTeamTimeZone(): void {
+  known = false;
+  zone = DEFAULT_TEAM_TIME_ZONE;
 }
 
 /** "India time", "London time", "New York time": a zone said in a few words, so nobody has to convert. */
@@ -66,3 +76,9 @@ export function zoneLabel(z: string): string {
 }
 
 export const teamTimeZone = (): string => zone;
+
+/**
+ * ★THE ONLY ZONE A TIME MAY BE DRAWN IN: the business's real zone, or null while it is loading, unset or unreadable. The Inbox formatters default to this and draw NO time on null (never UTC, never India time, never the browser's: owner 2026-12-23);
+ * the screen says why (reading / pick-a-zone / Retry). `teamTimeZone()` above is the held placeholder, for code that must have a string and has already checked.
+ */
+export const knownTeamTimeZone = (): string | null => (known ? zone : null);

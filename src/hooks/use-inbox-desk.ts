@@ -45,9 +45,17 @@ export function useTeamClock(): { zone: string; ready: boolean; state: TeamClock
   return { zone: own ?? teamTimeZone(), ready: state === "ready", state, unset, source: q.data?.zoneSource ?? null, businessKey: business?._id ?? null, retry: () => void q.refetch() };
 }
 
-/** The zone every Inbox time is shown in (see `useTeamClock`). */
-export function useTeamTimeZone(): string {
-  return useTeamClock().zone;
+/**
+ * What a screen that DRAWS a time knows about the business's zone (see `useTeamClock`). ★A STATE, NEVER A PLACEHOLDER (owner 2026-12-23: no time in UTC, India or the browser's zone):
+ * "zone" carries the real zone; "loading" (read in flight) keeps the skeleton; "unset" draws the pick-a-zone prompt; "error" draws Retry; "none" is a screen with no business open (the prompt, as unset).
+ */
+export type TeamZoneState = { kind: "zone"; zone: string } | { kind: "loading" } | { kind: "unset" } | { kind: "none" } | { kind: "error"; retry: () => void };
+export function useTeamTimeZone(): TeamZoneState {
+  const c = useTeamClock();
+  if (c.state === "ready") return c.unset ? { kind: "unset" } : { kind: "zone", zone: c.zone };
+  if (c.state === "failed") return { kind: "error", retry: c.retry };
+  if (c.state === "no-business") return { kind: "none" };
+  return { kind: "loading" };
 }
 
 /** Teammates a conversation can be assigned to (editors and above), and who "me" is. */

@@ -42,6 +42,7 @@ import {
 } from "@/lib/whatsapp-people";
 import { useConversation } from "@/hooks/use-control-plane-conversation";
 import { useDayNow } from "@/hooks/use-day-now";
+import { useZoneProblem, ZoneProblem } from "@/providers/business-zone-provider";
 import { useMerchantContacts, useWhatsAppPeople } from "@/hooks/use-control-plane";
 import { PersonPicker } from "@/components/control-plane/person-picker";
 
@@ -96,6 +97,7 @@ export function ConversationThread({
 }) {
   const people = useWhatsAppPeople();
   const timeZone = useDisplayZone(people.data?.timeZone);
+  const zoneProblem = useZoneProblem();
   const contacts = useMerchantContacts();
 
   const [picked, setPicked] = useState<string | null>(null);
@@ -155,6 +157,17 @@ export function ConversationThread({
   }
 
   const contactsWaiting = contacts.isPending && contacts.fetchStatus === "fetching";
+  // ★NO ZONE: unset or unreadable says so (with the fix / Retry); the skeleton is only for the read in flight
+  if (!timeZone && !people.isLoading && zoneProblem) {
+    return (
+      <Card>
+        {header}
+        <CardContent>
+          <ZoneProblem />
+        </CardContent>
+      </Card>
+    );
+  }
   if (people.isLoading || !timeZone || (list.length === 0 && contactsWaiting)) {
     return (
       <Card>

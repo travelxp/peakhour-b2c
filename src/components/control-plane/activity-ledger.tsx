@@ -27,6 +27,7 @@ import {
 import { groupActivityByDay, rowTime } from "@/lib/whatsapp-people";
 import { useActivityLedger, useWhatsAppPeople } from "@/hooks/use-control-plane";
 import { useDayNow } from "@/hooks/use-day-now";
+import { useZoneProblem, ZoneProblem } from "@/providers/business-zone-provider";
 import { PersonPicker } from "@/components/control-plane/person-picker";
 
 /**
@@ -234,6 +235,7 @@ export function ActivityLedger({
   // "Now" moves when the business's day does, so a tab left open past midnight says Yesterday and Today correctly.
   const dayNow = useDayNow(displayTimeZone(people.data?.timeZone));
   const clock = useClientClock(dayNow, people.data?.timeZone);
+  const zoneProblem = useZoneProblem();
 
   const rows = ledger.data?.pages.flatMap((p) => p.rows) ?? [];
 
@@ -310,6 +312,19 @@ export function ActivityLedger({
           <Button variant="outline" size="sm" onClick={() => void ledger.refetch()} disabled={ledger.isFetching}>
             Try again
           </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  // ★A BUSINESS WITH NO ZONE (or one that could not be read) CANNOT DATE A ROW: say so and offer the fix / Retry, instead of a skeleton that never ends. The skeleton is only for the read in flight.
+  if (!clock && zoneProblem) {
+    return (
+      <Card>
+        {header}
+        <CardContent className="space-y-4">
+          {toolbar}
+          <ZoneProblem />
         </CardContent>
       </Card>
     );

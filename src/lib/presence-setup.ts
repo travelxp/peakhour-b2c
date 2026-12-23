@@ -1,3 +1,4 @@
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * The not-on-the-network-yet path of Presence, as data and words (pure: no React, no network). The api (`/v1/presence/setup`) decides what a network
  * offers and where the setup stands; this file only turns that answer into what a screen draws.
@@ -95,7 +96,7 @@ export const methodWords = (m: string): string => METHOD_WORDS[m] ?? METHOD_WORD
 export function dayLabel(iso: string | null | undefined, locale = "en-GB"): string | null {
   if (!iso) return null;
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(d);
+  return Number.isNaN(d.getTime()) ? null : formatInBusinessZone(d, locale, { day: "numeric", month: "short" });
 }
 
 /** "Sent 3 Dec. It usually arrives by 8 Dec." — only what is known. */
