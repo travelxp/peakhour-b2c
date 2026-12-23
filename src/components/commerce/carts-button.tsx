@@ -10,6 +10,7 @@ import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { useLocale } from "@/hooks/use-locale";
 import { sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
+import { BRAND_COLORS } from "@/components/brand/brand-colors";
 import { moneyMinor, type WaOverview } from "@/lib/wa-marketing";
 
 /**
@@ -87,8 +88,8 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
             <div className="flex justify-between gap-2"><span>Sample item ×2</span><span>{price(590000).trim()}</span></div>
             <div className="flex justify-between gap-2"><span>Another sample item</span><span>{price(64000).trim()}</span></div>
             <div className="rounded-lg bg-foreground p-2.5 text-center font-semibold text-background">Check out</div>
-            <div className="flex items-center justify-center gap-2 rounded-lg border-[1.5px] border-[#25d366] p-2 font-semibold">Get my cart on WhatsApp</div>
-            <p className="text-center text-[0.71875rem] leading-snug text-muted-foreground">{line}</p>
+            <div className="flex items-center justify-center gap-2 rounded-lg border-[1.5px] p-2 font-semibold" style={{ borderColor: BRAND_COLORS.whatsapp }}>Get my cart on WhatsApp</div>
+            <p className="text-center text-micro leading-snug text-muted-foreground">{line}</p>
           </div>
           <div className="flex flex-col gap-2 rounded-xl bg-muted p-3" aria-label="Sample WhatsApp conversation">
             <p className="max-w-[86%] self-end rounded-lg bg-card p-2 text-[0.8125rem]">{msg}</p>
