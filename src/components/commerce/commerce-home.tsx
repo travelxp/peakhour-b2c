@@ -30,7 +30,7 @@ import { useWaOverview } from "@/hooks/use-wa-marketing";
 import { agentLabel } from "@/lib/commerce-agents";
 import { statusMeta } from "@/lib/commerce-action-status";
 import { StatusPill } from "@/components/console/status-pill";
-import { codOnHoldRow, listingBand, needsYouHeader, stockSplitLine } from "@/lib/commerce-console";
+import { codOnHoldRow, listingBand, needsYouHeader, showSyncedPill, stockSplitLine } from "@/lib/commerce-console";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 
@@ -251,7 +251,6 @@ function StoresCard() {
   const sync = useSyncStatus(false);
   const failed = sync.data?.failedAt && (!sync.data.syncedAt || new Date(sync.data.failedAt) > new Date(sync.data.syncedAt)) ? sync.data : null;
   // "Synced": a full check has run and the last one did not fail (the card says what failed otherwise)
-  const syncedOk = !!sync.data?.syncedAt && !failed;
   const needs = catalog.data ? catalog.data.items.filter((i) => listingBand(i.health.qualityScore) === "needs_work").length : null;
   const capped = catalog.data ? catalog.data.total > catalog.data.items.length : false;
 
@@ -289,7 +288,7 @@ function StoresCard() {
           source={
             <span className="flex flex-wrap items-center gap-1.5">
               <span>{stockSplitLine(summary.data?.inventory, formatNumber) ?? "in your store catalogue"}</span>
-              {syncedOk && !!store && active.store?.merchantId === store.merchantId && <StatusPill tone="ok">Synced</StatusPill>}
+              {showSyncedPill(sync.data, store?.merchantId, active.store?.merchantId) && <StatusPill tone="ok">Synced</StatusPill>}
             </span>
           }
         />

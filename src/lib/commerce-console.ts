@@ -273,6 +273,15 @@ export function wasPriceLabel(item: { priceMinor: number | null; compareAtMinor?
 }
 
 /** "138 in stock · 4 sold out" for the Stores card's Products tile, from the api's split. Null when the api sent none (an older api): the tile keeps its plain source line, never a guessed split. */
+/**
+ * Whether the Products tile may say "Synced". The sync read is the ACTIVE store's, so another store's card never borrows it (owner review 2026-12-23): it needs a check that has run, no failure
+ * since, and the card to be the active store.
+ */
+export function showSyncedPill(sync: { syncedAt?: string | null; failedAt?: string | null } | undefined, cardMerchantId: string | undefined, activeMerchantId: string | undefined): boolean {
+  if (!sync?.syncedAt || !cardMerchantId || cardMerchantId !== activeMerchantId) return false;
+  return !(sync.failedAt && new Date(sync.failedAt) > new Date(sync.syncedAt));
+}
+
 export function stockSplitLine(inv: { inStock?: number; soldOut?: number } | undefined, formatNumber: (n: number) => string): string | null {
   if (!inv || typeof inv.inStock !== "number" || typeof inv.soldOut !== "number") return null;
   return `${formatNumber(inv.inStock)} in stock · ${formatNumber(inv.soldOut)} sold out`;

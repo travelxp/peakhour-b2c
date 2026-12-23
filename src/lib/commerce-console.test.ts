@@ -4,7 +4,7 @@ import {
   needsYouHeader,
   codOnHoldRow,
   wasPriceLabel,
-  stockSplitLine,
+  showSyncedPill, stockSplitLine,
   coverWords,
   filterProducts,
   filterPromos,
@@ -247,5 +247,22 @@ describe("stockSplitLine", () => {
     expect(stockSplitLine({ inStock: 10, soldOut: 0 }, n)).toBe("10 in stock · 0 sold out");
     expect(stockSplitLine({ inStock: 10 }, n)).toBeNull();
     expect(stockSplitLine(undefined, n)).toBeNull();
+  });
+});
+
+describe("showSyncedPill", () => {
+  const ok = { syncedAt: "2026-12-22T10:00:00Z" };
+  it("shows for the active store after a clean check", () => {
+    expect(showSyncedPill(ok, "m1", "m1")).toBe(true);
+  });
+  it("another store's card never borrows the active store's sync", () => {
+    expect(showSyncedPill(ok, "m2", "m1")).toBe(false);
+    expect(showSyncedPill(ok, "m1", undefined)).toBe(false);
+  });
+  it("hides when no check has run or the last check failed", () => {
+    expect(showSyncedPill({}, "m1", "m1")).toBe(false);
+    expect(showSyncedPill(undefined, "m1", "m1")).toBe(false);
+    expect(showSyncedPill({ ...ok, failedAt: "2026-12-22T11:00:00Z" }, "m1", "m1")).toBe(false);
+    expect(showSyncedPill({ ...ok, failedAt: "2026-12-22T09:00:00Z" }, "m1", "m1")).toBe(true);
   });
 });
