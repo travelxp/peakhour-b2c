@@ -23,9 +23,9 @@ beforeEach(() => sync.mockReset());
 type Detail = { channel: string; id: string; account?: string };
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
 /** Mounts the hook and exposes its latest value. */
-async function mount(detail: Detail, qc = new QueryClient()) {
+async function mount(detail: Detail, qc = new QueryClient(), opts: { busyRetryMs?: number } = {}) {
   const out: { current?: ReturnType<typeof useNativeSync> } = {};
-  function Probe() { const v = useNativeSync(detail as never); React.useEffect(() => { out.current = v; }); return null; }
+  function Probe() { const v = useNativeSync(detail as never, opts); React.useEffect(() => { out.current = v; }); return null; }
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -55,6 +55,19 @@ describe("useNativeSync", () => {
     expect(sync).toHaveBeenCalledTimes(2);
     expect(out.current!.failed).toBe(false);
   });
+  it("a busy answer is asked once more, and a second busy is a failed check", async () => {
+    sync.mockResolvedValueOnce({ outcome: "busy" }).mockResolvedValueOnce({ outcome: "unchanged" });
+    const ok = await mount({ channel: "meta", id: "1", account: "act_1" }, new QueryClient(), { busyRetryMs: 2 });
+    expect(sync).toHaveBeenCalledTimes(2);
+    expect(ok.out.current!.failed).toBe(false);
+    act(() => root?.unmount());
+    sync.mockReset();
+    sync.mockResolvedValue({ outcome: "busy" });
+    const still = await mount({ channel: "google", id: "2" }, new QueryClient(), { busyRetryMs: 2 });
+    await flush();
+    expect(sync).toHaveBeenCalledTimes(2);
+    expect(still.out.current!.failed).toBe(true);
+  });
   it("a channel whose values are not read from the channel is never asked", async () => {
     const { out } = await mount({ channel: "linkedin", id: "9" });
     expect(sync).not.toHaveBeenCalled();
@@ -63,6 +76,15 @@ describe("useNativeSync", () => {
 });
 
 // NOTE: a request that itself throws (m.isError) is not simulated here. Tried a rejected promise, an async throw, a sync throw and a timer reject: vitest reports the mock's error as an unhandled test error even though the hook handles it (failed was true). The unreadable outcome above covers the failed path.
+describe("one name for the app's manager on the Changes tab", () => {
+  it("the Changes row and the failed line both use SYNC_NAME (Facebook Ads Manager, never Meta Ads Manager)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/components/growth-campaign/campaign-edit-screen.tsx", "utf8");
+    expect(src).toContain("`Changed in ${SYNC_NAME[detail.channel] ?? manager}: ");
+    expect(src).not.toContain("Meta Ads Manager");
+  });
+});
+
 describe("SyncFailedLine", () => {
   it("names the app's manager, not 'Meta', and offers Retry", async () => {
     const retry = vi.fn();

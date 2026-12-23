@@ -603,10 +603,18 @@ export function SyncFailedLine({ channel, manager, onRetry }: { channel: string;
   return <p className="text-xs text-muted-foreground" data-slot="sync-failed" role="status">Couldn&rsquo;t check {SYNC_NAME[channel] ?? manager} for changes · <button type="button" className="underline" onClick={onRetry}>Retry</button></p>;
 }
 
-export function useNativeSync(detail: CampaignDetail) {
+/** ★A "busy" ANSWER IS NOT A CHECK (review round, 2026-12-23): the page opened while a save held the campaign, so nothing was read. Ask once more after a few seconds; still busy is said as a failed check. */
+export const BUSY_RETRY_MS = 3000;
+export function useNativeSync(detail: CampaignDetail, opts: { busyRetryMs?: number } = {}) {
   const qc = useQueryClient();
+  const busyRetryMs = opts.busyRetryMs ?? BUSY_RETRY_MS;
   const m = useMutation({
-    mutationFn: () => campaignEditApi.sync(detail.channel, detail.id, detail.account),
+    mutationFn: async () => {
+      const first = await campaignEditApi.sync(detail.channel, detail.id, detail.account);
+      if (first.outcome !== "busy") return first;
+      await new Promise((r) => setTimeout(r, busyRetryMs));
+      return campaignEditApi.sync(detail.channel, detail.id, detail.account);
+    },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["growth-campaign-changes", detail.channel, detail.id] }),
   });
   const fired = React.useRef("");
@@ -617,7 +625,7 @@ export function useNativeSync(detail: CampaignDetail) {
     fired.current = key;
     mutate();
   }, [key, detail.channel, mutate]);
-  const failed = SYNCED.has(detail.channel) && !m.isPending && (m.isError || (m.isSuccess && m.data?.outcome === "unreadable"));
+  const failed = SYNCED.has(detail.channel) && !m.isPending && (m.isError || (m.isSuccess && (m.data?.outcome === "unreadable" || m.data?.outcome === "busy")));
   return { failed, retry: () => m.mutate() };
 }
 
@@ -730,7 +738,7 @@ function ChangesTab({ syncFailed, onRetrySync, detail, money, manager, canUndo, 
             return (
             <li key={e.id} className="space-y-1 px-3 py-2.5 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <b>{e.source === "channel" ? `Changed in ${manager}: ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}` : e.kind === "undo" ? `${whoOf(e)} undid a change` : e.kind === "action" ? `${whoOf(e)} ${(e.changes[0]?.label ?? "made a change").replace(/^./, (ch) => ch.toLowerCase())}` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}${e.adSetId ? ` on ad set ${detail.adSets?.find((s) => s.id === e.adSetId)?.name ?? "(not listed here)"}` : ""}`}</b>
+                <b>{e.source === "channel" ? `Changed in ${SYNC_NAME[detail.channel] ?? manager}: ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}` : e.kind === "undo" ? `${whoOf(e)} undid a change` : e.kind === "action" ? `${whoOf(e)} ${(e.changes[0]?.label ?? "made a change").replace(/^./, (ch) => ch.toLowerCase())}` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}${e.adSetId ? ` on ad set ${detail.adSets?.find((s) => s.id === e.adSetId)?.name ?? "(not listed here)"}` : ""}`}</b>
                 <span className="text-micro text-muted-foreground">{when(e.at)}</span>
                 {e.changes.some((c) => c.unconfirmed) && <StatusPill tone="med">Not confirmed</StatusPill>}
                 {e.relearn && <StatusPill tone="learn">Restarts learning</StatusPill>}
