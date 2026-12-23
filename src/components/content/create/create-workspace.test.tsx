@@ -1909,4 +1909,37 @@ describe("★REPLOAD: a held draft that is not read yet holds every action (2026
     await settle();
     expect(box.s!.loading).toBe(false);
   });
+  // ★2026-12-23 REPLOAD gap: a draft with no saved time spun forever ("Loading Create"); legacy rows repaired by mongodb mig 8230
+  const noTime = (id: string) => ({ ...draft(id), create: { ...draft(id).create!, updatedAt: null } });
+
+  it("opening a draft whose read has no saved time shows the load error with Retry (never 'Loading Create'), and Retry with a good read shows the draft and Write goes through against that time", async () => {
+    h.get.mockResolvedValue(noTime("d9"));
+    await open("d9");
+    expect(box.s!.loadError?.message).toBe("This draft could not be opened. Try again.");
+    expect(box.s!.loading).toBe(false);
+    h.get.mockResolvedValue(draft("d9"));
+    await act(async () => box.s!.loadError!.retry());
+    await settle();
+    expect(box.s!.loadError).toBeNull();
+    expect(box.s!.loading).toBe(false);
+    await writeInto("d9");
+  });
+
+  it("pressing Write while that error shows makes no toast and no request (a draft taken by Continue, held with no time)", async () => {
+    await open(null);
+    await act(async () => box.s!.setText(TEXT));
+    await settle();
+    h.get.mockResolvedValue(noTime("d9"));
+    await act(async () => box.s!.adoptDraft("d9"));
+    await show("d9");
+    expect(box.s!.loadError).not.toBeNull();
+    h.toastInfo.mockClear();
+    h.toastError.mockClear();
+    await act(async () => { expect(await box.s!.write(["x"], tokens, "add")).toEqual([]); });
+    expect(h.toastInfo).not.toHaveBeenCalled();
+    expect(h.toastError).not.toHaveBeenCalled();
+    expect(h.repurpose).not.toHaveBeenCalled();
+    expect(h.save).not.toHaveBeenCalled();
+    expect(h.create).not.toHaveBeenCalled();
+  });
 });
