@@ -15,6 +15,8 @@ export interface SyncState {
   /** Shopify: an orders pass that failed and has not been answered by a later orders read. */
   ordersFailedAt?: string;
   ordersError?: string;
+  /** The metric syncs (post figures), per channel, each answered by its own last good read (api `integrations/metrics-sync-status.ts`). */
+  metrics?: Record<string, { lastOkAt?: string; lastFailedAt?: string; lastError?: string }>;
 }
 
 /**
@@ -35,6 +37,20 @@ export function syncWords(row: Pick<RowInput, "lastSyncAt" | "syncState">, forma
   if (s?.ordersFailedAt) parts.push(`${s.ordersOkAt ? `orders read ${formatSynced(s.ordersOkAt)} · ` : ""}orders: last try failed ${formatSynced(s.ordersFailedAt)}${s.ordersError ? ` (${s.ordersError})` : ""}`);
   else if (s?.ordersOkAt) parts.push(`orders read ${formatSynced(s.ordersOkAt)}`);
   return parts;
+}
+
+/**
+ * A3-18: what a channel page says beside its figures when the last try to read them failed. With a good read on record: "Your Instagram numbers have not updated since 12 Dec: <why>."
+ * With none: "Your Instagram numbers did not update on 20 Dec: <why>." (never "not read yet": nothing says they were never read). `formatSynced` dates in the BUSINESS's zone; a date it cannot
+ * format (empty) leaves its clause out. Null while the figures are fine or no read has been tried (the api sends a failure only while it is newer than that channel's last good read).
+ */
+export function metricsWords(state: SyncState | undefined, channel: string, name: string, formatSynced: (iso: string) => string): string | null {
+  const m = state?.metrics?.[channel];
+  if (!m?.lastFailedAt) return null;
+  const okDay = m.lastOkAt ? formatSynced(m.lastOkAt) : "";
+  const failedDay = formatSynced(m.lastFailedAt);
+  const lead = okDay ? `Your ${name} numbers have not updated since ${okDay}` : failedDay ? `Your ${name} numbers did not update on ${failedDay}` : `Your ${name} numbers did not update`;
+  return `${lead}${m.lastError ? `: ${m.lastError}` : ""}.`;
 }
 
 /** A day in the BUSINESS's time zone ("12 Dec"), never the person's or the browser's. Pure. */
