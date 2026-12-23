@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -121,6 +122,15 @@ function OfferCard({ offer, canDecide, codeWriting, timezone }: { offer: Running
         <Codes codes={offer.codes.codes} sentences={offer.codes.sentences} />
       ) : (
         !over && <p className="text-micro text-muted-foreground">{AUTOMATIC_NOTE}</p>
+      )}
+
+      {offer.state !== "failed" && offer.state !== "held" && offer.state !== "pending" && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* OF-5: results for every Running and Ended offer (a Scheduled one opens the same screen with no figures yet). Free to view. */}
+          <Button asChild size="sm" variant="outline">
+            <Link href={`/dashboard/commerce/offers/${encodeURIComponent(offer.campaignId)}`}>See results</Link>
+          </Button>
+        </div>
       )}
 
       {!over && (

@@ -11,6 +11,7 @@ import { scopeEpoch } from "@/lib/plan-stash";
 import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
 import { NOT_SET_UP_HEAD, composeFailure, consoleSentence, possiblySaved, savedRow } from "@/lib/api/commerce-offers-compose";
 import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
+import { offerResultsPath, type OfferResults } from "@/lib/api/offer-results";
 import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type IdeaCheck, type OfferReach, type OffersData, type WaitingOfferIdea } from "@/lib/api/commerce-offers";
 
 /**
@@ -352,5 +353,21 @@ export function useComposeAbandon() {
   const store = useActiveStore();
   return useMutation<unknown, Error, { sessionId: string }>({
     mutationFn: (input) => api.post(store.path(offerPaths.composeAbandon), input),
+  });
+}
+
+/**
+ * OF-5: one offer's results (`GET /v1/commerce/offers/:campaignId/results`), free to view. ★THE KEY NAMES THE ORG, THE BUSINESS AND THE STORE. A failed read is an error the screen shows with a retry (never
+ * zeros), and is not retried by itself; a 404 (another store's offer, or one that never reached the store) is an answer. Figures change as orders arrive, so a re-visit reads again after a minute.
+ */
+export function useOfferResults(campaignId: string) {
+  const store = useActiveStore();
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<OfferResults>({
+    queryKey: [OFFERS_KEY, org?._id ?? null, business?._id ?? null, store.merchantId ?? null, "results", campaignId],
+    queryFn: () => api.get<OfferResults>(store.path(offerResultsPath(campaignId))),
+    enabled: isAuthenticated && !!org?._id && !!business?._id && !!campaignId,
+    staleTime: 60_000,
+    retry: false,
   });
 }

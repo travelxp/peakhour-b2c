@@ -39,6 +39,8 @@ const SRC = join(__dirname, "..", "..", "..");
  * page.
  */
 export const DELEGATES: Record<string, string> = {
+  // Commerce › Offers › Offer results (OF-5): the screen opens the one shell and its PageHeader is the offer's name.
+  "commerce/offers/[campaignId]/page.tsx": "components/commerce/offer-results.tsx",
   // Growth v2: each screen opens the one shell and PageHead is its h1.
   "growth/page.tsx": "components/growth-v2/growth-home.tsx",
   "growth/campaigns/page.tsx": "components/growth-v2/campaigns-screen.tsx",
