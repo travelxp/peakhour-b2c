@@ -1,4 +1,4 @@
-import type { EngagerScore, EngagersResponse } from "@/lib/api/linkedin-content";
+import type { CompanyCitiesResponse, EngagerScore, EngagersResponse } from "@/lib/api/linkedin-content";
 
 /**
  * Leads › Companies paying attention (read only). The api ranks LinkedIn engagers by actor (`GET /v1/linkedin/content/engagers`); an
@@ -107,3 +107,32 @@ export function postCountsLine(p: { engagements: number; comments: number }): st
   const n = (c: number, one: string, many: string) => `${c} ${c === 1 ? one : many}`;
   return [n(p.engagements, "engagement", "engagements"), p.comments > 0 ? n(p.comments, "comment", "comments") : null].filter(Boolean).join(", ");
 }
+
+/** What is known of a company's city: a city, "none" (LinkedIn answered, the Page lists none), or "unread" (could not be read; never shown as "no city"). */
+export type CityOf = { state: "city"; city: string } | { state: "none" } | { state: "unread" };
+
+/** The city of one company, from the one cities read. While that read is pending or failed, every company is "unread". */
+export function cityOf(urn: string, data: CompanyCitiesResponse | undefined): CityOf {
+  const c = data?.cities.find((x) => x.actorUrn === urn);
+  if (!c || c.state === "unread") return { state: "unread" };
+  return c.city ? { state: "city", city: c.city } : { state: "none" };
+}
+
+/** One chip per city among the listed companies, biggest first then A to Z. Companies with no readable city add no chip. */
+export function cityChips(rows: readonly CompanyRow[], data: CompanyCitiesResponse | undefined): Array<{ key: string; city: string; count: number }> {
+  const n = new Map<string, { city: string; count: number }>();
+  for (const r of rows) {
+    const c = cityOf(r.id, data);
+    if (c.state !== "city") continue;
+    const key = cityKey(c.city);
+    const have = n.get(key);
+    n.set(key, { city: have?.city ?? c.city, count: (have?.count ?? 0) + 1 });
+  }
+  return [...n.entries()].map(([key, v]) => ({ key, ...v })).sort((a, b) => b.count - a.count || a.city.localeCompare(b.city));
+}
+
+/** "Kochi" and "kochi " are one city. */
+export const cityKey = (city: string): string => city.trim().toLowerCase();
+
+/** "11 engagements" / "1 engagement". */
+export const engagementsLine = (n: number): string => `${n} ${n === 1 ? "engagement" : "engagements"}`;
