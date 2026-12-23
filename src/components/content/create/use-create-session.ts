@@ -327,6 +327,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
 
   useEffect(() => {
     if (!zoneReady || !batchQuery.data || batchQuery.data.id === left || hydratedFor.current === batchQuery.data.id) return;
+    // ★2026-12-23 REPLOAD gap: a draft with no saved time spun forever; legacy rows repaired by mongodb mig 8230. A read with no time is NOT taken in: the load error with Retry shows, and the read that carries a time hydrates as any first read does.
+    if (batchQuery.data.create && !batchQuery.data.create.updatedAt && !loadedAt.current) return;
     // this page wrote the batch itself (the address only caught up): what is on screen is newer than the read
     const onScreen = !!orig && batchId === batchQuery.data.id;
     // ★A link to ANOTHER draft while one is on screen: the first draft's keys, sends and times are not the second's
@@ -544,6 +546,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const unconfirmed = useRef(new Map<string, string[]>());
   const pendingWritten = useRef<string[]>([]);
   const loadingRef = useRef(false);
+  const loadErrorRef = useRef(false);
   /** A held draft whose read has not been taken in yet needs a render of its own when it is taken (adopt and open are refs, the page shows "loading" from a render). */
   const [, bump] = useReducer((n: number) => n + 1, 0);
   /**
@@ -554,6 +557,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const heldUnloaded = () => !!batchRef.current && !loadedAt.current;
   function stillLoading(): boolean {
     if (!loadingRef.current && !heldUnloaded()) return false;
+    // the load error with Retry is on screen and says it: no second notice
+    if (loadErrorRef.current) return true;
     toast.info("This draft is still loading. Try again in a moment.");
     return true;
   }
@@ -659,6 +664,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
    */
   async function ensureBatch(address = true): Promise<string | null> {
     if (batchRef.current) return batchRef.current;
+    // The create answer always carries the inserted time (the api inserts `updatedAt: now`), so a made draft is never held without one; a null time only comes from a GET on a legacy row (mongodb mig 8230 repairs those).
     const o = live.current.orig;
     const t = live.current.text;
     if (!o || !t.trim()) return null;
@@ -1180,7 +1186,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   // the actions read this ref (their closures are older than the render that finished loading)
   loadingRef.current = loadingNow;
   const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, title: latest.data.draft.title, updatedAt: latest.data.draft.updatedAt } : null;
-  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && hydratedFor.current !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : null;
+  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && hydratedFor.current !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : batchParam && left !== batchParam && madeHere !== batchParam && batchQuery.data?.create && !batchQuery.data.create.updatedAt && !loadedAt.current ? { message: "This draft could not be opened. Try again.", retry: () => void batchQuery.refetch() } : null;
+  loadErrorRef.current = !!loadError;
 
   return {
     text,
