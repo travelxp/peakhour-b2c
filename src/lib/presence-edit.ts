@@ -745,30 +745,38 @@ export function standSteps(
   const prepared: StandStep = { title: preparerWords(c.preparedBy) ?? "Prepared", note: real(c.createdAt) ? when(c.createdAt) : null, pill: "Done" };
   const approvedAt = c.approvedBy && real(c.approvedBy.at) ? c.approvedBy.at : null;
   const wentOut = real(c.submittedAt);
-  const refused = wentOut && (c.reason?.code === "network_rejected" || c.notSent === "network_rejected");
+  // ★REFUSED COUNTS AS HAVING REACHED THE NETWORK even when the api gave no send time: the network's own refusal is the proof it was sent.
+  const refused = c.reason?.code === "network_rejected" || c.notSent === "network_rejected";
   const failedAfterSend = wentOut && !refused && (c.status === "failed" || c.notSent === "failed");
-  const sent = wentOut || group === "with_network" || group === "live" || group === "network_changed";
+  const sent = wentOut || refused || group === "with_network" || group === "live" || group === "network_changed";
+  // ★APPROVED IS DONE, WHATEVER HAPPENED AFTER. "Not sent" is only for a change nobody approved (declined, expired, never decided).
   const approval: StandStep =
     group === "needs_you"
       ? { title: "Your approval", note: null, pill: "Waiting on you" }
-      : sent
+      : c.approvedBy
         ? { title: "Your approval", note: approvedAt ? when(approvedAt) : null, pill: "Done" }
-        : { title: "Your approval", note: null, pill: "Not sent" };
+        : sent
+          ? { title: "Your approval", note: null, pill: "Done" }
+          : { title: "Your approval", note: null, pill: "Not sent" };
   const googleDone = group === "live" || group === "network_changed";
+  const stillWithNetwork = group === "with_network";
   const reasonNote = c.reason?.message?.trim() || null;
   const withNetwork: StandStep = refused
     ? { title: `Refused by ${label}`, note: reasonNote, pill: "Refused" }
     : failedAfterSend
       ? { title: `Failed with ${label}`, note: reasonNote, pill: "Failed" }
-      : {
-          title: `With ${label}`,
-          note: `${label} checks some changes before it shows them`,
-          pill: googleDone ? "Done" : group === "with_network" ? `With ${label}` : group === "needs_you" ? "After approval" : "Not sent",
-        };
+      : wentOut && !googleDone && !stillWithNetwork
+        ? // sent, then the change ended some other way (replaced, expired, blocked after the send): the network stop was reached
+          { title: `Sent to ${label}`, note: when(c.submittedAt as string), pill: "Done" }
+        : {
+            title: `With ${label}`,
+            note: `${label} checks some changes before it shows them`,
+            pill: googleDone ? "Done" : stillWithNetwork ? `With ${label}` : group === "needs_you" ? "After approval" : "Not sent",
+          };
   const live: StandStep = {
     title: `Live on ${label}`,
     note: "Then we compare calls and directions before and after",
-    pill: googleDone ? "Done" : refused || failedAfterSend ? "Not live" : group === "with_network" || group === "needs_you" ? `After ${label}` : "Not sent",
+    pill: googleDone ? "Done" : refused || failedAfterSend || (wentOut && !stillWithNetwork) ? "Not live" : stillWithNetwork || group === "needs_you" ? `After ${label}` : "Not sent",
   };
   return [prepared, approval, withNetwork, live];
 }

@@ -24,6 +24,9 @@ const { VerifiedNumbers } = await import("./verified-numbers");
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  // ★the clock is pinned: "code sent" names a date when the send was not today, so a real clock would make these tests depend on the day they run
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-02T06:00:00.000Z"));
   h.resend.mutateAsync.mockClear();
   h.toast.success.mockClear();
   container = document.createElement("div");
@@ -31,25 +34,26 @@ beforeEach(() => {
   root = createRoot(container);
 });
 afterEach(() => {
+  vi.useRealTimers();
   act(() => root.unmount());
   container.remove();
 });
 
 const member = { userId: "u2", email: "meera@x.test", name: "Meera", role: "editor", lastLoginAt: null, isOwner: false };
-const pending = { id: "c1", waId: "919876543210", userId: "u2", status: "pending", verifiedAt: null, revokedAt: null, locale: null, register: null, quietHours: null, codeExpiresAt: new Date(Date.now() + 5 * 60_000).toISOString(), codeSentAt: "2026-12-02T04:32:00.000Z" };
+const pending = { id: "c1", waId: "919876543210", userId: "u2", status: "pending", verifiedAt: null, revokedAt: null, locale: null, register: null, quietHours: null, codeExpiresAt: "2026-12-02T06:05:00.000Z", codeSentAt: "2026-12-02T04:32:00.000Z" };
 const mount = (isAdmin: boolean, contacts = [pending]) =>
   act(() => root.render(<VerifiedNumbers contacts={contacts as never} members={[member] as never} isAdmin={isAdmin} currentUserId="u1" />));
 const sendAgain = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Send again");
 
 describe("a number waiting for its code", () => {
-  it("says when the code was sent, in the business zone, with the date when it was not today there", () => {
+  it("says when the code was sent, in the business zone: the time alone when it went out today there", () => {
     mount(true);
-    expect(container.textContent).toContain("code sent Dec 2, 10:02 am");
+    expect(container.textContent).toContain("code sent 10:02 am");
     expect(container.textContent).toContain("Waiting for code");
   });
-  it("a code sent a minute ago is a time alone, no date", () => {
-    mount(true, [{ ...pending, codeSentAt: new Date(Date.now() - 60_000).toISOString() } as never]);
-    expect(container.textContent).toMatch(/code sent \d{1,2}:\d{2} (am|pm)/);
+  it("a code sent on an earlier day there says the date first", () => {
+    mount(true, [{ ...pending, codeSentAt: "2026-12-01T04:32:00.000Z" } as never]);
+    expect(container.textContent).toContain("code sent Dec 1, 10:02 am");
   });
   it("Send again waits per number: one number's code going out does not grey out another's button", async () => {
     let release: () => void = () => undefined;

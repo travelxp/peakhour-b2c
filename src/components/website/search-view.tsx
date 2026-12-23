@@ -23,6 +23,7 @@ import { describeActionPage, stripUnsafeText } from "@/lib/search-action-page";
 import { BreakdownTable } from "@/components/console/breakdown-table";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { chooseGscSiteBody, SEARCH_WINDOWS, searchWindow, snapApiWindow, syncedWords } from "@/lib/website-console";
+import { useAuth } from "@/providers/auth-provider";
 import { useSetAskEntityIds } from "@/providers/ask-context-provider";
 
 interface ConnectionStatus {
@@ -90,7 +91,7 @@ function HealthLink({ url, title }: { url: string; title?: string }) {
   return <a href={page.href} target="_blank" rel="noopener noreferrer" className="truncate font-mono text-xs underline" title={page.href}>{text}</a>;
 }
 
-function ActionRow({ n, a, property, onDone, donePending }: { n: number; a: SearchAction; property?: string; onDone: () => void; donePending: boolean }) {
+function ActionRow({ n, a, property, onDone, donePending, canMark }: { n: number; a: SearchAction; property?: string; onDone: (() => void) | null; donePending: boolean; canMark: boolean }) {
   const page = describeActionPage(a.url, property);
   const { formatNumber } = useLocale();
   return (
@@ -121,7 +122,7 @@ function ActionRow({ n, a, property, onDone, donePending }: { n: number; a: Sear
           <Link href="/dashboard/website/pages">Write in Web pages<ActionCostShort action="webPages" prefix=" · " /> each</Link>
         </Button>
       ) : null}
-      <Button size="sm" variant="outline" onClick={onDone} disabled={donePending} aria-label={`Mark done: ${a.headline}`}>Done</Button>
+      {canMark && onDone ? <Button size="sm" variant="outline" onClick={onDone} disabled={donePending} aria-label={`Mark done: ${a.headline}`}>Done</Button> : null}
     </li>
   );
 }
@@ -203,6 +204,9 @@ export function SearchView() {
     onError: (e: Error) => toast.error(e.message ?? "Could not save that. Try again."),
   });
   const [showDone, setShowDone] = useState(false);
+  // a viewer reads: the api refuses a viewer's writes (viewerReadOnly), so the buttons are not drawn for one
+  const { orgs, org } = useAuth();
+  const canMark = (orgs.find((o) => o._id === org?._id)?.role || "viewer") !== "viewer";
   const doneListQ = useQuery({
     queryKey: ["search-insights-done", property ?? "default"],
     queryFn: () => api.get<{ items: Array<{ query: string; headline: string; doneAt: string }> }>(`/v1/content/search-insights/done${property ? `?siteUrl=${encodeURIComponent(property)}` : ""}`),
@@ -294,7 +298,7 @@ export function SearchView() {
           {data.actions.length === 0 ? (
             <p className="text-sm text-muted-foreground">No actions right now. Once your pages gather enough search impressions, the highest-impact things to do appear here.</p>
           ) : (
-            <ul className="flex flex-col divide-y">{data.actions.map((a, i) => <ActionRow key={`${a.query}-${i}`} n={i + 1} a={a} property={data.siteUrl ?? property} donePending={doneMut.isPending} onDone={() => doneMut.mutate({ query: a.query, siteUrl: data.siteUrl ?? property })} />)}</ul>
+            <ul className="flex flex-col divide-y">{data.actions.map((a, i) => <ActionRow key={`${a.query}-${i}`} n={i + 1} a={a} property={data.siteUrl ?? property} canMark={canMark} donePending={doneMut.isPending && doneMut.variables?.query === a.query && !doneMut.variables?.undo} onDone={() => doneMut.mutate({ query: a.query, siteUrl: data.siteUrl ?? property })} />)}</ul>
           )}
           {data.doneCount === null ? (
             <p className="text-sm text-muted-foreground">Couldn&apos;t read what you marked done, so every suggestion is listed. <button type="button" className="underline" onClick={() => void insightsQ.refetch()}>Try again</button></p>
@@ -309,7 +313,7 @@ export function SearchView() {
                     {doneListQ.data.items.map((i) => (
                       <li key={i.query} className="flex items-center justify-between gap-3 py-1.5">
                         <span className="min-w-0 break-words">{i.headline || i.query}</span>
-                        <Button size="sm" variant="outline" disabled={doneMut.isPending} onClick={() => doneMut.mutate({ query: i.query, siteUrl: data.siteUrl ?? property, undo: true })}>Put back</Button>
+                        {canMark ? <Button size="sm" variant="outline" disabled={doneMut.isPending && doneMut.variables?.query === i.query} onClick={() => doneMut.mutate({ query: i.query, siteUrl: data.siteUrl ?? property, undo: true })}>Put back</Button> : null}
                       </li>
                     ))}
                   </ul>

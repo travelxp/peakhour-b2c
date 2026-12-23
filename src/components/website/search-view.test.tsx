@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 vi.mock("sonner", () => ({ toast: { success: () => undefined, error: () => undefined } }));
 vi.mock("@/lib/api", () => ({ api: { get: async () => { throw new Error("no network in this test"); }, put: async () => undefined, post: async () => undefined } }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace: () => undefined }), usePathname: () => "/dashboard/website/search" }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1", name: "Shop" } }), useOptionalAuth: () => ({ business: { _id: "b1", name: "Shop" } }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1", name: "Shop" }, org: { _id: "o1" }, orgs: [{ _id: "o1", role: "editor" }] }), useOptionalAuth: () => ({ business: { _id: "b1", name: "Shop" } }) }));
 vi.mock("@/providers/ask-context-provider", () => ({ useSetAskEntityIds: () => undefined }));
 
 const { SearchView } = await import("@/components/website/search-view");

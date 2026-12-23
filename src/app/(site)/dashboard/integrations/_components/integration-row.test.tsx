@@ -65,6 +65,14 @@ describe("the X row", () => {
     mount(mk({ connected: true, status: "active", account: { externalId: "1", name: "x" } }));
     expect(container.querySelector('[data-testid="x-row-price"]')).toBeNull();
   });
+  it("a connected X row that needs the account connected again shows no price (it cannot post)", () => {
+    for (const status of ["needs_reauth", "expired", "error"]) {
+      mount(mk({ provider: "x", name: "X", connected: true, status, account: { externalId: "1", name: "x" } }));
+      expect(container.querySelector('[data-testid="x-row-price"]')).toBeNull();
+      act(() => root.unmount());
+      root = createRoot(container);
+    }
+  });
 });
 
 describe("a row that is not connected", () => {
