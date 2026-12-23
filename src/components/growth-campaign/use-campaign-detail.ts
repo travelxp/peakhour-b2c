@@ -56,7 +56,11 @@ export interface CampaignDetail {
   /** The channel's own currency, or undefined when it did not report one (amounts then show without a symbol). */
   currency?: string;
   current: CampaignCurrent;
+  /** When the channel says the campaign last changed (Meta's updated_time), so the header shows a logged day only when no later change is possible. Channels that report none leave it out. */
+  modifiedAt?: string;
   spent?: number;
+  /** LinkedIn's spend has never been read (its performance never synced): the page says so, never "₹0 spent". */
+  spendUnread?: boolean;
   /** Instagram and Facebook: every ad set of the campaign. Its ads are read by the Ads tab, per ad set, when opened. */
   adSets?: MetaAdSetRow[];
   /** Instagram and Facebook: the campaign has no budget of its own; its ad sets do, and a budget change is made on the ad set. */
@@ -65,7 +69,7 @@ export interface CampaignDetail {
   adSetsMore?: boolean;
   /** The ad account's time zone (Meta reads dates in it). */
   timezone?: string;
-  ads: Array<{ id: string; name: string; status: string; effectiveStatus?: string; outside?: true; reviewFeedback?: string[]; /** The channel reported no status for this ad (never the campaign's own status in its place). */ statusUnknown?: true }>;
+  ads: Array<{ id: string; name: string; /** The channel gave this ad no name (`name` is a stand-in): never shown as the ad's name. */ unnamed?: true; status: string; effectiveStatus?: string; outside?: true; reviewFeedback?: string[]; /** The channel reported no status for this ad (never the campaign's own status in its place). */ statusUnknown?: true }>;
   /** False when this page did not ask the channel for its ads: an empty list then means "not listed here", never "no ads". */
   adsListed?: boolean;
   /** The channel has more ads than this page lists (TikTok lists the first 100). */
@@ -80,11 +84,36 @@ export type CampaignDetailState =
   | { kind: "missing" }
   | { kind: "ready"; detail: CampaignDetail; refetch: () => void };
 
+/**
+ * A time as Meta sends it ("2026-12-03T10:00:00+0000": the offset has no colon, which Safari's Date refuses) as a full ISO time, or undefined when it is not a time. The header compares it as a moment.
+ */
+export function metaTimeIso(raw: string | undefined | null): string | undefined {
+  if (!raw) return undefined;
+  const fixed = raw.replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
+  // Only the form every browser parses (an offset with a colon, or Z): Node accepts more than Safari does, so the check is on the text, not on what Date tolerates here.
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(fixed)) return undefined;
+  const t = new Date(fixed).getTime();
+  return Number.isNaN(t) ? undefined : new Date(t).toISOString();
+}
+
 const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : undefined);
 
 const positive = (v: string | undefined) => (typeof v === "string" && /^\d+$/.test(v) && Number(v) > 0 ? v : undefined);
 export const metaAdRows = (ads: Awaited<ReturnType<typeof metaAdsApi.listAds>>["ads"]): CampaignDetail["ads"] =>
-  ads.map((a) => ({ id: a.id, name: a.name, status: a.status.toLowerCase(), ...(a.effectiveStatus ? { effectiveStatus: a.effectiveStatus } : {}), ...(a.reviewFeedback?.length ? { reviewFeedback: a.reviewFeedback } : {}), ...(a.onRecord === false ? { outside: true as const } : {}) }));
+  ads.map((a) => ({ id: a.id, name: a.name?.trim() ? a.name : "Ad", ...(a.name?.trim() ? {} : { unnamed: true as const }), status: a.status.toLowerCase(), ...(a.effectiveStatus ? { effectiveStatus: a.effectiveStatus } : {}), ...(a.reviewFeedback?.length ? { reviewFeedback: a.reviewFeedback } : {}), ...(a.onRecord === false ? { outside: true as const } : {}) }));
+
+/** The earliest start among the ad sets (the campaign's own start when Meta sends none): the page never takes the first ad set's start for the campaign's. */
+function earliestStart(sets: Array<{ startTime?: string }>): string | undefined {
+  const at = sets.map((s) => ({ raw: s.startTime, ms: Date.parse(metaTimeIso(s.startTime) ?? "") })).filter((t): t is { raw: string; ms: number } => Boolean(t.raw) && !Number.isNaN(t.ms)).sort((a, b) => a.ms - b.ms);
+  return at[0]?.raw;
+}
+
+/** The campaign's end when it has none of its own: the latest ad set end, but only when EVERY ad set ends (one with no end runs on, so the campaign has none). */
+function latestEnd(sets: Array<{ endTime?: string }>): string | undefined {
+  if (sets.length === 0 || sets.some((s) => !s.endTime)) return undefined;
+  const at = sets.map((s) => ({ raw: s.endTime as string, ms: Date.parse(metaTimeIso(s.endTime) ?? "") })).filter((t) => !Number.isNaN(t.ms)).sort((a, b) => b.ms - a.ms);
+  return at[0]?.raw;
+}
 
 export async function loadMeta(id: string, account: string | undefined): Promise<CampaignDetail | null> {
   const accounts = await metaAdsApi.listAdAccounts();
@@ -115,9 +144,10 @@ export async function loadMeta(id: string, account: string | undefined): Promise
     };
   });
   return {
-    channel: "meta", id, account: acct, adSetId: adSet?.id, adSets: adSetRows, ...(budgetOnAdSets ? { budgetOnAdSets: true as const } : {}), ...(adSetsTruncated ? { adSetsMore: true } : {}), ...(adAccount?.timezone ? { timezone: adAccount.timezone } : {}), name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency,
+    channel: "meta", id, account: acct, adSetId: adSet?.id, adSets: adSetRows, ...(budgetOnAdSets ? { budgetOnAdSets: true as const } : {}), ...(adSetsTruncated ? { adSetsMore: true } : {}), ...(adAccount?.timezone ? { timezone: adAccount.timezone } : {}), name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency, ...(metaTimeIso(c.updatedTime) ? { modifiedAt: metaTimeIso(c.updatedTime) } : {}),
     current: {
-      name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(adSet?.startTime ?? c.startTime), endDate: day(adSet?.endTime ?? c.stopTime) ?? null,
+      name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, // ★A TRUNCATED AD SET LIST IS NOT ALL OF THEM (CAMPDET round 13): the earliest start and the latest end of some ad sets are not the campaign's, so with more ad sets than were read only the campaign's own start and stop are used.
+      startDate: day(c.startTime || (adSetsTruncated ? undefined : earliestStart(adSets))), endDate: day(c.stopTime || (adSetsTruncated ? undefined : latestEnd(adSets))) ?? null,
       countries: geo, ageMin: adSet?.targeting?.age_min as number | undefined, ageMax: adSet?.targeting?.age_max as number | undefined,
     },
     ads: [],
@@ -146,7 +176,11 @@ export async function loadGoogle(id: string): Promise<CampaignDetail | null> {
       ...(b?.managed && (b.strategy === "MAXIMIZE_CONVERSIONS" || b.strategy === "TARGET_CPA" || b.strategy === "TARGET_ROAS") ? { bidding: { strategy: b.strategy, form: b.form, ...(b.target !== undefined ? { target: b.target } : {}) } } : {}),
     },
     spent: c.budget?.spent,
-    ads: (groups?.ads ?? []).map((a) => ({ id: a.id, name: a.headlines[0] ?? "Ad", status: a.status.toLowerCase() })),
+    ads: (groups?.ads ?? []).map((a) => {
+      // The first headline is the ad's name; an ad with none is "Ad" for the list and never named that in the Changes tab.
+      const headline = a.headlines[0]?.trim();
+      return { id: a.id, name: headline || "Ad", ...(headline ? {} : { unnamed: true as const }), status: a.status.toLowerCase() };
+    }),
   };
 }
 
@@ -163,7 +197,10 @@ export async function loadLinkedIn(id: string): Promise<CampaignDetail | null> {
       ...(bidMode ? { bidding: { mode: bidMode, ...(c.linkedinBuild?.bidAmount !== undefined ? { amount: c.linkedinBuild.bidAmount } : {}) } } : {}),
     },
     // LinkedIn's list of ads is the creative ids the campaign holds; it reports no status of each one, and the campaign's own status is not an ad's.
-    spent: c.budget?.spent, ads: (c.linkedCreativeUrns ?? []).map((u) => ({ id: u, name: "Ad", status: "unknown", statusUnknown: true as const })),
+    // The spend the api judged on (`performance.spend`); `budget.spent` is not reliably maintained for LinkedIn.
+    // ★NEVER SYNCED IS NOT ZERO (2026-12-22, owner decision, review round 13): with no performance, or none with a `lastUpdated`, nothing was read, so no figure is shown and the page says "spend not read yet".
+    // Synced and reporting a figure: that figure. Synced with none (spend undefined), or never synced: not read, never the budget's `spent` and never zero.
+    ...(c.performance?.lastUpdated && c.performance.spend !== undefined ? { spent: c.performance.spend } : { spendUnread: true as const }), ads: (c.linkedCreativeUrns ?? []).map((u) => ({ id: u, name: "Ad", unnamed: true as const, status: "unknown", statusUnknown: true as const })),
   };
 }
 
@@ -200,6 +237,13 @@ export async function loadXAds(account: string, campaignId: string): Promise<Cam
   }
 }
 
+/** TikTok's ads as the page holds them: an ad TikTok gave no name (`named` false, `name` the "Ad" stand-in) is `unnamed`, so the Changes tab never shows "Ad: Ad". */
+export const tiktokAdRows = (listed: Array<{ id: string; name: string; named?: boolean; status?: string }>): CampaignDetail["ads"] =>
+  listed.map((a) => {
+    const base = { id: a.id, name: a.name, ...(a.named === false ? { unnamed: true as const } : {}) };
+    return a.status ? { ...base, status: a.status === "enable" ? "active" : a.status === "disable" ? "paused" : a.status } : { ...base, status: "unknown", statusUnknown: true as const };
+  });
+
 export async function loadTikTok(id: string): Promise<CampaignDetail | null> {
   const c = await tiktokAdsApi.getCampaign(id);
   // TikTok lists its ads through the api; a failed read says "not listed here", never "no ads".
@@ -210,7 +254,7 @@ export async function loadTikTok(id: string): Promise<CampaignDetail | null> {
     // The campaign's lifetime figure is shown only when the campaign has one; a daily-only campaign edits its daily budget.
     current: { name: c.name, dailyBudget: c.budget.daily, lifetimeBudget: c.budget.total, startDate: day(c.schedule.startsAt), endDate: day(c.schedule.endsAt) ?? null },
     spent: c.budget.spent,
-    ads: (listed ?? []).map((a) => (a.status ? { id: a.id, name: a.name, status: a.status === "enable" ? "active" : a.status === "disable" ? "paused" : a.status } : { id: a.id, name: a.name, status: "unknown", statusUnknown: true as const })),
+    ads: tiktokAdRows(listed ?? []),
     adsListed: listed !== null,
     adsMore: listedRes?.more === true ? true : undefined,
     stats: c.stats,

@@ -31,9 +31,11 @@ const adSet = (over: Record<string, unknown> = {}) => ({ id: "111", name: "Hampe
 const detail = (sets: unknown[], over: Record<string, unknown> = {}) => ({ channel: "meta", id: "C1", account: "act_1", currency: "INR", timezone: "Asia/Kolkata", name: "c", status: "active", current: {}, ads: [], adSets: sets, ...over }) as never;
 
 let root: Root | undefined;
+let qcRef: QueryClient | undefined;
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 async function mount(d: unknown, canSpend: boolean | undefined = true) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qcRef = qc;
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -77,6 +79,13 @@ describe("ad sets", () => {
     expect(document.body.textContent).toContain("Switch on Hampers IN?");
     await act(async () => { button(/^Switch on$/)!.click(); });
     expect(h.setStatus).toHaveBeenLastCalledWith("adSet", "222", "ACTIVE");
+  });
+  it("★pausing an ad set refreshes the campaign's Changes list too", async () => {
+    await mount(detail([adSet()]));
+    const spy = vi.spyOn(qcRef!, "invalidateQueries");
+    await act(async () => { button(/^Pause ad set Hampers UK/)!.click(); });
+    await flush();
+    expect(spy.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey[0])).toContain("growth-campaign-changes");
   });
   it("★a viewer cannot pause or switch on; an ad set made outside Peakhour has no controls and says where to change it", async () => {
     h.canPause = false;
