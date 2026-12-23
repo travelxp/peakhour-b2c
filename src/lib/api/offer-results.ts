@@ -12,11 +12,19 @@ export const offerResultsPath = (campaignId: string): string => `/v1/commerce/of
 
 export type OfferResultsState = "live" | "scheduled" | "waiting_measure" | "measured" | "unmeasurable";
 
+/** The tiles: the orders and sales that USED this offer (the Running cards' definition). No comparison here: see `OwnProductsCompare`. */
 export interface OfferResultsFigures {
-  orders: { value: number | null; before: number | null; changePct: number | null };
-  sales: { valueMinor: number | null; beforeMinor: number | null; changePct: number | null };
+  orders: { value: number | null };
+  sales: { valueMinor: number | null };
   discount: { valueMinor: number | null; spendLimitMinor: number | null; usedPct: number | null };
-  profit: { valueMinor: number | null; beforeMinor: number | null; changePct: number | null; unknownReason: string | null; feesIncluded: boolean };
+  profit: { valueMinor: number | null; unknownReason: string | null; feesIncluded: boolean };
+}
+
+/** Your products' orders, now vs before: ALL orders holding the offer's own products, in the offer's window against the window of the same length right before it. One definition on both sides. */
+export interface OwnProductsCompare {
+  orders: { now: number; before: number; changePct: number | null };
+  sales: { nowMinor: number | null; beforeMinor: number | null; changePct: number | null };
+  profit: { nowMinor: number | null; beforeMinor: number | null; changePct: number | null };
 }
 
 export interface OfferResultsDay {
@@ -53,9 +61,12 @@ export interface OfferResults {
   figures: OfferResultsFigures | null;
   paymentFeeSettable: boolean;
   costMissing: { missing: number; total: number } | null;
-  overlapOrders: number;
+  /** Null when it could not be counted (too many orders to read). */
+  overlapOrders: number | null;
+  /** Your products' orders, now vs before. Null when not available (see compareUnavailable). */
+  compare: OwnProductsCompare | null;
   before: { from: string; to: string; firstDay: string; lastDay: string; days: number; shortHistoryDays: number | null } | null;
-  beforeUnavailable: "too_many_orders" | "no_products" | null;
+  compareUnavailable: "too_many_orders" | "no_products" | null;
   days: OfferResultsDay[];
   daysSoFar: number;
   measured: { measuredAt: string | null; currency: string; orders: number; revenueMinor: number; discountMinor: number | null; pendingOrders: number; partiallyRefundedOrders: number } | null;
@@ -123,23 +134,23 @@ export function productsWords(r: Pick<OfferResults, "products">): string {
   return names.length <= 2 ? names.join(" and ") : `${names[0]} and ${fmtNum(names.length - 1)} more`;
 }
 
-export interface DeltaWords {
-  value: string;
-  tone: "good" | "bad" | "flat";
+/** "+121%", "-15%", "no change": the api's own whole percent, signed. Nothing when before is 0 or not known. */
+export function pctWords(changePct: number | null): string | null {
+  if (changePct === null) return null;
+  if (changePct === 0) return "no change";
+  return `${changePct > 0 ? "+" : "-"}${fmtNum(Math.abs(changePct))}%`;
 }
 
-/** The change against before: the api's own whole percent. No percentage when before is 0 or not known. */
-export function deltaWords(changePct: number | null): DeltaWords | undefined {
-  if (changePct === null) return undefined;
-  if (changePct === 0) return { value: "no change", tone: "flat" };
-  return { value: `${fmtNum(Math.abs(changePct))}%`, tone: changePct > 0 ? "good" : "bad" };
-}
-
-/** The before line under a tile: `figure` is the before figure already worded ("14 orders", "₹2,300"), or null when it is not known; a before of nothing says so ("none in the 4 days before"). */
-export function beforeNote(before: number | null, days: number, figure: string | null): string {
-  if (before === null || figure === null) return "before: not known";
-  if (before === 0) return `none in the ${days === 1 ? "day" : `${fmtNum(days)} days`} before`;
-  return `${figure} before`;
+/**
+ * The line under a tile for the comparison, always saying WHICH orders it is about: "Orders of these products: 31 · 14 the same days before (+121%)". `now` and `before` are the figures already worded
+ * ("31", "₹2,300"), or null when not known; `beforeNone` is a real nothing before ("none the same days before"); `kind` is "Orders", "Sales" or "Profit".
+ */
+export function compareNote(kind: "Orders" | "Sales" | "Profit", now: string | null, before: string | null, beforeNone: boolean, changePct: number | null): string {
+  const head = `${kind} of these products: ${now ?? "not known"}`;
+  if (beforeNone) return `${head} · none the same days before`;
+  if (before === null) return `${head} · not known the same days before`;
+  const pct = pctWords(changePct);
+  return `${head} · ${before} the same days before${pct ? ` (${pct})` : ""}`;
 }
 
 /** Why the profit is not known, in words (the Running card's own sentences, one definition). */
@@ -160,22 +171,25 @@ export function costMissingWords(c: NonNullable<OfferResults["costMissing"]>): s
 }
 
 /** The sentence under the Results heading: when it was read, what it is compared with. */
+/** Said when the daily view and the comparison cannot be stated (too many orders to read one by one). */
+export const DAILY_NOT_AVAILABLE = "There are too many orders to compare here, so the daily view is not available.";
+
 export function comparedWords(r: OfferResults, locale?: string): string {
   const live = r.state === "live";
   const k = r.daysSoFar;
   const days = k === 1 ? "day" : `${fmtNum(k)} days`;
   if (!r.before) {
-    return r.beforeUnavailable === "too_many_orders" ? "There are too many orders in the days before it started to compare here." : "We could not tell which products to compare with, so there is no before.";
+    return r.compareUnavailable === "too_many_orders" ? DAILY_NOT_AVAILABLE : "We could not tell which products to compare with, so there is no before.";
   }
   const range = rangeWords(r.before.firstDay, r.before.lastDay, locale);
   const short = r.before.shortHistoryDays !== null ? ` Your store has only ${r.before.shortHistoryDays === 0 ? "no earlier orders" : `${fmtNum(r.before.shortHistoryDays)} ${r.before.shortHistoryDays === 1 ? "day" : "days"} of orders`} before this offer, so the comparison is shorter than the offer.` : "";
-  return `${live ? "Figures so far" : "Figures for the whole offer"}. Compared with the same ${days} before it started (${range}), for the same products.${short}`;
+  return `${live ? "Figures so far" : "Figures for the whole offer"}. Compared with the same ${days} before it started (${range}), for orders of the same products.${short}`;
 }
 
 export function overlapWords(r: Pick<OfferResults, "overlapOrders" | "figures">): string | null {
   const n = r.overlapOrders;
   const total = r.figures?.orders.value;
-  if (n <= 0 || typeof total !== "number") return null;
+  if (n === null || n <= 0 || typeof total !== "number") return null;
   return `${fmtNum(n)} of the ${fmtNum(total)} orders also used another offer. They count for each offer.`;
 }
 

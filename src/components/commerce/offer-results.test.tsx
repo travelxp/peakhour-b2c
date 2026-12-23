@@ -35,16 +35,21 @@ const base = (over: Partial<OfferResults> = {}): OfferResults => ({
   reach: "automatic",
   codes: null,
   figures: {
-    orders: { value: 21, before: 14, changePct: 50 },
-    sales: { valueMinor: 340000, beforeMinor: 230000, changePct: 48 },
+    orders: { value: 21 },
+    sales: { valueMinor: 340000 },
     discount: { valueMinor: 40800, spendLimitMinor: 300000, usedPct: 14 },
-    profit: { valueMinor: 131000, beforeMinor: 102000, changePct: 28, unknownReason: null, feesIncluded: false },
+    profit: { valueMinor: 131000, unknownReason: null, feesIncluded: false },
+  },
+  compare: {
+    orders: { now: 31, before: 14, changePct: 121 },
+    sales: { nowMinor: 520000, beforeMinor: 230000, changePct: 126 },
+    profit: { nowMinor: 200000, beforeMinor: 102000, changePct: 96 },
   },
   paymentFeeSettable: true,
   costMissing: null,
   overlapOrders: 2,
   before: { from: "2026-12-01T18:30:00.000Z", to: "2026-12-05T18:30:00.000Z", firstDay: "2026-12-02", lastDay: "2026-12-05", days: 4, shortHistoryDays: null },
-  beforeUnavailable: null,
+  compareUnavailable: null,
   days: [day(6, 4, 3), day(7, 6, 4), day(8, 5, 3), day(9, 6, 4), day(10, null, null), day(11, null, null), day(12, null, null)],
   daysSoFar: 4,
   measured: null,
@@ -81,23 +86,21 @@ describe("live", () => {
     // orders
     expect(text()).toContain("Orders with the offer");
     expect(text()).toContain("21");
-    expect(text()).toContain("50%");
-    expect(text()).toContain("14 orders before");
+    // the tile is the orders that used the offer; the comparison names its own definition and uses ONE on both sides
+    expect(text()).toContain("Orders of these products: 31 · 14 the same days before (+121%)");
     // sales at full price
     expect(text()).toContain("₹3400.00");
-    expect(text()).toContain("48%");
     expect(text()).toContain("at full price, before the discount");
-    expect(text()).toContain("₹2300.00 before");
+    expect(text()).toContain("Sales of these products: ₹5200.00 · ₹2300.00 the same days before (+126%)");
     // discount against the limit
     expect(text()).toContain("₹408.00");
     expect(text()).toContain("14% of your ₹3000.00 limit");
     expect(container.querySelector("[role=meter]")?.getAttribute("aria-valuenow")).toBe("14");
     // profit
     expect(text()).toContain("₹1310.00");
-    expect(text()).toContain("28%");
-    expect(text()).toContain("₹1020.00 before");
+    expect(text()).toContain("Profit of these products: ₹2000.00 · ₹1020.00 the same days before (+96%)");
     // the comparison sentence names the same days before
-    expect(text()).toContain("Compared with the same 4 days before it started (2 to 5 Dec), for the same products.");
+    expect(text()).toContain("Compared with the same 4 days before it started (2 to 5 Dec), for orders of the same products.");
     expect(text()).toContain("2 of the 21 orders also used another offer");
   });
   it("says 'Before payment fees' with a Set your payment fee link to the pricing card", () => {
@@ -127,9 +130,10 @@ describe("live", () => {
   });
   it("a before of nothing says so and makes no percentage", () => {
     const b = base();
-    b.figures!.orders = { value: 21, before: 0, changePct: null };
+    b.compare!.orders = { now: 31, before: 0, changePct: null };
     show(b);
-    expect(text()).toContain("none in the 4 days before");
+    expect(text()).toContain("Orders of these products: 31 · none the same days before");
+    expect(text()).not.toContain("none the same days before (");
   });
   it("no price in Peaks and no currency symbol next to a job quote anywhere on this screen", () => {
     show(base());
@@ -137,10 +141,21 @@ describe("live", () => {
   });
 });
 
+describe("the comparison is not available", () => {
+  it("past the read cap there is no percentage and no chart: the tile says so and the daily view says it is not available", () => {
+    const b = base({ compare: null, compareUnavailable: "too_many_orders", before: null, overlapOrders: null, days: [day(6, null, null), day(7, null, null)] });
+    show(b);
+    expect(text()).toContain("comparison not available");
+    expect(text()).toContain("the daily view is not available");
+    expect(text()).not.toContain("the same days before (");
+    expect(h.chart).not.toEqual(expect.arrayContaining([expect.objectContaining({ value: 0 })]));
+  });
+});
+
 describe("cost missing", () => {
   it("says profit is not known, how many products have no cost, and links to Products", () => {
     const b = base({ costMissing: { missing: 3, total: 4 } });
-    b.figures!.profit = { valueMinor: null, beforeMinor: null, changePct: null, unknownReason: "no_cost", feesIncluded: false };
+    b.figures!.profit = { valueMinor: null, unknownReason: "no_cost", feesIncluded: false };
     show(b);
     expect(text()).toContain("Not known yet");
     expect(text()).toContain("3 of the 4 products in this offer have no cost yet");

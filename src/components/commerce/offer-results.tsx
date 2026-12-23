@@ -5,7 +5,7 @@ import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
-import { Tile, TileGrid, type TileDelta } from "@/components/console/tile";
+import { Tile, TileGrid } from "@/components/console/tile";
 import { TrendChart } from "@/components/console/trend-chart";
 import { useOfferResults } from "@/hooks/use-commerce-offers";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
@@ -21,11 +21,11 @@ import {
   STATUS_WORDS,
   TEST_WORDS,
   audienceWords,
-  beforeNote,
+  compareNote,
+  DAILY_NOT_AVAILABLE,
   codesWords,
   comparedWords,
   costMissingWords,
-  deltaWords,
   dayWords,
   howWords,
   measuredLeftOut,
@@ -48,8 +48,6 @@ export const CANT_LOAD_NOTE = "Nothing is shown as zero until we can read it.";
 export const TEST_NOTE_FALLBACK = "The test compares this offer's products with their earlier orders.";
 export const NOT_FOUND_REASON = "That offer was not found, or it has not started in your store.";
 export const WAIT_WORDS = "We wait 14 days after an offer ends so late cash-on-delivery orders settle. The figures above are live and can still change.";
-
-const toneOf = (d: { tone: TileDelta["tone"] } | undefined): TileDelta["tone"] => d?.tone ?? "flat";
 
 export function OfferResultsPage({ campaignId }: { campaignId: string }) {
   const q = useOfferResults(campaignId);
@@ -167,15 +165,14 @@ function Figures({ r }: { r: OfferResults }) {
   const { locale } = useLocale();
   const cur = r.currency;
   const m = (minor: number | null) => (minor === null ? NOT_KNOWN : money(minor, cur, { decimals: true }));
-  const days = r.before?.days ?? r.daysSoFar;
-  const od = deltaWords(f.orders.changePct);
-  const sd = deltaWords(f.sales.changePct);
-  const pd = deltaWords(f.profit.changePct);
-  const toDelta = (d: ReturnType<typeof deltaWords>): TileDelta | undefined => (d ? { value: d.value, tone: toneOf(d), ...(d.tone === "flat" ? { arrow: "–" as const } : {}) } : undefined);
+  const c = r.compare;
+  // the comparison is about YOUR PRODUCTS' orders (every buyer), so it sits in the sub-line, never as a change chip beside a number that counts only the orders that used the offer
+  const ordersNote = c ? compareNote("Orders", fmtNum(c.orders.now), fmtNum(c.orders.before), c.orders.before === 0, c.orders.changePct) : "comparison not available";
+  const salesNote = c ? compareNote("Sales", c.sales.nowMinor === null ? null : m(c.sales.nowMinor), c.sales.beforeMinor === null ? null : m(c.sales.beforeMinor), c.sales.beforeMinor === 0, c.sales.changePct) : "comparison not available";
+  const profitNote = c ? compareNote("Profit", c.profit.nowMinor === null ? null : m(c.profit.nowMinor), c.profit.beforeMinor === null ? null : m(c.profit.beforeMinor), c.profit.beforeMinor === 0, c.profit.changePct) : "comparison not available";
   const updated = r.state === "live" ? updatedWords(r, locale) : "";
   const codes = codesWords(r);
   const overlap = overlapWords(r);
-  const fig = r.before ? f : null;
   return (
     <>
       <Card title="Results" right="orders, sales, discount and profit">
@@ -184,12 +181,12 @@ function Figures({ r }: { r: OfferResults }) {
           {f.orders.value === null ? (
             <Tile label="Orders with the offer" na={NOT_KNOWN} source="the orders could not be counted just now" />
           ) : (
-            <Tile label="Orders with the offer" value={fmtNum(f.orders.value)} delta={toDelta(od)} source={fig ? beforeNote(f.orders.before, days, f.orders.before === null ? null : `${fmtNum(f.orders.before)} ${f.orders.before === 1 ? "order" : "orders"}`) : undefined} />
+            <Tile label="Orders with the offer" value={fmtNum(f.orders.value)} source={<>used the offer<br />{ordersNote}</>} />
           )}
           {f.sales.valueMinor === null ? (
             <Tile label="Sales with the offer" na={NOT_KNOWN} source={PROFIT_WHY[f.profit.unknownReason ?? ""] ?? "the sales could not be added up"} />
           ) : (
-            <Tile label="Sales with the offer" value={m(f.sales.valueMinor)} delta={toDelta(sd)} source={<>at full price, before the discount{fig ? ` · ${beforeNote(f.sales.beforeMinor, days, f.sales.beforeMinor === null ? null : m(f.sales.beforeMinor))}` : ""}</>} />
+            <Tile label="Sales with the offer" value={m(f.sales.valueMinor)} source={<>at full price, before the discount<br />{salesNote}</>} />
           )}
           <DiscountTile r={r} m={m} />
           {f.profit.valueMinor === null ? (
@@ -212,10 +209,9 @@ function Figures({ r }: { r: OfferResults }) {
             <Tile
               label="Profit after discount"
               value={m(f.profit.valueMinor)}
-              delta={toDelta(pd)}
               source={
                 <>
-                  {fig ? `${beforeNote(f.profit.beforeMinor, days, f.profit.beforeMinor === null ? null : m(f.profit.beforeMinor))} · ` : ""}after the discount, costs and channel fees
+                  after the discount, costs and channel fees<br />{profitNote}
                   {!f.profit.feesIncluded && (
                     <>
                       <br />
@@ -272,9 +268,16 @@ function ChartCard({ r }: { r: OfferResults }) {
   const last = data[data.length - 1];
   const offerRangeText = shown.length > 0 ? rangeWords(shown[0]!.day, shown[shown.length - 1]!.day, locale) : "";
   const beforeRangeText = r.before ? rangeWords(r.before.firstDay, r.before.lastDay, locale) : "";
-  const aria = `Orders each day with the offer: ${data.map((d) => d.value).join(", ")}.${hasBefore ? ` The same days before it started: ${data.map((d) => d.prior ?? 0).join(", ")}.` : ""}`;
+  if (!r.compare) {
+    return (
+      <Card title="Orders each day" right="orders of these products">
+        <span data-slot="offer-daily-unavailable">{DAILY_NOT_AVAILABLE}</span>
+      </Card>
+    );
+  }
+  const aria = `Orders of these products each day, during the offer: ${data.map((d) => d.value).join(", ")}.${hasBefore ? ` The same days before it started: ${data.map((d) => d.prior ?? 0).join(", ")}.` : ""}`;
   return (
-    <Card title="Orders each day" right="the offer against the same days before">
+    <Card title="Orders each day" right="orders of these products, during the offer against the same hours before">
       <TrendChart
         data={data}
         pillar="commerce"
