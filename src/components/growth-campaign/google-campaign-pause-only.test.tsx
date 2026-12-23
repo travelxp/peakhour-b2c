@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   tab: "overview",
 }));
 
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata", useCampaignZone: () => { const z: string | undefined = "Asia/Kolkata"; return { zone: z, status: z ? "ready" : "loading", retry: () => undefined }; } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
 vi.mock("@/providers/auth-provider", () => {
   const v = { business: { _id: "B1" }, org: { _id: "O1" }, orgs: [{ _id: "O1", role: "owner" }] };
@@ -51,7 +52,7 @@ vi.mock("@/lib/api/google-ads", () => ({
 }));
 vi.mock("@/lib/api/campaign-edit", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/campaign-edit")>()),
-  campaignEditApi: { writable: async () => ({ channel: "google", settings: ["name"], editable: true }), save: vi.fn(), changes: async () => [], undo: vi.fn() },
+  campaignEditApi: { writable: async () => ({ channel: "google", settings: ["name"], editable: true }), save: vi.fn(), changes: async () => ({ entries: [], more: false }), undo: vi.fn() },
 }));
 
 const { CampaignEditScreen } = await import("./campaign-edit-screen");

@@ -1,5 +1,6 @@
 import { api, ApiError } from "@/lib/api";
 import type { SettingChangeBody } from "@/lib/campaign-edit";
+import { STATUS_SETTINGS, statusWord } from "@/lib/campaign-page-words";
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
 
 /**
@@ -38,7 +39,14 @@ export interface ChangeEntryValue {
   label: string;
   from?: unknown;
   to?: unknown;
+  /** An action whose outcome the channel never confirmed: it may or may not have gone through. */
+  unconfirmed?: boolean;
+  /** An action row: the ad, campaign or keyword it was about (its name when the api knew it). */
+  subject?: { kind: "ad" | "ad_set" | "line_item" | "campaign" | "keyword"; id: string; name?: string };
 }
+/** The Changes list the api sent: the newest entries, and whether older changes exist than it sent. */
+export interface ChangeList { entries: ChangeEntry[]; more: boolean }
+
 export interface ChangeEntry {
   id: string;
   /** A person's edit, or one the engine made on its own. */
@@ -64,7 +72,8 @@ export const campaignEditApi = {
   /** The setting keys a running campaign of this channel lets Peakhour write today (from the api, so a channel lane that adds one lights it up here). */
   writable: (channel: SettingsChannelKey) => api.get<{ channel: string; settings: string[]; editable: boolean }>(`${BASE}/${encodeURIComponent(channel)}/settings`),
   save: (channel: SettingsChannelKey, id: string, input: SaveInput) => api.post<EditSaved>(path(channel, id, "/edit"), input),
-  changes: (channel: SettingsChannelKey, id: string) => api.get<{ changes: ChangeEntry[] }>(path(channel, id, "/changes")).then((r) => r.changes),
+  /** The newest changes; `more` is true when older ones exist than the api sends (so the tab says "50+" only then, from the api's own limit). */
+  changes: (channel: SettingsChannelKey, id: string): Promise<ChangeList> => api.get<{ changes: ChangeEntry[]; more?: boolean }>(path(channel, id, "/changes")).then((r): ChangeList => ({ entries: r.changes ?? [], more: r.more === true })),
   undo: (channel: SettingsChannelKey, id: string, changeId: string) => api.post<EditSaved>(path(channel, id, `/changes/${encodeURIComponent(changeId)}/undo`), {}),
 };
 
@@ -86,6 +95,7 @@ export function whoOf(e: Pick<ChangeEntry, "source" | "mine">): string {
 
 /** A change's value in words. `format` words a number as money. */
 export function valueText(setting: string, v: unknown, format: (n: number) => string): string {
+  if (STATUS_SETTINGS.has(setting) && typeof v === "string" && v) return statusWord(v) ?? v;
   if (v === undefined || v === null || v === "") return setting === "endDate" ? "Runs until stopped" : "Not set";
   if (typeof v === "number") return setting === "dailyBudget" ? `${format(v)} a day` : setting === "lifetimeBudget" ? `${format(v)} in all` : String(v);
   if (typeof v === "boolean") return v ? "On" : "Off";

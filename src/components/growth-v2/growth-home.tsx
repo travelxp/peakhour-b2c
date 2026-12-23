@@ -182,7 +182,7 @@ function HomeNewBusiness({ pacing }: { pacing: HomeResponse["pacing"] }) {
 }
 
 function HomeTracking() {
-  const q = useTrackingSummary("28d");
+  const q = useTrackingSummary("30d");
   return <TrackingCard summary={q.data} status={q.isError && !q.data ? "error" : !q.data ? "loading" : "ok"} onRetry={() => void q.refetch()} />;
 }
 

@@ -8,9 +8,9 @@ import { useUpkeep } from "@/hooks/use-activity";
 import { fmtNum } from "@/lib/number-format";
 
 /** "Behind the scenes": the routine jobs that let the work above happen. Read only when opened; never counted above or on Home. */
-export function BehindTheScenes({ days }: { days: number }) {
+export function BehindTheScenes({ days, from }: { days: number; from?: string }) {
   const [open, setOpen] = useState(false);
-  const q = useUpkeep(days, open);
+  const q = useUpkeep(days, open, from);
   return (
     <details className="rounded-lg border bg-card px-4 py-3" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary className="cursor-pointer font-display text-[0.9375rem] font-semibold">

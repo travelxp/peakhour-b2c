@@ -11,7 +11,7 @@ const h = vi.hoisted(() => ({ accounts: undefined as unknown, campaigns: [] as u
 
 vi.mock("@ui-sdk/react/button", () => ({ Button: ({ children, ...p }: React.ComponentProps<"button">) => <button type="button" {...p}>{children}</button> }));
 vi.mock("./setting-editors/parts", () => ({ SMALL_BTN_CLS: "btn" }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 vi.mock("@/components/audience/save-audience-dialog", () => ({ SaveAudienceDialog: () => null }));
 vi.mock("@/components/audience/use-saved-audience-dialog", () => ({ UseSavedAudienceDialog: () => null }));
 vi.mock("@/lib/api/linkedin-ads", () => ({
@@ -26,9 +26,11 @@ vi.mock("@/lib/api/linkedin-ads", () => ({
 const { LinkedInCampaignsNotice, LinkedInCampaignNotice, LinkedInSyncButton, LinkedInOverviewExtras, LinkedInAudienceCard, LinkedInStatusActions } = await import("./linkedin-campaign-parts");
 
 let root: Root | undefined;
+let qcRef: QueryClient | undefined;
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 async function mount(node: React.ReactNode) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qcRef = qc;
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -68,6 +70,37 @@ describe("LinkedIn alarms", () => {
 });
 
 describe("LinkedIn parts", () => {
+  it("★★round 16: a sync that read NO spend never says it did; one that did says so; a reconnect and a rate limit get their own words (the one hook the page's Refresh also uses)", async () => {
+    const { toast } = await import("sonner");
+    const { ApiError } = await import("@/lib/api");
+    vi.mocked(toast.success).mockClear(); vi.mocked(toast.info).mockClear(); vi.mocked(toast.error).mockClear();
+    await mount(<LinkedInSyncButton id="c1" />);
+    h.sync.mockResolvedValueOnce({ performance: { spend: 12 } });
+    await act(async () => { button(/Refresh figures/)!.click(); });
+    await flush();
+    // ★Round 17: no stamped lastUpdated is a failed store, said so with a Retry that runs the sync again.
+    expect(toast.error).toHaveBeenCalledWith("LinkedIn's figures couldn't be saved.", expect.objectContaining({ action: expect.objectContaining({ label: "Retry" }) }));
+    expect(toast.success).not.toHaveBeenCalled();
+    const retryCalls = h.sync.mock.calls.length;
+    const lastErr = vi.mocked(toast.error).mock.calls.at(-1)![1] as unknown as { action: { onClick: () => void } };
+    h.sync.mockResolvedValueOnce({ performance: { spend: 12, lastUpdated: "2026-12-23T10:00:00Z" } });
+    await act(async () => { lastErr.action.onClick(); });
+    await flush();
+    expect(h.sync.mock.calls.length).toBe(retryCalls + 1);
+    vi.mocked(toast.success).mockClear();
+    h.sync.mockResolvedValueOnce({ performance: { spend: 12, lastUpdated: "2026-12-23T10:00:00Z" } });
+    await act(async () => { button(/Refresh figures/)!.click(); });
+    await flush();
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("refreshed"));
+    h.sync.mockRejectedValueOnce(new ApiError("NEEDS_REAUTH", "x", 401));
+    await act(async () => { button(/Refresh figures/)!.click(); });
+    await flush();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("reconnect"), expect.objectContaining({ action: expect.objectContaining({ label: "Reconnect" }) }));
+    h.sync.mockRejectedValueOnce(new ApiError("RATE_LIMITED", "x", 429));
+    await act(async () => { button(/Refresh figures/)!.click(); });
+    await flush();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("rate-limiting"), undefined);
+  });
   it("Refresh figures now posts the sync for this campaign", async () => {
     await mount(<LinkedInSyncButton id="c1" />);
     await act(async () => { button(/Refresh figures/)!.click(); });
@@ -117,6 +150,14 @@ describe("LinkedIn status actions", () => {
     expect(text()).not.toMatch(/for good|permanent/i);
     await click(button(/Archive campaign/));
     expect(h.setStatus).toHaveBeenCalledWith("c1", "archived");
+  });
+  it("★a status change refreshes the campaign's Changes list too", async () => {
+    h.campaigns = [live({ status: "draft" })];
+    await mount(<LinkedInStatusActions id="c1" name="Hampers" canSpend />);
+    const spy = vi.spyOn(qcRef!, "invalidateQueries");
+    await click(button(/^Start$/));
+    await click(button(/Start and spend/));
+    expect(spy.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey[0])).toContain("growth-campaign-changes");
   });
   it("Start shows the budget and warns when no audience is set, and only calls after the confirm", async () => {
     h.campaigns = [live({ status: "draft" })];

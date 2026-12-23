@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ErrorState, EmptyState, LoadingState } from "@/components/console/page-states";
 import { useWindow } from "@/components/console/window-picker";
@@ -23,6 +24,7 @@ import {
   type ByFilter,
   type ActivityPillar,
   type StatusFilter,
+  windowFrom,
 } from "@/lib/activity";
 import { chipWords } from "@/lib/activity-counts";
 import { ActivityTiles } from "./activity-tiles";
@@ -36,9 +38,13 @@ export function ActivityScreen() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const w = useWindow();
+  // FIGS: the window is cut on the BUSINESS zone's days (null until the api answers: then the UTC day, and the window is recut when the zone arrives)
+  const { zone: businessZone, ready: zoneReady } = useBusinessZoneState();
+  const w = useWindow(businessZone);
   // A custom range in the URL falls back to a preset; every read and the header use the same clamped days.
   const days = activityDays(w);
+  // FIGS (A4-21): rows start at the business-zone midnight of the day the header prints (a custom range falls back to a preset, so it sends none)
+  const from = windowFrom(w, zoneReady);
   const { orgs, org } = useAuth();
   const role = orgs?.find((o) => o._id === org?._id)?.role;
   const focusJobId = params.get("jobId");
@@ -52,13 +58,13 @@ export function ActivityScreen() {
   useRefreshWhenJobsEnd(runningAll.filter((j) => !j.routine));
   const running = filterRunning(runningAll, { pillar, status, by });
   // The chip numbers: the api counts what finished, this page adds what runs now. A failed read leaves the chips bare (the list still works).
-  const counted = useActivityCounts(days);
+  const counted = useActivityCounts(days, from);
   // the window moves when the BUSINESS's day turns: the api says exactly when
   useRefreshOnNewDay(counted.data?.nextDayAt);
 
   // "Running" is the card above; the list below holds what has finished, so that chip asks it for nothing.
   const log = useActivity(
-    { days, ...(pillar !== "all" ? { pillar } : {}), ...(status === "done" || status === "failed" || status === "cancelled" ? { status } : {}), ...(by !== "anyone" ? { by } : {}) },
+    { days, ...(from ? { from } : {}), ...(pillar !== "all" ? { pillar } : {}), ...(status === "done" || status === "failed" || status === "cancelled" ? { status } : {}), ...(by !== "anyone" ? { by } : {}) },
     status !== "running",
   );
 
@@ -78,7 +84,7 @@ export function ActivityScreen() {
 
   return (
     <div className="grid gap-4">
-      <ActivityTiles days={days} />
+      <ActivityTiles days={days} from={from} />
 
       <div role="group" aria-label="Filter the activity" className="grid gap-2 rounded-lg border bg-card px-4 py-3">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -118,7 +124,7 @@ export function ActivityScreen() {
           dayGroups.map((d) => (
             <div key={d.label}>
               <h3 className="mt-2 border-b pb-1 text-sm font-semibold text-muted-foreground">{d.label}</h3>
-              <ul>{d.items.map((e) => <HappenedRow key={e.id} entry={e} role={role} days={days} focused={focusJobId !== null && e.jobId === focusJobId} />)}</ul>
+              <ul>{d.items.map((e) => <HappenedRow key={e.id} entry={e} role={role} days={days} from={from} focused={focusJobId !== null && e.jobId === focusJobId} />)}</ul>
             </div>
           ))
         )}
@@ -131,7 +137,7 @@ export function ActivityScreen() {
         ) : null}
       </section>
 
-      <BehindTheScenes days={days} />
+      <BehindTheScenes days={days} from={from} />
     </div>
   );
 }

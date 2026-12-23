@@ -19,6 +19,22 @@ beforeEach(() => {
 });
 
 describe("loadMeta", () => {
+  it("★the end date is the campaign's own stop time, else the LATEST ad set end - and none when any ad set runs on; an empty start falls through", async () => {
+    h.listAdSets.mockResolvedValue({ adSets: [set("1", { endTime: "2026-12-20T00:00:00+0530" }), set("2", { endTime: "2026-12-31T00:00:00+0530" })], truncated: false });
+    expect((await loadMeta("C1", undefined))!.current.endDate).toBe("2026-12-31");
+    h.listAdSets.mockResolvedValue({ adSets: [set("1", { endTime: "2026-12-20T00:00:00+0530" }), set("2", { endTime: undefined })], truncated: false });
+    expect((await loadMeta("C1", undefined))!.current.endDate).toBeNull();
+    h.listCampaigns.mockResolvedValue({ campaigns: [{ id: "C1", name: "Hampers", status: "ACTIVE", objective: "OUTCOME_SALES", createdTime: "", updatedTime: "", startTime: "", stopTime: "2026-12-25T00:00:00+0530" }], truncated: false });
+    const d = await loadMeta("C1", undefined);
+    expect(d!.current.endDate).toBe("2026-12-25");
+    expect(d!.current.startDate).toBe("2026-12-01");
+  });
+  it("★'running since' is the campaign's own start, else the EARLIEST ad set's, never the first ad set's", async () => {
+    h.listAdSets.mockResolvedValue({ adSets: [set("1", { startTime: "2026-12-10T00:00:00+0530" }), set("2", { startTime: "2026-12-03T00:00:00+0530" })], truncated: false });
+    expect((await loadMeta("C1", undefined))!.current.startDate).toBe("2026-12-03");
+    h.listCampaigns.mockResolvedValue({ campaigns: [{ id: "C1", name: "Hampers", status: "ACTIVE", objective: "OUTCOME_SALES", createdTime: "", updatedTime: "", startTime: "2026-12-01T00:00:00+0530" }], truncated: false });
+    expect((await loadMeta("C1", undefined))!.current.startDate).toBe("2026-12-01");
+  });
   it("★reads every ad set with its own budget, schedule and audience, and no ads yet (they are read when an ad set is opened)", async () => {
     h.listAdSets.mockResolvedValue({ adSets: [set("1"), set("2", { dailyBudget: undefined, lifetimeBudget: "900000", status: "PAUSED", targeting: { geo_locations: { cities: [{ key: "1" }] }, age_min: 18 } })], truncated: false });
     const d = await loadMeta("C1", undefined);
@@ -45,5 +61,30 @@ describe("loadMeta", () => {
     expect(d!.budgetOnAdSets).toBe(true);
     expect(d!.current.dailyBudget).toBeUndefined();
     expect(d!.current.lifetimeBudget).toBeUndefined();
+  });
+  it("★Meta's own last-change time rides on the detail (the header shows a logged day only when no later change is possible); none reported leaves it out", async () => {
+    h.listAdSets.mockResolvedValue({ adSets: [set("1")], truncated: false });
+    h.listCampaigns.mockResolvedValue({ campaigns: [{ id: "C1", name: "Hampers", status: "ACTIVE", objective: "x", createdTime: "", updatedTime: "2026-12-10T08:00:00+0000" }], truncated: false });
+    // Meta sends the offset without a colon, which Safari cannot parse: it rides on the detail as a full ISO time.
+    expect((await loadMeta("C1", undefined))!.modifiedAt).toBe("2026-12-10T08:00:00.000Z");
+    h.listCampaigns.mockResolvedValue({ campaigns: [{ id: "C1", name: "Hampers", status: "ACTIVE", objective: "x", createdTime: "", updatedTime: "" }], truncated: false });
+    expect((await loadMeta("C1", undefined))!).not.toHaveProperty("modifiedAt");
+  });
+});
+
+describe("★CAMPDET round 13: a truncated ad set list is not all the ad sets", () => {
+  it("the earliest start and latest end of SOME ad sets are never the campaign's; only its own start and stop are used", async () => {
+    h.listAdSets.mockResolvedValue({ adSets: [set("1", { startTime: "2026-12-10T00:00:00+0530", endTime: "2026-12-20T00:00:00+0530" })], truncated: true });
+    const d = await loadMeta("C1", undefined);
+    expect(d!.current.startDate).toBeUndefined();
+    expect(d!.current.endDate).toBeNull();
+    h.listAdSets.mockResolvedValue({ adSets: [set("1", { startTime: "2026-12-10T00:00:00+0530", endTime: "2026-12-20T00:00:00+0530" })], truncated: false });
+    const whole = await loadMeta("C1", undefined);
+    expect(whole!.current.startDate).toBe("2026-12-10");
+    expect(whole!.current.endDate).toBe("2026-12-20");
+    h.listAdSets.mockResolvedValue({ adSets: [set("1")], truncated: true });
+    h.listCampaigns.mockResolvedValue({ campaigns: [{ id: "C1", name: "Hampers", status: "ACTIVE", objective: "x", createdTime: "", updatedTime: "", startTime: "2026-12-01T00:00:00+0530", stopTime: "2026-12-25T00:00:00+0530" }], truncated: false });
+    const own = await loadMeta("C1", undefined);
+    expect([own!.current.startDate, own!.current.endDate]).toEqual(["2026-12-01", "2026-12-25"]);
   });
 });

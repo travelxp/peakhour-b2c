@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { installDomStubs, mount, click, byName, settle, type Mounted } from "./__tests__/dom";
 
 const h = vi.hoisted(() => ({ role: "admin" as string | null, get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), plan: null as unknown, send: vi.fn() }));
@@ -252,7 +254,7 @@ describe("progress", () => {
     expect(m.container.textContent).toContain("Done");
     expect(byName("Stop")).toBeNull();
     m.unmount();
-    h.get.mockResolvedValue({ plan: { ...plan, status: "starting" } });
+    h.get.mockResolvedValue({ plan: { ...plan, status: "starting", serverNow: "2026-12-22T10:05:00Z", start: { at: "2026-12-22T10:00:00Z", deadline: "2026-12-22T10:15:00Z", outcome: "in_progress", channels: [] } } });
     m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID }, stoppable: true })));
     expect(m.container.textContent).toContain("Working on it");
     expect(byName("Stop")).toBeNull();
@@ -273,6 +275,49 @@ describe("progress", () => {
     const calls = h.get.mock.calls.length;
     await settle(200);
     expect(h.get.mock.calls.length).toBe(calls);
+  });
+  it("★round 9: a starting plan is Working on it; past the SERVER's deadline it says Taking longer than usual and keeps asking (slowly), and NEVER says Did not finish before the api does", async () => {
+    const start = (deadline: string) => ({ at: "2026-12-22T10:00:00Z", deadline, outcome: "in_progress", channels: [] });
+    h.get.mockResolvedValue({ plan: { ...plan, status: "starting", serverNow: "2026-12-22T10:05:00Z", start: start("2026-12-22T10:15:00Z") } });
+    m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } })));
+    await settle(60);
+    expect(m.container.textContent).toContain("Working on it");
+    expect(m.container.textContent).not.toContain("Not started yet");
+    m.unmount();
+    h.get.mockResolvedValue({ plan: { ...plan, status: "starting", serverNow: "2026-12-22T10:40:00Z", start: start("2026-12-22T10:15:00Z") } });
+    m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } })));
+    await settle(60);
+    expect(m.container.textContent).toContain("Taking longer than usual");
+    expect(m.container.textContent).not.toContain("Did not finish");
+    // the api's own final answer is what ends it
+    m.unmount();
+    h.get.mockResolvedValue({ plan: { ...plan, status: "start_failed", serverNow: "2026-12-22T10:40:00Z", start: { ...start("2026-12-22T10:15:00Z"), outcome: "interrupted" } } });
+    m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } })));
+    await settle(60);
+    expect(m.container.textContent).toContain("Did not finish");
+  });
+  it("★round 9 (B11): a Start past the server's deadline is asked again every 30 seconds, not every 3: no read before 30 s, one at 30 s (fake timers)", async () => {
+    vi.useFakeTimers();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      h.get.mockReset().mockImplementation(async () => ({ plan: { ...plan, status: "starting", serverNow: "2026-12-22T10:40:00Z", start: { at: "2026-12-22T10:00:00Z", deadline: "2026-12-22T10:15:00Z", outcome: "in_progress", channels: [] } } }));
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => { root.render(<QueryClientProvider client={qc}>{draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } }))}</QueryClientProvider>); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      const reads = () => h.get.mock.calls.filter((c) => String(c[0]).startsWith("/v1/growth/plans/")).length;
+      const first = reads();
+      expect(first).toBeGreaterThan(0);
+      expect(container.textContent).toContain("Taking longer than usual");
+      await act(async () => { await vi.advanceTimersByTimeAsync(28_000); });
+      expect(reads()).toBe(first);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_500); });
+      expect(reads()).toBe(first + 1);
+    } finally {
+      act(() => root.unmount());
+      vi.useRealTimers();
+    }
   });
   it("a draft plan is Not started: no polling and no Stop", async () => {
     h.get.mockResolvedValue({ plan: { ...plan, status: "saved_paused" } });
