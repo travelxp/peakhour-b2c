@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/providers/auth-provider";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
@@ -10,10 +10,11 @@ import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
 import { useWindow } from "@/components/console/window-picker";
-import { linkedInContentApi } from "@/lib/api/linkedin-content";
+import { linkedInContentApi, type CompanyPostRow, type CompanyPostsResponse } from "@/lib/api/linkedin-content";
+import { useWhenZoneState } from "@/hooks/use-when-zone";
 import { useLeadCompanies, useStartLead } from "@/hooks/use-leads";
 import type { LeadCompanyGroup } from "@/lib/api/leads";
-import { companiesFromEngagers, kindsLine, leadOfCompany, peopleEngagements, type CompanyRow } from "@/lib/companies";
+import { companiesFromEngagers, kindsLine, leadOfCompany, peopleEngagements, postCountsLine, postDay, type CompanyRow } from "@/lib/companies";
 
 const initialsOf = (t: string) => t.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
@@ -31,6 +32,14 @@ export function CompaniesView() {
   const q = useQuery({
     queryKey: ["leads-companies", business?._id ?? "none", w.days],
     queryFn: () => linkedInContentApi.engagers({ days: w.days, limit: 100 }),
+    enabled: Boolean(business?._id),
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+  // The per-post list is its own read, so a failure there never hides the companies: the detail says it could not be read and offers a retry.
+  const posts = useQuery({
+    queryKey: ["leads-company-posts", business?._id ?? "none", w.days],
+    queryFn: () => linkedInContentApi.engagerPosts({ days: w.days }),
     enabled: Boolean(business?._id),
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
@@ -80,7 +89,7 @@ export function CompaniesView() {
               </span>
             </>
           )}
-          renderDetail={(r) => <CompanyDetail row={r} lead={leadOfCompany(r, groups)} canStart={Boolean(leadCos.data)} />}
+          renderDetail={(r) => <CompanyDetail row={r} lead={leadOfCompany(r, groups)} canStart={Boolean(leadCos.data)} posts={posts} />}
         />
       )}
       <section className="rounded-lg border bg-card p-4" aria-label="Where this comes from">
@@ -97,7 +106,7 @@ export function CompaniesView() {
   );
 }
 
-function CompanyDetail({ row, lead, canStart }: { row: CompanyRow; lead: LeadCompanyGroup | null; canStart: boolean }) {
+function CompanyDetail({ row, lead, canStart, posts }: { row: CompanyRow; lead: LeadCompanyGroup | null; canStart: boolean; posts: UseQueryResult<CompanyPostsResponse> }) {
   const start = useStartLead();
   return (
     <div className="rounded-lg border bg-card">
@@ -116,6 +125,7 @@ function CompanyDetail({ row, lead, canStart }: { row: CompanyRow; lead: LeadCom
           </div>
         )}
       </dl>
+      <CompanyPosts actorUrn={row.id} posts={posts} />
       <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
         {lead ? (
           <Button asChild size="sm" variant="outline"><Link href="/dashboard/leads">Open it in Leads</Link></Button>
@@ -125,5 +135,43 @@ function CompanyDetail({ row, lead, canStart }: { row: CompanyRow; lead: LeadCom
         <span className="text-xs text-muted-foreground">{lead ? `${lead.leads} ${lead.leads === 1 ? "lead" : "leads"} from this company.` : "Adds it to Leads. Nobody is contacted."}</span>
       </div>
     </div>
+  );
+}
+
+/**
+ * The posts this company engaged with, as drawn ("Christmas hamper unboxing / LinkedIn · 21 Nov · 6 engagements, 2 comments").
+ * Three different states: still reading, could not be read (with Try again, never an empty list), and read with nothing to show.
+ */
+function CompanyPosts({ actorUrn, posts }: { actorUrn: string; posts: UseQueryResult<CompanyPostsResponse> }) {
+  const { zone } = useWhenZoneState();
+  const wrap = (body: ReactNode) => (
+    <div className="border-t px-4 py-2.5 text-sm" aria-label="Posts they engaged with">
+      <div className="text-micro text-muted-foreground">Posts they engaged with</div>
+      {body}
+    </div>
+  );
+  if (posts.isPending) return wrap(<p className="mt-1 text-muted-foreground" role="status">Loading their posts…</p>);
+  if (posts.isError) {
+    return wrap(
+      <p role="alert" className="mt-1">
+        <b>Couldn&apos;t read which posts they engaged with.</b> This is a problem loading, not a sign they engaged with none.{" "}
+        <Button size="sm" variant="outline" onClick={() => void posts.refetch()}>Try again</Button>
+      </p>,
+    );
+  }
+  const list: CompanyPostRow[] = posts.data?.companies.find((c) => c.actorUrn === actorUrn)?.posts ?? [];
+  if (list.length === 0) return wrap(<p className="mt-1 text-muted-foreground">No post is listed for them in this window.</p>);
+  return wrap(
+    <ul className="mt-1 divide-y">
+      {list.map((p) => {
+        const day = postDay(p.publishedAt, zone);
+        return (
+          <li key={p.postUrn} className="py-1.5">
+            <b>{p.title ?? "A post that is no longer in your library"}</b>
+            <div className="text-xs text-muted-foreground">{["LinkedIn", day, postCountsLine(p)].filter(Boolean).join(" · ")}</div>
+          </li>
+        );
+      })}
+    </ul>,
   );
 }
