@@ -15,7 +15,7 @@ export function SpecChecked({ spec }: { spec: Pick<ChannelSpec, "apiVersion" | "
   return (
     <p data-slot="spec-checked" className="text-micro text-muted-foreground">
       Checked against {spec.apiVersion} on {checkedDay(spec.checkedAt)}
-      {spec.readFrom === "secondary" && <> · read from secondary sources: the channel's own docs page could not be read</>}
+      {spec.readFrom === "secondary" && <> · read from secondary sources: the channel&rsquo;s own docs page could not be read</>}
       {spec.docsUrl && <> · <a className="underline" href={spec.docsUrl} target="_blank" rel="noreferrer noopener">the channel&rsquo;s docs</a></>}
     </p>
   );

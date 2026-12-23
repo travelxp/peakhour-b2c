@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-const get = vi.fn(async (..._a: unknown[]) => ({ changes: [] }));
+const get = vi.fn(async (...args: unknown[]) => ({ changes: [] as unknown[], args }));
 vi.mock("@/lib/api", () => ({ api: { get: (...a: unknown[]) => get(...a), post: vi.fn() }, ApiError: class extends Error {} }));
 const { whoOf, campaignEditApi } = await import("./campaign-edit");
 
