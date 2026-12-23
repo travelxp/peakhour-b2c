@@ -827,7 +827,9 @@ describe("round 2 review", () => {
     expect(line?.textContent).not.toMatch(/version/);
     await click(all("button").find((b) => /^“Plum cake/.test(b.textContent ?? "")));
     expect(onBatch).toHaveBeenCalledWith("d9");
-    await click(button(/^Save draft$/));
+    // REPLOAD: the held draft is not read yet, so the page shows its loading state: there is no Save draft to press, and no second draft is made
+    expect(button(/^Save draft$/)).toBeFalsy();
+    expect(host.textContent).toContain("Loading Create");
     expect(h.create).not.toHaveBeenCalled();
   });
 
@@ -1791,5 +1793,120 @@ describe("★the best time offered is on the page's own clock and arrives withou
     await settle();
     const times = box.s!.all.map((v) => v.time);
     expect(new Set(times).size).toBe(times.length);
+  });
+});
+
+describe("★REPLOAD: a held draft that is not read yet holds every action (2026-12-23 tester report, Table Story dev: Repurpose refused with 'has not finished loading')", () => {
+  const box: { s: Session | null } = { s: null };
+  function Probe({ batchParam }: { batchParam: string | null }) {
+    const s = useCreateSession({ seedText: "", batchParam, onBatch, channel: null });
+    useEffect(() => {
+      box.s = s;
+    });
+    return null;
+  }
+  const show = async (batchParam: string | null) => {
+    await act(async () => root.render(<QueryClientProvider client={qcCurrent}><Probe batchParam={batchParam} /></QueryClientProvider>));
+    await settle();
+  };
+  const open = async (batchParam: string | null) => {
+    qcCurrent = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    await show(batchParam);
+  };
+  const draft = (id: string) => ({ ...batch([]), id });
+  const tokens = { posts: "tok-posts" };
+  const written = { socialPostId: "d9", adaptations: [{ platform: "x" }], blogDrafts: [], failedPlatforms: [] };
+  const loadingToast = () => h.toastError.mock.calls.some(([m]) => /loading/.test(String(m)));
+  /** Write for X and say where it went: the save is made against the loaded time, into THAT draft. */
+  async function writeInto(id: string) {
+    h.repurpose.mockResolvedValue({ ...written, socialPostId: id });
+    let out: string[] = [];
+    await act(async () => { out = await box.s!.write(["x"], tokens, "add"); });
+    expect(out).toEqual(["x"]);
+    expect(h.save).toHaveBeenCalledWith(id, expect.objectContaining({ updatedAt: T0 }));
+    expect(h.repurpose.mock.calls[0]![0].create.batchId).toBe(id);
+    expect(loadingToast()).toBe(false);
+  }
+
+  it("Continue a draft, then Write before its read arrives: the page waits, and once it is read the versions go into THAT draft against its loaded time", async () => {
+    await open(null);
+    await act(async () => box.s!.setText(TEXT));
+    await settle();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    h.get.mockImplementation(async (id: string) => { await gate; return draft(id); });
+    await act(async () => box.s!.adoptDraft("d9"));
+    await settle();
+    // the address has not caught up: the draft is held, not read
+    expect(box.s!.loading).toBe(true);
+    await act(async () => { expect(await box.s!.write(["x"], tokens, "add")).toEqual([]); });
+    expect(h.repurpose).not.toHaveBeenCalled();
+    expect(h.save).not.toHaveBeenCalled();
+    expect(h.create).not.toHaveBeenCalled();
+    expect(loadingToast()).toBe(false);
+    expect(h.toastInfo).toHaveBeenCalledWith(expect.stringContaining("still loading"));
+    await show("d9");
+    await act(async () => release());
+    await settle();
+    expect(box.s!.loading).toBe(false);
+    await writeInto("d9");
+  });
+
+  it("opening a draft from the Drafts list, then Write before its read arrives: the same", async () => {
+    h.get.mockResolvedValueOnce(draft("b1"));
+    await open("b1");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    h.get.mockImplementation(async (id: string) => { await gate; return draft(id); });
+    await act(async () => box.s!.openDraft("d2"));
+    await settle();
+    expect(box.s!.loading).toBe(true);
+    await act(async () => { expect(await box.s!.write(["x"], tokens, "add")).toEqual([]); });
+    expect(h.repurpose).not.toHaveBeenCalled();
+    expect(loadingToast()).toBe(false);
+    await show("d2");
+    await act(async () => release());
+    await settle();
+    expect(box.s!.loading).toBe(false);
+    await writeInto("d2");
+  });
+
+  it("Schedule, Publish and Save also wait for a held draft, and say so", async () => {
+    await open(null);
+    h.get.mockImplementation(() => new Promise(() => {}));
+    await act(async () => box.s!.adoptDraft("d9"));
+    await settle();
+    await act(async () => { await box.s!.schedule(); await box.s!.publish(); await box.s!.saveDraft(); });
+    expect(h.commitPlan).not.toHaveBeenCalled();
+    expect(h.save).not.toHaveBeenCalled();
+    expect(h.create).not.toHaveBeenCalled();
+    expect(loadingToast()).toBe(false);
+  });
+
+  it("a read that FAILS shows the load error with Retry (never an empty draft), actions stay held, and Retry then lets Write through", async () => {
+    await open(null);
+    h.get.mockRejectedValue(new ApiError("INTERNAL", "down", 500));
+    await act(async () => box.s!.adoptDraft("d9"));
+    await show("d9");
+    expect(box.s!.loadError?.message).toBeTruthy();
+    expect(box.s!.loading).toBe(false);
+    await act(async () => { expect(await box.s!.write(["x"], tokens, "add")).toEqual([]); });
+    expect(h.repurpose).not.toHaveBeenCalled();
+    expect(h.save).not.toHaveBeenCalled();
+    h.get.mockResolvedValue(draft("d9"));
+    await act(async () => box.s!.loadError!.retry());
+    await settle();
+    expect(box.s!.loadError).toBeNull();
+    await writeInto("d9");
+  });
+
+  it("Write another post while a draft is held lets go of it: nothing waits for a read that will never be taken in", async () => {
+    await open(null);
+    h.get.mockImplementation(() => new Promise(() => {}));
+    await act(async () => box.s!.adoptDraft("d9"));
+    await settle();
+    await act(async () => box.s!.startNew());
+    await settle();
+    expect(box.s!.loading).toBe(false);
   });
 });
