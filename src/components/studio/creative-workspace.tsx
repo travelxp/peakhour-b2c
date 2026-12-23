@@ -3,6 +3,7 @@
 import { StudioSteps } from "@/components/studio/studio-steps";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { planEditorHref, validPlanId } from "@/lib/plan-link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Image as NoPostIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -214,6 +215,13 @@ export function wordsSettled(view: { approval: { lookApproved: boolean }; previe
   return view.approval.lookApproved || view.previews.some((p) => !!p.sent && (p.sent.posted.length > 0 || p.sent.scheduled.length > 0 || p.sent.inAd));
 }
 
+/** The way back to the Growth plan this was made for, from the brief the api returns (`brief.planId`): it survives the push from the plan screen to this page. Nothing when it was not made for a plan. */
+export function BackToPlan({ planId }: { planId: string | undefined }) {
+  const id = validPlanId(planId);
+  if (!id) return null;
+  return <Link className="text-sm underline underline-offset-2" href={planEditorHref(id)}>Back to the plan</Link>;
+}
+
 /**
  * The creative page (UX spec S6 to S8, S10): driven by the creative's status. A plan that has no previews yet goes back to the plan screen;
  * previews being made show progress and fill in tile by tile; failed and all-dropped sets say nothing was charged; ready previews show the
@@ -366,6 +374,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
   if (words) {
     return (
       <div className="space-y-4">
+        <BackToPlan planId={view.brief.planId} />
         {steps}
         <WordsWorkspace view={view} />
       </div>
@@ -399,9 +408,12 @@ export function CreativeWorkspace({ id }: { id: string }) {
   return (
     <div className="space-y-4" data-slot="studio-creative" data-phase={phase}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link href={STUDIO_ROUTES.home} className="text-sm underline underline-offset-2">
-          ‹ {P.header.back}
-        </Link>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Link href={STUDIO_ROUTES.home} className="text-sm underline underline-offset-2">
+            ‹ {P.header.back}
+          </Link>
+          <BackToPlan planId={view.brief.planId} />
+        </div>
         <div className="flex flex-wrap gap-2">
           {canMake && (
             <Button asChild variant="outline" className="h-11">
