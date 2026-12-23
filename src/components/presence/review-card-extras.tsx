@@ -10,7 +10,8 @@ import { ApiError } from "@/lib/api";
 import { presenceApi } from "@/lib/api/presence";
 import { savedRepliesApi } from "@/lib/api/saved-replies";
 import { useNow } from "@/hooks/use-now";
-import { autoReplyView, heldWords, shownPeaks, similarLine, supportLine, triagePills, type QueueReview } from "@/lib/presence-reviews";
+import { reviewerLabel } from "@/lib/review-reply";
+import { autoReplyView, heldWords, shownPeaks, similarLine, similarShowLabel, supportLine, triagePills, type QueueReview } from "@/lib/presence-reviews";
 
 /** Markup only. The words and rules are in `lib/presence-reviews.ts`. Everything here is about one review in the Presence Reviews queue. */
 
@@ -34,7 +35,56 @@ export function ReviewBadges({ item }: { item: QueueReview }) {
           {supportLine(item.support.status)}
         </Link>
       </p>
-      {similar ? <p className="text-micro text-muted-foreground">{similar}</p> : null}
+      {similar ? <SimilarStrip similar={item.similar} line={similar} /> : null}
+    </div>
+  );
+}
+
+/**
+ * "You answered a similar delivery review twice this month. Open them to keep this reply consistent. Free. [Show the 2]" (prototype, Presence > Reviews).
+ * Show the N reads the replied reviews the api matched (their ids come with the queue row), free: a read. A read that fails says so and offers Try again,
+ * never an empty list. Nothing is sent from here.
+ */
+export function SimilarStrip({ similar, line, defaultOpen = false }: { similar: QueueReview["similar"]; line: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const show = similarShowLabel(similar);
+  const q = useQuery({ queryKey: ["presence", "reviews", "similar", show?.ids.join(",") ?? ""], queryFn: () => presenceApi.similarReviews(show!.ids), enabled: open && show !== null, staleTime: 60_000 });
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border bg-muted/30 p-2" data-testid="similar-strip">
+      <p className="text-micro text-muted-foreground">
+        {line} Open them to keep this reply consistent. Free.
+        {show ? (
+          <Button type="button" size="sm" variant="ghost" className="ml-1 h-6 px-2 text-micro" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            {open ? "Hide" : show.label}
+          </Button>
+        ) : null}
+      </p>
+      {open && show ? (
+        q.isError ? (
+          <p role="alert" className="flex flex-wrap items-center gap-2 text-micro text-destructive">
+            We could not read those reviews. This is a problem loading them, not an empty list.
+            <Button type="button" size="sm" variant="outline" className="h-6 px-2 text-micro" onClick={() => void q.refetch()}>Try again</Button>
+          </p>
+        ) : q.isPending ? (
+          <p className="text-micro text-muted-foreground" aria-busy="true">Loading the reviews you answered...</p>
+        ) : q.data.items.length === 0 ? (
+          <p className="text-micro text-muted-foreground">Those reviews are no longer available to show.</p>
+        ) : (
+          <ul className="flex flex-col gap-2" aria-label="Reviews you answered">
+            {q.data.items.map((r) => (
+              <li key={r._id} className="rounded border bg-background p-2 text-xs">
+                <p className="flex items-center gap-2 font-medium">
+                  {reviewerLabel(r)}
+                  {typeof r.review.rating === "number" ? <span className="font-normal text-muted-foreground">{r.review.rating} of 5</span> : null}
+                </p>
+                {r.body ? <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground">{r.body}</p> : null}
+                <p className="mt-1 font-medium">Your reply</p>
+                <p className="whitespace-pre-wrap text-muted-foreground">{r.review.replyPublished}</p>
+              </li>
+            ))}
+          </ul>
+        )
+      ) : null}
     </div>
   );
 }
