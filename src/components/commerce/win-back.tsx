@@ -20,7 +20,6 @@ import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { useCartOptions, useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, safeZone, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
-import { rateOf } from "@/lib/commerce-console";
 import { useLocale } from "@/hooks/use-locale";
 import { FunnelCard, FunnelTiles, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
 import { funnelDays, funnelWindowLine, buttonRowWords, setupBannerSentence, setupRowWords, setupSteps, setupSummary, type CartStatusExtras } from "@/lib/carts-ac";
