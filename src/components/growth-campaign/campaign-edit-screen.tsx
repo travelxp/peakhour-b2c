@@ -31,6 +31,7 @@ import { FLAG_WORDS, groupedRows, lockedWayOut, type SettingRow, type SettingVal
 import { Button as SdkButton } from "@ui-sdk/react/button";
 import { useChannelSettingsSpec } from "@/hooks/use-channel-settings-spec";
 import { SettingEditor } from "./setting-editors";
+import { SpecChecked } from "./spec-checked";
 import { AGENT_CHANNEL, SMALL_BTN_CLS } from "./setting-editors/parts";
 import { LiveFieldEditor } from "./live-field-editors";
 import {
@@ -527,6 +528,7 @@ function SettingsTab({ gt, canSpend, adSetEdits, setAdSetEdits, detail, changes,
       )}
       {isPending && <LoadingState shape="list" label="Loading the settings" />}
       {isError && <ErrorState what="the channel settings" onRetry={refetch} />}
+      {spec && <SpecChecked spec={spec} />}
       {spec && groupedRows(spec).map((g) => (
         <div key={g.title} className="space-y-1">
           <h3 className="font-display text-sm font-semibold">{g.title}</h3>
