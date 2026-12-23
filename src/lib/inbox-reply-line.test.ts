@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setTeamTimeZone } from "./team-time-zone";
 import {
   AUTO_OFFER_SNOOZE_MS,
   autoOfferKey,
@@ -19,7 +20,9 @@ import { clockLabel, dayLabel, groupByDay, previewTime } from "./inbox-view";
 const NOW = Date.parse("2026-12-17T06:00:00.000Z"); // 11:30 am in India
 const MIN = 60_000;
 
-describe("times are India time", () => {
+describe("times in the held zone (India time here); with none known the clock says UTC", () => {
+  beforeEach(() => setTeamTimeZone("Asia/Kolkata"));
+  afterEach(() => setTeamTimeZone(undefined));
   it("shows the clock in IST whatever the machine's zone", () => {
     expect(istClock("2026-12-17T05:34:00.000Z")).toBe("11:04 am");
     expect(istClock("2026-12-17T18:00:00.000Z")).toBe("11:30 pm");
@@ -34,6 +37,9 @@ describe("times are India time", () => {
   });
   it("the conversation's own clock, day names and groups default to IST (not the viewer's zone)", () => {
     expect(clockLabel("2026-12-17T05:34:00.000Z")).toBe("11:04 am");
+    setTeamTimeZone(undefined);
+    expect(clockLabel("2026-12-17T05:34:00.000Z")).toBe("5:34 am");
+    setTeamTimeZone("Asia/Kolkata");
     expect(dayLabel("2026-12-16T20:00:00.000Z", new Date(NOW))).toBe("Today");
     expect(previewTime("2026-12-16T20:00:00.000Z", new Date(NOW))).toBe("1:30 am");
     const g = groupByDay([{ timestamp: "2026-12-16T17:00:00.000Z" }, { timestamp: "2026-12-16T20:00:00.000Z" }], new Date(NOW));
@@ -53,11 +59,16 @@ describe("the reply time line shows only in the last 2 hours", () => {
     expect(windowRunningOut("junk", NOW)).toBeNull();
   });
   it("names the time to reply by (IST) and the minutes left, rounding down", () => {
+    setTeamTimeZone("Asia/Kolkata");
+    try {
     expect(windowRunningOut(ends(38 * MIN + 30_000), NOW)).toEqual({ by: "12:08 pm", left: "38 minutes left." });
     expect(windowRunningOut(ends(MIN), NOW)).toEqual({ by: "11:31 am", left: "1 minute left." });
     expect(windowRunningOut(ends(30_000), NOW)!.left).toBe("under a minute left.");
     expect(windowRunningOut(ends(75 * MIN), NOW)!.left).toBe("1 hour 15 minutes left.");
     expect(windowRunningOut(ends(120 * MIN), NOW)!.left).toBe("2 hours left.");
+    } finally {
+      setTeamTimeZone(undefined);
+    }
   });
   it("the list row's short form follows the same rule", () => {
     expect(windowLeftShort(ends(38 * MIN), NOW)).toBe("38m left");

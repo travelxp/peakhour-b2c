@@ -409,9 +409,30 @@ describe("full screen", () => {
   });
 });
 
-describe("times are India time", () => {
-  it("a message sent at 12:14 UTC reads 5:44 pm, whatever the machine's zone", async () => {
+describe("times are on the held zone", () => {
+  it("a message sent at 12:14 UTC reads 5:44 pm when the business is on India time, whatever the machine's zone", async () => {
+    deskHours = { enabled: true, timezone: "Asia/Kolkata", days: [] };
     await open(wa());
     expect(host.textContent).toContain("5:44 pm");
+  });
+});
+
+describe("the order label opens the order", () => {
+  const ORDER_ID = "a1b2c3d4e5f60718293a4b5c";
+  const link = () => [...host.querySelectorAll("[data-testid=\"order-request\"] a")].find((a) => /in Commerce/.test(a.textContent ?? "")) as HTMLAnchorElement | undefined;
+  it("links to that order's row in Commerce > Orders when the api sends the order id", async () => {
+    await open(wa({ orderRequest: req({ orderId: ORDER_ID, storeId: "b1b2c3d4e5f60718293a4b5c" }) }));
+    // names the order's own store too: Orders shows one store at a time
+    expect(link()?.getAttribute("href")).toBe(`/dashboard/commerce/orders?order=${ORDER_ID}&store=b1b2c3d4e5f60718293a4b5c`);
+    expect(link()?.textContent).toBe("Open order #1007 in Commerce");
+  });
+  it("a bad id (a Shopify gid, \"123\") keeps the plain link to the Orders page", async () => {
+    await open(wa({ orderRequest: req({ orderId: "gid://shopify/Order/5001" }) }));
+    expect(link()?.getAttribute("href")).toBe("/dashboard/commerce/orders");
+    document.body.innerHTML = "";
+  });
+  it("an older api without the id keeps the plain link to the Orders page", async () => {
+    await open(wa({ orderRequest: req() }));
+    expect(link()?.getAttribute("href")).toBe("/dashboard/commerce/orders");
   });
 });

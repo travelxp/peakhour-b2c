@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/sidebar";
 import { LockedNavItem } from "@/components/dashboard/locked-nav-item";
 import { activeSubHref } from "@/lib/growth-v2-nav";
-import { isPillarActive, navBadgeCount, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
+import { isPillarActive, navBadgeAtLeast, navBadgeCount, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
 import { useConnectedProviders } from "@/hooks/use-connected-providers";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import { useSupportSummary } from "@/hooks/use-support-summary";
@@ -47,14 +47,16 @@ const StudioShortlistBadgeLazy = dynamic(
  * along in `title` for the pointer and in visually-hidden text for the reader. The exact figure goes in both, because "9+" is
  * a display convenience and should never be the only number anyone can get.
  */
-export function NavCountBadge({ count, description }: { count: number; description: string }) {
+export function NavCountBadge({ count, description, atLeast = false, logo }: { count: number; description: string; atLeast?: boolean; logo?: string }) {
   return (
     <span className="ml-auto flex items-center" title={description}>
       <span
         aria-hidden
-        className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-micro font-semibold text-primary-foreground"
+        className={`flex h-5 min-w-5 items-center justify-center gap-1 rounded-full px-1.5 text-micro font-semibold ${logo ? "border bg-background text-foreground" : "bg-primary text-primary-foreground"}`}
       >
-        {count > 9 ? "9+" : count}
+        {/* an app's count carries the app's official logo (never a typed letter); the words for it are in the sr-only description */}
+        {logo ? <ChannelLogo channel={logo} size={11} /> : null}
+        {count > 9 ? "9+" : atLeast ? `${count}+` : count}
       </span>
       <span className="sr-only">{description}</span>
     </span>
@@ -65,9 +67,9 @@ export function NavCountBadge({ count, description }: { count: number; descripti
 export const BADGE_DESCRIPTION: Partial<Record<NavBadgeKey, (n: number) => string>> = {
   inbox: (n) => `${n} ${n === 1 ? "conversation is" : "conversations are"} waiting on you`,
   leads: (n) => `${n} new ${n === 1 ? "lead" : "leads"} to follow up`,
-  content: (n) => `${n} ${n === 1 ? "thing" : "things"} waiting in Content: drafts to approve and comments to answer`,
+  content: (n) => `${n} ${n === 1 ? "thing" : "things"} waiting in Content: drafts to approve and X mentions to answer`,
   "content-needs-ok": (n) => `${n} ${n === 1 ? "draft is" : "drafts are"} waiting for your OK`,
-  "content-comments": (n) => `${n} ${n === 1 ? "comment is" : "comments are"} waiting for a reply`,
+  "content-comments": (n) => `${n} unread ${n === 1 ? "X mention is" : "X mentions are"} waiting for a reply. Instagram, Facebook and LinkedIn comments are read live on the Comments page and are not in this count`,
   studio: (n) => `${n} ${n === 1 ? "preview is" : "previews are"} waiting in Studio`,
   growth: (n) => `${n} ${n === 1 ? "decision is" : "decisions are"} waiting on you`,
   "growth-decisions": (n) => `${n} ${n === 1 ? "decision is" : "decisions are"} waiting on you`,
@@ -79,7 +81,10 @@ function NeedsBadge({ badge }: { badge: NavBadgeKey }) {
   const needs = useNeedsYou();
   const count = navBadgeCount(badge, needs);
   if (!count) return null;
-  return <NavCountBadge count={count} description={BADGE_DESCRIPTION[badge]?.(count) ?? `${count} waiting`} />;
+  const atLeast = navBadgeAtLeast(badge, needs);
+  const said = BADGE_DESCRIPTION[badge]?.(count) ?? `${count} waiting`;
+  // ★ The Comments count is X mentions only (owner decision pending on the other channels), so its badge carries the X logo: it must not read as every channel's comments.
+  return <NavCountBadge count={count} atLeast={atLeast} logo={badge === "content-comments" ? "x" : undefined} description={atLeast ? `At least ${said}` : said} />;
 }
 
 /** GH-home: the Get started count, from the rules the nav already reads. Hidden while unknown and once every step is done. */

@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Sparkles, Users } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { DataToolbar, DataToolbarSearch } from "@/components/molecules/data-table/data-toolbar";
+import { Toolbar } from "@/components/console/toolbar";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
@@ -16,9 +17,10 @@ import {
 import { EmptyState } from "@/components/molecules/empty-state";
 import { DiscoverAudiencesDialog } from "@/components/audience/discover-audiences-dialog";
 import { useAudienceSets } from "@/hooks/use-audience-library";
-import { platformLabel, LIBRARY_CHANNELS } from "@/lib/audience-library-rules";
+import { platformLabel, LIBRARY_CHANNELS, KIND_CHIPS, kindParam } from "@/lib/audience-library-rules";
 import type { AudienceSetsQuery } from "@/lib/api/audiences";
 import { AudienceMatrix } from "./audience-matrix";
+import { SuggestedAudiences } from "./suggested-audiences";
 import { ALL, MAX_OFFSET, PAGE_SIZE, SEARCH_MAX, SOURCES, STATUSES } from "@/app/(site)/dashboard/growth/campaigns/audiences/filters";
 
 /**
@@ -84,6 +86,7 @@ function useDebounced<T>(value: T, ms: number): T {
 /** Audiences: one table, audiences by channel. Keeps the library's filters, paging and Find audiences dialog. */
 export function AudiencesView() {
   const [q, setQ] = useState("");
+  const [kind, setKind] = useState<string>("all");
   const [source, setSource] = useState<string>(ALL);
   const [status, setStatus] = useState<string>(ALL);
   const [platform, setPlatform] = useState<string>(ALL);
@@ -101,6 +104,7 @@ export function AudiencesView() {
     limit: PAGE_SIZE,
     offset,
     ...(search ? { q: search } : {}),
+    ...(kindParam(kind) ? { kind: kindParam(kind) } : {}),
     ...(source !== ALL ? { source: source as AudienceSetsQuery["source"] } : {}),
     ...(status !== ALL ? { status: status as AudienceSetsQuery["status"] } : {}),
     ...(platform !== ALL ? { platform } : {}),
@@ -118,7 +122,7 @@ export function AudiencesView() {
 
   const rows = sets.data?.sets ?? [];
   const total = sets.data?.total ?? 0;
-  const filtered = search !== "" || source !== ALL || status !== ALL || platform !== ALL;
+  const filtered = search !== "" || kind !== "all" || source !== ALL || status !== ALL || platform !== ALL;
   /**
    * ★THE ROWS ON SCREEN ARE THE PREVIOUS QUERY'S WHILE THE NEW ONE IS IN
    * FLIGHT, and everything else on this page is current component state.
@@ -147,6 +151,7 @@ export function AudiencesView() {
 
   function clearFilters() {
     setQ("");
+    setKind("all");
     setSource(ALL);
     setStatus(ALL);
     setPlatform(ALL);
@@ -155,10 +160,18 @@ export function AudiencesView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button variant="outline" className="shrink-0" asChild>
+          <Link href="/dashboard/growth/campaigns/audiences/business">Your business</Link>
+        </Button>
+        {/* The audience builder is the targeting editor of a campaign (its "Save audience" keeps what was built): a new audience starts there. */}
+        <Button variant="outline" className="shrink-0" asChild>
+          <Link href="/dashboard/growth/campaigns/new">New audience</Link>
+        </Button>
+        {/* The price is quoted inside the dialog before anything is asked (it is a charged task). */}
         <Button className="shrink-0" onClick={() => setDiscoverOpen(true)}>
           <Sparkles className="mr-1.5 size-4" aria-hidden="true" />
-          Find audiences
+          Suggest audiences
         </Button>
       </div>
 
@@ -166,21 +179,13 @@ export function AudiencesView() {
         <DiscoverAudiencesDialog open={discoverOpen} onOpenChange={setDiscoverOpen} />
       )}
 
-      <DataToolbar
-        search={
-          <DataToolbarSearch
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value.slice(0, SEARCH_MAX));
-              setOffset(0);
-            }}
-            maxLength={SEARCH_MAX}
-            placeholder="Search names and descriptions…"
-            aria-label="Search audiences"
-          />
-        }
-        filters={
-          <>
+      <Toolbar
+        chips={KIND_CHIPS.map((c) => ({ key: c.key, label: c.label, count: sets.data?.kindCounts?.[c.key] }))}
+        value={kind}
+        onChange={(v) => { setKind(v); setOffset(0); }}
+        search={{ value: q, onChange: (v) => { setQ(v.slice(0, SEARCH_MAX)); setOffset(0); }, placeholder: "Search audiences…", maxLength: SEARCH_MAX }}
+        moreFilters={
+          <div className="space-y-3">
             <Select value={source} onValueChange={onFilterChange(setSource)}>
               <SelectTrigger className="w-45" aria-label="Filter by where it came from">
                 <SelectValue />
@@ -224,7 +229,7 @@ export function AudiencesView() {
                 ))}
               </SelectContent>
             </Select>
-          </>
+          </div>
         }
       />
 
@@ -276,7 +281,7 @@ export function AudiencesView() {
             ? { action: { label: "Back to the start", onClick: () => setOffset(0) } }
             : filtered
               ? { action: { label: "Clear filters", onClick: clearFilters } }
-              : { action: { label: "Find audiences", onClick: () => setDiscoverOpen(true) } })}
+              : { action: { label: "Suggest audiences", onClick: () => setDiscoverOpen(true) } })}
         />
       ) : (
         <>
@@ -296,6 +301,9 @@ export function AudiencesView() {
             )}
           </p>
           <AudienceMatrix sets={rows} muted={stale} />
+          <p className="text-xs text-muted-foreground">
+            Customer emails and phone numbers are scrambled before they leave Peakhour, and only customers who agreed to marketing are sent.
+          </p>
           {total > PAGE_SIZE && (
             <div className="flex items-center justify-between">
               <Button
@@ -328,6 +336,7 @@ export function AudiencesView() {
           )}
         </>
       )}
+      <SuggestedAudiences />
     </div>
   );
 }
