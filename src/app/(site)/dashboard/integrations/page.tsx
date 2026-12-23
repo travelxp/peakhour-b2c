@@ -1,5 +1,6 @@
 "use client";
 
+import { GoogleStatusNotice, GOOGLE_STATUS_PROVIDERS } from "./_components/google-status-notice";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -680,6 +681,7 @@ export default function IntegrationsPage() {
                 <span className="text-micro text-muted-foreground">{groupCount(group.key, group.rows)}</span>
               </div>
               {sharedNote ? <p className="px-4 pb-1 text-xs text-muted-foreground">{sharedNote}</p> : null}
+              {group.key === "web" && group.rows.some((r) => GOOGLE_STATUS_PROVIDERS.has(r.provider)) ? <GoogleStatusNotice /> : null}
               <div className="divide-y">
                 {group.rows.map((item) => (
                   <IntegrationRow
