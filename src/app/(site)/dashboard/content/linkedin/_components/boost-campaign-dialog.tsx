@@ -1,6 +1,7 @@
 "use client";
 
 import { useRoleNote } from "@/hooks/use-role-abilities";
+import { useAuth } from "@/providers/auth-provider";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -140,7 +141,12 @@ export function BoostCampaignDialog({
   const willTarget =
     proposal.isPending || proposal.isError || proposal.data?.proposal != null;
   const [dailyBudget, setDailyBudget] = useState("10");
-  const [currencyCode, setCurrencyCode] = useState("USD");
+  // ★NO USD GUESS (review, 2026-12-23): the currency starts from the business's one currency (/me: store, then products, then ad account). With none known the field is EMPTY and a
+  // pick is required; a person's own typing always wins, and a /me that arrives late still fills the field.
+  const { business } = useAuth();
+  const [currencyPick, setCurrencyPick] = useState<string | null>(null);
+  const currencyCode = currencyPick ?? business?.currency ?? "";
+  const setCurrencyCode = setCurrencyPick;
   const [durationDays, setDurationDays] = useState("14");
   // LinkedIn requires an ads-creating app to show its political-advertising
   // notice and pass back the advertiser's confirmation. Their spec says the
@@ -597,6 +603,7 @@ export function BoostCampaignDialog({
               <Input
                 id="boost-currency"
                 value={currencyCode}
+                placeholder="e.g. INR"
                 maxLength={3}
                 onChange={(e) => setCurrencyCode(e.target.value)}
               />
