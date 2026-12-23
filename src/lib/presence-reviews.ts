@@ -135,10 +135,40 @@ export function supportLine(status: string): string {
   return `Linked to Support · same status (${words[status] ?? status.replaceAll("_", " ")})`;
 }
 
-/** "You answered N similar reviews this month", or nothing. */
-export function similarLine(similar: QueueReview["similar"]): string | null {
+const TIMES: Record<number, string> = { 1: "once", 2: "twice" };
+
+/**
+ * "You answered a similar delivery review twice this month. Open them to keep this reply consistent. Free." (prototype, Presence > Reviews), or nothing.
+ * The topic is the api's own word for what the reviews share (never typed here); the count is the api's.
+ */
+const LATE = /\b(late|later|delay(s|ed)?|took (too )?long|days? (late|to arrive)|slow)\b/i;
+
+export function similarLine(similar: QueueReview["similar"], ownText?: string): string | null {
   if (!similar || similar.count < 1) return null;
-  return similar.count === 1 ? "You answered 1 similar review this month." : `You answered ${similar.count} similar reviews this month.`;
+  // the drawn "late-delivery" is said only when the topic is delivery AND this review itself speaks of lateness; otherwise the api's own topic word
+  const raw = similar.topic.trim();
+  const topic = raw === "delivery" && ownText && LATE.test(ownText) ? "late-delivery" : raw;
+  const times = TIMES[similar.count] ?? `${similar.count} times`;
+  return `You answered a similar${topic ? ` ${topic}` : ""} review ${times} this month.`;
+}
+
+/** The ids the strip can open (the api sends at most five of a larger count), or none. */
+export function similarShowLabel(similar: QueueReview["similar"]): { label: string; ids: string[] } | null {
+  if (!similar || similar.count < 1 || similar.ids.length === 0) return null;
+  const n = similar.ids.length;
+  return { label: n === similar.count ? `Show the ${n}` : `Show the latest ${n}`, ids: similar.ids.slice(0, 5) };
+}
+
+/** A replied review the strip shows: what the api sends back for `GET /v1/presence/reviews/similar`. */
+export interface SimilarReview {
+  _id: string;
+  source: string;
+  status: string;
+  subject?: string;
+  body?: string;
+  createdAt: string;
+  contact?: { name?: string };
+  review: { rating?: number; replyPublished?: string; replyPublishedAt?: string };
 }
 
 /** Why a drafted thank-you was held and not sent, in words. Unknown reasons say so rather than guess. */

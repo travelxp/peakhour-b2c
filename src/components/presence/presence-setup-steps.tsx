@@ -12,7 +12,8 @@ import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { DrivePicker } from "@/components/drive/drive-picker";
 import { ApiError } from "@/lib/api";
 import { presenceSetupApi, type DraftEdit } from "@/lib/api/presence-setup";
-import { addressOf, methodWords, reminderNote, sentLine, setupPhase, WEB_PAGES_HREF, type CreateAnswer, type SetupDraftView, type SetupView, type VerificationRead } from "@/lib/presence-setup";
+import { addressOf, checkBlock, methodWords, reminderNote, setupPhase, WEB_PAGES_HREF, type CreateAnswer, type SetupDraftView, type SetupView, type VerificationRead } from "@/lib/presence-setup";
+import { useBusinessZone } from "@/hooks/use-business-zone";
 import { useRefreshSetup, useSetupVerification, useSetupView } from "@/hooks/use-presence-setup";
 import type { PresenceScope } from "@/hooks/use-presence-scope";
 import { presenceConnectionWords } from "@/lib/presence-panels";
@@ -576,10 +577,12 @@ function VerifyCard({ view, network, read, refresh }: { view: SetupView; network
   const [contact, setContact] = useState("");
   const [code, setCode] = useState("");
   const [wrong, setWrong] = useState(false);
+  const zone = useBusinessZone();
   if (!read) return null;
   const verified = read.state === "verified";
   const chosen = read.options.find((o) => o.method === method);
-  const sent = read.requestedAt ? sentLine({ ...read, method: read.method ?? view.verification?.method ?? "" }) : null;
+  // the drawn block: sent day, where it went, when it usually arrives, how long the code is good. Only what is known (see checkBlock).
+  const block = read.requestedAt ? checkBlock({ ...read, method: read.method ?? view.verification?.method }, zone ?? undefined) : null;
   const note = reminderNote(read);
   return (
     <Card step={4} title={verified ? "Verified" : `${view.label} is checking it is yours`} done={verified}>
@@ -588,10 +591,17 @@ function VerifyCard({ view, network, read, refresh }: { view: SetupView; network
       ) : (
         <>
           <p className="text-sm text-muted-foreground">{view.label} checks a new listing is really yours before it shows to customers. Peakhour cannot do this step for you.</p>
-          {sent ? (
-            <p className="text-sm" role="status">
-              {sent}
-            </p>
+          {block ? (
+            <div className="grid gap-1 rounded-md border bg-muted/30 p-3 text-sm" role="status" data-testid="check-block">
+              <p className="font-medium">{block.sent}</p>
+              {block.to ? <p>{block.to}</p> : null}
+              {block.arrives || block.valid ? <p className="text-muted-foreground">{[block.arrives, block.valid].filter(Boolean).join(" ")}</p> : null}
+              {view.canCreate && read.complete ? (
+                <a className="w-fit text-primary underline-offset-2 hover:underline" href="#setup-code">Enter the code</a>
+              ) : read.manageUrl ? (
+                <a className="w-fit text-primary underline-offset-2 hover:underline" href={read.manageUrl} target="_blank" rel="noopener noreferrer">Enter the code</a>
+              ) : null}
+            </div>
           ) : null}
           {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
           {read.start && view.canCreate ? (

@@ -21,6 +21,22 @@ const html = () => renderToStaticMarkup(<HolidaySetCard listingId="L1" />);
 
 afterEach(() => { st.caps = "ready"; });
 
+describe("the holiday set card says who can choose Send by itself", () => {
+  it("says it is set there and is for owners and admins only", () => {
+    st.can = true;
+    st.waiting = { data: [], isPending: false, isError: false, refetch() {} };
+    const h = html();
+    expect(h).toContain("Ask me first · Send by itself. Only owners and admins can choose Send by itself.");
+    expect(h).not.toContain("Settings › Autonomy");
+    expect(h).not.toMatch(/<fieldset[^>]*disabled/);
+  });
+  it("a viewer or member sees the choices disabled (the api refuses their write with 403)", () => {
+    st.can = false;
+    st.waiting = { data: [], isPending: false, isError: false, refetch() {} };
+    expect(html()).toMatch(/<fieldset[^>]*disabled/);
+  });
+});
+
 describe("the holiday set card shows and approves the changes already waiting", () => {
   it("an approver sees every waiting place and one Approve button for all of them", () => {
     st.can = true;

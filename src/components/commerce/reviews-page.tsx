@@ -21,6 +21,7 @@ import { useCommercePrice } from "@/hooks/use-commerce-price";
 import { useOrgRole } from "@/hooks/use-autonomy-page";
 import { ROLE_REASON } from "@/lib/autonomy";
 import { useLocale } from "@/hooks/use-locale";
+import { useBusinessZone } from "@/hooks/use-business-zone";
 import {
   useAnalyzeReviews,
   useDraftResponse,
@@ -31,7 +32,7 @@ import {
   type ReviewListItem,
   type ReviewSentiment,
 } from "@/hooks/use-commerce-reputation";
-import { filterReviews, initialsOf, reviewCounts, starsWords, type ReviewFilter } from "@/lib/commerce-console";
+import { themeSinceLine, filterReviews, initialsOf, reviewCounts, starsWords, type ReviewFilter } from "@/lib/commerce-console";
 
 const SENTIMENT_LABEL: Record<ReviewSentiment, string> = { positive: "Positive", mixed: "Mixed", neutral: "Neutral", negative: "Negative" };
 
@@ -44,9 +45,9 @@ export function ReviewsPage() {
 }
 
 function ReviewsBody() {
-  const summary = useReviewsSummary();
-  const list = useReviewsList("all");
   const w = useWindow();
+  const summary = useReviewsSummary(w);
+  const list = useReviewsList("all");
   const win = useReviewsWindow(w);
   const [filter, setFilter] = useState<ReviewFilter>("needs_reply");
   const [q, setQ] = useState("");
@@ -149,17 +150,18 @@ function ReviewTiles({ s, needsReply, listReady, win, winFailed, vs, words }: { 
   );
 }
 
-function TopIssues({ s }: { s: ReputationSummary }) {
+export function TopIssues({ s }: { s: ReputationSummary }) {
   const analyze = useAnalyzeReviews();
   const propose = useProposeFix();
   const price = useCommercePrice("reviewAnalysis");
   const [done, setDone] = useState<Set<string>>(new Set());
   const themes = s.topThemes.slice(0, 6);
+  const zone = useBusinessZone();
   return (
     <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">
       <div className="flex flex-wrap items-baseline gap-2">
         <h2 className="font-display text-[0.9375rem] font-semibold">Top issues</h2>
-        <span className="ml-auto text-sm text-muted-foreground">from {s.analysedReviews} analysed reviews</span>
+        <span className="ml-auto text-sm text-muted-foreground">{typeof s.reviewsInWindow === "number" ? `from ${s.reviewsInWindow} new ${s.reviewsInWindow === 1 ? "review" : "reviews"}` : `from ${s.analysedReviews} analysed reviews`}</span>
       </div>
       {themes.length === 0 ? (
         <p className="text-sm text-muted-foreground">{s.analysedReviews === 0 ? "Analyse your reviews to surface recurring themes." : "No recurring themes yet."}</p>
@@ -169,8 +171,9 @@ function TopIssues({ s }: { s: ReputationSummary }) {
             <li key={t.theme} className="flex flex-wrap items-center gap-2 border-t py-2 text-sm first:border-t-0">
               <span className="flex min-w-32 flex-1 flex-col gap-px">
                 <b className="font-semibold capitalize">{t.theme.replace(/_/g, " ")}</b>
-                <span className="text-micro text-muted-foreground">{t.negativeCount > 0 ? `${t.negativeCount} negative of ${t.count}` : `${t.count} mentions`}</span>
+                <span className="text-micro text-muted-foreground">{[t.product ? `${t.product.name} · ${t.count} ${t.count === 1 ? "review" : "reviews"}` : t.negativeCount > 0 ? `${t.negativeCount} negative of ${t.count}` : `${t.count} mentions`, zone ? themeSinceLine({ trend: t.trend ?? null, count: t.count, recentCount: t.recentCount ?? 0, firstMentionAt: t.firstMentionAt ?? null }, zone) : null].filter(Boolean).join(", ")}</span>
               </span>
+              {t.trend && <StatusPill tone={t.trend === "rising" ? "high" : "med"}>{t.trend === "rising" ? "Rising" : "Steady"}</StatusPill>}
               {t.negativeCount > 0 &&
                 (done.has(t.theme) ? (
                   <StatusPill tone="gold">Proposed</StatusPill>

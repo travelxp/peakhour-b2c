@@ -57,6 +57,10 @@ export interface VerificationRead {
   reminderSent: boolean;
   options: VerificationOption[];
   manageUrl: string | null;
+  /** Days the network says the code stays good, only when its adapter says (absent on an older api: not claimed). */
+  codeValidDays?: number | null;
+  /** Where the code went, in the network's or the stored listing's own words (absent on an older api: not claimed). */
+  sentTo?: string | null;
   start: boolean;
   complete: boolean;
 }
@@ -93,10 +97,38 @@ export function setupPhase(view: SetupView, verified: boolean | null): "find" | 
 const METHOD_WORDS: Record<string, string> = { postcard: "A postcard", phone_call: "A phone call", text: "A text message", email: "An email", instant: "Right away", other: "Another way" };
 export const methodWords = (m: string): string => METHOD_WORDS[m] ?? METHOD_WORDS.other!;
 
-export function dayLabel(iso: string | null | undefined, locale = "en-GB"): string | null {
+export function dayLabel(iso: string | null | undefined, locale = "en-GB", timeZone?: string): string | null {
   if (!iso) return null;
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : formatInBusinessZone(d, locale, { day: "numeric", month: "short" });
+  return Number.isNaN(d.getTime()) ? null : formatInBusinessZone(d, locale, { day: "numeric", month: "short" }, timeZone);
+}
+
+const METHOD_NOUN: Record<string, string> = { postcard: "postcard", phone_call: "phone call", text: "text message", email: "email", instant: "check", other: "code" };
+const DAY_MS = 86_400_000;
+
+/**
+ * The "check in progress" block the prototype draws (Presence > Overview, situation "Google is verifying"): "postcard sent 28 Nov", "Postcard to 12 MG Road, Kochi",
+ * "Usually arrives in about 5 days. The code on it is valid for 30 days." Every part is said ONLY when it is known: the sent day from the stored request, the
+ * destination from the network or the stored listing, the arrival from the stored expected day (never a typed default), the validity from the adapter's own
+ * declaration. A part that is not known is left out, never filled in. The day is in the BUSINESS's time zone. Nothing here names a network.
+ */
+export function checkBlock(
+  r: Pick<VerificationRead, "method" | "requestedAt" | "expectedBy" | "codeValidDays" | "sentTo">,
+  timeZone?: string,
+  locale = "en-GB",
+): { sent: string; to: string | null; arrives: string | null; valid: string | null; noun: string } | null {
+  const day = dayLabel(r.requestedAt, locale, timeZone);
+  if (!day || !r.method) return null;
+  const noun = METHOD_NOUN[r.method] ?? METHOD_NOUN.other!;
+  const cap = noun.charAt(0).toUpperCase() + noun.slice(1);
+  const to = typeof r.sentTo === "string" && r.sentTo.trim() ? `${cap} to ${r.sentTo.trim()}` : null;
+  const asked = r.requestedAt ? Date.parse(r.requestedAt) : Number.NaN;
+  const by = r.expectedBy ? Date.parse(r.expectedBy) : Number.NaN;
+  const days = Number.isFinite(asked) && Number.isFinite(by) ? Math.round((by - asked) / DAY_MS) : 0;
+  const arrives = days >= 1 ? `Usually arrives in about ${days} ${days === 1 ? "day" : "days"}.` : null;
+  const v = typeof r.codeValidDays === "number" && r.codeValidDays > 0 ? r.codeValidDays : null;
+  const valid = v ? `The code on it is valid for ${v} ${v === 1 ? "day" : "days"}.` : null;
+  return { sent: `${noun} sent ${day}`, to, arrives, valid, noun };
 }
 
 /** "Sent 3 Dec. It usually arrives by 8 Dec." — only what is known. */
