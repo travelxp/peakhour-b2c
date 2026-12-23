@@ -52,12 +52,12 @@ export function CampaignIdeas({ ideas, focusId = null }: { ideas: Recommendation
   const { formatNumber } = useLocale();
   if (ideas.length === 0) return <EmptyState title={NO_CAMPAIGN_TITLE} text={NO_CAMPAIGN_TEXT} />;
   return (
-    <ul aria-label="Campaign ideas" className="flex flex-col rounded-lg border bg-card px-4">
+    <ul aria-label="Campaign ideas" className="flex min-w-0 flex-col rounded-lg border bg-card px-4">
       {ideas.map((i) => {
         const busy = dismiss.isPending && dismiss.variables?.id === i.id;
         return (
           <li key={i.id} data-idea-id={i.id} aria-current={focusId === i.id ? "true" : undefined} className={`flex flex-wrap items-center gap-2.5 border-t py-2.5 text-sm first:border-t-0${focusId === i.id ? " rounded-md ring-2 ring-primary/40" : ""}`}>
-            <span className="flex min-w-48 flex-1 flex-col gap-px">
+            <span className="flex min-w-48 max-w-full flex-1 flex-col gap-px wrap-break-word">
               <b>{i.title}</b>
               {(i.reasonSummary || i.subtitle) && <span className="text-micro text-muted-foreground">{i.reasonSummary || i.subtitle}</span>}
               <span className="text-micro text-muted-foreground">Written by Peakhour · {ideaCostWords({ peaksCharged: i.peaksCharged ?? null, peaksUnits: i.peaksUnits ?? null }, (n) => formatNumber(n, { maximumFractionDigits: 2 }))}</span>
