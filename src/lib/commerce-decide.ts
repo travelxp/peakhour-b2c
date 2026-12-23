@@ -6,6 +6,7 @@
  */
 
 import { ApiError } from "@/lib/api";
+import { fmtNum } from "@/lib/number-format";
 
 const LEVEL: Record<string, number> = { viewer: 10, editor: 20, admin: 30, owner: 40 };
 
@@ -45,7 +46,7 @@ export interface ApprovalToast {
 export function chargedLine(answerOrDetails: unknown): string | undefined {
   if (!isObj(answerOrDetails) || answerOrDetails.charged !== true) return undefined;
   const peaks = answerOrDetails.peaks;
-  return typeof peaks === "number" && peaks > 0 ? `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(peaks)} ${peaks === 1 ? "Peak" : "Peaks"} charged.` : "Peaks were charged.";
+  return typeof peaks === "number" && peaks > 0 ? `${fmtNum(peaks, { maximumFractionDigits: 2 })} ${peaks === 1 ? "Peak" : "Peaks"} charged.` : "Peaks were charged.";
 }
 
 export function approvalToast(answer: unknown): ApprovalToast {
