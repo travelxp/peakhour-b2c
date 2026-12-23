@@ -283,6 +283,11 @@ describe("a Google account row (Connected accounts, Website and Google)", () => 
     expect(container.textContent).toContain("Status unknown");
     expect(container.textContent).not.toContain("ast checked");
   });
+  it.each(["google_analytics", "google_search_console", "google_business_profile"])("%s that has never been stamped says 'Status unknown' and shows no time (the api stamps only a provider it really called Google for)", (provider) => {
+    mount(google({ provider, name: "Google" }));
+    expect(container.textContent).toContain("Status unknown");
+    expect(container.textContent).not.toContain("ast checked");
+  });
   it("after another part of the line, it reads lower case: 'name · last checked ...'", () => {
     mount(google({ provider: "google_business_profile", name: "Business Profile", account: { externalId: "1", name: "Table Story Foods, Panampilly Nagar" }, lastCheckedAt: "2026-12-23T02:45:00Z", lastCheckOk: true }));
     expect(container.textContent).toContain("Table Story Foods, Panampilly Nagar · last checked 08:15 today");
