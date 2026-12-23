@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const h = vi.hoisted(() => ({
+  sync: vi.fn(),
   tab: "overview",
   canSpend: true as boolean | undefined,
   detail: undefined as unknown,
@@ -37,7 +38,7 @@ vi.mock("./setting-editors", () => ({
 vi.mock("@/lib/api/campaign-performance", () => ({ campaignPerformanceApi: { read: (...a: unknown[]) => h.performance(...a) } }));
 vi.mock("@/lib/api/meta-ads", () => ({ metaAdsApi: { insights: async () => [], insightsByLevel: (...a: unknown[]) => h.adInsights(...a), setStatus: (...a: unknown[]) => h.setStatus(...a) } }));
 vi.mock("@/lib/api/google-ads", () => ({ googleAdsApi: { setAdStatus: (...a: unknown[]) => h.setAdStatus(...a), setStatus: async () => undefined } }));
-vi.mock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: { setStatus: async () => undefined } }));
+vi.mock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: { setStatus: async () => undefined, syncCampaign: (...a: unknown[]) => h.sync(...a) } }));
 vi.mock("@/lib/api/x-ads", () => ({ xAdsApi: { setCampaignStatus: async () => undefined } }));
 vi.mock("@/lib/api/tiktok-ads", () => ({ tiktokAdsApi: { setStatus: async () => undefined } }));
 vi.mock("@/lib/api/campaign-edit", async (orig) => ({
@@ -134,6 +135,17 @@ describe("★RG-P-10 the Ads tab does not claim what it did not ask", () => {
     await mount();
     expect(text()).toContain("Ads are not listed here");
     expect(text()).not.toContain("reported no ads");
+  });
+  it("★★'spend not read yet' offers a Refresh that runs the LinkedIn sync for THIS campaign (never ₹0)", async () => {
+    h.sync.mockReset().mockResolvedValue({ performance: { spend: 12 } });
+    h.detail = { channel: "linkedin", id: "c1", name: "L", status: "active", current: { name: "L" }, ads: [], spendUnread: true };
+    await mount();
+    expect(text()).toContain("spend not read yet");
+    expect(text()).not.toContain("₹0");
+    const refresh = [...document.querySelectorAll("button")].find((b) => b.textContent === "Refresh");
+    expect(refresh).toBeTruthy();
+    await act(async () => { refresh!.click(); });
+    expect(h.sync).toHaveBeenCalledWith("c1");
   });
   it("a LinkedIn ad is never shown with the campaign's status as its own", async () => {
     h.detail = { channel: "linkedin", id: "c1", name: "L", status: "active", current: { name: "L" }, ads: [{ id: "u1", name: "Ad", status: "unknown", statusUnknown: true }] };

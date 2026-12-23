@@ -241,3 +241,16 @@ describe("CAMPDET round 7: a logged day is shown only when it can be confirmed",
     expect(actionRows(e, () => undefined)).toEqual([{ label: "Ad set", value: "Autumn set" }, { label: "Status", value: "Running to Paused" }, { label: "Ad group", value: "Spring audience" }, { label: "Status", value: "Running to Paused" }]);
   });
 });
+
+describe("★2026-12-23 round 15: an unconfirmed change is not a known status", () => {
+  it("Meta paused 1 Dec (confirmed), an unconfirmed resume 10 Dec: the header never says 'paused 10 Dec' (nor 'running 10 Dec')", () => {
+    const log = [
+      entry({ at: "2026-12-01T10:00:00Z", changes: [{ setting: "campaignStatus", label: "x", to: "PAUSED" }] }),
+      entry({ id: "2", at: "2026-12-10T10:00:00Z", changes: [{ setting: "campaignStatus", label: "x", to: "PAUSED", unconfirmed: true }] }),
+    ];
+    expect(statusLine({ known: true, status: "paused", log, modifiedAt: "2026-12-01T09:59:00Z", zone: "UTC", now: new Date("2026-12-22T10:00:00Z") })).toBe("paused 1 Dec");
+    expect(lastStatusChangeAt(log, "paused")).toBe("2026-12-01T10:00:00Z");
+    // Only an unconfirmed entry: no day at all.
+    expect(lastStatusChangeAt([log[1]!], "paused")).toBeUndefined();
+  });
+});

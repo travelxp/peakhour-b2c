@@ -50,6 +50,8 @@ function newestCampaignStatusEntry(log: readonly ChangeEntry[] | undefined): { a
     // A person's action, or an undo that put the status back (its `to` is the status it restored), is a change into that status at its own time.
     if ((e.kind !== "action" && e.kind !== "undo") || e.undone) continue;
     for (const c of e.changes) {
+      // ★A change whose answer never came (unconfirmed) is not a known status: the header never dates "paused 10 Dec" from it (2026-12-23 review round 15).
+      if (c.unconfirmed) continue;
       // Compared as moments (Date.parse), never as text: two ISO strings of different precision or offset do not sort as the times they are.
       const t = Date.parse(e.at);
       if (c.setting === "campaignStatus" && !Number.isNaN(t) && (best === undefined || t > Date.parse(best.at))) best = { at: e.at, to: c.to };
@@ -69,7 +71,7 @@ export function lastStatusChangeAt(log: readonly ChangeEntry[] | undefined, stat
 }
 
 /**
- * Whether a campaign can be put back to running from its page: every status that is not running, ended or deleted (owner decision, CAMPDET round 13: the old behaviour; a channel's own
+ * Whether a campaign can be put back to running from its page: every status that is not running, ended or deleted (owner decision, 2026-12-22 round 13: the old behaviour; a channel's own
  * word this page does not know, in review or a paused-type word of a channel, still offers Resume, and the channel refuses what it cannot do). No status at all offers nothing.
  */
 export function canResume(status: unknown): boolean {

@@ -168,7 +168,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   // The business's zone is unknown until it is read: no day is shown from a guessed zone, and the Changes tab's times wait for it.
   const zoneRead = useCampaignZone();
   const zone = zoneRead.zone;
-  // ★NO BUSINESS ONCE SIGN-IN HAS SETTLED IS AN ANSWER, NOT A WAIT (round 13): the zone can never arrive, so the Changes tab says so with a retry. Only sign-in still loading is unknown.
+  // ★NO BUSINESS ONCE SIGN-IN HAS SETTLED IS AN ANSWER, NOT A WAIT (2026-12-22, owner decision, review round 13): the zone can never arrive, so the Changes tab says so with a retry. Only sign-in still loading is unknown.
   const auth = useOptionalAuth();
   const noBusiness = auth !== null && !auth.isLoading && !auth.business?._id;
   const statusText = statusLine({ status: detail.status, startDate: detail.current.startDate, log: changesLog.data?.entries, more: changesLog.data?.more, modifiedAt: detail.modifiedAt, known: changesLog.isSuccess && zone !== undefined, zone: zone ?? "UTC" });
@@ -248,6 +248,13 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
     onError: (e) => toast.error(e instanceof Error ? e.message : "The status did not change."),
   });
 
+  // LinkedIn's "spend not read yet": its performance sync is run for this campaign, then the page reads it again (2026-12-23 owner decision, round 15).
+  const syncSpend = useMutation({
+    mutationFn: () => linkedInAdsApi.syncCampaign(detail.id),
+    onSuccess: () => { toast.success("Spend read from LinkedIn."); void qc.invalidateQueries({ queryKey: ["linkedin-managed-campaigns"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); refetch(); },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "LinkedIn did not give the spend. Try again in a moment."),
+  });
+
   // A Google campaign Google never confirmed, or one with no ad account on file, has no settings and no ads Peakhour can read: those tabs are not drawn (the note says why).
   const loggedChanges = changesLog.data?.entries.length;
   const tabs = [
@@ -276,7 +283,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
         <PageHeader
           title={detail.name}
-          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{statusText ? ` · ${statusText}` : ""}{spentText ? ` · ${spentText}` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
+          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{statusText ? ` · ${statusText}` : ""}{spentText ? ` · ${spentText}` : ""}{detail.spendUnread && <> <button type="button" className="underline disabled:opacity-60" disabled={syncSpend.isPending} onClick={() => syncSpend.mutate()}>{syncSpend.isPending ? "Reading…" : "Refresh"}</button></>}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{statusWord(detail.status) ?? (detail.status || "Unknown")}</StatusPill>
@@ -654,15 +661,23 @@ function ChangesTab({ detail, money, manager, canUndo, plan, zone, zoneRead, noB
   // A failed read comes first: it is never hidden behind the wait for the zone.
   if (q.isError) return <ErrorState what="the changes" reason={q.error instanceof Error ? q.error.message : undefined} onRetry={() => void q.refetch()} />;
   if (zone === undefined && noBusiness) return <ErrorState what="the changes" reason="No business is selected, so their times cannot be dated." onRetry={() => onRetryBusiness?.()} />;
-  // ★NEVER A DAY IN A STAND-IN ZONE (round 14): a zone read that failed is an error with a retry, and a business with no zone is asked to pick one.
+  // ★NEVER A DAY IN A STAND-IN ZONE (2026-12-23, owner decision, review round 14): a zone read that failed is an error with a retry, and a business with no zone is asked to pick one.
   if (zone === undefined && zoneRead?.status === "failed") return <ErrorState what="the business time zone" reason="The changes are dated in your business time zone, which could not be read." onRetry={() => zoneRead.retry()} />;
   if (zone === undefined && zoneRead?.status === "unset") return <section className="space-y-2 rounded-lg border bg-card p-4" data-slot="zone-unset"><h2 className="font-display text-base font-semibold">Pick your business time zone</h2><p className="text-sm text-muted-foreground">The changes are dated in your business time zone, and none is set yet. <Link className="underline" href="/dashboard/settings">Pick it in Settings</Link>.</p></section>;
   if (q.isPending || zone === undefined) return <LoadingState shape="list" label="Loading the changes" />;
   const list = q.data.entries;
   // The business's own day and hour, never the browser's.
   const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone });
-  // An ad the channel listed with no name comes back as the placeholder "Ad": that is not a name.
-  const adName = (id: string) => { const a = detail.ads.find((x) => x.id === id); return a && !a.unnamed ? a.name : undefined; };
+  // An ad the channel listed with no name comes back as the placeholder "Ad": that is not a name. The api sends the name on each row (subject.name); the ads this page has read (the list, and the ads of any ad set that was opened) are only a fallback.
+  const adName = (id: string) => {
+    const a = detail.ads.find((x) => x.id === id);
+    if (a && !a.unnamed) return a.name;
+    for (const [, rows] of qc.getQueriesData<Array<{ id: string; name: string; unnamed?: boolean }>>({ queryKey: ["growth-campaign-adset-ads"] })) {
+      const hit = rows?.find((x) => x.id === id);
+      if (hit && !hit.unnamed) return hit.name;
+    }
+    return undefined;
+  };
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
       <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Changes</h2><span className="text-micro text-muted-foreground">who changed what, newest first · a change you made can be undone for 24 hours</span></header>

@@ -198,7 +198,7 @@ export async function loadLinkedIn(id: string): Promise<CampaignDetail | null> {
     },
     // LinkedIn's list of ads is the creative ids the campaign holds; it reports no status of each one, and the campaign's own status is not an ad's.
     // The spend the api judged on (`performance.spend`); `budget.spent` is not reliably maintained for LinkedIn.
-    // ★NEVER SYNCED IS NOT ZERO (round 13): with no performance, or none with a `lastUpdated`, nothing was read, so no figure is shown and the page says "spend not read yet".
+    // ★NEVER SYNCED IS NOT ZERO (2026-12-22, owner decision, review round 13): with no performance, or none with a `lastUpdated`, nothing was read, so no figure is shown and the page says "spend not read yet".
     // Synced and reporting a figure: that figure. Synced with none (spend undefined), or never synced: not read, never the budget's `spent` and never zero.
     ...(c.performance?.lastUpdated && c.performance.spend !== undefined ? { spent: c.performance.spend } : { spendUnread: true as const }), ads: (c.linkedCreativeUrns ?? []).map((u) => ({ id: u, name: "Ad", unnamed: true as const, status: "unknown", statusUnknown: true as const })),
   };

@@ -27,7 +27,7 @@ export function GoogleRemoveCampaign({ id, name, canSpend, removed }: { id: stri
       setAsking(false);
       // Nothing read before the remove is shown again.
       qc.removeQueries({ queryKey: ["growth-campaign-detail"] });
-      // ★The removal is a logged change (round 14): its Changes list is read again, by name, not only through the "growth" sweep below.
+      // ★The removal is a logged change (2026-12-23, review round 14): its Changes list is read again, by name, not only through the "growth" sweep below.
       void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] });
       void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("growth") });
       router.push(CAMPAIGNS_ROUTE);

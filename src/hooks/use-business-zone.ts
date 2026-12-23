@@ -42,7 +42,7 @@ const isOnline = () => onlineManager.isOnline();
 export type CampaignZone = { zone: string | undefined; status: "loading" | "ready" | "failed" | "unset"; retry: () => void };
 
 /**
- * ★THE CAMPAIGN PAGE DATES A LINE ONLY IN THE BUSINESS'S OWN ZONE (round 14): never the held zone (UTC, India time), never the browser's. `zone` is set only when the api named one (status
+ * ★THE CAMPAIGN PAGE DATES A LINE ONLY IN THE BUSINESS'S OWN ZONE (2026-12-23, owner decision, review round 14): never the held zone (UTC, India time), never the browser's. `zone` is set only when the api named one (status
  * "ready"); while the answer is on its way it is "loading"; a read that failed (or cannot be made, offline) is "failed" with a `retry`; a business with no zone is "unset" (the person must pick
  * one). The caller shows no day in the last three states. No business is not a state here: the page checks sign-in itself.
  */
