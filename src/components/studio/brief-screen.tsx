@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { planEditorHref, validPlanId } from "@/lib/plan-link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Camera } from "lucide-react";
@@ -18,6 +19,7 @@ import {
   useCreateBrief,
   useConnectedChannels,
   useCreative,
+  useDiscardBrief,
   usePatchBrief,
   usePress,
   usePressQuote,
@@ -133,7 +135,7 @@ export function BriefScreen({
   /** `?plan=<id>` (a Growth plan's "Make 2 more versions"): the plan this is made for, stored on the brief when it is created, and the way back. */
   const planParam = embedded ? null : params.get("plan");
   // ★checked ONCE: the body and the way back both use it (an id that is not an id is neither sent nor linked)
-  const planId = planParam && /^[a-f0-9]{24}$/i.test(planParam) ? planParam : null;
+  const planId = validPlanId(planParam);
 
   const availability = useStudioAvailability();
   const { proTools } = useStudioPrefs();
@@ -176,6 +178,9 @@ export function BriefScreen({
   const [releasedOff, setReleasedOff] = useState(false);
 
   const saved = useCreative(savedId ?? undefined);
+  // the way back: this visit's plan, else the plan the saved brief was made for (`brief.planId`), so it survives a reload of `?c=`
+  const backPlanId = planId ?? validPlanId(saved.data?.brief.planId);
+  const discard = useDiscardBrief();
   const create = useCreateBrief();
   const patch = usePatchBrief(creativeId ?? undefined);
   const press = usePress();
@@ -490,6 +495,10 @@ export function BriefScreen({
     setWholeOff(null);
     setRefusal(undefined);
     if (creativeId) {
+      // ★THE OLD BRIEF IS PUT AWAY, so the plan's "Made in Studio" list shows one entry after a switch, not two: only a brief made for THIS plan, still a plan with nothing made from it
+      // (a brief that has moved on is left to the merchant). Through Studio's own delete; a failure leaves it listed, which is true.
+      const old = saved.data;
+      if (planId && (!old || (old.status === "brief" && old.brief.planId === planId))) discard.mutate(creativeId);
       setCreativeId(null);
       setSynced(null);
       setWarnings([]);
@@ -563,9 +572,8 @@ export function BriefScreen({
   return (
     <>
       <div ref={rootRef}>
-      {planId ? (
-        // the plan editor that is mounted: /growth/campaigns/new/plan?draft=<planId>
-        <p className="mb-2 text-sm"><Link className="underline" href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(planId)}`}>Back to the plan</Link></p>
+      {backPlanId ? (
+        <p className="mb-2 text-sm"><Link className="underline" href={planEditorHref(backPlanId)}>Back to the plan</Link></p>
       ) : null}
       <BriefView
         status={status}

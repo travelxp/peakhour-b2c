@@ -13,6 +13,7 @@ let last: Props = {};
 let pickerProps: Props = {};
 const create = vi.fn();
 const patch = vi.fn();
+const discard = vi.fn();
 const quoteCalls: unknown[][] = [];
 let quoteNotReleased = false;
 let quoteValue: Props | undefined;
@@ -64,6 +65,7 @@ vi.mock("@/hooks/use-studio", () => ({
 }));
 vi.mock("@/hooks/use-studio-flow", () => ({
   useCreateBrief: () => ({ mutateAsync: create }),
+  useDiscardBrief: () => ({ mutate: discard }),
   usePatchBrief: () => ({ mutateAsync: patch }),
   usePress: () => ({ mutate: (_a: unknown, o: { onError?: (e: unknown) => void }) => o.onError?.(pressError), isPending: false }),
   usePressQuote: (...a: unknown[]) => {
@@ -108,6 +110,7 @@ beforeEach(() => {
   pressError = undefined;
   images = { products: [], data: { pages: [] }, hasNextPage: false, isFetchingNextPage: false, fetchNextPage: vi.fn() };
   create.mockReset().mockResolvedValue(created);
+  discard.mockReset();
   patch.mockReset().mockResolvedValue({ brief: {}, warnings: [] });
 });
 afterEach(async () => {
@@ -399,6 +402,46 @@ describe("A5-18: a plan's Make 2 more versions", () => {
     await type("A tea garden at sunrise");
     await settle();
     expect(create.mock.calls[0]?.[0].planId).toBeUndefined();
+  });
+});
+
+describe("A5-18: switching picture and words on a plan's brief", () => {
+  const PLAN = "a1b2c3d4e5f60718293a4b5c";
+  const brief = (over: Props = {}) => ({ productIds: [], line: "", scene: "A bowl", language: "en", format: "feed", noAiPeople: false, photoMediaIds: [], count: 4, ...over });
+  it("★puts the old brief away (the plan's list shows ONE entry after a switch)", async () => {
+    searchStr = `plan=${PLAN}&c=c1`;
+    savedCreative = { id: "c1", kind: "image", status: "brief", brief: brief({ planId: PLAN }), languages: ["en"], warnings: [] };
+    await render({ free: false });
+    await act(async () => last.onKind("words"));
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(discard).toHaveBeenCalledWith("c1");
+  });
+  it("leaves a brief that is not this plan's, one that has moved on, and a screen with no plan alone", async () => {
+    searchStr = `plan=${PLAN}&c=c1`;
+    savedCreative = { id: "c1", kind: "image", status: "brief", brief: brief({ planId: "f".repeat(24) }), languages: ["en"], warnings: [] };
+    await render({ free: false });
+    await act(async () => last.onKind("words"));
+    expect(discard).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+    host.remove();
+    searchStr = `plan=${PLAN}&c=c1`;
+    savedCreative = { id: "c1", kind: "image", status: "previews_failed", brief: brief({ planId: PLAN }), languages: ["en"], warnings: [] };
+    await render({ free: false });
+    await act(async () => last.onKind("words"));
+    expect(discard).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+    host.remove();
+    searchStr = "c=c1";
+    savedCreative = { id: "c1", kind: "image", status: "brief", brief: brief(), languages: ["en"], warnings: [] };
+    await render({ free: false });
+    await act(async () => last.onKind("words"));
+    expect(discard).not.toHaveBeenCalled();
+  });
+  it("the way back follows the saved brief's planId when the address has no plan", async () => {
+    searchStr = "c=c1";
+    savedCreative = { id: "c1", kind: "image", status: "brief", brief: brief({ planId: PLAN }), languages: ["en"], warnings: [] };
+    await render({ free: false });
+    expect(host.querySelector(`a[href="/dashboard/growth/campaigns/new/plan?draft=${PLAN}"]`)?.textContent).toBe("Back to the plan");
   });
 });
 

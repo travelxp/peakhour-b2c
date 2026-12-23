@@ -24,6 +24,8 @@ export const PREVIEW_COUNTS: readonly PreviewCount[] = [2, 4, 6];
 
 /** The plan as the api keeps it. Photos pair to products by position. */
 export interface StudioBrief {
+  /** The Growth campaign plan it was made for (the api's `briefView`): the creative page's way back. Absent: not made for a plan. */
+  planId?: string;
   ideaId?: string;
   ideaKind?: string;
   productIds: string[];

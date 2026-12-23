@@ -49,7 +49,11 @@ describe("Make 2 more versions", () => {
     expect(madeLine({ status: "making_previews", previewsReady: 0 })).toBe("Making...");
     expect(madeLine({ status: "previews_failed", previewsReady: 0 })).toBe("Previews failed");
     expect(madeLine({ status: "previews_ready", previewsReady: 1 })).toBe("1 preview ready");
+    // ★a finished picture says so BEFORE any count, in the api's real shape (has_final carries its previews: 3)
+    expect(madeLine({ status: "has_final", previewsReady: 3 })).toBe("Finished");
     expect(madeLine({ status: "has_final", previewsReady: 0 })).toBe("Finished");
+    // previews_ready with none counted is still being made, never "0 previews ready"
+    expect(madeLine({ status: "previews_ready", previewsReady: 0 })).toBe("Making...");
     auth.features = [STUDIO_FEATURE];
     auth.made = { data: { items: [{ id: C9, headline: "Linen look", status: "previews_ready", previewsReady: 2 }], total: 23 }, isError: false, refetch: () => undefined };
     expect(renderToStaticMarkup(<MoreVersionsRow plan={{ id: P1, productIds: ["a"] }} />)).toContain("and 22 more");
