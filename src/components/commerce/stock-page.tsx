@@ -298,7 +298,7 @@ function RestockPlan({ setAside }: { setAside: Map<string, string> }) {
           key: "action",
           header: "",
           render: (c: RestockCandidate) =>
-            proposed.has(c.sourceProductId) ? (
+            proposed.has(c.sourceProductId) || c.proposed === true ? (
               <StatusPill tone="gold">In Needs you</StatusPill>
             ) : (
               <Button

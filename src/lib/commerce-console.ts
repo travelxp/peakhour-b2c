@@ -233,14 +233,14 @@ export function needsYouHeader(recs: NeedsRecs, reviews: NeedsRead, offers: Need
   const reviewsFailed = reviews.state === "error";
   const offersFailed = offers.state === "error";
   if (recs.state === "error") return { text: "?", reviewsFailed, offersFailed, codFailed };
-  if (recs.state === "pending" || reviews.state === "pending") return { text: "…", reviewsFailed: false, offersFailed: false, codFailed: false };
+  if (recs.state === "pending" || reviews.state === "pending" || cod.state === "pending") return { text: "…", reviewsFailed: false, offersFailed: false, codFailed: false };
   const part = (n: number, one: string, many: string) => (n > 0 ? `${n} ${n === 1 ? one : many}` : null);
   const kinds = recs.kinds;
   const parts: Array<string | null> = [
     ...(kinds
       ? [part(kinds.price, "price test", "price tests"), part(kinds.other, "stock or listing job", "stock or listing jobs"), part(kinds.offer, "offer idea", "offer ideas")]
       : [part(recs.total, "to decide", "to decide")]),
-    cod.state === "ok" ? part(cod.count, "COD order", "COD orders") : null,
+    cod.state === "ok" ? (cod.count > 0 ? `${cod.count}${cod.atLeast ? "+" : ""} COD ${cod.count === 1 && !cod.atLeast ? "order" : "orders"}` : null) : null,
     reviews.state === "ok" ? (reviews.count > 0 ? `${reviews.count}${reviews.atLeast ? "+" : ""} ${reviews.count === 1 && !reviews.atLeast ? "review" : "reviews"}` : null) : "couldn't read reviews",
     offersFailed ? "couldn't read offers" : null,
     codFailed ? "couldn't read COD orders" : null,
@@ -250,16 +250,17 @@ export function needsYouHeader(recs: NeedsRecs, reviews: NeedsRead, offers: Need
 }
 
 /**
- * The cash-on-delivery row of Needs you: how many orders are on hold and how long the oldest has waited (from when it was placed, in hours up to two days, then days).
- * `null` is no row: nothing is on hold. `atLeast` is the api's flag that more are held than it listed ("3+"); an order with no usable time adds to the count and not to "oldest".
+ * The cash-on-delivery row of Needs you: how many orders are on hold and how long the oldest has been waiting since it was PLACED (the api sends no time the hold began, so
+ * the words say "placed", never "held"). `null` is no row: nothing is on hold. `atLeast` is the api's flag that more are held than it listed ("3+"). An order with no usable time
+ * counts and never sets "oldest"; a time a little ahead of the clock (skew) reads as 0 hours, not as missing.
  */
 export function codOnHoldRow(rows: ReadonlyArray<{ placedAt: string | null }>, atLeast: boolean, now: number): { count: number; atLeast: boolean; oldest: string | null } | null {
   if (rows.length === 0) return null;
-  const times = rows.map((r) => (r.placedAt ? Date.parse(r.placedAt) : Number.NaN)).filter((t) => !Number.isNaN(t) && t <= now);
+  const times = rows.map((r) => (r.placedAt ? Date.parse(r.placedAt) : Number.NaN)).filter((t) => !Number.isNaN(t));
   let oldest: string | null = null;
   if (times.length > 0) {
-    const hours = Math.max(1, Math.floor((now - Math.min(...times)) / 3_600_000));
-    oldest = hours < 48 ? `${hours} ${hours === 1 ? "hour" : "hours"}` : `${Math.floor(hours / 24)} days`;
+    const hours = Math.max(0, Math.floor((now - Math.min(...times)) / 3_600_000));
+    oldest = hours < 1 ? "placed less than an hour ago" : hours < 48 ? `placed ${hours} ${hours === 1 ? "hour" : "hours"} ago` : `placed ${Math.floor(hours / 24)} days ago`;
   }
   return { count: rows.length, atLeast, oldest };
 }
@@ -269,4 +270,10 @@ export function wasPriceLabel(item: { priceMinor: number | null; compareAtMinor?
   const was = item.compareAtMinor;
   if (typeof was !== "number" || item.priceMinor === null || was <= item.priceMinor) return null;
   return money(was, item.currency);
+}
+
+/** "138 in stock · 4 sold out" for the Stores card's Products tile, from the api's split. Null when the api sent none (an older api): the tile keeps its plain source line, never a guessed split. */
+export function stockSplitLine(inv: { inStock?: number; soldOut?: number } | undefined, formatNumber: (n: number) => string): string | null {
+  if (!inv || typeof inv.inStock !== "number" || typeof inv.soldOut !== "number") return null;
+  return `${formatNumber(inv.inStock)} in stock · ${formatNumber(inv.soldOut)} sold out`;
 }

@@ -101,4 +101,9 @@ describe("Stock page (STOCK30)", () => {
     await act(async () => { btn("Show 1 set aside with Not now")?.click(); });
     expect(container.textContent).toContain("1 product at risk");
   });
+  it("a product the api says already has a proposal shows In Needs you after a fresh load", async () => {
+    h.plan = { data: { candidates: [{ ...cand, proposed: true }], scanned: 199, vendors: [], leadTimeDays: 5, targetCoverDays: 20 }, isPending: false, isError: false, error: null, refetch: vi.fn() };
+    await show();
+    expect(container.textContent).toContain("In Needs you");
+  });
 });

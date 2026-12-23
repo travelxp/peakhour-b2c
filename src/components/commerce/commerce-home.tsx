@@ -29,7 +29,8 @@ import { useReviewsList } from "@/hooks/use-commerce-reputation";
 import { useWaOverview } from "@/hooks/use-wa-marketing";
 import { agentLabel } from "@/lib/commerce-agents";
 import { statusMeta } from "@/lib/commerce-action-status";
-import { codOnHoldRow, listingBand, needsYouHeader } from "@/lib/commerce-console";
+import { StatusPill } from "@/components/console/status-pill";
+import { codOnHoldRow, listingBand, needsYouHeader, stockSplitLine } from "@/lib/commerce-console";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 
@@ -107,14 +108,14 @@ function NeedsYouCard() {
           {head.reviewsFailed && <> <Button size="xs" variant="outline" onClick={() => void reviews.refetch()}>Try again</Button></>}
           {head.offersFailed && <> <Button size="xs" variant="outline" onClick={() => void offers.refetch()}>Try again</Button></>}
           {head.codFailed && <> <Button size="xs" variant="outline" onClick={() => void codQ.refetch()}>Try again</Button></>}
-          {" · "}<Link href={items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
+          {" · "}<Link href={items.length === 0 && offerCount === 0 && waiting === 0 && codRow ? "/dashboard/commerce/orders" : items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
         </span>
       </div>
       {recs.isPending ? (
         <LoadingState shape="list" label="Loading what is waiting for you" className="[&>div]:border-0 [&>div]:p-0" />
       ) : recs.isError ? (
         <ErrorState what="what is waiting for you" reason="This is a problem reading it, not an empty list." onRetry={() => void recs.refetch()} />
-      ) : items.length === 0 && waiting === 0 && offerCount === 0 && !codRow && !codQ.isError && !reviews.isError ? (
+      ) : items.length === 0 && waiting === 0 && offerCount === 0 && !codRow && !codQ.isLoading && !codQ.isError && !reviews.isError ? (
         <p className="py-2 text-sm text-muted-foreground">Nothing is waiting on you. Peakhour adds price tests, restocks and review replies here when it finds them.</p>
       ) : (
         <ul className="flex flex-col">
@@ -139,12 +140,13 @@ function NeedsYouCard() {
               <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/offers">Open Offers</Link></Button>
             </li>
           )}
+          {codQ.isLoading && !codRow && <li className="border-t py-2 text-sm text-muted-foreground first:border-t-0">Reading cash-on-delivery orders on hold…</li>}
           {codRow && (
             <li className="flex flex-wrap items-center gap-2.5 border-t py-2 text-sm first:border-t-0">
               <span aria-hidden className="grid size-7 flex-none place-items-center rounded-md bg-muted"><Banknote className="size-3.5" /></span>
               <span className="flex min-w-44 flex-1 flex-col gap-px">
                 <span className="font-semibold">{codRow.count}{codRow.atLeast ? "+" : ""} cash-on-delivery {codRow.count === 1 && !codRow.atLeast ? "order" : "orders"} on hold</span>
-                <span className="text-micro text-muted-foreground">No reply to the WhatsApp confirmation, or the shopper asked a question{codRow.oldest ? ` · oldest ${codRow.oldest}` : ""}</span>
+                <span className="text-micro text-muted-foreground">Not shipped until you decide or the shopper confirms{codRow.oldest ? ` · oldest ${codRow.oldest}` : ""}</span>
               </span>
               <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/orders">Open Orders</Link></Button>
             </li>
@@ -248,6 +250,8 @@ function StoresCard() {
   const store = active.store ?? stores.data?.[0] ?? null;
   const sync = useSyncStatus(false);
   const failed = sync.data?.failedAt && (!sync.data.syncedAt || new Date(sync.data.failedAt) > new Date(sync.data.syncedAt)) ? sync.data : null;
+  // "Synced": a full check has run and the last one did not fail (the card says what failed otherwise)
+  const syncedOk = !!sync.data?.syncedAt && !failed;
   const needs = catalog.data ? catalog.data.items.filter((i) => listingBand(i.health.qualityScore) === "needs_work").length : null;
   const capped = catalog.data ? catalog.data.total > catalog.data.items.length : false;
 
@@ -282,7 +286,12 @@ function StoresCard() {
           href="/dashboard/commerce/products"
           value={summary.data ? formatNumber(summary.data.inventory.scanned) : undefined}
           na={summary.isError ? "Couldn't read your products." : summary.isPending ? "Loading products" : undefined}
-          source="in your store catalogue"
+          source={
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span>{stockSplitLine(summary.data?.inventory, formatNumber) ?? "in your store catalogue"}</span>
+              {syncedOk && <StatusPill tone="ok">Synced</StatusPill>}
+            </span>
+          }
         />
         <Tile
           label="Listings that need work"

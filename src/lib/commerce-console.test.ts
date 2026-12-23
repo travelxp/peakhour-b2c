@@ -4,6 +4,7 @@ import {
   needsYouHeader,
   codOnHoldRow,
   wasPriceLabel,
+  stockSplitLine,
   coverWords,
   filterProducts,
   filterPromos,
@@ -203,9 +204,13 @@ describe("cash-on-delivery on hold in Needs you", () => {
     expect(codOnHoldRow([], false, NOW)).toBeNull();
   });
   it("counts the orders and says how long the oldest has waited, in hours then days", () => {
-    expect(codOnHoldRow([at(1), at(5), at(2)], false, NOW)).toEqual({ count: 3, atLeast: false, oldest: "5 hours" });
-    expect(codOnHoldRow([at(0.2)], false, NOW)).toEqual({ count: 1, atLeast: false, oldest: "1 hour" });
-    expect(codOnHoldRow([at(72)], false, NOW)?.oldest).toBe("3 days");
+    expect(codOnHoldRow([at(1), at(5), at(2)], false, NOW)).toEqual({ count: 3, atLeast: false, oldest: "placed 5 hours ago" });
+    expect(codOnHoldRow([at(1.2)], false, NOW)).toEqual({ count: 1, atLeast: false, oldest: "placed 1 hour ago" });
+    expect(codOnHoldRow([at(72)], false, NOW)?.oldest).toBe("placed 3 days ago");
+  });
+  it("a time a little ahead of the clock reads as 0 hours, not as missing", () => {
+    expect(codOnHoldRow([{ placedAt: new Date(NOW + 60_000).toISOString() }], false, NOW)?.oldest).toBe("placed less than an hour ago");
+    expect(codOnHoldRow([at(0.2)], false, NOW)?.oldest).toBe("placed less than an hour ago");
   });
   it("an order with no usable time counts but never sets 'oldest'; the api's more-than-listed flag is kept", () => {
     expect(codOnHoldRow([{ placedAt: null }, { placedAt: "garbage" }], true, NOW)).toEqual({ count: 2, atLeast: true, oldest: null });
@@ -217,6 +222,10 @@ describe("cash-on-delivery on hold in Needs you", () => {
     const failed = needsYouHeader(recs, ok(4), ok(0), { state: "error" });
     expect(failed.text).toBe("4 reviews · couldn't read COD orders");
     expect(failed.codFailed).toBe(true);
+    // more held than listed: "3+", never a flat 3
+    expect(needsYouHeader(recs, ok(0), ok(0), { state: "ok", count: 3, atLeast: true }).text).toBe("3+ COD orders");
+    // a COD read still pending is pending ("…"), never "Nothing waiting"
+    expect(needsYouHeader(recs, ok(0), ok(0), { state: "pending" }).text).toBe("…");
   });
 });
 
@@ -228,5 +237,15 @@ describe("wasPriceLabel", () => {
     expect(wasPriceLabel({ priceMinor: 16200, compareAtMinor: null, currency: "INR" }, money)).toBeNull();
     expect(wasPriceLabel({ priceMinor: 16200, currency: "INR" }, money)).toBeNull();
     expect(wasPriceLabel({ priceMinor: null, compareAtMinor: 100, currency: "INR" }, money)).toBeNull();
+  });
+});
+
+describe("stockSplitLine", () => {
+  const n = (x: number) => String(x);
+  it("says in stock and sold out from the api's split, and nothing when the api sent none (never a guessed split or a 0)", () => {
+    expect(stockSplitLine({ inStock: 138, soldOut: 4 }, n)).toBe("138 in stock · 4 sold out");
+    expect(stockSplitLine({ inStock: 10, soldOut: 0 }, n)).toBe("10 in stock · 0 sold out");
+    expect(stockSplitLine({ inStock: 10 }, n)).toBeNull();
+    expect(stockSplitLine(undefined, n)).toBeNull();
   });
 });
