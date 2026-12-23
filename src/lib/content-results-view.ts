@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import type { ConsoleTrendPoint } from "@/components/console/trend-chart";
 import { contentChannelKey } from "@/lib/content-console";
 import type { ContentResults, CreditMoney, FollowerSeries, SalesCredit, SalesWeek } from "@/lib/api/content-results";
@@ -15,7 +16,7 @@ export function moneyLabel(money: readonly CreditMoney[]): string {
       if (!Number.isFinite(n)) return "";
       const decimals = m.amount.includes(".") ? m.amount.split(".")[1].length : 0;
       try {
-        return new Intl.NumberFormat("en-US", { style: "currency", currency: m.currency, minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(n);
+        return fmtNum(n, { style: "currency", currency: m.currency, minimumFractionDigits: decimals, maximumFractionDigits: decimals });
       } catch {
         return `${m.currency} ${m.amount}`;
       }

@@ -42,6 +42,7 @@ import {
   productsCsv,
   visibilityNotReady,
   visibilityTone,
+  wasPriceLabel,
   type ProductFilter,
 } from "@/lib/commerce-console";
 
@@ -319,6 +320,7 @@ function ProductsBody() {
                       onOpen={() => (choosing ? toggleChosen(p.productId) : setItem(p.productId))}
                       visibility={ready ? byProduct.get(p.productId) : undefined}
                       price={money(p.priceMinor, p.currency)}
+                      was={wasPriceLabel(p, money)}
                       cost={costCell(p, costRead)}
                       costFormat={costFormat}
                     />
@@ -380,7 +382,7 @@ function VisibilityNote({ ready }: { ready: VisibilityReady }) {
   );
 }
 
-function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility, price, cost, costFormat }: { p: CatalogItem; on: boolean; choosing: boolean; checked: boolean; onToggle: () => void; onOpen: () => void; visibility: ProductRow | undefined; price: string; cost: CostCell; costFormat: (amount: number, currency: string | null) => string }) {
+function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility, price, was, cost, costFormat }: { p: CatalogItem; on: boolean; choosing: boolean; checked: boolean; onToggle: () => void; onOpen: () => void; visibility: ProductRow | undefined; price: string; was: string | null; cost: CostCell; costFormat: (amount: number, currency: string | null) => string }) {
   const pct = listingPct(p.health.qualityScore);
   const good = listingBand(p.health.qualityScore) === "healthy";
   const v = visibility ? stateLabel(String(visibility.state ?? "")) : null;
@@ -412,7 +414,7 @@ function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility
       <td className="px-3 py-2 text-right tabular-nums">{p.unitsSold ?? <span className="text-muted-foreground" title="Your orders are not connected yet, so sales are not counted">—</span>}</td>
       <td className="px-3 py-2 text-right tabular-nums">{p.stock ?? <span className="text-muted-foreground" title="Your store does not count stock for this product">—</span>}</td>
       <td className="px-3 py-2">{v ? <StatusPill tone={visibilityTone(v.tone)}>{v.label}</StatusPill> : <span className="text-muted-foreground" title="Search visibility is not available for this product">—</span>}</td>
-      <td className="px-3 py-2 text-right tabular-nums">{price}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{price}{was ? <span className="ml-1.5 text-micro text-muted-foreground" data-slot="was-price">was {was}</span> : null}</td>
       <td className="px-3 py-2 text-right tabular-nums">
         {cost.kind === "known" ? costFormat(cost.amount, p.currency) : cost.kind === "missing" ? <StatusPill tone="high">Missing</StatusPill> : cost.kind === "loading" ? <span className="text-muted-foreground" title="Reading cost per item">…</span> : <span className="text-muted-foreground" title={cost.kind === "not_on_sale" ? "Not on sale, so no cost is needed" : "We couldn't read the cost per item just now"}>{"\u2014"}</span>}
       </td>

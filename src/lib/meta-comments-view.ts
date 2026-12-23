@@ -1,5 +1,6 @@
 import { ApiError } from "@/lib/api";
 import { navLabel } from "@/lib/nav-copy";
+import { fmtNum } from "@/lib/number-format";
 
 /** Plain-language rules for the Facebook and Instagram comments screens. Pure, so they can be tested without a browser. */
 
@@ -13,7 +14,7 @@ export function replyBlocker(text: string, platform: MetaCommentsPlatform): stri
   const t = text.trim();
   if (!t) return "Write a reply first.";
   const max = platform === "instagram" ? 2200 : 8000;
-  if (t.length > max) return `Replies are limited to ${max.toLocaleString("en-US")} characters.`;
+  if (t.length > max) return `Replies are limited to ${fmtNum(max)} characters.`;
   return null;
 }
 

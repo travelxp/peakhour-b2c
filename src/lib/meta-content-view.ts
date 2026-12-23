@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import { periodDelta, SMALL_BASE, type PeriodDelta } from "@/lib/period-delta";
 import type {
   InsightWindow,
@@ -41,7 +42,7 @@ export function windowFor(days: InsightDays, now: Date = new Date()): InsightWin
 /** A count for a tile. `null` is "Not available", and a real 0 stays "0". */
 export function formatFigure(n: number | null | undefined): string {
   if (n === null || n === undefined) return "Not available";
-  return new Intl.NumberFormat("en-US", { notation: n >= 100_000 ? "compact" : "standard" }).format(n);
+  return fmtNum(n, { notation: n >= 100_000 ? "compact" : "standard" });
 }
 
 /** A plain-English reason for a missing figure, from the api's reason code. */

@@ -1,4 +1,5 @@
 import type { UserPreferences } from "./auth";
+import { numberLocale } from "./number-format";
 
 // ── Map user dateFormat tokens to Intl options + locale hints ────
 
@@ -111,16 +112,31 @@ export function formatDateTime(
   return new Intl.DateTimeFormat(locale, opts).format(d);
 }
 
-/** Format currency amount (user pref → org currency → USD fallback) */
+/**
+ * The number locale a business's own market reads when the person chose none (A1-20). Only markets with one obvious English locale:
+ * a guess for any other country would print separators the merchant did not choose, so an unlisted country gets en-US (never the browser's).
+ */
+const COUNTRY_NUMBER_LOCALE: Record<string, string> = { IN: "en-IN", GB: "en-GB", US: "en-US", CA: "en-CA", AU: "en-AU", NZ: "en-NZ", IE: "en-IE", SG: "en-SG", ZA: "en-ZA" };
+
+export function numberLocaleForCountry(country: string | null | undefined): string | undefined {
+  return country ? COUNTRY_NUMBER_LOCALE[country.toUpperCase()] : undefined;
+}
+
+/**
+ * Format currency amount (person's choice, else the business currency). ★No "USD" guess (owner 2026-12-22, A1-14): when no currency
+ * is known the amount is a plain number with no symbol, never another market's money.
+ */
 export function formatCurrency(
   amount: number,
   prefs: UserPreferences | null | undefined,
-  orgCurrency?: string | null,
+  businessCurrency?: string | null,
+  defaultLocale?: string,
 ): string {
   const s = getSettings(prefs);
-  const currency = s.currency || orgCurrency || "USD";
+  const currency = s.currency || businessCurrency;
+  if (!currency) return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? numberLocale(), { maximumFractionDigits: 2 }).format(amount);
 
-  return new Intl.NumberFormat(s.numberLocale, {
+  return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? numberLocale(currency), {
     style: "currency",
     currency,
     minimumFractionDigits: 0,
@@ -133,9 +149,10 @@ export function formatNumber(
   value: number,
   prefs: UserPreferences | null | undefined,
   options?: Intl.NumberFormatOptions,
+  defaultLocale?: string,
 ): string {
   const s = getSettings(prefs);
-  return new Intl.NumberFormat(s.numberLocale, options).format(value);
+  return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? numberLocale(), options).format(value);
 }
 
 /** Format relative time (e.g. "2 hours ago", "in 3 days") */

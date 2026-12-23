@@ -1,5 +1,6 @@
 import type { MetaAdInsights } from "@/lib/api/meta-ads";
 import { formatMetaMoney, metaFigureText, metaKpiState, metaResultsText, type MetaKpiState } from "@/lib/meta-ads-view";
+import { fmtNum } from "@/lib/number-format";
 
 /** The one line on a row Peakhour did not make: Pause, Resume and Edit are not offered, because the api would refuse them. */
 export const META_OUTSIDE_PEAKHOUR = "Made outside Peakhour. Change it in Meta Ads Manager.";
@@ -21,7 +22,7 @@ export function levelState(q: { isPending: boolean; isError: boolean; hasData: b
 }
 
 export function figuresOf(state: MetaKpiState, row: Pick<MetaAdInsights, "spend" | "impressions" | "reach" | "clicks" | "results"> | undefined, currency: string | undefined): AdFigures {
-  const num = (n: number) => n.toLocaleString("en-US");
+  const num = (n: number) => fmtNum(n);
   const f = {
     spend: metaFigureText(state, row?.spend, (n) => formatMetaMoney(n, currency)),
     impressions: metaFigureText(state, row?.impressions, num),

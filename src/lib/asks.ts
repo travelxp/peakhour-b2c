@@ -1,4 +1,5 @@
 import { ACTIONABLE_TYPES, needsAnswer, needsChipCount, type Insight, type InsightsResponse } from "@/lib/insights";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * What customers ask about (Console redesign, Inbox › asks): the topic queue's chips, built from the api's insights. The api decides what
@@ -67,7 +68,7 @@ export function whereLine(where: Record<string, number> | undefined, names: Reco
   return Object.entries(where ?? {})
     .filter(([s, n]) => names[s] && Number.isFinite(n) && n > 0)
     .sort((a, b) => b[1] - a[1])
-    .map(([s, n]) => `${names[s]} ${n.toLocaleString()}`)
+    .map(([s, n]) => `${names[s]} ${fmtNum(n)}`)
     .join(" · ");
 }
 
@@ -75,9 +76,9 @@ export function whereLine(where: Record<string, number> | undefined, names: Reco
 export function answeredHeadline(a: Insight["answered"]): { text: string; full: boolean; count: number; of: number } | null {
   if (!a || !Number.isFinite(a.of) || a.of <= 0 || !Number.isFinite(a.count)) return null;
   const count = Math.min(Math.max(0, a.count), a.of);
-  if (count >= a.of) return { text: `The assistant answered all ${a.of.toLocaleString()}`, full: true, count, of: a.of };
-  if (count === 0) return { text: `The assistant answered none of ${a.of.toLocaleString()}`, full: false, count, of: a.of };
-  return { text: `The assistant answered only ${count.toLocaleString()} of ${a.of.toLocaleString()}`, full: false, count, of: a.of };
+  if (count >= a.of) return { text: `The assistant answered all ${fmtNum(a.of)}`, full: true, count, of: a.of };
+  if (count === 0) return { text: `The assistant answered none of ${fmtNum(a.of)}`, full: false, count, of: a.of };
+  return { text: `The assistant answered only ${fmtNum(count)} of ${fmtNum(a.of)}`, full: false, count, of: a.of };
 }
 
 /** The "Answered last month" strip: topics that were open and are now closed, newest asked first. */

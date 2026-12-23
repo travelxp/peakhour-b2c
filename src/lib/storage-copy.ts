@@ -1,5 +1,6 @@
 import { ApiError } from "@/lib/api";
 import type { StoragePackOffer, StoragePackView, StorageUsage } from "@/lib/api/media";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * Words and states for Drive storage (Peakhour Drive Q4). Pure, so the meter, the sidebar and the Add space dialog say the same
@@ -34,7 +35,7 @@ export const gbUsedText = (gb: number): string => {
   const down = gb < 1 ? Math.floor(gb * 100 + 1e-9) / 100 : Math.floor(gb * 10 + 1e-9) / 10;
   return gb < 1 ? down.toFixed(2) : Number.isInteger(down) ? String(down) : down.toFixed(1);
 };
-export const peaksText = (n: number): string => n.toLocaleString("en-US");
+export const peaksText = (n: number): string => fmtNum(n);
 
 /** "12 November 2026", in UTC and en-US so the same instant reads the same on every machine. */
 export function longDate(iso: string): string {

@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useMediaRules } from "@/lib/media-rules";
 import { firstCommentRuleOf } from "@/lib/first-comment";
+import { fmtNum } from "@/lib/number-format";
 
 export interface FirstCommentFieldProps {
   channel: string;
@@ -44,7 +45,7 @@ export function FirstCommentField({ channel, value, onChange, readOnly }: FirstC
         className="resize-none"
       />
       <p className={over ? "text-micro text-destructive" : "text-micro text-muted-foreground"} role={over ? "alert" : undefined}>
-        {over ? `${length - rule.maxLength} over the ${rule.maxLength.toLocaleString()} characters this channel takes` : `${length.toLocaleString()} of ${rule.maxLength.toLocaleString()}`}
+        {over ? `${length - rule.maxLength} over the ${fmtNum(rule.maxLength)} characters this channel takes` : `${fmtNum(length)} of ${fmtNum(rule.maxLength)}`}
       </p>
     </div>
   );

@@ -43,6 +43,7 @@ import {
   requestGroups,
   groupByStage,
   requestSteps,
+  standSteps,
   requestStatus,
   shortChange,
   type CapabilitiesResponse,
@@ -917,6 +918,40 @@ describe("the requests list (GBP L4)", () => {
       const noted = row("n", "submitted", { submittedAt: "2026-11-10T10:42:00.000Z", liveCheck: { checkedAt: ago(0), outcome: "pending", note: "Testnet is still processing" } });
       expect(requestStatus(noted, "Testnet", undefined, null, { when, now: NOW }).reason).toBe("Sent <11-10T10:42>. Testnet is still processing. We check again within the hour.");
       expect(requestSteps(change({ createdAt: "garbage", submittedAt: "also bad" }), "Testnet", when)).toEqual([]);
+    });
+
+    it("Where this stands: four stops, each with where the change is, and a change that never went is Not sent at the stop it stopped at", () => {
+      const c = change({ createdAt: "2026-11-10T08:00:00.000Z", preparedBy: "peakhour", approvedBy: { kind: "person", userId: "u1", at: "2026-11-10T09:00:00.000Z" } });
+      const pills = (g: Parameters<typeof standSteps>[1], over: Partial<ChangeCardData> = {}) => standSteps({ ...c, ...over }, g, "Testnet", when).map((s) => s.pill);
+      expect(standSteps(c, "needs_you", "Testnet", when).map((s) => s.title)).toEqual(["Prepared by Peakhour", "Your approval", "With Testnet", "Live on Testnet"]);
+      expect(pills("needs_you")).toEqual(["Done", "Waiting on you", "After approval", "After Testnet"]);
+      expect(pills("with_network", { submittedAt: "2026-11-10T10:00:00.000Z" })).toEqual(["Done", "Done", "With Testnet", "After Testnet"]);
+      // no stop names a network that is not this one
+      expect(JSON.stringify(standSteps(c, "with_network", "Testnet", when))).not.toMatch(/Google|Search and Maps/);
+      expect(standSteps(c, "live", "Testnet", when)[3]!.title).toBe("Live on Testnet");
+      // sent, then refused or failed: the network stop was reached and refused; never "Not sent"
+      const sentAt = { submittedAt: "2026-11-10T10:00:00.000Z" };
+      const refused = standSteps({ ...c, ...sentAt, status: "failed", reason: { code: "network_rejected", message: "Phone is not valid." } }, "not_sent", "Testnet", when);
+      expect(refused.map((s) => s.pill)).toEqual(["Done", "Done", "Refused", "Not live"]);
+      expect(refused[2]).toMatchObject({ title: "Refused by Testnet", note: "Phone is not valid." });
+      const failed = standSteps({ ...c, ...sentAt, status: "failed", reason: { code: "boom", message: "It broke." } }, "not_sent", "Testnet", when);
+      expect(failed.map((s) => s.pill)).toEqual(["Done", "Done", "Failed", "Not live"]);
+      expect(failed[2]!.title).toBe("Failed with Testnet");
+      expect(pills("live", { submittedAt: "2026-11-10T10:00:00.000Z", liveAt: "2026-11-10T10:55:00.000Z" })).toEqual(["Done", "Done", "Done", "Done"]);
+      // never approved (declined, expired): the approval stop is where it stopped
+      expect(pills("not_sent", { approvedBy: null })).toEqual(["Done", "Not sent", "Not sent", "Not sent"]);
+      // approved, then it never went (blocked): the approval IS done, with its time
+      expect(pills("not_sent")).toEqual(["Done", "Done", "Not sent", "Not sent"]);
+      expect(standSteps(c, "not_sent", "Testnet", when)[1]!.note).toBe("<11-10T09:00>");
+      // sent, then it ended another way (replaced, expired, blocked after the send): Sent to <label>, and not live
+      const afterSend = standSteps({ ...c, submittedAt: "2026-11-10T10:00:00.000Z" }, "not_sent", "Testnet", when);
+      expect(afterSend.map((s) => s.pill)).toEqual(["Done", "Done", "Done", "Not live"]);
+      expect(afterSend[2]!.title).toBe("Sent to Testnet");
+      // refused with no send time recorded still reached the network
+      const refusedNoTime = standSteps({ ...c, notSent: "network_rejected", reason: { code: "x", message: "Bad phone." } }, "not_sent", "Testnet", when);
+      expect(refusedNoTime.map((s) => s.pill)).toEqual(["Done", "Done", "Refused", "Not live"]);
+      expect(refusedNoTime[2]).toMatchObject({ title: "Refused by Testnet", note: "Bad phone." });
+      expect(standSteps(c, "with_network", "Testnet", when)[1]!.note).toBe("<11-10T09:00>");
     });
 
     it("draws only the steps that happened", () => {

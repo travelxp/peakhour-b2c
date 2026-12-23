@@ -19,6 +19,7 @@ import { getPage } from "@/lib/seo/pages";
 import { canOpen } from "@/lib/seo/publish";
 import { pathFor } from "@/lib/seo/resolve";
 import { breadcrumbListLd, faqPageLd } from "@/lib/seo/structured-data";
+import { fmtNum } from "@/lib/number-format";
 
 export const metadata = pageMeta("peaks");
 
@@ -262,7 +263,7 @@ function PackCard({ pack, bestValue }: { pack: PeakPack; bestValue: boolean }) {
       </p>
       {unit && <p className="mono">{unit}</p>}
       <p style={{ color: "var(--ink)", fontWeight: 600 }}>
-        <span className="mono">+{pack.credits.toLocaleString()}</span> Peaks added
+        <span className="mono">+{fmtNum(pack.credits)}</span> Peaks added
       </p>
       <p>Added to your balance. Never expires, works across every Peakhour product.</p>
     </div>
