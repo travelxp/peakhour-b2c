@@ -119,16 +119,27 @@ export function resetScopedQueries(qc: QueryClient): Promise<void> {
 
 /**
  * What a tab does when ANOTHER tab switched org/business (review round 1): the same flow as its own switch (beginScopeChange so open plan pages stop sending/stashing,
- * cancel in-flight, drop and refetch scoped queries so mounted observers show the new business, clear stashes, re-read /me, clear stashes again). Never re-broadcasts.
+ * cancel in-flight, clear stashes, re-read /me, clear stashes again, then RESET every scoped query so mounted observers refetch under the new business). Never re-broadcasts.
  */
-export async function applyForeignScopeChange(qc: QueryClient, refetchMe: () => Promise<unknown>): Promise<void> {
+export async function applyForeignScopeChange(
+  qc: QueryClient,
+  refetchMe: () => Promise<unknown>,
+  /** Runs first: the provider resets its auto-resolve latch here, so a business the other tab pinned can be re-resolved. */
+  onForeign?: () => void,
+): Promise<void> {
+  onForeign?.();
   beginScopeChange();
   await cancelScopedQueries(qc);
-  removeScopedQueries(qc);
   clearAllPlanStashes();
-  await refetchMe().catch(() => undefined);
+  const fresh = (await refetchMe().catch(() => undefined)) as { data?: unknown } | undefined;
   clearAllPlanStashes();
-  // mounted observers refetch under the new scope (removing a query a component still observes would leave it on the old data)
+  if (fresh && fresh.data === null) {
+    // The other tab SIGNED OUT: nothing to refetch under any scope. Drop the scoped queries without refetching them (a refetch would only 401).
+    removeScopedQueries(qc);
+    return;
+  }
+  // review round 2: resetQueries alone does it all (cancel, back to initial state, refetch what a mounted observer holds). A prior removeQueries here
+  // would orphan the very queries a component still observes.
   await resetScopedQueries(qc);
 }
 

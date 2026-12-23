@@ -77,7 +77,9 @@ export function parseRuleLines(raw: string, max: number, lineMax: number): { ok:
 /** The sentence for an agent budget: what is used, or that there is no limit. */
 export function budgetStatus(b: AgentBudgetView): string {
   if (b.budget === null) return "No limit. It can use any of your Peaks.";
-  const used = fmtNum(Math.round(b.used ?? 0));
+  // review round 2: a used figure the api could not read is NOT zero Peaks
+  if (b.used === null || b.used === undefined) return `It has a limit of ${fmtNum(b.budget)} Peaks this month. We couldn't read how much it has used just now, so try again in a moment.`;
+  const used = fmtNum(Math.round(b.used));
   const cap = fmtNum(b.budget);
   return b.reached ? `It has used ${used} of ${cap} Peaks this month, so it has stopped. It starts again next month, or when you raise the limit.` : `It has used ${used} of ${cap} Peaks this month.`;
 }

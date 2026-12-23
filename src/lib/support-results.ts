@@ -1,4 +1,4 @@
-import { fmtNum, numberLocale } from "@/lib/number-format";
+import { fmtNum } from "@/lib/number-format";
 /**
  * The support results page (Inbox CSAT and support analytics, I3c): what the page says about the numbers the API computes.
  *
@@ -163,7 +163,7 @@ export function formatRating(avg: number | null): string {
 /** Money in the store's currency; the amount is a major-unit figure. A currency code the runtime does not know falls back to code + number. */
 export function formatMoney(value: number, currency: string): string {
   try {
-    return new Intl.NumberFormat(numberLocale(), { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
+    return fmtNum(value, { style: "currency", currency, maximumFractionDigits: 2 });
   } catch {
     return `${currency} ${fmtNum(value)}`;
   }

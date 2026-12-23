@@ -150,7 +150,7 @@ describe("campaignCells: one unit per column, a lead is never a sale", () => {
 describe("totalCells and the window words", () => {
   it("the whole business, in the plan's currency", () => {
     const t = totalCells({ totals: { spend: { value: 58000, currency: "INR" }, sales: { value: 192400, currency: "INR" }, orders: { value: 118 }, roas: { value: 3.3 }, costPerOrder: { value: 492 }, outcomes: { value: 1 }, efficiency: { value: 1 } } } as never, "INR");
-    expect([t.spend.text, t.sales.text, t.orders.text, t.ret.text, t.cost.text]).toEqual(["₹58,000", "₹192,400", "118", "3.3×", "₹492 / order"]);
+    expect([t.spend.text, t.sales.text, t.orders.text, t.ret.text, t.cost.text]).toEqual(["₹58,000", "₹1,92,400", "118", "3.3×", "₹492 / order"]);
   });
   it("a plan that counts bookings: the Total row and each campaign show bookings and cost per booking, in the plan's metric", () => {
     const data = { outcome: { kind: "bookings" }, efficiency: { metric: "cost_per_outcome" }, totals: { spend: { value: 58000, currency: "INR" }, outcomes: { value: 41 }, efficiency: { value: 1414.6 }, orders: { value: 118 }, costPerOrder: { value: 492 }, roas: { value: 3.3 }, sales: { value: 192400, currency: "INR" } } } as never;

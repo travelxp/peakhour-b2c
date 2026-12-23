@@ -68,23 +68,42 @@ describe("cross-tab scope change", () => {
   });
 });
 
-describe("what a tab does when ANOTHER tab switched (review round 1)", () => {
-  it("cancels, drops and RESETS scoped queries (mounted observers refetch), re-reads /me, and leaves the me query alone", async () => {
+describe("what a tab does when ANOTHER tab switched (review rounds 1-2)", () => {
+  it("a REAL QueryClient with a mounted observer that never reads useAuth: the observer refetches under the new scope, and the me query is left alone", async () => {
+    const { QueryClient, QueryObserver } = await import("@tanstack/react-query");
     const { applyForeignScopeChange } = await import("./auth-session");
-    const calls: string[] = [];
-    const qc = {
-      cancelQueries: vi.fn(async () => void calls.push("cancel")),
-      removeQueries: vi.fn(() => void calls.push("remove")),
-      resetQueries: vi.fn(async () => void calls.push("reset")),
-    };
-    const refetchMe = vi.fn(async () => void calls.push("me"));
-    await applyForeignScopeChange(qc as never, refetchMe);
-    expect(calls).toEqual(["cancel", "remove", "me", "reset"]);
-    // the predicate of each call keeps the me query out
-    for (const fn of [qc.cancelQueries, qc.removeQueries, qc.resetQueries]) {
-      const { predicate } = (fn.mock.calls as unknown as [{ predicate: (q: { queryKey: unknown[] }) => boolean }][])[0]![0];
-      expect(predicate({ queryKey: ["jobs"] })).toBe(true);
-      expect(predicate({ queryKey: ["me"] })).toBe(false);
-    }
+    const qc = new QueryClient();
+    let scope = "old";
+    const jobsFn = vi.fn(async () => `jobs of ${scope}`);
+    const meFn = vi.fn(async () => ({ user: scope }));
+    const jobs = new QueryObserver(qc, { queryKey: ["jobs"], queryFn: jobsFn });
+    const me = new QueryObserver(qc, { queryKey: ["me"], queryFn: meFn });
+    const unsubJobs = jobs.subscribe(() => {});
+    const unsubMe = me.subscribe(() => {});
+    await vi.waitFor(() => expect(jobs.getCurrentResult().data).toBe("jobs of old"));
+    scope = "new"; // the other tab switched
+    const latch = vi.fn();
+    await applyForeignScopeChange(qc, () => me.refetch(), latch);
+    expect(latch).toHaveBeenCalledTimes(1);
+    expect(jobs.getCurrentResult().data).toBe("jobs of new"); // refetched under the new scope, by the OBSERVER (no removed query orphaned)
+    expect(me.getCurrentResult().data).toEqual({ user: "new" });
+    unsubJobs();
+    unsubMe();
+  });
+
+  it("the other tab SIGNED OUT (fresh /me is null): scoped queries are removed, not refetched", async () => {
+    const { QueryClient, QueryObserver } = await import("@tanstack/react-query");
+    const { applyForeignScopeChange } = await import("./auth-session");
+    const qc = new QueryClient();
+    const jobsFn = vi.fn(async () => "jobs");
+    const jobs = new QueryObserver(qc, { queryKey: ["jobs"], queryFn: jobsFn });
+    const me = new QueryObserver(qc, { queryKey: ["me"], queryFn: async () => null });
+    const unsubs = [jobs.subscribe(() => {}), me.subscribe(() => {})];
+    await vi.waitFor(() => expect(jobs.getCurrentResult().data).toBe("jobs"));
+    jobsFn.mockClear();
+    await applyForeignScopeChange(qc, () => me.refetch());
+    expect(jobsFn).not.toHaveBeenCalled();
+    expect(qc.getQueryCache().find({ queryKey: ["jobs"] })).toBeUndefined();
+    unsubs.forEach((u) => u());
   });
 });

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setNumberLocale } from "./number-format";
 import { FIXTURE_HOME, FIXTURE_RULES } from "@/lib/growth-v2-fixtures";
 import type { DoNextItem, GoalRules, HomeLimits, HomeResponse, HomeRulesResponse, OutcomeKind } from "@/lib/api/growth-v2";
 import type { TrackingSummary } from "@/lib/api/growth";
@@ -30,6 +31,8 @@ function homeOf(kind: OutcomeKind, o: { count?: number; spend?: number; eff?: nu
 
 const labels = (t: Array<{ label: string }>) => t.map((x) => x.label);
 
+afterEach(() => setNumberLocale(undefined));
+
 describe("goalTiles: the four tiles follow the goal kind", () => {
   it("orders: sales from ads, spend, return, cost per order (the existing tiles)", () => {
     const t = goalTiles({ ...homeOf("sales", { count: 40, spend: 8000, eff: 200 }), salesFromAds: { value: money(32000), orders: fig(40), change: fig(0.1), basis: "b" } }, "vs before", "last 28 days");
@@ -60,8 +63,9 @@ describe("goalTiles: the four tiles follow the goal kind", () => {
   });
 
   it("awareness shows cost per 1,000 when the api does give a figure (a channel that reports reach)", () => {
+    setNumberLocale(undefined, "INR"); // an INR business with no person format and no country (what the provider passes): Indian grouping
     const t = goalTiles(homeOf("awareness", { count: 250_000, spend: 5000, eff: 20 }), "", "w");
-    expect(t[0]).toMatchObject({ label: "People reached", value: "250,000" });
+    expect(t[0]).toMatchObject({ label: "People reached", value: "2,50,000" });
     expect(t[2]).toMatchObject({ label: "Cost per 1,000 reached" });
     expect(String(t[2]!.value)).toContain("20");
   });

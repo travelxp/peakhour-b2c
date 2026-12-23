@@ -111,7 +111,7 @@ function Dashboard({ data }: { data: StorageIntelligence }) {
         <Kpi
           icon={TrendingUp}
           label="Pack revenue"
-          value={`${fmtNum((data.pnl.latestPackRevenuePeaks ?? 0))} Peaks`}
+          value={typeof data.pnl.latestPackRevenuePeaks === "number" ? `${fmtNum(data.pnl.latestPackRevenuePeaks)} Peaks` : "—"} // a missing figure is "—", never 0 Peaks
           sub={
             data.pnl.packRevenuePeriod
               ? `about ${usd(data.pnl.latestPackRevenueUsdAtListPrice)} at the $${data.pnl.peakValueUsd}/Peak list price · ${data.pnl.packRevenuePeriod}${data.pnl.packRevenuePartialMonth ? " so far (month not closed)" : ""}`

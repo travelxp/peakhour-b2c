@@ -92,7 +92,8 @@ export function money(m: { amount: string; currency: string } | null | undefined
   const n = Number(m.amount);
   if (!Number.isFinite(n)) return `${m.amount} ${m.currency}`.trim();
   try {
-    return fmtNum(n, { style: "currency", currency: m.currency || "USD" });
+    // no currency known: a plain number, never another market's money (no "USD" guess, owner 2026-12-22)
+    return m.currency ? fmtNum(n, { style: "currency", currency: m.currency }) : fmtNum(n);
   } catch {
     return `${m.amount} ${m.currency}`.trim();
   }

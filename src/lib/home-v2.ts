@@ -107,7 +107,7 @@ export interface TileInput {
 
 // the second argument is ignored: the locale is the person's, set once (lib/number-format.ts)
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-const nf = (n: number, ..._unused: unknown[]) => fmtNum(n);
+const nf = (n: number, locale?: string) => fmtNum(n, undefined, locale);
 const arrowless = (d: TileDelta | undefined, from: string | undefined) => ({ ...(d ? { delta: d } : {}), ...(from ? { from } : {}) });
 const hasSeries = (s: number[] | null | undefined): s is number[] => !!s && s.length >= 2;
 

@@ -12,7 +12,26 @@ import { fmtNum, setNumberLocale } from "./number-format";
 const ALLOW: Record<string, string> = {
   "lib/pricing.ts": "pinned en-US on purpose: the public price page must read the same for every visitor and the server-rendered HTML must match the browser's",
 };
+// review round 2: judged on the call's OWN argument list (balanced parentheses), never a 300-character window that could swallow a date option of the next statement
 const DATE_SHAPED = /dateStyle|timeStyle|\b(?:day|month|year|weekday|hour|minute|second|timeZone|hourCycle):|new Date\(/;
+/** The two files that BUILD the number locale; everything else goes through them. */
+const OWNERS = new Set(["lib/number-format.ts", "lib/locale.ts"]);
+
+/** The text between the parentheses opening at `open`, across lines, or "" when it never closes within 12 lines. */
+function argsFrom(lines: string[], lineNo: number, open: number): string {
+  let depth = 0;
+  let out = "";
+  for (let l = lineNo; l < Math.min(lines.length, lineNo + 12); l++) {
+    const text = l === lineNo ? lines[l]!.slice(open) : lines[l]!;
+    for (const ch of text) {
+      if (ch === "(") depth++;
+      else if (ch === ")" && --depth === 0) return out;
+      if (depth > 0) out += ch;
+    }
+    out += " ";
+  }
+  return out;
+}
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -27,18 +46,20 @@ export function bareNumberCalls(root: string): string[] {
   const hits: string[] = [];
   for (const file of walk(root)) {
     const rel = file.slice(root.length + 1).replace(/\\/g, "/");
-    if (ALLOW[rel]) continue;
+    if (ALLOW[rel] || OWNERS.has(rel)) continue;
     const lines = readFileSync(file, "utf8").split("\n");
     lines.forEach((line, i) => {
-      // review round 1: a pinned `new Intl.NumberFormat("<literal>", ...)` is the same bypass; every such call on a line counts
-      if (!/^\s*(\*|\/\/|\/\*)/.test(line)) for (const _m of line.matchAll(/new Intl\.NumberFormat\(\s*["'`]/g)) hits.push(`${rel}:${i + 1}`);
-      if (!/\.toLocaleString\(/.test(line)) return;
-      if (/^\s*(\*|\/\/|\/\*)/.test(line) || /`toLocaleString\(\)`/.test(line)) return; // a comment naming it
-      const rest = lines.slice(i, i + 8).join(" ");
-      const window = rest.slice(rest.indexOf(".toLocaleString("), rest.indexOf(".toLocaleString(") + 300).split(";")[0];
-      const beforeCall = line.slice(0, line.indexOf(".toLocaleString("));
-      if (DATE_SHAPED.test(window) || /new Date\(/.test(beforeCall) || /\b(date|dt|d|when|at|time)\b\s*$/i.test(beforeCall)) return;
-      hits.push(`${rel}:${i + 1}`);
+      if (/^\s*(\*|\/\/|\/\*)/.test(line)) return; // a comment naming it
+      // every Intl.NumberFormat construction (any argument, with or without `new`) is a way round fmtNum; the two owner files are exempt
+      for (const _m of line.matchAll(/\bIntl\.NumberFormat\(/g)) hits.push(`${rel}:${i + 1}`);
+      for (const m of line.matchAll(/\.toLocaleString\(/g)) {
+        if (/`toLocaleString\(\)`/.test(line)) continue;
+        const open = m.index! + ".toLocaleString".length;
+        const args = argsFrom(lines, i, open);
+        const beforeCall = line.slice(0, m.index);
+        if (DATE_SHAPED.test(args) || /new Date\(/.test(beforeCall) || /\b(date|dt|d|when|at|time)\b\s*$/i.test(beforeCall)) continue;
+        hits.push(`${rel}:${i + 1}`);
+      }
     });
   }
   return hits;
@@ -54,8 +75,8 @@ describe("one dashboard number formatter", () => {
   it("the census catches a bare call (so it cannot pass vacuously)", () => {
     const dir = mkdtempSync(join(tmpdir(), "census-probe-"));
     try {
-      writeFileSync(join(dir, "probe.ts"), "export const a = (1234).toLocaleString();\nexport const b = new Date().toLocaleString();\nexport const c = [new Intl.NumberFormat(\"en-US\").format(1), new Intl.NumberFormat('en').format(2)];\n");
-      expect(bareNumberCalls(dir)).toEqual(["probe.ts:1", "probe.ts:3", "probe.ts:3"]);
+      writeFileSync(join(dir, "probe.ts"), "export const a = (1234).toLocaleString();\nexport const b = new Date().toLocaleString();\nexport const c = [new Intl.NumberFormat(\"en-US\").format(1), Intl.NumberFormat(loc).format(2)];\nexport const e = (5).toLocaleString(locale);\nexport const f = x.toLocaleString(undefined, { hour: \"2-digit\" });\nexport const g = (7).toLocaleString();\n");
+      expect(bareNumberCalls(dir)).toEqual(["probe.ts:1", "probe.ts:3", "probe.ts:3", "probe.ts:4", "probe.ts:6"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { formatCurrency, formatNumber, numberLocaleForCountry } from "./locale";
 
 describe("one business currency (A1-14)", () => {
@@ -45,5 +45,56 @@ describe("one number locale everywhere (review round 1)", () => {
     const { effectiveNumberFormat, isIndianFormat, WESTERN_NUMBER_FORMAT } = await import("./settings-general");
     expect(isIndianFormat(effectiveNumberFormat(undefined, numberLocaleForCountry("IN")))).toBe(true);
     expect(isIndianFormat(effectiveNumberFormat(WESTERN_NUMBER_FORMAT, numberLocaleForCountry("IN")))).toBe(false);
+  });
+});
+
+describe("review round 2: the number locale", () => {
+  it("★INR with no person format and no known country reads Indian (en-IN), never en-US; a KNOWN non-Indian country keeps Western", async () => {
+    const { numberLocale, setNumberLocale, fmtNum } = await import("./number-format");
+    setNumberLocale(undefined, "INR");
+    expect(numberLocale()).toBe("en-IN");
+    expect(fmtNum(1234567)).toBe("12,34,567");
+    expect(fmtNum(1234567, { style: "currency", currency: "INR", maximumFractionDigits: 0 })).toBe("₹12,34,567");
+    // a known country (GB) sets its own locale; a known country with no listed locale is en-US: the INR hint never overrides either
+    setNumberLocale("en-GB", "INR");
+    expect(fmtNum(1234567)).toBe("1,234,567");
+    setNumberLocale("en-US", "INR"); // what the provider passes for a known unlisted country (DE)
+    expect(fmtNum(1234567)).toBe("1,234,567");
+    // no currency and no country: en-US
+    setNumberLocale(undefined);
+    expect(fmtNum(1234567)).toBe("1,234,567");
+  });
+
+  it("★a component that never reads auth is told when the locale changes (useSyncExternalStore)", async () => {
+    const { numberLocaleVersion, subscribeNumberLocale, setNumberLocale } = await import("./number-format");
+    setNumberLocale("en-US");
+    await Promise.resolve(); // let the earlier notice drain before subscribing
+    const seen = vi.fn();
+    const off = subscribeNumberLocale(seen);
+    const before = numberLocaleVersion();
+    setNumberLocale("en-IN");
+    expect(numberLocaleVersion()).toBe(before + 1);
+    await Promise.resolve();
+    expect(seen).toHaveBeenCalledTimes(1);
+    setNumberLocale("en-IN"); // no change: no notice
+    await Promise.resolve();
+    expect(seen).toHaveBeenCalledTimes(1);
+    off();
+    setNumberLocale(undefined);
+  });
+
+  it("no USD guess: a plain number in the inbox customer card and the plan merge", async () => {
+    const { money } = await import("./inbox-customer");
+    expect(money({ amount: "1499", currency: "" })).toBe("1,499");
+    const { serverWords } = await import("./plan-merge");
+    const words = serverWords(["the budget"], { currency: "", budget: 5000 } as never);
+    expect(words[0]).toContain("5,000");
+    expect(words[0]).not.toMatch(/\$|USD/);
+  });
+
+  it("formatStoreMoney honours the locale it was handed in both branches", async () => {
+    const { formatStoreMoney } = await import("./home-overview");
+    expect(formatStoreMoney(123456700, "INR", "en-US")).toBe("₹1,234,567");
+    expect(formatStoreMoney(1234567, "ZZZZ", "en-IN")).toContain("12,345.67");
   });
 });

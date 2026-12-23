@@ -1,4 +1,5 @@
 import type { UserPreferences } from "./auth";
+import { numberLocale } from "./number-format";
 
 // ── Map user dateFormat tokens to Intl options + locale hints ────
 
@@ -113,7 +114,7 @@ export function formatDateTime(
 
 /**
  * The number locale a business's own market reads when the person chose none (A1-20). Only markets with one obvious English locale:
- * a guess for any other country would print separators the merchant did not choose, so those keep the browser's.
+ * a guess for any other country would print separators the merchant did not choose, so an unlisted country gets en-US (never the browser's).
  */
 const COUNTRY_NUMBER_LOCALE: Record<string, string> = { IN: "en-IN", GB: "en-GB", US: "en-US", CA: "en-CA", AU: "en-AU", NZ: "en-NZ", IE: "en-IE", SG: "en-SG", ZA: "en-ZA" };
 
@@ -133,9 +134,9 @@ export function formatCurrency(
 ): string {
   const s = getSettings(prefs);
   const currency = s.currency || businessCurrency;
-  if (!currency) return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? "en-US", { maximumFractionDigits: 2 }).format(amount);
+  if (!currency) return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? numberLocale(), { maximumFractionDigits: 2 }).format(amount);
 
-  return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? "en-US", {
+  return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? numberLocale(currency), {
     style: "currency",
     currency,
     minimumFractionDigits: 0,
@@ -151,7 +152,7 @@ export function formatNumber(
   defaultLocale?: string,
 ): string {
   const s = getSettings(prefs);
-  return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? "en-US", options).format(value);
+  return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? numberLocale(), options).format(value);
 }
 
 /** Format relative time (e.g. "2 hours ago", "in 3 days") */

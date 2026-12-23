@@ -35,7 +35,9 @@ describe("figure helpers keep absent apart from zero", () => {
     setNumberLocale("en-IN");
     expect(figureText({ value: 1234567 })).toBe("12,34,567");
     setNumberLocale(undefined);
-    expect(figureText({ value: 1234567 })).toBe("1,234,567");
+    expect(figureText({ value: 1234567 })).toBe("1,234,567"); // no currency known anywhere: en-US
+    setNumberLocale(undefined, "INR");
+    expect(figureText({ value: 1234567 })).toBe("12,34,567"); // the business currency decides when nothing else does
   });
 });
 
@@ -45,7 +47,10 @@ describe("formatting", () => {
     expect(formatMoney(13940, "INR")).toBe("₹13,940");
     expect(formatMoney(1234567, "INR")).toBe("₹12,34,567");
     setNumberLocale(undefined);
+    expect(formatMoney(1234567, "INR")).toBe("₹12,34,567"); // INR with no person format and no country reads Indian
+    setNumberLocale("en-GB"); // a KNOWN non-Indian country keeps Western grouping
     expect(formatMoney(1234567, "INR")).toBe("₹1,234,567");
+    setNumberLocale(undefined);
     expect(formatMoney(13940, "USD")).toBe("$13,940");
   });
 

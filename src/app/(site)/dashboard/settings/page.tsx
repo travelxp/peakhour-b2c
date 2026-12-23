@@ -263,8 +263,9 @@ function SettingsContent() {
           preferences: {
             ...(user.preferences ?? {}),
             timezone: zone || undefined,
-            // ★off saves an EXPLICIT Western value (not a removal): a removed field falls back to the country default, which for an Indian store is Indian grouping again
-            numberFormat: (indian ? INDIAN_NUMBER_FORMAT : user.preferences?.numberFormat && user.preferences.numberFormat !== INDIAN_NUMBER_FORMAT ? user.preferences.numberFormat : WESTERN_NUMBER_FORMAT) as UserPreferences["numberFormat"],
+            // ★WRITTEN ONLY WHEN THE PERSON TOUCHED THE SWITCH (review round 2): saving the time zone alone must not turn the country default into a stored choice.
+            // Off saves an EXPLICIT Western value (not a removal): a removed field falls back to the country default, which for an Indian store is Indian grouping again
+            ...(indianEdit !== null ? { numberFormat: (indian ? INDIAN_NUMBER_FORMAT : user.preferences?.numberFormat && user.preferences.numberFormat !== INDIAN_NUMBER_FORMAT ? user.preferences.numberFormat : WESTERN_NUMBER_FORMAT) as UserPreferences["numberFormat"] } : {}),
           },
         });
         await refreshUser();

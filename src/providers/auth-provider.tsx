@@ -38,7 +38,7 @@ import {
   listenScopeChange,
 } from "@/lib/auth-session";
 import { Button } from "@/components/ui/button";
-import { setNumberLocale } from "@/lib/number-format";
+import { DEFAULT_NUMBER_LOCALE, setNumberLocale } from "@/lib/number-format";
 import { numberLocaleForCountry } from "@/lib/locale";
 import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "@/lib/plan-stash";
 
@@ -115,7 +115,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
   const isUnreachable = me.isError;
   // ★Set DURING render, before any child formats a number (an effect would run after the first paint of every figure). See lib/number-format.ts.
-  setNumberLocale(data?.user?.preferences?.numberFormat || numberLocaleForCountry(data?.business?.country));
+  // person's format, else the business country's locale; a KNOWN country with no listed locale is en-US (the currency never overrides a known country); no country at all: the currency decides (INR gives en-IN)
+  setNumberLocale(
+    data?.user?.preferences?.numberFormat || numberLocaleForCountry(data?.business?.country) || (data?.business?.country ? DEFAULT_NUMBER_LOCALE : undefined),
+    data?.business?.currency,
+  );
 
   // No session (signed out, expired, a 401, a failed refresh that left nothing): no unsaved plan edit may stay for the next person in this tab.
   const noSession = me.isSuccess && me.data === null; // an answer of "signed out", never a failed or pending load (an outage must not wipe the edits)
@@ -132,7 +136,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(
     () =>
       listenScopeChange(() => {
-        void applyForeignScopeChange(queryClient, refetch);
+        void applyForeignScopeChange(queryClient, refetch, () => {
+          autoResolveAttempted.current = false;
+        });
       }),
     [queryClient, refetch],
   );
