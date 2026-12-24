@@ -22,7 +22,7 @@ import { formatDayRange } from "@/lib/home-v2";
 import { sharePct, tileDeltaOf, windowWords, type OwnerPart, type SalesWindow } from "@/lib/api/commerce-console";
 import { useCommerceActivity } from "@/hooks/use-commerce-activity";
 import { useCommerceCatalog } from "@/hooks/use-commerce-catalog";
-import { useCodOnHold } from "@/hooks/use-commerce-cod-orders";
+import { useCodOnHoldByStore } from "@/hooks/use-commerce-cod-orders";
 import { useNow } from "@/hooks/use-now";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
 import { useOffers } from "@/hooks/use-commerce-offers";
@@ -93,10 +93,17 @@ function NeedsYouCard() {
   const reviewsCapped = reviews.data?.total === undefined && pageWaiting >= 20;
 
   // by kind from the api's counts of the WHOLE list, never the one page shown; each read keeps its own state (pending, failed, answered)
-  // cash-on-delivery orders on hold: its own read, so its failure never empties the rest (a failed read is said, never shown as none)
-  const codQ = useCodOnHold();
+  // cash-on-delivery orders on hold in EVERY store with the tools: their own reads, so a failure never empties the rest (a failed read is said, never shown as none)
+  const holds = useCodOnHoldByStore();
+  const codQ = {
+    isError: holds.some((s) => s.q.isError),
+    isLoading: holds.some((s) => s.q.isLoading),
+    refetch: () => holds.filter((s) => s.q.isError).forEach((s) => void s.q.refetch()),
+  };
   const now = useNow();
-  const codRow = codQ.data?.connected ? codOnHoldRow(codQ.data.rows, codQ.data.atLeast, now) : null;
+  const found = holds.flatMap((s) => (s.q.data?.connected && s.q.data.rows.length > 0 ? [{ name: s.name, data: s.q.data }] : []));
+  const codRow = codOnHoldRow(found.flatMap((s) => s.data.rows), found.some((s) => s.data.atLeast) || holds.some((s) => s.q.isError && !s.q.data), now);
+  const byStore = holds.length > 1 ? found.map((s) => `${s.name} ${s.data.rows.length}${s.data.atLeast ? "+" : ""}`).join(", ") : "";
   const totals = recs.data?.totalsByKind;
   const head = needsYouHeader(
     recs.isError ? { state: "error" } : recs.isPending ? { state: "pending" } : { state: "ok", total: recs.data?.total ?? 0, ...(totals ? { kinds: totals } : {}) },
@@ -114,8 +121,8 @@ function NeedsYouCard() {
           {summary}
           {head.reviewsFailed && <> <Button size="xs" variant="outline" onClick={() => void reviews.refetch()}>Try again</Button></>}
           {head.offersFailed && <> <Button size="xs" variant="outline" onClick={() => void offers.refetch()}>Try again</Button></>}
-          {head.codFailed && <> <Button size="xs" variant="outline" onClick={() => void codQ.refetch()}>Try again</Button></>}
-          {" · "}<Link href={items.length === 0 && offerCount === 0 && waiting === 0 && codRow ? "/dashboard/commerce/orders" : items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
+          {head.codFailed && <> <Button size="xs" variant="outline" onClick={codQ.refetch}>Try again</Button></>}
+          {" · "}<Link href={items.length === 0 && offerCount === 0 && waiting === 0 && codRow ? "/dashboard/commerce/orders?tab=cod" : items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
         </span>
       </div>
       {recs.isPending ? (
@@ -153,9 +160,9 @@ function NeedsYouCard() {
               <span aria-hidden className="grid size-7 flex-none place-items-center rounded-md bg-muted"><Banknote className="size-3.5" /></span>
               <span className="flex min-w-44 flex-1 flex-col gap-px">
                 <span className="font-semibold">{codRow.count}{codRow.atLeast ? "+" : ""} cash-on-delivery {codRow.count === 1 && !codRow.atLeast ? "order" : "orders"} on hold</span>
-                <span className="text-micro text-muted-foreground">Not shipped until you decide or the shopper confirms{codRow.oldest ? ` · oldest ${codRow.oldest}` : ""}</span>
+                <span className="text-micro text-muted-foreground">Not shipped until you decide or the shopper confirms{codRow.oldest ? ` · oldest ${codRow.oldest}` : ""}{byStore ? ` · ${byStore}` : ""}</span>
               </span>
-              <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/orders">Open Orders</Link></Button>
+              <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/orders?tab=cod">Open Orders</Link></Button>
             </li>
           )}
           {waiting > 0 && (
@@ -177,7 +184,9 @@ const orderDay = (iso: string) => formatInBusinessZone(iso, [], { day: "numeric"
 
 function HomeTiles() {
   // ★ the business zone, as on Home, Activity and Content: the window's days are the business's, not the browser's (FIGS review)
-  const w = useWindow(useBusinessZoneState().zone);
+  const { zone } = useBusinessZoneState();
+  const w = useWindow(zone);
+  const stores = useCommerceStores();
   const summary = useCommerceSummary();
   // the change line is its own read: it never holds the count back, and a failed or unanswered one is no line
   const prior = useAtRiskPrior(w);
@@ -186,7 +195,7 @@ function HomeTiles() {
   const { formatNumber } = useLocale();
   const sales = useSalesWindow(w);
   // ★ORDER VALUE IS THE ORDERS PAGE'S OWN READ, so the two never differ. An api without it keeps the Sales tiles as they were.
-  const ow = clampOrdersWindow(w);
+  const ow = clampOrdersWindow(w, zone);
   const orders = useOrdersSummary(ow);
   const priorOrders = useOrdersSummary({ from: ow.prevFrom ?? ow.from, to: ow.prevTo ?? ow.to }, "all", !!ow.prevFrom);
   const amounts = useOrderAmounts();
@@ -237,9 +246,11 @@ function HomeTiles() {
   const was = single(before?.totals);
   const comparable = whole && now && was && now.currency !== null && now.currency === was.currency;
   const average = (t: OrderTotals) => (t.orders > t.unknownOrders ? Math.round(t.valueMinor / (t.orders - t.unknownOrders)) : null);
-  const ordersHref = "/dashboard/commerce/orders";
+  // the Orders page opens on the same days the tile counted
+  const ordersHref = `/dashboard/commerce/orders?${w.window === "custom" ? `window=custom&from=${w.from}&to=${w.to}` : `window=${w.window}`}`;
+  const allStores = (stores.data?.length ?? 0) > 1 ? " · all stores" : "";
   const split = read?.totals.length
-    ? `${formatNumber(read.counts.orders)} ${read.counts.orders === 1 ? "order" : "orders"} · Prepaid ${amounts(read.totals, (t) => t.prepaid)} · COD ${amounts(read.totals, (t) => ({ amountMinor: t.codCollected.amountMinor + t.codToCollect.amountMinor, unknownOrders: t.codCollected.unknownOrders + t.codToCollect.unknownOrders }))}${read.totals.some((t) => t.prepaidPending.orders > 0) ? ` · Payment pending ${amounts(read.totals, (t) => t.prepaidPending)}` : ""}${read.totals.some((t) => t.adjusted.orders > 0) ? ` · Part paid or refunded ${amounts(read.totals, (t) => t.adjusted)}` : ""}${incompleteRead(read) ? ` · ${coverageLines(read, orderDay).join(" ")}` : ""} · ${windowWords(ow)}`
+    ? `${formatNumber(read.counts.orders ?? 0)} ${read.counts.orders === 1 ? "order" : "orders"} · Prepaid ${amounts(read.totals, (t) => t.prepaid)} · COD ${amounts(read.totals, (t) => ({ amountMinor: t.codCollected.amountMinor + t.codToCollect.amountMinor, unknownOrders: t.codCollected.unknownOrders + t.codToCollect.unknownOrders }))}${read.totals.some((t) => t.prepaidPending.orders > 0) ? ` · Payment pending ${amounts(read.totals, (t) => t.prepaidPending)}` : ""}${read.totals.some((t) => t.statusUnknown.orders > 0) ? ` · Status not known ${amounts(read.totals, (t) => t.statusUnknown)}` : ""}${read.totals.some((t) => t.adjusted.orders > 0) ? ` · Part paid or refunded ${amounts(read.totals, (t) => t.adjusted)}` : ""}${incompleteRead(read) ? ` · ${coverageLines(read, orderDay).join(" ")}` : ""} · ${windowWords(ow)}${allStores}`
     : undefined;
 
   return (
@@ -252,7 +263,7 @@ function HomeTiles() {
       ) : (
         <>
           <Tile label="Order value" href={ordersHref} na={ordersNa} value={read?.totals.length ? amounts(read.totals, (t) => ({ amountMinor: t.valueMinor, unknownOrders: t.unknownOrders })) : undefined} delta={comparable ? tileDeltaOf(now.valueMinor, was.valueMinor, w.compareLabel) : undefined} source={split} />
-          <Tile label="Average order" href={ordersHref} na={ordersNa} value={read?.totals.length ? read.totals.map((t) => (t.currency ? money(average(t), t.currency, { decimals: true }) : "not known (no currency)")).join(" + ") : undefined} delta={comparable ? tileDeltaOf(average(now), average(was), w.compareLabel) : undefined} source={`order value ÷ orders · ${windowWords(ow)}`} />
+          <Tile label="Average order" href={ordersHref} na={ordersNa} value={read?.totals.length ? read.totals.map((t) => (t.currency ? money(average(t), t.currency, { decimals: true }) : "not known (no currency)")).join(" + ") : undefined} delta={comparable ? tileDeltaOf(average(now), average(was), w.compareLabel) : undefined} source={`order value ÷ orders · ${windowWords(ow)}${allStores}`} />
         </>
       )}
       <Tile label="Products at risk of selling out" href="/dashboard/commerce/stock" value={formatNumber(d.inventory.atRisk)} delta={prior.isSuccess ? atRiskDelta(d.inventory.atRisk, prior.data) : undefined} deltaPending={prior.isPending} source={`of ${formatNumber(d.inventory.scanned)} products · from recent sales pace`} />

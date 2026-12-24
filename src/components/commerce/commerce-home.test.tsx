@@ -12,6 +12,7 @@ const h = vi.hoisted(() => {
   return {
     ok,
     ordersBefore: undefined as unknown,
+    holds: undefined as unknown[] | undefined,
     summary: {} as ReturnType<typeof ok>,
     summaryArgs: [] as unknown[],
     priorArgs: [] as unknown[],
@@ -45,7 +46,7 @@ vi.mock("@/hooks/use-commerce-console", () => ({
 }));
 vi.mock("@/hooks/use-commerce-activity", () => ({ useCommerceActivity: () => ok({ items: [] }) }));
 vi.mock("@/hooks/use-commerce-catalog", () => ({ useCommerceCatalog: () => ok({ items: [], total: 0 }) }));
-vi.mock("@/hooks/use-commerce-cod-orders", () => ({ useCodOnHold: () => ok({ connected: false, rows: [] }) }));
+vi.mock("@/hooks/use-commerce-cod-orders", () => ({ useCodOnHold: () => ok({ connected: false, rows: [] }), useCodOnHoldByStore: () => h.holds ?? [{ name: "", id: "m1", current: true, q: ok({ connected: false, rows: [] }) }] }));
 vi.mock("@/hooks/use-commerce-stores", () => ({ useCommerceStores: () => h.stores }));
 vi.mock("@/hooks/use-commerce-offers", () => ({ useOffers: () => ok({ waiting: [] }) }));
 vi.mock("@/hooks/use-commerce-recommendations", () => ({ useCommerceRecommendations: () => ok({ items: [], total: 0 }), useDecideRecommendation: () => idle }));
@@ -77,6 +78,7 @@ beforeEach(() => {
   h.orders = { data: undefined, isError: true, error: { status: 404, message: "Route not found" } };
   h.summaryArgs = [];
   h.ordersBefore = undefined;
+  h.holds = undefined;
   h.priorArgs = [];
   h.prior = priorOk(3, 28);
   h.win = { window: "28d", from: "2026-11-26", to: "2026-12-23", compareLabel: "vs prior 28 days" };
@@ -201,7 +203,7 @@ describe("Commerce home tiles and Stores card", () => {
 
 describe("Order value on Commerce home (the Orders page's own read)", () => {
   const part = (orders: number, amountMinor: number) => ({ orders, amountMinor, unknownOrders: 0 });
-  const totals = { currency: "INR", orders: 4, valueMinor: 1000, unknownOrders: 0, prepaidOrders: 2, codOrders: 2, prepaid: part(2, 500), codCollected: part(1, 300), codToCollect: part(1, 200), prepaidPending: part(0, 0), adjusted: part(0, 0), switched: part(0, 0) };
+  const totals = { currency: "INR", orders: 4, valueMinor: 1000, unknownOrders: 0, prepaidOrders: 2, codOrders: 2, prepaid: part(2, 500), codCollected: part(1, 300), codToCollect: part(1, 200), prepaidPending: part(0, 0), statusUnknown: part(0, 0), adjusted: part(0, 0), switched: part(0, 0) };
   const read = (o: Record<string, unknown> = {}) => ({ data: { available: true, ordersRead: true, totals: [totals], notRead: [], counts: { orders: 4 }, ...o }, isError: false });
 
   it("draws order value with its split, linking to Orders, and average = value / orders", () => {
@@ -210,7 +212,7 @@ describe("Order value on Commerce home (the Orders page's own read)", () => {
     const t = tile("Order value")!;
     expect(t.textContent).toContain("₹1000");
     expect(t.textContent).toContain("4 orders · Prepaid ₹500 · COD ₹500");
-    expect(t.getAttribute("href")).toBe("/dashboard/commerce/orders");
+    expect(t.getAttribute("href")).toBe("/dashboard/commerce/orders?window=28d");
     expect(tile("Average order")!.textContent).toContain("₹250");
     expect(tile("Sales")).toBeUndefined();
     expect(container.textContent).toContain("Sales by owner (paid orders)");
@@ -269,5 +271,35 @@ describe("Order value on Commerce home (the Orders page's own read)", () => {
     h.stores = ok([store("m1"), { ...store("w1"), platform: "woocommerce" }]);
     show();
     expect(container.textContent).toContain("WooCommerce cash-on-delivery order counts here");
+  });
+
+  it("the tile links open Orders on the days the tile counted", () => {
+    h.orders = read();
+    h.win = { window: "custom", from: "2026-11-01", to: "2026-11-30", days: 30, compareLabel: "" };
+    show();
+    for (const label of ["Order value", "Average order"]) expect(tile(label)!.getAttribute("href")).toBe("/dashboard/commerce/orders?window=custom&from=2026-11-01&to=2026-11-30");
+  });
+
+  it("says all stores on both tiles when there is more than one", () => {
+    h.orders = read();
+    show();
+    expect(tile("Order value")!.textContent).not.toContain("all stores");
+    h.stores = ok([store("m1"), store("m2")]);
+    show();
+    for (const label of ["Order value", "Average order"]) expect(tile(label)!.textContent).toContain("all stores");
+  });
+
+  it("Needs you counts the held orders of every store, and says a store it could not check", () => {
+    const q = (n: number) => ok({ connected: true, rows: Array.from({ length: n }, () => ({ placedAt: null })), atLeast: false });
+    h.holds = [{ name: "Table Story", id: "m1", current: true, q: q(1) }, { name: "Walk Club", id: "m2", current: false, q: q(2) }];
+    show();
+    expect(container.textContent).toContain("3 cash-on-delivery orders on hold");
+    expect(container.textContent).toContain("Table Story 1, Walk Club 2");
+    const refetch = vi.fn();
+    h.holds = [{ name: "Table Story", id: "m1", current: true, q: q(1) }, { name: "Walk Club", id: "m2", current: false, q: { ...ok(undefined), isError: true, refetch } }];
+    show();
+    expect(container.textContent).toContain("1+ cash-on-delivery orders on hold");
+    act(() => [...container.querySelectorAll('[data-slot="needs-you-list"] button')].find((b) => b.textContent === "Try again")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(refetch).toHaveBeenCalled();
   });
 });

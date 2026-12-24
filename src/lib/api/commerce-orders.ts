@@ -5,7 +5,7 @@
 import type { CodOrderRow } from "@/lib/api/commerce-cod-orders";
 import { statusTone, statusWords } from "@/lib/api/commerce-cod-orders";
 import { withStore, type CommerceStore } from "@/lib/commerce-store";
-import { ORDERS_RANGE_MAX_DAYS } from "@/lib/orders-window";
+import { ORDERS_RANGE_MAX_DAYS, dayInZone } from "@/lib/orders-window";
 
 const BASE = "/v1/commerce/orders";
 
@@ -57,6 +57,8 @@ export interface OrderTotals {
   codCollected: MoneyPart;
   codToCollect: MoneyPart;
   prepaidPending: MoneyPart;
+  /** No status recorded for these (a WooCommerce custom status): neither paid nor unpaid. */
+  statusUnknown: MoneyPart;
   adjusted: MoneyPart;
   switched: MoneyPart;
 }
@@ -80,11 +82,12 @@ export type OrdersSummary =
       partial?: StoreCoverage[];
       totals: OrderTotals[];
       byChannel: Array<ChannelRef & { totals: OrderTotals[] }>;
-      counts: { orders: number; prepaid: number; cod: number; cancelled: number; test: number; testPrepaid: number; testCod: number };
+      /** Null when no store's orders were read: there is no number to show, never 0. */
+      counts: Record<"orders" | "prepaid" | "cod" | "cancelled" | "test" | "testPrepaid" | "testCod", number | null>;
       window: { from: string; to: string; days: number };
     };
 
-export type RowPayment = "test" | "paid" | "paid_online_was_cod" | "collected" | "to_collect" | "not_collected" | "pending" | "not_paid" | "part_paid" | "part_refunded" | "refunded" | "voided";
+export type RowPayment = "test" | "paid" | "paid_online_was_cod" | "collected" | "to_collect" | "not_collected" | "pending" | "status_unknown" | "not_paid" | "part_paid" | "part_refunded" | "refunded" | "voided";
 export type RowState = "cancelled" | "test" | "delivered" | "shipped" | "part_shipped" | "returned" | "to_ship";
 
 export interface OrderListRow extends ChannelRef {
@@ -135,11 +138,19 @@ export function coverageLines(s: { notRead: StoreCoverage[]; partial?: StoreCove
   ];
 }
 
-/** The longest window the reads take; a longer custom range (an old link) is moved up to it, never sent to be refused. */
-export function clampOrdersWindow<W extends { from: string; to: string; days: number; prevFrom?: string | null; prevTo?: string | null }>(w: W): W {
-  if (!(w.days > ORDERS_RANGE_MAX_DAYS)) return w;
-  const from = new Date(Date.parse(`${w.to}T00:00:00Z`) - (ORDERS_RANGE_MAX_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
-  return { ...w, from, days: ORDERS_RANGE_MAX_DAYS, prevFrom: null, prevTo: null };
+/**
+ * The window the reads take. `to` is first held to today in the business zone (a link with a later date), THEN a longer range (an old link) is moved up to the longest: never sent to be refused.
+ * A window that was changed has no previous window to compare with.
+ */
+export function clampOrdersWindow<W extends { from: string; to: string; days: number; prevFrom?: string | null; prevTo?: string | null }>(w: W, zone: string | null, now: Date = new Date()): W {
+  const DAY = 86_400_000;
+  const at = (d: string) => Date.parse(`${d}T00:00:00Z`);
+  const today = dayInZone(now, zone);
+  const to = w.to > today ? today : w.to;
+  const floor = new Date(at(to) - (ORDERS_RANGE_MAX_DAYS - 1) * DAY).toISOString().slice(0, 10);
+  const from = w.from > to ? to : w.from < floor ? floor : w.from;
+  if (to === w.to && from === w.from) return w;
+  return { ...w, from, to, days: Math.round((at(to) - at(from)) / DAY) + 1, prevFrom: null, prevTo: null };
 }
 
 export const ordersPaths = {
@@ -162,6 +173,7 @@ export function paymentWords(r: Pick<OrderListRow, "payment" | "gateway">): stri
     case "to_collect": return "to collect";
     case "not_collected": return "not collected";
     case "pending": return "Payment pending";
+    case "status_unknown": return "Status not known";
     case "not_paid": return "not paid";
     case "part_paid": return "Part paid";
     case "part_refunded": return "Part refunded";

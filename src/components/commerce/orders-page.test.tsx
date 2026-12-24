@@ -59,9 +59,10 @@ vi.mock("@/hooks/use-commerce-cod-orders", () => {
 });
 
 const { OrdersPage } = await import("./orders-page");
+const { clampOrdersWindow } = await import("@/lib/api/commerce-orders");
 
 const part = (orders = 0, amountMinor = 0) => ({ orders, amountMinor, unknownOrders: 0 });
-const totals = (o: Partial<OrderTotals> = {}): OrderTotals => ({ currency: "INR", orders: 4, valueMinor: 10000, unknownOrders: 0, prepaidOrders: 2, codOrders: 2, prepaid: part(2, 5000), codCollected: part(1, 3000), codToCollect: part(1, 2000), prepaidPending: part(), adjusted: part(), switched: part(1, 1000), ...o });
+const totals = (o: Partial<OrderTotals> = {}): OrderTotals => ({ currency: "INR", orders: 4, valueMinor: 10000, unknownOrders: 0, prepaidOrders: 2, codOrders: 2, prepaid: part(2, 5000), codCollected: part(1, 3000), codToCollect: part(1, 2000), prepaidPending: part(), statusUnknown: part(), adjusted: part(), switched: part(1, 1000), ...o });
 const summary = (o: Record<string, unknown> = {}): OrdersSummary => ({
   available: true, channel: "all", connected: [{ channel: "shopify", label: "Shopify" }, { channel: "woocommerce", label: "WooCommerce" }], ordersRead: true, notRead: [], totals: [totals()],
   byChannel: [{ channel: "shopify", label: "Shopify", totals: [totals({ orders: 3 })] }, { channel: "woocommerce", label: "WooCommerce", totals: [totals({ orders: 1 })] }],
@@ -231,7 +232,7 @@ describe("Commerce > Orders", () => {
   it("a linked order the list does not draw is read from its own store, held or not, and is gone only when the api says so", () => {
     h.search = "tab=cod&order=w9";
     h.page = { data: { connected: true, whatsapp: { state: "not_connected" }, report: null }, isError: false, refetch: vi.fn() };
-    h.held = { data: { connected: true, rows: [{ id: "w9", label: "#9", actions: {}, status: { kind: "on_hold" } }], atLeast: false }, refetch: vi.fn() };
+    h.held = { data: { connected: true, rows: [{ id: "other", label: "#9", actions: {}, status: { kind: "on_hold" } }], atLeast: false }, refetch: vi.fn() };
     h.linked = { data: { row: row({ id: "w9", number: "#W9", channel: "woocommerce", label: "WooCommerce" }), codUnavailable: false }, isError: false, refetch: vi.fn() };
     show();
     expect(h.linkedArgs.at(-1)).toEqual(["w9", true]);
@@ -318,6 +319,98 @@ describe("Commerce > Orders", () => {
     h.list = listOf([], { notRead: [{ channel: "shopify", label: "Shopify", name: "Table Story" }] });
     show();
     expect(text()).toContain("These orders haven't all been read yet");
+  });
+
+  const held = (ids: string[]) => ({ data: { connected: true, rows: ids.map((id) => ({ id, label: "#h", actions: {}, status: { kind: "on_hold" } })), atLeast: false }, isError: false, refetch: vi.fn() });
+  const off = { data: { connected: true, whatsapp: { state: "not_connected" }, report: null }, isError: false, refetch: vi.fn() };
+
+  it("with nothing read, no tab and no tile says a number", () => {
+    const none = { orders: null, prepaid: null, cod: null, cancelled: null, test: null, testPrepaid: null, testCod: null };
+    h.summary = { data: summary({ ordersRead: false, totals: [], byChannel: [], counts: none }), isError: false, refetch: vi.fn() };
+    h.list = listOf([]);
+    for (const tab of ["", "tab=prepaid", "tab=cod"]) {
+      h.search = tab;
+      show();
+      expect(text()).not.toMatch(/null|NaN|0 orders|\b0 test/);
+      expect(text()).toContain("Not read yet");
+    }
+  });
+
+  it("orders with no status get their own part, drawn only when there are some", () => {
+    show();
+    expect(text()).not.toContain("Status not known");
+    h.summary = { data: summary({ totals: [totals({ statusUnknown: part(1, 400), valueMinor: 10400 })] }), isError: false, refetch: vi.fn() };
+    h.list = listOf([row({ type: "prepaid", payment: "status_unknown" })]);
+    show();
+    expect(text()).toContain("Status not known: INR 4.00 · 1 order.");
+    expect(container.querySelector('[data-order-id="r1"]')!.textContent).toContain("Status not known");
+  });
+
+  it("a store list that could not be read hides no tool: the cash-on-delivery read decides", () => {
+    h.codStore = { store: null, pick: vi.fn() };
+    h.held = held(["a"]);
+    show();
+    expect(text()).toContain("1 cash-on-delivery order is on hold.");
+    h.search = "tab=cod";
+    show();
+    expect(text()).toContain("Cash-on-delivery settings");
+    expect(text()).toContain("Confirmed by the shopper");
+  });
+
+  it("the last store's or window's page lends no figure and no WhatsApp state while the next one loads", () => {
+    h.search = "tab=cod";
+    h.page = { ...off, data: { ...off.data, report: { days: 30, received: 9, confirmed: 7, cancelled: { total: 1, afterDecline: 0 }, prepaid: { orders: 1 } } }, isPlaceholderData: true };
+    show();
+    expect(text()).not.toContain("Connect WhatsApp");
+    expect(text()).not.toContain("on WhatsApp or by paying online");
+    expect(text()).toContain("Cash-on-delivery settings");
+  });
+
+  it("On hold is drawn whenever something is held, WhatsApp or not", () => {
+    h.search = "tab=cod";
+    h.page = off;
+    show();
+    expect(text()).not.toContain("not shipped until you decide");
+    h.held = held(["a"]);
+    show();
+    expect(container.querySelector('section[aria-label="On hold"]')).not.toBeNull();
+  });
+
+  it("a failed on-hold read is said on the All tab, with one store too", () => {
+    const refetch = vi.fn();
+    h.held = { data: undefined, isError: true, refetch };
+    show();
+    expect(text()).toContain("Couldn't check your store for held orders.");
+    act(() => [...container.querySelectorAll('[role="status"] button')].find((b) => b.textContent === "Try again")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("an order switched to paid and still held can be released from the All and Prepaid rows", () => {
+    const still = { ...codRow, holdNote: { state: "held", why: "Held: paid after a decline" } };
+    for (const tab of ["", "tab=prepaid"]) {
+      h.search = tab;
+      h.list = listOf([row({ type: "prepaid", payment: "paid_online_was_cod", cod: still as never })]);
+      show();
+      const r = container.querySelector('[data-order-id="r1"]')!;
+      expect(r.textContent).toContain("Release hold");
+      expect(r.textContent).toContain("Held: paid after a decline");
+    }
+  });
+
+  it("a linked order that On hold draws is not drawn again in its own card", () => {
+    h.search = "tab=cod&order=w9";
+    h.held = held(["w9"]);
+    h.list = listOf([row()]);
+    h.linked = { data: { row: row({ id: "w9", number: "#W9" }), codUnavailable: false }, isError: false, refetch: vi.fn() };
+    show();
+    expect(container.querySelector('[aria-label="The order from your link"]')).toBeNull();
+    expect(container.querySelectorAll('[data-order-id="w9"]')).toHaveLength(1);
+  });
+
+  it("a later `to` is held to today in the business zone before `from` is moved", () => {
+    const now = new Date("2026-12-23T20:00:00Z"); // already the 24th in India
+    const w = clampOrdersWindow({ from: "2026-01-01", to: "2028-01-01", days: 731, prevFrom: "2024-01-01", prevTo: "2025-12-31" }, "Asia/Kolkata", now);
+    expect(w).toEqual({ from: "2026-01-01", to: "2026-12-24", days: 358, prevFrom: null, prevTo: null });
   });
 
   it("a pay-online link survives a look at the Amazon chip", async () => {
