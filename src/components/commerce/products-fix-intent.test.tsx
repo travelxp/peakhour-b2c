@@ -136,6 +136,7 @@ describe("no listing issue is a dead end: a title, photo or price goes to the st
     root = createRoot(container);
     act(() => root.render(<ProductsPage />));
     expect(links()).toEqual([]);
+    expect(container.querySelectorAll('[data-slot="issue-change-in-store"]')).toHaveLength(3);
     catalog.items[0] = before;
   });
 });

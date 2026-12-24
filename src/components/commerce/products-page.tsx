@@ -458,9 +458,11 @@ function ListingCard({ item, visibility, price, costRead, fix, onFixUsed, onClos
               <span aria-hidden className="font-semibold">!</span>
               <b className="font-semibold">{LISTING_ISSUE_LABEL[issue] ?? issue}</b>
               {/* ★No issue is a dead end (owner 2026-12-24): a title, photo or price is the store's own field, which Peakhour does not write, so the row goes to where it is changed. */}
-              {editHref && STORE_ONLY_ISSUES.has(issue) && (
-                <a className="ml-auto shrink-0 underline underline-offset-4" href={editHref} target="_blank" rel="noreferrer" data-slot="issue-fix-in-store">Fix in Shopify</a>
-              )}
+              {STORE_ONLY_ISSUES.has(issue) && (editHref ? (
+                <a className="ml-auto shrink-0 underline underline-offset-4" href={editHref} target="_blank" rel="noreferrer" data-slot="issue-fix-in-store" aria-label={`Fix ${(LISTING_ISSUE_LABEL[issue] ?? issue).toLowerCase()} in Shopify, opens in a new tab`}>Fix in Shopify</a>
+              ) : (
+                <span className="ml-auto shrink-0 text-muted-foreground" data-slot="issue-change-in-store">Change this in your store</span>
+              ))}
             </li>
           ))}
         </ul>
