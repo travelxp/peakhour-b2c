@@ -65,12 +65,6 @@ function FactsForm({ facts, onChange, ids, idPrefix }: { facts: Facts; onChange:
   );
 }
 
-/** A link out to the product's page in the store's admin, where a photo, a category or the text can be changed by hand. */
-function EditInStore({ href }: { href: string | null | undefined }) {
-  if (!href) return null;
-  return <Button asChild size="sm" variant="outline"><a href={href} target="_blank" rel="noreferrer" data-slot="listing-edit-in-store">Edit product in Shopify</a></Button>;
-}
-
 /** The api's reasons for what it left out, trimmed, each once, at most five. */
 const reasons = (gaps: readonly string[]): string[] => [...new Set(gaps.map((g) => g.trim()).filter(Boolean))].slice(0, 5);
 
@@ -78,7 +72,7 @@ const reasons = (gaps: readonly string[]): string[] => [...new Set(gaps.map((g) 
  * `intent` (from `?fix=details|seo`, the link an Ask answer's button opens): the panel asks for the price at once and scrolls into view, so the person lands on
  * the price and a "Write it" button. It reads a price and nothing else: writing, and the Peaks it costs, wait for the person's own press, as always.
  */
-export function FixListing({ productId, intent, onIntentUsed, adminHref, thinDescription }: { productId: string; intent?: FixIntent | null; onIntentUsed?: () => void; adminHref?: string | null; thinDescription?: boolean }) {
+export function FixListing({ productId, intent, onIntentUsed, thinDescription }: { productId: string; intent?: FixIntent | null; onIntentUsed?: () => void; thinDescription?: boolean }) {
   const uid = useId();
   const [facts, setFacts] = useState<Facts>({});
   // The boxes the api asked for after a draft that could not write the description; empty = not asked.
@@ -162,19 +156,6 @@ export function FixListing({ productId, intent, onIntentUsed, adminHref, thinDes
                 {gaps.map((g) => <li key={g}>{g}</li>)}
               </ul>
               <p className="text-micro text-muted-foreground">Nothing was written and you were not charged.</p>
-              {needs.length > 0 && (
-                <>
-                  <FactsForm facts={facts} onChange={setFacts} ids={needs} idPrefix={`${uid}-need`} />
-                  <div className="flex flex-wrap gap-2">
-                    <Button size="sm" disabled={!mayWrite || draft.isPending || Object.keys(filledFacts(facts)).length === 0} onClick={runDraft}>
-                      {draft.isPending ? "Writing…" : "Write it with these"}
-                    </Button>
-                    <EditInStore href={adminHref} />
-                  </div>
-                  {draft.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(draft.error, "We could not write the new text just now. You were not charged.")}</p>}
-                </>
-              )}
-              {needs.length === 0 && <div><EditInStore href={adminHref} /></div>}
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">Nothing to fix on this listing right now.</p>
@@ -209,6 +190,18 @@ export function FixListing({ productId, intent, onIntentUsed, adminHref, thinDes
           <div className="text-micro text-muted-foreground" data-slot="listing-left-out">
             <p className="font-medium">Left out</p>
             <ul className="list-disc space-y-0.5 pl-5">{gaps.map((g) => <li key={g}>{g}</li>)}</ul>
+          </div>
+        )}
+        {needs.length > 0 && (
+          <div className="flex flex-col gap-2" data-slot="listing-needs">
+            <FactsForm facts={facts} onChange={setFacts} ids={needs} idPrefix={`${uid}-need`} />
+            <div className="flex flex-wrap items-center gap-2">
+              {/* ★A priced press shows its price: new facts are a new draft, and it can be charged. */}
+              <Button size="sm" variant="outline" disabled={!mayWrite || draft.isPending || Object.keys(typed).length === 0} onClick={runDraft}>
+                {draft.isPending ? "Writing…" : `Write it with these${typeof quote.data?.peaks === "number" ? ` · up to ${quote.data.peaks} Peaks` : ""}`}
+              </Button>
+            </div>
+            {draft.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(draft.error, "We could not write the new text just now. You were not charged.")}</p>}
           </div>
         )}
         {apply.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(apply.error, "We could not write that to your store. Nothing was changed.")}</p>}

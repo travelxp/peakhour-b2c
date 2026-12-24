@@ -178,9 +178,6 @@ describe("a product with too little to write from asks for it in boxes (owner re
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
-  const link = () => container.querySelector<HTMLAnchorElement>('[data-slot="listing-edit-in-store"]');
-  const ADMIN = "https://admin.shopify.com/store/demo/products/777";
-
   it("offers the boxes before writing on a thin description, and sends only what was typed", () => {
     act(() => root.render(<FixListing productId="p1" intent="details" thinDescription />));
     expect(container.textContent).toContain("Tell Peakhour about this product");
@@ -195,30 +192,32 @@ describe("a product with too little to write from asks for it in boxes (owner re
     act(() => root.render(<FixListing productId="p2" intent="details" />));
     expect(container.querySelector('[data-slot="listing-facts"]')).toBeNull();
   });
-  it("after an empty draft: the asked boxes, a write button that needs one of them, and a way into the product", () => {
+  const again = () => [...container.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Write it with these"))!;
+  it("after an empty draft: the boxes, a priced write button that needs one of them", () => {
     h.items = [];
-    h.gaps = ["Fill in what you know below."];
+    h.gaps = ["It needs a few details."];
     h.needs = [{ id: "size", label: "Size or quantity", hint: "x" }];
-    act(() => root.render(<FixListing productId="p1" intent="details" adminHref={ADMIN} />));
+    act(() => root.render(<FixListing productId="p1" intent="details" />));
     press("Write it");
     expect(container.querySelectorAll('[data-slot="listing-facts"] input')).toHaveLength(1);
-    const again = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Write it with these")!;
+    expect(again().textContent).toBe("Write it with these · up to 10 Peaks");
     expect(again().disabled).toBe(true);
-    expect(link()!.href).toBe(ADMIN);
     type("Size or quantity", "120 cm wide");
     expect(again().disabled).toBe(false);
     h.items = [{ field: "description", value: "A 120 cm table.", current: "" }];
     h.needs = [];
     h.gaps = [];
-    press("Write it with these");
+    act(() => again().click());
     expect(h.draft).toHaveBeenLastCalledWith({ ref: "p1", parts: ["details"], facts: { size: "120 cm wide" } });
     expect(container.querySelector("textarea")!.value).toBe("A 120 cm table.");
   });
-  it("an empty draft with reasons and nothing to type still links to the product", () => {
-    h.items = [];
-    h.gaps = ["This product has no photos yet."];
-    act(() => root.render(<FixListing productId="p1" intent="details" adminHref={ADMIN} />));
+  it("FAILS ON THE FIRST DRAFT: a category with no description still shows the boxes beside it", () => {
+    h.items = [{ field: "category", value: GID, label: "Furniture > Tables > Console Tables" }];
+    h.gaps = ["It needs a few details."];
+    h.needs = [{ id: "material", label: "Material or ingredients", hint: "x" }];
+    act(() => root.render(<FixListing productId="p1" intent="details" />));
     press("Write it");
-    expect(link()!.href).toBe(ADMIN);
+    expect(container.querySelector('[data-slot="listing-category"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="listing-needs"] input')).not.toBeNull();
   });
 });

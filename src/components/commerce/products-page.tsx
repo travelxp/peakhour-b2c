@@ -458,7 +458,7 @@ function ListingCard({ item, visibility, price, costRead, fix, onFixUsed, onClos
           ))}
         </ul>
       )}
-      {item.sourceProductId ? <FixListing key={item.productId} productId={item.sourceProductId} intent={fix ?? null} adminHref={editHref} thinDescription={item.health.issues.includes("thin_description")} {...(onFixUsed ? { onIntentUsed: onFixUsed } : {})} /> : null}
+      {item.sourceProductId ? <FixListing key={item.productId} productId={item.sourceProductId} intent={fix ?? null} thinDescription={item.health.issues.includes("thin_description")} {...(onFixUsed ? { onIntentUsed: onFixUsed } : {})} /> : null}
       <div className="flex flex-wrap gap-1.5">
         {editHref && <Button asChild size="sm" variant="outline"><a href={editHref} target="_blank" rel="noreferrer" data-slot="edit-product-in-store">Edit product in Shopify</a></Button>}
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/stock">Stock</Link></Button>
