@@ -17,12 +17,14 @@ import { StatusPill } from "@/components/console/status-pill";
 import { Tile, TileGrid, type TileDelta } from "@/components/console/tile";
 import { CartMessagePreview, CartsList } from "@/components/commerce/carts-list";
 import { CommerceGate } from "@/components/commerce/commerce-states";
+import { AllCartsCard } from "@/components/commerce/carts-all";
+import { useAllCarts } from "@/hooks/use-carts-all";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { useCartOptions, useSaveWaSettings, useWaFunnel, useWaOverview } from "@/hooks/use-wa-marketing";
 import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, safeZone, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { FunnelCard, FunnelTiles, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
-import { funnelDays, funnelWindowLine, buttonRowWords, setupBannerSentence, setupRowWords, setupSteps, setupSummary, type CartStatusExtras } from "@/lib/carts-ac";
+import { isAbsentRead, funnelDays, funnelWindowLine, buttonRowWords, setupBannerSentence, setupRowWords, setupSteps, setupSummary, type CartStatusExtras } from "@/lib/carts-ac";
 
 const DELAYS = [30, 60, 120, 360, 1440];
 /** Quiet hours start (the hour reminders stop) and end (the hour they start again): the choices. The api accepts any whole hours from 8 am to 10 pm with 2 open; a saved value outside these is kept in the list. */
@@ -75,6 +77,9 @@ export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () 
   const [offerId, setOfferId] = useState(c.secondOfferCampaignId ?? "");
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
+  // every abandoned checkout with its contact details; ★an api without the route (404) keeps the old Carts card, never an empty list
+  const all = useAllCarts({ from: w.from, to: w.to });
+  const noAllCarts = !all.data && all.isError && isAbsentRead(all.error as { status?: number; code?: string; message?: string });
 
   const banner = readinessCopy(data.recovery.ready, data.stopped);
   // ★ the funnel for the page's window: a failed funnel read is null (said in words, never zeros); until it answers, the status's own funnel (the api's default window, labelled with its own window) stands in
@@ -121,6 +126,7 @@ export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () 
           <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/carts/setup">Finish setup</Link></Button>
         </div>
       )}
+      {!noAllCarts && <AllCartsCard q={all} window={w} />}
       <FunnelCard extras={extras} remindersOn={c.enabled} onRetry={retry} />
       <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
         <WeeklyRecovered />
@@ -135,13 +141,15 @@ export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () 
           <WhatChanged />
         </section>
       </div>
-      <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-display text-[0.9375rem] font-semibold">Carts</h2>
-          <CartsCount />
-        </div>
-        <CartsList delayMinutes={c.delayMinutes} window={{ from: w.from, to: w.to }} />
-      </section>
+      {noAllCarts && (
+        <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-display text-[0.9375rem] font-semibold">Carts</h2>
+            <CartsCount />
+          </div>
+          <CartsList delayMinutes={c.delayMinutes} window={{ from: w.from, to: w.to }} />
+        </section>
+      )}
       <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5">
         <div className="flex flex-wrap items-baseline gap-2">
           <h2 className="font-display text-[0.9375rem] font-semibold">Reminder settings</h2>

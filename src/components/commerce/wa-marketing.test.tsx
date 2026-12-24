@@ -34,6 +34,8 @@ vi.mock("@/hooks/use-commerce-console", () => ({
 vi.mock("@/components/console/window-picker", () => ({
   useWindow: () => ({ compare: true, window: "28d", days: 28, from: "2026-11-07", to: "2026-12-04", compareLabel: "vs the 28 days before" }),
 }));
+// an api without the every-checkout route: the page keeps the old Carts card, which these tests read (the new card has carts-all.test.tsx)
+vi.mock("@/hooks/use-carts-all", () => ({ useAllCarts: () => ({ data: undefined, isPending: false, isError: true, error: { status: 404, code: "NOT_FOUND", message: "Route not found" }, refetch: () => {} }) }));
 vi.mock("@/hooks/use-commerce-price", () => ({ useCommercePrice: () => undefined }));
 vi.mock("@/hooks/use-locale", () => ({
   useLocale: () => ({

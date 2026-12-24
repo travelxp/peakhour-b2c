@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const win = vi.hoisted(() => ({ days: 30 }));
-const calls = vi.hoisted(() => ({ paths: [] as string[], release: null as null | (() => void) }));
+const calls = vi.hoisted(() => ({ paths: [] as string[], release: null as null | (() => void), noList: false }));
 
 const overview = (windowDays?: number) => ({
   supported: true,
@@ -22,10 +22,19 @@ const overview = (windowDays?: number) => ({
   currency: "INR",
 });
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (orig) => ({
+  ...(await orig<object>()),
   api: {
     get: vi.fn(async (path: string) => {
       calls.paths.push(path);
+      if (path.includes("/commerce/carts/list")) {
+        // an api from before the route answers Hono's own 404
+        if (calls.noList) {
+          const { ApiError } = await import("@/lib/api");
+          throw new ApiError("NOT_FOUND", "Route not found", 404);
+        }
+        return { channel: "shopify", support: "listed", contact: "full", zone: "Asia/Kolkata", rows: [], nextCursor: null, counts: null };
+      }
       if (path.includes("/carts/options")) return { offers: [], zone: "Asia/Kolkata", selected: null };
       const m = /overview\?days=(\d+)/.exec(path);
       if (m && Number(m[1]) !== 30) await new Promise<void>((r) => (calls.release = r)); // the second window answers slowly: the page must not blank while it loads
@@ -59,6 +68,7 @@ const view = () => (
 
 beforeEach(() => {
   win.days = 30;
+  calls.noList = false;
   calls.paths = [];
   calls.release = null;
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -94,5 +104,24 @@ describe("changing the window with unsaved settings", () => {
     await act(async () => calls.release?.());
     await tick();
     expect(max().value).toBe("7");
+  });
+});
+
+describe("the list of every checkout takes the old Carts card's place", () => {
+  const headings = () => [...host.querySelectorAll("h2")].map((x) => x.textContent);
+  const settle = async () => { await tick(); await tick(); await tick(); };
+  it("shows the new card, above the funnel, and no old one", async () => {
+    await act(async () => root.render(view()));
+    await settle();
+    expect(headings()).toContain("Abandoned carts");
+    expect(headings()).not.toContain("Carts");
+    expect(headings().indexOf("Abandoned carts")).toBeLessThan(headings().findIndex((h) => h?.startsWith("Where your")));
+  });
+  it("an api without the route keeps today's page: the old card, never an empty list", async () => {
+    calls.noList = true;
+    await act(async () => root.render(view()));
+    await settle();
+    expect(headings()).toContain("Carts");
+    expect(headings()).not.toContain("Abandoned carts");
   });
 });

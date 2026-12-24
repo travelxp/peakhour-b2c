@@ -1,0 +1,27 @@
+"use client";
+
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { useAuth } from "@/providers/auth-provider";
+import { useActiveStore } from "@/providers/active-store-provider";
+import type { AllCartsPage } from "@/lib/carts-all";
+
+/**
+ * Every abandoned checkout of the page's window, a page at a time.
+ * ★THE ANSWER HOLDS SHOPPERS' CONTACT DETAILS: the key carries the user, business and store, and `gcTime: 0` drops the rows from memory the moment any of them changes or the page is left. Never persisted.
+ */
+export function useAllCarts(w: { from: string; to: string }) {
+  const store = useActiveStore();
+  const { isAuthenticated, user, org, business } = useAuth();
+  return useInfiniteQuery<AllCartsPage, Error, { pages: AllCartsPage[] }, readonly unknown[], string | null>({
+    queryKey: ["carts-all", user?._id ?? null, org?._id ?? null, business?._id ?? null, store.merchantId ?? null, w.from, w.to],
+    queryFn: ({ pageParam }) => api.get<AllCartsPage>(store.path(`/v1/commerce/carts/list?from=${w.from}&to=${w.to}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`)),
+    initialPageParam: null,
+    getNextPageParam: (last) => (last.support === "listed" ? last.nextCursor : null),
+    enabled: isAuthenticated && !!org?._id && !!business?._id,
+    gcTime: 0,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}

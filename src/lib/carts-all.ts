@@ -1,0 +1,114 @@
+import { delayAdjective, whenWord } from "@/lib/wa-marketing";
+import type { StatusTone } from "@/components/console/status-pill";
+
+/**
+ * Commerce › Abandoned carts, every checkout with its contact details (`GET /v1/commerce/carts/list`, owner 2026-12-24).
+ * ★CONTACT DETAILS stay in memory only: nothing here (or in the hook) writes them to storage, analytics or a persisted cache.
+ * The api decides who sees what: `contact: "masked"` answers carry no name, email or full number to hide.
+ */
+
+export type CartChannel = "shopify" | "woocommerce" | "amazon";
+export type CartGroup = "none" | "reminded" | "ordered";
+export type CartFilter = "all" | CartGroup;
+
+export type CartShopper =
+  | { removed: true }
+  | { name: string | null; phone: string | null; email: string | null }
+  | { phoneLast4: string | null; hasPhone: boolean; given: boolean };
+
+export interface AllCartRow {
+  id: string;
+  shopper: CartShopper;
+  items: Array<{ title: string; quantity: number }>;
+  moreItems: boolean;
+  totalMinor: number;
+  currency: string;
+  leftAt: string;
+  group: CartGroup;
+  status: string;
+  lastReminder: { step: 1 | 2; delayMinutes: number | null; status: string | null } | null;
+  nextReminder: { step: 1 | 2; at: string } | null;
+  firstDelayMinutes: number;
+  reasonExpired: boolean;
+}
+
+export interface CartCounts { all: number; none: number; reminded: number; ordered: number }
+
+export type AllCartsPage =
+  | { channel: CartChannel; support: "not_recorded" | "not_shared" | "no_store" }
+  | { channel: CartChannel; support: "listed"; contact: "full" | "masked"; zone: string | null; rows: AllCartRow[]; nextCursor: string | null; counts: CartCounts | null };
+
+export type ListedPage = Extract<AllCartsPage, { support: "listed" }>;
+
+export const CHANNEL_CHIPS: Array<{ key: CartChannel; label: string }> = [
+  { key: "shopify", label: "Shopify" },
+  { key: "woocommerce", label: "WooCommerce" },
+  { key: "amazon", label: "Amazon" },
+];
+
+export const FILTER_LABELS: Array<{ key: CartFilter; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "none", label: "No reminder" },
+  { key: "reminded", label: "Reminded" },
+  { key: "ordered", label: "Ordered before a reminder" },
+];
+
+/**
+ * The numbers on the filter chips. Every checkout loaded: counted from the rows, so they match the list exactly. More to load: the api's counts, and ★NONE AT ALL if the rows on screen already exceed one of them
+ * (a count the list contradicts is never shown). Null = no numbers.
+ */
+export function chipCounts(rows: AllCartRow[], complete: boolean, fromApi: CartCounts | null): CartCounts | null {
+  const loaded: CartCounts = { all: rows.length, none: 0, reminded: 0, ordered: 0 };
+  for (const r of rows) loaded[r.group] += 1;
+  if (complete) return loaded;
+  if (!fromApi) return null;
+  return (Object.keys(loaded) as Array<keyof CartCounts>).some((k) => loaded[k] > fromApi[k]) ? null : fromApi;
+}
+
+export function itemsWords(r: Pick<AllCartRow, "items" | "moreItems">): string {
+  const names = r.items.map((i) => (i.quantity > 1 ? `${i.title} ×${i.quantity}` : i.title)).join(", ");
+  if (!names) return "Items not given";
+  return r.moreItems ? `${names} and more` : names;
+}
+
+const STATE_WORD: Record<string, string> = { read: "read", delivered: "delivered", failed: "not delivered", queued: "sending", skipped: "not sent" };
+
+function reminderWords(l: NonNullable<AllCartRow["lastReminder"]>): string {
+  const name = l.delayMinutes !== null ? `${delayAdjective(l.delayMinutes)} reminder` : `${l.step === 1 ? "First" : "Second"} reminder`;
+  return `${name} ${(l.status && STATE_WORD[l.status]) || "sent"}`;
+}
+
+const STATUS: Record<string, { tone: StatusTone; label: string; detail?: string }> = {
+  reminded: { tone: "med", label: "Reminded, no order yet" },
+  ordered_after_reminder: { tone: "ok", label: "Ordered after a reminder" },
+  ordered_before_reminder: { tone: "info", label: "Ordered before a reminder", detail: "No reminder needed" },
+  ordered: { tone: "info", label: "Ordered", detail: "Reminder records are no longer kept" },
+  stopped: { tone: "crit", label: "Sent STOP", detail: "No more messages" },
+  no_consent: { tone: "high", label: "No WhatsApp consent", detail: "No reminder sent" },
+  no_phone: { tone: "high", label: "No phone number", detail: "No reminder sent" },
+  no_contact: { tone: "med", label: "No contact details", detail: "Left before entering any" },
+  over_cap: { tone: "med", label: "Over your message limit", detail: "No reminder sent" },
+  quiet_hours: { tone: "med", label: "Waiting for quiet hours to end" },
+  too_old: { tone: "med", label: "Too late: reminders were off", detail: "No reminder sent" },
+  consent_unchecked: { tone: "med", label: "Couldn't check WhatsApp consent", detail: "No reminder sent" },
+  send_failed: { tone: "high", label: "WhatsApp couldn't deliver" },
+  saved_on_whatsapp: { tone: "info", label: "Already sent the cart by the button" },
+  reminders_off: { tone: "med", label: "Reminders were off", detail: "No reminder sent" },
+  no_reminder: { tone: "med", label: "No reminder sent" },
+  no_record: { tone: "med", label: "No record kept", detail: "This cart is older than reminder records" },
+};
+
+/** The pill and the line under it. A status this build does not know says "No reminder sent" only when none went. */
+export function statusWords(r: AllCartRow, now: Date, zone: string | null, formatDateTime: (iso: string) => string): { tone: StatusTone; label: string; detail: string | null } {
+  const last = r.lastReminder ? reminderWords(r.lastReminder) : null;
+  if (r.status === "reminder_due" && r.nextReminder) {
+    const wait = r.nextReminder.step === 2 ? "24-hour" : delayAdjective(r.firstDelayMinutes);
+    const when = zone ? whenWord(r.nextReminder.at, now, zone) : formatDateTime(r.nextReminder.at);
+    return { tone: "med", label: `${wait} reminder ${when}`, detail: last ?? "No reminder sent yet" };
+  }
+  const s = STATUS[r.status] ?? { tone: "med" as StatusTone, label: last ? "Reminded" : "No reminder sent" };
+  if (r.status === "stopped" || r.status === "ordered_before_reminder") return { tone: s.tone, label: s.label, detail: s.detail ?? null };
+  if (last) return { tone: s.tone, label: s.label, detail: last };
+  const detail = r.status === "no_reminder" ? (r.reasonExpired ? "Reasons are kept for 5 days" : "No reason recorded") : (s.detail ?? null);
+  return { tone: s.tone, label: s.label, detail };
+}
