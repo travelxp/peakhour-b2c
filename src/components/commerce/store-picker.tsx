@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { Store } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useActiveStore } from "@/providers/active-store-provider";
+import { channelHasCodTools, codStoreOf } from "@/lib/api/commerce-orders";
 
 const PLATFORM_LABEL: Record<string, string> = { shopify: "Shopify", woocommerce: "WooCommerce" };
 
@@ -19,17 +20,23 @@ const PLATFORM_LABEL: Record<string, string> = { shopify: "Shopify", woocommerce
  * the answers do not have.
  */
 const UNSCOPED_PAGES = ["/dashboard/commerce/assistant"];
+/** ★Orders lists and totals every store; there the pick chooses only whose cash-on-delivery tools are shown, so it is named that and offers only stores that have them. */
+const TOOL_PICK_PAGES = ["/dashboard/commerce/orders"];
 
 export function StorePicker() {
   const pathname = usePathname();
-  const { stores, store, pick } = useActiveStore();
+  const active = useActiveStore();
+  const { pick } = active;
+  const toolsOnly = TOOL_PICK_PAGES.some((p) => pathname?.startsWith(p));
+  const stores = toolsOnly ? active.stores.filter((s) => channelHasCodTools(s.platform)) : active.stores;
+  const store = toolsOnly ? codStoreOf(active).store : active.store;
   if (stores.length < 2 || !store) return null;
   if (UNSCOPED_PAGES.some((p) => pathname?.startsWith(p))) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm md:px-6">
       <Store className="size-4 text-muted-foreground" aria-hidden />
       <label htmlFor="commerce-store" className="text-muted-foreground">
-        Store
+        {toolsOnly ? "Store for cash-on-delivery tools" : "Store"}
       </label>
       <Select value={store.merchantId} onValueChange={pick}>
         <SelectTrigger id="commerce-store" className="h-8 w-auto min-w-48 max-w-full">

@@ -166,12 +166,12 @@ function SectionHead({ title, note }: { title: string; note?: string }) {
   );
 }
 
-export function OnHold() {
+export function OnHold({ store }: { /** Named when the business has more than one store. */ store?: string } = {}) {
   const q = useCodOnHold();
   return (
     <section className="flex flex-col gap-3 rounded-lg border bg-card p-4" aria-label="On hold">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 className="text-base font-semibold">On hold</h2>
+        <h2 className="text-base font-semibold">On hold{store ? ` · ${store}` : ""}</h2>
         {q.data && q.data.rows.length > 0 && <p className="text-sm text-muted-foreground">{q.data.rows.length}{q.data.atLeast ? "+" : ""} · not shipped until you decide or the shopper confirms</p>}
       </div>
       {q.data ? (
@@ -202,7 +202,7 @@ const noAdmin = "Only an owner or admin can do this.";
 const noEditor = "Only an editor, admin or owner can do this.";
 
 /** The chat with the shopper, in the Inbox. */
-const chatHref = (conversationId: string) => `/dashboard/inbox?tab=conversations&thread=${encodeURIComponent(conversationId)}`;
+export const chatHref = (conversationId: string) => `/dashboard/inbox?tab=conversations&thread=${encodeURIComponent(conversationId)}`;
 
 /**
  * `?order=<id>` (an Inbox request's order label links here). The id is read ONCE on arrival and kept for the visit: the row with that id is marked wherever it is drawn (held or recent),
@@ -219,27 +219,11 @@ export function useFocusedOrder(id: string): boolean {
 /** Where the page scrolls: the row (or the linked order's card) marked with that id. */
 const markedElement = (id: string) => document.querySelector<HTMLElement>(`[data-order-id="${id.replace(/[^0-9A-Za-z_-]/g, "")}"]`);
 
-/**
- * The order the link names, shown MARKED AT THE TOP when neither list holds it (a prepaid refund order, an older order behind Show more, a list that has not loaded the row): read by id (one order,
- * scoped to this store), so the link always lands on the order. While either list is still loading nothing is decided; a read that fails says so with a retry; an order that is gone or not this
- * store's is an ItemGone. ★ONE SCROLL, ONCE THE HELD AND RECENT SECTIONS HAVE BOTH SETTLED (and the one-order read, when it is needed); then `order` leaves the address.
- */
-export function LinkedOrder({ id, recent, showHeld, onClear, listed: drawn }: { id: string; recent: ReturnType<typeof recentFilter>; showHeld: boolean; onClear: () => void; /** The all-orders page's own list, in place of the recent table: the ids it draws, and whether it is still loading. */ listed?: { ids: readonly string[]; pending: boolean } }) {
-  const held = useCodOnHold(showHeld);
-  const table = useCodOrdersTable(recent);
+/** Once the linked order is answered for: scroll to it once, then drop `order` (and the `store` kept for it) from the address. */
+export function useLandOnOrder(id: string, answered: boolean) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const heldRows = showHeld ? (held.data?.rows ?? []) : [];
-  const recentRows = table.data?.pages.flatMap((p) => p.rows) ?? [];
-  // settled: each section has answered (rows or an error); a section that is not drawn (no recent chip) is settled
-  const settled = (!showHeld || !held.isPending) && (!recent || !table.isPending) && !drawn?.pending;
-  const listed = [...heldRows, ...recentRows].some((r) => r.id === id) || !!drawn?.ids.includes(id);
-  const needOne = settled && !listed;
-  const one = useCodOrder(id, needOne);
-  const gone = one.error instanceof ApiError && one.error.status === 404;
-  // ★ANSWERED = the order is listed, or the one-order read succeeded, or it said 404. A read that FAILED is not an answer: `order` stays in the address (a refresh asks again) and nothing scrolls until a retry succeeds.
-  const answered = settled && (listed || one.isSuccess || (one.isError && gone));
   const scrolled = useRef(false);
   useEffect(() => {
     if (!answered || scrolled.current) return;
@@ -253,6 +237,27 @@ export function LinkedOrder({ id, recent, showHeld, onClear, listed: drawn }: { 
       router.replace(qs ? `${pathname}?${qs}` : pathname ?? "", { scroll: false });
     }
   }, [answered, id, params, pathname, router]);
+}
+
+/**
+ * The order the link names, shown MARKED AT THE TOP when neither list holds it (a prepaid refund order, an older order behind Show more, a list that has not loaded the row): read by id (one order,
+ * scoped to this store), so the link always lands on the order. While either list is still loading nothing is decided; a read that fails says so with a retry; an order that is gone or not this
+ * store's is an ItemGone. ★ONE SCROLL, ONCE THE HELD AND RECENT SECTIONS HAVE BOTH SETTLED (and the one-order read, when it is needed); then `order` leaves the address.
+ */
+export function LinkedOrder({ id, recent, showHeld, onClear }: { id: string; recent: ReturnType<typeof recentFilter>; showHeld: boolean; onClear: () => void }) {
+  const held = useCodOnHold(showHeld);
+  const table = useCodOrdersTable(recent);
+  const heldRows = showHeld ? (held.data?.rows ?? []) : [];
+  const recentRows = table.data?.pages.flatMap((p) => p.rows) ?? [];
+  // settled: each section has answered (rows or an error); a section that is not drawn (no recent chip) is settled
+  const settled = (!showHeld || !held.isPending) && (!recent || !table.isPending);
+  const listed = [...heldRows, ...recentRows].some((r) => r.id === id);
+  const needOne = settled && !listed;
+  const one = useCodOrder(id, needOne);
+  const gone = one.error instanceof ApiError && one.error.status === 404;
+  // ★ANSWERED = the order is listed, or the one-order read succeeded, or it said 404. A read that FAILED is not an answer: `order` stays in the address (a refresh asks again) and nothing scrolls until a retry succeeds.
+  const answered = settled && (listed || one.isSuccess || (one.isError && gone));
+  useLandOnOrder(id, answered);
   if (!needOne) return null;
   return (
     <section aria-label="The order from your link" className="flex flex-col gap-2">
@@ -446,13 +451,14 @@ function Recent({ filter }: { filter: NonNullable<ReturnType<typeof recentFilter
   );
 }
 
-export function CodSettings() {
+export function CodSettings({ store }: { /** Named when the business has more than one store. */ store?: string } = {}) {
   const q = useCodWritesStatus();
   // ★THE FORM STAYS MOUNTED once it has data: a failed refresh is a notice above it, and what was typed is not lost
   if (q.data) {
     return (
       <>
         {q.isError && <StaleNotice what="the settings" onRetry={() => void q.refetch()} />}
+        {store && <p className="text-sm font-medium">Settings for {store}</p>}
         <SettingsForm status={q.data} />
       </>
     );

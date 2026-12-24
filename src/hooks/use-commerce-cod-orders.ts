@@ -1,11 +1,11 @@
 "use client";
 
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import { codStoreOf } from "@/lib/api/commerce-orders";
+import { channelHasCodTools, codStoreOf } from "@/lib/api/commerce-orders";
 import { withStore } from "@/lib/commerce-store";
 import { codOrdersPaths, type CodOnHold, type CodOrderRow, type CodOrdersFilter, type CodOrdersPage, type CodOrdersTable, type CodWriteAnswer, type CodWritesStatus } from "@/lib/api/commerce-cod-orders";
 
@@ -28,9 +28,9 @@ function useScope() {
 }
 
 /** The page's first paint; `win` is the report's window (the picker's days, or a custom from/to). */
-export function useCodOrdersPage(win: number | { from: string; to: string }) {
+export function useCodOrdersPage(win: number | { from: string; to: string }, on = true) {
   const { store, enabled, base } = useScope();
-  return useQuery<CodOrdersPage>({ queryKey: [...base, "page", typeof win === "number" ? win : `${win.from}..${win.to}`], queryFn: () => api.get<CodOrdersPage>(store.path(codOrdersPaths.page(win))), enabled, ...COD_ORDERS_PAGE_OPTIONS });
+  return useQuery<CodOrdersPage>({ queryKey: [...base, "page", typeof win === "number" ? win : `${win.from}..${win.to}`], queryFn: () => api.get<CodOrdersPage>(store.path(codOrdersPaths.page(win))), enabled: enabled && on, ...COD_ORDERS_PAGE_OPTIONS });
 }
 
 /**
@@ -42,6 +42,26 @@ export const COD_ORDERS_PAGE_OPTIONS = { staleTime: 30_000, retry: false, placeh
 export function useCodOnHold(enabled = true) {
   const { store, enabled: on, base } = useScope();
   return useQuery<CodOnHold>({ queryKey: [...base, "on-hold"], queryFn: () => api.get<CodOnHold>(store.path(codOrdersPaths.onHold)), enabled: on && enabled, staleTime: 30_000, retry: false });
+}
+
+/** What is on hold in EVERY store with the cash-on-delivery tools, not only the picked one. ★The keys are `useCodOnHold`'s, so the picked store is read once. */
+export function useCodOnHoldByStore() {
+  const active = useCodStore();
+  const { isAuthenticated, org, business } = useAuth();
+  const enabled = isAuthenticated && !!org?._id && !!business?._id;
+  const tooled = (active.stores ?? []).filter((s) => channelHasCodTools(s.platform));
+  const several = (active.stores?.length ?? 0) > 1;
+  const list = tooled.length ? tooled.map((s) => ({ name: s.name, id: s.merchantId, merchantId: several ? s.merchantId : undefined })) : [{ name: "", id: active.merchantId ?? "", merchantId: active.merchantId }];
+  const reads = useQueries({
+    queries: list.map((s) => ({
+      queryKey: [COD_ORDERS_KEY, org?._id ?? null, business?._id ?? null, s.merchantId ?? null, "on-hold"],
+      queryFn: () => api.get<CodOnHold>(withStore(codOrdersPaths.onHold, s.merchantId)),
+      enabled,
+      staleTime: 30_000,
+      retry: false,
+    })),
+  });
+  return list.map((s, i) => ({ ...s, current: s.merchantId === active.merchantId, q: reads[i]! }));
 }
 
 /** The ONE order a link names (`?order=`), read by id so a prepaid or older order that no list holds still opens. Off until `enabled`; a 404 is an answer (gone or not this store's), never retried. */

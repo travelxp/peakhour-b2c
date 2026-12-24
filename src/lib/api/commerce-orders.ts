@@ -5,6 +5,7 @@
 import type { CodOrderRow } from "@/lib/api/commerce-cod-orders";
 import { statusTone, statusWords } from "@/lib/api/commerce-cod-orders";
 import { withStore, type CommerceStore } from "@/lib/commerce-store";
+import { ORDERS_RANGE_MAX_DAYS } from "@/lib/orders-window";
 
 const BASE = "/v1/commerce/orders";
 
@@ -65,6 +66,9 @@ export interface ChannelRef {
   label: string;
 }
 
+/** A store whose figures are missing or incomplete for the window: read only `since` a later date, or last fully checked at `checkedAt`. */
+export type StoreCoverage = ChannelRef & { name: string; since?: string | null; checkedAt?: string | null };
+
 export type OrdersSummary =
   | { available: false; channel: string }
   | {
@@ -72,7 +76,8 @@ export type OrdersSummary =
       channel: string;
       connected: ChannelRef[];
       ordersRead: boolean;
-      notRead: Array<ChannelRef & { name: string }>;
+      notRead: StoreCoverage[];
+      partial?: StoreCoverage[];
       totals: OrderTotals[];
       byChannel: Array<ChannelRef & { totals: OrderTotals[] }>;
       counts: { orders: number; prepaid: number; cod: number; cancelled: number; test: number; testPrepaid: number; testCod: number };
@@ -100,7 +105,13 @@ export interface OrderListRow extends ChannelRef {
 
 export type OrdersList =
   | { available: false; channel: string }
-  | { available: true; channel: string; rows: OrderListRow[]; nextCursor: string | null; notRead: Array<ChannelRef & { name: string }>; codUnavailable: boolean };
+  | { available: true; channel: string; rows: OrderListRow[]; nextCursor: string | null; notRead: StoreCoverage[]; partial?: StoreCoverage[]; codUnavailable: boolean };
+
+/** The one order a link names, from its own store. */
+export interface LinkedOrderRead {
+  row: OrderListRow;
+  codUnavailable: boolean;
+}
 
 const query = (q: Record<string, string | null | undefined>) =>
   Object.entries(q)
@@ -108,7 +119,31 @@ const query = (q: Record<string, string | null | undefined>) =>
     .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
     .join("&");
 
+/** True when some store's orders are missing from the window, in whole or in part: a total is then not the whole, and nothing is compared with it. */
+export const incompleteRead = (s: { notRead: StoreCoverage[]; partial?: StoreCoverage[] }): boolean => s.notRead.length > 0 || (s.partial?.length ?? 0) > 0;
+
+/** One sentence for each store that is not read in full, naming the date. `day` writes a date in the business's zone ("" when it cannot). */
+export function coverageLines(s: { notRead: StoreCoverage[]; partial?: StoreCoverage[] }, day: (iso: string) => string): string[] {
+  const who = (c: StoreCoverage) => `${c.name} (${c.label})`;
+  const on = (iso: string | null | undefined) => (iso ? day(iso) : "");
+  return [
+    ...s.notRead.map((c) => (on(c.since) ? `${who(c)} has been read only from ${on(c.since)}, so none of it is in this period's figures.` : `Orders from ${who(c)} haven't been read yet, so they aren't in these totals.`)),
+    ...(s.partial ?? []).flatMap((c) => [
+      ...(c.since ? [`Orders from ${who(c)} have been read only from ${on(c.since) || "a later date"}, so these figures miss anything before then.`] : []),
+      ...(c.checkedAt ? [`${who(c)} was last fully checked on ${on(c.checkedAt) || "an earlier day"}, so newer changes may be missing.`] : []),
+    ]),
+  ];
+}
+
+/** The longest window the reads take; a longer custom range (an old link) is moved up to it, never sent to be refused. */
+export function clampOrdersWindow<W extends { from: string; to: string; days: number; prevFrom?: string | null; prevTo?: string | null }>(w: W): W {
+  if (!(w.days > ORDERS_RANGE_MAX_DAYS)) return w;
+  const from = new Date(Date.parse(`${w.to}T00:00:00Z`) - (ORDERS_RANGE_MAX_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
+  return { ...w, from, days: ORDERS_RANGE_MAX_DAYS, prevFrom: null, prevTo: null };
+}
+
 export const ordersPaths = {
+  one: (id: string) => `${BASE}/one/${encodeURIComponent(id)}`,
   summary: (w: { from: string; to: string }, channel: OrdersChannel) => `${BASE}/summary?${query({ from: w.from, to: w.to, channel })}`,
   list: (w: { from: string; to: string }, f: { channel: OrdersChannel; tab: OrdersTab; includeTest: boolean }, cursor?: string | null) =>
     `${BASE}/list?${query({ from: w.from, to: w.to, channel: f.channel, tab: f.tab, includeTest: f.includeTest ? "1" : null, cursor })}`,

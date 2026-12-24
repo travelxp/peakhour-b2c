@@ -14,14 +14,16 @@ import { useWindow } from "@/components/console/window-picker";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired, WhenStore } from "@/components/commerce/store-required";
 import { OrdersWindowPicker } from "@/components/commerce/orders-window-picker";
-import { CodOrdersPage, CodSettings, FocusOrderProvider, LinkedOrder, OnHold, PayLinksProvider, RowActions, StaleNotice, WithOrdersZone, useFocusedOrder } from "@/components/commerce/cod-orders-page";
-import { useCodOnHold, useCodOrdersPage, useCodStore } from "@/hooks/use-commerce-cod-orders";
-import { isMissingRoute, useOrdersList, useOrdersSummary } from "@/hooks/use-commerce-orders";
+import { CodOrdersPage, CodSettings, FocusOrderProvider, OnHold, PayLinksProvider, RowActions, StaleNotice, WithOrdersZone, chatHref, useFocusedOrder, useLandOnOrder } from "@/components/commerce/cod-orders-page";
+import { ItemGone } from "@/components/console/item-gone";
+import { formatInBusinessZone } from "@/lib/zoned-format";
+import { useCodOnHoldByStore, useCodOrdersPage, useCodStore } from "@/hooks/use-commerce-cod-orders";
+import { isMissingRoute, useLinkedOrder, useOrdersList, useOrdersSummary } from "@/hooks/use-commerce-orders";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
 import { ordersWindowOf } from "@/lib/orders-window";
 import { orderMoney, pageRefusal, percentOf, placedWords } from "@/lib/api/commerce-cod-orders";
-import { CHANNELS_WITHOUT_ORDERS, ORDER_CHANNELS, channelHasCodTools, channelOf, paymentWords, rowStatus, tabOf, type MoneyPart, type OrderListRow, type OrderTotals, type OrdersChannel, type OrdersSummary, type OrdersTab } from "@/lib/api/commerce-orders";
+import { CHANNELS_WITHOUT_ORDERS, ORDER_CHANNELS, channelHasCodTools, channelOf, clampOrdersWindow, coverageLines, incompleteRead, paymentWords, rowStatus, tabOf, type MoneyPart, type OrderListRow, type OrderTotals, type OrdersChannel, type OrdersSummary, type OrdersTab } from "@/lib/api/commerce-orders";
 import { windowWords } from "@/lib/api/commerce-console";
 
 /**
@@ -81,7 +83,7 @@ function useSetParam() {
 
 function Body({ zone, onOlder }: { zone: string; onOlder: (older: boolean) => void }) {
   const params = useSearchParams();
-  const w = useWindow(zone);
+  const w = clampOrdersWindow(useWindow(zone));
   const filters: Filters = { tab: tabOf(params?.get("tab")), channel: channelOf(params?.get("channel")) };
   const noFeed = CHANNELS_WITHOUT_ORDERS.includes(filters.channel);
   // ★Amazon is never asked for: there is nothing to read, so no zeros can come back. The "all channels" read still says whether the api has the route.
@@ -90,7 +92,8 @@ function Body({ zone, onOlder }: { zone: string; onOlder: (older: boolean) => vo
     return <Older onOlder={onOlder} />;
   }
   return (
-    <>
+    // ★ABOVE THE CHANNEL CHECK: a pay-online link is shown once, so it outlives a look at another chip
+    <PayLinksProvider>
       <ChannelChips channel={filters.channel} />
       {noFeed ? (
         <EmptyState
@@ -98,11 +101,9 @@ function Body({ zone, onOlder }: { zone: string; onOlder: (older: boolean) => vo
           text="Peakhour needs Amazon's approval to read orders. Once connected, prepaid and cash-on-delivery orders appear here with the rest, and in the same totals."
         />
       ) : (
-        <PayLinksProvider>
-          <Orders zone={zone} w={w} filters={filters} summary={summary} />
-        </PayLinksProvider>
+        <Orders zone={zone} w={w} filters={filters} summary={summary} />
       )}
-    </>
+    </PayLinksProvider>
   );
 }
 
@@ -132,87 +133,139 @@ function Orders({ zone, w, filters, summary }: { zone: string; w: ReturnType<typ
   // the cash-on-delivery tools act on one store that has them; a channel without them (WooCommerce) draws none
   const codStore = useCodStore();
   const hasTools = !!codStore.store && channelHasCodTools(codStore.store.platform) && (filters.channel === "all" || channelHasCodTools(filters.channel));
+  // ★ONE ANSWER for everything the tools draw (the tile, On hold, the settings): refused or not connected draws none of them
+  const tools = filters.tab === "cod" && hasTools;
+  const win = ordersWindowOf(params ?? new URLSearchParams(), new Date(), zone);
+  const codPage = useCodOrdersPage(win.kind === "range" ? { from: win.from, to: win.to } : win.days, tools);
+  const refusal = tools && codPage.isError && !codPage.data ? pageRefusal(codPage.error) : null;
+  const notConnected = tools && !!codPage.data && !codPage.data.connected;
+  const ready = tools && !refusal && !notConnected && !codPage.isPending;
 
-  if (!data) {
-    if (summary.isError) return <ErrorState what="your orders" reason="Nothing was changed, and no totals are shown until they load." onRetry={() => void summary.refetch()} />;
-    return <LoadingState shape="tiles" label="Loading your orders" />;
-  }
   const chosen = ORDER_CHANNELS.find((c) => c.key === filters.channel)!.label;
-  if (filters.channel !== "all" && !data.connected.some((c) => c.channel === filters.channel)) {
+  if (data && filters.channel !== "all" && !data.connected.some((c) => c.channel === filters.channel)) {
     return <EmptyState title={`${chosen} isn't connected`} text={`Connect ${chosen} to this business to see its orders here.`} action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect a store</Link></Button>} />;
   }
-  const counts = data.counts;
+  const counts = data?.counts;
+  // a count is said only when it is the whole: with nothing read, or nothing found in a period read in part, there is no 0 to show
+  const counted = !!data && data.ordersRead && (data.totals.length > 0 || !incompleteRead(data));
   const tabs = [
-    { key: "all", label: "All", count: data.ordersRead ? counts.orders : undefined },
-    { key: "prepaid", label: "Prepaid", count: data.ordersRead ? counts.prepaid : undefined },
-    { key: "cod", label: "Cash on delivery", count: data.ordersRead ? counts.cod : undefined },
+    { key: "all", label: "All", count: counted ? counts!.orders : undefined },
+    { key: "prepaid", label: "Prepaid", count: counted ? counts!.prepaid : undefined },
+    { key: "cod", label: "Cash on delivery", count: counted ? counts!.cod : undefined },
   ];
-  const testOnly = filters.tab !== "cod" && counts.testPrepaid > 0 && data.totals.every((t) => t.prepaidOrders === 0);
-  const tools = filters.tab === "cod" && hasTools;
+  const testOnly = !!data && filters.tab !== "cod" && data.counts.testPrepaid > 0 && data.totals.every((t) => t.prepaidOrders === 0);
+  const storeName = tools && (codStore.stores?.length ?? 0) > 1 ? (codStore.store as { name?: string } | null)?.name : undefined;
+  const whatsappOff = codPage.data?.whatsapp?.state === "not_connected";
   return (
     <FocusOrderProvider id={wanted}>
       <div className="flex flex-col gap-4" data-orders="ready">
         <TabsStrip tabs={tabs} activeKey={filters.tab} label="Payment type" pinnedTitle="Orders" />
-        {summary.isError && <StaleNotice what="the totals" onRetry={() => void summary.refetch()} />}
-        {data.notRead.length > 0 && (
-          <p role="status" className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
-            Orders from {data.notRead.map((s) => `${s.name} (${s.label})`).join(", ")} haven&apos;t been read yet, so they aren&apos;t in these totals.{" "}
-            <button type="button" className="underline underline-offset-2" onClick={() => void summary.refetch()}>Try again</button>
-          </p>
+        {summary.isError && data && <StaleNotice what="the totals" onRetry={() => void summary.refetch()} />}
+        {data && incompleteRead(data) && (
+          <div role="status" className="flex flex-col gap-1 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+            {coverageLines(data, dayWords).map((line) => <p key={line}>{line}</p>)}
+            <p><button type="button" className="underline underline-offset-2" onClick={() => void summary.refetch()}>Try again</button></p>
+          </div>
         )}
-        {filters.tab === "cod" ? <CodTiles data={data} w={w} zone={zone} tools={hasTools} /> : <Tiles data={data} w={w} tab={filters.tab} />}
-        {filters.tab === "all" && data.ordersRead && data.totals.filter((t) => t.valueMinor > 0).map((t) => <Split key={t.currency ?? "none"} t={t} data={data} />)}
-        {wanted && hasTools && <LinkedOrder id={wanted} recent={null} listed={{ ids: rows.map((r) => r.id), pending: list.isPending }} showHeld={tools} onClear={() => setWanted(null)} />}
-        {filters.tab === "all" && hasTools && <HeldBanner onSee={() => set("tab", "cod")} />}
+        {/* ★A FAILED OR PENDING READ COSTS THE TILES ONLY: the tabs, the list and the settings (and what was typed in them) stay */}
+        {!data ? (
+          summary.isError ? <ErrorState what="your orders" reason="Nothing was changed, and no totals are shown until they load." onRetry={() => void summary.refetch()} /> : <LoadingState shape="tiles" label="Loading your orders" />
+        ) : filters.tab === "cod" ? (
+          <CodTiles data={data} w={w} report={ready ? (codPage.data?.report ?? undefined) : undefined} confirmed={ready} pending={codPage.isPending} storeName={storeName} />
+        ) : (
+          <Tiles data={data} w={w} tab={filters.tab} />
+        )}
+        {filters.tab === "all" && data?.ordersRead && data.totals.filter((t) => t.currency && t.valueMinor > 0).map((t) => <Split key={t.currency} t={t} data={data} />)}
+        {wanted && <Linked id={wanted} ids={rows.map((r) => r.id)} pending={list.isPending} onClear={() => setWanted(null)} />}
+        {hasTools && (filters.tab === "all" || ready) && <HeldBanner others={filters.tab === "cod"} onSee={() => set("tab", "cod")} />}
         {testOnly && (
           <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
-            <b>{counts.testPrepaid} prepaid {counts.testPrepaid === 1 ? "order is a test order, so it isn't" : "orders are test orders, so they aren't"} in your sales.</b>{" "}
-            {counts.testPrepaid === 1 ? "It was" : "They were"} paid with Shopify&apos;s test payment. The first real online payment will count here.
+            <b>{data.counts.testPrepaid} prepaid {data.counts.testPrepaid === 1 ? "order is a test order, so it isn't" : "orders are test orders, so they aren't"} in your sales.</b>{" "}
+            {data.counts.testPrepaid === 1 ? "It was" : "They were"} paid with Shopify&apos;s test payment. The first real online payment will count here.
           </p>
         )}
         {filters.tab === "cod" && !channelHasCodTools(filters.channel) && filters.channel !== "all" && (
           <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">WhatsApp confirmation and holds work with Shopify orders for now. {chosen} COD orders are listed and counted here.</p>
         )}
-        {tools && <ToolsTop zone={zone} />}
-        <List list={list} rows={rows} tab={filters.tab} testCount={filters.tab === "all" ? counts.test : filters.tab === "cod" ? counts.testCod : counts.testPrepaid} includeTest={includeTest} onTest={() => setIncludeTest((v) => !v)} />
-        {tools && <CodSettings />}
+        {tools && refusal && <EmptyState title={refusal.title} text={refusal.text} />}
+        {tools && notConnected && <EmptyState title="Your store isn't connected" text="Connect a Shopify store to this business to confirm and hold its cash-on-delivery orders." action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect a store</Link></Button>} />}
+        {ready && whatsappOff && (
+          <EmptyState
+            title="Connect WhatsApp to confirm cash-on-delivery orders"
+            text="Orders still come in and ship as usual. Confirmations start once WhatsApp is connected."
+            action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect WhatsApp</Link></Button>}
+          />
+        )}
+        {ready && !whatsappOff && <OnHold store={storeName} />}
+        <List list={list} rows={rows} tab={filters.tab} testCount={!counts ? 0 : filters.tab === "all" ? counts.test : filters.tab === "cod" ? counts.testCod : counts.testPrepaid} includeTest={includeTest} onTest={() => setIncludeTest((v) => !v)} />
+        {ready && <CodSettings store={storeName} />}
       </div>
     </FocusOrderProvider>
   );
 }
 
-/** Above the list on the Cash on delivery tab: WhatsApp not connected (or not offered here), then what is on hold. */
-function ToolsTop({ zone }: { zone: string }) {
-  const params = useSearchParams();
-  const win = ordersWindowOf(params ?? new URLSearchParams(), new Date(), zone);
-  const page = useCodOrdersPage(win.kind === "range" ? { from: win.from, to: win.to } : win.days);
-  const refusal = page.isError && !page.data ? pageRefusal(page.error) : null;
-  if (refusal) return <EmptyState title={refusal.title} text={refusal.text} />;
-  if (page.data && !page.data.connected) {
-    return <EmptyState title="Your store isn't connected" text="Connect a Shopify store to this business to confirm and hold its cash-on-delivery orders." action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect a store</Link></Button>} />;
-  }
-  if (page.data?.whatsapp?.state === "not_connected") {
-    return (
-      <EmptyState
-        title="Connect WhatsApp to confirm cash-on-delivery orders"
-        text="Orders still come in and ship as usual. Confirmations start once WhatsApp is connected."
-        action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect WhatsApp</Link></Button>}
-      />
-    );
-  }
-  return <OnHold />;
+/** A day in the business's zone, for "read only from" and "last checked". */
+const dayWords = (iso: string) => formatInBusinessZone(iso, [], { day: "numeric", month: "short", year: "numeric" });
+
+/** The order a link names: marked in the list when the list draws it, else read from its own store and shown here. ★"Gone" only when the api says the business has no such order. */
+function Linked({ id, ids, pending, onClear }: { id: string; ids: readonly string[]; pending: boolean; onClear: () => void }) {
+  const listed = ids.includes(id);
+  const needOne = !pending && !listed;
+  const one = useLinkedOrder(id, needOne);
+  const gone = (one.error as { code?: string } | null)?.code === "ORDER_NOT_FOUND";
+  useLandOnOrder(id, !pending && (listed || !!one.data || gone));
+  if (!needOne) return null;
+  return (
+    <section aria-label="The order from your link" className="flex flex-col gap-2">
+      {one.data ? (
+        <div className="rounded-lg border bg-card">
+          {one.data.codUnavailable && <div className="px-4 pt-3"><ErrorState what="the cash-on-delivery status of this order" reason="Its buttons are missing until it loads." onRetry={() => void one.refetch()} /></div>}
+          <OrderTable rows={[one.data.row]} actions />
+        </div>
+      ) : gone ? (
+        <ItemGone title="This order is gone or not this store's" text="It may have been removed, or it belongs to another business." onBack={{ label: "Back to Orders", run: onClear }} />
+      ) : one.isError ? (
+        <ErrorState what="that order" reason="It could not be read just now. Nothing was changed." onRetry={() => void one.refetch()} />
+      ) : (
+        <LoadingState shape="list" label="Loading that order" />
+      )}
+    </section>
+  );
 }
 
-/** The number of held orders, said on the All tab. A failed read draws no banner here: the Cash on delivery tab says it with a retry. */
-function HeldBanner({ onSee }: { onSee: () => void }) {
-  const q = useCodOnHold();
-  const n = q.data?.rows.length ?? 0;
-  if (!n) return null;
+/** The held orders of every store with the tools, with the way to them. `others`: on the Cash on delivery tab, only the stores whose On hold section is not the one drawn. */
+function HeldBanner({ others, onSee }: { others: boolean; onSee: () => void }) {
+  const stores = useCodOnHoldByStore();
+  const { pick } = useCodStore();
+  const several = stores.length > 1;
+  const shown = stores.filter((s) => !(others && s.current));
+  const held = shown.map((s) => ({ ...s, n: s.q.data?.rows.length ?? 0, atLeast: !!s.q.data?.atLeast })).filter((s) => s.n > 0);
+  // one store's failed read is said by its On hold section on the Cash on delivery tab; with several, a store's failure is said here so its holds are not silently missing
+  const failed = several ? shown.filter((s) => s.q.isError && !s.q.data) : [];
+  const n = held.reduce((t, s) => t + s.n, 0);
+  const atLeast = held.some((s) => s.atLeast);
+  const see = () => {
+    if (held[0] && !held.some((s) => s.current)) pick(held[0].id);
+    onSee();
+  };
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-brand-soft px-4 py-3 text-sm">
-      <span><b>{n}{q.data?.atLeast ? "+" : ""} cash-on-delivery {n === 1 && !q.data?.atLeast ? "order is" : "orders are"} on hold.</b> {n === 1 && !q.data?.atLeast ? "It doesn't ship" : "They don't ship"} until you decide or the shopper confirms.</span>
-      <Button size="sm" variant="outline" onClick={onSee}>See them</Button>
-    </div>
+    <>
+      {n > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-brand-soft px-4 py-3 text-sm">
+          <span>
+            <b>{n}{atLeast ? "+" : ""} cash-on-delivery {n === 1 && !atLeast ? "order is" : "orders are"} on hold{several ? ` (${held.map((s) => `${s.name} ${s.n}${s.atLeast ? "+" : ""}`).join(", ")})` : ""}.</b>{" "}
+            {n === 1 && !atLeast ? "It doesn't ship" : "They don't ship"} until you decide or the shopper confirms.
+          </span>
+          <Button size="sm" variant="outline" onClick={see}>{others ? `Show ${held[0]!.name}` : "See them"}</Button>
+        </div>
+      )}
+      {failed.map((s) => (
+        <p key={s.id} role="status" className="text-sm">
+          Couldn&apos;t check {s.name} for held orders.{" "}
+          <button type="button" className="underline underline-offset-2" onClick={() => void s.q.refetch()}>Try again</button>
+        </p>
+      ))}
+    </>
   );
 }
 
@@ -223,6 +276,8 @@ export function useOrderAmounts() {
     return totals
       .map((t) => {
         const p = pick(t);
+        // ★NO CURRENCY, NO SYMBOL: a figure is never printed in a currency nobody told us
+        if (!t.currency) return "an amount in an unknown currency";
         return `${p.unknownOrders > 0 ? "at least " : ""}${money(p.amountMinor, t.currency, { decimals: true })}`;
       })
       .join(" + ");
@@ -231,70 +286,72 @@ export function useOrderAmounts() {
 
 const valueOf = (t: OrderTotals) => ({ amountMinor: t.valueMinor, unknownOrders: t.unknownOrders });
 const NOT_READ = "Not read yet";
+/** Why a tile has no figure: nothing read, or a period read only in part with nothing found in it (never a 0). */
+const noFigure = (data: Extract<OrdersSummary, { available: true }>) => (!data.ordersRead ? NOT_READ : data.totals.length === 0 && incompleteRead(data) ? "Not fully read" : undefined);
 const ordersWord = (n: number) => `${n} ${n === 1 ? "order" : "orders"}`;
 const sumOf = (totals: readonly OrderTotals[], pick: (t: OrderTotals) => number) => totals.reduce((n, t) => n + pick(t), 0);
 
+// ★A tile with no figure has no caption either: "0 orders" under "Not fully read" would be the zero the value refuses to say.
 function Tiles({ data, w, tab }: { data: Extract<OrdersSummary, { available: true }>; w: ReturnType<typeof useWindow>; tab: OrdersTab }) {
   const amounts = useOrderAmounts();
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
   const totals = data.totals;
-  const na = data.ordersRead ? undefined : NOT_READ;
+  const na = noFigure(data);
   const value = (pick: (t: OrderTotals) => MoneyPart | { amountMinor: number; unknownOrders: number }) => (totals.length ? amounts(totals, pick) : "No orders");
   // ★no totals with orders read = a read store with no currency yet: "No orders", never a symbol we don't know
   const n = (pick: (t: OrderTotals) => number) => sumOf(totals, pick);
   if (tab === "all") {
     return (
       <TileGrid>
-        <Tile label="Order value" na={na} value={value(valueOf)} source={`${ordersWord(data.counts.orders)} placed · ${windowWords(w)}`} />
-        <Tile label="Prepaid received" na={na} value={value((t) => t.prepaid)} source={`${ordersWord(n((t) => t.prepaid.orders))}, paid online`} />
-        <Tile label="COD collected" na={na} value={value((t) => t.codCollected)} source={`${ordersWord(n((t) => t.codCollected.orders))}, marked paid`} />
-        <Tile label="COD to collect" na={na} value={value((t) => t.codToCollect)} source={`${ordersWord(n((t) => t.codToCollect.orders))}, not paid yet`} />
+        <Tile label="Order value" na={na} value={value(valueOf)} source={na ? undefined : `${ordersWord(data.counts.orders)} placed · ${windowWords(w)}`} />
+        <Tile label="Prepaid received" na={na} value={value((t) => t.prepaid)} source={na ? undefined : `${ordersWord(n((t) => t.prepaid.orders))}, paid online`} />
+        <Tile label="COD collected" na={na} value={value((t) => t.codCollected)} source={na ? undefined : `${ordersWord(n((t) => t.codCollected.orders))}, marked paid`} />
+        <Tile label="COD to collect" na={na} value={value((t) => t.codToCollect)} source={na ? undefined : `${ordersWord(n((t) => t.codToCollect.orders))}, not paid yet`} />
       </TileGrid>
     );
   }
   const share = percentOf(data.counts.prepaid, data.counts.orders);
   const switched = n((t) => t.switched.orders);
-  const average = totals.filter((t) => t.prepaid.orders - t.prepaid.unknownOrders > 0).map((t) => money(Math.round(t.prepaid.amountMinor / (t.prepaid.orders - t.prepaid.unknownOrders)), t.currency, { decimals: true }));
+  const average = totals.filter((t) => t.currency && t.prepaid.orders - t.prepaid.unknownOrders > 0).map((t) => money(Math.round(t.prepaid.amountMinor / (t.prepaid.orders - t.prepaid.unknownOrders)), t.currency, { decimals: true }));
   return (
     <TileGrid>
-      <Tile label="Prepaid orders" na={na} value={formatNumber(data.counts.prepaid)} source={share === null ? "no orders yet" : `${share}% of ${ordersWord(data.counts.orders)}`} />
-      <Tile label="Received" na={na} value={value((t) => t.prepaid)} source="paid online" />
-      <Tile label="Average order" na={na} value={average.length ? average.join(" + ") : "—"} source="received ÷ orders" />
-      {switched > 0 && <Tile label="Switched from COD" na={na} value={formatNumber(switched)} source={`${amounts(totals, (t) => t.switched)} · included in these totals`} />}
+      <Tile label="Prepaid orders" na={na} value={formatNumber(data.counts.prepaid)} source={na ? undefined : share === null ? "no orders yet" : `${share}% of ${ordersWord(data.counts.orders)}`} />
+      <Tile label="Received" na={na} value={value((t) => t.prepaid)} source={na ? undefined : "paid online"} />
+      <Tile label="Average order" na={na} value={average.length ? average.join(" + ") : "—"} source={na ? undefined : "received ÷ orders"} />
+      {switched > 0 && <Tile label="Switched from COD" na={na} value={formatNumber(switched)} source={na ? undefined : `${amounts(totals, (t) => t.switched)} · included in these totals`} />}
     </TileGrid>
   );
 }
 
-function CodTiles({ data, w, zone, tools }: { data: Extract<OrdersSummary, { available: true }>; w: ReturnType<typeof useWindow>; zone: string; tools: boolean }) {
+function CodTiles({ data, w, report, confirmed, pending, storeName }: { data: Extract<OrdersSummary, { available: true }>; w: ReturnType<typeof useWindow>; report: CodReport | undefined; confirmed: boolean; pending: boolean; storeName?: string }) {
   const amounts = useOrderAmounts();
   const { formatNumber } = useLocale();
   const totals = data.totals;
-  const na = data.ordersRead ? undefined : NOT_READ;
+  const na = noFigure(data);
   const value = (pick: (t: OrderTotals) => MoneyPart) => (totals.length ? amounts(totals, pick) : "No orders");
   const share = percentOf(data.counts.cod, data.counts.orders);
   return (
     <TileGrid>
-      <Tile label="COD orders" na={na} value={formatNumber(data.counts.cod)} source={share === null ? `no orders yet · ${windowWords(w)}` : `${share}% of ${ordersWord(data.counts.orders)}`} />
-      <Tile label="Collected" na={na} value={value((t) => t.codCollected)} source={ordersWord(sumOf(totals, (t) => t.codCollected.orders))} />
-      <Tile label="To collect" na={na} value={value((t) => t.codToCollect)} source={ordersWord(sumOf(totals, (t) => t.codToCollect.orders))} />
-      {tools && <ConfirmedTile zone={zone} />}
+      <Tile label="COD orders" na={na} value={formatNumber(data.counts.cod)} source={na ? undefined : share === null ? `no orders yet · ${windowWords(w)}` : `${share}% of ${ordersWord(data.counts.orders)}`} />
+      <Tile label="Collected" na={na} value={value((t) => t.codCollected)} source={na ? undefined : ordersWord(sumOf(totals, (t) => t.codCollected.orders))} />
+      <Tile label="To collect" na={na} value={value((t) => t.codToCollect)} source={na ? undefined : ordersWord(sumOf(totals, (t) => t.codToCollect.orders))} />
+      {confirmed && <ConfirmedTile report={report} pending={pending} storeName={storeName} />}
     </TileGrid>
   );
 }
 
-/** The cash-on-delivery report's own figure, for the store whose tools are on the page. */
-function ConfirmedTile({ zone }: { zone: string }) {
-  const params = useSearchParams();
-  const win = ordersWindowOf(params ?? new URLSearchParams(), new Date(), zone);
-  const page = useCodOrdersPage(win.kind === "range" ? { from: win.from, to: win.to } : win.days);
-  const report = page.data?.report;
+type CodReport = NonNullable<NonNullable<ReturnType<typeof useCodOrdersPage>["data"]>["report"]>;
+
+/** The cash-on-delivery report's own figure, for the store whose tools are on the page. It counts both ways of confirming, and says so once. */
+function ConfirmedTile({ report, pending, storeName }: { report: CodReport | undefined; pending: boolean; storeName?: string }) {
+  const share = report ? percentOf(report.confirmed, report.received) : null;
   return (
     <Tile
-      label="Confirmed on WhatsApp"
+      label="Confirmed by the shopper"
       value={report ? report.confirmed : undefined}
-      na={report ? undefined : page.isPending ? "Loading" : "Couldn't be read just now"}
-      source={report ? `of ${report.received} Shopify COD orders placed · ${report.cancelled.total} cancelled${report.prepaid ? ` · ${report.prepaid.orders} paid online` : ""}` : undefined}
+      na={report ? undefined : pending ? "Loading" : "Couldn't be read just now"}
+      source={report ? `${share !== null ? `${share}% · ` : ""}on WhatsApp or by paying online${storeName ? ` · ${storeName}` : ""}` : undefined}
     />
   );
 }
@@ -357,6 +414,10 @@ const NOUNS: Record<OrdersTab, string> = { all: "", prepaid: "prepaid ", cod: "c
 
 function List({ list, rows, tab, testCount, includeTest, onTest }: { list: ReturnType<typeof useOrdersList>; rows: OrderListRow[]; tab: OrdersTab; testCount: number; includeTest: boolean; onTest: () => void }) {
   const codUnavailable = list.data?.pages.some((p) => p.available && p.codUnavailable);
+  const first = list.data?.pages[0];
+  const coverage = first?.available ? first : null;
+  const unread = coverage?.notRead.length ?? 0;
+  const gaps = coverage ? coverageLines(coverage, dayWords).join(" ") : "";
   return (
     <section className="rounded-lg border bg-card" aria-label={TITLES[tab]}>
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
@@ -375,25 +436,14 @@ function List({ list, rows, tab, testCount, includeTest, onTest }: { list: Retur
           {codUnavailable && <div className="px-4 pb-2"><ErrorState what="the cash-on-delivery status of some orders" reason="Their buttons are missing until it loads." onRetry={() => void list.refetch()} /></div>}
           {rows.length === 0 ? (
             <div className="px-4 pb-4">
-              <EmptyState title={`No ${NOUNS[tab]}orders in this period`} text={testCount > 0 && !includeTest ? `There ${testCount === 1 ? "is 1 test order, which isn't" : `are ${testCount} test orders, which aren't`} counted.` : "Pick a longer period to see earlier orders."} />
+              {/* ★A STORE NOT READ IS NEVER "no orders" */}
+              <EmptyState
+                title={unread > 0 ? "These orders haven't all been read yet" : gaps ? `No ${NOUNS[tab]}orders found so far` : `No ${NOUNS[tab]}orders in this period`}
+                text={gaps || (testCount > 0 && !includeTest ? `There ${testCount === 1 ? "is 1 test order, which isn't" : `are ${testCount} test orders, which aren't`} counted.` : "Pick a longer period to see earlier orders.")}
+              />
             </div>
           ) : (
-            <Table className="min-w-[760px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Order</TableHead>
-                  <TableHead>Shopper</TableHead>
-                  <TableHead>Channel</TableHead>
-                  <TableHead>Payment</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
-                  <TableHead>Placed</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((r) => <Row key={r.id} r={r} actions={tab === "cod"} />)}
-              </TableBody>
-            </Table>
+            <OrderTable rows={rows} actions={tab === "cod"} />
           )}
           {list.hasNextPage && <div className="px-4 py-3"><Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{list.isFetchingNextPage ? "Loading…" : "Show more"}</Button></div>}
         </>
@@ -402,18 +452,41 @@ function List({ list, rows, tab, testCount, includeTest, onTest }: { list: Retur
   );
 }
 
-/** One order. The cash-on-delivery buttons are drawn on the Cash on delivery tab, where the api says the order has them. */
+function OrderTable({ rows, actions }: { rows: readonly OrderListRow[]; actions: boolean }) {
+  return (
+    <Table className="min-w-[760px]">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Order</TableHead>
+          <TableHead>Shopper</TableHead>
+          <TableHead>Channel</TableHead>
+          <TableHead>Payment</TableHead>
+          <TableHead className="text-right">Amount</TableHead>
+          <TableHead>Placed</TableHead>
+          <TableHead>Status</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((r) => <Row key={r.id} r={r} actions={actions} />)}
+      </TableBody>
+    </Table>
+  );
+}
+
+/** One order. The cash-on-delivery buttons are drawn on the Cash on delivery tab, and on the order a link named on any tab, where the api says it has them. */
 function Row({ r, actions }: { r: OrderListRow; actions: boolean }) {
   const focused = useFocusedOrder(r.id);
   const status = rowStatus(r);
   const off = r.status === "cancelled" || r.status === "test";
+  const act = actions || focused;
+  const chat = focused && r.cod?.request && r.cod.conversationId ? chatHref(r.cod.conversationId) : null;
   return (
     <TableRow data-order-id={r.id} aria-current={focused ? "true" : undefined} className={`${off ? "text-muted-foreground" : ""}${focused ? " ring-2 ring-primary/40" : ""}`}>
       <TableCell className="align-top">
         {r.adminUrl ? <a href={r.adminUrl} target="_blank" rel="noreferrer" className="font-semibold underline-offset-2 hover:underline">{r.number}</a> : <span className="font-semibold">{r.number}</span>}
         {r.items && <span className="block text-sm text-muted-foreground">{r.items}</span>}
-        {actions && r.cod?.holdNote?.state === "held" && <span className="block text-sm text-muted-foreground">{r.cod.holdNote.why}</span>}
-        {actions && r.cod && <RowActions row={{ ...r.cod, adminUrl: null }} merchantId={r.merchantId} />}
+        {act && r.cod?.holdNote?.state === "held" && <span className="block text-sm text-muted-foreground">{r.cod.holdNote.why}</span>}
+        {act && r.cod && <RowActions row={{ ...r.cod, adminUrl: null }} chat={chat} merchantId={r.merchantId} />}
       </TableCell>
       <TableCell className="align-top">{r.customerName ?? "Not available"}</TableCell>
       <TableCell className="align-top">{r.label}</TableCell>

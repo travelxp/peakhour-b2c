@@ -36,6 +36,8 @@ import { atRiskDelta, codOnHoldRow, listingBand, needsYouHeader, showSyncedPill,
 import { moneyMinor } from "@/lib/wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { isMissingRoute, useOrdersSummary } from "@/hooks/use-commerce-orders";
+import { clampOrdersWindow, coverageLines, incompleteRead } from "@/lib/api/commerce-orders";
+import { formatInBusinessZone } from "@/lib/zoned-format";
 import { useOrderAmounts } from "@/components/commerce/orders-page";
 import type { OrderTotals } from "@/lib/api/commerce-orders";
 
@@ -171,6 +173,8 @@ function NeedsYouCard() {
   );
 }
 
+const orderDay = (iso: string) => formatInBusinessZone(iso, [], { day: "numeric", month: "short", year: "numeric" });
+
 function HomeTiles() {
   // ★ the business zone, as on Home, Activity and Content: the window's days are the business's, not the browser's (FIGS review)
   const w = useWindow(useBusinessZoneState().zone);
@@ -182,8 +186,9 @@ function HomeTiles() {
   const { formatNumber } = useLocale();
   const sales = useSalesWindow(w);
   // ★ORDER VALUE IS THE ORDERS PAGE'S OWN READ, so the two never differ. An api without it keeps the Sales tiles as they were.
-  const orders = useOrdersSummary(w);
-  const priorOrders = useOrdersSummary({ from: w.prevFrom ?? w.from, to: w.prevTo ?? w.to }, "all", !!w.prevFrom);
+  const ow = clampOrdersWindow(w);
+  const orders = useOrdersSummary(ow);
+  const priorOrders = useOrdersSummary({ from: ow.prevFrom ?? ow.from, to: ow.prevTo ?? ow.to }, "all", !!ow.prevFrom);
   const amounts = useOrderAmounts();
 
   if (summary.isPending) return <LoadingState shape="tiles" label="Loading your store numbers" />;
@@ -222,17 +227,19 @@ function HomeTiles() {
 
   const olderApi = !orders.data && orders.isError && isMissingRoute(orders.error);
   const read = orders.data?.available ? orders.data : null;
-  const before = w.prevFrom && priorOrders.data?.available && priorOrders.data.ordersRead ? priorOrders.data : null;
-  const ordersNa = !read ? (orders.isError ? "Couldn't read your orders." : "Loading your orders") : read.ordersRead ? (read.totals.length ? undefined : "No orders yet") : notCounted;
+  const before = ow.prevFrom && priorOrders.data?.available && priorOrders.data.ordersRead ? priorOrders.data : null;
+  // ★A CHANGE IS DRAWN ONLY BETWEEN TWO WHOLE READS: with a store missing or read in part, the two windows cover different stores
+  const whole = !!read && !!before && !incompleteRead(read) && !incompleteRead(before);
+  const ordersNa = !read ? (orders.isError ? "Couldn't read your orders." : "Loading your orders") : read.ordersRead ? (read.totals.length ? undefined : incompleteRead(read) ? coverageLines(read, orderDay).join(" ") : "No orders yet") : notCounted;
   // one currency in both windows, with every amount known, or no change line: two currencies are never compared
   const single = (totals: readonly OrderTotals[] | undefined) => (totals?.length === 1 && totals[0]!.unknownOrders === 0 ? totals[0]! : null);
   const now = single(read?.totals);
   const was = single(before?.totals);
-  const comparable = now && was && now.currency === was.currency;
+  const comparable = whole && now && was && now.currency !== null && now.currency === was.currency;
   const average = (t: OrderTotals) => (t.orders > t.unknownOrders ? Math.round(t.valueMinor / (t.orders - t.unknownOrders)) : null);
   const ordersHref = "/dashboard/commerce/orders";
   const split = read?.totals.length
-    ? `${formatNumber(read.counts.orders)} ${read.counts.orders === 1 ? "order" : "orders"} · Prepaid ${amounts(read.totals, (t) => t.prepaid)} · COD ${amounts(read.totals, (t) => ({ amountMinor: t.codCollected.amountMinor + t.codToCollect.amountMinor, unknownOrders: t.codCollected.unknownOrders + t.codToCollect.unknownOrders }))}${read.totals.some((t) => t.prepaidPending.orders > 0) ? ` · Payment pending ${amounts(read.totals, (t) => t.prepaidPending)}` : ""}${read.totals.some((t) => t.adjusted.orders > 0) ? ` · Part paid or refunded ${amounts(read.totals, (t) => t.adjusted)}` : ""}${read.notRead.length ? " · some stores not read yet" : ""} · ${windowWords(w)}`
+    ? `${formatNumber(read.counts.orders)} ${read.counts.orders === 1 ? "order" : "orders"} · Prepaid ${amounts(read.totals, (t) => t.prepaid)} · COD ${amounts(read.totals, (t) => ({ amountMinor: t.codCollected.amountMinor + t.codToCollect.amountMinor, unknownOrders: t.codCollected.unknownOrders + t.codToCollect.unknownOrders }))}${read.totals.some((t) => t.prepaidPending.orders > 0) ? ` · Payment pending ${amounts(read.totals, (t) => t.prepaidPending)}` : ""}${read.totals.some((t) => t.adjusted.orders > 0) ? ` · Part paid or refunded ${amounts(read.totals, (t) => t.adjusted)}` : ""}${incompleteRead(read) ? ` · ${coverageLines(read, orderDay).join(" ")}` : ""} · ${windowWords(ow)}`
     : undefined;
 
   return (
@@ -245,7 +252,7 @@ function HomeTiles() {
       ) : (
         <>
           <Tile label="Order value" href={ordersHref} na={ordersNa} value={read?.totals.length ? amounts(read.totals, (t) => ({ amountMinor: t.valueMinor, unknownOrders: t.unknownOrders })) : undefined} delta={comparable ? tileDeltaOf(now.valueMinor, was.valueMinor, w.compareLabel) : undefined} source={split} />
-          <Tile label="Average order" href={ordersHref} na={ordersNa} value={read?.totals.length ? read.totals.map((t) => money(average(t), t.currency, { decimals: true })).join(" + ") : undefined} delta={comparable ? tileDeltaOf(average(now), average(was), w.compareLabel) : undefined} source={`order value ÷ orders · ${windowWords(w)}`} />
+          <Tile label="Average order" href={ordersHref} na={ordersNa} value={read?.totals.length ? read.totals.map((t) => (t.currency ? money(average(t), t.currency, { decimals: true }) : "not known (no currency)")).join(" + ") : undefined} delta={comparable ? tileDeltaOf(average(now), average(was), w.compareLabel) : undefined} source={`order value ÷ orders · ${windowWords(ow)}`} />
         </>
       )}
       <Tile label="Products at risk of selling out" href="/dashboard/commerce/stock" value={formatNumber(d.inventory.atRisk)} delta={prior.isSuccess ? atRiskDelta(d.inventory.atRisk, prior.data) : undefined} deltaPending={prior.isPending} source={`of ${formatNumber(d.inventory.scanned)} products · from recent sales pace`} />
@@ -340,6 +347,8 @@ function StoresCard() {
       <div className="flex flex-col gap-1 border-t pt-3">
         <b className="text-sm">Sales by owner (paid orders)</b>
         <span className="text-micro text-muted-foreground">Each paid order counts once: Growth credited it, else a post did, else it belongs to the store itself.</span>
+        {/* The shared sold rule counts a WooCommerce `processing` order as paid; Orders counts its cash only once fulfilled. */}
+        {stores.data?.some((x) => x.platform === "woocommerce") && <span className="text-micro text-muted-foreground">A WooCommerce cash-on-delivery order counts here as soon as it is processing. Orders counts its cash as collected only once it is fulfilled, so the two can differ.</span>}
         <SalesByOwner />
         <span className="flex flex-wrap gap-3 text-sm">
           <Link href="/dashboard/growth/working" className="underline-offset-2 hover:underline">Growth results</Link>

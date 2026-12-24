@@ -15,7 +15,12 @@ const h = vi.hoisted(() => ({
   held: {} as Record<string, unknown>,
   page: {} as Record<string, unknown>,
   release: { mutate: vi.fn(), isPending: false },
-  codStore: { store: { merchantId: "m1", platform: "shopify" } as { merchantId: string; platform: string } | null },
+  codStore: {} as Record<string, unknown>,
+  byStore: [] as Record<string, unknown>[],
+  linked: {} as Record<string, unknown>,
+  linkedArgs: [] as unknown[][],
+  settings: true,
+  win: {} as Record<string, unknown>,
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -25,13 +30,15 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/commerce/commerce-states", () => ({ CommerceGate: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("@/components/commerce/store-required", () => ({ StoreRequired: ({ children }: { children: React.ReactNode }) => children, WhenStore: () => null }));
 vi.mock("@/components/support/report-this-button", () => ({ ReportThisButton: () => null }));
-vi.mock("@/components/console/window-picker", () => ({ useWindow: () => ({ window: "30d", from: "2026-11-25", to: "2026-12-24", days: 30 }) }));
+vi.mock("@/components/console/window-picker", () => ({ useWindow: () => h.win, WindowPicker: () => null }));
+vi.mock("@/lib/zoned-format", () => ({ formatInBusinessZone: (v: string) => `day:${String(v).slice(0, 10)}` }));
 vi.mock("@/hooks/use-when-zone", () => ({ useWhenZoneState: () => ({ zone: "Asia/Kolkata", status: "ready", unset: false, retry: () => {} }) }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (n: number, c: string) => `${c} ${(n / 100).toFixed(2)}` }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => ({ canDecide: true, canAct: true }) }));
 vi.mock("@/hooks/use-commerce-orders", () => ({
-  isMissingRoute: (e: unknown) => (e as { status?: number } | null)?.status === 404,
+  isMissingRoute: (e: unknown) => (e as { message?: string } | null)?.message === "Route not found",
+  useLinkedOrder: (...a: unknown[]) => (h.linkedArgs.push(a), h.linked),
   useOrdersSummary: (...a: unknown[]) => (h.summaryArgs.push(a), h.summary),
   useOrdersList: (...a: unknown[]) => (h.listArgs.push(a), h.list),
 }));
@@ -40,11 +47,12 @@ vi.mock("@/hooks/use-commerce-cod-orders", () => {
   return {
     useCodStore: () => h.codStore,
     useCodOnHold: () => h.held,
+    useCodOnHoldByStore: () => h.byStore.length ? h.byStore : [{ name: "", id: "m1", current: true, q: h.held }],
     useCodOrdersPage: () => h.page,
     useCodOrdersTable: () => ({ isPending: true, refetch: vi.fn() }),
     useCodOrder: () => ({ isPending: false, isError: false, isSuccess: false, refetch: vi.fn() }),
     useCodOrderAction: () => h.release,
-    useMakePayOnlineLink: idle,
+    useMakePayOnlineLink: () => ({ mutate: vi.fn(), isPending: false, mutateAsync: async () => ({ link: { url: "https://pay.example/x", kind: "k", expiresAt: "", discountPct: 5, amountDueFormatted: null } }) }),
     useSaveCodSettings: idle,
     useCodWritesStatus: () => ({ data: { state: "on", message: null, rtoCostPerParcel: null, currency: "INR", askToConfirm: true }, refetch: vi.fn() }),
   };
@@ -79,7 +87,11 @@ beforeEach(() => {
   h.list = listOf([row()]);
   h.held = { data: { connected: true, rows: [], atLeast: false }, refetch: vi.fn() };
   h.page = { data: { connected: true, whatsapp: { state: "live" }, report: { days: 30, received: 9, confirmed: 7, cancelled: { total: 1, afterDecline: 0 }, prepaid: { orders: 1 } } }, isError: false, refetch: vi.fn() };
-  h.codStore = { store: { merchantId: "m1", platform: "shopify" } };
+  h.codStore = { store: { merchantId: "m1", platform: "shopify" }, pick: vi.fn() };
+  h.byStore = [];
+  h.linked = { isError: false, refetch: vi.fn() };
+  h.linkedArgs = [];
+  h.win = { window: "30d", from: "2026-11-25", to: "2026-12-24", days: 30 };
   h.release.mutate = vi.fn();
   h.replace.mockReset();
   container = document.createElement("div");
@@ -117,7 +129,7 @@ describe("Commerce > Orders", () => {
   });
 
   it("an api without the route keeps the cash-on-delivery page", () => {
-    h.summary = { data: undefined, isError: true, error: { status: 404 }, refetch: vi.fn() };
+    h.summary = { data: undefined, isError: true, error: { status: 404, message: "Route not found" }, refetch: vi.fn() };
     h.page = { data: { connected: false }, isPending: false, isError: false, refetch: vi.fn() };
     show();
     expect(text()).toContain("Cash-on-delivery orders Peakhour confirms");
@@ -148,7 +160,7 @@ describe("Commerce > Orders", () => {
     const cod = { id: "r1", label: "#1001", adminUrl: null, total: null, placedAt: null, status: { kind: "confirmed", how: "whatsapp" }, actions: { releaseHold: true, cancel: false, sendPayOnlineLink: false }, payOnlineQuote: null, payOnlineQuoteWhy: null, holdNote: null, customerName: null };
     h.list = listOf([row({ merchantId: "m2", cod: cod as never })]);
     show();
-    for (const w of ["On hold", "Cash-on-delivery settings", "Confirmed on WhatsApp", "of 9 Shopify COD orders placed", "Confirmed", "COD orders"]) expect(text()).toContain(w);
+    for (const w of ["On hold", "Cash-on-delivery settings", "Confirmed by the shopper", "78% · on WhatsApp or by paying online", "Confirmed", "COD orders"]) expect(text()).toContain(w);
     act(() => btn("Release hold")!.click());
     act(() => [...document.body.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent === "Release hold")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(h.release.mutate).toHaveBeenCalledWith({ id: "r1", merchantId: "m2" }, expect.anything());
@@ -169,7 +181,7 @@ describe("Commerce > Orders", () => {
     show();
     expect(text()).toContain("WhatsApp confirmation and holds work with Shopify orders for now");
     expect(text()).not.toContain("On hold");
-    expect(text()).not.toContain("Confirmed on WhatsApp");
+    expect(text()).not.toContain("Confirmed by the shopper");
   });
 
   it("a WooCommerce-only business gets the page", () => {
@@ -203,5 +215,122 @@ describe("Commerce > Orders", () => {
     expect(text()).toContain("Orders from Table Story (Shopify) haven't been read yet");
     expect(text()).toContain("Not read yet");
     expect(text()).not.toContain("INR");
+  });
+
+  const codRow = { id: "r1", label: "#1001", adminUrl: null, total: null, placedAt: null, status: { kind: "waiting", worthChecking: null }, actions: { releaseHold: true, cancel: false, sendPayOnlineLink: true }, payOnlineQuote: { pct: 5, amountDue: "95.00", currency: "INR" }, payOnlineQuoteWhy: null, holdNote: null, customerName: null, request: null, conversationId: null };
+
+  it("an order a link named has its buttons on the All tab", () => {
+    h.search = "order=r1&store=m1";
+    h.list = listOf([row({ cod: codRow as never }), row({ id: "r2", number: "#1002", cod: { ...codRow, id: "r2" } as never })]);
+    show();
+    expect(container.querySelectorAll("button").length).toBeGreaterThan(0);
+    expect(container.querySelector('[data-order-id="r1"]')!.textContent).toContain("Release hold");
+    expect(container.querySelector('[data-order-id="r2"]')!.textContent).not.toContain("Release hold");
+  });
+
+  it("a linked order the list does not draw is read from its own store, held or not, and is gone only when the api says so", () => {
+    h.search = "tab=cod&order=w9";
+    h.page = { data: { connected: true, whatsapp: { state: "not_connected" }, report: null }, isError: false, refetch: vi.fn() };
+    h.held = { data: { connected: true, rows: [{ id: "w9", label: "#9", actions: {}, status: { kind: "on_hold" } }], atLeast: false }, refetch: vi.fn() };
+    h.linked = { data: { row: row({ id: "w9", number: "#W9", channel: "woocommerce", label: "WooCommerce" }), codUnavailable: false }, isError: false, refetch: vi.fn() };
+    show();
+    expect(h.linkedArgs.at(-1)).toEqual(["w9", true]);
+    expect(container.querySelector('[aria-label="The order from your link"]')!.textContent).toContain("#W9");
+    expect(text()).not.toContain("gone");
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.linked = { isError: true, error: { status: 404, code: "NOT_FOUND" }, refetch: vi.fn() };
+    show();
+    expect(text()).not.toContain("gone or not this store");
+    expect(text()).toContain("Couldn't load that order");
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.linked = { isError: true, error: { status: 404, code: "ORDER_NOT_FOUND" }, refetch: vi.fn() };
+    show();
+    expect(text()).toContain("This order is gone or not this store");
+  });
+
+  it("a custom range over a year is moved up to a year, not refused", () => {
+    h.win = { window: "custom", from: "2024-01-01", to: "2026-12-24", days: 1089 };
+    show();
+    expect(h.summaryArgs.at(-1)![0]).toMatchObject({ from: "2025-12-25", to: "2026-12-24", days: 365 });
+    expect(h.listArgs.at(-1)![0]).toMatchObject({ from: "2025-12-25" });
+  });
+
+  it("a totals read that fails or is loading keeps the tabs, the list and the settings", () => {
+    h.search = "tab=cod";
+    for (const summaryState of [{ isError: true, error: { status: 400 } }, { isError: false }]) {
+      h.summary = { data: undefined, refetch: vi.fn(), ...summaryState };
+      show();
+      expect(text()).toContain("#1001");
+      expect(text()).toContain("Cash-on-delivery settings");
+      expect(container.querySelector('[data-orders="ready"]')).not.toBeNull();
+    }
+  });
+
+  it("refused or not connected tools draw no settings, no tile and no On hold", () => {
+    h.search = "tab=cod";
+    for (const page of [{ data: undefined, isError: true, error: { code: "NOT_SHOPIFY_STORE" } }, { data: { connected: false, whatsapp: null, report: null }, isError: false }]) {
+      h.page = { refetch: vi.fn(), ...page };
+      show();
+      for (const w of ["Cash-on-delivery settings", "Confirmed by the shopper", "Nothing on hold"]) expect(text()).not.toContain(w);
+      expect(text()).toContain("#1001");
+    }
+  });
+
+  it("an unknown currency is said, never printed as a currency", () => {
+    h.summary = { data: summary({ totals: [totals({ currency: null, valueMinor: 0, unknownOrders: 4 })], byChannel: [] }), isError: false, refetch: vi.fn() };
+    for (const tab of ["", "tab=prepaid", "tab=cod"]) {
+      h.search = tab;
+      h.list = listOf([]);
+      show();
+      expect(text()).not.toMatch(/null|USD|\$/);
+      expect(text()).toContain("an amount in an unknown currency");
+    }
+  });
+
+  it("holds of every store are announced by name, and the tools say which store they are for", () => {
+    const q = (n: number) => ({ data: { connected: true, rows: Array.from({ length: n }, (_, i) => ({ id: `h${i}`, label: "#h", actions: {}, status: { kind: "on_hold" } })), atLeast: false }, isError: false, refetch: vi.fn() });
+    const pick = vi.fn();
+    h.codStore = { store: { merchantId: "m1", platform: "shopify", name: "Table Story" }, stores: [{}, {}], pick };
+    h.byStore = [{ name: "Table Story", id: "m1", current: true, q: q(0) }, { name: "Walk Club", id: "m2", current: false, q: q(2) }];
+    show();
+    expect(text()).toContain("2 cash-on-delivery orders are on hold (Walk Club 2).");
+    act(() => btn("See them")!.click());
+    expect(pick).toHaveBeenCalledWith("m2");
+    h.search = "tab=cod";
+    show();
+    expect(text()).toContain("On hold · Table Story");
+    expect(text()).toContain("Settings for Table Story");
+    act(() => btn("Show Walk Club")!.click());
+    expect(pick).toHaveBeenCalledTimes(2);
+  });
+
+  it("a store not read is never 'no orders in this period', and the date it was read from is said", () => {
+    const gaps = { notRead: [], partial: [{ channel: "shopify", label: "Shopify", name: "Table Story", since: "2026-12-10T00:00:00Z", checkedAt: null }] };
+    h.summary = { data: summary({ totals: [], byChannel: [], counts: { orders: 0, prepaid: 0, cod: 0, cancelled: 0, test: 0, testPrepaid: 0, testCod: 0 }, ...gaps }), isError: false, refetch: vi.fn() };
+    h.list = listOf([], gaps);
+    show();
+    expect(text()).toContain("have been read only from day:2026-12-10");
+    expect(text()).toContain("Not fully read");
+    expect(text()).not.toContain("No orders in this period");
+    expect(text()).not.toContain("0 orders");
+    h.list = listOf([], { notRead: [{ channel: "shopify", label: "Shopify", name: "Table Story" }] });
+    show();
+    expect(text()).toContain("These orders haven't all been read yet");
+  });
+
+  it("a pay-online link survives a look at the Amazon chip", async () => {
+    h.search = "tab=cod";
+    h.list = listOf([row({ cod: codRow as never })]);
+    show();
+    act(() => btn("Send pay-online link")!.click());
+    await act(async () => { [...document.body.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent === "Make link")!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    expect(text()).toContain("https://pay.example/x");
+    h.search = "tab=cod&channel=amazon";
+    show();
+    h.search = "tab=cod";
+    show();
+    expect(text()).toContain("https://pay.example/x");
   });
 });

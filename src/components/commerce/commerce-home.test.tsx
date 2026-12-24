@@ -11,11 +11,12 @@ const h = vi.hoisted(() => {
   const ok = (data: unknown) => ({ data, isPending: false, isLoading: false, isError: false, refetch: vi.fn() });
   return {
     ok,
+    ordersBefore: undefined as unknown,
     summary: {} as ReturnType<typeof ok>,
     summaryArgs: [] as unknown[],
     priorArgs: [] as unknown[],
     prior: {} as { isPending: boolean; isSuccess: boolean; isError: boolean; data?: unknown },
-    win: { window: "28d", from: "2026-11-26", to: "2026-12-23", compareLabel: "vs prior 28 days" },
+    win: { window: "28d", from: "2026-11-26", to: "2026-12-23", compareLabel: "vs prior 28 days" } as { window: string; from: string; to: string; compareLabel: string; days?: number; prevFrom?: string; prevTo?: string },
     sync: {} as ReturnType<typeof ok>,
     stores: {} as ReturnType<typeof ok>,
     active: {} as { store?: { merchantId: string } },
@@ -31,8 +32,9 @@ vi.mock("@/components/commerce/store-required", () => ({ StoreRequired: ({ child
 vi.mock("@/components/commerce/pending-executions", () => ({ PendingExecutions: () => null }));
 vi.mock("@/components/commerce/approve-rec-button", () => ({ ApproveRecButton: () => null, RejectRecButton: () => null, RoleNotice: () => null }));
 vi.mock("@/components/console/window-picker", () => ({ useWindow: () => h.win }));
+vi.mock("@/lib/zoned-format", () => ({ formatInBusinessZone: (v: string) => `day:${String(v).slice(0, 10)}` }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (n: number) => `₹${n}` }));
-vi.mock("@/hooks/use-commerce-orders", () => ({ isMissingRoute: (e: unknown) => (e as { status?: number } | null)?.status === 404, useOrdersSummary: () => h.orders, useOrdersList: () => ({}) }));
+vi.mock("@/hooks/use-commerce-orders", () => ({ isMissingRoute: (e: unknown) => (e as { message?: string } | null)?.message === "Route not found", useOrdersSummary: (w: { from: string }) => (h.ordersBefore && w.from === h.win.prevFrom ? h.ordersBefore : h.orders), useOrdersList: () => ({}) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatRelativeTime: () => "just now" }) }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: vi.fn() }) }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.parse("2026-12-23T10:00:00Z") }));
@@ -72,8 +74,9 @@ const synced = () => [...container.querySelectorAll('[data-slot="status-pill"]')
 
 beforeEach(() => {
   h.summary = summary();
-  h.orders = { data: undefined, isError: true, error: { status: 404 } };
+  h.orders = { data: undefined, isError: true, error: { status: 404, message: "Route not found" } };
   h.summaryArgs = [];
+  h.ordersBefore = undefined;
   h.priorArgs = [];
   h.prior = priorOk(3, 28);
   h.win = { window: "28d", from: "2026-11-26", to: "2026-12-23", compareLabel: "vs prior 28 days" };
@@ -220,9 +223,51 @@ describe("Order value on Commerce home (the Orders page's own read)", () => {
     expect(tile("Order value")!.textContent).not.toContain("₹");
     act(() => root.unmount());
     root = createRoot(container);
-    h.orders = { data: undefined, isError: true, error: { status: 404 } };
+    h.orders = { data: undefined, isError: true, error: { status: 404, message: "Route not found" } };
     show();
     expect(tile("Sales")).toBeDefined();
     expect(tile("Order value")).toBeUndefined();
+  });
+
+  const prior = () => {
+    h.win = { window: "30d", from: "2026-11-25", to: "2026-12-24", days: 30, prevFrom: "2026-10-26", prevTo: "2026-11-24", compareLabel: "vs prior 30 days" };
+  };
+
+  it("draws a change only between two reads that cover every store in full", () => {
+    prior();
+    h.orders = read();
+    h.ordersBefore = read({ totals: [{ ...totals, valueMinor: 500 }] });
+    show();
+    expect(tile("Order value")!.querySelector("[data-tone]")).not.toBeNull();
+    for (const gap of [{ partial: [{ channel: "shopify", label: "Shopify", name: "Table Story", since: "2026-11-01T00:00:00Z" }] }, { notRead: [{ channel: "shopify", label: "Shopify", name: "Table Story" }] }]) {
+      act(() => root.unmount());
+      root = createRoot(container);
+      h.ordersBefore = read({ totals: [{ ...totals, valueMinor: 500 }], ...gap });
+      show();
+      expect(tile("Order value")!.querySelector("[data-tone]")).toBeNull();
+      expect(tile("Average order")!.querySelector("[data-tone]")).toBeNull();
+    }
+  });
+
+  it("says from which date a store was read, and never prints a currency nobody gave", () => {
+    h.orders = read({ partial: [{ channel: "shopify", label: "Shopify", name: "Table Story", since: "2026-12-10T00:00:00Z" }] });
+    show();
+    expect(tile("Order value")!.textContent).toContain("read only from day:2026-12-10");
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.orders = read({ totals: [{ ...totals, currency: null, valueMinor: 0, unknownOrders: 4 }] });
+    show();
+    expect(tile("Order value")!.textContent).toContain("an amount in an unknown currency");
+    expect(tile("Average order")!.textContent).not.toContain("₹");
+  });
+
+  it("the owner split says it can differ from Orders for WooCommerce cash on delivery, only with such a store", () => {
+    show();
+    expect(container.textContent).not.toContain("WooCommerce cash-on-delivery order counts here");
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.stores = ok([store("m1"), { ...store("w1"), platform: "woocommerce" }]);
+    show();
+    expect(container.textContent).toContain("WooCommerce cash-on-delivery order counts here");
   });
 });
