@@ -121,3 +121,21 @@ describe("Products page opened from an Ask answer's button", () => {
     expect(container.querySelector('[data-slot="product-not-opened"]')).not.toBeNull();
   });
 });
+
+describe("no listing issue is a dead end: a title, photo or price goes to the store", () => {
+  const links = () => [...container.querySelectorAll<HTMLAnchorElement>('[data-slot="issue-fix-in-store"]')].map((a) => a.href);
+  it("links those three to the product in the store's admin, and not the description (Peakhour writes that)", () => {
+    h.search = "item=p1";
+    const before = catalog.items[0]!;
+    catalog.items[0] = { ...row("p1", "Bare Table", ["short_title", "missing_images", "no_price", "thin_description"]), sourceProductId: "777" };
+    (catalog as { shopDomain?: string }).shopDomain = "demo.myshopify.com";
+    act(() => root.render(<ProductsPage />));
+    expect(links()).toEqual(Array(3).fill("https://admin.shopify.com/store/demo/products/777"));
+    delete (catalog as { shopDomain?: string }).shopDomain;
+    act(() => root.unmount());
+    root = createRoot(container);
+    act(() => root.render(<ProductsPage />));
+    expect(links()).toEqual([]);
+    catalog.items[0] = before;
+  });
+});

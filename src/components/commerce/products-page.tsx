@@ -423,6 +423,9 @@ function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility
   );
 }
 
+/** Listing issues only the store can change: Peakhour writes no product title, photo or price. */
+const STORE_ONLY_ISSUES: ReadonlySet<string> = new Set(["short_title", "missing_images", "no_price"]);
+
 function ListingCard({ item, visibility, price, costRead, fix, onFixUsed, onClose, shopDomain }: { item: CatalogItem; visibility: ProductRow | undefined; price: string; costRead: CostRead; fix?: FixIntent | null; onFixUsed?: () => void; onClose: () => void; shopDomain?: string | null }) {
   const pct = listingPct(item.health.qualityScore);
   // The product's own page in the store's admin (owner retest 2026-12-24: "I'm not able to click the product or edit it"). Shopify only: the id is the store's numeric product id.
@@ -454,6 +457,10 @@ function ListingCard({ item, visibility, price, costRead, fix, onFixUsed, onClos
             <li key={issue} className="flex gap-2 border-t py-2 text-sm first:border-t-0">
               <span aria-hidden className="font-semibold">!</span>
               <b className="font-semibold">{LISTING_ISSUE_LABEL[issue] ?? issue}</b>
+              {/* ★No issue is a dead end (owner 2026-12-24): a title, photo or price is the store's own field, which Peakhour does not write, so the row goes to where it is changed. */}
+              {editHref && STORE_ONLY_ISSUES.has(issue) && (
+                <a className="ml-auto shrink-0 underline underline-offset-4" href={editHref} target="_blank" rel="noreferrer" data-slot="issue-fix-in-store">Fix in Shopify</a>
+              )}
             </li>
           ))}
         </ul>
