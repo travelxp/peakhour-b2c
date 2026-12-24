@@ -14,7 +14,7 @@ import { DryRunCard, TestSender, lastTestWords } from "@/components/commerce/car
 import { CartMessagePreview } from "@/components/commerce/carts-list";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
-import { STEP3_ON_TITLE, STEP3_ON_PATH, STEP3_ON_NOTE, STEP3_PATH_TITLE, buttonPointable, STEP3_PATH, STEP3_REGION_NOTE, STEP3_MISSING_TITLE, STEP3_MISSING, STEP3_FOOTER, STEP3_TEST, testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
+import { CANT_TELL_LINE, consentPillWords, STEP3_ON_TITLE, STEP3_ON_PATH, STEP3_ON_NOTE, STEP3_PATH_TITLE, buttonPointable, STEP3_PATH, STEP3_REGION_NOTE, STEP3_MISSING_TITLE, STEP3_MISSING, STEP3_FOOTER, STEP3_TEST, testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
 import type { WaOverview } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -76,6 +76,7 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
       {consentFieldWarning(r.shopifyConsentField) && (
         <p role="alert" data-consent-refused data-consent-field={r.shopifyConsentField} className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">{consentFieldWarning(r.shopifyConsentField)}</p>
       )}
+      {r.shopifyOptIn?.cantTell && <p role="alert" data-cant-tell className="rounded-lg border bg-muted/40 p-3 text-sm">{CANT_TELL_LINE}</p>}
       <section className="rounded-lg border bg-card px-4 py-1">
         <ol className="m-0 list-none p-0">
           <Row n={stepNumber(steps, "whatsapp") ?? 1} state={stateOf("whatsapp")} title="Connect WhatsApp" body={r.whatsappNumber ? `Reminders go from your own number: ${r.whatsappNumber}.` : "Reminders go from your own WhatsApp number."} />
@@ -86,7 +87,7 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
               state={consentStepState(r.shopifyOptIn) ?? "todo"}
               title="Ask shoppers for WhatsApp consent at checkout"
               body={'Shopify shows a "Send me offers on WhatsApp" box at checkout only when you turn it on. Peakhour can\'t change or read this setting, so we mark this step done when the first shopper agrees.'}
-              right={<StatusPill tone={r.shopifyOptIn === null ? "med" : r.shopifyOptIn.seen ? "ok" : "high"}>{CONSENT_STEP_WORDS[consentStepState(r.shopifyOptIn) ?? "todo"]}</StatusPill>}
+              right={<StatusPill tone={r.shopifyOptIn === null ? "med" : r.shopifyOptIn.seen ? "ok" : "high"}>{consentPillWords(r.shopifyOptIn)}</StatusPill>}
             >
               <p className="mt-2 text-sm font-semibold">{STEP3_ON_TITLE}</p>
               <PathChips path={STEP3_ON_PATH} label="Where to turn it on in Shopify" />

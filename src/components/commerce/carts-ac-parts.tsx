@@ -161,8 +161,8 @@ export function DryRunTable({ sending = true, rows, all, onAll, formatNumber, fm
           {shown.map((c, i) => {
             const w = dryRunWords(c, fmt, fmtDate, sending);
             return (
-              <tr key={`${c.leftAt}-${i}`} className="border-b last:border-0 max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:py-2">
-                <td className="py-1.5 pr-3 max-sm:py-0">{fmt(c.leftAt)}</td>
+              <tr key={`${c.leftAt ?? "done"}-${i}`} className="border-b last:border-0 max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:py-2">
+                <td className="py-1.5 pr-3 max-sm:py-0">{c.leftAt ? fmt(c.leftAt) : "—"}</td>
                 <td className="py-1.5 pr-3 tabular-nums max-sm:py-0 max-sm:text-right">{moneyMinor(c.totalMinor, c.currency, formatNumber)}</td>
                 <td className="py-1.5 pr-3 max-sm:py-0">{c.phoneMask ?? "none"}</td>
                 <td className={cn("py-1.5 max-sm:col-span-2 max-sm:py-0")}>

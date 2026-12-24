@@ -35,7 +35,8 @@ export interface CartTestStatus {
 export type DryVerdict = "remind_at" | "no_consent" | "no_phone" | "opted_out" | "quiet_hours" | "over_cap" | "too_old" | "ordered" | "not_due" | "consent_read_failed" | "send_failed" | "off";
 
 export interface DryRunCheckout {
-  leftAt: string;
+  /** null for a completed checkout (Shopify moves updated_at on completion, so there is no real leaving time): show no "left X ago". Contract round 7. */
+  leftAt: string | null;
   totalMinor: number;
   currency: string;
   phoneMask: string | null;
@@ -67,7 +68,8 @@ export interface CartButtonStatus {
 /** What the api lanes AC-CONSENT, AC-FUNNEL, AC-TEST, AC-BUTTON add to the cart status. Every one is optional: absent = an older api. */
 export interface CartStatusExtras {
   funnel?: Funnel | null;
-  shopifyOptIn?: { seen: boolean; lastAt: string | null } | null;
+  /** `cantTell`: the business has more than one active Shopify store, so the consent ledger cannot say this store's shoppers agreed (contract round 7). */
+  shopifyOptIn?: { seen: boolean; lastAt: string | null; cantTell?: true } | null;
   shopifyConsentField?: ConsentField | null;
   test?: CartTestStatus | null;
   profilePhoneMask?: string | null;
@@ -91,7 +93,7 @@ export const FUNNEL_ORDER: ReadonlyArray<{ key: "reminded" | "orderedWithoutRemi
   { key: "over_cap", label: "Over your message limit" },
   { key: "held_quiet_hours", label: "Waiting for quiet hours to end" },
   { key: "covered_by_cart_button", label: "Already sent the cart by the button" },
-  { key: "too_old", label: "Too late: reminders were off" },
+  { key: "too_old", label: "Too late to remind" },
 ];
 
 export type FunnelView =
@@ -126,8 +128,16 @@ type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"
 export function consentStepState(o: CartStatusExtras["shopifyOptIn"]): StepState | null {
   if (o === undefined) return null;
   if (o === null) return "unknown";
+  if (o.cantTell) return "unknown";
   return o.seen ? "done" : "todo";
 }
+
+export const CANT_TELL_LINE = "Can't tell for this store: your business has more than one Shopify store, and Shopify's consent is kept for the whole business, so we can't say whether this store's shoppers agreed.";
+/** ★ Shown wherever the consent warnings are, also once every counted step is done (review 2026-12-24). */
+export function consentNotes(r: { shopifyConsentField?: ConsentField | null; shopifyOptIn?: CartStatusExtras["shopifyOptIn"] }): string[] {
+  return [consentFieldWarning(r.shopifyConsentField), r.shopifyOptIn?.cantTell ? CANT_TELL_LINE : ""].filter(Boolean);
+}
+export const consentPillWords = (o: CartStatusExtras["shopifyOptIn"]): string => (o && o.cantTell ? "Can't tell for this store" : CONSENT_STEP_WORDS[consentStepState(o) ?? "todo"]);
 
 export const CONSENT_STEP_WORDS: Record<StepState, string> = { done: "Done", todo: "Not seen yet", unknown: "Could not check" };
 
@@ -229,19 +239,6 @@ export function testFeeLine(): string {
 
 // -- the dry run ---------------------------------------------------------------------------------------------------------------------
 
-/** One row's verdict as "what Peakhour would do" and why, in the drawn words. `fmt` formats a moment in the business's zone. */
-/** "20 minutes later", "3 hours later", "2 days later": from the checkout being left to it being completed. */
-export function laterWords(fromIso: string, toIso: string): string {
-  const m = Math.round((Date.parse(toIso) - Date.parse(fromIso)) / 60_000);
-  if (!Number.isFinite(m) || m < 0) return "";
-  if (m < 60) return `${m} ${m === 1 ? "minute" : "minutes"} later`;
-  const h = Math.round(m / 60);
-  if (m < 1440) return `${h} ${h === 1 ? "hour" : "hours"} later`;
-  const d = Math.round(m / 1440);
-  return `${d} ${d === 1 ? "day" : "days"} later`;
-}
-
-/** `fmtDate` is the business-zone date ("2 Dec"); `leftAt` dates the "ordered N minutes later" line (coordinator 2026-12-23: `at` = completedAt for ordered, when the STOP was recorded for opted_out). */
 /** The note above the dry run when nothing would really go: the emergency stop first (it wins over everything), then reminders off. "" when sending. */
 /** ★ The exact codes AC-TEST writes to CONTRACT.md (round 6/8, api build/ac-test), in the order the run asks them. "unknown" and "plan_unknown" are "could not check", never "fine". */
 export const BLOCKER_REASON: Record<string, string> = {
@@ -276,8 +273,8 @@ export function dryRunNotice(r: { remindersOn?: boolean; stopped?: boolean; bloc
   return "";
 }
 
-/** `sending` false (reminders off or the emergency stop on): a "Remind at" is only what WOULD happen, so it never reads as a promise. */
-export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTime"> & { leftAt?: string; reminded?: boolean }, fmt: (iso: string) => string, fmtDate: (iso: string) => string = fmt, sending = true): { what: string; why: string } {
+/** One row's verdict as "what Peakhour would do" and why, in the drawn words. `fmt` formats a moment in the business's zone; `fmtDate` is the business-zone date ("2 Dec"). `at` is the order time for ordered, when the STOP was recorded for opted_out (2026-12-23). `sending` false (reminders off or the emergency stop on): a "Remind at" is only what WOULD happen, so it never reads as a promise. */
+export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTime"> & { leftAt?: string | null; reminded?: boolean }, fmt: (iso: string) => string, fmtDate: (iso: string) => string = fmt, sending = true): { what: string; why: string } {
   const when = c.at ? fmt(c.at) : "";
   switch (c.verdict) {
     case "remind_at":
@@ -291,7 +288,8 @@ export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTim
     case "opted_out":
       return { what: "Never", why: c.at ? `shopper sent STOP on ${fmtDate(c.at)}` : "shopper sent STOP" };
     case "ordered":
-      return { what: "Nothing to do", why: c.at && c.leftAt && laterWords(c.leftAt, c.at) ? `ordered ${laterWords(c.leftAt, c.at)}` : "ordered" };
+      // ★ no duration: `leftAt` of an ordered row is null (Shopify moved updated_at on completion), so "ordered N minutes later" would be invented (contract round 7, 2026-12-24)
+      return { what: "Nothing to do", why: c.at ? `ordered ${fmt(c.at)}` : "ordered" };
     case "over_cap":
       return { what: "No reminder", why: "over your message limit" };
     case "too_old":

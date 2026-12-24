@@ -36,7 +36,7 @@ describe("funnelView", () => {
     const v = funnelView(funnel({ excluded: { too_old: 5, not_opted_in: 402, send_failed: 2, no_phone: 0 } }), true);
     expect(v.kind).toBe("rows");
     if (v.kind !== "rows") return;
-    expect(v.rows.map((r) => r.label)).toEqual(["Reminded", "Ordered before a reminder", "No WhatsApp consent", "WhatsApp couldn't deliver", "Too late: reminders were off"]);
+    expect(v.rows.map((r) => r.label)).toEqual(["Reminded", "Ordered before a reminder", "No WhatsApp consent", "WhatsApp couldn't deliver", "Too late to remind"]);
     expect(v.total).toBe(1140);
   });
   it("gives the two failure reasons plain labels", () => {
@@ -140,10 +140,10 @@ describe("button words", () => {
 describe("coordinator decisions 2026-12-23", () => {
   const fmt = (iso: string) => `T(${iso})`;
   const fmtDate = (iso: string) => `D(${iso})`;
-  it("ordered says how long after the checkout was left; opted_out names the STOP date", () => {
-    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T10:20:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered 20 minutes later");
-    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T13:00:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered 3 hours later");
-    expect(dryRunWords({ verdict: "ordered", at: null, leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered");
+  it("ordered names the order time and never invents a duration; opted_out names the STOP date", () => {
+    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T10:20:00Z", leftAt: null, firstTime: null }, fmt, fmtDate).why).toBe("ordered T(2026-12-23T10:20:00Z)");
+    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T13:00:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).not.toMatch(/later|minute|hour|within/i);
+    expect(dryRunWords({ verdict: "ordered", at: null, leftAt: null, firstTime: null }, fmt, fmtDate).why).toBe("ordered");
     expect(dryRunWords({ verdict: "opted_out", at: "S", firstTime: null }, fmt, fmtDate).why).toBe("shopper sent STOP on D(S)");
     expect(dryRunWords({ verdict: "opted_out", at: null, firstTime: null }, fmt, fmtDate).why).toBe("shopper sent STOP");
   });
@@ -403,5 +403,24 @@ describe("funnel.notCounting and the recorded failed test", () => {
     expect(tew("REFRESH_UNAVAILABLE", 503).text).toMatch(/not sent/);
     expect(tew("CONFIG_ERROR", 0).text).toMatch(/not sent/);
     expect(tew("CONFIG_ERROR", undefined).text).not.toBe(TEST_UNKNOWN_LINE);
+  });
+});
+
+import { consentNotes, CANT_TELL_LINE, consentPillWords } from "@/lib/carts-ac";
+describe("review 2026-12-24 round 4", () => {
+  it("too_old is labelled Too late to remind, never about reminders being off", () => {
+    const row = FUNNEL_ORDER.find((r) => r.key === "too_old");
+    expect(row?.label).toBe("Too late to remind");
+  });
+  it("two-store cantTell is never done or not-seen, and has its own pill and note", () => {
+    expect(consentStepState({ seen: false, lastAt: null, cantTell: true })).toBe("unknown");
+    expect(consentPillWords({ seen: false, lastAt: null, cantTell: true })).toBe("Can't tell for this store");
+    expect(consentNotes({ shopifyOptIn: { seen: false, lastAt: null, cantTell: true } })).toEqual([CANT_TELL_LINE]);
+  });
+  it("the consent notes stay for refused, no_access and cantTell and are empty for ok, unknown and null", () => {
+    expect(consentNotes({ shopifyConsentField: "refused" })).toHaveLength(1);
+    expect(consentNotes({ shopifyConsentField: "no_access" })).toHaveLength(1);
+    expect(consentNotes({ shopifyConsentField: "refused", shopifyOptIn: { seen: true, lastAt: null, cantTell: true } })).toHaveLength(2);
+    for (const f of ["ok", "unknown", null, undefined] as const) expect(consentNotes({ shopifyConsentField: f })).toEqual([]);
   });
 });

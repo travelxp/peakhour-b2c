@@ -298,10 +298,10 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
     for (const hiddenReason of ["assistant_paused", "quiet_number"] as const) {
       const out = clean(renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: false, hiddenReason, embedSeen: null, counts: null } })} onRetry={() => {}} />));
       expect(out).toContain("data-button-hidden");
-      expect(out).not.toContain("not connected yet");
+      expect(out).not.toContain("Connect or reconnect WhatsApp");
     }
     const plain = clean(renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: false, embedSeen: null, counts: null } })} onRetry={() => {}} />));
-    expect(plain).toContain("not connected yet");
+    expect(plain).toContain("Connect or reconnect WhatsApp");
   });
   it("a recorded failed last test reads 'may not have arrived', not a refusal", () => {
     const out = clean(renderToStaticMarkup(<SetupView data={data({ test: { lastAt: "2026-12-24T10:00:00Z", status: "failed", phoneMask: "•••1" } })} onRecheck={() => {}} />));
@@ -325,5 +325,35 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
     expect(on).toBeGreaterThan(-1);
     expect(on).toBeLessThan(out.indexOf("Show WhatsApp instead of SMS checkbox based on region"));
     expect(out).toContain("Turn on the SMS checkout option too");
+  });
+});
+
+describe("review 2026-12-24 round 4 (views)", () => {
+  const clean2 = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
+  it("the cart button not-ready note speaks only of connecting WhatsApp, never the template", () => {
+    const out = clean2(renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: false, embedSeen: null, counts: null } })} onRetry={() => {}} />));
+    expect(out).toContain("Connect or reconnect WhatsApp.");
+    const note = out.slice(out.indexOf("data-button-not-ready"), out.indexOf("data-button-not-ready") + 220);
+    expect(note).toContain("Connect or reconnect");
+    expect(note).not.toMatch(/template|approved|Meta/i);
+  });
+  it("the Set up page keeps the consent warnings and the two-store note", () => {
+    const out = clean2(renderToStaticMarkup(<SetupView data={data({ shopifyConsentField: "no_access", shopifyOptIn: { seen: false, lastAt: null, cantTell: true }, test: null })} onRecheck={() => {}} />));
+    expect(out).toContain("data-consent-field=\"no_access\"");
+    expect(out).toContain("data-cant-tell");
+    expect(out).toContain("Can't tell for this store");
+  });
+  it("a completed checkout (leftAt null) shows a dash for Left and no invented duration", () => {
+    const html = clean2(renderToStaticMarkup(<DryRunTable rows={[{ leftAt: null, totalMinor: 1000, currency: "INR", phoneMask: null, verdict: "ordered", at: "2026-12-24T10:00:00Z", firstTime: null }]} all onAll={() => {}} formatNumber={String} fmt={(i) => "T" + i} />));
+    expect(html).toContain("ordered T2026-12-24T10:00:00Z");
+    expect(html).not.toMatch(/later|within a minute/i);
+  });
+  it("a confirmed send (200, status sent) never shows could-not-confirm", async () => {
+    const { TestSender } = await import("./carts-ac-parts");
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: true, data: { sentAt: "2026-12-24T10:00:00Z", status: "sent" }, error: null };
+    const out = clean2(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: "•••1" }} />));
+    expect(out).toContain("Sent at");
+    expect(out).not.toContain("could not confirm");
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null };
   });
 });
