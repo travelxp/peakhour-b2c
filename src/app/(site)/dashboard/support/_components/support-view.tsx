@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
@@ -31,7 +30,7 @@ const EMPTY_TEXT: Record<MerchantTab, { title: string; text: string }> = {
  * The open ticket and the chip live in the address (?ticket=, ?tab=), so a link from an email opens the same view.
  */
 export function SupportView() {
-  const { user, org, orgs } = useAuth();
+  const { org, orgs } = useAuth();
   const role = orgs.find((o) => o._id === org?._id)?.role ?? null;
   const params = useSearchParams();
   const router = useRouter();
@@ -69,14 +68,6 @@ export function SupportView() {
     { key: "done", label: "Done", count: counts?.done },
     ...(hasRaisedByMe(role) ? [{ key: "mine", label: "Raised by me", count: counts?.mine }] : []),
   ];
-
-  const staffLink = user?.cmsUser ? (
-    <p className="text-sm">
-      <Link href="/cms/support" className="underline underline-offset-2">
-        Open the staff queue
-      </Link>
-    </p>
-  ) : null;
 
   let body: React.ReactNode;
   if (view === "loading") body = <LoadingState shape="split" label="Loading your tickets" />;
@@ -159,7 +150,6 @@ export function SupportView() {
 
   return (
     <div className="space-y-3.5">
-      {staffLink}
       {waiting > 0 && view !== "error" && (
         <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border bg-brand-soft/40 px-3.5 py-2.5 text-sm">
           <span className="min-w-0 flex-1">

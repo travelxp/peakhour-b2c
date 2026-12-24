@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import { staffRedirect } from "@/lib/support/redirects";
+import { oldTicketsRedirect } from "@/lib/support/redirects";
 
-/** The staff queue needs a CMS sign-in, so it lives at /cms/support. */
+/** An old address, kept so a saved link opens the business's own tickets. */
 export default function Page() {
-  redirect(staffRedirect());
+  redirect(oldTicketsRedirect());
 }

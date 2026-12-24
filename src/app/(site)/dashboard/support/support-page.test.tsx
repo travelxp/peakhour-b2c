@@ -166,14 +166,10 @@ describe("Support, situation 1: tickets open", () => {
     expect(h.replace).toHaveBeenCalledWith("/dashboard/support?ticket=t2", { scroll: false });
   });
 
-  it("Peakhour staff get one small link to the staff queue, nobody else does", async () => {
-    await render();
-    expect(text()).not.toContain("Open the staff queue");
-    await act(async () => root.unmount());
-    root = createRoot(host);
+  it("Peakhour's own staff see no staff link either: they work in the CMS", async () => {
     h.cmsUser = true;
     await render();
-    expect(host.querySelector('a[href="/cms/support"]')?.textContent).toBe("Open the staff queue");
+    expect(host.querySelector('a[href^="/cms"]')).toBeNull();
   });
 });
 
