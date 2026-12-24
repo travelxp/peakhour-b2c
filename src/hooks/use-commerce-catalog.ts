@@ -27,6 +27,8 @@ export interface CatalogItem {
   status: string;
   channel: string;
   health: ListingHealth;
+  /** Characters of visible text in the description; 0 = none at all. Absent on an older api. */
+  descriptionChars?: number;
   sourceProductId: string | null;
   category: string | null;
   vendor: string | null;
@@ -49,6 +51,8 @@ export interface CatalogPage {
   pages: number;
   /** Active products with no cost, for the connected store. Page 1 only; absent when the cost read failed. */
   missingCostCount?: number;
+  /** The store's own address (`<handle>.myshopify.com`), for a link to a product's page in its admin; null or absent when unknown. */
+  shopDomain?: string | null;
 }
 
 export const CATALOG_KEY = "commerce-catalog";

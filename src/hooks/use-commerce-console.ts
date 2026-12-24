@@ -139,6 +139,8 @@ export interface ListingDraft {
   target: { kind: string; ref: string };
   items?: ListingDraftItem[];
   gaps?: string[];
+  /** The boxes to fill when a description was wanted and could not be written (material, size, ...). Absent when none are needed. */
+  needs?: Array<{ id: string; label: string; hint: string }>;
   status?: string;
   peaks?: number;
   [k: string]: unknown;
@@ -154,8 +156,9 @@ export function useListingDraft() {
   const { store } = useScope();
   return useMutation({
     // The api names the suggested text `proposed` (and the store's text `current`); the editor and apply call it `value`.
-    mutationFn: async ({ ref, parts }: { ref: string; parts: ListingParts }) =>
-      (await api.post<{ drafts: ListingDraft[] }>(store.path(consolePaths.listingDrafts), { targets: [{ kind: "product", ref, parts }] })).drafts.map((d) => ({
+    // `facts`: what the owner typed into the boxes (material, size, ...); the api writes the description from them and from nothing it was not told.
+    mutationFn: async ({ ref, parts, facts }: { ref: string; parts: ListingParts; facts?: Record<string, string> }) =>
+      (await api.post<{ drafts: ListingDraft[] }>(store.path(consolePaths.listingDrafts), { targets: [{ kind: "product", ref, parts, ...(facts && Object.keys(facts).length > 0 ? { facts } : {}) }] })).drafts.map((d) => ({
         ...d,
         items: d.items?.map((i) => ({ ...i, value: (i as { proposed?: string }).proposed ?? i.value })),
       })),
