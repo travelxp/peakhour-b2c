@@ -1,0 +1,116 @@
+import { describe, it, expect, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { WaOverview } from "@/lib/wa-marketing";
+import type { CartStatusExtras } from "@/lib/carts-ac";
+import { readFileSync } from "node:fs";
+
+// Pure views: the hook module is replaced so nothing here reaches the api. ★ Every field has three outcomes (absent / null / value); these tests pin each.
+const mutate = vi.fn();
+const send = vi.hoisted(() => ({ value: { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null } as Record<string, unknown> }));
+const dry = vi.hoisted(() => ({ value: { isPending: true } as Record<string, unknown> }));
+vi.mock("@/hooks/use-wa-marketing", () => ({
+  useSaveWaSettings: () => ({ mutate, isPending: false, isError: false, error: null }),
+  useSendCartTest: () => send.value,
+  useCartDryRun: () => dry.value,
+  useCartPreview: () => ({ isPending: true }),
+  useCartOptions: () => ({ isPending: true }),
+  useWaOverview: () => ({}),
+}));
+vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: { name: "Table Story", currency: "INR" } }) }));
+vi.mock("@/hooks/use-locale", () => ({
+  useLocale: () => ({ formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-US", o).format(n), formatDateTime: (d: string | Date) => String(d), formatDate: (d: string) => `D(${d})`, formatRelativeTime: () => "2 minutes ago" }),
+}));
+vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
+
+const { FunnelCard, DryRunTable } = await import("./carts-ac-parts");
+const { SetupView } = await import("./carts-setup");
+const { ButtonView } = await import("./carts-button");
+
+const data = (extras: CartStatusExtras, ready = "ready"): WaOverview => ({
+  supported: true,
+  stopped: false,
+  settings: { cartRecovery: { enabled: true, delayMinutes: 60, secondReminder: true }, broadcasts: { enabled: false }, frequencyCap: { max: 1, perDays: 3 } },
+  recovery: { ready: ready as never, counts: { watching: 0, reminded: 0, recovered: 0 }, recoveredRevenue: [], windowDays: 28, ...extras },
+  ratesAsOf: "2026-12-23",
+  currency: "INR",
+});
+
+
+const clean = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
+const zero = { windowDays: 30, abandoned: 0, reminded: 0, orderedAfterReminder: 0, orderedWithoutReminder: 0, excluded: {}, valueLeft: [] };
+const done = { lastAt: "2026-12-24T10:00:00Z", status: "delivered" as const, phoneMask: "•••1" };
+
+describe("round 5 views", () => {
+  it("a store that is not counting, with a total of 0, has the plain heading and no days label", () => {
+    const out = clean(renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...zero, notCounting: "no_store_connection" } }} remindersOn onRetry={() => {}} />));
+    expect(out).toContain("Where your checkouts went");
+    expect(out).not.toMatch(/Where your 0 /);
+    expect(out).not.toContain("last 30 days");
+    expect(out).toContain("Peakhour can't read this store's checkouts. Reconnect Shopify.");
+  });
+  it("counting with a real total keeps the number and the days label", () => {
+    const out = renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...zero, abandoned: 12, reminded: 3 } }} remindersOn onRetry={() => {}} />);
+    expect(out).toContain("Where your 12 checkouts went");
+    expect(out).toContain("last 30 days");
+  });
+  it("every notCounting code draws a line in the card, never a figure of zero", () => {
+    for (const c of ["stopped", "no_template", "no_whatsapp", "unknown", "template_not_approved", "no_store_name", "no_store_connection", "no_plan", "plan_unknown"] as const) {
+      const out = clean(renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...zero, notCounting: c } }} remindersOn onRetry={() => {}} />));
+      expect(out, c).toContain("data-not-counting");
+      expect(out, c).not.toMatch(/Where your 0/);
+    }
+  });
+  it("two-store: the consent step is not counted, the pill is med, Last seen is hidden, the note is neutral", () => {
+    const out = clean(renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: { seen: true, lastAt: "2026-12-20T10:00:00Z", cantTell: true }, test: done })} onRecheck={() => {}} />));
+    expect(out).toContain("All 3 done.");
+    expect(out).toContain("Can't tell for this store");
+    expect(out).not.toContain("Last seen");
+    expect(out).toMatch(/data-tone="med"[^>]*>Can't tell for this store/);
+    expect(out).not.toMatch(/data-cant-tell[^>]*destructive/);
+    expect(out).toContain("data-cant-tell");
+  });
+  it("a store that agreed shows Last seen and an ok pill; not seen is high", () => {
+    const seen = clean(renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: { seen: true, lastAt: "2026-12-20T10:00:00Z" }, test: done })} onRecheck={() => {}} />));
+    expect(seen).toContain("Last seen 2026-12-20T10:00:00Z");
+    expect(seen).toMatch(/data-tone="ok"[^>]*>Done/);
+    const todo = clean(renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: { seen: false, lastAt: null }, test: done })} onRecheck={() => {}} />));
+    expect(todo).toMatch(/data-tone="high"[^>]*>Not seen yet/);
+    const unknown = clean(renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: null, test: done })} onRecheck={() => {}} />));
+    expect(unknown).toMatch(/data-tone="med"[^>]*>Could not check/);
+  });
+  it("once the status holds THIS send, the sender does not add 'Sent at' beside the status line", async () => {
+    const { TestSender } = await import("./carts-ac-parts");
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: true, data: { sentAt: "2026-12-24T10:00:00Z", status: "sent" }, error: null };
+    const failed = clean(renderToStaticMarkup(<TestSender extras={{ test: { ...done, status: "failed" }, profilePhoneMask: "•••1" }} />));
+    expect(failed).not.toContain("Sent at");
+    // an OLDER test in the status is not this send: its own confirmation still shows
+    const older = clean(renderToStaticMarkup(<TestSender extras={{ test: { ...done, lastAt: "2026-12-23T10:00:00Z" }, profilePhoneMask: "•••1" }} />));
+    expect(older).toContain("Sent at");
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null };
+  });
+  it("KEY_UNREADABLE is shown as unreadable with Try again, like STORE_READ_FAILED", async () => {
+    const { DryRunCard } = await import("./carts-ac-parts");
+    for (const error of ["STORE_READ_FAILED", "KEY_UNREADABLE"] as const) {
+      dry.value = { isPending: false, isError: false, data: { checkouts: null, error }, refetch: vi.fn() };
+      const out = clean(renderToStaticMarkup(<DryRunCard />));
+      expect(out, error).toContain("Try again");
+      expect(out, error).not.toContain("No checkout was left");
+    }
+    dry.value = { isPending: true };
+  });
+  it("the dry run notice for no_store_connection is the shared sentence", async () => {
+    const { DryRunCard } = await import("./carts-ac-parts");
+    dry.value = { isPending: false, isError: false, data: { checkouts: [{ leftAt: "2026-12-24T09:00:00Z", totalMinor: 1000, currency: "INR", phoneMask: null, verdict: "remind_at", at: "2026-12-24T11:00:00Z", firstTime: null }], blocker: "no_store_connection" }, refetch: vi.fn() };
+    const out = clean(renderToStaticMarkup(<DryRunCard />));
+    expect(out).toContain("Peakhour can't read this store's checkouts. Reconnect Shopify.");
+    expect(out).not.toMatch(/first.time/i);
+    dry.value = { isPending: true };
+  });
+});
+
+describe("the Settings time-zone line", () => {
+  it("says cart reminders follow the shopper's local time (api#2768)", () => {
+    const f = readFileSync("src/app/(site)/dashboard/settings/_components/general-form.tsx", "utf8");
+    expect(f).toContain("Posts, reports and quiet hours follow this time. Cart reminders follow the shopper&apos;s local time.");
+  });
+});

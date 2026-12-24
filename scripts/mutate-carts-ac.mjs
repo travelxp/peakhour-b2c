@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { execPath } from "node:process";
 
 const TARGET = "src/lib/carts-ac.ts";
-const SPECS = ["src/lib/carts-ac.test.ts", "src/components/commerce/carts-ac.test.tsx"];
+const SPECS = ["src/lib/carts-ac.test.ts", "src/components/commerce/carts-ac.test.tsx", "src/lib/carts-ac-round5.test.ts", "src/components/commerce/carts-ac-round5.test.tsx"];
 const VITEST = "node_modules/vitest/vitest.mjs";
 
 const MUTANTS = [
@@ -52,6 +52,13 @@ const MUTANTS = [
   { name: "unknown test outcome says nothing was sent", anchor: "\n  return { text: TEST_UNKNOWN_LINE, profileLink: false };\n}", mutated: '\n  return { text: "Nothing was sent.", profileLink: false };\n}' },
   { name: "cart button pointed at while hidden", anchor: "b.whatsappReady === true && !b.hiddenReason", mutated: "b.whatsappReady === true" },
   { name: "cart button pointed at while WhatsApp not ready", anchor: "b.whatsappReady === true && !b.hiddenReason", mutated: "!b.hiddenReason" },
+  // round 5 (2026-12-24)
+  { name: "two-store consent step counted again", anchor: "if (consent && !r.shopifyOptIn?.cantTell) steps.push(", mutated: "if (consent) steps.push(" },
+  { name: "pill tone ignores unknown", anchor: 'return s === "done" ? "ok" : s === "unknown" ? "med" : "high"; };', mutated: 'return s === "done" ? "ok" : "high"; };' },
+  { name: "two-store note drawn red", anchor: "export const consentNoteIsNeutral = (t: string): boolean => t === CANT_TELL_LINE;", mutated: "export const consentNoteIsNeutral = (t: string): boolean => false;" },
+  { name: "no_store_connection notCounting falls to the generic line", anchor: '  if (n === "no_store_connection") return NO_STORE_CONNECTION_LINE;\n', mutated: "" },
+  { name: "no_store_connection blocker falls to the generic line", anchor: '  if (b === "no_store_connection") return NO_STORE_CONNECTION_LINE;\n', mutated: "" },
+  { name: "first-time label drawn for a null firstTime", anchor: 'why: c.firstTime ? "first-time shopper, no WhatsApp consent"', mutated: 'why: c.firstTime !== false ? "first-time shopper, no WhatsApp consent"' },
 ];
 
 const original = readFileSync(TARGET, "utf8");
