@@ -208,7 +208,7 @@ export function FunnelTiles({ funnel, remindersOn, compare, formatNumber }: { fu
   }
   // ★ a funnel that is not counting (stopped, WhatsApp or the template missing, no plan) is not "nobody abandoned a checkout": the zeros are not drawn as figures
   if (funnel.notCounting && funnel.abandoned === 0) {
-    const na = notCountingWords(funnel.notCounting).replace(/^Not counting: /, "Not counting yet: ");
+    const na = funnel.notCounting === "off" ? "Counts start when reminders are on" : notCountingWords(funnel.notCounting).replace(/^Not counting: /, "Not counting yet: ");
     return (
       <>
         <Tile label="Checkouts left" na={na} />

@@ -348,6 +348,20 @@ describe("review 2026-12-24 round 4 (views)", () => {
     expect(html).toContain("ordered T2026-12-24T10:00:00Z");
     expect(html).not.toMatch(/later|within a minute/i);
   });
+  it("funnel notCounting off: the tiles and card say counts start when reminders are on, and show no zeros; earlier counts stay", async () => {
+    const { FunnelCard, FunnelTiles } = await import("./carts-ac-parts");
+    const zero = { windowDays: 30, abandoned: 0, reminded: 0, orderedAfterReminder: 0, orderedWithoutReminder: 0, excluded: {}, valueLeft: [], notCounting: "off" };
+    const tiles = clean2(renderToStaticMarkup(<FunnelTiles funnel={zero} remindersOn compare={false} formatNumber={String} />));
+    expect(tiles).toContain("Counts start when reminders are on");
+    expect(tiles).not.toContain("Not counting");
+    const card = clean2(renderToStaticMarkup(<FunnelCard extras={{ funnel: zero }} remindersOn onRetry={() => {}} />));
+    expect(card).toContain("Counts start when reminders are on.");
+    expect(card).not.toContain("something is stopping");
+    const earlier = { ...zero, abandoned: 10, reminded: 4 };
+    const kept = clean2(renderToStaticMarkup(<FunnelCard extras={{ funnel: earlier }} remindersOn onRetry={() => {}} />));
+    expect(kept).toContain("Counts start when reminders are on.");
+    expect(kept).toContain("Reminded");
+  });
   it("a confirmed send (200, status sent) never shows could-not-confirm", async () => {
     const { TestSender } = await import("./carts-ac-parts");
     send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: true, data: { sentAt: "2026-12-24T10:00:00Z", status: "sent" }, error: null };

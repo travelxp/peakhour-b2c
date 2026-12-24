@@ -20,7 +20,7 @@ export interface Funnel {
   /** The same-length window before (for the tiles' change). Absent or null: no change figure is drawn. */
   prior?: Omit<Funnel, "prior" | "windowDays"> | null;
   /** AC-TEST: why counting has not started ("stopped" or a blocker code); null or absent = counting. */
-  notCounting?: "stopped" | DryRunBlocker | null;
+  notCounting?: "stopped" | "off" | DryRunBlocker | null;
 }
 
 /** "no_access": Shopify refuses Peakhour customer data at all (protected-customer-data approval or scope), a wider block than "refused" (coordinator 2026-12-23). */
@@ -257,9 +257,26 @@ export function dryRunBlockerWords(b: DryRunBlocker | undefined): string {
   return why ? `Reminders can't go yet: ${why}, so nothing will be sent.` : "Something is stopping reminders, so nothing will be sent.";
 }
 
+export const COUNTS_START_LINE = "Counts start when reminders are on.";
+
+// -- polling a test send ---------------------------------------------------------------------------------------------------------
+export const TEST_POLL_EVERY_MS = 5_000;
+export const TEST_POLL_FOR_MS = 120_000;
+/** ★ Is this status the NEW test? An older one (before this send) is never taken for it. */
+export function isThisTest(test: CartTestStatus | null | undefined, sentAt: string): boolean {
+  return !!test && Date.parse(test.lastAt) >= Date.parse(sentAt) - 1000;
+}
+/** What the poll does next after a send the POST confirmed: refetch the status every 5 s while the new test is still "sent" or not found yet, for at most 2 minutes, only while the page is visible. */
+export function testPollNext(a: { test: CartTestStatus | null | undefined; sentAt: string; startedAt: number; now: number; hidden: boolean }): "stop" | "wait" | "refetch" {
+  if (a.now - a.startedAt >= TEST_POLL_FOR_MS) return "stop";
+  if (isThisTest(a.test, a.sentAt) && a.test!.status !== "sent") return "stop";
+  return a.hidden ? "wait" : "refetch";
+}
+
 /** The funnel's `notCounting`: why counting has not started, so a funnel of zeros is not read as "nobody abandoned a checkout". "" when counting. */
 export function notCountingWords(n: Funnel["notCounting"]): string {
   if (!n) return "";
+  if (n === "off") return COUNTS_START_LINE;
   if (n === "stopped") return "Not counting: sending is stopped, so new checkouts are not being counted.";
   if (BLOCKER_UNREAD.has(n)) return "Not counting: we could not check, try again.";
   const w: Record<string, string> = { no_template: "The reminder message is not approved yet.", template_not_approved: "The reminder message is not approved yet.", no_whatsapp: "WhatsApp is not connected.", no_store_name: "Add your business name.", no_plan: "There is no active plan." };

@@ -406,7 +406,7 @@ describe("funnel.notCounting and the recorded failed test", () => {
   });
 });
 
-import { consentNotes, CANT_TELL_LINE, consentPillWords } from "@/lib/carts-ac";
+import { consentNotes, CANT_TELL_LINE, consentPillWords, isThisTest, testPollNext as pollNext, TEST_POLL_FOR_MS, COUNTS_START_LINE } from "@/lib/carts-ac";
 describe("review 2026-12-24 round 4", () => {
   it("too_old is labelled Too late to remind, never about reminders being off", () => {
     const row = FUNNEL_ORDER.find((r) => r.key === "too_old");
@@ -422,5 +422,30 @@ describe("review 2026-12-24 round 4", () => {
     expect(consentNotes({ shopifyConsentField: "no_access" })).toHaveLength(1);
     expect(consentNotes({ shopifyConsentField: "refused", shopifyOptIn: { seen: true, lastAt: null, cantTell: true } })).toHaveLength(2);
     for (const f of ["ok", "unknown", null, undefined] as const) expect(consentNotes({ shopifyConsentField: f })).toEqual([]);
+  });
+});
+
+describe("funnel notCounting off, and polling a test send", () => {
+  it("off says counts start when reminders are on", () => {
+    expect(notCountingWords("off")).toBe(COUNTS_START_LINE);
+    expect(COUNTS_START_LINE).toBe("Counts start when reminders are on.");
+  });
+  const t = (lastAt: string, status: "sent" | "delivered" | "read" | "failed") => ({ lastAt, status, phoneMask: "•••1" });
+  const sentAt = "2026-12-24T10:00:00.000Z";
+  it("an older test is never taken for the new one", () => {
+    expect(isThisTest(t("2026-12-24T09:00:00.000Z", "delivered"), sentAt)).toBe(false);
+    expect(isThisTest(t(sentAt, "sent"), sentAt)).toBe(true);
+    expect(isThisTest(null, sentAt)).toBe(false);
+    expect(isThisTest(undefined, sentAt)).toBe(false);
+  });
+  it("polls while the new test is sent or not found, stops once it settles or after 2 minutes, waits while hidden", () => {
+    const base = { sentAt, startedAt: 0, now: 10_000, hidden: false };
+    expect(pollNext({ ...base, test: undefined })).toBe("refetch");
+    expect(pollNext({ ...base, test: t("2026-12-24T09:00:00.000Z", "delivered") })).toBe("refetch");
+    expect(pollNext({ ...base, test: t(sentAt, "sent") })).toBe("refetch");
+    expect(pollNext({ ...base, test: t(sentAt, "delivered") })).toBe("stop");
+    expect(pollNext({ ...base, test: t(sentAt, "failed") })).toBe("stop");
+    expect(pollNext({ ...base, test: t(sentAt, "sent"), hidden: true })).toBe("wait");
+    expect(pollNext({ ...base, test: t(sentAt, "sent"), now: TEST_POLL_FOR_MS })).toBe("stop");
   });
 });

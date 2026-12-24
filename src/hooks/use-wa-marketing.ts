@@ -4,7 +4,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import type { DryRun } from "@/lib/carts-ac";
+import { TEST_POLL_EVERY_MS, testPollNext, type DryRun } from "@/lib/carts-ac";
 import type { Audience, Broadcast, CartOptions, CartPage, CartPreview, Preview, WaOverview, WaSettings, WaTemplate } from "@/lib/wa-marketing";
 
 /**
@@ -178,12 +178,34 @@ export function useCartDryRun(active: boolean) {
 }
 
 /** AC-TEST: sends the approved cart message to the signed-in person's own phone (the api reads it from their profile; no number is sent from here). Asks nothing first. */
+let stopTestPoll: (() => void) | null = null;
+/** After a confirmed send: refetch the cart status on a timer until the new test leaves "sent" (Delivered, Read or Failed) or 2 minutes pass. One poll at a time; a newer send replaces it. */
+export function pollCartTest(qc: QueryClient, sentAt: string, now: () => number = Date.now, isHidden: () => boolean = () => typeof document !== "undefined" && document.hidden): () => void {
+  stopTestPoll?.();
+  const startedAt = now();
+  const timer = setInterval(() => {
+    const test = qc.getQueriesData<WaOverview>({ queryKey: [WA_KEY, "overview"] }).map(([, d]) => d?.recovery?.test).find((t) => t !== undefined);
+    const next = testPollNext({ test, sentAt, startedAt, now: now(), hidden: isHidden() });
+    if (next === "stop") stop();
+    else if (next === "refetch") void qc.invalidateQueries({ queryKey: [WA_KEY, "overview"] });
+  }, TEST_POLL_EVERY_MS);
+  const stop = () => {
+    clearInterval(timer);
+    if (stopTestPoll === stop) stopTestPoll = null;
+  };
+  stopTestPoll = stop;
+  return stop;
+}
+
 export function useSendCartTest() {
   const qc = useQueryClient();
   const { store } = useScope();
   return useMutation({
     mutationFn: () => api.post<{ sentAt: string; status: "sent" | "failed" }>(store.path(`${BASE}/carts/test`)),
     // the status carries the last test: refetch it so "Sent at ... to •••" and step 4 follow
+    onSuccess: (r) => {
+      if (r.status === "sent") pollCartTest(qc, r.sentAt);
+    },
     // onSettled, not onSuccess: a SEND_FAILED answer is an error, but the api records the failed test, and the status must show it
     onSettled: () => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview"] }),
   });
