@@ -14,7 +14,7 @@ import { DryRunCard, TestSender, lastTestWords } from "@/components/commerce/car
 import { CartMessagePreview } from "@/components/commerce/carts-list";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
-import { STEP3_PATH, STEP3_REGION_NOTE, STEP3_MISSING_TITLE, STEP3_MISSING, STEP3_FOOTER, STEP3_TEST, testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
+import { STEP3_ON_TITLE, STEP3_ON_PATH, STEP3_ON_NOTE, STEP3_PATH_TITLE, testUnread, buttonPointable, STEP3_PATH, STEP3_REGION_NOTE, STEP3_MISSING_TITLE, STEP3_MISSING, STEP3_FOOTER, STEP3_TEST, testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
 import type { WaOverview } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -40,9 +40,23 @@ function SetupBody() {
   return <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={() => void q.refetch()} rechecking={q.isFetching} />;
 }
 
+/** One click path as chips. */
+function PathChips({ path, label }: { path: string[]; label: string }) {
+  return (
+    <ol className="my-1.5 flex list-none flex-wrap items-center gap-1 p-0 text-[0.8125rem]" aria-label={label}>
+      {path.map((p, i) => (
+        <li key={`${i}-${p}`} className="flex items-center gap-1">
+          {i > 0 && <span aria-hidden className="text-muted-foreground">›</span>}
+          <span className="rounded-md bg-muted px-1.5 py-0.5">{p}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: WaOverview; checkedAt?: number; onRecheck: () => void; rechecking?: boolean }) {
   const r = data.recovery;
-  const steps = setupSteps({ ready: r.ready, shopifyOptIn: r.shopifyOptIn, test: r.test });
+  const steps = setupSteps({ ready: r.ready, shopifyOptIn: r.shopifyOptIn, test: r.test, failed: r.failed });
   const sum = setupSummary(steps);
   const links = shopifyLinks(r.shopHandle);
   const { formatDateTime, formatRelativeTime } = useLocale();
@@ -74,14 +88,11 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
               body={'Shopify shows a "Send me offers on WhatsApp" box at checkout only when you turn it on. Peakhour can\'t change or read this setting, so we mark this step done when the first shopper agrees.'}
               right={<StatusPill tone={r.shopifyOptIn === null ? "med" : r.shopifyOptIn.seen ? "ok" : "high"}>{CONSENT_STEP_WORDS[consentStepState(r.shopifyOptIn) ?? "todo"]}</StatusPill>}
             >
-              <ol className="my-2 flex list-none flex-wrap items-center gap-1 p-0 text-[0.8125rem]" aria-label="Where to find it in Shopify">
-                {STEP3_PATH.map((p, i) => (
-                  <li key={p} className="flex items-center gap-1">
-                    {i > 0 && <span aria-hidden className="text-muted-foreground">›</span>}
-                    <span className="rounded-md bg-muted px-1.5 py-0.5">{p}</span>
-                  </li>
-                ))}
-              </ol>
+              <p className="mt-2 text-sm font-semibold">{STEP3_ON_TITLE}</p>
+              <PathChips path={STEP3_ON_PATH} label="Where to turn it on in Shopify" />
+              <p className="mb-1 text-micro text-muted-foreground">{STEP3_ON_NOTE}</p>
+              <p className="mt-2 text-sm font-semibold">{STEP3_PATH_TITLE}</p>
+              <PathChips path={STEP3_PATH} label="Where to choose your countries in Shopify" />
               <p className="mb-1 text-micro text-muted-foreground">{STEP3_REGION_NOTE}</p>
               {links ? <a className="text-sm underline" href={links.checkout} target="_blank" rel="noreferrer">Open checkout settings in Shopify ↗</a> : null}
               <details className="mt-2 text-sm">
@@ -100,8 +111,9 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
               n={stepNumber(steps, "test") ?? 4}
               state={stateOf("test")}
               title="Send yourself a test"
-              body={r.test ? lastTestWords(r.test, formatDateTime) : "Sends the reminder to the number in your own profile, so a test can never message a shopper."}
+              body={testUnread(r) ? "Couldn't check the last test." : r.test ? lastTestWords(r.test, formatDateTime) : "Sends the reminder to the number in your own profile, so a test can never message a shopper."}
             >
+              {testUnread(r) && <p role="alert" className="text-sm text-destructive" data-test-unread>Couldn&apos;t check the last test. <button type="button" className="underline" onClick={onRecheck}>Try again</button></p>}
               <div className="mt-2"><TestSender extras={r} label={r.test ? "Send again" : "Send a test to my number"} /></div>
             </Row>
           )}
@@ -111,7 +123,7 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
         <h2 className="font-display text-[0.9375rem] font-semibold">Who can get a reminder</h2>
         <ul className="m-0 grid list-none gap-2 p-0 text-sm">
           <li className="flex gap-2.5"><b className="w-4 flex-none text-center text-success-on-tint" aria-label="Yes">✓</b><span>Shoppers who ticked WhatsApp at an earlier checkout and placed that order. Shopify keeps their choice, and Peakhour reads it.</span></li>
-          <li className="flex gap-2.5"><b className="w-4 flex-none text-center text-success-on-tint" aria-label="Yes">✓</b><span>Shoppers who tapped &ldquo;Get my cart on WhatsApp&rdquo; in your store, if you turn that button on. <Link className="underline" href="/dashboard/commerce/carts/button">Set it up</Link></span></li>
+          {buttonPointable(r.cartButton) && <li className="flex gap-2.5"><b className="w-4 flex-none text-center text-success-on-tint" aria-label="Yes">✓</b><span>Shoppers who tapped &ldquo;Get my cart on WhatsApp&rdquo; in your store, if you turn that button on. <Link className="underline" href="/dashboard/commerce/carts/button">Set it up</Link></span></li>}
           <li className="flex gap-2.5"><b className="w-4 flex-none text-center text-success-on-tint" aria-label="Yes">✓</b><span>Shoppers who messaged you START on WhatsApp.</span></li>
           <li className="flex gap-2.5"><b className="w-4 flex-none text-center text-destructive-on-tint" aria-label="No">✕</b><span>First-time shoppers who leave before paying. Shopify saves the WhatsApp box only when the shopper pays, and WhatsApp does not allow a reminder without consent. Shopify&apos;s own abandoned checkout email can still reach them: Shopify admin › Marketing › Automations.</span></li>
         </ul>

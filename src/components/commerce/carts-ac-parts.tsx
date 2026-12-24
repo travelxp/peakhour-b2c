@@ -10,7 +10,7 @@ import { rateOf } from "@/lib/commerce-console";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
-import { couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { buttonPointable, dryRunNotice, TEST_FAILED_LINE, TEST_UNKNOWN_LINE, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -58,8 +58,12 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
             <p className="text-micro text-muted-foreground">
               {noConsent > 0 && (
                 <>
-                  Most &ldquo;No WhatsApp consent&rdquo; checkouts are first-time shoppers: Shopify saves the WhatsApp box only when a shopper pays. The{" "}
-                  <Link className="underline" href="/dashboard/commerce/carts/button">Get my cart on WhatsApp button</Link> reaches them before checkout.{" "}
+                  Most &ldquo;No WhatsApp consent&rdquo; checkouts are first-time shoppers: Shopify saves the WhatsApp box only when a shopper pays.{" "}
+                  {buttonPointable(extras.cartButton) && (
+                    <>
+                      The <Link className="underline" href="/dashboard/commerce/carts/button">Get my cart on WhatsApp button</Link> reaches them before checkout.{" "}
+                    </>
+                  )}
                 </>
               )}
               {left && `${left} is still in carts that got no reminder.`}
@@ -78,7 +82,9 @@ export function TestSender({ extras, label = "Send a test to my number" }: { ext
   const { formatDateTime } = useLocale();
   // absent = an older api with no test route: no button
   if (extras.test === undefined && extras.profilePhoneMask === undefined) return null;
-  const err = send.error instanceof ApiError ? testErrorWords(send.error.code) : send.isError ? testErrorWords(undefined) : null;
+  // ★ a 200 whose test is "failed" is not a success; a 5xx or a lost connection with no known code is "outcome unknown", never "nothing was sent"
+  const failedAnswer = send.isSuccess && send.data.status === "failed";
+  const err = send.error instanceof ApiError ? testErrorWords(send.error.code, send.error.status) : send.isError ? testErrorWords(undefined) : failedAnswer ? { text: TEST_FAILED_LINE, profileLink: false } : null;
   const mask = extras.profilePhoneMask ?? extras.test?.phoneMask ?? null;
   return (
     <div className="flex flex-col gap-1" data-test-sender>
@@ -86,7 +92,7 @@ export function TestSender({ extras, label = "Send a test to my number" }: { ext
         <Button type="button" variant="outline" disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : label}</Button>
         <span className="text-micro text-muted-foreground">{testFeeLine()}</span>
       </div>
-      {send.isSuccess && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
+      {send.isSuccess && !failedAnswer && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
       {err && (
         <p role="alert" className="text-sm text-destructive">
           {err.text} {err.profileLink && <Link className="underline" href={TEST_PROFILE_HREF}>Open profile settings</Link>}
@@ -106,6 +112,7 @@ export function DryRunCard() {
   const q = useCartDryRun(true);
   const { formatNumber, formatDateTime, formatDate } = useLocale();
   const [all, setAll] = useState(false);
+  const notice = q.data && q.data.checkouts ? dryRunNotice(q.data) : "";
   // ★ an older api has no dry-run route: a 404 / NOT_FOUND is "absent", the card is not drawn (an error nobody could clear is worse than nothing)
   if (q.isError && isAbsentRead(q.error as { status?: number; code?: string; message?: string } | null)) return null;
   return (
@@ -121,7 +128,10 @@ export function DryRunCard() {
       ) : q.data.checkouts.length === 0 ? (
         <p className="text-sm text-muted-foreground">No checkout was left recently.</p>
       ) : (
-        <DryRunTable rows={q.data.checkouts} all={all} onAll={() => setAll(true)} formatNumber={formatNumber} fmt={formatDateTime} fmtDate={(iso) => formatDate(iso, { day: "numeric", month: "short" })} />
+        <>
+          {notice && <p className="text-sm font-medium" role="status" data-dry-run-notice>{notice}</p>}
+          <DryRunTable sending={!notice} rows={q.data.checkouts} all={all} onAll={() => setAll(true)} formatNumber={formatNumber} fmt={formatDateTime} fmtDate={(iso) => formatDate(iso, { day: "numeric", month: "short" })} />
+        </>
       )}
     </section>
   );
@@ -130,7 +140,7 @@ export function DryRunCard() {
 const FIRST = 6;
 
 /** A table on a wide screen, one stacked block per checkout on a phone (the prototype's `.stack`). */
-export function DryRunTable({ rows, all, onAll, formatNumber, fmt, fmtDate }: { rows: DryRunCheckout[]; all: boolean; onAll: () => void; formatNumber: (n: number, o?: Intl.NumberFormatOptions) => string; fmt: (iso: string) => string; fmtDate?: (iso: string) => string }) {
+export function DryRunTable({ sending = true, rows, all, onAll, formatNumber, fmt, fmtDate }: { sending?: boolean; rows: DryRunCheckout[]; all: boolean; onAll: () => void; formatNumber: (n: number, o?: Intl.NumberFormatOptions) => string; fmt: (iso: string) => string; fmtDate?: (iso: string) => string }) {
   const shown = all ? rows : rows.slice(0, FIRST);
   return (
     <>
@@ -146,7 +156,7 @@ export function DryRunTable({ rows, all, onAll, formatNumber, fmt, fmtDate }: { 
         </thead>
         <tbody>
           {shown.map((c, i) => {
-            const w = dryRunWords(c, fmt, fmtDate);
+            const w = dryRunWords(c, fmt, fmtDate, sending);
             return (
               <tr key={`${c.leftAt}-${i}`} className="border-b last:border-0 max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:py-2">
                 <td className="py-1.5 pr-3 max-sm:py-0">{fmt(c.leftAt)}</td>

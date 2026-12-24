@@ -40,9 +40,12 @@ export interface DryRunCheckout {
   verdict: DryVerdict;
   at: string | null;
   firstTime: boolean | null;
+  /** A first reminder already went for this checkout (so a not_due row means the second is not due). Absent on an older api. */
+  reminded?: boolean;
 }
 
-export type DryRun = { checkouts: DryRunCheckout[] } | { checkouts: null; error: "STORE_READ_FAILED" };
+/** `remindersOn` / `stopped` are the run's own switches (api build/ac-test): with either, a green "Remind at" must not promise a send. Absent on an older api = taken as sending. */
+export type DryRun = { checkouts: DryRunCheckout[]; remindersOn?: boolean; stopped?: boolean } | { checkouts: null; error: "STORE_READ_FAILED" };
 
 export interface CartButtonStatus {
   /** null = the settings could not be read: never drawn as off (contract round 2, 2026-12-23). */
@@ -50,7 +53,7 @@ export interface CartButtonStatus {
   /** null = the WhatsApp connection could not be read: "Couldn't check WhatsApp" with Try again, never "not ready". */
   whatsappReady: boolean | null;
   /** "quiet_number": the number is set to inbox-only, so the api hides the button on the store. Absent = null. */
-  hiddenReason?: "quiet_number" | null;
+  hiddenReason?: "quiet_number" | "assistant_paused" | null;
   /** The storefront embed called the proxy in the last 7 days; null = unknown. */
   embedSeen: boolean | null;
   counts: { saved: number; ordered: number; newContacts: number; windowDays: number; alreadyOptedIn?: number } | null;
@@ -67,6 +70,8 @@ export interface CartStatusExtras {
   /** The connected WhatsApp number as it is shown, or null. */
   whatsappNumber?: string | null;
   cartButton?: CartButtonStatus;
+  /** Parts of the status the api could not read (e.g. `{ test: true }`): the part is then "could not check", never "none yet". Absent = nothing failed. */
+  failed?: { test?: boolean } | null;
 }
 
 // -- the funnel ("Where your N checkouts went") -------------------------------------------------------------------------------------
@@ -111,7 +116,10 @@ export interface SetupStep {
   state: StepState;
 }
 
-type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"]; test?: CartStatusExtras["test"] };
+type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"]; test?: CartStatusExtras["test"]; failed?: CartStatusExtras["failed"] };
+
+/** ★ `test: null` with `failed.test` is "could not check", not "no test yet" (Shopify app review 2026-12-24). */
+export const testUnread = (r: { test?: CartStatusExtras["test"]; failed?: CartStatusExtras["failed"] }): boolean => r.test === null && !!r.failed?.test;
 
 /** Step 3 is done when Shopify's consent has been seen; "Not seen yet" when false; "Could not check" when the read failed. ★ A null read is never "done" and never "not seen". */
 export function consentStepState(o: CartStatusExtras["shopifyOptIn"]): StepState | null {
@@ -130,7 +138,7 @@ export function setupSteps(r: StepInput): SetupStep[] {
   ];
   const consent = consentStepState(r.shopifyOptIn);
   if (consent) steps.push({ key: "consent", title: "Ask shoppers for WhatsApp consent at checkout", state: consent });
-  if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: r.test && r.test.status !== "failed" ? "done" : "todo" });
+  if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: testUnread(r) ? "unknown" : r.test && r.test.status !== "failed" ? "done" : "todo" });
   return steps;
 }
 
@@ -172,8 +180,14 @@ export function shopifyLinks(handle: string | null | undefined): { checkout: str
 export const TEST_PROFILE_HREF = "/dashboard/settings";
 
 /** What a failed test says, from the api's code. NO_PROFILE_PHONE is the one with a link (to the profile settings page). */
-export function testErrorWords(code: string | undefined): { text: string; profileLink: boolean } {
+export function testErrorWords(code: string | undefined, status?: number): { text: string; profileLink: boolean } {
   switch (code) {
+    case "OWNER_ONLY":
+      return { text: "Only the store owner can send a test.", profileLink: false };
+    case "FORBIDDEN":
+      return { text: "Viewers can't send a test message.", profileLink: false };
+    case "RATE_LIMITED":
+      return { text: "You've sent 5 tests in the last day, which is the limit. Try again tomorrow. Nothing was sent.", profileLink: false };
     case "NO_PROFILE_PHONE":
       return { text: "Your profile has no phone number, so there is nowhere to send the test. Add it in your profile settings.", profileLink: true };
     case "NOT_READY":
@@ -181,11 +195,16 @@ export function testErrorWords(code: string | undefined): { text: string; profil
     case "STOPPED":
       return { text: "Your emergency stop is on, so nothing is sent. Turn it off in Autopilot first.", profileLink: false };
     case "SEND_FAILED":
-      return { text: "WhatsApp couldn't deliver the test. Nothing was charged. Try again.", profileLink: false };
+      return { text: "WhatsApp did not accept the test message. Try again in a moment.", profileLink: false };
     default:
-      return { text: "We could not send the test. Nothing was charged. Try again.", profileLink: false };
+      // ★ a 5xx or a lost connection with no code we know: the message may have gone, so never "nothing was sent" (review 2026-12-24)
+      void status;
+      return { text: TEST_UNKNOWN_LINE, profileLink: false };
   }
 }
+
+export const TEST_UNKNOWN_LINE = "We could not confirm whether the test was sent. Check your phone before you try again.";
+export const TEST_FAILED_LINE = "WhatsApp couldn't deliver the test. Try again in a moment.";
 
 export const TEST_STATUS_WORDS: Record<CartTestStatus["status"], string> = { sent: "Sent", delivered: "Delivered", read: "Delivered and read", failed: "WhatsApp couldn't deliver it" };
 
@@ -209,11 +228,19 @@ export function laterWords(fromIso: string, toIso: string): string {
 }
 
 /** `fmtDate` is the business-zone date ("2 Dec"); `leftAt` dates the "ordered N minutes later" line (coordinator 2026-12-23: `at` = completedAt for ordered, when the STOP was recorded for opted_out). */
-export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTime"> & { leftAt?: string }, fmt: (iso: string) => string, fmtDate: (iso: string) => string = fmt): { what: string; why: string } {
+/** The note above the dry run when nothing would really go: the emergency stop first (it wins over everything), then reminders off. "" when sending. */
+export function dryRunNotice(r: { remindersOn?: boolean; stopped?: boolean }): string {
+  if (r.stopped) return "Sending is stopped (the emergency stop is on), so nothing will be sent.";
+  if (r.remindersOn === false) return "Reminders are off, so nothing will be sent.";
+  return "";
+}
+
+/** `sending` false (reminders off or the emergency stop on): a "Remind at" is only what WOULD happen, so it never reads as a promise. */
+export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTime"> & { leftAt?: string; reminded?: boolean }, fmt: (iso: string) => string, fmtDate: (iso: string) => string = fmt, sending = true): { what: string; why: string } {
   const when = c.at ? fmt(c.at) : "";
   switch (c.verdict) {
     case "remind_at":
-      return { what: when ? `Remind at ${when}` : "Will be reminded", why: c.firstTime === false ? "agreed at an earlier checkout" : "" };
+      return { what: when ? `${sending ? "Remind at" : "Would remind at"} ${when}` : sending ? "Will be reminded" : "Would be reminded", why: c.firstTime === false ? "agreed at an earlier checkout" : "" };
     case "no_consent":
       return { what: "No reminder", why: c.firstTime ? "first-time shopper, no WhatsApp consent" : "no WhatsApp consent" };
     case "no_phone":
@@ -229,7 +256,7 @@ export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTim
     case "too_old":
       return { what: "No reminder", why: "left too long ago" };
     case "not_due":
-      return { what: "Not due yet", why: when ? `first reminder at ${when}` : "" };
+      return c.reminded ? { what: "Already reminded", why: "" } : { what: "Not due yet", why: when ? `first reminder at ${when}` : "" };
     case "consent_read_failed":
       return { what: "Could not check", why: "couldn't check WhatsApp consent" };
     case "off":
@@ -279,9 +306,13 @@ export function setupRowWords(steps: SetupStep[]): string {
 
 /** The button row in Reminder settings. */
 export const QUIET_NUMBER_LINE = "Your WhatsApp number is set to inbox-only, so the button is hidden.";
+export const ASSISTANT_PAUSED_LINE = "Your assistant is paused, so the button is hidden.";
 
 /** The line for a button the api hides on the store; "" otherwise (absent is null). */
-export const buttonHiddenWords = (b: Partial<CartButtonStatus>): string => (b.hiddenReason === "quiet_number" ? QUIET_NUMBER_LINE : "");
+export const buttonHiddenWords = (b: Partial<CartButtonStatus>): string => (b.hiddenReason === "quiet_number" ? QUIET_NUMBER_LINE : b.hiddenReason === "assistant_paused" ? ASSISTANT_PAUSED_LINE : "");
+
+/** ★ A line may point a shopper-reach gap at the cart button only when the button can work: WhatsApp read as ready and the api is not hiding it (review 2026-12-24). Absent or unread = do not point. */
+export const buttonPointable = (b: Partial<CartButtonStatus> | undefined): boolean => !!b && b.whatsappReady === true && !b.hiddenReason;
 
 /** ★ three states: a failed read is "unread", never "not_ready". */
 export const buttonWhatsappState = (b: Pick<CartButtonStatus, "whatsappReady">): "ready" | "not_ready" | "unread" => (b.whatsappReady === null ? "unread" : b.whatsappReady ? "ready" : "not_ready");
@@ -335,9 +366,13 @@ export function stepNumber(steps: SetupStep[], key: StepKey): number | null {
 // -- Step 3 wording (owner/coordinator 2026-12-24) ----------------------------------------------------------------------------------
 // ★ A merchant followed the old step and still saw only "Email me with news and offers": it left out conditions Shopify documents. The same words are in
 // coord/CONTRACT.md "Step 3 wording" for the Shopify app. Never claim the box always appears (Shopify does not document exactly when); never a hard-coded country.
+// ★ Two paths, in this order (coordinator 2026-12-24): the first version left out turning WhatsApp on, so a new merchant never switched the box on.
+export const STEP3_ON_TITLE = "Turn on the WhatsApp box";
+export const STEP3_ON_PATH = ["Shopify admin", "Settings", "Checkout", "Marketing opt-in", "WhatsApp", "Checkout only", "Save"];
+export const STEP3_ON_NOTE = "Turn on the SMS checkout option too. Shopify needs both on before you can choose regions.";
+export const STEP3_PATH_TITLE = "Choose where it shows";
 export const STEP3_PATH = [
-  "Shopify admin", "Settings", "Checkout", "Marketing opt-in",
-  "Show WhatsApp instead of SMS checkbox based on region", "Edit the WhatsApp column", "Regions you choose", "Tick your countries", "Done", "Save",
+  "Marketing opt-in", "Show WhatsApp instead of SMS checkbox based on region", "Edit the WhatsApp column", "Regions you choose", "Tick your countries", "Done", "Save",
 ];
 export const STEP3_REGION_NOTE = "A region that is not in the WhatsApp column does not get the WhatsApp box.";
 export const STEP3_MISSING_TITLE = "The box still doesn't show at checkout?";

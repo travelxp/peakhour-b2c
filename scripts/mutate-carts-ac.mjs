@@ -30,6 +30,15 @@ const MUTANTS = [
   { name: "could-get-a-reminder drops the cart-button hold", anchor: " + (x.covered_by_cart_button ?? 0);", mutated: ";" },
   { name: "any 404 is absent", anchor: "e.status === 404 && e.code === \"NOT_FOUND\" && e.message === ROUTE_NOT_FOUND_MESSAGE", mutated: "e.status === 404" },
   { name: "whatsapp unread drawn as not ready", anchor: 'b.whatsappReady === null ? "unread"', mutated: 'false ? "unread"' },
+  { name: "step 3 drops Checkout only (turning WhatsApp on)", anchor: '"Marketing opt-in", "WhatsApp", "Checkout only", "Save"];', mutated: '"Marketing opt-in", "WhatsApp", "Save"];' },
+  { name: "dry run ignores the emergency stop", anchor: "if (r.stopped) return", mutated: "if (false) return" },
+  { name: "dry run ignores reminders off", anchor: "if (r.remindersOn === false) return", mutated: "if (false) return" },
+  { name: "Remind at promised while nothing will be sent", anchor: '${sending ? "Remind at" : "Would remind at"}', mutated: '${"Remind at"}' },
+  { name: "not_due already reminded read as not due", anchor: "return c.reminded ? {", mutated: "return false ? {" },
+  { name: "failed test read drawn as none yet", anchor: "r.test === null && !!r.failed?.test", mutated: "false" },
+  { name: "unknown test outcome says nothing was sent", anchor: "return { text: TEST_UNKNOWN_LINE, profileLink: false };", mutated: 'return { text: "Nothing was sent.", profileLink: false };' },
+  { name: "cart button pointed at while hidden", anchor: "b.whatsappReady === true && !b.hiddenReason", mutated: "b.whatsappReady === true" },
+  { name: "cart button pointed at while WhatsApp not ready", anchor: "b.whatsappReady === true && !b.hiddenReason", mutated: "!b.hiddenReason" },
 ];
 
 const original = readFileSync(TARGET, "utf8");

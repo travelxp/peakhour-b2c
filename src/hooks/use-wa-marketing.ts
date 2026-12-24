@@ -123,12 +123,19 @@ export function invalidateWa(qc: QueryClient) {
   return qc.invalidateQueries({ queryKey: [WA_KEY], predicate: (q) => !isDryRunKey(q.queryKey) });
 }
 
+/** After a settings save: the status and funnel refetch; the dry run only when the change can alter a verdict and only while its card is on screen (`refetchType: "active"`). */
+export function invalidateAfterSave(qc: QueryClient, patch: WaSettingsPatch) {
+  void invalidateWa(qc);
+  if (patch.cartRecovery || patch.frequencyCap) void qc.invalidateQueries({ queryKey: [WA_KEY, "cart-dry-run"], refetchType: "active" });
+}
+
 export function useSaveWaSettings() {
   const qc = useQueryClient();
   const { store } = useScope();
   return useMutation({
     mutationFn: (patch: WaSettingsPatch) => api.patch<{ settings: WaSettings }>(store.path(`${BASE}/settings`), patch),
-    onSuccess: () => void invalidateWa(qc),
+    // ★ the dry run is refetched (while its card is on screen) only when the saved change can alter a verdict: the reminder settings, the message limit. The button and broadcast groups cannot.
+    onSuccess: (_d, patch) => invalidateAfterSave(qc, patch),
   });
 }
 
@@ -162,7 +169,7 @@ export function useCancelBroadcast() {
 }
 
 /**
- * AC-TEST: the last 20 Shopify checkouts and what Peakhour would do with each. Read-only: nothing is written, nothing is sent. Not refetched on focus, and not refetched when settings are saved (it is a read of Shopify).
+ * AC-TEST: the last 20 Shopify checkouts and what Peakhour would do with each. Read-only: nothing is written, nothing is sent. Not refetched on focus. It is refetched when a saved reminder setting could change a verdict (`useSaveWaSettings`), and only while its card is on screen.
  * An api that has no such route answers the router's own "Route not found" 404: the card is then not drawn (`isAbsentRead`). Any other failure shows the error with Retry.
  */
 export function useCartDryRun(active: boolean) {
@@ -175,7 +182,7 @@ export function useSendCartTest() {
   const qc = useQueryClient();
   const { store } = useScope();
   return useMutation({
-    mutationFn: () => api.post<{ sentAt: string; status: "sent" }>(store.path(`${BASE}/carts/test`)),
+    mutationFn: () => api.post<{ sentAt: string; status: "sent" | "failed" }>(store.path(`${BASE}/carts/test`)),
     // the status carries the last test: refetch it so "Sent at ... to •••" and step 4 follow
     onSuccess: () => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview"] }),
   });

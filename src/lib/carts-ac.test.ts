@@ -258,3 +258,83 @@ describe("cart button: whatsappReady null and a quiet number", () => {
     expect(buttonRowWords({ ...base, whatsappReady: null }).text).toContain("Couldn't check WhatsApp");
   });
 });
+
+import { dryRunNotice, testErrorWords as tew, TEST_UNKNOWN_LINE, buttonPointable, testUnread, ASSISTANT_PAUSED_LINE, STEP3_ON_PATH, STEP3_PATH } from "@/lib/carts-ac";
+import { invalidateAfterSave } from "@/hooks/use-wa-marketing";
+
+describe("review 2026-12-24 (Shopify app review findings)", () => {
+  it("dry run notice: stopped wins, then reminders off; sending says nothing; absent fields say nothing", () => {
+    expect(dryRunNotice({ remindersOn: false })).toBe("Reminders are off, so nothing will be sent.");
+    expect(dryRunNotice({ remindersOn: true, stopped: true })).toContain("emergency stop");
+    expect(dryRunNotice({ remindersOn: true, stopped: false })).toBe("");
+    expect(dryRunNotice({})).toBe("");
+  });
+  it("a Remind at row is only 'Would remind at' when nothing will be sent", () => {
+    const row = { verdict: "remind_at" as const, at: "2026-12-24T10:00:00Z", firstTime: null };
+    expect(dryRunWords(row, (i) => i, (i) => i, true).what).toBe("Remind at 2026-12-24T10:00:00Z");
+    expect(dryRunWords(row, (i) => i, (i) => i, false).what).toBe("Would remind at 2026-12-24T10:00:00Z");
+  });
+  it("not_due with a reminder already sent reads Already reminded", () => {
+    expect(dryRunWords({ verdict: "not_due", at: null, firstTime: null, reminded: true }, (i) => i).what).toBe("Already reminded");
+    expect(dryRunWords({ verdict: "not_due", at: null, firstTime: null, reminded: false }, (i) => i).what).toBe("Not due yet");
+  });
+  it("test: null with failed.test is could-not-check, never none-yet", () => {
+    expect(testUnread({ test: null, failed: { test: true } })).toBe(true);
+    expect(testUnread({ test: null, failed: null })).toBe(false);
+    expect(testUnread({ test: null })).toBe(false);
+    expect(setupSteps({ ready: "ready", test: null, failed: { test: true } }).find((s) => s.key === "test")?.state).toBe("unknown");
+    expect(setupSteps({ ready: "ready", test: null }).find((s) => s.key === "test")?.state).toBe("todo");
+  });
+  it("test errors: OWNER_ONLY has its own sentence; an unknown code (a 5xx) is outcome-unknown and never says nothing was sent", () => {
+    expect(tew("OWNER_ONLY").text).toBe("Only the store owner can send a test.");
+    for (const c of [undefined, "INTERNAL", "WHATEVER"]) {
+      expect(tew(c, 503).text).toBe(TEST_UNKNOWN_LINE);
+      expect(tew(c, 503).text).not.toMatch(/nothing was (sent|charged)/i);
+    }
+  });
+  it("the cart button is pointed at only when WhatsApp is ready and the api is not hiding it", () => {
+    const b = { enabled: true, whatsappReady: true, embedSeen: null, counts: null };
+    expect(buttonPointable(b)).toBe(true);
+    expect(buttonPointable({ ...b, whatsappReady: false })).toBe(false);
+    expect(buttonPointable({ ...b, whatsappReady: null })).toBe(false);
+    expect(buttonPointable({ ...b, hiddenReason: "quiet_number" })).toBe(false);
+    expect(buttonPointable({ ...b, hiddenReason: "assistant_paused" })).toBe(false);
+    expect(buttonPointable(undefined)).toBe(false);
+  });
+  it("an assistant that is paused hides the button, in words", () => {
+    const b = { enabled: true, whatsappReady: false, embedSeen: null, counts: null, hiddenReason: "assistant_paused" as const };
+    expect(buttonHiddenWords(b)).toBe("Your assistant is paused, so the button is hidden.");
+    expect(ASSISTANT_PAUSED_LINE).toBe(buttonHiddenWords(b));
+    expect(buttonRowWords(b).text).toBe(ASSISTANT_PAUSED_LINE);
+  });
+  it("step 3: turning WhatsApp on (Checkout only) comes before choosing regions", () => {
+    expect(STEP3_ON_PATH).toContain("Checkout only");
+    expect(STEP3_ON_PATH.join(" › ")).toBe("Shopify admin › Settings › Checkout › Marketing opt-in › WhatsApp › Checkout only › Save");
+    expect(STEP3_PATH).toContain("Regions you choose");
+    expect(STEP3_PATH).not.toContain("Checkout only");
+  });
+  it("saving a reminder setting refetches the dry run while its card is on screen; a button or broadcast save does not; an inactive dry run is not fetched", async () => {
+    const mk = () => {
+      const qc = new QueryClient();
+      let fetches = 0;
+      qc.setQueryData(["wa-marketing", "cart-dry-run", "o", "b"], { checkouts: [] });
+      return { qc, count: () => fetches, watch: () => qc.getQueryCache().find({ queryKey: ["wa-marketing", "cart-dry-run", "o", "b"] }), bump: () => { fetches += 1; } };
+    };
+    const run = async (patch: Parameters<typeof invalidateAfterSave>[1], active: boolean) => {
+      const t = mk();
+      let n = 0;
+      const unsub = active ? new (await import("@tanstack/react-query")).QueryObserver(t.qc, { queryKey: ["wa-marketing", "cart-dry-run", "o", "b"], queryFn: async () => { n += 1; return { checkouts: [] }; }, staleTime: Infinity }).subscribe(() => {}) : () => {};
+      await new Promise((r) => setTimeout(r, 20));
+      const before = n;
+      invalidateAfterSave(t.qc, patch);
+      await new Promise((r) => setTimeout(r, 20));
+      unsub();
+      return n - before;
+    };
+    expect(await run({ cartRecovery: { enabled: true } }, true)).toBe(1);
+    expect(await run({ frequencyCap: { max: 2 } }, true)).toBe(1);
+    expect(await run({ cartButton: { enabled: true } }, true)).toBe(0);
+    expect(await run({ broadcasts: { enabled: true } }, true)).toBe(0);
+    expect(await run({ cartRecovery: { enabled: true } }, false)).toBe(0);
+  });
+});
