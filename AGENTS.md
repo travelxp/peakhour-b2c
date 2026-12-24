@@ -87,6 +87,11 @@ Master auto-deploys to **dev**. Production is cut by hand.
 - **Tenancy:** a session is always pinned to one org **and** one business. Every read and write on a tenant collection carries both `orgId` and `businessId`.
 - **Locks and queues live in Mongo** (`plt_locks`). No Redis or Upstash.
 - **One engine, thin channel adapters.** A change made for one channel (Shopify, WhatsApp, Instagram, and so on) is made in the engine for every channel. A bug report naming one channel is a test case, not the scope.
+- **Work on one platform never spoils another platform or an engine** (owner, 2026-12-24). The full contract is peakhour-mongodb `docs/idea/adding-a-commerce-channel.md`, "Keeping the other platforms safe".
+  - An adapter PR changes only that platform's files and its lines in the registration files. It never edits an engine or another platform's adapter.
+  - If an engine must change, that is its own PR, merged first. Every existing platform behaves exactly as before, proved by tests written against today's behaviour.
+  - A platform an engine doesn't know gets the safe answer (off, with a reason), never Shopify's behaviour.
+  - Shopify is a live product. Work for another platform needs no Shopify app release, no new Shopify scope and no change in what a Shopify merchant sees.
 - **Fix rare sequences too.** There is no "rare, accepted" residual. Fix it, with a migration if the data needs one.
 - **Open questions in an approved plan:** decide them, implement them, and say what you decided. Don't stop to ask.
 - **A failed read is never shown as zero.** Say it couldn't be read, and offer a retry.
