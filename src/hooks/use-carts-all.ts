@@ -4,7 +4,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import type { AllCartsPage } from "@/lib/carts-all";
+import { CARTS_ALL_KEY, type AllCartsPage } from "@/lib/carts-all";
 
 /**
  * Every abandoned checkout of the page's window, a page at a time.
@@ -14,7 +14,7 @@ export function useAllCarts(w: { from: string; to: string }) {
   const store = useActiveStore();
   const { isAuthenticated, user, org, business } = useAuth();
   return useInfiniteQuery<AllCartsPage, Error, { pages: AllCartsPage[] }, readonly unknown[], string | null>({
-    queryKey: ["carts-all", user?._id ?? null, org?._id ?? null, business?._id ?? null, store.merchantId ?? null, w.from, w.to],
+    queryKey: [CARTS_ALL_KEY, user?._id ?? null, org?._id ?? null, business?._id ?? null, store.merchantId ?? null, w.from, w.to],
     queryFn: ({ pageParam }) => api.get<AllCartsPage>(store.path(`/v1/commerce/carts/list?from=${w.from}&to=${w.to}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`)),
     initialPageParam: null,
     getNextPageParam: (last) => (last.support === "listed" ? last.nextCursor : null),

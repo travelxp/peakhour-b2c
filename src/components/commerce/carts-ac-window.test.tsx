@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const win = vi.hoisted(() => ({ days: 30 }));
-const calls = vi.hoisted(() => ({ paths: [] as string[], release: null as null | (() => void), noList: false }));
+const calls = vi.hoisted(() => ({ paths: [] as string[], release: null as null | (() => void), noList: false, unsupported: false }));
 
 const overview = (windowDays?: number) => ({
   supported: true,
@@ -38,7 +38,7 @@ vi.mock("@/lib/api", async (orig) => ({
       if (path.includes("/carts/options")) return { offers: [], zone: "Asia/Kolkata", selected: null };
       const m = /overview\?days=(\d+)/.exec(path);
       if (m && Number(m[1]) !== 30) await new Promise<void>((r) => (calls.release = r)); // the second window answers slowly: the page must not blank while it loads
-      return overview(m ? Number(m[1]) : undefined);
+      return { ...overview(m ? Number(m[1]) : undefined), ...(calls.unsupported ? { supported: false } : {}) };
     }),
     patch: vi.fn(),
     post: vi.fn(),
@@ -69,6 +69,7 @@ const view = () => (
 beforeEach(() => {
   win.days = 30;
   calls.noList = false;
+  calls.unsupported = false;
   calls.paths = [];
   calls.release = null;
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -123,5 +124,25 @@ describe("the list of every checkout takes the old Carts card's place", () => {
     await settle();
     expect(headings()).toContain("Carts");
     expect(headings()).not.toContain("Abandoned carts");
+  });
+});
+
+describe("an active store that takes no reminders (WooCommerce)", () => {
+  const settle = async () => { await tick(); await tick(); await tick(); };
+  beforeEach(() => {
+    calls.unsupported = true;
+  });
+  it("still reaches the list of the business's Shopify store", async () => {
+    await act(async () => root.render(view()));
+    await settle();
+    expect([...host.querySelectorAll("h2")].map((x) => x.textContent)).toContain("Abandoned carts");
+    expect(host.textContent).toContain("Switch to your Shopify store");
+  });
+  it("on an api without the route keeps the old line", async () => {
+    calls.noList = true;
+    await act(async () => root.render(view()));
+    await settle();
+    expect(host.querySelectorAll("h2")).toHaveLength(0);
+    expect(host.textContent).toContain("Connect a Shopify store to use them.");
   });
 });

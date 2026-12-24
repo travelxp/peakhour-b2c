@@ -49,9 +49,25 @@ function CartsBody() {
   const q = useWaOverview();
   if (q.isPending) return <LoadingState shape="tiles" label="Loading your cart reminders" />;
   if (q.isError || !q.data) return <ErrorState what="your cart reminders" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
-  if (!q.data.supported) return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
+  // the active store takes no reminders (WooCommerce), but the business's carts are still listed
+  if (!q.data.supported) return <ListOnly />;
   // Not keyed by the stored settings: a remount after a save would reset the form and lose the "Saved." confirmation.
   return <WinBackView data={q.data} onRetry={() => void q.refetch()} />;
+}
+
+/** The list alone, for an active store that takes no reminders: the api lists the business's Shopify store, or says what it has. An api without the list keeps the old line. */
+function ListOnly() {
+  const w = useWindow();
+  const all = useAllCarts({ from: w.from, to: w.to });
+  const absent = !all.data && all.isError && isAbsentRead(all.error as { status?: number; code?: string; message?: string });
+  const page = all.data?.pages[0];
+  const hasShopify = page?.support === "listed";
+  return (
+    <div className="flex flex-col gap-4">
+      {!absent && <AllCartsCard q={all} window={w} />}
+      <p className="text-sm text-muted-foreground">{hasShopify ? "Cart reminders work with Shopify stores. Switch to your Shopify store to set them up." : "Cart reminders work with Shopify stores. Connect a Shopify store to use them."}</p>
+    </div>
+  );
 }
 
 export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () => void }) {

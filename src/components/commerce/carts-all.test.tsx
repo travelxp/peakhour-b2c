@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 import { ROUTE_NOT_FOUND_MESSAGE, isAbsentRead } from "@/lib/carts-ac";
-import { chipCounts, statusWords, type AllCartRow } from "@/lib/carts-all";
+import { cartsErrorWords, chipCounts, statusWords, type AllCartRow } from "@/lib/carts-all";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,17 +26,20 @@ vi.mock("@/lib/api", async (orig) => ({
 }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, user: { _id: "u" }, org: { _id: "o" }, business: { _id: h.business } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ merchantId: undefined, path: (p: string) => p }) }));
+vi.mock("@/components/support/report-this-button", () => ({ ReportThisButton: () => null }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-IN", o).format(n), formatDateTime: (d: string) => d }) }));
 
 const { AllCartsCard } = await import("./carts-all");
 const { useAllCarts } = await import("@/hooks/use-carts-all");
+const { useSaveWaSettings } = await import("@/hooks/use-wa-marketing");
+const { useSavePromoSettings } = await import("@/hooks/use-promo-ai");
 
 const w = { window: "30d" as const, days: 30, from: "2026-11-25", to: "2026-12-24" };
 const row = (over: Partial<AllCartRow> = {}): AllCartRow => ({
   id: "1", shopper: { name: "Anjali Menon", phone: "+91 55501 04821", email: "anjali@example.com" }, items: [{ title: "Hamper", quantity: 2 }], moreItems: false, totalMinor: 590000, currency: "INR",
   leftAt: "2026-12-24T13:42:00.000Z", group: "none", status: "no_consent", lastReminder: null, nextReminder: null, firstDelayMinutes: 60, reasonExpired: false, ...over,
 });
-const page = (rows: AllCartRow[], over: Record<string, unknown> = {}) => ({ channel: "shopify", support: "listed", contact: "full", zone: "Asia/Kolkata", rows, nextCursor: null, counts: null, ...over });
+const page = (rows: AllCartRow[], over: Record<string, unknown> = {}) => ({ channel: "shopify", support: "listed", contact: "full", zone: "Asia/Kolkata", rows, nextCursor: null, ...over });
 
 function Card() {
   const q = useAllCarts(w);
@@ -106,7 +109,7 @@ describe("the list", () => {
       throw new ApiError("STORE_UNREADABLE", "x", 502);
     };
     await show();
-    expect(host.textContent).toContain("Couldn't load your carts from Shopify.");
+    expect(host.textContent).toContain("Couldn't load your abandoned carts.");
     expect(host.textContent).not.toContain("No checkout was left");
     h.answer = () => page([row()]);
     await click("Try again");
@@ -156,18 +159,87 @@ describe("the list", () => {
   });
 });
 
-describe("chip counts are never ones the list contradicts", () => {
+describe("chip counts", () => {
   const rows = [row(), row({ id: "2", group: "reminded" })];
-  it("counts the rows once everything is loaded", () => expect(chipCounts(rows, true, { all: 99, none: 9, reminded: 9, ordered: 9 })).toEqual({ all: 2, none: 1, reminded: 1, ordered: 0 }));
-  it("uses the api's while more remain, and none at all if a loaded group already exceeds them", () => {
-    expect(chipCounts(rows, false, { all: 40, none: 30, reminded: 10, ordered: 0 })?.all).toBe(40);
-    expect(chipCounts(rows, false, { all: 40, none: 40, reminded: 0, ordered: 0 })).toBeNull();
-    expect(chipCounts(rows, false, null)).toBeNull();
+  it("are counted from the rows once everything is loaded, and there are none before that", () => {
+    expect(chipCounts(rows, true)).toEqual({ all: 2, none: 1, reminded: 1, ordered: 0 });
+    expect(chipCounts(rows, false)).toBeNull();
+  });
+  it("show no number on a partly loaded list", async () => {
+    h.answer = () => page([row()], { nextCursor: "n", counts: { all: 40, none: 30, reminded: 10, ordered: 0 } });
+    await show();
+    const chips = host.querySelector('[aria-label="What happened"]')!.textContent!;
+    expect(chips).not.toMatch(/\d/);
+  });
+});
+
+describe("a failed read is worded by what failed", () => {
+  const fail = async (code: string, message = "x", status = 502) => {
+    h.answer = () => {
+      throw new ApiError(code, message, status);
+    };
+    client.clear();
+    act(() => root.unmount());
+    root = createRoot(host);
+    await show();
+    return { text: host.textContent!, retry: [...host.querySelectorAll("button")].some((b) => b.textContent?.includes("Try again")) };
+  };
+  it("never claims the rest of the page is right, and blames Shopify only for Shopify's failures", async () => {
+    for (const code of ["READ_FAILED", "NETWORK_ERROR"]) {
+      const { text, retry } = await fail(code);
+      expect(text).not.toContain("Shopify did");
+      expect(text).not.toContain("totals");
+      expect(retry).toBe(true);
+    }
+    expect((await fail("STORE_UNREADABLE")).text).toContain("Shopify did not answer");
+    expect((await fail("STORE_PERMISSION")).text).toContain("accept the permissions");
+    expect((await fail("STORE_RECONNECT")).text).toContain("Reconnect Shopify");
+  });
+  it("offers no retry for a period the api will refuse again", async () => {
+    const { text, retry } = await fail("BAD_WINDOW", "Choose a period that starts in the last 366 days.", 400);
+    expect(text).toContain("last 366 days");
+    expect(retry).toBe(false);
+    expect(cartsErrorWords("BAD_WINDOW", undefined).retry).toBe(false);
+  });
+});
+
+describe("contacts and stores", () => {
+  it("says when contacts are hidden because deletion requests could not be checked", async () => {
+    h.answer = () => page([row({ shopper: { withheld: true } })], { contactsWithheld: true });
+    await show();
+    expect(host.textContent).toContain("contact details are hidden");
+    expect(host.textContent).toContain("Hidden");
+  });
+  it("a WooCommerce-only business opens on WooCommerce", async () => {
+    h.answer = () => ({ channel: "shopify", support: "no_store", platforms: ["woocommerce"] });
+    await show();
+    expect(host.textContent).toContain("WooCommerce carts aren't recorded yet");
+  });
+});
+
+describe("saving reminder settings reads the list again", () => {
+  function Saver({ use }: { use: () => { mutate: (p: never) => void } }) {
+    const save = use();
+    return <button type="button" onClick={() => save.mutate({} as never)}>Save</button>;
+  }
+  it.each([["cart settings", useSaveWaSettings], ["quiet hours from Promos", useSavePromoSettings]] as const)("%s", async (_name, use) => {
+    function Both() {
+      return (<><Card /><Saver use={use as never} /></>);
+    }
+    await act(async () => root.render(<QueryClientProvider client={client}><Both /></QueryClientProvider>));
+    await tick();
+    const before = h.paths.length;
+    await click("Save");
+    expect(h.paths.length).toBe(before + 1);
   });
 });
 
 describe("what happened", () => {
   const words = (over: Partial<AllCartRow>) => statusWords(row(over), new Date("2026-12-24T14:00:00Z"), "Asia/Kolkata", (d) => d);
+  it("a cart still inside the delay is to be checked, with no send promised", () => {
+    const got = words({ status: "check_due", nextReminder: { step: 1, at: "2026-12-24T15:00:00.000Z" } });
+    expect(got).toEqual({ tone: "med", label: "To be checked for a reminder at 2026-12-24T15:00:00.000Z", detail: "No reminder sent yet" });
+  });
   it("names the next reminder and what went before it", () => {
     expect(words({ status: "reminder_due", nextReminder: { step: 2, at: "2026-12-25T05:00:00.000Z" }, lastReminder: { step: 1, delayMinutes: 60, status: "read" } })).toEqual({ tone: "med", label: "24-hour reminder tomorrow", detail: "1-hour reminder read" });
   });

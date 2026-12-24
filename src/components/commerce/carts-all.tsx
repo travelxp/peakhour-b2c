@@ -12,14 +12,17 @@ import type { useAllCarts } from "@/hooks/use-carts-all";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
 import { moneyMinor } from "@/lib/wa-marketing";
-import { CHANNEL_CHIPS, FILTER_LABELS, chipCounts, itemsWords, statusWords, type AllCartRow, type CartChannel, type CartFilter, type CartShopper, type ListedPage } from "@/lib/carts-all";
+import { CHANNEL_CHIPS, FILTER_LABELS, cartsErrorWords, chipCounts, itemsWords, statusWords, type AllCartRow, type CartChannel, type CartFilter, type CartShopper, type ListedPage } from "@/lib/carts-all";
 
 /**
  * Commerce › Abandoned carts: the list of every abandoned checkout (owner approved 2026-12-24). Shopify's are read live; WooCommerce's are not recorded yet and Amazon shares none.
  * ★No export and no bulk copy: one detail at a time.
  */
 export function AllCartsCard({ q, window: w }: { q: ReturnType<typeof useAllCarts>; window: Pick<ConsoleWindow, "window" | "days" | "from" | "to"> }) {
-  const [channel, setChannel] = useState<CartChannel>("shopify");
+  const [picked, setChannel] = useState<CartChannel | null>(null);
+  // a business with a WooCommerce store and no Shopify one opens on WooCommerce
+  const first = q.data?.pages[0];
+  const channel: CartChannel = picked ?? (first?.support === "no_store" && first.platforms?.includes("woocommerce") ? "woocommerce" : "shopify");
   const listed = channel === "shopify" && !!q.data?.pages.some((p) => p.support === "listed");
   return (
     <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5" data-all-carts>
@@ -46,14 +49,16 @@ function ShopifyCarts({ q }: { q: ReturnType<typeof useAllCarts> }) {
   const { formatNumber, formatDateTime } = useLocale();
   if (q.isPending) return <LoadingState shape="list" label="Loading your carts" />;
   if (!q.data) {
-    const reconnect = q.error instanceof ApiError && q.error.code === "STORE_RECONNECT";
-    return <ErrorState what="your carts from Shopify" reason={reconnect ? "Reconnect Shopify in Connected accounts. Nothing was changed." : "The totals on this page are still right. Nothing was changed."} onRetry={() => void q.refetch()} />;
+    const api = q.error instanceof ApiError ? q.error : null;
+    const said = cartsErrorWords(api?.code, api?.message);
+    return <ErrorState what="your abandoned carts" reason={said.reason} onRetry={said.retry ? () => void q.refetch() : undefined} />;
   }
   const pages = q.data.pages.filter((p): p is ListedPage => p.support === "listed");
   if (pages.length === 0) return <EmptyState title="No Shopify store is connected" text="Connect a Shopify store to list its abandoned carts." />;
   const rows = pages.flatMap((p) => p.rows);
   const shown = filter === "all" ? rows : rows.filter((r) => r.group === filter);
-  const counts = chipCounts(rows, !q.hasNextPage, pages[0]!.counts);
+  const counts = chipCounts(rows, !q.hasNextPage);
+  const withheld = pages.some((p) => p.contactsWithheld);
   const full = pages[0]!.contact === "full";
   const zone = pages[0]!.zone;
   const now = new Date();
@@ -64,6 +69,7 @@ function ShopifyCarts({ q }: { q: ReturnType<typeof useAllCarts> }) {
       : "No checkout in this period matches.";
   return (
     <div className="flex flex-col gap-2.5">
+      {withheld && <p role="status" className="text-sm">We couldn&apos;t check who asked to have their details deleted, so contact details are hidden. Reload the page to try again.</p>}
       <div role="group" aria-label="What happened">
         <Toolbar chips={FILTER_LABELS.map((f) => ({ ...f, ...(counts ? { count: formatNumber(counts[f.key]) } : {}) }))} value={filter} onChange={(k) => setFilter(k as CartFilter)} />
       </div>
@@ -110,6 +116,7 @@ function ShopifyCarts({ q }: { q: ReturnType<typeof useAllCarts> }) {
 function Shopper({ s }: { s: CartShopper }) {
   const muted = (text: string) => <span className="text-muted-foreground">{text}</span>;
   if ("removed" in s) return muted("Removed at the shopper's request");
+  if ("withheld" in s) return muted("Hidden");
   if ("given" in s) {
     if (!s.given) return muted("Not given");
     return s.phoneLast4 ? <span className="tabular-nums">•••{s.phoneLast4}</span> : muted(s.hasPhone ? "Phone hidden" : "No phone");

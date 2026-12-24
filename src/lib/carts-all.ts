@@ -7,12 +7,16 @@ import type { StatusTone } from "@/components/console/status-pill";
  * The api decides who sees what: `contact: "masked"` answers carry no name, email or full number to hide.
  */
 
+/** The react-query key root of the list. */
+export const CARTS_ALL_KEY = "carts-all";
+
 export type CartChannel = "shopify" | "woocommerce" | "amazon";
 export type CartGroup = "none" | "reminded" | "ordered";
 export type CartFilter = "all" | CartGroup;
 
 export type CartShopper =
   | { removed: true }
+  | { withheld: true }
   | { name: string | null; phone: string | null; email: string | null }
   | { phoneLast4: string | null; hasPhone: boolean; given: boolean };
 
@@ -32,11 +36,13 @@ export interface AllCartRow {
   reasonExpired: boolean;
 }
 
-export interface CartCounts { all: number; none: number; reminded: number; ordered: number }
+export type CartCounts = Record<CartFilter, number>;
 
 export type AllCartsPage =
-  | { channel: CartChannel; support: "not_recorded" | "not_shared" | "no_store" }
-  | { channel: CartChannel; support: "listed"; contact: "full" | "masked"; zone: string | null; rows: AllCartRow[]; nextCursor: string | null; counts: CartCounts | null };
+  | { channel: CartChannel; support: "not_recorded" | "not_shared" }
+  /** `platforms`: the stores the business does have. */
+  | { channel: CartChannel; support: "no_store"; platforms?: string[] }
+  | { channel: CartChannel; support: "listed"; contact: "full" | "masked"; contactsWithheld?: boolean; zone: string | null; rows: AllCartRow[]; nextCursor: string | null };
 
 export type ListedPage = Extract<AllCartsPage, { support: "listed" }>;
 
@@ -54,15 +60,31 @@ export const FILTER_LABELS: Array<{ key: CartFilter; label: string }> = [
 ];
 
 /**
- * The numbers on the filter chips. Every checkout loaded: counted from the rows, so they match the list exactly. More to load: the api's counts, and ★NONE AT ALL if the rows on screen already exceed one of them
- * (a count the list contradicts is never shown). Null = no numbers.
+ * The numbers on the filter chips, counted from the rows. ★ONLY WHEN EVERY CHECKOUT OF THE PERIOD IS LOADED: no other total is counted the same way as this list, so a partly loaded list has no numbers.
  */
-export function chipCounts(rows: AllCartRow[], complete: boolean, fromApi: CartCounts | null): CartCounts | null {
-  const loaded: CartCounts = { all: rows.length, none: 0, reminded: 0, ordered: 0 };
-  for (const r of rows) loaded[r.group] += 1;
-  if (complete) return loaded;
-  if (!fromApi) return null;
-  return (Object.keys(loaded) as Array<keyof CartCounts>).some((k) => loaded[k] > fromApi[k]) ? null : fromApi;
+export function chipCounts(rows: AllCartRow[], complete: boolean): CartCounts | null {
+  if (!complete) return null;
+  const counts: CartCounts = { all: rows.length, none: 0, reminded: 0, ordered: 0 };
+  for (const r of rows) counts[r.group] += 1;
+  return counts;
+}
+
+/** A failed read in words, by the api's code. `retry: false` where asking again would get the same answer. */
+export function cartsErrorWords(code: string | undefined, message: string | undefined): { reason: string; retry: boolean } {
+  switch (code) {
+    case "STORE_RECONNECT":
+      return { reason: "Reconnect Shopify in Connected accounts. Nothing was changed.", retry: true };
+    case "STORE_PERMISSION":
+      return { reason: "Shopify is not letting Peakhour read your carts and their shoppers. Reconnect Shopify in Connected accounts and accept the permissions.", retry: true };
+    case "STORE_UNREADABLE":
+      return { reason: "Shopify did not answer as expected. Nothing was changed.", retry: true };
+    case "BAD_WINDOW":
+      return { reason: message || "Choose a shorter, more recent period.", retry: false };
+    case "RATE_LIMITED":
+      return { reason: "Too many reloads. Wait a moment and try again.", retry: true };
+    default:
+      return { reason: "Nothing was changed. Try again in a moment.", retry: true };
+  }
 }
 
 export function itemsWords(r: Pick<AllCartRow, "items" | "moreItems">): string {
@@ -94,6 +116,7 @@ const STATUS: Record<string, { tone: StatusTone; label: string; detail?: string 
   send_failed: { tone: "high", label: "WhatsApp couldn't deliver" },
   saved_on_whatsapp: { tone: "info", label: "Already sent the cart by the button" },
   reminders_off: { tone: "med", label: "Reminders were off", detail: "No reminder sent" },
+  not_ready: { tone: "med", label: "WhatsApp reminders aren't ready", detail: "No reminder sent" },
   no_reminder: { tone: "med", label: "No reminder sent" },
   no_record: { tone: "med", label: "No record kept", detail: "This cart is older than reminder records" },
 };
@@ -101,6 +124,8 @@ const STATUS: Record<string, { tone: StatusTone; label: string; detail?: string 
 /** The pill and the line under it. A status this build does not know says "No reminder sent" only when none went. */
 export function statusWords(r: AllCartRow, now: Date, zone: string | null, formatDateTime: (iso: string) => string): { tone: StatusTone; label: string; detail: string | null } {
   const last = r.lastReminder ? reminderWords(r.lastReminder) : null;
+  // not recorded yet: whether this shopper agreed is not known, so a send is never promised
+  if (r.status === "check_due" && r.nextReminder) return { tone: "med", label: `To be checked for a reminder at ${formatDateTime(r.nextReminder.at)}`, detail: "No reminder sent yet" };
   if (r.status === "reminder_due" && r.nextReminder) {
     const wait = r.nextReminder.step === 2 ? "24-hour" : delayAdjective(r.firstDelayMinutes);
     const when = zone ? whenWord(r.nextReminder.at, now, zone) : formatDateTime(r.nextReminder.at);
