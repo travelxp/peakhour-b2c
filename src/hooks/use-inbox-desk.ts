@@ -6,6 +6,7 @@ import { deskKeys, useDeskSettings, useWaOrderOnlyOn } from "./use-desk-settings
 
 export { deskKeys, useDeskSettings, useWaOrderOnlyOn };
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { WA_KEY } from "@/hooks/use-wa-marketing";
 import { api } from "@/lib/api";
 import { deskTagsQuery } from "@/lib/nav-queries";
 import { useAuth } from "@/providers/auth-provider";
@@ -308,6 +309,8 @@ export function useSetAiPause() {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: key });
       void qc.invalidateQueries({ queryKey: ["commerce-console", "assistant-where"] });
+      // ★ the pause decides the cart button's hiddenReason ("assistant_paused") and whatsappReady: the cart status refetches too (review round 3, 2026-12-24)
+      void qc.invalidateQueries({ queryKey: [WA_KEY] });
     },
   });
 }
@@ -337,6 +340,8 @@ export function useSetWhatsappOrderOnly() {
       void qc.invalidateQueries({ queryKey: ctx?.key ?? deskKeys.settings(biz) });
       // the Shopper assistant's "Where it's on" card quotes "Order messages only"
       void qc.invalidateQueries({ queryKey: ["commerce-console", "assistant-where"] });
+      // ★ "Order messages only" is the inbox-only mode behind hiddenReason "quiet_number": the cart status refetches too
+      void qc.invalidateQueries({ queryKey: [WA_KEY] });
     },
   });
 }

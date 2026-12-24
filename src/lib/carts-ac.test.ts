@@ -365,16 +365,43 @@ describe("dry run: send_failed, blocker, unknown verdicts", () => {
   it("a verdict this screen does not know never throws", () => {
     expect(dryRunWords({ verdict: "brand_new" as never, at: null, firstTime: null }, f).what).toBe("Not checked");
   });
-  it("a blocker is a notice, after the emergency stop and before reminders-off; absent says nothing", () => {
-    expect(dryRunNotice({ blocker: "not_connected", remindersOn: true })).toBe("WhatsApp is not connected, so nothing will be sent.");
-    expect(dryRunNotice({ blocker: { code: "no_active_plan" } })).toContain("plan is not active");
-    expect(dryRunNotice({ blocker: "template_not_approved", remindersOn: false })).toContain("not approved by Meta");
-    expect(dryRunNotice({ blocker: "not_connected", stopped: true })).toContain("emergency stop");
+  it("each contract blocker code has its words; unknown and plan_unknown say could-not-check; a code we do not know still shows a notice", () => {
+    expect(dryRunNotice({ blocker: "no_whatsapp", remindersOn: true })).toBe("Reminders can't go yet: WhatsApp is not connected, so nothing will be sent.");
+    expect(dryRunNotice({ blocker: "no_template" })).toContain("not approved yet");
+    expect(dryRunNotice({ blocker: "template_not_approved" })).toContain("not approved yet");
+    expect(dryRunNotice({ blocker: "no_store_name" })).toContain("no name yet");
+    expect(dryRunNotice({ blocker: "no_plan" })).toContain("no active plan");
+    for (const c of ["unknown", "plan_unknown"]) expect(dryRunNotice({ blocker: c })).toContain("could not check");
+    expect(dryRunNotice({ blocker: "brand_new_code" })).toBe("Something is stopping reminders, so nothing will be sent.");
+  });
+  it("the emergency stop wins over a blocker; absent or null blocker says nothing", () => {
+    expect(dryRunNotice({ blocker: "no_whatsapp", stopped: true })).toContain("emergency stop");
     expect(dryRunNotice({ blocker: null, remindersOn: true })).toBe("");
     expect(dryRunNotice({ remindersOn: true })).toBe("");
+    expect(dryRunNotice({ blocker: "no_plan", remindersOn: false })).toContain("no active plan");
   });
-  it("an unknown blocker still shows a notice", () => {
-    expect(dryRunBlockerWords("brand_new_code")).toBe("Something is stopping reminders, so nothing will be sent.");
-    expect(dryRunBlockerWords({ message: "Billing is past due" })).toBe("Billing is past due, so nothing will be sent.");
+});
+
+import { notCountingWords, TEST_MAYBE_LINE } from "@/lib/carts-ac";
+describe("funnel.notCounting and the recorded failed test", () => {
+  it("says why counting has not started; counting says nothing", () => {
+    expect(notCountingWords(null)).toBe("");
+    expect(notCountingWords(undefined)).toBe("");
+    expect(notCountingWords("stopped")).toBe("Not counting: sending is stopped, so new checkouts are not being counted.");
+    expect(notCountingWords("no_whatsapp")).toBe("Not counting: WhatsApp is not connected.");
+    expect(notCountingWords("template_not_approved")).toContain("not approved yet");
+    expect(notCountingWords("no_store_name")).toContain("Add your business name");
+    expect(notCountingWords("no_plan")).toContain("no active plan");
+    expect(notCountingWords("plan_unknown")).toContain("could not check");
+    expect(notCountingWords("from_the_future")).toBe("Not counting: something is stopping reminders.");
+  });
+  it("a recorded failed test never says nothing was sent or that WhatsApp refused", () => {
+    expect(TEST_MAYBE_LINE).toBe("The last test may not have arrived. Check your phone.");
+    expect(TEST_MAYBE_LINE).not.toMatch(/nothing was|couldn't deliver|did not accept/i);
+  });
+  it("REFRESH_UNAVAILABLE and CONFIG_ERROR mean nothing was sent, by code, before the status fallback", () => {
+    expect(tew("REFRESH_UNAVAILABLE", 503).text).toMatch(/not sent/);
+    expect(tew("CONFIG_ERROR", 0).text).toMatch(/not sent/);
+    expect(tew("CONFIG_ERROR", undefined).text).not.toBe(TEST_UNKNOWN_LINE);
   });
 });

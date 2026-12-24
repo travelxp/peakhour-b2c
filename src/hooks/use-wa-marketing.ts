@@ -184,6 +184,7 @@ export function useSendCartTest() {
   return useMutation({
     mutationFn: () => api.post<{ sentAt: string; status: "sent" | "failed" }>(store.path(`${BASE}/carts/test`)),
     // the status carries the last test: refetch it so "Sent at ... to •••" and step 4 follow
-    onSuccess: () => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview"] }),
+    // onSettled, not onSuccess: a SEND_FAILED answer is an error, but the api records the failed test, and the status must show it
+    onSettled: () => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview"] }),
   });
 }

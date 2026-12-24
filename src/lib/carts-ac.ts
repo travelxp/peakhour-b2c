@@ -19,6 +19,8 @@ export interface Funnel {
   valueLeft: Array<{ currency: string; minor: number }>;
   /** The same-length window before (for the tiles' change). Absent or null: no change figure is drawn. */
   prior?: Omit<Funnel, "prior" | "windowDays"> | null;
+  /** AC-TEST: why counting has not started ("stopped" or a blocker code); null or absent = counting. */
+  notCounting?: "stopped" | DryRunBlocker | null;
 }
 
 /** "no_access": Shopify refuses Peakhour customer data at all (protected-customer-data approval or scope), a wider block than "refused" (coordinator 2026-12-23). */
@@ -44,11 +46,11 @@ export interface DryRunCheckout {
   reminded?: boolean;
 }
 
-/** The api's top-level reason nothing would be sent (WhatsApp not connected, template not approved, no store name, no active plan). A code or a sentence; optional, and an unknown one still shows a notice. */
-export type DryRunBlocker = string | { code?: string; message?: string } | null;
+/** The api's top-level reason nothing would be sent: one code, or null/absent when nothing blocks. A code this screen does not know still shows a notice. */
+export type DryRunBlocker = "no_template" | "no_whatsapp" | "unknown" | "template_not_approved" | "no_store_name" | "no_plan" | "plan_unknown" | (string & {});
 
 /** `remindersOn` / `stopped` are the run's own switches (api build/ac-test): with either, a green "Remind at" must not promise a send. Absent on an older api = taken as sending. */
-export type DryRun = { checkouts: DryRunCheckout[]; remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker } | { checkouts: null; error: "STORE_READ_FAILED" };
+export type DryRun = { checkouts: DryRunCheckout[]; remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker | null } | { checkouts: null; error: "STORE_READ_FAILED" };
 
 export interface CartButtonStatus {
   /** null = the settings could not be read: never drawn as off (contract round 2, 2026-12-23). */
@@ -191,6 +193,10 @@ export function testErrorWords(code: string | undefined, status?: number): { tex
       return { text: "Your profile has no phone number, so there is nowhere to send the test. Add it in your profile settings.", profileLink: true };
     case "NOT_READY":
       return { text: "Reminders can't be sent yet: connect WhatsApp and wait for Meta to approve the reminder message.", profileLink: false };
+    case "REFRESH_UNAVAILABLE":
+      return { text: "We couldn't refresh your session, so the test was not sent. Sign in again, then try again.", profileLink: false };
+    case "CONFIG_ERROR":
+      return { text: "Peakhour could not reach its server from this page, so the test was not sent. Try again, and tell support if it keeps happening.", profileLink: false };
     case "STOPPED":
       return { text: "Your emergency stop is on, so nothing is sent. Turn it off in Autopilot first.", profileLink: false };
     case "SEND_FAILED":
@@ -210,9 +216,11 @@ export function testErrorWords(code: string | undefined, status?: number): { tex
 }
 
 export const TEST_UNKNOWN_LINE = "We could not confirm whether the test was sent. Check your phone before you try again.";
-export const TEST_FAILED_LINE = "WhatsApp couldn't deliver the test. Try again in a moment.";
+// ★ A recorded `failed` can come from SEND_FAILED, where the message may have reached Meta: one wording that never contradicts "We could not confirm" (review round 3, 2026-12-24).
+export const TEST_MAYBE_LINE = "The last test may not have arrived. Check your phone.";
+export const TEST_FAILED_LINE = TEST_MAYBE_LINE;
 
-export const TEST_STATUS_WORDS: Record<CartTestStatus["status"], string> = { sent: "Sent", delivered: "Delivered", read: "Delivered and read", failed: "WhatsApp couldn't deliver it" };
+export const TEST_STATUS_WORDS: Record<CartTestStatus["status"], string> = { sent: "Sent", delivered: "Delivered", read: "Delivered and read", failed: "The test may not have arrived. Check your phone" };
 
 /** ★ No ₹, £ or $ beside an action (owner rule; coordinator 2026-12-23 replaces the earlier "INR only" figure): the test line carries no amount. */
 export function testFeeLine(): string {
@@ -235,25 +243,33 @@ export function laterWords(fromIso: string, toIso: string): string {
 
 /** `fmtDate` is the business-zone date ("2 Dec"); `leftAt` dates the "ordered N minutes later" line (coordinator 2026-12-23: `at` = completedAt for ordered, when the STOP was recorded for opted_out). */
 /** The note above the dry run when nothing would really go: the emergency stop first (it wins over everything), then reminders off. "" when sending. */
-const BLOCKER_WORDS: Record<string, string> = {
-  not_connected: "WhatsApp is not connected, so nothing will be sent.",
-  no_whatsapp: "WhatsApp is not connected, so nothing will be sent.",
-  template_not_approved: "The reminder message is not approved by Meta yet, so nothing will be sent.",
-  no_template: "The reminder message is not approved by Meta yet, so nothing will be sent.",
-  no_store_name: "Your store has no name yet, so nothing will be sent.",
-  no_active_plan: "Your plan is not active, so nothing will be sent.",
+/** ★ The exact codes AC-TEST writes to CONTRACT.md (round 6/8, api build/ac-test), in the order the run asks them. "unknown" and "plan_unknown" are "could not check", never "fine". */
+export const BLOCKER_REASON: Record<string, string> = {
+  no_template: "the reminder message is not approved yet",
+  template_not_approved: "the reminder message is not approved yet",
+  no_whatsapp: "WhatsApp is not connected",
+  no_store_name: "your business has no name yet",
+  no_plan: "there is no active plan",
 };
-/** ★ Never breaks on a blocker it does not know: a sentence from the api is shown as it is, any other code gets the plain line. */
+const BLOCKER_UNREAD = new Set(["unknown", "plan_unknown"]);
+/** ★ Never breaks on a code it does not know: it gets the plain line, and the rows still read "Would". */
 export function dryRunBlockerWords(b: DryRunBlocker | undefined): string {
   if (!b) return "";
-  const code = typeof b === "string" ? b : b.code ?? "";
-  if (BLOCKER_WORDS[code]) return BLOCKER_WORDS[code]!;
-  const text = typeof b === "string" ? b : b.message ?? "";
-  if (/\s/.test(text)) return /so nothing will be sent/i.test(text) ? text : `${text.replace(/[.\s]+$/, "")}, so nothing will be sent.`;
-  return "Something is stopping reminders, so nothing will be sent.";
+  if (BLOCKER_UNREAD.has(b)) return "We could not check whether reminders can go, so these rows are what would happen. Try again.";
+  const why = BLOCKER_REASON[b];
+  return why ? `Reminders can't go yet: ${why}, so nothing will be sent.` : "Something is stopping reminders, so nothing will be sent.";
 }
 
-export function dryRunNotice(r: { remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker }): string {
+/** The funnel's `notCounting`: why counting has not started, so a funnel of zeros is not read as "nobody abandoned a checkout". "" when counting. */
+export function notCountingWords(n: Funnel["notCounting"]): string {
+  if (!n) return "";
+  if (n === "stopped") return "Not counting: sending is stopped, so new checkouts are not being counted.";
+  if (BLOCKER_UNREAD.has(n)) return "Not counting: we could not check, try again.";
+  const w: Record<string, string> = { no_template: "The reminder message is not approved yet.", template_not_approved: "The reminder message is not approved yet.", no_whatsapp: "WhatsApp is not connected.", no_store_name: "Add your business name.", no_plan: "There is no active plan." };
+  return `Not counting: ${w[n] ?? "something is stopping reminders."}`;
+}
+
+export function dryRunNotice(r: { remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker | null }): string {
   if (r.stopped) return "Sending is stopped (the emergency stop is on), so nothing will be sent.";
   if (r.blocker) return dryRunBlockerWords(r.blocker);
   if (r.remindersOn === false) return "Reminders are off, so nothing will be sent.";

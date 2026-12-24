@@ -10,7 +10,7 @@ import { rateOf } from "@/lib/commerce-console";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
-import { buttonPointable, dryRunNotice, TEST_FAILED_LINE, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { notCountingWords, TEST_MAYBE_LINE, buttonPointable, dryRunNotice, TEST_FAILED_LINE, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -27,6 +27,7 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
   const f = extras.funnel;
   const days = f ? funnelWindowOf(f) : undefined;
   const noConsent = f?.excluded?.not_opted_in ?? 0;
+  const notCounting = notCountingWords(f?.notCounting);
   const savedLine = buttonSavedLine(extras.cartButton);
   const left = (f?.valueLeft ?? []).map((v) => moneyMinor(v.minor, v.currency, formatNumber)).join(" + ");
   return (
@@ -40,9 +41,10 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
       ) : view.kind === "off" ? (
         <p className="text-sm text-muted-foreground" data-funnel-off>Counts start when reminders are on.</p>
       ) : view.rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No checkout was left in the last {days} days.</p>
+        notCounting ? <p className="text-sm text-muted-foreground" data-not-counting>{notCounting}</p> : <p className="text-sm text-muted-foreground">No checkout was left in the last {days} days.</p>
       ) : (
         <>
+          {notCounting && <p className="text-sm font-medium" data-not-counting>{notCounting}</p>}
           <ul className="flex flex-col gap-1.5" aria-label="Checkouts by what happened to them">
             {view.rows.map((r) => (
               <li key={r.key} className="grid grid-cols-[8.5rem_minmax(0,1fr)_auto] items-center gap-2 text-sm sm:grid-cols-[13.75rem_minmax(0,1fr)_auto]">
@@ -104,6 +106,7 @@ export function TestSender({ extras, label = "Send a test to my number" }: { ext
 
 /** The last test, as the status holds it: "Sent at 3:42 pm to +91 ••••• •2345. Delivered and read." */
 export function lastTestWords(t: NonNullable<CartStatusExtras["test"]>, formatDateTime: (iso: string) => string): string {
+  if (t.status === "failed") return `Tried at ${formatDateTime(t.lastAt)} to ${t.phoneMask}. ${TEST_MAYBE_LINE}`;
   return `Sent at ${formatDateTime(t.lastAt)} to ${t.phoneMask}. ${TEST_STATUS_WORDS[t.status]}.`;
 }
 
@@ -200,6 +203,17 @@ export function FunnelTiles({ funnel, remindersOn, compare, formatNumber }: { fu
         <Tile label="Checkouts left" na="Could not be read" source="every abandoned checkout Shopify reports" />
         <Tile label="Could get a reminder" na="Could not be read" source="had a phone and WhatsApp consent" />
         <Tile label="Orders after a reminder" na="Could not be read" source="checkout completed after a reminder" />
+      </>
+    );
+  }
+  // ★ a funnel that is not counting (stopped, WhatsApp or the template missing, no plan) is not "nobody abandoned a checkout": the zeros are not drawn as figures
+  if (funnel.notCounting && funnel.abandoned === 0) {
+    const na = notCountingWords(funnel.notCounting).replace(/^Not counting: /, "Not counting yet: ");
+    return (
+      <>
+        <Tile label="Checkouts left" na={na} />
+        <Tile label="Could get a reminder" na={na} />
+        <Tile label="Orders after a reminder" na={na} />
       </>
     );
   }

@@ -262,7 +262,7 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
     const { DryRunCard } = await import("./carts-ac-parts");
     dry.value = { isPending: false, isError: false, data: { checkouts: [...rows, { ...rows[0], verdict: "send_failed", at: null }, { ...rows[0], verdict: "from_the_future", at: null }], remindersOn: true, stopped: false, blocker: "template_not_approved" }, refetch: vi.fn() };
     const out = clean(renderToStaticMarkup(<DryRunCard />));
-    expect(out).toContain("not approved by Meta yet, so nothing will be sent");
+    expect(out).toContain("not approved yet, so nothing will be sent");
     expect(out).toContain("Would remind at");
     dry.value = { isPending: true };
   });
@@ -277,7 +277,7 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
     expect(clean(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: "•••1" }} />))).toContain("Only the store owner can send a test.");
     send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: true, data: { sentAt: "2026-12-24T10:00:00Z", status: "failed" }, error: null };
     const failed = clean(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: "•••1" }} />));
-    expect(failed).toContain("couldn't deliver the test");
+    expect(failed).toContain("may not have arrived");
     expect(failed).not.toContain("Sent at");
     send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null };
   });
@@ -302,6 +302,22 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
     }
     const plain = clean(renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: false, embedSeen: null, counts: null } })} onRetry={() => {}} />));
     expect(plain).toContain("not connected yet");
+  });
+  it("a recorded failed last test reads 'may not have arrived', not a refusal", () => {
+    const out = clean(renderToStaticMarkup(<SetupView data={data({ test: { lastAt: "2026-12-24T10:00:00Z", status: "failed", phoneMask: "•••1" } })} onRecheck={() => {}} />));
+    expect(out).toContain("The last test may not have arrived. Check your phone.");
+    expect(out).not.toContain("couldn't deliver");
+  });
+  it("funnel notCounting: the reason shows above the figures and zeros are not drawn as figures", async () => {
+    const { FunnelCard, FunnelTiles } = await import("./carts-ac-parts");
+    const zero = { windowDays: 30, abandoned: 0, reminded: 0, orderedAfterReminder: 0, orderedWithoutReminder: 0, excluded: {}, valueLeft: [], notCounting: "no_whatsapp" };
+    const card = clean(renderToStaticMarkup(<FunnelCard extras={{ funnel: zero }} remindersOn onRetry={() => {}} />));
+    expect(card).toContain("Not counting: WhatsApp is not connected.");
+    expect(card).not.toContain("No checkout was left");
+    const tiles = clean(renderToStaticMarkup(<FunnelTiles funnel={zero} remindersOn compare={false} formatNumber={String} />));
+    expect(tiles).toContain("Not counting yet");
+    const counting = clean(renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...zero, notCounting: null } }} remindersOn onRetry={() => {}} />));
+    expect(counting).toContain("No checkout was left");
   });
   it("step 3 shows Checkout only before the region path", () => {
     const out = clean(renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: { seen: false, lastAt: null }, shopHandle: "x", test: null })} onRecheck={() => {}} />));
