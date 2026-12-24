@@ -37,7 +37,6 @@ vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (n: numbe
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => ({ canDecide: true, canAct: true }) }));
 vi.mock("@/hooks/use-commerce-orders", () => ({
-  isMissingRoute: (e: unknown) => (e as { message?: string } | null)?.message === "Route not found",
   useLinkedOrder: (...a: unknown[]) => (h.linkedArgs.push(a), h.linked),
   useOrdersSummary: (...a: unknown[]) => (h.summaryArgs.push(a), h.summary),
   useOrdersList: (...a: unknown[]) => (h.listArgs.push(a), h.list),
@@ -49,8 +48,6 @@ vi.mock("@/hooks/use-commerce-cod-orders", () => {
     useCodOnHold: () => h.held,
     useCodOnHoldByStore: () => h.byStore.length ? h.byStore : [{ name: "", id: "m1", current: true, q: h.held }],
     useCodOrdersPage: () => h.page,
-    useCodOrdersTable: () => ({ isPending: true, refetch: vi.fn() }),
-    useCodOrder: () => ({ isPending: false, isError: false, isSuccess: false, refetch: vi.fn() }),
     useCodOrderAction: () => h.release,
     useMakePayOnlineLink: () => ({ mutate: vi.fn(), isPending: false, mutateAsync: async () => ({ link: { url: "https://pay.example/x", kind: "k", expiresAt: "", discountPct: 5, amountDueFormatted: null } }) }),
     useSaveCodSettings: idle,
@@ -127,14 +124,6 @@ describe("Commerce > Orders", () => {
     expect(text()).toContain("Couldn't load your orders");
     expect(text()).toContain("Try again");
     expect(text()).not.toMatch(/INR|Order value/);
-  });
-
-  it("an api without the route keeps the cash-on-delivery page", () => {
-    h.summary = { data: undefined, isError: true, error: { status: 404, message: "Route not found" }, refetch: vi.fn() };
-    h.page = { data: { connected: false }, isPending: false, isError: false, refetch: vi.fn() };
-    show();
-    expect(text()).toContain("Cash-on-delivery orders Peakhour confirms");
-    expect(container.querySelector('[role="group"][aria-label="Sales channel"]')).toBeNull();
   });
 
   it("Amazon says it isn't available yet, asks for no Amazon figures and draws no zeros", () => {
@@ -433,14 +422,13 @@ describe("Commerce > Orders", () => {
   });
   const cost = () => container.querySelector<HTMLInputElement>("#cod-cost")!;
 
-  it("an api without the read is remembered: a refetch never tears down the older page and what was typed", () => {
+  it("a missing route is an ordinary failed read with a retry: there is no older page", () => {
     h.summary = { data: undefined, isError: true, error: { status: 404, message: "Route not found" }, refetch: vi.fn() };
     show();
-    type(cost(), "120");
-    h.summary = { data: undefined, isError: false, isPending: true, refetch: vi.fn() };
-    show();
-    expect(container.querySelector('[data-cod-orders="ready"]')).not.toBeNull();
-    expect(cost().value).toBe("120");
+    expect(text()).toContain("your orders");
+    expect(btn("Try again")).toBeDefined();
+    expect(container.querySelector('[data-cod-orders="ready"]')).toBeNull();
+    expect(container.querySelector('[data-orders="ready"]')).not.toBeNull();
   });
 
   it("what was typed for one store's settings is never carried to another", () => {
@@ -452,10 +440,24 @@ describe("Commerce > Orders", () => {
     expect(cost().value).toBe("");
   });
 
-  it("a store the tools refuse for good is not said as a failed on-hold read", () => {
-    h.byStore = [{ name: "Table Story", id: "m1", current: true, q: { isError: true, error: { code: "WHATSAPP_UNAVAILABLE" }, refetch: vi.fn() } }];
+  const refused = (code: string) => [{ name: "Table Story", id: "m1", current: true, q: { isError: true, error: { code }, refetch: vi.fn() } }];
+  it("only a store that is not Shopify holds nothing; without WhatsApp the holds are said as unchecked, with no retry", () => {
+    h.byStore = refused("NOT_SHOPIFY_STORE");
     show();
+    expect(text()).not.toContain("held orders");
+    expect(text()).not.toContain("Held orders");
+    h.byStore = refused("WHATSAPP_UNAVAILABLE");
+    show();
+    expect(text()).toContain("Held orders for Table Story can't be checked while WhatsApp isn't available.");
     expect(text()).not.toContain("Couldn't check");
+    expect(btn("Try again")).toBeUndefined();
+  });
+
+  it("a webhook store's last sync is said calmly, and a missing grant as missing access", () => {
+    h.summary = { data: summary({ partial: [{ channel: "woocommerce", label: "WooCommerce", name: "Walk Club", checkedAt: "2026-12-20T00:00:00Z", newerArriveAsSent: true }], notRead: [{ channel: "shopify", label: "Shopify", name: "Table Story", reason: "no_access" }] }), isError: false, refetch: vi.fn() };
+    show();
+    expect(text()).toContain("WooCommerce orders from Walk Club were last fully checked on day:2026-12-20. Newer ones are added as the store sends them.");
+    expect(text()).toContain("Table Story (Shopify) hasn't given Peakhour access to its orders");
   });
 
   it("a tab's count and its rows reconcile: the cancelled ones listed are said", () => {

@@ -37,7 +37,7 @@ vi.mock("@/components/commerce/approve-rec-button", () => ({ ApproveRecButton: (
 vi.mock("@/components/console/window-picker", () => ({ useWindow: () => h.win }));
 vi.mock("@/lib/zoned-format", () => ({ formatInBusinessZone: (v: string) => `day:${String(v).slice(0, 10)}` }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (n: number) => `₹${n}` }));
-vi.mock("@/hooks/use-commerce-orders", () => ({ isMissingRoute: (e: unknown) => (e as { message?: string } | null)?.message === "Route not found", useOrdersSummary: (w: { from: string }, _channel?: string, on = true) => (h.orderReads.push(on), h.ordersBefore && w.from === h.win.prevFrom ? h.ordersBefore : h.orders), useOrdersList: () => ({}) }));
+vi.mock("@/hooks/use-commerce-orders", () => ({ useOrdersSummary: (w: { from: string }, _channel?: string, on = true) => (h.orderReads.push(on), h.ordersBefore && w.from === h.win.prevFrom ? h.ordersBefore : h.orders), useOrdersList: () => ({}) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatRelativeTime: () => "just now" }) }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: vi.fn() }) }));
 vi.mock("@/hooks/use-when-zone", () => ({ useWhenZoneState: () => h.zone }));
@@ -80,7 +80,7 @@ beforeEach(() => {
   h.summary = summary();
   h.zone = { zone: "Asia/Kolkata", status: "ready", unset: false, retry: vi.fn() };
   h.orderReads = [];
-  h.orders = { data: undefined, isError: true, error: { status: 404, message: "Route not found" } };
+  h.orders = { data: undefined, isError: false };
   h.summaryArgs = [];
   h.ordersBefore = undefined;
   h.holds = undefined;
@@ -223,17 +223,17 @@ describe("Order value on Commerce home (the Orders page's own read)", () => {
     expect(container.textContent).toContain("Sales by owner (paid orders)");
   });
 
-  it("a failed read is said, never a zero; an api without the read keeps the Sales tile", () => {
-    h.orders = { data: undefined, isError: true, error: { status: 500 } };
-    show();
-    expect(tile("Order value")!.textContent).toContain("Couldn't read your orders.");
-    expect(tile("Order value")!.textContent).not.toContain("₹");
-    act(() => root.unmount());
-    root = createRoot(container);
-    h.orders = { data: undefined, isError: true, error: { status: 404, message: "Route not found" } };
-    show();
-    expect(tile("Sales")).toBeDefined();
-    expect(tile("Order value")).toBeUndefined();
+  it("a failed read is said with a retry, never a zero; a missing route is the same, with no older Sales tile", () => {
+    for (const error of [{ status: 500 }, { status: 404, message: "Route not found" }]) {
+      const refetch = vi.fn();
+      h.orders = { data: undefined, isError: true, error, refetch };
+      show();
+      expect(tile("Order value")!.textContent).toContain("Couldn't read your orders.");
+      expect(tile("Order value")!.textContent).not.toContain("₹");
+      expect(tile("Sales")).toBeUndefined();
+      act(() => [...container.querySelectorAll("button")].find((b) => b.textContent === "Try again")!.click());
+      expect(refetch).toHaveBeenCalled();
+    }
   });
 
   const prior = () => {
@@ -308,15 +308,6 @@ describe("Order value on Commerce home (the Orders page's own read)", () => {
     expect(refetch).toHaveBeenCalled();
   });
 
-  it("an api without the read is remembered: a refetch that drops the error keeps the Sales tile", () => {
-    show();
-    expect(tile("Sales")).toBeDefined();
-    h.orders = { data: undefined, isError: false, isPending: true };
-    show();
-    expect(tile("Sales")).toBeDefined();
-    expect(tile("Order value")).toBeUndefined();
-  });
-
   it("a connected store not read for the period says so, not 'connect order access'", () => {
     h.orders = read({ ordersRead: false, totals: [], notRead: [{ channel: "shopify", label: "Shopify", name: "Table Story", since: "2026-12-24T00:00:00Z" }] });
     show();
@@ -340,9 +331,26 @@ describe("Order value on Commerce home (the Orders page's own read)", () => {
     expect(retry).toHaveBeenCalled();
   });
 
-  it("a store the tools refuse for good is no failed read: nothing to retry in Needs you", () => {
+  it("'connect order access' is for a missing grant only", () => {
+    h.orders = read({ ordersRead: false, totals: [], notRead: [{ channel: "shopify", label: "Shopify", name: "Table Story", reason: "no_access" }] });
+    show();
+    expect(tile("Order value")!.textContent).toContain("connect order access");
+    h.orders = read({ ordersRead: false, totals: [], notRead: [{ channel: "shopify", label: "Shopify", name: "Table Story", reason: "not_read" }] });
+    show();
+    expect(tile("Order value")!.textContent).toContain("Orders from Table Story (Shopify) haven't been read yet");
+    expect(tile("Order value")!.textContent).not.toContain("connect order access");
+  });
+
+  it("without WhatsApp the holds are unchecked, never 'nothing is waiting', and there is no retry", () => {
     h.holds = [{ name: "Table Story", id: "m1", current: true, q: { ...ok(undefined), isError: true, error: { code: "WHATSAPP_UNAVAILABLE" } } }];
     show();
-    expect([...container.querySelectorAll('[data-slot="needs-you-list"] button')].map((b) => b.textContent)).not.toContain("Try again");
+    const card = container.querySelector('[data-slot="needs-you-list"]')!;
+    expect(card.textContent).toContain("Held orders for Table Story can't be checked while WhatsApp isn't available.");
+    expect(card.textContent).not.toContain("Nothing is waiting");
+    expect(card.textContent).not.toContain("Nothing waiting");
+    expect([...card.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Try again");
+    h.holds = [{ name: "Table Story", id: "m1", current: true, q: { ...ok(undefined), isError: true, error: { code: "NOT_SHOPIFY_STORE" } } }];
+    show();
+    expect(card.textContent).toContain("Nothing is waiting");
   });
 });

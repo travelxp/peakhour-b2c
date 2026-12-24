@@ -1,13 +1,13 @@
 "use client";
 
-import { keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { channelHasCodTools, codStoreOf } from "@/lib/api/commerce-orders";
 import { withStore } from "@/lib/commerce-store";
-import { codOrdersPaths, type CodOnHold, type CodOrderRow, type CodOrdersFilter, type CodOrdersPage, type CodOrdersTable, type CodWriteAnswer, type CodWritesStatus } from "@/lib/api/commerce-cod-orders";
+import { codOrdersPaths, type CodOnHold, type CodOrdersPage, type CodWriteAnswer, type CodWritesStatus } from "@/lib/api/commerce-cod-orders";
 
 /**
  * Commerce > Orders (cash on delivery). ★EVERY KEY NAMES THE ORG, THE BUSINESS AND THE STORE, like the Offers hooks, so a switch never shows the last business's orders.
@@ -64,32 +64,6 @@ export function useCodOnHoldByStore() {
   return list.map((s, i) => ({ ...s, current: s.merchantId === active.merchantId, q: reads[i]! }));
 }
 
-/** The ONE order a link names (`?order=`), read by id so a prepaid or older order that no list holds still opens. Off until `enabled`; a 404 is an answer (gone or not this store's), never retried. */
-export function useCodOrder(id: string | null, enabled: boolean) {
-  const { store, enabled: on, base } = useScope();
-  return useQuery<{ connected: boolean; row: CodOrderRow }>({
-    queryKey: [...base, "order", id],
-    queryFn: () => api.get<{ connected: boolean; row: CodOrderRow }>(store.path(codOrdersPaths.order(id as string))),
-    enabled: on && enabled && !!id,
-    staleTime: 30_000,
-    retry: false,
-  });
-}
-
-/** A chip's rows, a page at a time (`fetchNextPage` follows the api's `nextCursor`). */
-export function useCodOrdersTable(filter: CodOrdersFilter | null) {
-  const { store, enabled, base } = useScope();
-  return useInfiniteQuery<CodOrdersTable>({
-    queryKey: [...base, "table", filter],
-    queryFn: ({ pageParam }) => api.get<CodOrdersTable>(store.path(codOrdersPaths.table(filter as CodOrdersFilter, pageParam as string | null))),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.nextCursor,
-    enabled: enabled && !!filter,
-    staleTime: 30_000,
-    retry: false,
-  });
-}
-
 export function useCodWritesStatus() {
   const { store, enabled, base } = useScope();
   return useQuery<CodWritesStatus>({ queryKey: [...base, "writes"], queryFn: () => api.get<CodWritesStatus>(store.path(codOrdersPaths.writes)), enabled, staleTime: 30_000, retry: false });
@@ -135,8 +109,12 @@ export function useMakePayOnlineLink() {
 export function useSaveCodSettings() {
   const store = useCodStore();
   const refresh = useRefresh();
-  return useMutation<CodWritesStatus, Error, { rtoCostPerParcel?: number | null; askToConfirm?: boolean; holdRisky?: boolean; offerPayOnline?: boolean }>({
+  return useMutation<CodWritesStatus, Error, { rtoCostPerParcel?: number | null; askToConfirm?: boolean; holdRisky?: boolean; offerPayOnline?: boolean }, string>({
     mutationFn: (body) => api.patch<CodWritesStatus>(store.path(codOrdersPaths.writes), body),
+    // ★THE STORE IS NAMED AT THE PRESS and the toasts are here: the answer can arrive after a switch to another store, when this form is gone
+    onMutate: () => store.store?.name ?? "your store",
+    onSuccess: (_fresh, _body, name) => void toast.success(`Cash-on-delivery settings saved for ${name}.`),
+    onError: (e, _body, name) => void toast.error(`Couldn't save the cash-on-delivery settings for ${name}. ${failedWords(e)}`),
     onSettled: refresh,
   });
 }

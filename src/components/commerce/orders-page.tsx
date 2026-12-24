@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -14,52 +14,38 @@ import { useWindow } from "@/components/console/window-picker";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired, WhenStore } from "@/components/commerce/store-required";
 import { OrdersWindowPicker } from "@/components/commerce/orders-window-picker";
-import { CodOrdersPage, CodSettings, FocusOrderProvider, OnHold, PayLinksProvider, RowActions, StaleNotice, WithOrdersZone, chatHref, useFocusedOrder, useLandOnOrder } from "@/components/commerce/cod-orders-page";
+import { CodSettings, FocusOrderProvider, OnHold, PayLinksProvider, RowActions, StaleNotice, WithOrdersZone, chatHref, useFocusedOrder, useLandOnOrder } from "@/components/commerce/cod-orders-page";
 import { ItemGone } from "@/components/console/item-gone";
 import { formatInBusinessZone } from "@/lib/zoned-format";
 import { useCodOnHold, useCodOnHoldByStore, useCodOrdersPage, useCodStore } from "@/hooks/use-commerce-cod-orders";
-import { isMissingRoute, useLinkedOrder, useOrdersList, useOrdersSummary } from "@/hooks/use-commerce-orders";
+import { useLinkedOrder, useOrdersList, useOrdersSummary } from "@/hooks/use-commerce-orders";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
 import { ordersWindowOf } from "@/lib/orders-window";
-import { orderMoney, pageRefusal, percentOf, placedWords } from "@/lib/api/commerce-cod-orders";
+import { blockedWords, cannotCheck, nothingHeld, orderMoney, pageRefusal, percentOf, placedWords } from "@/lib/api/commerce-cod-orders";
 import { CHANNELS_WITHOUT_ORDERS, ORDER_CHANNELS, channelHasCodTools, channelOf, clampOrdersWindow, coverageLines, incompleteRead, paymentWords, rowStatus, tabOf, type MoneyPart, type OrderListRow, type OrderTotals, type OrdersChannel, type OrdersSummary, type OrdersTab } from "@/lib/api/commerce-orders";
 import { windowWords } from "@/lib/api/commerce-console";
 
 /**
  * Commerce › Orders: every order from the connected stores, prepaid and cash on delivery (owner 2026-12-24). All / Prepaid / Cash on delivery tabs and channel chips, both kept in the address.
- * The Cash on delivery tab keeps the hold, confirm and settings tools (the channels that have them). Against an api without the all-orders read, the cash-on-delivery page is drawn as before.
+ * The Cash on delivery tab keeps the hold, confirm and settings tools (the channels that have them).
  */
 export function OrdersPage() {
-  // the header is drawn at once, above the gates: a page always opens with its title
-  const [older, setOlder] = useState(false);
   return (
     <PageShell width="standard">
-      <OrdersHeader older={older} />
+      {/* the header is drawn at once, above the gates: a page always opens with its title */}
+      <OrdersHeader />
       <CommerceGate name="Orders">
         <StoreRequired what="Orders">
-          <WithOrdersZone>{(zone) => <Body zone={zone} onOlder={setOlder} />}</WithOrdersZone>
+          <WithOrdersZone>{(zone) => <Body zone={zone} />}</WithOrdersZone>
         </StoreRequired>
       </CommerceGate>
     </PageShell>
   );
 }
 
-/** The page as it was, for an api without the all-orders read; the header says so while it is drawn. */
-function Older({ onOlder }: { onOlder: (older: boolean) => void }) {
-  useEffect(() => {
-    onOlder(true);
-    return () => onOlder(false);
-  }, [onOlder]);
-  return <CodOrdersPage />;
-}
-
-const DESCRIPTION = "Every order from your connected stores, prepaid and cash on delivery.";
-const COD_ONLY_DESCRIPTION = "Cash-on-delivery orders Peakhour confirms with the shopper on WhatsApp before you ship. The same orders and settings as the Shopify app.";
-
-/** The header. `older` is the page as it was, for an api without the all-orders read. */
-function OrdersHeader({ older = false }: { older?: boolean }) {
-  return <PageHeader title="Orders" description={older ? COD_ONLY_DESCRIPTION : DESCRIPTION} actions={<WhenStore><Suspense fallback={null}><OrdersWindowPicker /></Suspense></WhenStore>} />;
+function OrdersHeader() {
+  return <PageHeader title="Orders" description="Every order from your connected stores, prepaid and cash on delivery." actions={<WhenStore><Suspense fallback={null}><OrdersWindowPicker /></Suspense></WhenStore>} />;
 }
 
 interface Filters {
@@ -81,20 +67,13 @@ function useSetParam() {
   };
 }
 
-function Body({ zone, onOlder }: { zone: string; onOlder: (older: boolean) => void }) {
+function Body({ zone }: { zone: string }) {
   const params = useSearchParams();
   const w = clampOrdersWindow(useWindow(zone), zone);
   const filters: Filters = { tab: tabOf(params?.get("tab")), channel: channelOf(params?.get("channel")) };
   const noFeed = CHANNELS_WITHOUT_ORDERS.includes(filters.channel);
   // ★Amazon is never asked for: there is nothing to read, so no zeros can come back. The "all channels" read still says whether the api has the route.
   const summary = useOrdersSummary(w, noFeed ? "all" : filters.channel);
-  // ★ONCE SEEN, REMEMBERED: a refetch of a read with no data drops its error for a moment, and the older page (its pay-online link, its unsaved settings) must not be torn down for it
-  const [missing, setMissing] = useState(false);
-  const missingNow = !summary.data && summary.isError && isMissingRoute(summary.error);
-  if (missingNow && !missing) setMissing(true);
-  if (!summary.data && (missing || missingNow)) {
-    return <Older onOlder={onOlder} />;
-  }
   return (
     // ★ABOVE THE CHANNEL CHECK: a pay-online link is shown once, so it outlives a look at another chip
     <PayLinksProvider>
@@ -254,8 +233,8 @@ function HeldBanner({ others, onSee }: { others: boolean; onSee: () => void }) {
   const shown = stores.filter((s) => !(others && s.current));
   const held = shown.map((s) => ({ ...s, n: s.q.data?.rows.length ?? 0, atLeast: !!s.q.data?.atLeast })).filter((s) => s.n > 0);
   // a failed read is said, so its holds are not silently missing; one store's is also said by its On hold section, where that is the one drawn (`others` leaves it out)
-  // ★a final refusal (no WhatsApp in this country, not a Shopify store) is an answer: that store holds nothing for us, and a retry would not change it
-  const failed = shown.filter((s) => s.q.isError && !s.q.data && !pageRefusal(s.q.error));
+  const failed = shown.filter((s) => s.q.isError && !s.q.data && !nothingHeld(s.q.error) && !cannotCheck(s.q.error));
+  const blocked = shown.filter((s) => s.q.isError && !s.q.data && cannotCheck(s.q.error));
   const n = held.reduce((t, s) => t + s.n, 0);
   const atLeast = held.some((s) => s.atLeast);
   const see = () => {
@@ -273,6 +252,7 @@ function HeldBanner({ others, onSee }: { others: boolean; onSee: () => void }) {
           <Button size="sm" variant="outline" onClick={see}>{others ? `Show ${held[0]!.name}` : "See them"}</Button>
         </div>
       )}
+      {blocked.map((s) => <p key={s.id} role="status" className="text-sm">{blockedWords(s.name)}</p>)}
       {failed.map((s) => (
         <p key={s.id} role="status" className="text-sm">
           Couldn&apos;t check {s.name || "your store"} for held orders.{" "}

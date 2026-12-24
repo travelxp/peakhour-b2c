@@ -11,33 +11,11 @@ import { Switch } from "@/components/ui/switch";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
-import { Tile, TileGrid } from "@/components/console/tile";
-import { ordersWindowOf, type OrdersWindow } from "@/lib/orders-window";
 import { useOrdersZoneState } from "@/components/commerce/orders-window-picker";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CommerceGate } from "@/components/commerce/commerce-states";
-import { StoreRequired } from "@/components/commerce/store-required";
-import { ItemGone } from "@/components/console/item-gone";
-import { ApiError } from "@/lib/api";
-import { useCodOnHold, useCodOrder, useCodOrderAction, useCodOrdersPage, useCodOrdersTable, useCodStore, useCodWritesStatus, useMakePayOnlineLink, useSaveCodSettings } from "@/hooks/use-commerce-cod-orders";
+import { useCodOnHold, useCodOrderAction, useCodStore, useCodWritesStatus, useMakePayOnlineLink, useSaveCodSettings } from "@/hooks/use-commerce-cod-orders";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { NOTIFY_CANCEL_LABEL, cancelNotifyLine } from "@/lib/inbox-order-actions";
-import { orderMoney, pageRefusal, parseReturnCost, percentOf, placedWords, recentFilter, statusTone, statusWords, type CodOrderRow, type CodOrdersPage as PageData, type CodWriteAnswer, type CodWritesStatus } from "@/lib/api/commerce-cod-orders";
-
-/**
- * Commerce › Orders (cash on delivery): what Peakhour did with cash-on-delivery orders, the ones it is holding, the recent ones, and the settings.
- * The figures, the rows, the buttons and the settings are the Shopify app's own Orders page, read and written through the same api handlers.
- * Money buttons and the settings save are for owners and admins (the api refuses anyone else; the buttons say so instead of hiding).
- */
-export function CodOrdersPage() {
-  return (
-    <CommerceGate name="Orders">
-      <StoreRequired what="Orders">
-        <Body />
-      </StoreRequired>
-    </CommerceGate>
-  );
-}
+import { orderMoney, parseReturnCost, placedWords, statusTone, statusWords, type CodOrderRow, type CodWriteAnswer, type CodWritesStatus } from "@/lib/api/commerce-cod-orders";
 
 /** A refresh that failed while the page still has what it read: a small notice, never a blank page. */
 export function StaleNotice({ what, onRetry }: { what: string; onRetry: () => void }) {
@@ -47,10 +25,6 @@ export function StaleNotice({ what, onRetry }: { what: string; onRetry: () => vo
       <button type="button" className="underline underline-offset-2" onClick={onRetry}>Try again</button>
     </p>
   );
-}
-
-function Body() {
-  return <WithOrdersZone>{(zone) => <OrdersBody zone={zone} />}</WithOrdersZone>;
 }
 
 /** The page's gate on the business's zone: `children` is drawn only once it is known. */
@@ -74,24 +48,6 @@ export function WithOrdersZone({ children }: { children: (zone: string) => React
   return <>{children(zone)}</>;
 }
 
-function OrdersBody({ zone }: { zone: string }) {
-  // the report's window is the page's picker (30 days on a Commerce page); the list below it is "recent" and keeps its own
-  const params = useSearchParams();
-  const win = ordersWindowOf(params ?? new URLSearchParams(), new Date(), zone);
-  const page = useCodOrdersPage(win.kind === "range" ? { from: win.from, to: win.to } : win.days);
-  // the last page that loaded: a custom range the api refuses is a problem for the tiles, not for the page
-  const [good, setGood] = useState<PageData | null>(null);
-  if (page.data && page.data !== good) setGood(page.data);
-  if (page.data) return <Loaded data={page.data} win={win} stale={page.isError ? () => void page.refetch() : null} />;
-  if (page.isPending) return <LoadingState shape="tiles" label="Loading your orders" />;
-  if (win.kind === "range" && good) return <Loaded data={{ ...good, report: null }} win={win} stale={null} rangeProblem={rangeRefusal(page.error)} />;
-  const refusal = pageRefusal(page.error);
-  if (refusal) {
-    return <EmptyState title={refusal.title} text={refusal.text} action={refusal.connect ? <Button asChild size="sm"><Link href="/dashboard/integrations">Connect a store</Link></Button> : undefined} />;
-  }
-  return <ErrorState what="your orders" reason="Nothing was changed." onRetry={() => void page.refetch()} />;
-}
-
 /** The pay-online links made this visit, held above every list that draws a row. */
 export function PayLinksProvider({ children }: { children: React.ReactNode }) {
   const [links, setLinks] = useState<Record<string, NonNullable<CodWriteAnswer["link"]>>>({});
@@ -100,71 +56,6 @@ export function PayLinksProvider({ children }: { children: React.ReactNode }) {
 
 /** The pay-online links made this visit, by order. ★HELD HERE, not in the row: a press refreshes the lists and the row may unmount, and the link is shown once and never stored. */
 const LinksContext = createContext<{ links: Record<string, NonNullable<CodWriteAnswer["link"]>>; keep: (id: string, l: NonNullable<CodWriteAnswer["link"]>) => void }>({ links: {}, keep: () => {} });
-
-function Loaded({ data, win, stale, rangeProblem }: { data: PageData; win: OrdersWindow; stale: (() => void) | null; rangeProblem?: string }) {
-  const [links, setLinks] = useState<Record<string, NonNullable<CodWriteAnswer["link"]>>>({});
-  const params = useSearchParams();
-  const [wanted, setWanted] = useState<string | null>(() => params?.get("order") || null);
-  if (!data.connected) {
-    return <EmptyState title="Your store isn't connected" text="Connect a Shopify store to this business to see its cash-on-delivery orders." action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect a store</Link></Button>} />;
-  }
-  const recent = recentFilter(data.table?.filters ?? []);
-  return (
-    <LinksContext.Provider value={{ links, keep: (id, l) => setLinks((p) => ({ ...p, [id]: l })) }}>
-      <FocusOrderProvider id={wanted}>
-      <div className="flex flex-col gap-6" data-cod-orders="ready">
-        {stale && <StaleNotice what="your orders" onRetry={stale} />}
-        {data.whatsapp?.state === "not_connected" && (
-          <EmptyState
-            title="Connect WhatsApp to confirm cash-on-delivery orders"
-            text="Orders still come in and ship as usual. Confirmations start once WhatsApp is connected."
-            action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect WhatsApp</Link></Button>}
-          />
-        )}
-        <Tiles report={data.report} win={win} problem={rangeProblem} />
-        {wanted && <LinkedOrder id={wanted} recent={recent} showHeld={data.whatsapp?.state !== "not_connected"} onClear={() => setWanted(null)} />}
-        {data.whatsapp?.state !== "not_connected" && <OnHold />}
-        {recent && <Recent filter={recent} />}
-        <CodSettings />
-      </div>
-      </FocusOrderProvider>
-    </LinksContext.Provider>
-  );
-}
-
-/** The api's own sentence for a custom range it refused (a 400), else a plain one. Shown in the tiles only. */
-function rangeRefusal(error: unknown): string {
-  const m = error instanceof Error ? error.message.trim() : "";
-  return m ? `That range couldn't be read: ${m}` : "That range couldn't be read. Pick another.";
-}
-
-function Tiles({ report, win, problem }: { report: PageData["report"]; win: OrdersWindow; problem?: string }) {
-  const na = problem ?? "Couldn't be read just now";
-  // the caption is what the api READ (`report.days`): a custom range says its dates only when the api read all of it
-  const readDays = report?.days ?? win.days;
-  const last = win.kind === "range" && readDays === win.days ? `${win.from} to ${win.to}` : `last ${readDays} days`;
-  const share = report ? percentOf(report.received, report.allOrders) : null;
-  const confirmedShare = report ? percentOf(report.confirmed, report.received) : null;
-  const money = report?.prepaid?.collected;
-  const paid = money && money.amount != null && money.currency ? `${money.atLeast ? "at least " : ""}${orderMoney({ amount: String(money.amount), currency: money.currency })} · ` : "";
-  return (
-    <TileGrid>
-      <Tile label="Cash-on-delivery orders" value={report ? report.received : undefined} na={report ? undefined : na} source={report && share !== null && report.allOrders ? `${share}% of ${report.allOrders} orders · ${last}` : last} />
-      <Tile label="Confirmed by the shopper" value={report ? report.confirmed : undefined} na={report ? undefined : na} source={confirmedShare !== null ? `${confirmedShare}% · on WhatsApp or by paying online` : "on WhatsApp or by paying online"} />
-      <Tile label="Cancelled before shipping" value={report ? report.cancelled.total : undefined} na={report ? undefined : na} source="no parcel sent out and back" />
-      <Tile label="Switched to paying online" value={report?.prepaid ? report.prepaid.orders : undefined} na={report?.prepaid ? undefined : report ? "Not measured for this store" : na} source={report?.prepaid ? `${paid}after the pay-online link` : undefined} />
-    </TileGrid>
-  );
-}
-
-function SectionHead({ title, note }: { title: string; note?: string }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <h2 className="text-base font-semibold">{title}</h2>
-      {note && <p className="text-sm text-muted-foreground">{note}</p>}
-    </div>
-  );
-}
 
 export function OnHold({ store }: { /** Named when the business has more than one store. */ store?: string } = {}) {
   const q = useCodOnHold();
@@ -205,8 +96,8 @@ const noEditor = "Only an editor, admin or owner can do this.";
 export const chatHref = (conversationId: string) => `/dashboard/inbox?tab=conversations&thread=${encodeURIComponent(conversationId)}`;
 
 /**
- * `?order=<id>` (an Inbox request's order label links here). The id is read ONCE on arrival and kept for the visit: the row with that id is marked wherever it is drawn (held or recent),
- * and the page scrolls to it once, then drops `order` from the address so a refresh or Back does not scroll again. See {@link LinkedOrder}.
+ * `?order=<id>` (an Inbox request's order label links here). The id is read ONCE on arrival and kept for the visit: the row with that id is marked wherever it is drawn,
+ * and the page scrolls to it once, then drops `order` from the address so a refresh or Back does not scroll again.
  */
 const FocusContext = createContext<string | null>(null);
 export function FocusOrderProvider({ id, children }: { id: string | null; children: React.ReactNode }) {
@@ -237,61 +128,6 @@ export function useLandOnOrder(id: string, answered: boolean) {
       router.replace(qs ? `${pathname}?${qs}` : pathname ?? "", { scroll: false });
     }
   }, [answered, id, params, pathname, router]);
-}
-
-/**
- * The order the link names, shown MARKED AT THE TOP when neither list holds it (a prepaid refund order, an older order behind Show more, a list that has not loaded the row): read by id (one order,
- * scoped to this store), so the link always lands on the order. While either list is still loading nothing is decided; a read that fails says so with a retry; an order that is gone or not this
- * store's is an ItemGone. ★ONE SCROLL, ONCE THE HELD AND RECENT SECTIONS HAVE BOTH SETTLED (and the one-order read, when it is needed); then `order` leaves the address.
- */
-export function LinkedOrder({ id, recent, showHeld, onClear }: { id: string; recent: ReturnType<typeof recentFilter>; showHeld: boolean; onClear: () => void }) {
-  const held = useCodOnHold(showHeld);
-  const table = useCodOrdersTable(recent);
-  const heldRows = showHeld ? (held.data?.rows ?? []) : [];
-  const recentRows = table.data?.pages.flatMap((p) => p.rows) ?? [];
-  // settled: each section has answered (rows or an error); a section that is not drawn (no recent chip) is settled
-  const settled = (!showHeld || !held.isPending) && (!recent || !table.isPending);
-  const listed = [...heldRows, ...recentRows].some((r) => r.id === id);
-  const needOne = settled && !listed;
-  const one = useCodOrder(id, needOne);
-  const gone = one.error instanceof ApiError && one.error.status === 404;
-  // ★ANSWERED = the order is listed, or the one-order read succeeded, or it said 404. A read that FAILED is not an answer: `order` stays in the address (a refresh asks again) and nothing scrolls until a retry succeeds.
-  const answered = settled && (listed || one.isSuccess || (one.isError && gone));
-  useLandOnOrder(id, answered);
-  if (!needOne) return null;
-  return (
-    <section aria-label="The order from your link" className="flex flex-col gap-2">
-      {one.isPending ? (
-        <LoadingState shape="list" label="Loading that order" />
-      ) : gone ? (
-        <ItemGone title="This order is gone or not this store's" text="It may have been removed, or it belongs to another store." onBack={{ label: "Back to Orders", run: onClear }} />
-      ) : one.isError ? (
-        <ErrorState what="that order" reason="It could not be read just now. Nothing was changed." onRetry={() => void one.refetch()} />
-      ) : (
-        <ul className="rounded-lg border bg-card p-4">
-          <HeldItem row={one.data.row} />
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/** One recent order in the table; marked and scrolled into view when `?order=` names it. */
-function RecentOrderRow({ r }: { r: CodOrderRow }) {
-  const focused = useFocusedOrder(r.id);
-  return (
-    <TableRow data-order-id={r.id} aria-current={focused ? "true" : undefined} className={focused ? "ring-2 ring-primary/40" : undefined}>
-      <TableCell>
-        {r.label}{r.customerName ? <span className="text-muted-foreground"> · {r.customerName}</span> : null}
-        {r.items && <span className="block text-sm text-muted-foreground">{r.items}</span>}
-        {r.holdNote?.state === "held" && <span className="block text-sm text-muted-foreground">{r.holdNote.why}</span>}
-        <RowActions row={r} />
-      </TableCell>
-      <TableCell className="text-right tabular-nums">{orderMoney(r.total)}</TableCell>
-      <TableCell>{placedWords(r.placedAt)}</TableCell>
-      <TableCell><StatusPill tone={statusTone(r.status)}>{statusWords(r.status)}</StatusPill></TableCell>
-    </TableRow>
-  );
 }
 
 /** One held order: what it is, why it is held, and the buttons the api offers it (the same flags the Shopify app's table uses). */
@@ -410,47 +246,6 @@ function MadeLink({ link }: { link: NonNullable<CodWriteAnswer["link"]> }) {
   );
 }
 
-function Recent({ filter }: { filter: NonNullable<ReturnType<typeof recentFilter>> }) {
-  const q = useCodOrdersTable(filter);
-  const rows = q.data?.pages.flatMap((p) => p.rows) ?? [];
-  return (
-    <section className="flex flex-col gap-3" aria-label="Recent cash-on-delivery orders">
-      <SectionHead title="Recent cash-on-delivery orders" note="Newest first." />
-      {q.data ? (
-        <>
-          {q.isError && <StaleNotice what="recent orders" onRetry={() => void (q.isFetchNextPageError ? q.fetchNextPage() : q.refetch())} />}
-          {rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No cash-on-delivery orders yet.</p>
-          ) : (
-            <div className="rounded-lg border bg-card">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Order</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
-                    <TableHead>Placed</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((r) => (
-                    <RecentOrderRow key={r.id} r={r} />
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-          {q.hasNextPage && <div><Button variant="outline" size="sm" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>{q.isFetchingNextPage ? "Loading…" : "Show more"}</Button></div>}
-        </>
-      ) : q.isPending ? (
-        <LoadingState shape="table" label="Loading recent orders" />
-      ) : (
-        <ErrorState what="recent orders" reason="Nothing was changed." onRetry={() => void q.refetch()} />
-      )}
-    </section>
-  );
-}
-
 export function CodSettings({ store }: { /** Named when the business has more than one store. */ store?: string } = {}) {
   const q = useCodWritesStatus();
   // ★ONE FORM PER STORE: what was typed for one store is never saved to another
@@ -516,7 +311,6 @@ export function SettingsForm({ status }: { status: CodWritesStatus }) {
     setProblem(null);
     save.mutate(body, {
       onSuccess: (fresh) => {
-        toast.success("Saved.");
         // ★THE FORM SHOWS WHAT WAS SAVED, as the api answered it (it may have rounded the cost): the typed values are dropped
         if (fresh && typeof fresh.askToConfirm === "boolean") {
           setSaved({ after: status, value: fresh });
@@ -564,5 +358,5 @@ export function SettingsForm({ status }: { status: CodWritesStatus }) {
   );
 }
 
-// the two row renderers, for the page's own test (they need the real marks, not copies)
-export { HeldItem as HeldItemForTest, RecentOrderRow as RecentOrderRowForTest };
+// the held row, for its own test (it needs the real marks, not a copy)
+export { HeldItem as HeldItemForTest };

@@ -69,7 +69,7 @@ export interface ChannelRef {
 }
 
 /** A store whose figures are missing or incomplete for the window: read only `since` a later date, or last fully checked at `checkedAt`. */
-export type StoreCoverage = ChannelRef & { name: string; since?: string | null; checkedAt?: string | null };
+export type StoreCoverage = ChannelRef & { name: string; since?: string | null; checkedAt?: string | null; reason?: "no_access" | "not_read"; newerArriveAsSent?: boolean };
 
 export type OrdersSummary =
   | { available: false; channel: string }
@@ -130,10 +130,10 @@ export function coverageLines(s: { notRead: StoreCoverage[]; partial?: StoreCove
   const who = (c: StoreCoverage) => `${c.name} (${c.label})`;
   const on = (iso: string | null | undefined) => (iso ? day(iso) : "");
   return [
-    ...s.notRead.map((c) => (on(c.since) ? `${who(c)} has been read only from ${on(c.since)}, so none of it is in this period's figures.` : `Orders from ${who(c)} haven't been read yet, so they aren't in these totals.`)),
+    ...s.notRead.map((c) => (c.reason === "no_access" ? `${who(c)} hasn't given Peakhour access to its orders, so they aren't in these totals.` : on(c.since) ? `${who(c)} has been read only from ${on(c.since)}, so none of it is in this period's figures.` : `Orders from ${who(c)} haven't been read yet, so they aren't in these totals.`)),
     ...(s.partial ?? []).flatMap((c) => [
       ...(c.since ? [`Orders from ${who(c)} have been read only from ${on(c.since) || "a later date"}, so these figures miss anything before then.`] : []),
-      ...(c.checkedAt ? [`${who(c)} was last fully checked on ${on(c.checkedAt) || "an earlier day"}, so newer changes may be missing.`] : []),
+      ...(c.checkedAt ? [c.newerArriveAsSent ? `${c.label} orders from ${c.name} were last fully checked on ${on(c.checkedAt) || "an earlier day"}. Newer ones are added as the store sends them.` : `${who(c)} was last fully checked on ${on(c.checkedAt) || "an earlier day"}, so newer changes may be missing.`] : []),
     ]),
   ];
 }

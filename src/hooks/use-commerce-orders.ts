@@ -15,12 +15,6 @@ function useScope() {
   return { enabled: isAuthenticated && !!org?._id && !!business?._id, base: [COD_ORDERS_KEY, org?._id ?? null, business?._id ?? null, "every-order"] as const };
 }
 
-/** True when the api on the other end has no such route (it is older than this page): the caller keeps what it drew before. ★Any other 404 (a store, a business) is a failed read. */
-export const isMissingRoute = (error: unknown): boolean => {
-  const e = error as { status?: number; message?: string } | null;
-  return e?.status === 404 && e.message === "Route not found";
-};
-
 export function useOrdersSummary(w: { from: string; to: string }, channel: OrdersChannel = "all", enabled = true) {
   const s = useScope();
   return useQuery<OrdersSummary>({
