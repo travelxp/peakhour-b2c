@@ -16,7 +16,7 @@ const wa = await import("@/hooks/use-wa-marketing");
 async function run(useHook: () => { mutate: (v: never) => void }, arg: unknown) {
   const qc = new QueryClient();
   let overview = 0;
-  const unsub = new QueryObserver(qc, { queryKey: ["wa-marketing", "overview", "o"], queryFn: async () => ++overview, staleTime: Infinity }).subscribe(() => {});
+  const unsub = new QueryObserver(qc, { queryKey: ["wa-marketing", "overview", "o", "b", "m"], queryFn: async () => ++overview, staleTime: Infinity }).subscribe(() => {});
   await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
   function Probe() { const m = useHook(); return <button id="go" onClick={() => m.mutate(arg as never)}>go</button>; }
   const host = document.createElement("div");
