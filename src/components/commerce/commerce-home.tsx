@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Banknote, Boxes, Percent, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { useWindow } from "@/components/console/window-picker";
 import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { useOrdersZoneState } from "@/components/commerce/orders-window-picker";
+import { pageRefusal } from "@/lib/api/commerce-cod-orders";
 import { Progress } from "@/components/ui/progress";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { WorkLog, type WorkLogRow } from "@/components/console/work-log";
@@ -95,14 +97,16 @@ function NeedsYouCard() {
   // by kind from the api's counts of the WHOLE list, never the one page shown; each read keeps its own state (pending, failed, answered)
   // cash-on-delivery orders on hold in EVERY store with the tools: their own reads, so a failure never empties the rest (a failed read is said, never shown as none)
   const holds = useCodOnHoldByStore();
+  // ★a final refusal is an answer, not a failed read: nothing to retry (as the Orders page's banner)
+  const unread = holds.filter((s) => s.q.isError && !pageRefusal(s.q.error));
   const codQ = {
-    isError: holds.some((s) => s.q.isError),
+    isError: unread.length > 0,
     isLoading: holds.some((s) => s.q.isLoading),
-    refetch: () => holds.filter((s) => s.q.isError).forEach((s) => void s.q.refetch()),
+    refetch: () => unread.forEach((s) => void s.q.refetch()),
   };
   const now = useNow();
   const found = holds.flatMap((s) => (s.q.data?.connected && s.q.data.rows.length > 0 ? [{ name: s.name, data: s.q.data }] : []));
-  const codRow = codOnHoldRow(found.flatMap((s) => s.data.rows), found.some((s) => s.data.atLeast) || holds.some((s) => s.q.isError && !s.q.data), now);
+  const codRow = codOnHoldRow(found.flatMap((s) => s.data.rows), found.some((s) => s.data.atLeast) || unread.some((s) => !s.q.data), now);
   const byStore = holds.length > 1 ? found.map((s) => `${s.name} ${s.data.rows.length}${s.data.atLeast ? "+" : ""}`).join(", ") : "";
   const totals = recs.data?.totalsByKind;
   const head = needsYouHeader(
@@ -184,8 +188,9 @@ const orderDay = (iso: string) => formatInBusinessZone(iso, [], { day: "numeric"
 
 function HomeTiles() {
   // ★ the business zone, as on Home, Activity and Content: the window's days are the business's, not the browser's (FIGS review)
-  const { zone } = useBusinessZoneState();
-  const w = useWindow(zone);
+  // the Orders page's own zone read, so a tile and the page it opens count the same days
+  const bz = useOrdersZoneState();
+  const w = useWindow(bz.zone);
   const stores = useCommerceStores();
   const summary = useCommerceSummary();
   // the change line is its own read: it never holds the count back, and a failed or unanswered one is no line
@@ -195,9 +200,13 @@ function HomeTiles() {
   const { formatNumber } = useLocale();
   const sales = useSalesWindow(w);
   // ★ORDER VALUE IS THE ORDERS PAGE'S OWN READ, so the two never differ. An api without it keeps the Sales tiles as they were.
-  const ow = clampOrdersWindow(w, zone);
-  const orders = useOrdersSummary(ow);
-  const priorOrders = useOrdersSummary({ from: ow.prevFrom ?? ow.from, to: ow.prevTo ?? ow.to }, "all", !!ow.prevFrom);
+  // ★NO ORDERS READ UNTIL THE BUSINESS ZONE IS KNOWN, as on the Orders page: "today" comes from it
+  const ow = clampOrdersWindow(w, bz.zone);
+  const orders = useOrdersSummary(ow, "all", !!bz.zone);
+  const priorOrders = useOrdersSummary({ from: ow.prevFrom ?? ow.from, to: ow.prevTo ?? ow.to }, "all", !!bz.zone && !!ow.prevFrom);
+  // ★ONCE SEEN, REMEMBERED: a refetch drops the error for a moment, and the Sales tiles must not flip back and forth
+  const [missing, setMissing] = useState(false);
+  const missingNow = !orders.data && orders.isError && isMissingRoute(orders.error);
   const amounts = useOrderAmounts();
 
   if (summary.isPending) return <LoadingState shape="tiles" label="Loading your store numbers" />;
@@ -234,12 +243,15 @@ function HomeTiles() {
     };
   }
 
-  const olderApi = !orders.data && orders.isError && isMissingRoute(orders.error);
+  if (missingNow && !missing) setMissing(true);
+  const olderApi = !orders.data && (missing || missingNow);
+  const zoneProblem = bz.zone ? undefined : bz.status === "error" ? "Couldn't read your business time zone." : bz.status === "pending" ? "Loading your orders" : bz.unset ? "Pick your business time zone in Settings to see order figures." : "Pick a business";
   const read = orders.data?.available ? orders.data : null;
   const before = ow.prevFrom && priorOrders.data?.available && priorOrders.data.ordersRead ? priorOrders.data : null;
   // ★A CHANGE IS DRAWN ONLY BETWEEN TWO WHOLE READS: with a store missing or read in part, the two windows cover different stores
   const whole = !!read && !!before && !incompleteRead(read) && !incompleteRead(before);
-  const ordersNa = !read ? (orders.isError ? "Couldn't read your orders." : "Loading your orders") : read.ordersRead ? (read.totals.length ? undefined : incompleteRead(read) ? coverageLines(read, orderDay).join(" ") : "No orders yet") : notCounted;
+  // ★"connect order access" only when nothing else explains it: a connected store not read for this period (before its first read, a stopped sync) is said as that
+  const ordersNa = zoneProblem ?? (!read ? (orders.isError ? "Couldn't read your orders." : "Loading your orders") : read.ordersRead ? (read.totals.length ? undefined : incompleteRead(read) ? coverageLines(read, orderDay).join(" ") : "No orders yet") : read.notRead.length > 0 ? coverageLines(read, orderDay).join(" ") : notCounted);
   // one currency in both windows, with every amount known, or no change line: two currencies are never compared
   const single = (totals: readonly OrderTotals[] | undefined) => (totals?.length === 1 && totals[0]!.unknownOrders === 0 ? totals[0]! : null);
   const now = single(read?.totals);
@@ -254,6 +266,8 @@ function HomeTiles() {
     : undefined;
 
   return (
+    <>
+    {bz.status === "error" && !olderApi && <ErrorState what="your business time zone" reason="Order figures need it to know which day is today. Nothing was changed." onRetry={bz.retry} />}
     <TileGrid>
       {olderApi ? (
         <>
@@ -269,6 +283,7 @@ function HomeTiles() {
       <Tile label="Products at risk of selling out" href="/dashboard/commerce/stock" value={formatNumber(d.inventory.atRisk)} delta={prior.isSuccess ? atRiskDelta(d.inventory.atRisk, prior.data) : undefined} deltaPending={prior.isPending} source={`of ${formatNumber(d.inventory.scanned)} products · from recent sales pace`} />
       <Tile label="Abandoned carts recovered" href="/dashboard/commerce/carts" value={recovered.value} na={recovered.na} source={recovered.source} />
     </TileGrid>
+    </>
   );
 }
 

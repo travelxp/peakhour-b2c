@@ -83,7 +83,7 @@ export type OrdersSummary =
       totals: OrderTotals[];
       byChannel: Array<ChannelRef & { totals: OrderTotals[] }>;
       /** Null when no store's orders were read: there is no number to show, never 0. */
-      counts: Record<"orders" | "prepaid" | "cod" | "cancelled" | "test" | "testPrepaid" | "testCod", number | null>;
+      counts: Record<"orders" | "prepaid" | "cod" | "cancelled" | "test" | "testPrepaid" | "testCod", number | null> & { cancelledPrepaid?: number | null; cancelledCod?: number | null };
       window: { from: string; to: string; days: number };
     };
 

@@ -22,6 +22,8 @@ const h = vi.hoisted(() => {
     stores: {} as ReturnType<typeof ok>,
     active: {} as { store?: { merchantId: string } },
     orders: {} as Record<string, unknown>,
+    orderReads: [] as boolean[],
+    zone: {} as Record<string, unknown>,
   };
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -35,9 +37,10 @@ vi.mock("@/components/commerce/approve-rec-button", () => ({ ApproveRecButton: (
 vi.mock("@/components/console/window-picker", () => ({ useWindow: () => h.win }));
 vi.mock("@/lib/zoned-format", () => ({ formatInBusinessZone: (v: string) => `day:${String(v).slice(0, 10)}` }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (n: number) => `₹${n}` }));
-vi.mock("@/hooks/use-commerce-orders", () => ({ isMissingRoute: (e: unknown) => (e as { message?: string } | null)?.message === "Route not found", useOrdersSummary: (w: { from: string }) => (h.ordersBefore && w.from === h.win.prevFrom ? h.ordersBefore : h.orders), useOrdersList: () => ({}) }));
+vi.mock("@/hooks/use-commerce-orders", () => ({ isMissingRoute: (e: unknown) => (e as { message?: string } | null)?.message === "Route not found", useOrdersSummary: (w: { from: string }, _channel?: string, on = true) => (h.orderReads.push(on), h.ordersBefore && w.from === h.win.prevFrom ? h.ordersBefore : h.orders), useOrdersList: () => ({}) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatRelativeTime: () => "just now" }) }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: vi.fn() }) }));
+vi.mock("@/hooks/use-when-zone", () => ({ useWhenZoneState: () => h.zone }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.parse("2026-12-23T10:00:00Z") }));
 vi.mock("@/hooks/use-commerce-summary", () => ({ useCommerceSummary: (...args: unknown[]) => (h.summaryArgs.push(args), h.summary), useAtRiskPrior: (w: unknown) => (h.priorArgs.push(w), h.prior) }));
 vi.mock("@/hooks/use-commerce-console", () => ({
@@ -75,6 +78,8 @@ const synced = () => [...container.querySelectorAll('[data-slot="status-pill"]')
 
 beforeEach(() => {
   h.summary = summary();
+  h.zone = { zone: "Asia/Kolkata", status: "ready", unset: false, retry: vi.fn() };
+  h.orderReads = [];
   h.orders = { data: undefined, isError: true, error: { status: 404, message: "Route not found" } };
   h.summaryArgs = [];
   h.ordersBefore = undefined;
@@ -301,5 +306,43 @@ describe("Order value on Commerce home (the Orders page's own read)", () => {
     expect(container.textContent).toContain("1+ cash-on-delivery orders on hold");
     act(() => [...container.querySelectorAll('[data-slot="needs-you-list"] button')].find((b) => b.textContent === "Try again")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it("an api without the read is remembered: a refetch that drops the error keeps the Sales tile", () => {
+    show();
+    expect(tile("Sales")).toBeDefined();
+    h.orders = { data: undefined, isError: false, isPending: true };
+    show();
+    expect(tile("Sales")).toBeDefined();
+    expect(tile("Order value")).toBeUndefined();
+  });
+
+  it("a connected store not read for the period says so, not 'connect order access'", () => {
+    h.orders = read({ ordersRead: false, totals: [], notRead: [{ channel: "shopify", label: "Shopify", name: "Table Story", since: "2026-12-24T00:00:00Z" }] });
+    show();
+    expect(tile("Order value")!.textContent).toContain("Table Story (Shopify) has been read only from day:2026-12-24");
+    expect(tile("Order value")!.textContent).not.toContain("connect order access");
+  });
+
+  it("no orders read until the business zone is known; a failed zone read has words and a retry", () => {
+    const retry = vi.fn();
+    h.orders = read();
+    h.zone = { zone: null, status: "pending", unset: false, retry };
+    show();
+    expect(h.orderReads.length).toBeGreaterThan(0);
+    expect(h.orderReads.every((on) => !on)).toBe(true);
+    expect(tile("Order value")!.textContent).toContain("Loading your orders");
+    h.zone = { zone: null, status: "error", unset: false, retry };
+    h.orders = { data: undefined, isError: false };
+    show();
+    expect(tile("Order value")!.textContent).toContain("Couldn't read your business time zone.");
+    act(() => [...container.querySelectorAll("button")].find((b) => b.textContent === "Try again")!.click());
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it("a store the tools refuse for good is no failed read: nothing to retry in Needs you", () => {
+    h.holds = [{ name: "Table Story", id: "m1", current: true, q: { ...ok(undefined), isError: true, error: { code: "WHATSAPP_UNAVAILABLE" } } }];
+    show();
+    expect([...container.querySelectorAll('[data-slot="needs-you-list"] button')].map((b) => b.textContent)).not.toContain("Try again");
   });
 });

@@ -5,7 +5,7 @@ import { Suspense, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { PageHeader } from "@/components/dashboard/page-shell";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { TabsStrip } from "@/components/console/tabs-strip";
@@ -34,14 +34,14 @@ export function OrdersPage() {
   // the header is drawn at once, above the gates: a page always opens with its title
   const [older, setOlder] = useState(false);
   return (
-    <>
+    <PageShell width="standard">
       <OrdersHeader older={older} />
       <CommerceGate name="Orders">
         <StoreRequired what="Orders">
           <WithOrdersZone>{(zone) => <Body zone={zone} onOlder={setOlder} />}</WithOrdersZone>
         </StoreRequired>
       </CommerceGate>
-    </>
+    </PageShell>
   );
 }
 
@@ -88,7 +88,11 @@ function Body({ zone, onOlder }: { zone: string; onOlder: (older: boolean) => vo
   const noFeed = CHANNELS_WITHOUT_ORDERS.includes(filters.channel);
   // ★Amazon is never asked for: there is nothing to read, so no zeros can come back. The "all channels" read still says whether the api has the route.
   const summary = useOrdersSummary(w, noFeed ? "all" : filters.channel);
-  if (!summary.data && summary.isError && isMissingRoute(summary.error)) {
+  // ★ONCE SEEN, REMEMBERED: a refetch of a read with no data drops its error for a moment, and the older page (its pay-online link, its unsaved settings) must not be torn down for it
+  const [missing, setMissing] = useState(false);
+  const missingNow = !summary.data && summary.isError && isMissingRoute(summary.error);
+  if (missingNow && !missing) setMissing(true);
+  if (!summary.data && (missing || missingNow)) {
     return <Older onOlder={onOlder} />;
   }
   return (
@@ -206,7 +210,7 @@ function Orders({ zone, w, filters, summary }: { zone: string; w: ReturnType<typ
           />
         )}
         {onHold && <OnHold store={storeName} />}
-        <List list={list} rows={rows} tab={filters.tab} testCount={(filters.tab === "all" ? counts?.test : filters.tab === "cod" ? counts?.testCod : counts?.testPrepaid) ?? 0} includeTest={includeTest} onTest={() => setIncludeTest((v) => !v)} />
+        <List list={list} rows={rows} tab={filters.tab} testCount={(filters.tab === "all" ? counts?.test : filters.tab === "cod" ? counts?.testCod : counts?.testPrepaid) ?? 0} cancelled={(filters.tab === "all" ? counts?.cancelled : filters.tab === "cod" ? counts?.cancelledCod : counts?.cancelledPrepaid) ?? 0} includeTest={includeTest} onTest={() => setIncludeTest((v) => !v)} />
         {ready && <CodSettings store={storeName} />}
       </div>
     </FocusOrderProvider>
@@ -250,7 +254,8 @@ function HeldBanner({ others, onSee }: { others: boolean; onSee: () => void }) {
   const shown = stores.filter((s) => !(others && s.current));
   const held = shown.map((s) => ({ ...s, n: s.q.data?.rows.length ?? 0, atLeast: !!s.q.data?.atLeast })).filter((s) => s.n > 0);
   // a failed read is said, so its holds are not silently missing; one store's is also said by its On hold section, where that is the one drawn (`others` leaves it out)
-  const failed = shown.filter((s) => s.q.isError && !s.q.data);
+  // ★a final refusal (no WhatsApp in this country, not a Shopify store) is an answer: that store holds nothing for us, and a retry would not change it
+  const failed = shown.filter((s) => s.q.isError && !s.q.data && !pageRefusal(s.q.error));
   const n = held.reduce((t, s) => t + s.n, 0);
   const atLeast = held.some((s) => s.atLeast);
   const see = () => {
@@ -423,7 +428,7 @@ function Split({ t, data }: { t: OrderTotals; data: Extract<OrdersSummary, { ava
 const TITLES: Record<OrdersTab, string> = { all: "All orders", prepaid: "Prepaid orders", cod: "Cash-on-delivery orders" };
 const NOUNS: Record<OrdersTab, string> = { all: "", prepaid: "prepaid ", cod: "cash-on-delivery " };
 
-function List({ list, rows, tab, testCount, includeTest, onTest }: { list: ReturnType<typeof useOrdersList>; rows: OrderListRow[]; tab: OrdersTab; testCount: number; includeTest: boolean; onTest: () => void }) {
+function List({ list, rows, tab, testCount, cancelled, includeTest, onTest }: { list: ReturnType<typeof useOrdersList>; rows: OrderListRow[]; tab: OrdersTab; testCount: number; cancelled: number; includeTest: boolean; onTest: () => void }) {
   const codUnavailable = list.data?.pages.some((p) => p.available && p.codUnavailable);
   const first = list.data?.pages[0];
   const coverage = first?.available ? first : null;
@@ -433,6 +438,8 @@ function List({ list, rows, tab, testCount, includeTest, onTest }: { list: Retur
     <section className="rounded-lg border bg-card" aria-label={TITLES[tab]}>
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <h2 className="text-base font-semibold">{TITLES[tab]}</h2>
+        {/* ★the tab's count is of counted orders; the cancelled ones are listed too */}
+        {cancelled > 0 && <span className="mr-auto text-sm text-muted-foreground">also lists {cancelled} cancelled, not counted</span>}
         {testCount > 0 ? (
           <Button size="sm" variant="outline" aria-pressed={includeTest} onClick={onTest}>{includeTest ? "Hide" : "Show"} {testCount} test {testCount === 1 ? "order" : "orders"}</Button>
         ) : (

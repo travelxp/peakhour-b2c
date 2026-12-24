@@ -35,6 +35,7 @@ vi.mock("@/hooks/use-commerce-cod-orders", () => ({
   useCodOrderAction: () => h.action,
   useMakePayOnlineLink: () => h.link,
   useSaveCodSettings: () => h.save,
+  useCodStore: () => ({ merchantId: undefined }),
 }));
 
 const { CodOrdersPage } = await import("./cod-orders-page");

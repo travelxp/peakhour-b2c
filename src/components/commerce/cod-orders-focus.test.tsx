@@ -28,6 +28,7 @@ vi.mock("@/hooks/use-commerce-cod-orders", () => {
     useCodOrdersTable: () => h.table,
     useCodOrder: (_id: string | null, enabled: boolean) => { h.oneEnabled.push(enabled); return h.one; },
     useCodOrderAction: act, useMakePayOnlineLink: act, useSaveCodSettings: act, useCodWritesStatus: () => ({ data: undefined }), useCodOrdersPage: () => ({ data: undefined }),
+    useCodStore: () => ({ merchantId: undefined }),
   };
 });
 

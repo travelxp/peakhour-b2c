@@ -19,7 +19,7 @@ import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { ItemGone } from "@/components/console/item-gone";
 import { ApiError } from "@/lib/api";
-import { useCodOnHold, useCodOrder, useCodOrderAction, useCodOrdersPage, useCodOrdersTable, useCodWritesStatus, useMakePayOnlineLink, useSaveCodSettings } from "@/hooks/use-commerce-cod-orders";
+import { useCodOnHold, useCodOrder, useCodOrderAction, useCodOrdersPage, useCodOrdersTable, useCodStore, useCodWritesStatus, useMakePayOnlineLink, useSaveCodSettings } from "@/hooks/use-commerce-cod-orders";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { NOTIFY_CANCEL_LABEL, cancelNotifyLine } from "@/lib/inbox-order-actions";
 import { orderMoney, pageRefusal, parseReturnCost, percentOf, placedWords, recentFilter, statusTone, statusWords, type CodOrderRow, type CodOrdersPage as PageData, type CodWriteAnswer, type CodWritesStatus } from "@/lib/api/commerce-cod-orders";
@@ -453,13 +453,15 @@ function Recent({ filter }: { filter: NonNullable<ReturnType<typeof recentFilter
 
 export function CodSettings({ store }: { /** Named when the business has more than one store. */ store?: string } = {}) {
   const q = useCodWritesStatus();
+  // ★ONE FORM PER STORE: what was typed for one store is never saved to another
+  const { merchantId } = useCodStore();
   // ★THE FORM STAYS MOUNTED once it has data: a failed refresh is a notice above it, and what was typed is not lost
   if (q.data) {
     return (
       <>
         {q.isError && <StaleNotice what="the settings" onRetry={() => void q.refetch()} />}
         {store && <p className="text-sm font-medium">Settings for {store}</p>}
-        <SettingsForm status={q.data} />
+        <SettingsForm key={merchantId ?? ""} status={q.data} />
       </>
     );
   }

@@ -426,4 +426,47 @@ describe("Commerce > Orders", () => {
     show();
     expect(text()).toContain("https://pay.example/x");
   });
+
+  const type = (el: HTMLInputElement, v: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const cost = () => container.querySelector<HTMLInputElement>("#cod-cost")!;
+
+  it("an api without the read is remembered: a refetch never tears down the older page and what was typed", () => {
+    h.summary = { data: undefined, isError: true, error: { status: 404, message: "Route not found" }, refetch: vi.fn() };
+    show();
+    type(cost(), "120");
+    h.summary = { data: undefined, isError: false, isPending: true, refetch: vi.fn() };
+    show();
+    expect(container.querySelector('[data-cod-orders="ready"]')).not.toBeNull();
+    expect(cost().value).toBe("120");
+  });
+
+  it("what was typed for one store's settings is never carried to another", () => {
+    h.search = "tab=cod";
+    show();
+    type(cost(), "120");
+    h.codStore = { store: { merchantId: "m2", platform: "shopify" }, merchantId: "m2", pick: vi.fn() };
+    show();
+    expect(cost().value).toBe("");
+  });
+
+  it("a store the tools refuse for good is not said as a failed on-hold read", () => {
+    h.byStore = [{ name: "Table Story", id: "m1", current: true, q: { isError: true, error: { code: "WHATSAPP_UNAVAILABLE" }, refetch: vi.fn() } }];
+    show();
+    expect(text()).not.toContain("Couldn't check");
+  });
+
+  it("a tab's count and its rows reconcile: the cancelled ones listed are said", () => {
+    h.summary = { data: summary({ counts: { orders: 4, prepaid: 2, cod: 2, cancelled: 3, test: 0, testPrepaid: 0, testCod: 0, cancelledPrepaid: 1, cancelledCod: 2 } }), isError: false, refetch: vi.fn() };
+    show();
+    expect(text()).toContain("also lists 3 cancelled, not counted");
+    h.search = "tab=prepaid";
+    show();
+    expect(text()).toContain("also lists 1 cancelled, not counted");
+    h.search = "tab=cod";
+    show();
+    expect(text()).toContain("also lists 2 cancelled, not counted");
+  });
 });

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { PageShell } from "@/components/dashboard/page-shell";
 import { OrdersPage } from "@/components/commerce/orders-page";
 
 export const metadata: Metadata = {
@@ -12,10 +11,8 @@ export const metadata: Metadata = {
  */
 export default function Page() {
   return (
-    <PageShell width="standard">
-      <Suspense fallback={null}>
-        <OrdersPage />
-      </Suspense>
-    </PageShell>
+    <Suspense fallback={null}>
+      <OrdersPage />
+    </Suspense>
   );
 }
