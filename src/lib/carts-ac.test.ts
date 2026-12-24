@@ -355,3 +355,26 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
     expect(await run({ cartRecovery: { enabled: true } }, false)).toBe(0);
   });
 });
+
+import { dryRunBlockerWords } from "@/lib/carts-ac";
+describe("dry run: send_failed, blocker, unknown verdicts", () => {
+  const f = (i: string) => i;
+  it("send_failed reads as not delivered", () => {
+    expect(dryRunWords({ verdict: "send_failed", at: null, firstTime: null }, f)).toEqual({ what: "Not delivered", why: "WhatsApp couldn't deliver it" });
+  });
+  it("a verdict this screen does not know never throws", () => {
+    expect(dryRunWords({ verdict: "brand_new" as never, at: null, firstTime: null }, f).what).toBe("Not checked");
+  });
+  it("a blocker is a notice, after the emergency stop and before reminders-off; absent says nothing", () => {
+    expect(dryRunNotice({ blocker: "not_connected", remindersOn: true })).toBe("WhatsApp is not connected, so nothing will be sent.");
+    expect(dryRunNotice({ blocker: { code: "no_active_plan" } })).toContain("plan is not active");
+    expect(dryRunNotice({ blocker: "template_not_approved", remindersOn: false })).toContain("not approved by Meta");
+    expect(dryRunNotice({ blocker: "not_connected", stopped: true })).toContain("emergency stop");
+    expect(dryRunNotice({ blocker: null, remindersOn: true })).toBe("");
+    expect(dryRunNotice({ remindersOn: true })).toBe("");
+  });
+  it("an unknown blocker still shows a notice", () => {
+    expect(dryRunBlockerWords("brand_new_code")).toBe("Something is stopping reminders, so nothing will be sent.");
+    expect(dryRunBlockerWords({ message: "Billing is past due" })).toBe("Billing is past due, so nothing will be sent.");
+  });
+});

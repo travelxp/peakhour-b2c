@@ -30,7 +30,7 @@ export interface CartTestStatus {
   phoneMask: string;
 }
 
-export type DryVerdict = "remind_at" | "no_consent" | "no_phone" | "opted_out" | "quiet_hours" | "over_cap" | "too_old" | "ordered" | "not_due" | "consent_read_failed" | "off";
+export type DryVerdict = "remind_at" | "no_consent" | "no_phone" | "opted_out" | "quiet_hours" | "over_cap" | "too_old" | "ordered" | "not_due" | "consent_read_failed" | "send_failed" | "off";
 
 export interface DryRunCheckout {
   leftAt: string;
@@ -44,8 +44,11 @@ export interface DryRunCheckout {
   reminded?: boolean;
 }
 
+/** The api's top-level reason nothing would be sent (WhatsApp not connected, template not approved, no store name, no active plan). A code or a sentence; optional, and an unknown one still shows a notice. */
+export type DryRunBlocker = string | { code?: string; message?: string } | null;
+
 /** `remindersOn` / `stopped` are the run's own switches (api build/ac-test): with either, a green "Remind at" must not promise a send. Absent on an older api = taken as sending. */
-export type DryRun = { checkouts: DryRunCheckout[]; remindersOn?: boolean; stopped?: boolean } | { checkouts: null; error: "STORE_READ_FAILED" };
+export type DryRun = { checkouts: DryRunCheckout[]; remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker } | { checkouts: null; error: "STORE_READ_FAILED" };
 
 export interface CartButtonStatus {
   /** null = the settings could not be read: never drawn as off (contract round 2, 2026-12-23). */
@@ -232,8 +235,27 @@ export function laterWords(fromIso: string, toIso: string): string {
 
 /** `fmtDate` is the business-zone date ("2 Dec"); `leftAt` dates the "ordered N minutes later" line (coordinator 2026-12-23: `at` = completedAt for ordered, when the STOP was recorded for opted_out). */
 /** The note above the dry run when nothing would really go: the emergency stop first (it wins over everything), then reminders off. "" when sending. */
-export function dryRunNotice(r: { remindersOn?: boolean; stopped?: boolean }): string {
+const BLOCKER_WORDS: Record<string, string> = {
+  not_connected: "WhatsApp is not connected, so nothing will be sent.",
+  no_whatsapp: "WhatsApp is not connected, so nothing will be sent.",
+  template_not_approved: "The reminder message is not approved by Meta yet, so nothing will be sent.",
+  no_template: "The reminder message is not approved by Meta yet, so nothing will be sent.",
+  no_store_name: "Your store has no name yet, so nothing will be sent.",
+  no_active_plan: "Your plan is not active, so nothing will be sent.",
+};
+/** ★ Never breaks on a blocker it does not know: a sentence from the api is shown as it is, any other code gets the plain line. */
+export function dryRunBlockerWords(b: DryRunBlocker | undefined): string {
+  if (!b) return "";
+  const code = typeof b === "string" ? b : b.code ?? "";
+  if (BLOCKER_WORDS[code]) return BLOCKER_WORDS[code]!;
+  const text = typeof b === "string" ? b : b.message ?? "";
+  if (/\s/.test(text)) return /so nothing will be sent/i.test(text) ? text : `${text.replace(/[.\s]+$/, "")}, so nothing will be sent.`;
+  return "Something is stopping reminders, so nothing will be sent.";
+}
+
+export function dryRunNotice(r: { remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker }): string {
   if (r.stopped) return "Sending is stopped (the emergency stop is on), so nothing will be sent.";
+  if (r.blocker) return dryRunBlockerWords(r.blocker);
   if (r.remindersOn === false) return "Reminders are off, so nothing will be sent.";
   return "";
 }
@@ -262,8 +284,13 @@ export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTim
       return c.reminded ? { what: "Already reminded", why: "" } : { what: "Not due yet", why: when ? `first reminder ${sending ? "at" : "would be at"} ${when}` : "" };
     case "consent_read_failed":
       return { what: "Could not check", why: "couldn't check WhatsApp consent" };
+    case "send_failed":
+      return { what: "Not delivered", why: "WhatsApp couldn't deliver it" };
     case "off":
       return { what: "Reminders are off", why: "switch them on to send" };
+    default:
+      // a verdict this screen does not know (a newer api): shown plainly, never a crash
+      return { what: "Not checked", why: "" };
   }
 }
 

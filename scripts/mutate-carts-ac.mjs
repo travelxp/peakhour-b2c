@@ -35,6 +35,7 @@ const MUTANTS = [
   { name: "dry run ignores reminders off", anchor: "if (r.remindersOn === false) return", mutated: "if (false) return" },
   { name: "Remind at promised while nothing will be sent", anchor: '${sending ? "Remind at" : "Would remind at"}', mutated: '${"Remind at"}' },
   { name: "not_due already reminded read as not due", anchor: "return c.reminded ? {", mutated: "return false ? {" },
+  { name: "dry run ignores a blocker", anchor: "if (r.blocker) return dryRunBlockerWords(r.blocker);", mutated: "" },
   { name: "SEND_FAILED read as not accepted", anchor: 'case "SEND_FAILED":\n      // ★ the message may have reached Meta before it failed: the outcome is unknown, never "not accepted" (review 2026-12-24)\n      return { text: TEST_UNKNOWN_LINE', mutated: 'case "SEND_FAILED":\n      return { text: "WhatsApp did not accept the test message."' },
   { name: "a 4xx read as unknown", anchor: 'status >= 400 && status < 500', mutated: "false" },
   { name: "quiet hours promise a wait while nothing will be sent", anchor: '${sending ? "Waits until" : "Would wait until"}', mutated: '${"Waits until"}' },

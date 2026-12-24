@@ -258,6 +258,14 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
     expect(on).toContain(">Remind at");
     dry.value = { isPending: true };
   });
+  it("dry run: a blocker shows above the table and the rows read as 'Would'", async () => {
+    const { DryRunCard } = await import("./carts-ac-parts");
+    dry.value = { isPending: false, isError: false, data: { checkouts: [...rows, { ...rows[0], verdict: "send_failed", at: null }, { ...rows[0], verdict: "from_the_future", at: null }], remindersOn: true, stopped: false, blocker: "template_not_approved" }, refetch: vi.fn() };
+    const out = clean(renderToStaticMarkup(<DryRunCard />));
+    expect(out).toContain("not approved by Meta yet, so nothing will be sent");
+    expect(out).toContain("Would remind at");
+    dry.value = { isPending: true };
+  });
   it("test send: a 5xx with no code is outcome-unknown; a 200 with status failed is not a success", async () => {
     const { TestSender } = await import("./carts-ac-parts");
     const { ApiError } = await import("@/lib/api");

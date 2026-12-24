@@ -22,12 +22,11 @@ describe("useSetKillSwitch", () => {
       new QueryObserver(qc, { queryKey: ["wa-marketing", "overview", "o"], queryFn: async () => ++status, staleTime: Infinity }).subscribe(() => {}),
     ];
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    let mutate!: (v: boolean) => void;
-    function Probe() { mutate = useSetKillSwitch().mutate; return null; }
+    function Probe() { const m = useSetKillSwitch(); return <button id="go" onClick={() => m.mutate(true)}>go</button>; }
     const host = document.createElement("div");
     const root = createRoot(host);
     await act(async () => { root.render(<QueryClientProvider client={qc}><Probe /></QueryClientProvider>); });
-    await act(async () => { mutate(true); await new Promise((r) => setTimeout(r, 60)); });
+    await act(async () => { host.querySelector<HTMLButtonElement>("#go")!.click(); await new Promise((r) => setTimeout(r, 60)); });
     expect(dry).toBe(2);
     expect(status).toBe(2);
     sub.forEach((u) => u());
