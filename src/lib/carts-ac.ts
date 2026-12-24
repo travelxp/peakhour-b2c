@@ -22,7 +22,7 @@ export interface Funnel {
 }
 
 /** "no_access": Shopify refuses Peakhour customer data at all (protected-customer-data approval or scope), a wider block than "refused" (coordinator 2026-12-23). */
-export type ConsentField = "ok" | "refused" | "no_access";
+export type ConsentField = "ok" | "refused" | "no_access" | "unknown";
 
 export interface CartTestStatus {
   lastAt: string;
@@ -70,8 +70,6 @@ export interface CartStatusExtras {
   /** The connected WhatsApp number as it is shown, or null. */
   whatsappNumber?: string | null;
   cartButton?: CartButtonStatus;
-  /** Parts of the status the api could not read (e.g. `{ test: true }`): the part is then "could not check", never "none yet". Absent = nothing failed. */
-  failed?: { test?: boolean } | null;
 }
 
 // -- the funnel ("Where your N checkouts went") -------------------------------------------------------------------------------------
@@ -116,10 +114,8 @@ export interface SetupStep {
   state: StepState;
 }
 
-type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"]; test?: CartStatusExtras["test"]; failed?: CartStatusExtras["failed"] };
-
-/** ★ `test: null` with `failed.test` is "could not check", not "no test yet" (Shopify app review 2026-12-24). */
-export const testUnread = (r: { test?: CartStatusExtras["test"]; failed?: CartStatusExtras["failed"] }): boolean => r.test === null && !!r.failed?.test;
+type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"]; test?: CartStatusExtras["test"] };
+// ★ No `failed` field here (review 2026-12-24): on the Console status a failed test read makes the whole status error, so the page offers its own retry. `failed` exists only on the Shopify embedded read.
 
 /** Step 3 is done when Shopify's consent has been seen; "Not seen yet" when false; "Could not check" when the read failed. ★ A null read is never "done" and never "not seen". */
 export function consentStepState(o: CartStatusExtras["shopifyOptIn"]): StepState | null {
@@ -138,7 +134,7 @@ export function setupSteps(r: StepInput): SetupStep[] {
   ];
   const consent = consentStepState(r.shopifyOptIn);
   if (consent) steps.push({ key: "consent", title: "Ask shoppers for WhatsApp consent at checkout", state: consent });
-  if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: testUnread(r) ? "unknown" : r.test && r.test.status !== "failed" ? "done" : "todo" });
+  if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: r.test && r.test.status !== "failed" ? "done" : "todo" });
   return steps;
 }
 
@@ -195,12 +191,19 @@ export function testErrorWords(code: string | undefined, status?: number): { tex
     case "STOPPED":
       return { text: "Your emergency stop is on, so nothing is sent. Turn it off in Autopilot first.", profileLink: false };
     case "SEND_FAILED":
-      return { text: "WhatsApp did not accept the test message. Try again in a moment.", profileLink: false };
-    default:
-      // ★ a 5xx or a lost connection with no code we know: the message may have gone, so never "nothing was sent" (review 2026-12-24)
-      void status;
+      // ★ the message may have reached Meta before it failed: the outcome is unknown, never "not accepted" (review 2026-12-24)
       return { text: TEST_UNKNOWN_LINE, profileLink: false };
+    default:
+      break;
   }
+  // ★ by status: a 4xx means the api refused before sending; a 5xx or no status (a lost connection) may have sent it
+  if (typeof status === "number" && status >= 400 && status < 500) {
+    if (status === 401) return { text: "Your session has ended. Sign in again, then send the test. Nothing was sent.", profileLink: false };
+    if (status === 403) return { text: "You don't have permission to send a test. Nothing was sent.", profileLink: false };
+    if (status === 404) return { text: "We couldn't find the test service for this store. Nothing was sent.", profileLink: false };
+    return { text: "The test was not sent. Try again.", profileLink: false };
+  }
+  return { text: TEST_UNKNOWN_LINE, profileLink: false };
 }
 
 export const TEST_UNKNOWN_LINE = "We could not confirm whether the test was sent. Check your phone before you try again.";
@@ -246,7 +249,7 @@ export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTim
     case "no_phone":
       return { what: "No reminder", why: "no phone number on the checkout" };
     case "quiet_hours":
-      return { what: when ? `Waits until ${when}` : "Waits", why: "quiet hours" };
+      return { what: when ? `${sending ? "Waits until" : "Would wait until"} ${when}` : sending ? "Waits" : "Would wait", why: "quiet hours" };
     case "opted_out":
       return { what: "Never", why: c.at ? `shopper sent STOP on ${fmtDate(c.at)}` : "shopper sent STOP" };
     case "ordered":
@@ -256,7 +259,7 @@ export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTim
     case "too_old":
       return { what: "No reminder", why: "left too long ago" };
     case "not_due":
-      return c.reminded ? { what: "Already reminded", why: "" } : { what: "Not due yet", why: when ? `first reminder at ${when}` : "" };
+      return c.reminded ? { what: "Already reminded", why: "" } : { what: "Not due yet", why: when ? `first reminder ${sending ? "at" : "would be at"} ${when}` : "" };
     case "consent_read_failed":
       return { what: "Could not check", why: "couldn't check WhatsApp consent" };
     case "off":

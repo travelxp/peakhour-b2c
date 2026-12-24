@@ -14,7 +14,7 @@ import { DryRunCard, TestSender, lastTestWords } from "@/components/commerce/car
 import { CartMessagePreview } from "@/components/commerce/carts-list";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
-import { STEP3_ON_TITLE, STEP3_ON_PATH, STEP3_ON_NOTE, STEP3_PATH_TITLE, testUnread, buttonPointable, STEP3_PATH, STEP3_REGION_NOTE, STEP3_MISSING_TITLE, STEP3_MISSING, STEP3_FOOTER, STEP3_TEST, testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
+import { STEP3_ON_TITLE, STEP3_ON_PATH, STEP3_ON_NOTE, STEP3_PATH_TITLE, buttonPointable, STEP3_PATH, STEP3_REGION_NOTE, STEP3_MISSING_TITLE, STEP3_MISSING, STEP3_FOOTER, STEP3_TEST, testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
 import type { WaOverview } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -56,7 +56,7 @@ function PathChips({ path, label }: { path: string[]; label: string }) {
 
 export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: WaOverview; checkedAt?: number; onRecheck: () => void; rechecking?: boolean }) {
   const r = data.recovery;
-  const steps = setupSteps({ ready: r.ready, shopifyOptIn: r.shopifyOptIn, test: r.test, failed: r.failed });
+  const steps = setupSteps({ ready: r.ready, shopifyOptIn: r.shopifyOptIn, test: r.test });
   const sum = setupSummary(steps);
   const links = shopifyLinks(r.shopHandle);
   const { formatDateTime, formatRelativeTime } = useLocale();
@@ -111,9 +111,8 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
               n={stepNumber(steps, "test") ?? 4}
               state={stateOf("test")}
               title="Send yourself a test"
-              body={testUnread(r) ? "Couldn't check the last test." : r.test ? lastTestWords(r.test, formatDateTime) : "Sends the reminder to the number in your own profile, so a test can never message a shopper."}
+              body={r.test ? lastTestWords(r.test, formatDateTime) : "Sends the reminder to the number in your own profile, so a test can never message a shopper."}
             >
-              {testUnread(r) && <p role="alert" className="text-sm text-destructive" data-test-unread>Couldn&apos;t check the last test. <button type="button" className="underline" onClick={onRecheck}>Try again</button></p>}
               <div className="mt-2"><TestSender extras={r} label={r.test ? "Send again" : "Send a test to my number"} /></div>
             </Row>
           )}

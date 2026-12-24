@@ -259,7 +259,7 @@ describe("cart button: whatsappReady null and a quiet number", () => {
   });
 });
 
-import { dryRunNotice, testErrorWords as tew, TEST_UNKNOWN_LINE, buttonPointable, testUnread, ASSISTANT_PAUSED_LINE, STEP3_ON_PATH, STEP3_PATH } from "@/lib/carts-ac";
+import { dryRunNotice, testErrorWords as tew, TEST_UNKNOWN_LINE, buttonPointable, ASSISTANT_PAUSED_LINE, STEP3_ON_PATH, STEP3_PATH } from "@/lib/carts-ac";
 import { invalidateAfterSave } from "@/hooks/use-wa-marketing";
 
 describe("review 2026-12-24 (Shopify app review findings)", () => {
@@ -278,18 +278,35 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
     expect(dryRunWords({ verdict: "not_due", at: null, firstTime: null, reminded: true }, (i) => i).what).toBe("Already reminded");
     expect(dryRunWords({ verdict: "not_due", at: null, firstTime: null, reminded: false }, (i) => i).what).toBe("Not due yet");
   });
-  it("test: null with failed.test is could-not-check, never none-yet", () => {
-    expect(testUnread({ test: null, failed: { test: true } })).toBe(true);
-    expect(testUnread({ test: null, failed: null })).toBe(false);
-    expect(testUnread({ test: null })).toBe(false);
-    expect(setupSteps({ ready: "ready", test: null, failed: { test: true } }).find((s) => s.key === "test")?.state).toBe("unknown");
-    expect(setupSteps({ ready: "ready", test: null }).find((s) => s.key === "test")?.state).toBe("todo");
-  });
   it("test errors: OWNER_ONLY has its own sentence; an unknown code (a 5xx) is outcome-unknown and never says nothing was sent", () => {
     expect(tew("OWNER_ONLY").text).toBe("Only the store owner can send a test.");
     for (const c of [undefined, "INTERNAL", "WHATEVER"]) {
       expect(tew(c, 503).text).toBe(TEST_UNKNOWN_LINE);
       expect(tew(c, 503).text).not.toMatch(/nothing was (sent|charged)/i);
+    }
+  });
+  it("SEND_FAILED may have reached Meta: the unknown-outcome line, never 'did not accept'", () => {
+    expect(tew("SEND_FAILED", 502).text).toBe(TEST_UNKNOWN_LINE);
+  });
+  it("testErrorWords uses the status: a 4xx means not sent (401, 403, 404 each their own line); a 5xx or no status is unknown", () => {
+    expect(tew(undefined, 401).text).toMatch(/session has ended.*Nothing was sent/);
+    expect(tew(undefined, 403).text).toMatch(/permission.*Nothing was sent/);
+    expect(tew(undefined, 404).text).toMatch(/couldn't find.*Nothing was sent/);
+    expect(tew("WEIRD", 422).text).toBe("The test was not sent. Try again.");
+    expect(tew(undefined, 500).text).toBe(TEST_UNKNOWN_LINE);
+    expect(tew(undefined, 502).text).toBe(TEST_UNKNOWN_LINE);
+    expect(tew(undefined, undefined).text).toBe(TEST_UNKNOWN_LINE);
+  });
+  it("with reminders off or stopped, every verdict that promises a send reads as 'would'", () => {
+    const f = (i: string) => i;
+    const at = "2026-12-24T10:00:00Z";
+    expect(dryRunWords({ verdict: "quiet_hours", at, firstTime: null }, f, f, true).what).toBe("Waits until " + at);
+    expect(dryRunWords({ verdict: "quiet_hours", at, firstTime: null }, f, f, false).what).toBe("Would wait until " + at);
+    expect(dryRunWords({ verdict: "not_due", at, firstTime: null, reminded: false }, f, f, false).why).toBe("first reminder would be at " + at);
+    expect(dryRunWords({ verdict: "not_due", at, firstTime: null, reminded: false }, f, f, true).why).toBe("first reminder at " + at);
+    // no other verdict promises a send, so none reads differently
+    for (const v of ["no_consent", "no_phone", "opted_out", "ordered", "over_cap", "too_old", "consent_read_failed"] as const) {
+      expect(dryRunWords({ verdict: v, at: null, firstTime: null }, f, f, false)).toEqual(dryRunWords({ verdict: v, at: null, firstTime: null }, f, f, true));
     }
   });
   it("the cart button is pointed at only when WhatsApp is ready and the api is not hiding it", () => {

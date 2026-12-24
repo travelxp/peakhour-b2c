@@ -258,11 +258,6 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
     expect(on).toContain(">Remind at");
     dry.value = { isPending: true };
   });
-  it("last test: test null with failed.test says it could not check, with Try again, not Not sent yet", () => {
-    const out = clean(renderToStaticMarkup(<SetupView data={data({ test: null, failed: { test: true } })} onRecheck={() => {}} />));
-    expect(out).toContain("Couldn't check the last test.");
-    expect(out).toContain("data-test-unread");
-  });
   it("test send: a 5xx with no code is outcome-unknown; a 200 with status failed is not a success", async () => {
     const { TestSender } = await import("./carts-ac-parts");
     const { ApiError } = await import("@/lib/api");
@@ -290,6 +285,15 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
     const setup = (cartButton: CartStatusExtras["cartButton"]) => renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: { seen: false, lastAt: null }, test: null, cartButton })} onRecheck={() => {}} />);
     expect(setup(ok)).toContain("/dashboard/commerce/carts/button");
     expect(setup({ ...ok, hiddenReason: "quiet_number" })).not.toContain("/dashboard/commerce/carts/button");
+  });
+  it("with a hiddenReason the button page shows only that line, never 'WhatsApp is not connected yet'", () => {
+    for (const hiddenReason of ["assistant_paused", "quiet_number"] as const) {
+      const out = clean(renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: false, hiddenReason, embedSeen: null, counts: null } })} onRetry={() => {}} />));
+      expect(out).toContain("data-button-hidden");
+      expect(out).not.toContain("not connected yet");
+    }
+    const plain = clean(renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: false, embedSeen: null, counts: null } })} onRetry={() => {}} />));
+    expect(plain).toContain("not connected yet");
   });
   it("step 3 shows Checkout only before the region path", () => {
     const out = clean(renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: { seen: false, lastAt: null }, shopHandle: "x", test: null })} onRecheck={() => {}} />));
