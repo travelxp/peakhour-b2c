@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import type { LibraryItem } from "@/lib/api/creative";
 import type { ProductImportStatus } from "@/lib/api/media";
 import { STUDIO_COPY } from "@/lib/studio-copy";
@@ -75,15 +73,6 @@ describe("small helpers", () => {
     expect(pageCount(0, 24)).toBe(1);
     expect(pageCount(25, 24)).toBe(2);
     expect(pageCount(5, 0)).toBe(5);
-  });
-});
-
-describe("the CMS storage page", () => {
-  it("names the imported_store source instead of showing the raw string", () => {
-    const src = readFileSync(resolve(__dirname, "../app/(site)/cms/storage/page.tsx"), "utf8");
-    expect(src).toMatch(/imported_store:\s*"Product photos \(store\)"/);
-    const media = readFileSync(resolve(__dirname, "api/media.ts"), "utf8");
-    expect(media).toMatch(/\|\s*"imported_store"/);
   });
 });
 

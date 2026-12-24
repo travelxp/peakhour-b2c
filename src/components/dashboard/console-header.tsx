@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, Bell, CircleHelp, LogOut, Settings, Sparkles } from "lucide-react";
+import { Bell, CircleHelp, LogOut, Settings, Sparkles } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -173,7 +173,7 @@ function AccountSubscription() {
   );
 }
 
-/** The account chip: the avatar, and a menu holding the subscription and trial, Settings, CMS (staff) and sign out. */
+/** The account chip: the avatar, and a menu holding the subscription and trial, Settings and sign out. */
 export function AccountChip() {
   const { user, org, logout } = useAuth();
   return (
@@ -204,14 +204,6 @@ export function AccountChip() {
             Settings
           </Link>
         </DropdownMenuItem>
-        {user?.cmsUser && (
-          <DropdownMenuItem asChild>
-            <Link href="/cms/overview">
-              <ArrowLeftRight className="mr-2 size-4" aria-hidden />
-              Switch to CMS
-            </Link>
-          </DropdownMenuItem>
-        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => logout()}>
           <LogOut className="mr-2 size-4" aria-hidden />

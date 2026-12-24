@@ -117,7 +117,41 @@ export interface OfferCodes {
   suggestion?: { channel: string; code: string; upToOrders: number } | null;
 }
 
+/** The api's `OfferCapView`: a cash limit per order and what it leaves of the percentage. Money in minor units of `currency`. */
+export interface OfferCap {
+  /** The most one order takes off. Always worded "up to": the live limit can only be this or lower. */
+  perOrderMinor: number;
+  currency: string;
+  depthPercent: number;
+  /** A buy-one-get-one: the figures are about the gift. */
+  gift?: boolean;
+  /** The budget left could not be read, so the percentage is "at most". */
+  mayBeLower?: boolean;
+  /** Absent: no price was readable, or no price reaches the limit. Then no percentage is claimed. */
+  real?: { percentLow: number; percentHigh: number; orderLowMinor: number; orderHighMinor: number };
+}
+
+/** "5% off, up to £453.92 an order (about 2.5% on an order of £18,099.00)"; the plain "5% off" with no limit. The figures are the api's: nothing is worked out here. */
+export function discountWords(o: { depthPercent: number | null; cap?: OfferCap }, money: (minor: number, currency: string) => string): string | null {
+  const depth = o.depthPercent ?? o.cap?.depthPercent ?? null;
+  if (depth === null) return null;
+  const cap = o.cap;
+  if (!cap) return `${depth}% off`;
+  const head = `${depth}% off, up to ${money(cap.perOrderMinor, cap.currency)} an order`;
+  const r = cap.real;
+  if (!r) return head;
+  const about = cap.mayBeLower ? "at most about" : "about";
+  const percent = r.percentLow === r.percentHigh ? `${r.percentLow}%` : `${r.percentLow}% to ${r.percentHigh}%`;
+  const gift = cap.gift === true;
+  const on = r.orderLowMinor === r.orderHighMinor
+    ? `${gift ? "a gift" : "an order"} of ${money(r.orderLowMinor, cap.currency)}`
+    : `${gift ? "gifts" : "orders"} of ${money(r.orderLowMinor, cap.currency)} to ${money(r.orderHighMinor, cap.currency)}`;
+  return `${head} (${about} ${percent} on ${on})`;
+}
+
 export interface RunningOffer {
+  /** Present for an offer with a limit per order (an older api sends none). */
+  cap?: OfferCap;
   campaignId: string;
   actionId: string;
   title: string;

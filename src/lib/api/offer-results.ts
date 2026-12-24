@@ -1,4 +1,5 @@
 import { fmtNum } from "@/lib/number-format";
+import type { OfferCap } from "@/lib/api/commerce-offers";
 
 /**
  * OF-5: the "Offer results" screen (Commerce > Offers > Offer results, approved 2026-12-23). Typed adapter for `GET /v1/commerce/offers/:campaignId/results` (peakhour-api
@@ -57,6 +58,8 @@ export interface OfferResults {
   products: Array<{ productId: string; title: string | null }>;
   audience: { customerType: "first_time" | "returning" | null; other: boolean };
   reach: "automatic" | "code";
+  /** Present for an offer with a limit per order (an older api sends none). */
+  cap?: OfferCap;
   codes: Array<{ code: string; orders: number }> | null;
   figures: OfferResultsFigures | null;
   paymentFeeSettable: boolean;

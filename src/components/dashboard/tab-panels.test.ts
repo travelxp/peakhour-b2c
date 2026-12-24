@@ -58,7 +58,8 @@ describe("Tabs triggers have panels", () => {
   const withTriggers = files.filter((f) => readFileSync(f, "utf8").includes("<TabsTrigger"));
 
   it("finds the Tabs usages", () => {
-    expect(withTriggers.length).toBeGreaterThan(3);
+    // Three since the staff pages left for the CMS (2026-12-24); zero would mean the scan broke.
+    expect(withTriggers.length).toBeGreaterThanOrEqual(3);
   });
 
   for (const file of withTriggers) {

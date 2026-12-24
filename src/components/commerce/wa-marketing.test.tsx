@@ -160,10 +160,19 @@ describe("Win back carts", () => {
     expect(set).not.toContain("No quiet hours set");
   });
 
-  it("quiet hours follow the shopper's own clock: no store zone or 'store time' beside them (api#2768, 2026-12-24)", () => {
-    const set = render(detail());
-    expect(set).toContain("on each shopper");
-    expect(set).not.toMatch(/Asia\/Kolkata|store time|store&#x27;s time zone/);
+  it("★quiet hours say they follow the shopper's time, and the store's only when the shopper cannot be placed", () => {
+    const text = (out: string) => out.replace(/&#x27;/g, "'");
+    expect(text(render(detail()))).toContain("in the shopper's local time. When Peakhour cannot tell where a shopper is, it uses your store's time (Asia/Kolkata)");
+    const before = optionsState.value;
+    optionsState.value = { isPending: false, isError: false, data: { offers: [], zone: null, selected: null } };
+    let out = "";
+    try {
+      out = text(render(detail()));
+    } finally {
+      optionsState.value = before;
+    }
+    expect(out).toContain("in the shopper's local time. Peakhour does not know your store's time zone");
+    expect(out).not.toContain("quiet hours cannot be applied");
   });
 
   it("On since is the date in the store's zone through the locale helper", () => {

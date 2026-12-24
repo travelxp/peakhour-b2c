@@ -1,20 +1,20 @@
 import type { StatusTone } from "@/components/console/status-pill";
-import type { TicketCategory, TicketOutcome, TicketStatus, TicketUrgency } from "@/lib/api/support";
+import type { TicketCategory, TicketOutcome, TicketStatus } from "@/lib/api/support";
 
-/** The words Support uses, in one place so the merchant page, the staff queue and the dialog agree. */
+/** The words Support uses, in one place so the page and the dialog agree. */
 
-const STATUS: Record<TicketStatus, { label: string; staffLabel: string; tone: StatusTone }> = {
-  new: { label: "New", staffLabel: "New", tone: "med" },
-  working: { label: "Working on it", staffLabel: "Working on it", tone: "info" },
-  waiting: { label: "Waiting on you", staffLabel: "Waiting on customer", tone: "gold" },
-  done: { label: "Done", staffLabel: "Done", tone: "ok" },
+const STATUS: Record<TicketStatus, { label: string; tone: StatusTone }> = {
+  new: { label: "New", tone: "med" },
+  working: { label: "Working on it", tone: "info" },
+  waiting: { label: "Waiting on you", tone: "gold" },
+  done: { label: "Done", tone: "ok" },
 };
 
 /** An unknown status from a newer api still shows its own words, never a blank pill. */
-export function statusWords(status: string, side: "merchant" | "staff" = "merchant"): { label: string; tone: StatusTone } {
+export function statusWords(status: string): { label: string; tone: StatusTone } {
   const s = STATUS[status as TicketStatus];
   if (!s) return { label: status.replace(/_/g, " "), tone: "med" };
-  return { label: side === "staff" ? s.staffLabel : s.label, tone: s.tone };
+  return { label: s.label, tone: s.tone };
 }
 
 const OUTCOME: Record<TicketOutcome, string> = {
@@ -24,13 +24,6 @@ const OUTCOME: Record<TicketOutcome, string> = {
   not_planned: "Not planned",
   duplicate: "Same as another ticket",
 };
-export const OUTCOMES: ReadonlyArray<{ key: TicketOutcome; label: string; short: string }> = [
-  { key: "fixed", label: "Fixed", short: "Fixed" },
-  { key: "answered", label: "Answered", short: "Answered" },
-  { key: "built", label: "Built", short: "Built" },
-  { key: "not_planned", label: "Not planned", short: "Not planned" },
-  { key: "duplicate", label: "Same as another ticket", short: "Same as another" },
-];
 export const outcomeWords = (o: string | undefined): string => (o ? (OUTCOME[o as TicketOutcome] ?? o.replace(/_/g, " ")) : "");
 
 /** "Done · Fixed" (the pill on a finished ticket). */
@@ -40,13 +33,6 @@ export function doneWords(outcome: string | undefined): string {
 
 const KIND: Record<string, string> = { bug: "Problem", question: "Question", improvement: "Improvement", feature: "Improvement" };
 export const kindWords = (c: TicketCategory | string): string => KIND[c] ?? c;
-
-export const URGENCY: Record<TicketUrgency, { label: string; tone: StatusTone }> = {
-  urgent: { label: "Urgent", tone: "crit" },
-  high: { label: "High", tone: "high" },
-  normal: { label: "Normal", tone: "med" },
-};
-export const urgencyWords = (u: string): { label: string; tone: StatusTone } => URGENCY[u as TicketUrgency] ?? { label: u, tone: "med" };
 
 /** "Problem · Commerce › Stock" (kind and area are one line of text, not two tags). */
 export function kindAndArea(category: string, moduleLabel?: string): string {
@@ -66,16 +52,6 @@ export function titleOf(t: { title?: string; description?: string }): string {
 
 export function firstName(name: string | undefined | null, fallback = "them"): string {
   return name?.trim().split(/\s+/)[0] || fallback;
-}
-
-/** How long a ticket has waited: "35 min", "3 h", "2 days". */
-export function waitingWords(ms: number): string {
-  const min = Math.max(0, Math.round(ms / 60_000));
-  if (min < 1) return "just now";
-  if (min < 60) return `${min} min`;
-  const h = Math.round(min / 60);
-  if (h < 48) return `${h} h`;
-  return `${Math.round(h / 24)} days`;
 }
 
 export function formatBytes(n: number): string {

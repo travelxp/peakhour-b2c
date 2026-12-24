@@ -9,21 +9,21 @@ import type { AttachmentRef } from "@/lib/api/support";
 import { fileTypeLabel, formatBytes, formatDuration, isImage, isVideo } from "@/lib/support/words";
 
 /** The files on a ticket or a message: pictures as thumbnails that open large, videos that play, anything else as a name. Links are fetched one file at a time and are short-lived. */
-export function AttachmentGallery({ items, staff = false }: { items: readonly AttachmentRef[] | undefined; staff?: boolean }) {
+export function AttachmentGallery({ items }: { items: readonly AttachmentRef[] | undefined }) {
   if (!items || items.length === 0) return null;
   return (
     <ul aria-label="Files" className="flex flex-wrap gap-2">
       {items.map((a) => (
         <li key={a.id} className={isVideo(a.contentType) ? "w-full max-w-md" : ""}>
-          <AttachmentTile a={a} staff={staff} />
+          <AttachmentTile a={a} />
         </li>
       ))}
     </ul>
   );
 }
 
-function AttachmentTile({ a, staff }: { a: AttachmentRef; staff: boolean }) {
-  const q = useAttachmentUrl(a.id, staff);
+function AttachmentTile({ a }: { a: AttachmentRef }) {
+  const q = useAttachmentUrl(a.id);
   const [large, setLarge] = useState(false);
   const caption = `${a.name} · ${a.durationSec ? formatDuration(a.durationSec) : formatBytes(a.size)}`;
 
