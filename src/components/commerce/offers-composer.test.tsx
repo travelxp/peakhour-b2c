@@ -93,6 +93,22 @@ describe("OfferComposer", () => {
     expect(container.querySelector("textarea")).toBeNull();
   });
 
+  it("shows each choice's detail as text in its button, not only in a tooltip", async () => {
+    h.turn.mutateAsync = vi.fn(async () => ({ kind: "choose", sessionId: "s1", message: "Which one do you mean?", choose: [
+      { id: "type:Tables", label: "Tables", detail: "Product type · 20 products · e.g. Arc, Bay" },
+      { id: "kind:x", label: "Plain" },
+    ] }));
+    await show();
+    const box = container.querySelector("textarea") as HTMLTextAreaElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(() => { set.call(box, "10% off tables"); box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => btn("Show me the offer")!.click());
+    expect(btn("Tables")!.textContent).toBe("TablesProduct type · 20 products · e.g. Arc, Bay");
+    expect(btn("Plain")!.textContent).toBe("Plain");
+    await act(() => btn("Product type")!.click());
+    expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ sessionId: "s1", pick: "type:Tables" });
+  });
+
   it("sends the sentence, and shows margin per product, the clash list and the Peaks price before anything runs", async () => {
     h.turn.mutateAsync = vi.fn(async () => ({ kind: "preview", sessionId: "s1", preview, refine }));
     await show();
