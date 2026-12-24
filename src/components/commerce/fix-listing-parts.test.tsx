@@ -8,11 +8,11 @@ import { compile } from "tailwindcss";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const GID = "gid://shopify/TaxonomyCategory/fr-24-1-4";
-const h = vi.hoisted(() => ({ quote: vi.fn(), draft: vi.fn(), apply: vi.fn(), items: [] as Array<Record<string, unknown>>, gaps: [] as string[], priced: true }));
+const h = vi.hoisted(() => ({ quote: vi.fn(), draft: vi.fn(), apply: vi.fn(), items: [] as Array<Record<string, unknown>>, gaps: [] as string[], needs: [] as Array<{ id: string; label: string; hint: string }>, priced: true }));
 const idle = { mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false, data: undefined };
 vi.mock("@/hooks/use-commerce-console", () => ({
   useListingQuote: () => ({ ...idle, mutate: h.quote, data: h.priced ? { peaks: 10 } : undefined }),
-  useListingDraft: () => ({ ...idle, mutate: (v: unknown, o: { onSuccess: (d: unknown) => void }) => { h.draft(v); o.onSuccess([{ items: h.items, gaps: h.gaps }]); } }),
+  useListingDraft: () => ({ ...idle, mutate: (v: unknown, o: { onSuccess: (d: unknown) => void }) => { h.draft(v); o.onSuccess([{ items: h.items, gaps: h.gaps, needs: h.needs }]); } }),
   useListingApply: () => ({ ...idle, mutate: h.apply }),
   useListingUndo: () => idle,
 }));
@@ -26,6 +26,7 @@ beforeEach(() => {
   for (const f of [h.quote, h.draft, h.apply]) f.mockClear();
   h.priced = true;
   h.gaps = [];
+  h.needs = [];
   Element.prototype.scrollIntoView = vi.fn();
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -165,5 +166,59 @@ describe("a page that fills the viewport (Ask) is given a column that can be tha
     const shell = read("src/components/dashboard/page-shell.tsx");
     expect(shell).toContain('data-slot="page-shell"');
     expect(shell).toContain("data-fill={fill || undefined}");
+  });
+});
+
+describe("a product with too little to write from asks for it in boxes (owner retest 2026-12-24)", () => {
+  const type = (label: string, value: string) => {
+    const l = [...container.querySelectorAll("label")].find((x) => x.textContent === label)!;
+    const input = container.querySelector<HTMLInputElement>(`[id="${l.htmlFor}"]`)!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const link = () => container.querySelector<HTMLAnchorElement>('[data-slot="listing-edit-in-store"]');
+  const ADMIN = "https://admin.shopify.com/store/demo/products/777";
+
+  it("offers the boxes before writing on a thin description, and sends only what was typed", () => {
+    act(() => root.render(<FixListing productId="p1" intent="details" thinDescription />));
+    expect(container.textContent).toContain("Tell Peakhour about this product");
+    type("Material or ingredients", "  solid teak ");
+    type("Care or use", "   ");
+    press("Write it");
+    expect(h.draft).toHaveBeenCalledWith({ ref: "p1", parts: ["details"], facts: { material: "solid teak" } });
+  });
+  it("no boxes for a search-text fix, or a description that is long enough", () => {
+    act(() => root.render(<FixListing productId="p1" intent="seo" thinDescription />));
+    expect(container.querySelector('[data-slot="listing-facts"]')).toBeNull();
+    act(() => root.render(<FixListing productId="p2" intent="details" />));
+    expect(container.querySelector('[data-slot="listing-facts"]')).toBeNull();
+  });
+  it("after an empty draft: the asked boxes, a write button that needs one of them, and a way into the product", () => {
+    h.items = [];
+    h.gaps = ["Fill in what you know below."];
+    h.needs = [{ id: "size", label: "Size or quantity", hint: "x" }];
+    act(() => root.render(<FixListing productId="p1" intent="details" adminHref={ADMIN} />));
+    press("Write it");
+    expect(container.querySelectorAll('[data-slot="listing-facts"] input')).toHaveLength(1);
+    const again = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Write it with these")!;
+    expect(again().disabled).toBe(true);
+    expect(link()!.href).toBe(ADMIN);
+    type("Size or quantity", "120 cm wide");
+    expect(again().disabled).toBe(false);
+    h.items = [{ field: "description", value: "A 120 cm table.", current: "" }];
+    h.needs = [];
+    h.gaps = [];
+    press("Write it with these");
+    expect(h.draft).toHaveBeenLastCalledWith({ ref: "p1", parts: ["details"], facts: { size: "120 cm wide" } });
+    expect(container.querySelector("textarea")!.value).toBe("A 120 cm table.");
+  });
+  it("an empty draft with reasons and nothing to type still links to the product", () => {
+    h.items = [];
+    h.gaps = ["This product has no photos yet."];
+    act(() => root.render(<FixListing productId="p1" intent="details" adminHref={ADMIN} />));
+    press("Write it");
+    expect(link()!.href).toBe(ADMIN);
   });
 });

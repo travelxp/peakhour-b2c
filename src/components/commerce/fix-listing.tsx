@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 import { useListingApply, useListingDraft, useListingQuote, useListingUndo, type ListingDraftItem, type ListingParts } from "@/hooks/use-commerce-console";
 import { refusalSentence } from "@/lib/api/commerce-console";
 import { useOrgRole } from "@/hooks/use-autonomy-page";
@@ -35,6 +36,41 @@ const WRITES: Record<FixIntent | "all", string> = {
 const categoryName = (it: ListingDraftItem): string => it.label?.trim() ?? "";
 /** ★A category is kept only with a name the person can read: what is not shown is not written (an id alone is never put in front of them, and never applied unseen). */
 const readable = (it: ListingDraftItem): boolean => it.field !== "category" || categoryName(it) !== "";
+/**
+ * ★The boxes Peakhour asks the owner to fill (owner retest 2026-12-24: "ask me to fill these details in blanks, then write the description, or let me go to the product to fix it"). Peakhour
+ * writes only from what it is told and invents nothing, so a product with only a name and tags needs these first. Every box is optional; one is enough. Mirrors the api's OWNER_FACT_ASK.
+ */
+const FACT_FIELDS = [
+  { id: "material", label: "Material or ingredients", hint: "For example solid teak, cotton, stainless steel" },
+  { id: "size", label: "Size or quantity", hint: "For example 120 cm wide, 40 cm deep, 80 cm high" },
+  { id: "colour", label: "Colour or finish", hint: "For example natural oak, matt black" },
+  { id: "features", label: "Features and what is included", hint: "For example two drawers, one shelf, ships flat-packed" },
+  { id: "care", label: "Care or use", hint: "For example wipe with a damp cloth" },
+] as const;
+type Facts = Record<string, string>;
+/** What the person typed, trimmed, with the empty boxes left out. */
+const filledFacts = (f: Facts): Facts => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim()] as const).filter(([, v]) => v !== ""));
+
+function FactsForm({ facts, onChange, ids, idPrefix }: { facts: Facts; onChange: (next: Facts) => void; ids?: readonly string[]; idPrefix: string }) {
+  const shown = FACT_FIELDS.filter((f) => !ids || ids.length === 0 || ids.includes(f.id));
+  return (
+    <div className="flex flex-col gap-2" data-slot="listing-facts">
+      {shown.map((f) => (
+        <div key={f.id} className="flex flex-col gap-1">
+          <label htmlFor={`${idPrefix}-${f.id}`} className="text-sm font-medium">{f.label}</label>
+          <Input id={`${idPrefix}-${f.id}`} value={facts[f.id] ?? ""} maxLength={300} placeholder={f.hint} onChange={(e) => onChange({ ...facts, [f.id]: e.target.value })} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A link out to the product's page in the store's admin, where a photo, a category or the text can be changed by hand. */
+function EditInStore({ href }: { href: string | null | undefined }) {
+  if (!href) return null;
+  return <Button asChild size="sm" variant="outline"><a href={href} target="_blank" rel="noreferrer" data-slot="listing-edit-in-store">Edit product in Shopify</a></Button>;
+}
+
 /** The api's reasons for what it left out, trimmed, each once, at most five. */
 const reasons = (gaps: readonly string[]): string[] => [...new Set(gaps.map((g) => g.trim()).filter(Boolean))].slice(0, 5);
 
@@ -42,8 +78,11 @@ const reasons = (gaps: readonly string[]): string[] => [...new Set(gaps.map((g) 
  * `intent` (from `?fix=details|seo`, the link an Ask answer's button opens): the panel asks for the price at once and scrolls into view, so the person lands on
  * the price and a "Write it" button. It reads a price and nothing else: writing, and the Peaks it costs, wait for the person's own press, as always.
  */
-export function FixListing({ productId, intent, onIntentUsed }: { productId: string; intent?: FixIntent | null; onIntentUsed?: () => void }) {
+export function FixListing({ productId, intent, onIntentUsed, adminHref, thinDescription }: { productId: string; intent?: FixIntent | null; onIntentUsed?: () => void; adminHref?: string | null; thinDescription?: boolean }) {
   const uid = useId();
+  const [facts, setFacts] = useState<Facts>({});
+  // The boxes the api asked for after a draft that could not write the description; empty = not asked.
+  const [needs, setNeeds] = useState<string[]>([]);
   // ★Latched: the page clears `?fix=` as soon as the intent is used, so `intent` is null again a moment after landing. The panel keeps the button it was opened by (for this
   // product), or "Write it" would draft other parts than the ones priced, and the words would change under the person. Cleared by Discard/Done.
   const [latched, setLatched] = useState<{ productId: string; intent: FixIntent } | null>(null);
@@ -78,7 +117,12 @@ export function FixListing({ productId, intent, onIntentUsed }: { productId: str
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per landing
   }, [intent, productId]);
 
+  const typed = filledFacts(facts);
+  const runDraft = () =>
+    draft.mutate({ ref: productId, parts, ...(Object.keys(typed).length > 0 ? { facts: typed } : {}) }, { onSuccess: (d) => { setItems(d.flatMap((x) => x.items ?? []).filter(readable)); setGaps(reasons(d.flatMap((x) => x.gaps ?? []))); setNeeds(d.flatMap((x) => x.needs ?? []).map((n) => n.id)); } });
+
   const reset = () => {
+    setNeeds([]);
     setLatched(null);
     setItems(null);
     setGaps([]);
@@ -113,11 +157,24 @@ export function FixListing({ productId, intent, onIntentUsed }: { productId: str
         <p className="text-sm font-medium">{items.length === 0 && gaps.length > 0 ? "Peakhour could not write this yet" : "Review the new text"}</p>
         {items.length === 0 ? (
           gaps.length > 0 ? (
-            <div className="flex flex-col gap-1 text-sm" data-slot="listing-gaps">
+            <div className="flex flex-col gap-2 text-sm" data-slot="listing-gaps">
               <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
                 {gaps.map((g) => <li key={g}>{g}</li>)}
               </ul>
-              <p className="text-micro text-muted-foreground">Nothing was written and you were not charged. Add these details to the product, then try again.</p>
+              <p className="text-micro text-muted-foreground">Nothing was written and you were not charged.</p>
+              {needs.length > 0 && (
+                <>
+                  <FactsForm facts={facts} onChange={setFacts} ids={needs} idPrefix={`${uid}-need`} />
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" disabled={!mayWrite || draft.isPending || Object.keys(filledFacts(facts)).length === 0} onClick={runDraft}>
+                      {draft.isPending ? "Writing…" : "Write it with these"}
+                    </Button>
+                    <EditInStore href={adminHref} />
+                  </div>
+                  {draft.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(draft.error, "We could not write the new text just now. You were not charged.")}</p>}
+                </>
+              )}
+              {needs.length === 0 && <div><EditInStore href={adminHref} /></div>}
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">Nothing to fix on this listing right now.</p>
@@ -187,12 +244,19 @@ export function FixListing({ productId, intent, onIntentUsed }: { productId: str
     <div ref={root} data-intent={mode ?? undefined} className="flex flex-col gap-2 rounded-md border p-3 text-sm">
       <p className="font-medium">{mode ? FIX_HEADING[mode] : "Fix listing"}</p>
       <p className="text-micro text-muted-foreground">{WRITES[mode ?? "all"]} Nothing changes on your store until you apply it.</p>
+      {mode !== "seo" && thinDescription && (
+        <div className="flex flex-col gap-1.5" data-slot="listing-facts-ask">
+          <p className="text-sm font-medium">Tell Peakhour about this product</p>
+          <p className="text-micro text-muted-foreground">Peakhour writes only from facts it is given and adds none of its own. Fill in what you know; one box is enough.</p>
+          <FactsForm facts={facts} onChange={setFacts} idPrefix={`${uid}-ask`} />
+        </div>
+      )}
       {quote.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(quote.error, "We could not price this just now.")}</p>}
       {draft.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(draft.error, "We could not write the new text just now. You were not charged.")}</p>}
       {typeof peaks === "number" ? (
         <div className="flex flex-wrap items-center gap-2">
           <span>{peaks === 0 ? "Nothing to write for this product." : `${quote.data?.upTo ? "Up to " : ""}${peaks} Peaks`}</span>
-          <Button size="sm" disabled={!mayWrite || peaks === 0 || draft.isPending} title={mayWrite ? undefined : ROLE_REASON.admin} onClick={() => draft.mutate({ ref: productId, parts }, { onSuccess: (d) => { setItems(d.flatMap((x) => x.items ?? []).filter(readable)); setGaps(reasons(d.flatMap((x) => x.gaps ?? []))); } })}>
+          <Button size="sm" disabled={!mayWrite || peaks === 0 || draft.isPending} title={mayWrite ? undefined : ROLE_REASON.admin} onClick={runDraft}>
             {draft.isPending ? "Writing…" : "Write it"}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => quote.reset()}>Cancel</Button>

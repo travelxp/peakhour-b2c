@@ -18,6 +18,7 @@ import { useUrlParam } from "@/components/commerce/use-url-param";
 import { FixListing, type FixIntent } from "@/components/commerce/fix-listing";
 import { useResync, useSyncStatus } from "@/hooks/use-commerce-console";
 import { refusalSentence } from "@/lib/api/commerce-console";
+import { adminUrl } from "@/lib/demand-insights";
 import { useCommerceCatalog, useCommerceProduct, LISTING_ISSUE_LABEL, type CatalogItem } from "@/hooks/use-commerce-catalog";
 import { useSearchVisibility } from "@/hooks/use-search-visibility";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
@@ -338,7 +339,7 @@ function ProductsBody() {
         </div>
 
         {selected ? (
-          <ListingCard item={selected} visibility={ready ? byProduct.get(selected.productId) : undefined} price={money(selected.priceMinor, selected.currency)} costRead={costRead} fix={fix} onFixUsed={clearFix} onClose={() => setItem("")} />
+          <ListingCard item={selected} visibility={ready ? byProduct.get(selected.productId) : undefined} price={money(selected.priceMinor, selected.currency)} costRead={costRead} fix={fix} onFixUsed={clearFix} onClose={() => setItem("")} shopDomain={query.data?.shopDomain} />
         ) : item && !inPage && (single.isError || (single.isSuccess && !single.data?.items.some((i) => i.productId === item))) ? (
           <div role="alert" data-slot="product-not-opened" className="flex flex-col items-start gap-2 rounded-lg border p-4 text-sm">
             <span>We couldn&apos;t open that product.</span>
@@ -422,8 +423,10 @@ function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility
   );
 }
 
-function ListingCard({ item, visibility, price, costRead, fix, onFixUsed, onClose }: { item: CatalogItem; visibility: ProductRow | undefined; price: string; costRead: CostRead; fix?: FixIntent | null; onFixUsed?: () => void; onClose: () => void }) {
+function ListingCard({ item, visibility, price, costRead, fix, onFixUsed, onClose, shopDomain }: { item: CatalogItem; visibility: ProductRow | undefined; price: string; costRead: CostRead; fix?: FixIntent | null; onFixUsed?: () => void; onClose: () => void; shopDomain?: string | null }) {
   const pct = listingPct(item.health.qualityScore);
+  // The product's own page in the store's admin (owner retest 2026-12-24: "I'm not able to click the product or edit it"). Shopify only: the id is the store's numeric product id.
+  const editHref = item.channel === "shopify" && item.sourceProductId ? adminUrl(shopDomain, `/products/${item.sourceProductId}`) : null;
   const v = visibility ? stateLabel(String(visibility.state ?? "")) : null;
   return (
     <aside aria-label={`${item.title || "Product"} listing`} className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">
@@ -455,8 +458,9 @@ function ListingCard({ item, visibility, price, costRead, fix, onFixUsed, onClos
           ))}
         </ul>
       )}
-      {item.sourceProductId ? <FixListing key={item.productId} productId={item.sourceProductId} intent={fix ?? null} {...(onFixUsed ? { onIntentUsed: onFixUsed } : {})} /> : null}
+      {item.sourceProductId ? <FixListing key={item.productId} productId={item.sourceProductId} intent={fix ?? null} adminHref={editHref} thinDescription={item.health.issues.includes("thin_description")} {...(onFixUsed ? { onIntentUsed: onFixUsed } : {})} /> : null}
       <div className="flex flex-wrap gap-1.5">
+        {editHref && <Button asChild size="sm" variant="outline"><a href={editHref} target="_blank" rel="noreferrer" data-slot="edit-product-in-store">Edit product in Shopify</a></Button>}
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/stock">Stock</Link></Button>
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/pricing">Pricing</Link></Button>
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/reviews">Reviews</Link></Button>
