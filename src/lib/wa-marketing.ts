@@ -19,7 +19,7 @@ export interface WaSettings {
     enabled: boolean;
     delayMinutes: number;
     secondReminder: boolean;
-    /** The hours a cart reminder may go out, store time (default 9 to 21: "no messages 9 pm to 9 am"). */
+    /** The hours a cart reminder may go out, on the shopper's own clock (api#2768, owner 2026-12-24; default 9 to 21: "no messages 9 pm to 9 am"). */
     sendWindow?: { startHour: number; endHour: number } | null;
     /** The store's own offer carried in the second reminder, or null. */
     secondOfferCampaignId?: string | null;
@@ -363,7 +363,7 @@ export interface CartOfferChoice {
 
 export interface CartOptions {
   offers: CartOfferChoice[];
-  /** The store's time zone, or null when it is not known (quiet hours cannot be applied). */
+  /** The store's time zone, or null when it is not known. Quiet hours do not use it: they follow the shopper's own clock (api#2768). */
   zone: string | null;
   /** The offer now chosen and whether it can still go out. */
   selected: { campaignId: string | null; title?: string; depthPercent?: number; ok: boolean; why: string | null } | null;
