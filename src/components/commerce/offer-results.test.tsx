@@ -253,3 +253,12 @@ describe("the page: could not load", () => {
     expect(text()).toContain("Orders with the offer");
   });
 });
+
+describe("a capped offer (2026-12-24)", () => {
+  it("says its limit per order and what it leaves; an uncapped one says nothing more", () => {
+    show(base({ cap: { perOrderMinor: 6000, currency: "INR", depthPercent: 12, real: { percentLow: 6, percentHigh: 6, orderLowMinor: 100000, orderHighMinor: 100000 } } }));
+    expect(container.querySelector("[data-slot=offer-cap]")?.textContent).toBe("12% off, up to ₹60.00 an order (about 6% on an order of ₹1000.00)");
+    show(base());
+    expect(container.querySelector("[data-slot=offer-cap]")).toBeNull();
+  });
+});

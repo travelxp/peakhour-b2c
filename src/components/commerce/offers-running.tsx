@@ -20,6 +20,7 @@ import {
   addCodeMessage,
   channelLabel,
   codeStateWords,
+  discountWords,
   offerActionFailure,
   salesProfitWords,
   stateTone,
@@ -82,6 +83,7 @@ export function useOfferDate(timezone: string | null) {
 
 function OfferCard({ offer, canDecide, codeWriting, timezone }: { offer: RunningOffer; canDecide: boolean; codeWriting: "on" | "stage"; timezone: string | null }) {
   const date = useOfferDate(timezone);
+  const money = useCommerceMoney();
   const store = useActiveStore();
   const stop = useStopOffer();
   const [confirmStop, setConfirmStop] = useState(false);
@@ -109,7 +111,7 @@ function OfferCard({ offer, canDecide, codeWriting, timezone }: { offer: Running
         <div className="flex min-w-48 flex-1 flex-col gap-0.5">
           <b className="text-sm">{offer.title}</b>
           <span className="text-micro text-muted-foreground">
-            {[offer.depthPercent !== null ? `${offer.depthPercent}% off` : null, when].filter(Boolean).join(" · ")}
+            {[discountWords(offer, (m, c) => money(m, c, { decimals: true })), when].filter(Boolean).join(" · ")}
           </span>
         </div>
         <StatusPill tone={stateTone(offer.state)}>{stateWords(offer)}</StatusPill>

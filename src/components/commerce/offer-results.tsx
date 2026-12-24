@@ -10,6 +10,7 @@ import { TrendChart } from "@/components/console/trend-chart";
 import { useOfferResults } from "@/hooks/use-commerce-offers";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
+import { discountWords } from "@/lib/api/commerce-offers";
 import { ApiError } from "@/lib/api";
 import { fmtNum } from "@/lib/number-format";
 import {
@@ -99,6 +100,7 @@ export function OfferResultsView({ r, onCheckAgain }: { r: OfferResults; onCheck
           </span>
         }
       />
+      {r.cap && <CapLine cap={r.cap} />}
       {r.state === "scheduled" && <Scheduled r={r} locale={locale} zone={zone} />}
       {r.state === "unmeasurable" && <Unmeasurable r={r} onCheckAgain={onCheckAgain} />}
       {r.figures && r.state !== "unmeasurable" && <Figures r={r} />}
@@ -108,6 +110,12 @@ export function OfferResultsView({ r, onCheckAgain }: { r: OfferResults; onCheck
       <HowWeCount zone={zone} />
     </div>
   );
+}
+
+/** The limit per order and what it leaves of the percentage, in the Running card's words. */
+function CapLine({ cap }: { cap: NonNullable<OfferResults["cap"]> }) {
+  const money = useCommerceMoney();
+  return <p data-slot="offer-cap" className="text-sm">{discountWords({ depthPercent: cap.depthPercent, cap }, (m, c) => money(m, c, { decimals: true }))}</p>;
 }
 
 function scheduledRange(r: OfferResults, locale: string | undefined): string {
