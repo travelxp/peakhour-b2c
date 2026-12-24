@@ -274,7 +274,11 @@ function ComposerBody({ business, initialText }: { business: string | null; init
           <b>{answer.message}</b>
           <div className="flex flex-wrap gap-1.5">
             {answer.choose.map((o) => (
-              <Button key={o.id} variant="outline" title={o.detail} disabled={turn.isPending} onClick={() => run({ sessionId: answer.sessionId, pick: o.id })}>{o.label}</Button>
+              // ★THE DETAIL IS READ, NOT HOVERED (owner 2026-12-24): two choices with one name were told apart only by a tooltip, which a phone never shows.
+              <Button key={o.id} variant="outline" className="h-auto max-w-full flex-col items-start gap-0.5 whitespace-normal py-1.5 text-left" disabled={turn.isPending} onClick={() => run({ sessionId: answer.sessionId, pick: o.id })}>
+                <span>{o.label}</span>
+                {o.detail && <span className="text-micro font-normal text-muted-foreground">{o.detail}</span>}
+              </Button>
             ))}
           </div>
         </div>
