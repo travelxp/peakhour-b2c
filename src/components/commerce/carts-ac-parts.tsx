@@ -10,7 +10,7 @@ import { rateOf } from "@/lib/commerce-console";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
-import { notCountingWords, TEST_MAYBE_LINE, buttonPointable, dryRunNotice, TEST_FAILED_LINE, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { isThisTest, notCountingWords, TEST_MAYBE_LINE, buttonPointable, dryRunNotice, TEST_FAILED_LINE, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -33,8 +33,8 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
   return (
     <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" data-funnel={view.kind}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-[0.9375rem] font-semibold">{view.kind === "rows" ? `Where your ${formatNumber(view.total)} checkouts went` : "Where your checkouts went"}</h2>
-        {view.kind === "rows" && days ? <span className="text-micro text-muted-foreground">last {days} days · one reason per checkout</span> : null}
+        <h2 className="font-display text-[0.9375rem] font-semibold">{view.kind === "rows" && !(notCounting && view.total === 0) ? `Where your ${formatNumber(view.total)} checkouts went` : "Where your checkouts went"}</h2>
+        {view.kind === "rows" && days && !(notCounting && view.total === 0) ? <span className="text-micro text-muted-foreground">last {days} days · one reason per checkout</span> : null}
       </div>
       {view.kind === "unread" ? (
         <ErrorState what="where your checkouts went" reason="Nothing was changed." onRetry={onRetry} />
@@ -87,6 +87,8 @@ export function TestSender({ extras, label = "Send a test to my number" }: { ext
   // ★ a 200 whose test is "failed" is not a success; a 5xx or a lost connection with no known code is "outcome unknown", never "nothing was sent"
   const failedAnswer = send.isSuccess && send.data.status === "failed";
   const err = send.error instanceof ApiError ? testErrorWords(send.error.code, send.error.status) : send.isError ? testErrorWords(undefined) : failedAnswer ? { text: TEST_FAILED_LINE, profileLink: false } : null;
+  // ★ once the status holds THIS send's test, the line above (from the status) is the one result: "Sent at ..." here would sit beside "may not have arrived" (round 5, 2026-12-24)
+  const statusHasThisSend = send.isSuccess && isThisTest(extras.test, send.data.sentAt);
   const mask = extras.profilePhoneMask ?? extras.test?.phoneMask ?? null;
   return (
     <div className="flex flex-col gap-1" data-test-sender>
@@ -94,7 +96,7 @@ export function TestSender({ extras, label = "Send a test to my number" }: { ext
         <Button type="button" variant="outline" disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : label}</Button>
         <span className="text-micro text-muted-foreground">{testFeeLine()}</span>
       </div>
-      {send.isSuccess && !failedAnswer && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
+      {send.isSuccess && !failedAnswer && !statusHasThisSend && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
       {err && (
         <p role="alert" className="text-sm text-destructive">
           {err.text} {err.profileLink && <Link className="underline" href={TEST_PROFILE_HREF}>Open profile settings</Link>}

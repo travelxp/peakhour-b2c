@@ -179,15 +179,22 @@ export function useCartDryRun(active: boolean) {
 
 /** AC-TEST: sends the approved cart message to the signed-in person's own phone (the api reads it from their profile; no number is sent from here). Asks nothing first. */
 let stopTestPoll: (() => void) | null = null;
-/** After a confirmed send: refetch the cart status on a timer until the new test leaves "sent" (Delivered, Read or Failed) or 2 minutes pass. One poll at a time; a newer send replaces it. */
-export function pollCartTest(qc: QueryClient, sentAt: string, now: () => number = Date.now, isHidden: () => boolean = () => typeof document !== "undefined" && document.hidden): () => void {
+/**
+ * After a confirmed send: read the cart status on a timer until the new test leaves "sent" (Delivered, Read or Failed) or 2 minutes pass. One poll at a time; a newer send replaces it.
+ * ★ Quiet and one store (review round 5, 2026-12-24): it reads and writes ONLY `key` (the active store's overview), and writes on success only. A failed background read neither flips the query to an error (the page would show its error state and drop unsaved settings) nor touches another store's cache.
+ */
+export function pollCartTest(qc: QueryClient, key: readonly unknown[], read: () => Promise<WaOverview>, sentAt: string, now: () => number = Date.now, isHidden: () => boolean = () => typeof document !== "undefined" && document.hidden): () => void {
   stopTestPoll?.();
   const startedAt = now();
+  let inFlight = false;
   const timer = setInterval(() => {
-    const test = qc.getQueriesData<WaOverview>({ queryKey: [WA_KEY, "overview"] }).map(([, d]) => d?.recovery?.test).find((t) => t !== undefined);
+    const test = qc.getQueryData<WaOverview>(key)?.recovery?.test;
     const next = testPollNext({ test, sentAt, startedAt, now: now(), hidden: isHidden() });
     if (next === "stop") stop();
-    else if (next === "refetch") void qc.invalidateQueries({ queryKey: [WA_KEY, "overview"] });
+    else if (next === "refetch" && !inFlight) {
+      inFlight = true;
+      read().then((d) => { qc.setQueryData(key, d); }, () => {}).finally(() => { inFlight = false; });
+    }
   }, TEST_POLL_EVERY_MS);
   const stop = () => {
     clearInterval(timer);
@@ -199,14 +206,14 @@ export function pollCartTest(qc: QueryClient, sentAt: string, now: () => number 
 
 export function useSendCartTest() {
   const qc = useQueryClient();
-  const { store } = useScope();
+  const { store, key } = useScope();
   return useMutation({
     mutationFn: () => api.post<{ sentAt: string; status: "sent" | "failed" }>(store.path(`${BASE}/carts/test`)),
     // the status carries the last test: refetch it so "Sent at ... to •••" and step 4 follow
     onSuccess: (r) => {
-      if (r.status === "sent") pollCartTest(qc, r.sentAt);
+      if (r.status === "sent") pollCartTest(qc, [WA_KEY, "overview", ...key], () => api.get<WaOverview>(store.path(`${BASE}/overview`)), r.sentAt);
     },
     // onSettled, not onSuccess: a SEND_FAILED answer is an error, but the api records the failed test, and the status must show it
-    onSettled: () => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview"] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview", ...key] }),
   });
 }

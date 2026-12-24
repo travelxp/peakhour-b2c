@@ -14,7 +14,7 @@ import { DryRunCard, TestSender, lastTestWords } from "@/components/commerce/car
 import { CartMessagePreview } from "@/components/commerce/carts-list";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
-import { CANT_TELL_LINE, consentPillWords, STEP3_ON_TITLE, STEP3_ON_PATH, STEP3_ON_NOTE, STEP3_PATH_TITLE, buttonPointable, STEP3_PATH, STEP3_REGION_NOTE, STEP3_MISSING_TITLE, STEP3_MISSING, STEP3_FOOTER, STEP3_TEST, testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
+import { CANT_TELL_LINE, consentPillTone, consentPillWords, STEP3_ON_TITLE, STEP3_ON_PATH, STEP3_ON_NOTE, STEP3_PATH_TITLE, buttonPointable, STEP3_PATH, STEP3_REGION_NOTE, STEP3_MISSING_TITLE, STEP3_MISSING, STEP3_FOOTER, STEP3_TEST, testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
 import type { WaOverview } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -35,7 +35,8 @@ export function CartsSetupPage() {
 function SetupBody() {
   const q = useWaOverview();
   if (q.isPending) return <LoadingState shape="list" label="Checking your setup" />;
-  if (q.isError || !q.data) return <ErrorState what="your setup" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  // ★ error only when there is nothing to show (round 5): a failed background read keeps the page and what was typed
+  if (!q.data) return <ErrorState what="your setup" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   if (!q.data.supported) return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
   return <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={() => void q.refetch()} rechecking={q.isFetching} />;
 }
@@ -76,18 +77,18 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
       {consentFieldWarning(r.shopifyConsentField) && (
         <p role="alert" data-consent-refused data-consent-field={r.shopifyConsentField} className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">{consentFieldWarning(r.shopifyConsentField)}</p>
       )}
-      {r.shopifyOptIn?.cantTell && <p role="alert" data-cant-tell className="rounded-lg border bg-muted/40 p-3 text-sm">{CANT_TELL_LINE}</p>}
+      {r.shopifyOptIn?.cantTell && <p role="status" data-cant-tell className="rounded-lg border bg-muted/40 p-3 text-sm">{CANT_TELL_LINE}</p>}
       <section className="rounded-lg border bg-card px-4 py-1">
         <ol className="m-0 list-none p-0">
           <Row n={stepNumber(steps, "whatsapp") ?? 1} state={stateOf("whatsapp")} title="Connect WhatsApp" body={r.whatsappNumber ? `Reminders go from your own number: ${r.whatsappNumber}.` : "Reminders go from your own WhatsApp number."} />
           <Row n={stepNumber(steps, "template") ?? 2} state={stateOf("template")} title="Reminder message approved by Meta" body={`${stateOf("template") === "done" ? "Approved. " : ""}Peakhour wrote it; Meta must approve it before anything is sent.`} />
           {r.shopifyOptIn !== undefined && (
             <Row
-              n={stepNumber(steps, "consent") ?? 3}
+              n={stepNumber(steps, "consent") ?? (r.shopifyOptIn?.cantTell ? null : 3)}
               state={consentStepState(r.shopifyOptIn) ?? "todo"}
               title="Ask shoppers for WhatsApp consent at checkout"
               body={'Shopify shows a "Send me offers on WhatsApp" box at checkout only when you turn it on. Peakhour can\'t change or read this setting, so we mark this step done when the first shopper agrees.'}
-              right={<StatusPill tone={r.shopifyOptIn === null ? "med" : r.shopifyOptIn.seen ? "ok" : "high"}>{consentPillWords(r.shopifyOptIn)}</StatusPill>}
+              right={<StatusPill tone={consentPillTone(r.shopifyOptIn)}>{consentPillWords(r.shopifyOptIn)}</StatusPill>}
             >
               <p className="mt-2 text-sm font-semibold">{STEP3_ON_TITLE}</p>
               <PathChips path={STEP3_ON_PATH} label="Where to turn it on in Shopify" />
@@ -104,7 +105,7 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
                 <p className="mt-1.5 text-sm">{STEP3_TEST}</p>
                 <p className="mt-1 text-micro text-muted-foreground">{STEP3_FOOTER}</p>
               </details>
-              {r.shopifyOptIn?.seen && r.shopifyOptIn.lastAt ? <p className="mt-1 text-micro text-muted-foreground">Last seen {formatDateTime(r.shopifyOptIn.lastAt)}.</p> : null}
+              {r.shopifyOptIn?.seen && !r.shopifyOptIn.cantTell && r.shopifyOptIn.lastAt ? <p className="mt-1 text-micro text-muted-foreground">Last seen {formatDateTime(r.shopifyOptIn.lastAt)}.</p> : null}
             </Row>
           )}
           {r.test !== undefined && (
@@ -139,11 +140,11 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
   );
 }
 
-function Row({ n, state, title, body, right, children }: { n: number; state: SetupStep["state"] | undefined; title: string; body: string; right?: React.ReactNode; children?: React.ReactNode }) {
+function Row({ n, state, title, body, right, children }: { n: number | null; state: SetupStep["state"] | undefined; title: string; body: string; right?: React.ReactNode; children?: React.ReactNode }) {
   const done = state === "done";
   return (
     <li className="grid grid-cols-[28px_minmax(0,1fr)_auto] gap-x-3 border-t py-3.5 first:border-t-0 max-sm:grid-cols-[28px_minmax(0,1fr)]" data-step={n} data-state={state}>
-      <span className={cn("grid size-6 place-items-center rounded-full text-xs font-bold text-white", done ? "bg-success" : "bg-warning")} aria-hidden>{done ? "✓" : n}</span>
+      <span className={cn("grid size-6 place-items-center rounded-full text-xs font-bold text-white", done ? "bg-success" : "bg-warning")} aria-hidden>{done ? "✓" : n ?? "–"}</span>
       <div className="min-w-0">
         <b className="block">{title}</b>
         <span className="block text-sm text-muted-foreground">{body}</span>

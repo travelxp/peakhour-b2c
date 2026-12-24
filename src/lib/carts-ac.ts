@@ -48,10 +48,10 @@ export interface DryRunCheckout {
 }
 
 /** The api's top-level reason nothing would be sent: one code, or null/absent when nothing blocks. A code this screen does not know still shows a notice. */
-export type DryRunBlocker = "no_template" | "no_whatsapp" | "unknown" | "template_not_approved" | "no_store_name" | "no_plan" | "plan_unknown" | (string & {});
+export type DryRunBlocker = "no_template" | "no_whatsapp" | "unknown" | "template_not_approved" | "no_store_name" | "no_store_connection" | "no_plan" | "plan_unknown" | (string & {});
 
 /** `remindersOn` / `stopped` are the run's own switches (api build/ac-test): with either, a green "Remind at" must not promise a send. Absent on an older api = taken as sending. */
-export type DryRun = { checkouts: DryRunCheckout[]; remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker | null } | { checkouts: null; error: "STORE_READ_FAILED" };
+export type DryRun = { checkouts: DryRunCheckout[]; remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker | null } | { checkouts: null; error: "STORE_READ_FAILED" | "KEY_UNREADABLE" };
 
 export interface CartButtonStatus {
   /** null = the settings could not be read: never drawn as off (contract round 2, 2026-12-23). */
@@ -137,6 +137,10 @@ export const CANT_TELL_LINE = "Can't tell for this store: your business has more
 export function consentNotes(r: { shopifyConsentField?: ConsentField | null; shopifyOptIn?: CartStatusExtras["shopifyOptIn"] }): string[] {
   return [consentFieldWarning(r.shopifyConsentField), r.shopifyOptIn?.cantTell ? CANT_TELL_LINE : ""].filter(Boolean);
 }
+/** ★ The pill's tone comes from the same state as its words (round 5): a read that failed or a two-store business is "med", never the red of "not seen yet". */
+export const consentPillTone = (o: CartStatusExtras["shopifyOptIn"]): "ok" | "med" | "high" => { const s = consentStepState(o) ?? "todo"; return s === "done" ? "ok" : s === "unknown" ? "med" : "high"; };
+/** The two-store note is information, not a fault: it is drawn neutral; the Shopify warnings stay red. */
+export const consentNoteIsNeutral = (t: string): boolean => t === CANT_TELL_LINE;
 export const consentPillWords = (o: CartStatusExtras["shopifyOptIn"]): string => (o && o.cantTell ? "Can't tell for this store" : CONSENT_STEP_WORDS[consentStepState(o) ?? "todo"]);
 
 export const CONSENT_STEP_WORDS: Record<StepState, string> = { done: "Done", todo: "Not seen yet", unknown: "Could not check" };
@@ -148,7 +152,8 @@ export function setupSteps(r: StepInput): SetupStep[] {
     { key: "template", title: "Reminder message approved by Meta", state: r.ready === "unknown" ? "unknown" : r.ready === "ready" ? "done" : "todo" },
   ];
   const consent = consentStepState(r.shopifyOptIn);
-  if (consent) steps.push({ key: "consent", title: "Ask shoppers for WhatsApp consent at checkout", state: consent });
+  // ★ two-store business (review round 5, 2026-12-24): Peakhour cannot tell for this store, so the step is not counted (it could never turn "done" and the business could never finish). The note stays, in a neutral tone.
+  if (consent && !r.shopifyOptIn?.cantTell) steps.push({ key: "consent", title: "Ask shoppers for WhatsApp consent at checkout", state: consent });
   if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: r.test && r.test.status !== "failed" ? "done" : "todo" });
   return steps;
 }
@@ -248,10 +253,13 @@ export const BLOCKER_REASON: Record<string, string> = {
   no_store_name: "your business has no name yet",
   no_plan: "there is no active plan",
 };
+/** ★ CONTRACT round 9: the same sentence on every screen for a store Peakhour cannot read. */
+export const NO_STORE_CONNECTION_LINE = "Peakhour can't read this store's checkouts. Reconnect Shopify.";
 const BLOCKER_UNREAD = new Set(["unknown", "plan_unknown"]);
 /** ★ Never breaks on a code it does not know: it gets the plain line, and the rows still read "Would". */
 export function dryRunBlockerWords(b: DryRunBlocker | undefined): string {
   if (!b) return "";
+  if (b === "no_store_connection") return NO_STORE_CONNECTION_LINE;
   if (BLOCKER_UNREAD.has(b)) return "We could not check whether reminders can go, so these rows are what would happen. Try again.";
   const why = BLOCKER_REASON[b];
   return why ? `Reminders can't go yet: ${why}, so nothing will be sent.` : "Something is stopping reminders, so nothing will be sent.";
@@ -277,6 +285,7 @@ export function testPollNext(a: { test: CartTestStatus | null | undefined; sentA
 export function notCountingWords(n: Funnel["notCounting"]): string {
   if (!n) return "";
   if (n === "off") return COUNTS_START_LINE;
+  if (n === "no_store_connection") return NO_STORE_CONNECTION_LINE;
   if (n === "stopped") return "Not counting: sending is stopped, so new checkouts are not being counted.";
   if (BLOCKER_UNREAD.has(n)) return "Not counting: we could not check, try again.";
   const w: Record<string, string> = { no_template: "The reminder message is not approved yet.", template_not_approved: "The reminder message is not approved yet.", no_whatsapp: "WhatsApp is not connected.", no_store_name: "Add your business name.", no_plan: "There is no active plan." };
