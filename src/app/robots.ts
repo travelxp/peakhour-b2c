@@ -23,7 +23,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/dashboard/", "/onboarding/", "/auth", "/cms/", "/api/", "/claim/", "/reconnect/"],
+      disallow: ["/dashboard/", "/onboarding/", "/auth", "/api/", "/claim/", "/reconnect/"],
     },
     sitemap: `${base}/sitemap.xml`,
     host: base,

@@ -80,7 +80,7 @@ interface AuthContextValue extends AuthState {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** Routes that cannot render without an identity: a blocked /me must not look like a logout there. */
-const GATED_PREFIXES = ["/dashboard", "/cms", "/onboarding"];
+const GATED_PREFIXES = ["/dashboard", "/onboarding"];
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
