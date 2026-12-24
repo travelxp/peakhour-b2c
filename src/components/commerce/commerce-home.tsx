@@ -35,6 +35,9 @@ import { StatusPill } from "@/components/console/status-pill";
 import { atRiskDelta, codOnHoldRow, listingBand, needsYouHeader, showSyncedPill, stockSplitLine } from "@/lib/commerce-console";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
+import { isMissingRoute, useOrdersSummary } from "@/hooks/use-commerce-orders";
+import { useOrderAmounts } from "@/components/commerce/orders-page";
+import type { OrderTotals } from "@/lib/api/commerce-orders";
 
 /** How the store stays current, said on the Stores card: changes are pushed as they happen, and a full check runs once a day as the safety net. */
 export const STORE_SYNC_NOTE = "Changes arrive as they happen, and we check everything once a day.";
@@ -178,6 +181,10 @@ function HomeTiles() {
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
   const sales = useSalesWindow(w);
+  // ★ORDER VALUE IS THE ORDERS PAGE'S OWN READ, so the two never differ. An api without it keeps the Sales tiles as they were.
+  const orders = useOrdersSummary(w);
+  const priorOrders = useOrdersSummary({ from: w.prevFrom ?? w.from, to: w.prevTo ?? w.to }, "all", !!w.prevFrom);
+  const amounts = useOrderAmounts();
 
   if (summary.isPending) return <LoadingState shape="tiles" label="Loading your store numbers" />;
   if (summary.isError || !summary.data) {
@@ -213,10 +220,34 @@ function HomeTiles() {
     };
   }
 
+  const olderApi = !orders.data && orders.isError && isMissingRoute(orders.error);
+  const read = orders.data?.available ? orders.data : null;
+  const before = w.prevFrom && priorOrders.data?.available && priorOrders.data.ordersRead ? priorOrders.data : null;
+  const ordersNa = !read ? (orders.isError ? "Couldn't read your orders." : "Loading your orders") : read.ordersRead ? (read.totals.length ? undefined : "No orders yet") : notCounted;
+  // one currency in both windows, with every amount known, or no change line: two currencies are never compared
+  const single = (totals: readonly OrderTotals[] | undefined) => (totals?.length === 1 && totals[0]!.unknownOrders === 0 ? totals[0]! : null);
+  const now = single(read?.totals);
+  const was = single(before?.totals);
+  const comparable = now && was && now.currency === was.currency;
+  const average = (t: OrderTotals) => (t.orders > t.unknownOrders ? Math.round(t.valueMinor / (t.orders - t.unknownOrders)) : null);
+  const ordersHref = "/dashboard/commerce/orders";
+  const split = read?.totals.length
+    ? `${formatNumber(read.counts.orders)} ${read.counts.orders === 1 ? "order" : "orders"} · Prepaid ${amounts(read.totals, (t) => t.prepaid)} · COD ${amounts(read.totals, (t) => ({ amountMinor: t.codCollected.amountMinor + t.codToCollect.amountMinor, unknownOrders: t.codCollected.unknownOrders + t.codToCollect.unknownOrders }))}${read.totals.some((t) => t.prepaidPending.orders > 0) ? ` · Payment pending ${amounts(read.totals, (t) => t.prepaidPending)}` : ""}${read.totals.some((t) => t.adjusted.orders > 0) ? ` · Part paid or refunded ${amounts(read.totals, (t) => t.adjusted)}` : ""}${read.notRead.length ? " · some stores not read yet" : ""} · ${windowWords(w)}`
+    : undefined;
+
   return (
     <TileGrid>
-      <Tile label="Sales" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={salesTile.value} delta={salesTile.delta} source={salesTile.source} />
-      <Tile label="Average order" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={aovTile.value} delta={aovTile.delta} source={aovTile.source} />
+      {olderApi ? (
+        <>
+          <Tile label="Sales" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={salesTile.value} delta={salesTile.delta} source={salesTile.source} />
+          <Tile label="Average order" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={aovTile.value} delta={aovTile.delta} source={aovTile.source} />
+        </>
+      ) : (
+        <>
+          <Tile label="Order value" href={ordersHref} na={ordersNa} value={read?.totals.length ? amounts(read.totals, (t) => ({ amountMinor: t.valueMinor, unknownOrders: t.unknownOrders })) : undefined} delta={comparable ? tileDeltaOf(now.valueMinor, was.valueMinor, w.compareLabel) : undefined} source={split} />
+          <Tile label="Average order" href={ordersHref} na={ordersNa} value={read?.totals.length ? read.totals.map((t) => money(average(t), t.currency, { decimals: true })).join(" + ") : undefined} delta={comparable ? tileDeltaOf(average(now), average(was), w.compareLabel) : undefined} source={`order value ÷ orders · ${windowWords(w)}`} />
+        </>
+      )}
       <Tile label="Products at risk of selling out" href="/dashboard/commerce/stock" value={formatNumber(d.inventory.atRisk)} delta={prior.isSuccess ? atRiskDelta(d.inventory.atRisk, prior.data) : undefined} deltaPending={prior.isPending} source={`of ${formatNumber(d.inventory.scanned)} products · from recent sales pace`} />
       <Tile label="Abandoned carts recovered" href="/dashboard/commerce/carts" value={recovered.value} na={recovered.na} source={recovered.source} />
     </TileGrid>
@@ -307,7 +338,7 @@ function StoresCard() {
         />
       </div>
       <div className="flex flex-col gap-1 border-t pt-3">
-        <b className="text-sm">Sales by owner</b>
+        <b className="text-sm">Sales by owner (paid orders)</b>
         <span className="text-micro text-muted-foreground">Each paid order counts once: Growth credited it, else a post did, else it belongs to the store itself.</span>
         <SalesByOwner />
         <span className="flex flex-wrap gap-3 text-sm">

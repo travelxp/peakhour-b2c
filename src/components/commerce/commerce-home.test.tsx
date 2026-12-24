@@ -19,6 +19,7 @@ const h = vi.hoisted(() => {
     sync: {} as ReturnType<typeof ok>,
     stores: {} as ReturnType<typeof ok>,
     active: {} as { store?: { merchantId: string } },
+    orders: {} as Record<string, unknown>,
   };
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,6 +32,7 @@ vi.mock("@/components/commerce/pending-executions", () => ({ PendingExecutions: 
 vi.mock("@/components/commerce/approve-rec-button", () => ({ ApproveRecButton: () => null, RejectRecButton: () => null, RoleNotice: () => null }));
 vi.mock("@/components/console/window-picker", () => ({ useWindow: () => h.win }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (n: number) => `₹${n}` }));
+vi.mock("@/hooks/use-commerce-orders", () => ({ isMissingRoute: (e: unknown) => (e as { status?: number } | null)?.status === 404, useOrdersSummary: () => h.orders, useOrdersList: () => ({}) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatRelativeTime: () => "just now" }) }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: vi.fn() }) }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.parse("2026-12-23T10:00:00Z") }));
@@ -70,6 +72,7 @@ const synced = () => [...container.querySelectorAll('[data-slot="status-pill"]')
 
 beforeEach(() => {
   h.summary = summary();
+  h.orders = { data: undefined, isError: true, error: { status: 404 } };
   h.summaryArgs = [];
   h.priorArgs = [];
   h.prior = priorOk(3, 28);
@@ -190,5 +193,36 @@ describe("Commerce home tiles and Stores card", () => {
     expect(container.textContent).not.toContain("0 in stock");
     expect([...container.querySelectorAll("button")].some((b) => b.textContent?.includes("Try again"))).toBe(true);
     expect(tile("Products at risk of selling out")).toBeUndefined();
+  });
+});
+
+describe("Order value on Commerce home (the Orders page's own read)", () => {
+  const part = (orders: number, amountMinor: number) => ({ orders, amountMinor, unknownOrders: 0 });
+  const totals = { currency: "INR", orders: 4, valueMinor: 1000, unknownOrders: 0, prepaidOrders: 2, codOrders: 2, prepaid: part(2, 500), codCollected: part(1, 300), codToCollect: part(1, 200), prepaidPending: part(0, 0), adjusted: part(0, 0), switched: part(0, 0) };
+  const read = (o: Record<string, unknown> = {}) => ({ data: { available: true, ordersRead: true, totals: [totals], notRead: [], counts: { orders: 4 }, ...o }, isError: false });
+
+  it("draws order value with its split, linking to Orders, and average = value / orders", () => {
+    h.orders = read();
+    show();
+    const t = tile("Order value")!;
+    expect(t.textContent).toContain("₹1000");
+    expect(t.textContent).toContain("4 orders · Prepaid ₹500 · COD ₹500");
+    expect(t.getAttribute("href")).toBe("/dashboard/commerce/orders");
+    expect(tile("Average order")!.textContent).toContain("₹250");
+    expect(tile("Sales")).toBeUndefined();
+    expect(container.textContent).toContain("Sales by owner (paid orders)");
+  });
+
+  it("a failed read is said, never a zero; an api without the read keeps the Sales tile", () => {
+    h.orders = { data: undefined, isError: true, error: { status: 500 } };
+    show();
+    expect(tile("Order value")!.textContent).toContain("Couldn't read your orders.");
+    expect(tile("Order value")!.textContent).not.toContain("₹");
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.orders = { data: undefined, isError: true, error: { status: 404 } };
+    show();
+    expect(tile("Sales")).toBeDefined();
+    expect(tile("Order value")).toBeUndefined();
   });
 });

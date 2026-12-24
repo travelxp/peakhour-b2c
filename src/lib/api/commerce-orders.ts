@@ -1,0 +1,157 @@
+/**
+ * Typed adapter for Commerce > Orders, every order of every store: `/v1/commerce/orders/*`, peakhour-api src/v1/routes/commerce/orders-all.ts. Pure: paths, types and the words a screen shows.
+ * ★A figure the api could not read is absent, never 0. ★Two currencies are never added: every total is per currency.
+ */
+import type { CodOrderRow } from "@/lib/api/commerce-cod-orders";
+import { statusTone, statusWords } from "@/lib/api/commerce-cod-orders";
+import { withStore, type CommerceStore } from "@/lib/commerce-store";
+
+const BASE = "/v1/commerce/orders";
+
+export type OrdersTab = "all" | "prepaid" | "cod";
+/** The chips the page offers. A channel with no order feed (Amazon) is drawn and never asked for. */
+export const ORDER_CHANNELS = [
+  { key: "all", label: "All channels" },
+  { key: "shopify", label: "Shopify" },
+  { key: "woocommerce", label: "WooCommerce" },
+  { key: "amazon", label: "Amazon" },
+] as const;
+export type OrdersChannel = (typeof ORDER_CHANNELS)[number]["key"];
+export const CHANNELS_WITHOUT_ORDERS: readonly OrdersChannel[] = ["amazon"];
+
+/** The channels whose cash-on-delivery orders Peakhour can confirm, hold and cancel (the api's `codEngine` trait). */
+const COD_TOOL_PLATFORMS: readonly string[] = ["shopify"];
+export const channelHasCodTools = (channel: string): boolean => COD_TOOL_PLATFORMS.includes(channel);
+
+interface StorePick {
+  stores?: CommerceStore[];
+  store: CommerceStore | null;
+  merchantId: string | undefined;
+  path: (p: string) => string;
+}
+
+/** The active store when it has the cash-on-delivery tools (or no store is known yet), else the business's first store that does, else the active one. */
+export function codStoreOf<S extends StorePick>(active: S): S {
+  if (!active.store || channelHasCodTools(active.store.platform)) return active;
+  const other = active.stores?.find((s) => channelHasCodTools(s.platform));
+  if (!other) return active;
+  const merchantId = (active.stores?.length ?? 0) > 1 ? other.merchantId : undefined;
+  return { ...active, store: other, merchantId, path: (p: string) => withStore(p, merchantId) };
+}
+
+export interface MoneyPart {
+  orders: number;
+  amountMinor: number;
+  unknownOrders: number;
+}
+
+export interface OrderTotals {
+  currency: string | null;
+  orders: number;
+  valueMinor: number;
+  unknownOrders: number;
+  prepaidOrders: number;
+  codOrders: number;
+  prepaid: MoneyPart;
+  codCollected: MoneyPart;
+  codToCollect: MoneyPart;
+  prepaidPending: MoneyPart;
+  adjusted: MoneyPart;
+  switched: MoneyPart;
+}
+
+export interface ChannelRef {
+  channel: string;
+  label: string;
+}
+
+export type OrdersSummary =
+  | { available: false; channel: string }
+  | {
+      available: true;
+      channel: string;
+      connected: ChannelRef[];
+      ordersRead: boolean;
+      notRead: Array<ChannelRef & { name: string }>;
+      totals: OrderTotals[];
+      byChannel: Array<ChannelRef & { totals: OrderTotals[] }>;
+      counts: { orders: number; prepaid: number; cod: number; cancelled: number; test: number; testPrepaid: number; testCod: number };
+      window: { from: string; to: string; days: number };
+    };
+
+export type RowPayment = "test" | "paid" | "paid_online_was_cod" | "collected" | "to_collect" | "not_collected" | "pending" | "not_paid" | "part_paid" | "part_refunded" | "refunded" | "voided";
+export type RowState = "cancelled" | "test" | "delivered" | "shipped" | "part_shipped" | "returned" | "to_ship";
+
+export interface OrderListRow extends ChannelRef {
+  id: string;
+  merchantId: string;
+  number: string;
+  items: string | null;
+  customerName: string | null;
+  type: "prepaid" | "cod";
+  payment: RowPayment;
+  gateway: string | null;
+  amount: { amount: string; currency: string } | null;
+  placedAt: string | null;
+  status: RowState;
+  adminUrl: string | null;
+  cod: CodOrderRow | null;
+}
+
+export type OrdersList =
+  | { available: false; channel: string }
+  | { available: true; channel: string; rows: OrderListRow[]; nextCursor: string | null; notRead: Array<ChannelRef & { name: string }>; codUnavailable: boolean };
+
+const query = (q: Record<string, string | null | undefined>) =>
+  Object.entries(q)
+    .filter((e): e is [string, string] => !!e[1])
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+    .join("&");
+
+export const ordersPaths = {
+  summary: (w: { from: string; to: string }, channel: OrdersChannel) => `${BASE}/summary?${query({ from: w.from, to: w.to, channel })}`,
+  list: (w: { from: string; to: string }, f: { channel: OrdersChannel; tab: OrdersTab; includeTest: boolean }, cursor?: string | null) =>
+    `${BASE}/list?${query({ from: w.from, to: w.to, channel: f.channel, tab: f.tab, includeTest: f.includeTest ? "1" : null, cursor })}`,
+} as const;
+
+export const tabOf = (raw: string | null | undefined): OrdersTab => (raw === "prepaid" || raw === "cod" ? raw : "all");
+export const channelOf = (raw: string | null | undefined): OrdersChannel => ORDER_CHANNELS.find((c) => c.key === raw)?.key ?? "all";
+
+/** The second line of the Payment cell. A paid prepaid order names the store's gateway. */
+export function paymentWords(r: Pick<OrderListRow, "payment" | "gateway">): string {
+  switch (r.payment) {
+    case "test": return "Test payment";
+    case "paid": return r.gateway ? `Paid · ${r.gateway.replace(/_/g, " ")}` : "Paid";
+    case "paid_online_was_cod": return "Paid online · was COD";
+    case "collected": return "Collected";
+    case "to_collect": return "to collect";
+    case "not_collected": return "not collected";
+    case "pending": return "Payment pending";
+    case "not_paid": return "not paid";
+    case "part_paid": return "Part paid";
+    case "part_refunded": return "Part refunded";
+    case "refunded": return "Refunded";
+    case "voided": return "Voided";
+  }
+}
+
+/** The cash-on-delivery engine's statuses that say more than "To ship". */
+const LANE_KINDS: readonly string[] = ["waiting", "asked", "confirmed", "on_hold", "declined", "released", "couldnt_ask"];
+
+export type PillTone = "crit" | "high" | "med" | "ok" | "info";
+
+/** The Status pill: not counted first, then where the parcel is, then what the cash-on-delivery confirmation says. */
+export function rowStatus(r: Pick<OrderListRow, "status" | "cod">): { words: string; tone: PillTone } {
+  switch (r.status) {
+    case "cancelled": return { words: "Cancelled · not counted", tone: "crit" };
+    case "test": return { words: "Test · not counted", tone: "info" };
+    case "delivered": return { words: "Delivered", tone: "ok" };
+    case "shipped": return { words: "Shipped", tone: "ok" };
+    case "part_shipped": return { words: "Part shipped", tone: "med" };
+    case "returned": return { words: "Returned", tone: "med" };
+    case "to_ship": {
+      const s = r.cod?.status;
+      return s && LANE_KINDS.includes(s.kind) ? { words: statusWords(s), tone: statusTone(s) } : { words: "To ship", tone: "med" };
+    }
+  }
+}

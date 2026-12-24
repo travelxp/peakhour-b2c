@@ -40,7 +40,7 @@ export function CodOrdersPage() {
 }
 
 /** A refresh that failed while the page still has what it read: a small notice, never a blank page. */
-function StaleNotice({ what, onRetry }: { what: string; onRetry: () => void }) {
+export function StaleNotice({ what, onRetry }: { what: string; onRetry: () => void }) {
   return (
     <p role="status" className="text-micro text-muted-foreground" data-slot="stale-notice">
       {"Couldn't refresh "}{what} just now, so this may be out of date.{" "}
@@ -50,6 +50,11 @@ function StaleNotice({ what, onRetry }: { what: string; onRetry: () => void }) {
 }
 
 function Body() {
+  return <WithOrdersZone>{(zone) => <OrdersBody zone={zone} />}</WithOrdersZone>;
+}
+
+/** The page's gate on the business's zone: `children` is drawn only once it is known. */
+export function WithOrdersZone({ children }: { children: (zone: string) => React.ReactNode }) {
   // ★NO WINDOW, AND NO ORDERS READ, UNTIL THE BUSINESS ZONE IS KNOWN: "today" and the custom range's end come from it, and a window built on the browser's zone would be the wrong day (and a wrong query that is then redone).
   const { zone, status, retry, unset } = useOrdersZoneState();
   if (zone === null) {
@@ -66,7 +71,7 @@ function Body() {
       />
     );
   }
-  return <OrdersBody zone={zone} />;
+  return <>{children(zone)}</>;
 }
 
 function OrdersBody({ zone }: { zone: string }) {
@@ -85,6 +90,12 @@ function OrdersBody({ zone }: { zone: string }) {
     return <EmptyState title={refusal.title} text={refusal.text} action={refusal.connect ? <Button asChild size="sm"><Link href="/dashboard/integrations">Connect a store</Link></Button> : undefined} />;
   }
   return <ErrorState what="your orders" reason="Nothing was changed." onRetry={() => void page.refetch()} />;
+}
+
+/** The pay-online links made this visit, held above every list that draws a row. */
+export function PayLinksProvider({ children }: { children: React.ReactNode }) {
+  const [links, setLinks] = useState<Record<string, NonNullable<CodWriteAnswer["link"]>>>({});
+  return <LinksContext.Provider value={{ links, keep: (id, l) => setLinks((p) => ({ ...p, [id]: l })) }}>{children}</LinksContext.Provider>;
 }
 
 /** The pay-online links made this visit, by order. ★HELD HERE, not in the row: a press refreshes the lists and the row may unmount, and the link is shown once and never stored. */
@@ -114,7 +125,7 @@ function Loaded({ data, win, stale, rangeProblem }: { data: PageData; win: Order
         {wanted && <LinkedOrder id={wanted} recent={recent} showHeld={data.whatsapp?.state !== "not_connected"} onClear={() => setWanted(null)} />}
         {data.whatsapp?.state !== "not_connected" && <OnHold />}
         {recent && <Recent filter={recent} />}
-        <Settings />
+        <CodSettings />
       </div>
       </FocusOrderProvider>
     </LinksContext.Provider>
@@ -155,7 +166,7 @@ function SectionHead({ title, note }: { title: string; note?: string }) {
   );
 }
 
-function OnHold() {
+export function OnHold() {
   const q = useCodOnHold();
   return (
     <section className="flex flex-col gap-3 rounded-lg border bg-card p-4" aria-label="On hold">
@@ -213,7 +224,7 @@ const markedElement = (id: string) => document.querySelector<HTMLElement>(`[data
  * scoped to this store), so the link always lands on the order. While either list is still loading nothing is decided; a read that fails says so with a retry; an order that is gone or not this
  * store's is an ItemGone. ★ONE SCROLL, ONCE THE HELD AND RECENT SECTIONS HAVE BOTH SETTLED (and the one-order read, when it is needed); then `order` leaves the address.
  */
-export function LinkedOrder({ id, recent, showHeld, onClear }: { id: string; recent: ReturnType<typeof recentFilter>; showHeld: boolean; onClear: () => void }) {
+export function LinkedOrder({ id, recent, showHeld, onClear, listed: drawn }: { id: string; recent: ReturnType<typeof recentFilter>; showHeld: boolean; onClear: () => void; /** The all-orders page's own list, in place of the recent table: the ids it draws, and whether it is still loading. */ listed?: { ids: readonly string[]; pending: boolean } }) {
   const held = useCodOnHold(showHeld);
   const table = useCodOrdersTable(recent);
   const router = useRouter();
@@ -222,8 +233,8 @@ export function LinkedOrder({ id, recent, showHeld, onClear }: { id: string; rec
   const heldRows = showHeld ? (held.data?.rows ?? []) : [];
   const recentRows = table.data?.pages.flatMap((p) => p.rows) ?? [];
   // settled: each section has answered (rows or an error); a section that is not drawn (no recent chip) is settled
-  const settled = (!showHeld || !held.isPending) && (!recent || !table.isPending);
-  const listed = [...heldRows, ...recentRows].some((r) => r.id === id);
+  const settled = (!showHeld || !held.isPending) && (!recent || !table.isPending) && !drawn?.pending;
+  const listed = [...heldRows, ...recentRows].some((r) => r.id === id) || !!drawn?.ids.includes(id);
   const needOne = settled && !listed;
   const one = useCodOrder(id, needOne);
   const gone = one.error instanceof ApiError && one.error.status === 404;
@@ -299,7 +310,7 @@ function HeldItem({ row }: { row: CodOrderRow }) {
  * The buttons of one order and the dialogs behind them. It draws exactly the buttons the api flags for the order (Release hold, Send pay-online link, Cancel), here and in Recent, so nothing held is out of reach; a button the api did not offer is not drawn.
  * Money buttons are for owners and admins and say so instead of hiding.
  */
-function RowActions({ row, chat }: { row: CodOrderRow; chat?: string | null }) {
+export function RowActions({ row, chat, merchantId }: { row: CodOrderRow; chat?: string | null; /** The row's own store, when the list covers several. */ merchantId?: string }) {
   const access = useCommerceAccess();
   const release = useCodOrderAction("releaseHold");
   const cancel = useCodOrderAction("cancel");
@@ -341,7 +352,7 @@ function RowActions({ row, chat }: { row: CodOrderRow; chat?: string | null }) {
         where="In your store"
         confirmLabel="Release hold"
         pending={release.isPending}
-        onConfirm={() => release.mutate({ id: row.id }, { onSettled: () => setConfirming(null) })}
+        onConfirm={() => release.mutate({ id: row.id, merchantId }, { onSettled: () => setConfirming(null) })}
       />
       <ConfirmAction
         open={confirming === "cancel"}
@@ -360,7 +371,7 @@ function RowActions({ row, chat }: { row: CodOrderRow; chat?: string | null }) {
         cancelLabel="Keep it"
         destructive
         pending={cancel.isPending}
-        onConfirm={() => cancel.mutate({ id: row.id, notifyCustomer: notify }, { onSettled: () => { setConfirming(null); setNotify(false); } })}
+        onConfirm={() => cancel.mutate({ id: row.id, notifyCustomer: notify, merchantId }, { onSettled: () => { setConfirming(null); setNotify(false); } })}
       />
       <ConfirmAction
         open={confirming === "link"}
@@ -374,7 +385,7 @@ function RowActions({ row, chat }: { row: CodOrderRow; chat?: string | null }) {
           const quote = row.payOnlineQuote;
           if (!quote) return setConfirming(null);
           // mutateAsync, and the page's own state: this row may unmount when the lists refresh
-          link.mutateAsync({ id: row.id, pct: quote.pct }).then((a) => { if (a.link) keep(row.id, a.link); }).catch(() => undefined).finally(() => setConfirming(null));
+          link.mutateAsync({ id: row.id, pct: quote.pct, merchantId }).then((a) => { if (a.link) keep(row.id, a.link); }).catch(() => undefined).finally(() => setConfirming(null));
         }}
       />
     </>
@@ -435,7 +446,7 @@ function Recent({ filter }: { filter: NonNullable<ReturnType<typeof recentFilter
   );
 }
 
-function Settings() {
+export function CodSettings() {
   const q = useCodWritesStatus();
   // ★THE FORM STAYS MOUNTED once it has data: a failed refresh is a notice above it, and what was typed is not lost
   if (q.data) {

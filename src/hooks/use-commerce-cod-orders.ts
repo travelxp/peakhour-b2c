@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
+import { codStoreOf } from "@/lib/api/commerce-orders";
+import { withStore } from "@/lib/commerce-store";
 import { codOrdersPaths, type CodOnHold, type CodOrderRow, type CodOrdersFilter, type CodOrdersPage, type CodOrdersTable, type CodWriteAnswer, type CodWritesStatus } from "@/lib/api/commerce-cod-orders";
 
 /**
@@ -14,8 +16,13 @@ import { codOrdersPaths, type CodOnHold, type CodOrderRow, type CodOrdersFilter,
  */
 export const COD_ORDERS_KEY = "commerce-cod-orders";
 
+/** The store the cash-on-delivery tools act on: the picked one when it has them, else the business's first that does (`codStoreOf`). */
+export function useCodStore() {
+  return codStoreOf(useActiveStore());
+}
+
 function useScope() {
-  const store = useActiveStore();
+  const store = useCodStore();
   const { isAuthenticated, org, business } = useAuth();
   return { store, enabled: isAuthenticated && !!org?._id && !!business?._id, base: [COD_ORDERS_KEY, org?._id ?? null, business?._id ?? null, store.merchantId ?? null] as const };
 }
@@ -81,11 +88,12 @@ const failedWords = (e: Error) => e.message || "We couldn't do that just now. No
 
 /** Release hold, Cancel order. A refused press comes back as an error carrying the api's own sentence. */
 export function useCodOrderAction(kind: "releaseHold" | "cancel") {
-  const store = useActiveStore();
+  const store = useCodStore();
   const refresh = useRefresh();
-  return useMutation<CodWriteAnswer, Error, { id: string; notifyCustomer?: boolean }>({
+  return useMutation<CodWriteAnswer, Error, { id: string; notifyCustomer?: boolean; merchantId?: string }>({
     // `notifyCustomer` is the cancel's "Email the shopper" tick (Shopify sends the email); nothing is sent unless it is true
-    mutationFn: ({ id, notifyCustomer }) => api.post<CodWriteAnswer>(store.path(kind === "cancel" ? codOrdersPaths.cancel(id) : codOrdersPaths.releaseHold(id)), kind === "cancel" && notifyCustomer === true ? { notifyCustomer: true } : undefined),
+    // ★A ROW OF ANOTHER STORE NAMES ITS STORE (the all-orders list covers every store); any other press is the cash-on-delivery store's
+    mutationFn: ({ id, notifyCustomer, merchantId }) => api.post<CodWriteAnswer>((merchantId ? (p: string) => withStore(p, merchantId) : store.path)(kind === "cancel" ? codOrdersPaths.cancel(id) : codOrdersPaths.releaseHold(id)), kind === "cancel" && notifyCustomer === true ? { notifyCustomer: true } : undefined),
     onSuccess: (a) => toast.success(a.message),
     onError: (e) => toast.error(failedWords(e)),
     onSettled: refresh,
@@ -94,10 +102,10 @@ export function useCodOrderAction(kind: "releaseHold" | "cancel") {
 
 /** The pay-online link. `pct` is the percentage the dialog quoted: the api applies nothing if the offer has moved since. The page holds the link it returns (`mutateAsync`). */
 export function useMakePayOnlineLink() {
-  const store = useActiveStore();
+  const store = useCodStore();
   const refresh = useRefresh();
-  return useMutation<CodWriteAnswer, Error, { id: string; pct: number }>({
-    mutationFn: ({ id, pct }) => api.post<CodWriteAnswer>(store.path(codOrdersPaths.payOnlineLink(id)), { pct }),
+  return useMutation<CodWriteAnswer, Error, { id: string; pct: number; merchantId?: string }>({
+    mutationFn: ({ id, pct, merchantId }) => api.post<CodWriteAnswer>((merchantId ? (p: string) => withStore(p, merchantId) : store.path)(codOrdersPaths.payOnlineLink(id)), { pct }),
     onSuccess: (a) => toast.success(a.message),
     onError: (e) => toast.error(failedWords(e)),
     onSettled: refresh,
@@ -105,7 +113,7 @@ export function useMakePayOnlineLink() {
 }
 
 export function useSaveCodSettings() {
-  const store = useActiveStore();
+  const store = useCodStore();
   const refresh = useRefresh();
   return useMutation<CodWritesStatus, Error, { rtoCostPerParcel?: number | null; askToConfirm?: boolean; holdRisky?: boolean; offerPayOnline?: boolean }>({
     mutationFn: (body) => api.patch<CodWritesStatus>(store.path(codOrdersPaths.writes), body),
