@@ -331,3 +331,22 @@ export function stepNumber(steps: SetupStep[], key: StepKey): number | null {
   const i = steps.findIndex((s) => s.key === key);
   return i < 0 ? null : i + 1;
 }
+
+// -- Step 3 wording (owner/coordinator 2026-12-24) ----------------------------------------------------------------------------------
+// ★ A merchant followed the old step and still saw only "Email me with news and offers": it left out conditions Shopify documents. The same words are in
+// coord/CONTRACT.md "Step 3 wording" for the Shopify app. Never claim the box always appears (Shopify does not document exactly when); never a hard-coded country.
+export const STEP3_PATH = [
+  "Shopify admin", "Settings", "Checkout", "Marketing opt-in",
+  "Show WhatsApp instead of SMS checkbox based on region", "Edit the WhatsApp column", "Regions you choose", "Tick your countries", "Done", "Save",
+];
+export const STEP3_REGION_NOTE = "A region that is not in the WhatsApp column does not get the WhatsApp box.";
+export const STEP3_MISSING_TITLE = "The box still doesn't show at checkout?";
+export const STEP3_MISSING = [
+  "Customer contact method is “Phone number or email” (same page, Customer contact). With “Email” only, shoppers are not asked for a phone up front.",
+  "Your countries are in the WhatsApp column. Edit it, choose “Regions you choose”, tick the countries you sell to, then Done and Save.",
+  "The SMS checkout option is on.",
+  "A terms of service and a privacy policy are set under Settings › Policies. Shopify lists these for both SMS and WhatsApp.",
+  "“Require customers to sign in to their account before checkout” is off, because it forces email.",
+];
+export const STEP3_FOOTER = "Shopify does not list every condition. These are the ones it documents.";
+export const STEP3_TEST = "To test: wait a minute after saving, open your store in a private window, and type a phone number (not an email) in the contact field.";

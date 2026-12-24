@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WaOverview } from "@/lib/wa-marketing";
 import type { CartStatusExtras } from "@/lib/carts-ac";
+import { STEP3_PATH, STEP3_MISSING } from "@/lib/carts-ac";
 
 // Pure views: the hook module is replaced so nothing here reaches the api. ★ Every field has three outcomes (absent / null / value); these tests pin each.
 const mutate = vi.fn();
@@ -209,5 +210,30 @@ describe("cart button: WhatsApp unread and a quiet number", () => {
     expect(b({ hiddenReason: "quiet_number" })).toContain("Your WhatsApp number is set to inbox-only, so the button is hidden.");
     expect(b({ hiddenReason: null })).not.toContain("inbox-only");
     expect(b({})).not.toContain("inbox-only");
+  });
+});
+
+// Step 3 wording (2026-12-24): a merchant followed the old step and still saw only "Email me with news and offers". The step must carry the conditions Shopify documents.
+describe("step 3 wording", () => {
+  const html = () => renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: { seen: false, lastAt: null }, shopHandle: "x", test: null })} onRecheck={() => {}} />).replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
+  it("names the region setting and every documented condition", () => {
+    const out = html();
+    for (const p of STEP3_PATH) expect(out).toContain(p);
+    expect(out).toContain("Show WhatsApp instead of SMS checkbox based on region");
+    expect(out).toContain("Regions you choose");
+    expect(out).toContain("does not get the WhatsApp box");
+    expect(out).toContain("The SMS checkout option is on");
+    expect(out).toContain("terms of service and a privacy policy");
+    expect(out).toContain("Require customers to sign in to their account before checkout");
+    expect(out).toContain("forces email");
+    expect(out).toContain("wait a minute after saving");
+    expect(out).toContain("private window");
+    expect(out).toContain("not an email");
+    expect(STEP3_MISSING).toHaveLength(5);
+  });
+  it("never promises the box and never names a country", () => {
+    const out = html();
+    expect(out).not.toMatch(/always (appear|show)|will appear|India/i);
+    expect(out).toContain("your countries");
   });
 });

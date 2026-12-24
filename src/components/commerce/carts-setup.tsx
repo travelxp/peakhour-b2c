@@ -14,7 +14,7 @@ import { DryRunCard, TestSender, lastTestWords } from "@/components/commerce/car
 import { CartMessagePreview } from "@/components/commerce/carts-list";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
-import { testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
+import { STEP3_PATH, STEP3_REGION_NOTE, STEP3_MISSING_TITLE, STEP3_MISSING, STEP3_FOOTER, STEP3_TEST, testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
 import type { WaOverview } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -39,8 +39,6 @@ function SetupBody() {
   if (!q.data.supported) return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
   return <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={() => void q.refetch()} rechecking={q.isFetching} />;
 }
-
-const PATH = ["Shopify admin", "Settings", "Checkout", "Marketing opt-in", "WhatsApp", "Checkout only", "Save"];
 
 export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: WaOverview; checkedAt?: number; onRecheck: () => void; rechecking?: boolean }) {
   const r = data.recovery;
@@ -77,23 +75,22 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
               right={<StatusPill tone={r.shopifyOptIn === null ? "med" : r.shopifyOptIn.seen ? "ok" : "high"}>{CONSENT_STEP_WORDS[consentStepState(r.shopifyOptIn) ?? "todo"]}</StatusPill>}
             >
               <ol className="my-2 flex list-none flex-wrap items-center gap-1 p-0 text-[0.8125rem]" aria-label="Where to find it in Shopify">
-                {PATH.map((p, i) => (
+                {STEP3_PATH.map((p, i) => (
                   <li key={p} className="flex items-center gap-1">
                     {i > 0 && <span aria-hidden className="text-muted-foreground">›</span>}
                     <span className="rounded-md bg-muted px-1.5 py-0.5">{p}</span>
                   </li>
                 ))}
               </ol>
+              <p className="mb-1 text-micro text-muted-foreground">{STEP3_REGION_NOTE}</p>
               {links ? <a className="text-sm underline" href={links.checkout} target="_blank" rel="noreferrer">Open checkout settings in Shopify ↗</a> : null}
               <details className="mt-2 text-sm">
-                <summary className="cursor-pointer font-semibold">The box still doesn&apos;t show at checkout?</summary>
+                <summary className="cursor-pointer font-semibold">{STEP3_MISSING_TITLE}</summary>
                 <ol className="mt-1.5 grid list-decimal gap-1 pl-5">
-                  <li>Customer contact method is &ldquo;Phone number or email&rdquo; (same page, Customer contact). With &ldquo;Email&rdquo; only, shoppers are not asked for a phone up front.</li>
-                  <li>Regions. If SMS opt-in is also on, &ldquo;Show WhatsApp instead of SMS&rdquo; decides where WhatsApp appears. Make sure your country is in the WhatsApp column.</li>
-                  <li>Policies. Shopify asks for a terms of service and a privacy policy (Settings › Policies) before it collects phone consent.</li>
-                  <li>The box appears after the shopper types a phone number, not before.</li>
+                  {STEP3_MISSING.map((t) => <li key={t}>{t}</li>)}
                 </ol>
-                <p className="mt-1 text-micro text-muted-foreground">Shopify does not list every condition. These are the ones we know of.</p>
+                <p className="mt-1.5 text-sm">{STEP3_TEST}</p>
+                <p className="mt-1 text-micro text-muted-foreground">{STEP3_FOOTER}</p>
               </details>
               {r.shopifyOptIn?.seen && r.shopifyOptIn.lastAt ? <p className="mt-1 text-micro text-muted-foreground">Last seen {formatDateTime(r.shopifyOptIn.lastAt)}.</p> : null}
             </Row>
