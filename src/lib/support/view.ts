@@ -1,4 +1,4 @@
-import type { MerchantTab, StaffTab, TicketComment, TicketDetail, TicketListItem } from "@/lib/api/support";
+import type { MerchantTab, TicketComment, TicketDetail, TicketListItem } from "@/lib/api/support";
 import { firstName } from "@/lib/support/words";
 
 /** The Support page's rules that need no screen: who sees which chips, the address values, the reply-time line, the thread. */
@@ -13,10 +13,6 @@ export function parseMerchantTab(v: string | null | undefined, role: string | nu
   if (v === "mine" && hasRaisedByMe(role)) return "mine";
   if (v === "open") return "open";
   return hasRaisedByMe(role) ? "mine" : "open";
-}
-
-export function parseStaffTab(v: string | null | undefined): StaffTab {
-  return v === "mine" || v === "waiting" || v === "done" ? v : "open";
 }
 
 /** "Meera from Peakhour is on it · usually answered within 1 working day", or what we know of it. */

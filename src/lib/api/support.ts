@@ -9,10 +9,8 @@ import { api } from "@/lib/api";
 export type TicketStatus = "new" | "working" | "waiting" | "done";
 export type TicketOutcome = "fixed" | "answered" | "built" | "not_planned" | "duplicate";
 export type TicketCategory = "bug" | "question" | "improvement" | "feature";
-export type TicketUrgency = "urgent" | "high" | "normal";
 export type Blocking = "yes" | "partly" | "no";
 export type MerchantTab = "open" | "done" | "mine";
-export type StaffTab = "open" | "mine" | "waiting" | "done";
 
 export interface AttachmentRef {
   id: string;
@@ -160,79 +158,3 @@ export const supportApi = {
   completeUpload: (id: string) => api.post<ReadyAttachment>(`/v1/feedback/attachments/${id}/complete`, {}),
   attachmentUrl: (id: string) => api.get<{ url: string; expiresAt: string }>(`/v1/feedback/attachments/${id}/url`),
 };
-
-// ── Staff (CMS surface): the types; the client is in support-staff.ts so the Console shell does not carry it ──
-
-export interface StaffTicketItem {
-  _id: string;
-  ticketNumber: string | null;
-  title: string;
-  category: TicketCategory;
-  module: string | null;
-  moduleLabel: string;
-  status: TicketStatus;
-  outcome?: TicketOutcome;
-  urgency: TicketUrgency;
-  urgencyReason: string | null;
-  replyDueAt: string | null;
-  overdue: boolean;
-  /** Milliseconds the ticket has been waiting (since it was raised, or since we asked the customer). */
-  waitingFor: number;
-  businessId: string;
-  businessName: string;
-  orgName: string;
-  createdByName: string;
-  createdAt: string;
-  assignedToId: string | null;
-  assignedToName: string | null;
-  duplicateOfId: string | null;
-  knownIssue?: { title: string; active: boolean };
-}
-
-export interface StaffTicketList {
-  items: StaffTicketItem[];
-  counts: { open: number; mine: number; waiting: number; done: number };
-  nextCursor?: string | null;
-}
-
-export interface StaffAnalysis {
-  severity?: string;
-  rootCauseHypothesis?: string;
-  suggestedActions?: Array<{ action: string; priority?: string; effort?: string }>;
-  summary?: string;
-  analyzedAt?: string;
-}
-
-export interface StaffTicketDetail extends StaffTicketItem {
-  description: string;
-  blocking?: Blocking;
-  attachments?: AttachmentRef[];
-  context?: TicketContext;
-  doneNote: string | null;
-  doneAt: string | null;
-  /** Who set the urgency; the api is adding these two. */
-  urgencySetBy?: "peakhour" | "staff";
-  urgencySetByName?: string;
-  firstReplyAt: string | null;
-  raiser?: { name: string; role: string | null; id: string };
-  aiAnalysis?: StaffAnalysis | null;
-  comments?: TicketComment[];
-  duplicates?: { count: number; items: Array<{ _id: string; ticketNumber: string | null; title: string; businessName: string; status: TicketStatus; createdAt?: string }> };
-  duplicateOf?: { _id: string; ticketNumber: string | null; title: string; businessName: string; status: TicketStatus; createdAt?: string } | null;
-  /** Peakhour's own read of who else reported the same thing; staff join them with "Join them". */
-  similar?: Array<{ _id: string; ticketNumber: string | null; title: string; businessName: string; status: TicketStatus; createdAt?: string }>;
-}
-
-export interface StaffMember {
-  _id: string;
-  name: string;
-}
-
-export interface StaffListParams {
-  /** "all" searches every tab (an exact ticket-number lookup). */
-  tab: StaffTab | "all";
-  q?: string;
-  category?: TicketCategory | "";
-  urgency?: TicketUrgency | "";
-  cursor?: string;
-}

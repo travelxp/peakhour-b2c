@@ -3,17 +3,15 @@ import { cleanRaiseRequest } from "@/lib/dashboard-events";
 import { clearFailedRequests, lastFailedRequest, recordFailedRequest } from "@/lib/last-error";
 import { contextFromPath } from "@/hooks/use-feedback-context";
 import { applyRemoved, checkFile, clearDraft, draftScope, loadDraft, maskEmail, resolveLastError, saveDraft, browserLabel, lastErrorLine, type ContextRow } from "./raise";
-import { staffRedirect, ticketsRedirect } from "./redirects";
-import { doneBlocker, dueLine, safePageUrl, staffThread, waitCell } from "./staff-view";
-import { hasRaisedByMe, parseMerchantTab, parseStaffTab, reopenWindow, replyLine, visibleThread, waitingBannerText } from "./view";
-import { doneWords, kindAndArea, statusWords, ticketLabel, titleOf, urgencyWords, waitingWords } from "./words";
+import { oldTicketsRedirect, ticketsRedirect } from "./redirects";
+import { hasRaisedByMe, parseMerchantTab, reopenWindow, replyLine, visibleThread, waitingBannerText } from "./view";
+import { doneWords, kindAndArea, statusWords, ticketLabel, titleOf } from "./words";
 
 describe("words", () => {
-  it("the four statuses read the same on both sides, except Waiting", () => {
+  it("the four statuses have their own words", () => {
     expect(statusWords("new").label).toBe("New");
     expect(statusWords("working").label).toBe("Working on it");
     expect(statusWords("waiting").label).toBe("Waiting on you");
-    expect(statusWords("waiting", "staff").label).toBe("Waiting on customer");
     expect(doneWords("not_planned")).toBe("Done · Not planned");
     expect(doneWords("duplicate")).toBe("Done · Same as another ticket");
   });
@@ -24,17 +22,13 @@ describe("words", () => {
     expect(kindAndArea("bug", "Commerce › Stock")).toBe("Problem · Commerce › Stock");
     expect(kindAndArea("feature")).toBe("Improvement");
   });
-  it("a title falls back to the first line of what they wrote", () => {
-    expect(titleOf({ description: "\n  Grey boxes on Stock\nmore" })).toBe("Grey boxes on Stock");
-    expect(titleOf({ title: "Own title", description: "x" })).toBe("Own title");
-  });
   it("labels", () => {
     expect(ticketLabel("0412")).toBe("#0412");
     expect(ticketLabel("#0412")).toBe("#0412");
-    expect(urgencyWords("urgent")).toEqual({ label: "Urgent", tone: "crit" });
-    expect(waitingWords(35 * 60_000)).toBe("35 min");
-    expect(waitingWords(3 * 3_600_000)).toBe("3 h");
-    expect(waitingWords(3 * 86_400_000)).toBe("3 days");
+  });
+  it("a title falls back to the first line of what they wrote", () => {
+    expect(titleOf({ description: "\n  Grey boxes on Stock\nmore" })).toBe("Grey boxes on Stock");
+    expect(titleOf({ title: "Own title", description: "x" })).toBe("Own title");
   });
 });
 
@@ -178,10 +172,6 @@ describe("merchant view rules", () => {
     expect(hasRaisedByMe("owner")).toBe(false);
     expect(hasRaisedByMe(null)).toBe(false);
   });
-  it("a staff tab it does not know is Open", () => {
-    expect(parseStaffTab("waiting")).toBe("waiting");
-    expect(parseStaffTab("zzz")).toBe("open");
-  });
   it("the reply line says who is on it and when, or that we are waiting for the customer", () => {
     expect(replyLine({ status: "working", assignedFirstName: "Meera", replyTimeLabel: "within 1 working day" })).toBe("Meera from Peakhour is on it · usually answered within 1 working day");
     expect(replyLine({ status: "new", replyTimeLabel: "within 3 working days" })).toBe("We usually answer within 3 working days");
@@ -211,45 +201,14 @@ describe("merchant view rules", () => {
   });
 });
 
-describe("staff view rules", () => {
-  it("only a ticket past its reply time is drawn red", () => {
-    expect(waitCell({ waitingFor: 3 * 86_400_000, overdue: false, status: "working" }).late).toBe(false);
-    expect(waitCell({ waitingFor: 60_000, overdue: true, status: "new" }).late).toBe(true);
-    expect(waitCell({ waitingFor: 60_000, overdue: true, status: "done" }).late).toBe(false);
-  });
-  it("due line", () => {
-    const now = Date.parse("2026-12-19T10:00:00Z");
-    expect(dueLine({ status: "new", replyDueAt: "2026-12-19T12:00:00Z", firstReplyAt: null }, now)).toBe("Reply due in 2 h");
-    expect(dueLine({ status: "new", replyDueAt: "2026-12-19T09:25:00Z", firstReplyAt: null }, now)).toBe("Reply overdue by 35 min");
-    expect(dueLine({ status: "working", replyDueAt: "2026-12-19T09:25:00Z", firstReplyAt: "2026-12-19T09:00:00Z" }, now)).toBeNull();
-  });
-  it("the staff thread keeps team notes and drops the analysis row", () => {
-    const out = staffThread([
-      { _id: "1", type: "note", body: "n", createdAt: "2026-12-19T10:01:00Z", internal: true },
-      { _id: "2", type: "ai_analysis", body: "a", createdAt: "2026-12-19T10:02:00Z" },
-    ]);
-    expect(out.map((c) => c._id)).toEqual(["1"]);
-  });
-  it("only a web address opens as 'the page they were on'", () => {
-    expect(safePageUrl("https://app.peakhour.ai/dashboard")).toBe("https://app.peakhour.ai/dashboard");
-    expect(safePageUrl("javascript:alert(1)")).toBeNull();
-    expect(safePageUrl(undefined)).toBeNull();
-  });
-  it("a duplicate needs the ticket it is the same as", () => {
-    expect(doneBlocker("duplicate", undefined)).toMatch(/Choose the ticket/);
-    expect(doneBlocker("duplicate", "t1")).toBeNull();
-    expect(doneBlocker("fixed", undefined)).toBeNull();
-  });
-});
-
 describe("old addresses", () => {
   it("Settings tickets goes to Support, with the ticket and the filter", () => {
     expect(ticketsRedirect({})).toBe("/dashboard/support");
     expect(ticketsRedirect({ item: "abc", status: "done" })).toBe("/dashboard/support?ticket=abc&tab=done");
     expect(ticketsRedirect({ status: "all" })).toBe("/dashboard/support");
   });
-  it("the staff pages go to /cms/support", () => {
-    expect(staffRedirect()).toBe("/cms/support");
-    expect(staffRedirect("t 1")).toBe("/cms/support?ticket=t%201");
+  it("the old staff addresses open the business's own tickets, never a staff page", () => {
+    expect(oldTicketsRedirect()).toBe("/dashboard/support");
+    expect(oldTicketsRedirect("t 1")).toBe("/dashboard/support?ticket=t+1");
   });
 });

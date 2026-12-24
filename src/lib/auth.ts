@@ -31,8 +31,6 @@ export interface AuthUser {
   mobileVerified: boolean;
   profileCompleted: boolean;
   preferences: UserPreferences | null;
-  cmsUser?: boolean;
-  cmsRole?: "viewer" | "support" | "ops" | "superadmin";
 }
 
 export interface AuthOrg {
