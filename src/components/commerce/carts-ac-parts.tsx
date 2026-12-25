@@ -11,7 +11,7 @@ import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/lib/api";
-import { notCountingWords, TEST_UNREAD_LINE, isThisTest, isUnreadCode, dryRunNotice, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_PROFILE_LINK_TEXT, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, profilePhoneReasonWords, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { buttonPointable, notCountingWords, TEST_UNREAD_LINE, isThisTest, isUnreadCode, dryRunNotice, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_PROFILE_LINK_TEXT, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, profilePhoneReasonWords, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -72,8 +72,12 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
             <p className="text-micro text-muted-foreground">
               {noConsent > 0 && (
                 <>
-                  Most &ldquo;No WhatsApp consent&rdquo; checkouts are first-time shoppers: Shopify saves the WhatsApp box only when a shopper pays. The{" "}
-                  <Link className="underline" href="/dashboard/commerce/carts/button">Get my cart on WhatsApp button</Link> reaches them before checkout.{" "}
+                  Most &ldquo;No WhatsApp consent&rdquo; checkouts are first-time shoppers: Shopify saves the WhatsApp box only when a shopper pays.{" "}
+                  {buttonPointable(extras.cartButton) && (
+                    <>
+                      The <Link className="underline" href="/dashboard/commerce/carts/button">Get my cart on WhatsApp button</Link> reaches them before checkout.{" "}
+                    </>
+                  )}
                 </>
               )}
               {left && `${left} is still in carts that got no reminder.`}

@@ -2,14 +2,16 @@ import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WaOverview } from "@/lib/wa-marketing";
 import type { CartStatusExtras } from "@/lib/carts-ac";
+import { STEP3_PATH, STEP3_MISSING } from "@/lib/carts-ac";
 
 // Pure views: the hook module is replaced so nothing here reaches the api. ★ Every field has three outcomes (absent / null / value); these tests pin each.
 const mutate = vi.fn();
+const send = vi.hoisted(() => ({ value: { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null } as Record<string, unknown> }));
 const dry = vi.hoisted(() => ({ value: { isPending: true } as Record<string, unknown> }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }] }) }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useSaveWaSettings: () => ({ mutate, isPending: false, isError: false, error: null }),
-  useSendCartTest: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false, error: null }),
+  useSendCartTest: () => send.value,
   useCartDryRun: () => dry.value,
   useCartPreview: () => ({ isPending: true }),
   useCartOptions: () => ({ isPending: true }),
@@ -210,5 +212,163 @@ describe("cart button: WhatsApp unread and a quiet number", () => {
     expect(b({ hiddenReason: "quiet_number" })).toContain("Your WhatsApp number is set to inbox-only, so the button is hidden.");
     expect(b({ hiddenReason: null })).not.toContain("inbox-only");
     expect(b({})).not.toContain("inbox-only");
+  });
+});
+
+// Step 3 wording (2026-12-24): a merchant followed the old step and still saw only "Email me with news and offers". The step must carry the conditions Shopify documents.
+describe("step 3 wording", () => {
+  const html = () => renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: { seen: false, lastAt: null }, shopHandle: "x", test: null })} onRecheck={() => {}} />).replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
+  it("names the region setting and every documented condition", () => {
+    const out = html();
+    for (const p of STEP3_PATH) expect(out).toContain(p);
+    expect(out).toContain("Show WhatsApp instead of SMS checkbox based on region");
+    expect(out).toContain("Regions you choose");
+    expect(out).toContain("does not get the WhatsApp box");
+    expect(out).toContain("The SMS checkout option is on");
+    expect(out).toContain("terms of service and a privacy policy");
+    expect(out).toContain("Require customers to sign in to their account before checkout");
+    expect(out).toContain("forces email");
+    expect(out).toContain("wait a minute after saving");
+    expect(out).toContain("private window");
+    expect(out).toContain("not an email");
+    expect(STEP3_MISSING).toHaveLength(5);
+  });
+  it("never promises the box and never names a country", () => {
+    const out = html();
+    expect(out).not.toMatch(/always (appear|show)|will appear|India/i);
+    expect(out).toContain("your countries");
+  });
+});
+
+describe("review 2026-12-24 (Shopify app review findings)", () => {
+  const clean = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&ldquo;|&rdquo;/g, '"');
+  const rows = [{ leftAt: "2026-12-24T08:00:00Z", totalMinor: 1000, currency: "INR", phoneMask: "•••123", verdict: "remind_at", at: "2026-12-24T10:00:00Z", firstTime: false, reminded: false }, { leftAt: "2026-12-24T07:00:00Z", totalMinor: 1000, currency: "INR", phoneMask: null, verdict: "not_due", at: null, firstTime: null, reminded: true }];
+  it("dry run: reminders off or stopped shows the notice and no green promise; not_due + reminded is Already reminded", async () => {
+    const { DryRunCard } = await import("./carts-ac-parts");
+    dry.value = { isPending: false, isError: false, data: { checkouts: rows, remindersOn: false, stopped: false }, refetch: vi.fn() };
+    const off = clean(renderToStaticMarkup(<DryRunCard />));
+    expect(off).toContain("Reminders are off, so nothing will be sent.");
+    expect(off).toContain("Would remind at");
+    expect(off).not.toContain(">Remind at");
+    expect(off).toContain("Already reminded");
+    dry.value = { isPending: false, isError: false, data: { checkouts: rows, remindersOn: true, stopped: true }, refetch: vi.fn() };
+    expect(clean(renderToStaticMarkup(<DryRunCard />))).toContain("emergency stop");
+    dry.value = { isPending: false, isError: false, data: { checkouts: rows, remindersOn: true, stopped: false }, refetch: vi.fn() };
+    const on = clean(renderToStaticMarkup(<DryRunCard />));
+    expect(on).not.toContain("nothing will be sent.");
+    expect(on).toContain(">Remind at");
+    dry.value = { isPending: true };
+  });
+  it("dry run: a blocker shows above the table and the rows read as 'Would'", async () => {
+    const { DryRunCard } = await import("./carts-ac-parts");
+    dry.value = { isPending: false, isError: false, data: { checkouts: [...rows, { ...rows[0], verdict: "send_failed", at: null }, { ...rows[0], verdict: "from_the_future", at: null }], remindersOn: true, stopped: false, blocker: "template_not_approved" }, refetch: vi.fn() };
+    const out = clean(renderToStaticMarkup(<DryRunCard />));
+    expect(out).toContain("not approved yet, so nothing will be sent");
+    expect(out).toContain("Would remind at");
+    dry.value = { isPending: true };
+  });
+  it("test send: a 5xx with no code is outcome-unknown; a 200 with status failed is not a success", async () => {
+    const { TestSender } = await import("./carts-ac-parts");
+    const { ApiError } = await import("@/lib/api");
+    send.value = { mutate: () => {}, isPending: false, isError: true, isSuccess: false, error: new ApiError("INTERNAL", "boom", 503) };
+    const five = clean(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: "•••1" }} />));
+    expect(five).toContain("could not confirm whether the test was sent");
+    expect(five).not.toMatch(/nothing was (sent|charged)/i);
+    send.value = { mutate: () => {}, isPending: false, isError: true, isSuccess: false, error: new ApiError("OWNER_ONLY", "x", 403) };
+    expect(clean(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: "•••1" }} />))).toContain("Only the store owner can send a test.");
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: true, data: { sentAt: "2026-12-24T10:00:00Z", status: "failed" }, error: null };
+    const failed = clean(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: "•••1" }} />));
+    expect(failed).toContain("WhatsApp couldn't deliver the last test");
+    expect(failed).not.toContain("Sent at");
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null };
+  });
+  it("first-time-shopper lines point at the cart button only when it can work", async () => {
+    const { FunnelCard } = await import("./carts-ac-parts");
+    const f = { windowDays: 30, abandoned: 10, reminded: 2, orderedAfterReminder: 0, orderedWithoutReminder: 0, excluded: { not_opted_in: 5 }, valueLeft: [] };
+    const card = (cartButton?: CartStatusExtras["cartButton"]) => renderToStaticMarkup(<FunnelCard extras={{ funnel: f, cartButton }} remindersOn onRetry={() => {}} />);
+    const ok = { enabled: true, whatsappReady: true, embedSeen: null, counts: null };
+    expect(card(ok)).toContain("/dashboard/commerce/carts/button");
+    expect(card({ ...ok, whatsappReady: false })).not.toContain("/dashboard/commerce/carts/button");
+    expect(card({ ...ok, hiddenReason: "assistant_paused" })).not.toContain("/dashboard/commerce/carts/button");
+    expect(card(undefined)).not.toContain("/dashboard/commerce/carts/button");
+    const setup = (cartButton: CartStatusExtras["cartButton"]) => renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: { seen: false, lastAt: null }, test: null, cartButton })} onRecheck={() => {}} />);
+    expect(setup(ok)).toContain("/dashboard/commerce/carts/button");
+    expect(setup({ ...ok, hiddenReason: "quiet_number" })).not.toContain("/dashboard/commerce/carts/button");
+  });
+  it("with a hiddenReason the button page shows only that line, never 'WhatsApp is not connected yet'", () => {
+    for (const hiddenReason of ["assistant_paused", "quiet_number"] as const) {
+      const out = clean(renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: false, hiddenReason, embedSeen: null, counts: null } })} onRetry={() => {}} />));
+      expect(out).toContain("data-button-hidden");
+      expect(out).not.toContain("Connect or reconnect WhatsApp");
+    }
+    const plain = clean(renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: false, embedSeen: null, counts: null } })} onRetry={() => {}} />));
+    expect(plain).toContain("Connect or reconnect WhatsApp");
+  });
+  it("a recorded failed last test reads as not delivered, never 'check your phone' (review 2026-12-25)", () => {
+    const out = clean(renderToStaticMarkup(<SetupView data={data({ test: { lastAt: "2026-12-24T10:00:00Z", status: "failed", phoneMask: "•••1" } })} onRecheck={() => {}} />));
+    expect(out).toContain("WhatsApp couldn't deliver the last test.");
+    expect(out).not.toMatch(/check your phone|may not have arrived/i);
+  });
+  it("funnel notCounting: the reason shows above the figures and zeros are not drawn as figures", async () => {
+    const { FunnelCard, FunnelTiles } = await import("./carts-ac-parts");
+    const zero = { windowDays: 30, abandoned: 0, reminded: 0, orderedAfterReminder: 0, orderedWithoutReminder: 0, excluded: {}, valueLeft: [], notCounting: "no_whatsapp" };
+    const card = clean(renderToStaticMarkup(<FunnelCard extras={{ funnel: zero }} remindersOn onRetry={() => {}} />));
+    expect(card).toContain("Not counting: WhatsApp is not connected.");
+    expect(card).not.toContain("No checkout was left");
+    const tiles = clean(renderToStaticMarkup(<FunnelTiles funnel={zero} remindersOn compare={false} formatNumber={String} />));
+    expect(tiles).toContain("Not counting yet");
+    const counting = clean(renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...zero, notCounting: null } }} remindersOn onRetry={() => {}} />));
+    expect(counting).toContain("No checkout was left");
+  });
+  it("step 3 shows Checkout only before the region path", () => {
+    const out = clean(renderToStaticMarkup(<SetupView data={data({ shopifyOptIn: { seen: false, lastAt: null }, shopHandle: "x", test: null })} onRecheck={() => {}} />));
+    const on = out.indexOf("Checkout only");
+    expect(on).toBeGreaterThan(-1);
+    expect(on).toBeLessThan(out.indexOf("Show WhatsApp instead of SMS checkbox based on region"));
+    expect(out).toContain("Turn on the SMS checkout option too");
+  });
+});
+
+describe("review 2026-12-24 round 4 (views)", () => {
+  const clean2 = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
+  it("the cart button not-ready note speaks only of connecting WhatsApp, never the template", () => {
+    const out = clean2(renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: false, embedSeen: null, counts: null } })} onRetry={() => {}} />));
+    expect(out).toContain("Connect or reconnect WhatsApp.");
+    const note = out.slice(out.indexOf("data-button-not-ready"), out.indexOf("data-button-not-ready") + 220);
+    expect(note).toContain("Connect or reconnect");
+    expect(note).not.toMatch(/template|approved|Meta/i);
+  });
+  it("the Set up page keeps the consent warnings and the two-store note", () => {
+    const out = clean2(renderToStaticMarkup(<SetupView data={data({ shopifyConsentField: "no_access", shopifyOptIn: { seen: false, lastAt: null, cantTell: true }, test: null })} onRecheck={() => {}} />));
+    expect(out).toContain("data-consent-field=\"no_access\"");
+    expect(out).toContain("data-cant-tell");
+    expect(out).toContain("Can't tell for this store");
+  });
+  it("a completed checkout (leftAt null) shows a dash for Left and no invented duration", () => {
+    const html = clean2(renderToStaticMarkup(<DryRunTable rows={[{ leftAt: null, totalMinor: 1000, currency: "INR", phoneMask: null, verdict: "ordered", at: "2026-12-24T10:00:00Z", firstTime: null }]} all onAll={() => {}} formatNumber={String} fmt={(i) => "T" + i} />));
+    expect(html).toContain("ordered T2026-12-24T10:00:00Z");
+    expect(html).not.toMatch(/later|within a minute/i);
+  });
+  it("funnel notCounting off: the tiles and card say counts start when reminders are on, and show no zeros; earlier counts stay", async () => {
+    const { FunnelCard, FunnelTiles } = await import("./carts-ac-parts");
+    const zero = { windowDays: 30, abandoned: 0, reminded: 0, orderedAfterReminder: 0, orderedWithoutReminder: 0, excluded: {}, valueLeft: [], notCounting: "off" };
+    const tiles = clean2(renderToStaticMarkup(<FunnelTiles funnel={zero} remindersOn compare={false} formatNumber={String} />));
+    expect(tiles).toContain("Counts start when reminders are on");
+    expect(tiles).not.toContain("Not counting");
+    const card = clean2(renderToStaticMarkup(<FunnelCard extras={{ funnel: zero }} remindersOn onRetry={() => {}} />));
+    expect(card).toContain("Counts start when reminders are on.");
+    expect(card).not.toContain("something is stopping");
+    const earlier = { ...zero, abandoned: 10, reminded: 4 };
+    const kept = clean2(renderToStaticMarkup(<FunnelCard extras={{ funnel: earlier }} remindersOn onRetry={() => {}} />));
+    expect(kept).toContain("Counts start when reminders are on.");
+    expect(kept).toContain("Reminded");
+  });
+  it("a confirmed send (200, status sent) never shows could-not-confirm", async () => {
+    const { TestSender } = await import("./carts-ac-parts");
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: true, data: { sentAt: "2026-12-24T10:00:00Z", status: "sent" }, error: null };
+    const out = clean2(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: "•••1" }} />));
+    expect(out).toContain("Sent at");
+    expect(out).not.toContain("could not confirm");
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null };
   });
 });

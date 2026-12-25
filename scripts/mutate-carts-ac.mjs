@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { execPath } from "node:process";
 
 const TARGET = "src/lib/carts-ac.ts";
-const SPECS = ["src/lib/carts-ac.test.ts", "src/components/commerce/carts-ac.test.tsx"];
+const SPECS = ["src/lib/carts-ac.test.ts", "src/components/commerce/carts-ac.test.tsx", "src/lib/carts-ac-round5.test.ts", "src/lib/carts-ac-test-codes.test.ts", "src/lib/carts-ac-dryrun-safe.test.ts", "src/components/commerce/carts-ac-dryrun-safe.test.tsx", "src/components/commerce/carts-ac-round5.test.tsx"];
 const VITEST = "node_modules/vitest/vitest.mjs";
 
 const MUTANTS = [
@@ -30,6 +30,42 @@ const MUTANTS = [
   { name: "could-get-a-reminder drops the cart-button hold", anchor: " + (x.covered_by_cart_button ?? 0);", mutated: ";" },
   { name: "any 404 is absent", anchor: "e.status === 404 && e.code === \"NOT_FOUND\" && e.message === ROUTE_NOT_FOUND_MESSAGE", mutated: "e.status === 404" },
   { name: "whatsapp unread drawn as not ready", anchor: 'b.whatsappReady === null ? "unread"', mutated: 'false ? "unread"' },
+  { name: "step 3 drops Checkout only (turning WhatsApp on)", anchor: '"Marketing opt-in", "WhatsApp", "Checkout only", "Save"];', mutated: '"Marketing opt-in", "WhatsApp", "Save"];' },
+  { name: "dry run ignores the emergency stop", anchor: "if (r.stopped) return", mutated: "if (false) return" },
+  { name: "dry run ignores reminders off", anchor: "if (r.remindersOn === false) return", mutated: "if (false) return" },
+  { name: "Remind at promised while nothing will be sent", anchor: '${sending ? "Remind at" : "Would remind at"}', mutated: '${"Remind at"}' },
+  { name: "not_due already reminded read as not due", anchor: "return c.reminded ? {", mutated: "return false ? {" },
+  { name: "plan_unknown read as a known blocker", anchor: 'const BLOCKER_UNREAD = new Set(["unknown", "plan_unknown"]);', mutated: "const BLOCKER_UNREAD = new Set<string>();" },
+  { name: "notCounting ignored", anchor: 'if (!n) return "";', mutated: 'return "";' },
+  { name: "too_old labelled as reminders off", anchor: 'label: "Too late to remind"', mutated: 'label: "Too late: reminders were off"' },
+  { name: "two-store cantTell read as not seen", anchor: 'if (o.cantTell) return "unknown";', mutated: "" },
+  { name: "ordered row invents a duration", anchor: 'why: c.at ? `ordered ${fmt(c.at)}` : "ordered"', mutated: 'why: c.at ? "ordered 5 minutes later" : "ordered"' },
+  { name: "notCounting off not handled", anchor: 'if (n === "off") return COUNTS_START_LINE;', mutated: "" },
+  { name: "an older test taken for the new one", anchor: "Date.parse(test.lastAt) >= Date.parse(sentAt) - 1000", mutated: "true" },
+  { name: "test poll never stops on a settled test", anchor: 'if (isThisTest(a.test, a.sentAt) && a.test!.status !== "sent") return "stop";', mutated: "" },
+  { name: "test poll runs while hidden", anchor: 'return a.hidden ? "wait" : "refetch";', mutated: 'return "refetch";' },
+  { name: "test poll has no time limit", anchor: "if (a.now - a.startedAt >= TEST_POLL_FOR_MS) return \"stop\";", mutated: "" },
+  { name: "dry run ignores a blocker", anchor: "if (r.blocker) return dryRunBlockerWords(r.blocker, empty);", mutated: "" },
+  { name: "SEND_FAILED read as not accepted", anchor: 'case "SEND_FAILED":\n      return { text: "We couldn\'t confirm that the test was sent.', mutated: 'case "SEND_FAILED":\n      return { text: "WhatsApp did not accept the test message.' },
+  { name: "phone codes link to the business settings", anchor: 'export const TEST_PROFILE_HREF = WHATSAPP_SETTINGS_HREF;', mutated: 'export const TEST_PROFILE_HREF = "/dashboard/settings";' },
+  { name: "a 4xx read as unknown", anchor: 'status >= 400 && status < 500', mutated: "false" },
+  { name: "quiet hours promise a wait while nothing will be sent", anchor: '${sending ? "Waits until" : "Would wait until"}', mutated: '${"Waits until"}' },
+  { name: "unknown test outcome says nothing was sent", anchor: "\n  return { text: TEST_UNKNOWN_LINE, profileLink: false };\n}", mutated: '\n  return { text: "Nothing was sent.", profileLink: false };\n}' },
+  { name: "cart button pointed at while hidden", anchor: "b.whatsappReady === true && !b.hiddenReason", mutated: "b.whatsappReady === true" },
+  { name: "cart button pointed at while WhatsApp not ready", anchor: "b.whatsappReady === true && !b.hiddenReason", mutated: "!b.hiddenReason" },
+  // round 5 (2026-12-24)
+  { name: "two-store consent step counted again", anchor: "if (consent && !r.shopifyOptIn?.cantTell) steps.push(", mutated: "if (consent) steps.push(" },
+  { name: "pill tone ignores unknown", anchor: 'return s === "done" ? "ok" : s === "unknown" ? "med" : "high"; };', mutated: 'return s === "done" ? "ok" : "high"; };' },
+  { name: "two-store note drawn red", anchor: "export const consentNoteIsNeutral = (t: string): boolean => t === CANT_TELL_LINE;", mutated: "export const consentNoteIsNeutral = (t: string): boolean => false;" },
+  { name: "no_store_connection notCounting falls to the generic line", anchor: '  if (n === "no_store_connection") return NO_STORE_CONNECTION_LINE;\n', mutated: "" },
+  { name: "no_store_connection blocker falls to the generic line", anchor: '  if (b === "no_store_connection") return NO_STORE_CONNECTION_LINE;\n', mutated: "" },
+  { name: "first-time label drawn for a null firstTime", anchor: 'why: c.firstTime ? "first-time shopper, no WhatsApp consent"', mutated: 'why: c.firstTime !== false ? "first-time shopper, no WhatsApp consent"' },
+  // round 7 (2026-12-25)
+  { name: "NO_PLAN falls to the generic 4xx line", anchor: '    case "NO_PLAN":\n', mutated: '    case "NO_PLAN_X":\n' },
+  { name: "STORE_DETAILS_MISSING falls to the generic 4xx line", anchor: '    case "STORE_DETAILS_MISSING":\n', mutated: '    case "STORE_DETAILS_MISSING_X":\n' },
+  { name: "NOT_READY words dropped", anchor: '    case "NOT_READY":\n', mutated: '    case "NOT_READY_X":\n' },
+  { name: "SEND_REJECTED falls to the generic 5xx line", anchor: '    case "SEND_REJECTED":\n', mutated: '    case "SEND_REJECTED_X":\n' },
+  { name: "PHONE_OPTED_OUT falls to the generic 4xx line", anchor: '    case "PHONE_OPTED_OUT":\n', mutated: '    case "PHONE_OPTED_OUT_X":\n' },
 ];
 
 const original = readFileSync(TARGET, "utf8");

@@ -22,7 +22,7 @@ import { useCartOptions, useSaveWaSettings, useWaFunnel, useWaOverview } from "@
 import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, safeZone, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { FunnelCard, FunnelTiles, LastTestUnread, StaleBanner, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
-import { funnelDays, funnelWindowLine, buttonRowWords, setupBannerSentence, setupRowWords, setupSteps, setupSummary, type CartStatusExtras } from "@/lib/carts-ac";
+import { consentNoteIsNeutral, consentNotes, funnelDays, funnelWindowLine, buttonRowWords, setupBannerSentence, setupRowWords, setupSteps, setupSummary, type CartStatusExtras } from "@/lib/carts-ac";
 
 const DELAYS = [30, 60, 120, 360, 1440];
 /** Quiet hours start (the hour reminders stop) and end (the hour they start again): the choices. The api accepts any whole hours from 8 am to 10 pm with 2 open; a saved value outside these is kept in the list. */
@@ -121,6 +121,8 @@ export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () 
         </div>
       )}
       <CartTiles extras={extras} remindersOn={c.enabled} second={c.secondReminder} />
+      {/* ★ the consent warnings stay when every counted step is done: the steps count Peakhour's own checks, not whether Shopify shares consent (review 2026-12-24) */}
+      {consentNotes(extras).map((t) => <p key={t} role={consentNoteIsNeutral(t) ? "status" : "alert"} data-consent-note className={consentNoteIsNeutral(t) ? "rounded-lg border bg-muted/40 p-3 text-sm" : "rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm"}>{t}</p>)}
       {steps.length > 0 && !summary.complete && (
         <div role="status" data-setup-banner className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-4 text-sm">
           <span><b>Setup: {summary.done} of {summary.total} done.</b> {setupBannerSentence(steps, extras.shopifyConsentField)}</span>

@@ -25,7 +25,7 @@ export interface Funnel {
 }
 
 /** "no_access": Shopify refuses Peakhour customer data at all (protected-customer-data approval or scope), a wider block than "refused" (coordinator 2026-12-23). */
-export type ConsentField = "ok" | "refused" | "no_access";
+export type ConsentField = "ok" | "refused" | "no_access" | "unknown";
 
 export interface CartTestStatus {
   lastAt: string;
@@ -61,7 +61,7 @@ export interface CartButtonStatus {
   /** null = the WhatsApp connection could not be read: "Couldn't check WhatsApp" with Try again, never "not ready". */
   whatsappReady: boolean | null;
   /** "quiet_number": the number is set to inbox-only, so the api hides the button on the store. Absent = null. */
-  hiddenReason?: "quiet_number" | null;
+  hiddenReason?: "quiet_number" | "assistant_paused" | null;
   /** The storefront embed called the proxy in the last 7 days; null = unknown. */
   embedSeen: boolean | null;
   counts: { saved: number; ordered: number; newContacts: number; windowDays: number; alreadyOptedIn?: number } | null;
@@ -70,7 +70,8 @@ export interface CartButtonStatus {
 /** What the api lanes AC-CONSENT, AC-FUNNEL, AC-TEST, AC-BUTTON add to the cart status. Every one is optional: absent = an older api. */
 export interface CartStatusExtras {
   funnel?: Funnel | null;
-  shopifyOptIn?: { seen: boolean; lastAt: string | null } | null;
+  /** `cantTell`: the business has more than one active Shopify store, so the consent ledger cannot say this store's shoppers agreed (contract round 7). */
+  shopifyOptIn?: { seen: boolean; lastAt: string | null; cantTell?: true } | null;
   shopifyConsentField?: ConsentField | null;
   test?: CartTestStatus | null;
   profilePhoneMask?: string | null;
@@ -98,7 +99,7 @@ export const FUNNEL_ORDER: ReadonlyArray<{ key: "reminded" | "orderedWithoutRemi
   { key: "over_cap", label: "Over your message limit" },
   { key: "held_quiet_hours", label: "Waiting for quiet hours to end" },
   { key: "covered_by_cart_button", label: "Already sent the cart by the button" },
-  { key: "too_old", label: "Too late: reminders were off" },
+  { key: "too_old", label: "Too late to remind" },
 ];
 
 export type FunnelView =
@@ -132,8 +133,20 @@ type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"
 export function consentStepState(o: CartStatusExtras["shopifyOptIn"]): StepState | null {
   if (o === undefined) return null;
   if (o === null) return "unknown";
+  if (o.cantTell) return "unknown";
   return o.seen ? "done" : "todo";
 }
+
+export const CANT_TELL_LINE = "Can't tell for this store: your business has more than one Shopify store, and Shopify's consent is kept for the whole business, so we can't say whether this store's shoppers agreed.";
+/** ★ Shown wherever the consent warnings are, also once every counted step is done (review 2026-12-24). */
+export function consentNotes(r: { shopifyConsentField?: ConsentField | null; shopifyOptIn?: CartStatusExtras["shopifyOptIn"] }): string[] {
+  return [consentFieldWarning(r.shopifyConsentField), r.shopifyOptIn?.cantTell ? CANT_TELL_LINE : ""].filter(Boolean);
+}
+/** ★ The pill's tone comes from the same state as its words (round 5): a read that failed or a two-store business is "med", never the red of "not seen yet". */
+export const consentPillTone = (o: CartStatusExtras["shopifyOptIn"]): "ok" | "med" | "high" => { const s = consentStepState(o) ?? "todo"; return s === "done" ? "ok" : s === "unknown" ? "med" : "high"; };
+/** The two-store note is information, not a fault: it is drawn neutral; the Shopify warnings stay red. */
+export const consentNoteIsNeutral = (t: string): boolean => t === CANT_TELL_LINE;
+export const consentPillWords = (o: CartStatusExtras["shopifyOptIn"]): string => (o && o.cantTell ? "Can't tell for this store" : CONSENT_STEP_WORDS[consentStepState(o) ?? "todo"]);
 
 export const CONSENT_STEP_WORDS: Record<StepState, string> = { done: "Done", todo: "Not seen yet", unknown: "Could not check" };
 
@@ -144,7 +157,8 @@ export function setupSteps(r: StepInput): SetupStep[] {
     { key: "template", title: "Reminder message approved by Meta", state: r.ready === "unknown" ? "unknown" : r.ready === "ready" ? "done" : "todo" },
   ];
   const consent = consentStepState(r.shopifyOptIn);
-  if (consent) steps.push({ key: "consent", title: "Ask shoppers for WhatsApp consent at checkout", state: consent });
+  // ★ two-store business (review round 5, 2026-12-24): Peakhour cannot tell for this store, so the step is not counted (it could never turn "done" and the business could never finish). The note stays, in a neutral tone.
+  if (consent && !r.shopifyOptIn?.cantTell) steps.push({ key: "consent", title: "Ask shoppers for WhatsApp consent at checkout", state: consent });
   if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: r.failed?.test ? "unknown" : r.test && r.test.status !== "failed" ? "done" : "todo" });
   return steps;
 }
@@ -268,9 +282,18 @@ export function testFeeLine(): string {
   return "A test is one marketing message, charged like any other.";
 }
 
+// -- polling a test send (round 6, 2026-12-25) ------------------------------------------------------------------------------------
+export const TEST_POLL_EVERY_MS = 5_000;
+export const TEST_POLL_FOR_MS = 120_000;
 /** ★ Is this status the NEW test? An older one (before this send) is never taken for it. */
 export function isThisTest(test: CartTestStatus | null | undefined, sentAt: string): boolean {
   return !!test && Date.parse(test.lastAt) >= Date.parse(sentAt) - 1000;
+}
+/** What the poll does next after a send the POST confirmed: refetch the status every 5 s while the new test is still "sent" or not found yet, for at most 2 minutes, only while the page is visible. */
+export function testPollNext(a: { test: CartTestStatus | null | undefined; sentAt: string; startedAt: number; now: number; hidden: boolean }): "stop" | "wait" | "refetch" {
+  if (a.now - a.startedAt >= TEST_POLL_FOR_MS) return "stop";
+  if (isThisTest(a.test, a.sentAt) && a.test!.status !== "sent") return "stop";
+  return a.hidden ? "wait" : "refetch";
 }
 
 // -- the dry run ---------------------------------------------------------------------------------------------------------------------
@@ -411,9 +434,13 @@ export function setupRowWords(steps: SetupStep[]): string {
 
 /** The button row in Reminder settings. */
 export const QUIET_NUMBER_LINE = "Your WhatsApp number is set to inbox-only, so the button is hidden.";
+export const ASSISTANT_PAUSED_LINE = "Your assistant is paused, so the button is hidden.";
 
 /** The line for a button the api hides on the store; "" otherwise (absent is null). */
-export const buttonHiddenWords = (b: Partial<CartButtonStatus>): string => (b.hiddenReason === "quiet_number" ? QUIET_NUMBER_LINE : "");
+export const buttonHiddenWords = (b: Partial<CartButtonStatus>): string => (b.hiddenReason === "quiet_number" ? QUIET_NUMBER_LINE : b.hiddenReason === "assistant_paused" ? ASSISTANT_PAUSED_LINE : "");
+
+/** ★ A line may point a shopper-reach gap at the cart button only when the button can work: WhatsApp read as ready and the api is not hiding it (review 2026-12-24). Absent or unread = do not point. */
+export const buttonPointable = (b: Partial<CartButtonStatus> | undefined): boolean => !!b && b.whatsappReady === true && !b.hiddenReason;
 
 /** ★ three states: a failed read is "unread", never "not_ready". */
 export const buttonWhatsappState = (b: Pick<CartButtonStatus, "whatsappReady">): "ready" | "not_ready" | "unread" => (b.whatsappReady === null ? "unread" : b.whatsappReady ? "ready" : "not_ready");
@@ -463,3 +490,26 @@ export function stepNumber(steps: SetupStep[], key: StepKey): number | null {
   const i = steps.findIndex((s) => s.key === key);
   return i < 0 ? null : i + 1;
 }
+
+// -- Step 3 wording (owner/coordinator 2026-12-24) ----------------------------------------------------------------------------------
+// ★ A merchant followed the old step and still saw only "Email me with news and offers": it left out conditions Shopify documents. The same words are in
+// coord/CONTRACT.md "Step 3 wording" for the Shopify app. Never claim the box always appears (Shopify does not document exactly when); never a hard-coded country.
+// ★ Two paths, in this order (coordinator 2026-12-24): the first version left out turning WhatsApp on, so a new merchant never switched the box on.
+export const STEP3_ON_TITLE = "Turn on the WhatsApp box";
+export const STEP3_ON_PATH = ["Shopify admin", "Settings", "Checkout", "Marketing opt-in", "WhatsApp", "Checkout only", "Save"];
+export const STEP3_ON_NOTE = "Turn on the SMS checkout option too. Shopify needs both on before you can choose regions.";
+export const STEP3_PATH_TITLE = "Choose where it shows";
+export const STEP3_PATH = [
+  "Marketing opt-in", "Show WhatsApp instead of SMS checkbox based on region", "Edit the WhatsApp column", "Regions you choose", "Tick your countries", "Done", "Save",
+];
+export const STEP3_REGION_NOTE = "A region that is not in the WhatsApp column does not get the WhatsApp box.";
+export const STEP3_MISSING_TITLE = "The box still doesn't show at checkout?";
+export const STEP3_MISSING = [
+  "Customer contact method is “Phone number or email” (same page, Customer contact). With “Email” only, shoppers are not asked for a phone up front.",
+  "Your countries are in the WhatsApp column. Edit it, choose “Regions you choose”, tick the countries you sell to, then Done and Save.",
+  "The SMS checkout option is on.",
+  "A terms of service and a privacy policy are set under Settings › Policies. Shopify lists these for both SMS and WhatsApp.",
+  "“Require customers to sign in to their account before checkout” is off, because it forces email.",
+];
+export const STEP3_FOOTER = "Shopify does not list every condition. These are the ones it documents.";
+export const STEP3_TEST = "To test: wait a minute after saving, open your store in a private window, and type a phone number (not an email) in the contact field.";
