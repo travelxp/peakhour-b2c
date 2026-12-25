@@ -15,15 +15,15 @@ const { useSaveCodSettings } = await import("./use-commerce-cod-orders");
 
 describe("saving the cash-on-delivery settings", () => {
   async function press() {
-    let save: ReturnType<typeof useSaveCodSettings> | null = null;
     function Form() {
-      save = useSaveCodSettings();
-      return null;
+      const { mutate } = useSaveCodSettings();
+      return <button onClick={() => mutate({ askToConfirm: true })}>Save</button>;
     }
-    const root = createRoot(document.createElement("div"));
+    const node = document.createElement("div");
+    const root = createRoot(node);
     const client = new QueryClient();
     await act(async () => root.render(<QueryClientProvider client={client}><Form /></QueryClientProvider>));
-    await act(async () => { save!.mutate({ askToConfirm: true }); });
+    await act(async () => { node.querySelector("button")!.click(); });
     // the person has moved to another store: the form that pressed Save is gone
     await act(async () => root.unmount());
   }
