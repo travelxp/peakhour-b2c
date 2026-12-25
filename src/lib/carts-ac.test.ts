@@ -226,7 +226,7 @@ describe("funnel prior (coordinator round 2)", () => {
 });
 
 import { QueryClient } from "@tanstack/react-query";
-import { invalidateWa, isDryRunKey } from "@/hooks/use-wa-marketing";
+import { invalidateWa, isDryRunKey, invalidateAfterSave, changesDryRun } from "@/hooks/use-wa-marketing";
 describe("saving settings does not refetch the dry run", () => {
   it("invalidates the status and the funnel but leaves cart-dry-run alone", async () => {
     const qc = new QueryClient();
@@ -256,4 +256,32 @@ describe("cart button: whatsappReady null and a quiet number", () => {
     expect(buttonWhatsappState({ ...base, whatsappReady: true })).toBe("ready");
     expect(buttonRowWords({ ...base, whatsappReady: null }).text).toContain("Couldn't check WhatsApp");
   });
+});
+
+import { QueryObserver } from "@tanstack/react-query";
+describe("a settings save refetches the dry run only when it can change what the card shows (review 2026-12-25)", () => {
+  const cases: Array<[string, Parameters<typeof invalidateAfterSave>[1], boolean]> = [
+    ["reminders switched on or off", { cartRecovery: { enabled: false } }, true],
+    ["the hours", { cartRecovery: { sendWindow: { startHour: 9, endHour: 21 } } }, true],
+    ["the hours taken off", { cartRecovery: { sendWindow: null } }, true],
+    ["the message limit", { frequencyCap: { max: 3 } }, true],
+    ["the delay", { cartRecovery: { delayMinutes: 90 } }, false],
+    ["the second reminder", { cartRecovery: { secondReminder: false } }, false],
+    ["broadcasts", { broadcasts: { enabled: true } }, false],
+    ["the cart button", { cartButton: { enabled: true } }, false],
+  ];
+  for (const [name, patch, refetches] of cases) {
+    it(`${name}: ${refetches ? "refetches" : "does not refetch"}`, async () => {
+      const qc = new QueryClient();
+      let reads = 0;
+      const unsub = new QueryObserver(qc, { queryKey: ["wa-marketing", "cart-dry-run", "o"], queryFn: async () => ++reads, staleTime: Infinity }).subscribe(() => {});
+      await new Promise((r) => setTimeout(r, 10));
+      expect(reads).toBe(1);
+      invalidateAfterSave(qc, patch);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(reads).toBe(refetches ? 2 : 1);
+      expect(changesDryRun(patch)).toBe(refetches);
+      unsub();
+    });
+  }
 });

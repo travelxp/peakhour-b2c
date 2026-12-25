@@ -84,7 +84,7 @@ export function TestSender({ extras, label = "Send a test to my number", onRetry
   // ★ a 200 whose test is "failed" is not a success; a 5xx or a lost connection with no known code is "outcome unknown", never "nothing was sent" (and never "Nothing was charged")
   const failedAnswer = send.isSuccess && send.data.status === "failed";
   const err = send.error instanceof ApiError ? testErrorWords(send.error.code, send.error.status) : send.isError ? testErrorWords(undefined) : failedAnswer ? { text: TEST_FAILED_LINE, profileLink: false } : null;
-  // ★ once the status holds THIS send's test, the line above (from the status) is the one result: "Sent at ..." here would sit beside "may not have arrived"
+  // ★ once the status holds THIS send's test, the line above (from the status) is the one result: "Sent at ..." here would sit beside "WhatsApp couldn't deliver the last test"
   const statusHasThisSend = send.isSuccess && isThisTest(extras.test, send.data.sentAt);
   // ★ a number that could not be READ is "couldn't check", never "no number" (and never a guessed mask)
   const maskUnread = !!extras.failed?.profilePhoneMask;

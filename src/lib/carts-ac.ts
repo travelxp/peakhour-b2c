@@ -5,6 +5,7 @@
  * ★ THREE STATES FOR EVERY FIELD THAT COMES FROM AN API LANE THAT MAY NOT BE DEPLOYED: `undefined` = an older api that does not send it (the part is HIDDEN),
  * `null` = the api tried and could not read it (the part SAYS so, with Retry), a value = show it. A failed read is never shown as zero, never as "not seen", never as "no consent".
  */
+import { WHATSAPP_SETTINGS_HREF } from "@/lib/control-plane";
 
 export type FunnelReason = "no_phone" | "not_opted_in" | "opted_out" | "consent_read_failed" | "held_quiet_hours" | "over_cap" | "too_old" | "send_failed" | "covered_by_cart_button";
 
@@ -182,10 +183,11 @@ export function shopifyLinks(handle: string | null | undefined): { checkout: str
 // -- the test send -------------------------------------------------------------------------------------------------------------------
 
 /**
+ * ★ Review 2026-12-25: the bare route opens the Conversation tab (the first tab); the numbers are on `?tab=settings`, which is WHATSAPP_SETTINGS_HREF.
  * ★ Round 6 (2026-12-25): /dashboard/settings is the business's settings, where a person's number cannot be verified. The number a test goes to is verified in Settings › WhatsApp (VerifiedNumbers: the "Peakhour on WhatsApp" handshake, a verified plt_merchant_contacts row),
  * and the api (build/ac-test, resolveProfilePhone) takes that verified contact FIRST, over any refusal, so it also fixes "no country code" and "country not recognised".
  */
-export const TEST_PROFILE_HREF = "/dashboard/settings/whatsapp";
+export const TEST_PROFILE_HREF = WHATSAPP_SETTINGS_HREF;
 export const TEST_PROFILE_LINK_TEXT = "Verify your number in Settings › WhatsApp";
 
 /** What a failed test says, from the api's code. NO_PROFILE_PHONE is the one with a link (to the profile settings page). */
@@ -240,11 +242,12 @@ export function testErrorWords(code: string | undefined, status?: number): { tex
 /** A part of the status the api could not read: said so, with a retry beside it. Never "no test" or "no number". */
 export const TEST_UNREAD_LINE = "We couldn't check just now.";
 export const TEST_UNKNOWN_LINE = "We could not confirm whether the test was sent. Check your phone before you try again.";
-// ★ A recorded `failed` can come from SEND_FAILED, where the message may have reached Meta: one wording that never contradicts "We could not confirm" (review round 3, 2026-12-24).
-export const TEST_MAYBE_LINE = "The last test may not have arrived. Check your phone.";
+// ★ Review 2026-12-25: a recorded `failed` is a definite refusal (SEND_REJECTED, a 4xx from Meta); an unknown outcome records nothing, and TEST_UNKNOWN_LINE covers it. So `failed` is worded as not delivered, in the Console's own failed-message words (the funnel's "WhatsApp couldn't deliver", a row's "Not delivered"), never "check your phone".
+// Today's api still records `failed` for an unknown outcome for a short while: "wasn't delivered" is acceptable for that gap.
+export const TEST_MAYBE_LINE = "WhatsApp couldn't deliver the last test.";
 export const TEST_FAILED_LINE = TEST_MAYBE_LINE;
 
-export const TEST_STATUS_WORDS: Record<CartTestStatus["status"], string> = { sent: "Sent", delivered: "Delivered", read: "Delivered and read", failed: "The test may not have arrived. Check your phone" };
+export const TEST_STATUS_WORDS: Record<CartTestStatus["status"], string> = { sent: "Sent", delivered: "Delivered", read: "Delivered and read", failed: "Not delivered" };
 
 /** ★ No ₹, £ or $ beside an action (owner rule; coordinator 2026-12-23 replaces the earlier "INR only" figure): the test line carries no amount. */
 export function testFeeLine(): string {
@@ -306,8 +309,10 @@ export function laterWords(fromIso: string, toIso: string): string {
 }
 
 /** `fmtDate` is the business-zone date ("2 Dec"); `leftAt` dates the "ordered N minutes later" line (coordinator 2026-12-23: `at` = completedAt for ordered, when the STOP was recorded for opted_out). */
+const STOPPED_LINE = "Sending is stopped (the emergency stop is on), so nothing will be sent.";
 export function dryRunNotice(r: { remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker | null }): string {
-  if (r.stopped) return "Sending is stopped (the emergency stop is on), so nothing will be sent.";
+  // ★ Review 2026-12-25: a stop AND a store that could not be read are two facts: the stop first, then why the list is missing (the Try again button follows the could-not-check sentence).
+  if (r.stopped) return r.blocker === "no_store_connection" || isUnreadCode(r.blocker) ? `${STOPPED_LINE} ${dryRunBlockerWords(r.blocker)}` : STOPPED_LINE;
   if (r.blocker) return dryRunBlockerWords(r.blocker);
   if (r.remindersOn === false) return "Reminders are off, so nothing will be sent.";
   return "";

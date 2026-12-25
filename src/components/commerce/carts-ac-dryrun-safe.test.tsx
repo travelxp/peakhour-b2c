@@ -71,6 +71,15 @@ describe("DryRunCard with the new api", () => {
     expect(off).toContain("Reminders are off");
     expect(off).toContain("Would remind at");
   });
+  it("stopped AND a store that could not be checked: both sentences, Try again after the second", () => {
+    const out = draw({ checkouts: [row()], stopped: true, blocker: "unknown" });
+    expect(out.indexOf("Sending is stopped")).toBeGreaterThan(-1);
+    expect(out.indexOf("We could not check")).toBeGreaterThan(out.indexOf("Sending is stopped"));
+    expect(out.indexOf("data-dry-run-retry")).toBeGreaterThan(out.indexOf("We could not check"));
+    const gone = draw({ checkouts: [row()], stopped: true, blocker: "no_store_connection" });
+    expect(gone).toContain("Reconnect Shopify");
+    expect(gone).not.toContain("data-dry-run-retry");
+  });
   it("the notice is also drawn above an EMPTY list", () => {
     expect(draw({ checkouts: [], stopped: true })).toContain("Sending is stopped");
     expect(draw({ checkouts: [], blocker: "no_plan" })).toContain("data-dry-run-notice");
@@ -105,12 +114,13 @@ describe("TestSender", () => {
   });
   it("the phone codes link to Settings > WhatsApp", () => {
     const out = drawSend({ isError: true, error: new ApiError("NO_PROFILE_PHONE", "x", 409) });
-    expect(out).toContain('href="/dashboard/settings/whatsapp"');
+    expect(out).toContain('href="/dashboard/settings/whatsapp?tab=settings"');
     expect(out).toContain("Verify your number in Settings › WhatsApp");
   });
-  it("a 200 whose test is 'failed' says it may not have arrived, never Sent at", () => {
+  it("a 200 whose test is 'failed' says it was not delivered, never Sent at or check your phone", () => {
     const out = drawSend({ isSuccess: true, data: { sentAt: "2026-12-24T10:00:00Z", status: "failed" } });
-    expect(out).toContain("may not have arrived");
+    expect(out).toContain("WhatsApp couldn't deliver the last test");
+    expect(out).not.toMatch(/phone|may not/);
     expect(out).not.toContain("Sent at");
   });
   it("a confirmed send shows Sent at (today's api: the status has no test of this send yet)", () => {

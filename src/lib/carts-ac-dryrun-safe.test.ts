@@ -3,7 +3,9 @@
  * Every case is run against BOTH api shapes: today's (none of the new values) and the new one.
  */
 import { describe, expect, it } from "vitest";
-import { dryRunWords, dryRunNotice, dryRunBlockerWords, isUnreadCode, type DryRun, type DryVerdict } from "@/lib/carts-ac";
+import { readFileSync } from "node:fs";
+import { whatsappTabFromParam, WHATSAPP_SETTINGS_HREF, WHATSAPP_SETTINGS_TAB, WHATSAPP_TAB_PARAM } from "@/lib/control-plane";
+import { TEST_PROFILE_HREF, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_STATUS_WORDS, dryRunWords, dryRunNotice, dryRunBlockerWords, isUnreadCode, type DryRun, type DryVerdict } from "@/lib/carts-ac";
 
 const fmt = (iso: string) => `T(${iso})`;
 // every verdict the api can send (peakhour-api-ac-test cart-dry-run.ts DryRunVerdict) plus the client-only "off"
@@ -89,5 +91,31 @@ describe("failed.test in the setup steps", () => {
     const base = { ready: "ready", test: null };
     expect(setupSteps({ ...base, failed: { test: { reason: "unavailable" } } }).find((x) => x.key === "test")?.state).toBe("unknown");
     expect(setupSteps(base).find((x) => x.key === "test")?.state).toBe("todo");
+  });
+});
+
+describe("review round 1 on #1156 (2026-12-25)", () => {
+  it("the profile-phone link opens the Numbers tab, where VerifiedNumbers is drawn", () => {
+    expect(TEST_PROFILE_HREF).toBe(WHATSAPP_SETTINGS_HREF);
+    const url = new URL(TEST_PROFILE_HREF, "http://x");
+    expect(whatsappTabFromParam(url.searchParams.get(WHATSAPP_TAB_PARAM))).toBe(WHATSAPP_SETTINGS_TAB);
+    const page = readFileSync("src/app/(site)/dashboard/settings/whatsapp/page.tsx", "utf8");
+    const at = page.indexOf("tab === WHATSAPP_SETTINGS_TAB");
+    expect(at).toBeGreaterThan(0);
+    expect(page.slice(at, at + 1500)).toContain("<VerifiedNumbers");
+  });
+  it("a recorded failed test says it was not delivered, never check your phone", () => {
+    for (const w of [TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_STATUS_WORDS.failed]) {
+      expect(w).not.toMatch(/phone|may not/i);
+      expect(w).toMatch(/deliver/i);
+    }
+  });
+  it("stopped and a store that could not be read: both sentences, the stop first", () => {
+    for (const blocker of ["no_store_connection", "unknown", "plan_unknown"] as const) {
+      const n = dryRunNotice({ stopped: true, blocker });
+      expect(n).toMatch(/^Sending is stopped/);
+      expect(n).toContain(dryRunBlockerWords(blocker));
+    }
+    expect(dryRunNotice({ stopped: true, blocker: "no_plan" })).not.toMatch(/no active plan/);
   });
 });
