@@ -140,10 +140,9 @@ describe("button words", () => {
 describe("coordinator decisions 2026-12-23", () => {
   const fmt = (iso: string) => `T(${iso})`;
   const fmtDate = (iso: string) => `D(${iso})`;
-  it("ordered says how long after the checkout was left; opted_out names the STOP date", () => {
-    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T10:20:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered 20 minutes later");
-    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T13:00:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered 3 hours later");
-    expect(dryRunWords({ verdict: "ordered", at: null, leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered");
+  it("ordered shows when it was ordered and never an invented duration (the api's leftAt is null for a completed checkout, contract round 7); opted_out names the STOP date", () => {
+    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T10:20:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered T(2026-12-23T10:20:00Z)");
+    expect(dryRunWords({ verdict: "ordered", at: null, leftAt: null, firstTime: null }, fmt, fmtDate).why).toBe("ordered");
     expect(dryRunWords({ verdict: "opted_out", at: "S", firstTime: null }, fmt, fmtDate).why).toBe("shopper sent STOP on D(S)");
     expect(dryRunWords({ verdict: "opted_out", at: null, firstTime: null }, fmt, fmtDate).why).toBe("shopper sent STOP");
   });

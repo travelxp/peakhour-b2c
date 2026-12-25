@@ -10,7 +10,7 @@ import { rateOf } from "@/lib/commerce-console";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
-import { couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { isThisTest, isUnreadCode, dryRunNotice, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_PROFILE_LINK_TEXT, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -78,7 +78,11 @@ export function TestSender({ extras, label = "Send a test to my number" }: { ext
   const { formatDateTime } = useLocale();
   // absent = an older api with no test route: no button
   if (extras.test === undefined && extras.profilePhoneMask === undefined) return null;
-  const err = send.error instanceof ApiError ? testErrorWords(send.error.code) : send.isError ? testErrorWords(undefined) : null;
+  // ★ a 200 whose test is "failed" is not a success; a 5xx or a lost connection with no known code is "outcome unknown", never "nothing was sent" (and never "Nothing was charged")
+  const failedAnswer = send.isSuccess && send.data.status === "failed";
+  const err = send.error instanceof ApiError ? testErrorWords(send.error.code, send.error.status) : send.isError ? testErrorWords(undefined) : failedAnswer ? { text: TEST_FAILED_LINE, profileLink: false } : null;
+  // ★ once the status holds THIS send's test, the line above (from the status) is the one result: "Sent at ..." here would sit beside "may not have arrived"
+  const statusHasThisSend = send.isSuccess && isThisTest(extras.test, send.data.sentAt);
   const mask = extras.profilePhoneMask ?? extras.test?.phoneMask ?? null;
   return (
     <div className="flex flex-col gap-1" data-test-sender>
@@ -86,10 +90,10 @@ export function TestSender({ extras, label = "Send a test to my number" }: { ext
         <Button type="button" variant="outline" disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : label}</Button>
         <span className="text-micro text-muted-foreground">{testFeeLine()}</span>
       </div>
-      {send.isSuccess && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
+      {send.isSuccess && !failedAnswer && !statusHasThisSend && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
       {err && (
         <p role="alert" className="text-sm text-destructive">
-          {err.text} {err.profileLink && <Link className="underline" href={TEST_PROFILE_HREF}>Open profile settings</Link>}
+          {err.text} {err.profileLink && <Link className="underline" href={TEST_PROFILE_HREF}>{TEST_PROFILE_LINK_TEXT}</Link>}
         </p>
       )}
     </div>
@@ -98,6 +102,7 @@ export function TestSender({ extras, label = "Send a test to my number" }: { ext
 
 /** The last test, as the status holds it: "Sent at 3:42 pm to +91 ••••• •2345. Delivered and read." */
 export function lastTestWords(t: NonNullable<CartStatusExtras["test"]>, formatDateTime: (iso: string) => string): string {
+  if (t.status === "failed") return `Tried at ${formatDateTime(t.lastAt)} to ${t.phoneMask}. ${TEST_MAYBE_LINE}`;
   return `Sent at ${formatDateTime(t.lastAt)} to ${t.phoneMask}. ${TEST_STATUS_WORDS[t.status]}.`;
 }
 
@@ -106,6 +111,8 @@ export function DryRunCard() {
   const q = useCartDryRun(true);
   const { formatNumber, formatDateTime, formatDate } = useLocale();
   const [all, setAll] = useState(false);
+  const notice = q.data && q.data.checkouts ? dryRunNotice(q.data) : "";
+  const noticeEl = notice && q.data && q.data.checkouts ? <p className="text-sm font-medium" role="status" data-dry-run-notice>{notice}{isUnreadCode(q.data.blocker) && <> <button type="button" className="underline" data-dry-run-retry onClick={() => void q.refetch()}>Try again</button></>}</p> : null;
   // ★ an older api has no dry-run route: a 404 / NOT_FOUND is "absent", the card is not drawn (an error nobody could clear is worse than nothing)
   if (q.isError && isAbsentRead(q.error as { status?: number; code?: string; message?: string } | null)) return null;
   return (
@@ -119,9 +126,16 @@ export function DryRunCard() {
       ) : q.isError || !q.data || q.data.checkouts === null ? (
         <ErrorState what="your last checkouts" reason="Nothing was sent." onRetry={() => void q.refetch()} />
       ) : q.data.checkouts.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No checkout was left recently.</p>
+        <>
+          {noticeEl}
+          {/* ★ an unread store (no connection, or a check that failed) is never "no checkout": that would show it as zero (round 7, 2026-12-25) */}
+          {q.data.blocker === "no_store_connection" || isUnreadCode(q.data.blocker) ? null : <p className="text-sm text-muted-foreground">No checkout was left recently.</p>}
+        </>
       ) : (
-        <DryRunTable rows={q.data.checkouts} all={all} onAll={() => setAll(true)} formatNumber={formatNumber} fmt={formatDateTime} fmtDate={(iso) => formatDate(iso, { day: "numeric", month: "short" })} />
+        <>
+          {noticeEl}
+          <DryRunTable sending={!notice} rows={q.data.checkouts} all={all} onAll={() => setAll(true)} formatNumber={formatNumber} fmt={formatDateTime} fmtDate={(iso) => formatDate(iso, { day: "numeric", month: "short" })} />
+        </>
       )}
     </section>
   );
@@ -130,7 +144,7 @@ export function DryRunCard() {
 const FIRST = 6;
 
 /** A table on a wide screen, one stacked block per checkout on a phone (the prototype's `.stack`). */
-export function DryRunTable({ rows, all, onAll, formatNumber, fmt, fmtDate }: { rows: DryRunCheckout[]; all: boolean; onAll: () => void; formatNumber: (n: number, o?: Intl.NumberFormatOptions) => string; fmt: (iso: string) => string; fmtDate?: (iso: string) => string }) {
+export function DryRunTable({ sending = true, rows, all, onAll, formatNumber, fmt, fmtDate }: { sending?: boolean; rows: DryRunCheckout[]; all: boolean; onAll: () => void; formatNumber: (n: number, o?: Intl.NumberFormatOptions) => string; fmt: (iso: string) => string; fmtDate?: (iso: string) => string }) {
   const shown = all ? rows : rows.slice(0, FIRST);
   return (
     <>
@@ -146,10 +160,10 @@ export function DryRunTable({ rows, all, onAll, formatNumber, fmt, fmtDate }: { 
         </thead>
         <tbody>
           {shown.map((c, i) => {
-            const w = dryRunWords(c, fmt, fmtDate);
+            const w = dryRunWords(c, fmt, fmtDate, sending);
             return (
-              <tr key={`${c.leftAt}-${i}`} className="border-b last:border-0 max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:py-2">
-                <td className="py-1.5 pr-3 max-sm:py-0">{fmt(c.leftAt)}</td>
+              <tr key={`${c.leftAt ?? "done"}-${i}`} className="border-b last:border-0 max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-3 max-sm:py-2">
+                <td className="py-1.5 pr-3 max-sm:py-0">{c.leftAt ? fmt(c.leftAt) : "—"}</td>
                 <td className="py-1.5 pr-3 tabular-nums max-sm:py-0 max-sm:text-right">{moneyMinor(c.totalMinor, c.currency, formatNumber)}</td>
                 <td className="py-1.5 pr-3 max-sm:py-0">{c.phoneMask ?? "none"}</td>
                 <td className={cn("py-1.5 max-sm:col-span-2 max-sm:py-0")}>
