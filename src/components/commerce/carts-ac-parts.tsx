@@ -10,7 +10,7 @@ import { rateOf } from "@/lib/commerce-console";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
-import { notCountingWords, TEST_UNREAD_LINE, isThisTest, isUnreadCode, dryRunNotice, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_PROFILE_LINK_TEXT, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { notCountingWords, TEST_UNREAD_LINE, isThisTest, isUnreadCode, dryRunNotice, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_PROFILE_LINK_TEXT, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, profilePhoneReasonWords, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -88,6 +88,7 @@ export function TestSender({ extras, label = "Send a test to my number", onRetry
   const statusHasThisSend = send.isSuccess && isThisTest(extras.test, send.data.sentAt);
   // ★ a number that could not be READ is "couldn't check", never "no number" (and never a guessed mask)
   const maskUnread = !!extras.failed?.profilePhoneMask;
+  const noPhone = !maskUnread && extras.profilePhoneMask === null ? profilePhoneReasonWords(extras.profilePhoneReason) : null;
   const mask = maskUnread ? null : extras.profilePhoneMask ?? extras.test?.phoneMask ?? null;
   return (
     <div className="flex flex-col gap-1" data-test-sender>
@@ -96,6 +97,7 @@ export function TestSender({ extras, label = "Send a test to my number", onRetry
         <span className="text-micro text-muted-foreground">{testFeeLine()}</span>
       </div>
       {maskUnread && <p className="text-sm text-muted-foreground" data-mask-unread>We couldn&apos;t check your number just now. {onRetry && <button type="button" className="underline" onClick={onRetry}>Try again</button>}</p>}
+      {noPhone && <p className="text-sm text-muted-foreground" data-no-phone>{noPhone.text} {noPhone.profileLink && <Link className="underline" href={TEST_PROFILE_HREF}>{TEST_PROFILE_LINK_TEXT}</Link>}</p>}
       {send.isSuccess && !failedAnswer && !statusHasThisSend && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
       {err && (
         <p role="alert" className="text-sm text-destructive">

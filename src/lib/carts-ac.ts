@@ -74,6 +74,8 @@ export interface CartStatusExtras {
   shopifyConsentField?: ConsentField | null;
   test?: CartTestStatus | null;
   profilePhoneMask?: string | null;
+  /** api#2755: why there is no usable phone (NO_PROFILE_PHONE, PROFILE_PHONE_NO_COUNTRY, PHONE_OPTED_OUT); null when there is one or the read failed. Absent on today's api. */
+  profilePhoneReason?: string | null;
   shopHandle?: string | null;
   /** The connected WhatsApp number as it is shown, or null. */
   whatsappNumber?: string | null;
@@ -189,6 +191,13 @@ export function shopifyLinks(handle: string | null | undefined): { checkout: str
  */
 export const TEST_PROFILE_HREF = WHATSAPP_SETTINGS_HREF;
 export const TEST_PROFILE_LINK_TEXT = "Verify your number in Settings › WhatsApp";
+
+/** ★ The page says why there is no phone before anyone presses anything (coordinator 2026-12-25): the contract's words for the code, without "Nothing was sent." Absent or an unknown code: null, today's page. The Settings link is for the first two only (an opted-out number is not fixed there). */
+export function profilePhoneReasonWords(code: string | null | undefined): { text: string; profileLink: boolean } | null {
+  if (code !== "NO_PROFILE_PHONE" && code !== "PROFILE_PHONE_NO_COUNTRY" && code !== "PHONE_OPTED_OUT") return null;
+  const w = testErrorWords(code);
+  return { text: w.text.replace(/ Nothing was sent\.$/, ""), profileLink: w.profileLink };
+}
 
 /** What a failed test says, from the api's code. NO_PROFILE_PHONE is the one with a link (to the profile settings page). */
 export function testErrorWords(code: string | undefined, status?: number): { text: string; profileLink: boolean } {

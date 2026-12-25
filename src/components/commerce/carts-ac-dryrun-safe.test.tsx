@@ -108,6 +108,29 @@ describe("TestSender", () => {
       expect(out).toMatch(/confirm/);
     }
   });
+  it("profilePhoneReason: a known code shows its words without Nothing was sent; the link for the first two only", () => {
+    const ex = (r: unknown) => ({ test: null, profilePhoneMask: null, profilePhoneReason: r }) as never;
+    const none = drawSend({}, ex("NO_PROFILE_PHONE"));
+    expect(none).toContain("There is no verified phone number for you");
+    expect(none).not.toContain("Nothing was sent");
+    expect(none).toContain('href="/dashboard/settings/whatsapp?tab=settings"');
+    const noCountry = drawSend({}, ex("PROFILE_PHONE_NO_COUNTRY"));
+    expect(noCountry).toContain("Your number has no country code");
+    expect(noCountry).not.toContain("Nothing was sent");
+    expect(noCountry).toContain('href="/dashboard/settings/whatsapp?tab=settings"');
+    const out = drawSend({}, ex("PHONE_OPTED_OUT"));
+    expect(out).toContain("This number has asked Peakhour to stop sending messages, so the test can't go to it.");
+    expect(out).not.toContain("Nothing was sent");
+    expect(out).not.toContain("settings/whatsapp");
+  });
+  it("profilePhoneReason absent, null or unknown keeps today's page, and an unread number says so", () => {
+    const base = drawSend({}, { test: null, profilePhoneMask: null } as never);
+    for (const r of [null, "SOMETHING_NEW", "NOT_READY"]) expect(drawSend({}, { test: null, profilePhoneMask: null, profilePhoneReason: r } as never)).toBe(base);
+    expect(base).not.toContain("no verified phone");
+    const unread = drawSend({}, { test: null, profilePhoneMask: null, profilePhoneReason: "NO_PROFILE_PHONE", failed: { profilePhoneMask: { reason: "unavailable" } } } as never);
+    expect(unread).toContain("couldn't check your number");
+    expect(unread).not.toContain("no verified phone");
+  });
   it("PHONE_OPTED_OUT and SEND_REJECTED have their own words", () => {
     expect(drawSend({ isError: true, error: new ApiError("PHONE_OPTED_OUT", "x", 409) })).toContain("This number has asked Peakhour to stop sending messages");
     expect(drawSend({ isError: true, error: new ApiError("SEND_REJECTED", "x", 502) })).toContain("WhatsApp refused the test");
