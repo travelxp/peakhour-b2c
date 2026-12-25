@@ -6,6 +6,7 @@ import type { Broadcast, WaOverview } from "@/lib/wa-marketing";
 const optionsState: { value: unknown } = { value: { isPending: false, isError: false, data: { offers: [{ campaignId: "c1", title: "Winter 10", depthPercent: 10, endsAt: "2027-01-01", allowed: true, why: null }], zone: "Asia/Kolkata", selected: null } } };
 const detailState: { value: unknown } = { value: { isPending: true, isError: false, data: undefined } };
 const save = { mutate: vi.fn(), isPending: false, isError: false, isSuccess: false, error: null };
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }] }) }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useSaveWaSettings: () => save,
   useWaOverview: () => ({}),

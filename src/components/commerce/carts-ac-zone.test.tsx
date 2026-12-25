@@ -5,7 +5,7 @@ import type { WaOverview } from "@/lib/wa-marketing";
 // ★ EVERY TIME ON THE AC SCREENS IS IN THE BUSINESS'S ZONE, never the person's saved one (review round 2). The REAL useLocale runs here; only its two providers are replaced:
 // the business is in New York, the person's own preference says Kolkata. 18:00 UTC is 1:00 pm in New York and 11:30 pm in Kolkata.
 vi.mock("@/providers/business-zone-provider", () => ({ useBusinessZoneState: () => ({ status: "ready", zone: "America/New_York", unset: false }) }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { preferences: { timezone: "Asia/Kolkata", dateLocale: "en-US" } }, org: null, business: null }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { preferences: { timezone: "Asia/Kolkata", dateLocale: "en-US" } }, org: null, orgs: [], business: null }) }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useCartDryRun: () => ({ isPending: false, isError: false, data: { checkouts: [{ leftAt: "2026-12-23T18:00:00Z", totalMinor: 5000, currency: "USD", phoneMask: null, verdict: "remind_at", at: "2026-12-23T19:00:00Z", firstTime: false }] } }),
   useSendCartTest: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false, error: null }),

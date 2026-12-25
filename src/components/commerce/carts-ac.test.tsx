@@ -6,6 +6,7 @@ import type { CartStatusExtras } from "@/lib/carts-ac";
 // Pure views: the hook module is replaced so nothing here reaches the api. ★ Every field has three outcomes (absent / null / value); these tests pin each.
 const mutate = vi.fn();
 const dry = vi.hoisted(() => ({ value: { isPending: true } as Record<string, unknown> }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }] }) }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useSaveWaSettings: () => ({ mutate, isPending: false, isError: false, error: null }),
   useSendCartTest: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false, error: null }),

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   CONSENT_STEP_WORDS,
@@ -140,10 +141,9 @@ describe("button words", () => {
 describe("coordinator decisions 2026-12-23", () => {
   const fmt = (iso: string) => `T(${iso})`;
   const fmtDate = (iso: string) => `D(${iso})`;
-  it("ordered says how long after the checkout was left; opted_out names the STOP date", () => {
-    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T10:20:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered 20 minutes later");
-    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T13:00:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered 3 hours later");
-    expect(dryRunWords({ verdict: "ordered", at: null, leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered");
+  it("ordered shows when it was ordered and never an invented duration (the api's leftAt is null for a completed checkout, contract round 7); opted_out names the STOP date", () => {
+    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T10:20:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered T(2026-12-23T10:20:00Z)");
+    expect(dryRunWords({ verdict: "ordered", at: null, leftAt: null, firstTime: null }, fmt, fmtDate).why).toBe("ordered");
     expect(dryRunWords({ verdict: "opted_out", at: "S", firstTime: null }, fmt, fmtDate).why).toBe("shopper sent STOP on D(S)");
     expect(dryRunWords({ verdict: "opted_out", at: null, firstTime: null }, fmt, fmtDate).why).toBe("shopper sent STOP");
   });
@@ -227,7 +227,7 @@ describe("funnel prior (coordinator round 2)", () => {
 });
 
 import { QueryClient } from "@tanstack/react-query";
-import { invalidateWa, isDryRunKey } from "@/hooks/use-wa-marketing";
+import { invalidateWa, isDryRunKey, invalidateAfterSave, changesDryRun, recheckDryRun } from "@/hooks/use-wa-marketing";
 describe("saving settings does not refetch the dry run", () => {
   it("invalidates the status and the funnel but leaves cart-dry-run alone", async () => {
     const qc = new QueryClient();
@@ -256,5 +256,50 @@ describe("cart button: whatsappReady null and a quiet number", () => {
     expect(buttonWhatsappState({ ...base, whatsappReady: false })).toBe("not_ready");
     expect(buttonWhatsappState({ ...base, whatsappReady: true })).toBe("ready");
     expect(buttonRowWords({ ...base, whatsappReady: null }).text).toContain("Couldn't check WhatsApp");
+  });
+});
+
+import { QueryObserver } from "@tanstack/react-query";
+describe("a settings save refetches the dry run for any cart reminder or message limit change, not for broadcasts or the cart button (review 2026-12-25)", () => {
+  const cases: Array<[string, Parameters<typeof invalidateAfterSave>[1], boolean]> = [
+    ["reminders switched on or off", { cartRecovery: { enabled: false } }, true],
+    ["the hours", { cartRecovery: { sendWindow: { startHour: 9, endHour: 21 } } }, true],
+    ["the hours taken off", { cartRecovery: { sendWindow: null } }, true],
+    ["the message limit", { frequencyCap: { max: 3 } }, true],
+    ["the delay (dueStep reads it)", { cartRecovery: { delayMinutes: 90 } }, true],
+    ["the second reminder (dueStep reads it)", { cartRecovery: { secondReminder: false } }, true],
+    ["broadcasts", { broadcasts: { enabled: true } }, false],
+    ["the cart button", { cartButton: { enabled: true } }, false],
+  ];
+  for (const [name, patch, refetches] of cases) {
+    it(`${name}: ${refetches ? "refetches" : "does not refetch"}`, async () => {
+      const qc = new QueryClient();
+      let reads = 0;
+      const unsub = new QueryObserver(qc, { queryKey: ["wa-marketing", "cart-dry-run", "o"], queryFn: async () => ++reads, staleTime: Infinity }).subscribe(() => {});
+      await new Promise((r) => setTimeout(r, 10));
+      expect(reads).toBe(1);
+      invalidateAfterSave(qc, patch);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(reads).toBe(refetches ? 2 : 1);
+      expect(changesDryRun(patch)).toBe(refetches);
+      unsub();
+    });
+  }
+});
+
+describe("Check again on Set up also reads the dry run again (review 2026-12-25)", () => {
+  it("recheckDryRun refetches an active dry run", async () => {
+    const qc = new QueryClient();
+    let reads = 0;
+    const unsub = new QueryObserver(qc, { queryKey: ["wa-marketing", "cart-dry-run", "o"], queryFn: async () => ++reads, staleTime: Infinity }).subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 10));
+    void recheckDryRun(qc);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(reads).toBe(2);
+    unsub();
+  });
+  it("the Set up page's Check again calls it", () => {
+    const src = readFileSync("src/components/commerce/carts-setup.tsx", "utf8");
+    expect(src).toMatch(/onRecheck=\{[^}]*recheckDryRun\(/);
   });
 });
