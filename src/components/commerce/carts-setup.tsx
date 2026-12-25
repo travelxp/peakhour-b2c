@@ -148,7 +148,7 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
   );
 }
 
-function Row({ n, state, title, body, right, children }: { n: number; state: SetupStep["state"] | undefined; title: string; body: React.ReactNode; right?: React.ReactNode; children?: React.ReactNode }) {
+function Row({ n, state, title, body, right, children }: { n: number | null; state: SetupStep["state"] | undefined; title: string; body: React.ReactNode; right?: React.ReactNode; children?: React.ReactNode }) {
   const done = state === "done";
   return (
     <li className="grid grid-cols-[28px_minmax(0,1fr)_auto] gap-x-3 border-t py-3.5 first:border-t-0 max-sm:grid-cols-[28px_minmax(0,1fr)]" data-step={n} data-state={state}>
