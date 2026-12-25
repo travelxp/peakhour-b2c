@@ -16,7 +16,8 @@ const COMMERCE = "/v1/commerce";
 export const consolePaths = {
   salesWindow: (w: Pick<ConsoleWindow, "from" | "to">) => `${COMMERCE}/summary/window?from=${w.from}&to=${w.to}`,
   reviewsWindow: (w: Pick<ConsoleWindow, "from" | "to">) => `${COMMERCE}/reviews/window?from=${w.from}&to=${w.to}`,
-  cartsDetail: (w: Pick<ConsoleWindow, "from" | "to">) => `${COMMERCE}/carts/detail?from=${w.from}&to=${w.to}`,
+  /** `tz`: the business's zone, so the api cuts the same days as the screen. */
+  cartsDetail: (w: Pick<ConsoleWindow, "from" | "to">, tz: string) => `${COMMERCE}/carts/detail?from=${w.from}&to=${w.to}&tz=${encodeURIComponent(tz)}`,
   assistantOutcomes: (days: 7 | 28 | 30) => `${COMMERCE}/assistant/outcomes?window=${days}`,
   assistantWhere: `${COMMERCE}/assistant/where`,
   /** The same `window` the outcomes tile reads, so the tab and the tile are one number. */
