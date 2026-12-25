@@ -20,6 +20,16 @@ import { cn } from "@/lib/utils";
  * ★ Every read here has three outcomes: absent (an older api: the part is hidden), null / failed (it says it could not be read, with Retry), a value.
  */
 
+/** ★ A refresh that failed with an answer already on screen (round 6, 2026-12-25): the page keeps its last answer and what was typed, and says it is not fresh. */
+export const STALE_LINE = "Couldn't refresh. Showing the last answer.";
+export function StaleBanner({ onRetry }: { onRetry: () => void }) {
+  return (
+    <p role="status" data-stale-banner className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
+      {STALE_LINE} <button type="button" className="underline" onClick={onRetry}>Try again</button>
+    </p>
+  );
+}
+
 /** "Where your N checkouts went": one bar per reason that has a count, in the drawn order. */
 export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatusExtras; remindersOn: boolean; onRetry: () => void }) {
   const { formatNumber } = useLocale();

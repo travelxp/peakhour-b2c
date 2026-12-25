@@ -134,15 +134,18 @@ describe("review round 2 on #1156 (2026-12-25)", () => {
       expect(dryRunNotice({ blocker: b }, true)).toBe("We could not check whether reminders can go.");
     }
   });
-  it("only an owner or admin can register a number: anyone else is told to ask, with no link", () => {
+  it("only an owner or admin can register a number: anyone else is told to ask an owner or admin and to enter the code themselves, with the link", () => {
     for (const code of ["NO_PROFILE_PHONE", "PROFILE_PHONE_NO_COUNTRY"]) {
       const w = testErrorWords(code, 409, false);
-      expect(w.text).toBe("Ask an owner or admin to add your number in Settings › WhatsApp.");
-      expect(w.profileLink).toBe(false);
       expect(testErrorWords(code, 409, true).profileLink).toBe(true);
       expect(testErrorWords(code, 409).profileLink).toBe(true);
-      expect(profilePhoneReasonWords(code, false)).toEqual({ text: "Ask an owner or admin to add your number in Settings › WhatsApp.", profileLink: false });
     }
+    // only the holder can enter the code, whatever their role: the link stays (review 2026-12-25, round 4)
+    for (const code of ["NO_PROFILE_PHONE", "PROFILE_PHONE_NO_COUNTRY"]) {
+      expect(testErrorWords(code, 409, false)).toEqual({ text: "Ask an owner or admin to add your number in Settings › WhatsApp, then enter the code there yourself.", profileLink: true });
+      expect(profilePhoneReasonWords(code, false)).toEqual({ text: "Ask an owner or admin to add your number in Settings › WhatsApp, then enter the code there yourself.", profileLink: true });
+    }
+    expect(testErrorWords("REFRESH_UNAVAILABLE", 503)).toEqual({ text: "We couldn't reach Peakhour to renew your session, so the test was not sent. Try again.", profileLink: false });
     expect(testErrorWords("PHONE_OPTED_OUT", 409, false)).toEqual(testErrorWords("PHONE_OPTED_OUT", 409, true));
   });
 });

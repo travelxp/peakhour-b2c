@@ -10,7 +10,7 @@ import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
-import { DryRunCard, LastTestUnread, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
+import { DryRunCard, LastTestUnread, StaleBanner, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
 import { CartMessagePreview } from "@/components/commerce/carts-list";
 import { useQueryClient } from "@tanstack/react-query";
 import { recheckDryRun, useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
@@ -37,10 +37,16 @@ function SetupBody() {
   const q = useWaOverview();
   const qc = useQueryClient();
   if (q.isPending) return <LoadingState shape="list" label="Checking your setup" />;
-  if (q.isError || !q.data) return <ErrorState what="your setup" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  // ★ error only when there is nothing to show (round 5): a failed background read keeps the page and what was typed
+  if (!q.data) return <ErrorState what="your setup" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   if (!q.data.supported) return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
   // ★ Check again reads the dry run too: every blocker and the stop show in its card (review 2026-12-25)
-  return <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={() => { void q.refetch(); void recheckDryRun(qc); }} rechecking={q.isFetching} />;
+  return (
+    <>
+      {q.isError && <StaleBanner onRetry={() => void q.refetch()} />}
+      <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={() => { void q.refetch(); void recheckDryRun(qc); }} rechecking={q.isFetching} />
+    </>
+  );
 }
 
 const PATH = ["Shopify admin", "Settings", "Checkout", "Marketing opt-in", "WhatsApp", "Checkout only", "Save"];

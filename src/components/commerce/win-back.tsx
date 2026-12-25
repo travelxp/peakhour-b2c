@@ -21,7 +21,7 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { useCartOptions, useSaveWaSettings, useWaFunnel, useWaOverview } from "@/hooks/use-wa-marketing";
 import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, safeZone, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
-import { FunnelCard, FunnelTiles, LastTestUnread, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
+import { FunnelCard, FunnelTiles, LastTestUnread, StaleBanner, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
 import { funnelDays, funnelWindowLine, buttonRowWords, setupBannerSentence, setupRowWords, setupSteps, setupSummary, type CartStatusExtras } from "@/lib/carts-ac";
 
 const DELAYS = [30, 60, 120, 360, 1440];
@@ -46,10 +46,16 @@ function CartsBody() {
   // ★ the funnel follows the page's window picker (coordinator 2026-12-23): the api answers for 7, 14, 30, 60 or 90 days (the nearest to a custom range)
   const q = useWaOverview();
   if (q.isPending) return <LoadingState shape="tiles" label="Loading your cart reminders" />;
-  if (q.isError || !q.data) return <ErrorState what="your cart reminders" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  // ★ error only when there is nothing to show (round 5): a failed background read keeps the page and the unsaved settings on it
+  if (!q.data) return <ErrorState what="your cart reminders" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   if (!q.data.supported) return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
   // Not keyed by the stored settings: a remount after a save would reset the form and lose the "Saved." confirmation.
-  return <WinBackView data={q.data} onRetry={() => void q.refetch()} />;
+  return (
+    <>
+      {q.isError && <StaleBanner onRetry={() => void q.refetch()} />}
+      <WinBackView data={q.data} onRetry={() => void q.refetch()} />
+    </>
+  );
 }
 
 export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () => void }) {

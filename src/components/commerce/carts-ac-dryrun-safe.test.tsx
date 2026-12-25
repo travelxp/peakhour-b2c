@@ -129,15 +129,15 @@ describe("TestSender", () => {
     expect(out).not.toContain("Nothing was sent");
     expect(out).not.toContain("settings/whatsapp");
   });
-  it("a viewer or editor with no number is told to ask an owner or admin, with no link (the send error and the page line)", () => {
+  it("a viewer or editor with no number is told to ask an owner or admin and to enter the code themselves, with the link (the send error and the page line)", () => {
     auth.role = "editor";
     try {
       const err = drawSend({ isError: true, error: new ApiError("NO_PROFILE_PHONE", "x", 409) });
-      expect(err).toContain("Ask an owner or admin to add your number in Settings › WhatsApp.");
-      expect(err).not.toContain("settings/whatsapp");
+      expect(err).toContain("Ask an owner or admin to add your number in Settings › WhatsApp, then enter the code there yourself.");
+      expect(err).toContain('href="/dashboard/settings/whatsapp?tab=settings"');
       const page = drawSend({}, { test: null, profilePhoneMask: null, profilePhoneReason: "PROFILE_PHONE_NO_COUNTRY" } as never);
-      expect(page).toContain("Ask an owner or admin to add your number in Settings › WhatsApp.");
-      expect(page).not.toContain("settings/whatsapp");
+      expect(page).toContain("then enter the code there yourself.");
+      expect(page).toContain('href="/dashboard/settings/whatsapp?tab=settings"');
       expect(drawSend({}, { test: null, profilePhoneMask: null, profilePhoneReason: "PHONE_OPTED_OUT" } as never)).toContain("asked Peakhour to stop");
     } finally { auth.role = "owner"; }
     auth.role = "admin";

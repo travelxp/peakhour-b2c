@@ -200,7 +200,8 @@ export function profilePhoneReasonWords(code: string | null | undefined, canVeri
 }
 
 /** What a failed test says, from the api's code. NO_PROFILE_PHONE is the one with a link (to the profile settings page). */
-export const ASK_ADMIN_LINE = "Ask an owner or admin to add your number in Settings › WhatsApp.";
+// ★ Review round 4 (2026-12-25): only the number's holder can enter the code sent to it, whatever their role, so the link stays.
+export const ASK_ADMIN_LINE = "Ask an owner or admin to add your number in Settings › WhatsApp, then enter the code there yourself.";
 export function testErrorWords(code: string | undefined, status?: number, canVerify = true): { text: string; profileLink: boolean } {
   switch (code) {
     case "OWNER_ONLY":
@@ -210,12 +211,12 @@ export function testErrorWords(code: string | undefined, status?: number, canVer
     // ★ Round 10 (CONTRACT, AC-TEST 2026-12-25): the test-send codes (twelve since 2026-12-25: NO_PLAN, STORE_DETAILS_MISSING, SEND_REJECTED, PHONE_OPTED_OUT; PROFILE_PHONE_COUNTRY_UNKNOWN is retired and never sent), the words as given. The 503 ones are a retry, never "not ready". SEND_FAILED is the api's own wording now.
     case "RATE_LIMITED":
       return { text: "You've sent 5 tests in the last day, which is the limit. Try again tomorrow. Nothing was sent.", profileLink: false };
-    // ★ Review 2026-12-25: only owners and admins can register a number (VerifiedNumbers), so anyone else is told to ask, with no link
+    // ★ Review 2026-12-25: only owners and admins can register a number (VerifiedNumbers), so anyone else is told to ask (and to enter the code themselves), with the link
     case "NO_PROFILE_PHONE":
-      if (!canVerify) return { text: ASK_ADMIN_LINE, profileLink: false };
+      if (!canVerify) return { text: ASK_ADMIN_LINE, profileLink: true };
       return { text: "There is no verified phone number for you, so there is nowhere to send the test. Add and verify your number in the Peakhour Console, under Settings › WhatsApp. Nothing was sent.", profileLink: true };
     case "PROFILE_PHONE_NO_COUNTRY":
-      if (!canVerify) return { text: ASK_ADMIN_LINE, profileLink: false };
+      if (!canVerify) return { text: ASK_ADMIN_LINE, profileLink: true };
       return { text: "Your number has no country code. Verify it with + and the country code in the Peakhour Console, under Settings › WhatsApp. Nothing was sent.", profileLink: true };
     case "NOT_READY":
       return { text: "The cart reminder can't be sent yet: WhatsApp isn't connected or the message isn't approved. Nothing was sent.", profileLink: false };
@@ -232,7 +233,7 @@ export function testErrorWords(code: string | undefined, status?: number, canVer
     case "LIMIT_UNKNOWN":
       return { text: "We couldn't check how many tests you've sent today, so the test was not sent. Try again.", profileLink: false };
     case "REFRESH_UNAVAILABLE":
-      return { text: "We couldn't refresh your session, so the test was not sent. Sign in again, then try again.", profileLink: false };
+      return { text: "We couldn't reach Peakhour to renew your session, so the test was not sent. Try again.", profileLink: false };
     case "CONFIG_ERROR":
       return { text: "Peakhour could not reach its server from this page, so the test was not sent. Try again, and tell support if it keeps happening.", profileLink: false };
     case "STOPPED":
