@@ -312,7 +312,7 @@ export function laterWords(fromIso: string, toIso: string): string {
 const STOPPED_LINE = "Sending is stopped (the emergency stop is on), so nothing will be sent.";
 export function dryRunNotice(r: { remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker | null }): string {
   // ★ Review 2026-12-25: a stop AND a store that could not be read are two facts: the stop first, then why the list is missing (the Try again button follows the could-not-check sentence).
-  if (r.stopped) return r.blocker === "no_store_connection" || isUnreadCode(r.blocker) ? `${STOPPED_LINE} ${dryRunBlockerWords(r.blocker)}` : STOPPED_LINE;
+  if (r.stopped) return r.blocker === "no_store_connection" || isUnreadCode(r.blocker) ? `${STOPPED_LINE} ${dryRunBlockerWords(r.blocker ?? undefined)}` : STOPPED_LINE;
   if (r.blocker) return dryRunBlockerWords(r.blocker);
   if (r.remindersOn === false) return "Reminders are off, so nothing will be sent.";
   return "";
