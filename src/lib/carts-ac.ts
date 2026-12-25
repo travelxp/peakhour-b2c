@@ -226,7 +226,7 @@ export function testErrorWords(code: string | undefined, status?: number): { tex
     case "STOPPED":
       return { text: "Sending is stopped for this business (the emergency stop is on), so no test can go out. Nothing was sent.", profileLink: false };
     case "SEND_FAILED":
-      return { text: "WhatsApp did not accept the test message. Try again in a moment.", profileLink: false };
+      return { text: "We couldn't confirm that the test was sent. Check your phone before you try again.", profileLink: false };
     default:
       break;
   }

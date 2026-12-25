@@ -11,7 +11,7 @@ const TABLE: { code: string; status: number; text: string; profileLink: boolean 
   { code: "LIMIT_UNKNOWN", status: 503, text: "We couldn't check how many tests you've sent today, so the test was not sent. Try again.", profileLink: false },
   { code: "STOPPED", status: 409, text: "Sending is stopped for this business (the emergency stop is on), so no test can go out. Nothing was sent.", profileLink: false },
   { code: "RATE_LIMITED", status: 429, text: "You've sent 5 tests in the last day, which is the limit. Try again tomorrow. Nothing was sent.", profileLink: false },
-  { code: "SEND_FAILED", status: 502, text: "WhatsApp did not accept the test message. Try again in a moment.", profileLink: false },
+  { code: "SEND_FAILED", status: 502, text: "We couldn't confirm that the test was sent. Check your phone before you try again.", profileLink: false },
 ];
 
 describe("test send codes (round 10)", () => {
