@@ -234,7 +234,7 @@ export type NeedsRecs =
  * a failed reviews read says "couldn't read reviews" (the caller offers a retry) instead of dropping them or saying "Nothing waiting"; a failed offers read adds
  * "couldn't read offers" (the Offers row below is missing then; the offer count itself comes from the recommendations read).
  */
-export function needsYouHeader(recs: NeedsRecs, reviews: NeedsRead, offers: NeedsRead, cod: NeedsRead = { state: "ok", count: 0 }): { text: string; reviewsFailed: boolean; offersFailed: boolean; codFailed: boolean } {
+export function needsYouHeader(recs: NeedsRecs, reviews: NeedsRead, offers: NeedsRead, cod: NeedsRead & { blocked?: boolean } = { state: "ok", count: 0 }): { text: string; reviewsFailed: boolean; offersFailed: boolean; codFailed: boolean } {
   const codFailed = cod.state === "error";
   const reviewsFailed = reviews.state === "error";
   const offersFailed = offers.state === "error";
@@ -250,6 +250,7 @@ export function needsYouHeader(recs: NeedsRecs, reviews: NeedsRead, offers: Need
     reviews.state === "ok" ? (reviews.count > 0 ? `${reviews.count}${reviews.atLeast ? "+" : ""} ${reviews.count === 1 && !reviews.atLeast ? "review" : "reviews"}` : null) : "couldn't read reviews",
     offersFailed ? "couldn't read offers" : null,
     codFailed ? "couldn't read COD orders" : null,
+    cod.blocked ? "can't check held COD orders" : null,
   ];
   const text = parts.filter((x): x is string => x !== null).join(" · ");
   return { text: text || "Nothing waiting", reviewsFailed, offersFailed, codFailed };
