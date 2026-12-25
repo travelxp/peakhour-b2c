@@ -157,7 +157,8 @@ export function setupSteps(r: StepInput): SetupStep[] {
     { key: "template", title: "Reminder message approved by Meta", state: r.ready === "unknown" ? "unknown" : r.ready === "ready" ? "done" : "todo" },
   ];
   const consent = consentStepState(r.shopifyOptIn);
-  if (consent) steps.push({ key: "consent", title: "Ask shoppers for WhatsApp consent at checkout", state: consent });
+  // ★ two-store business (review round 5, 2026-12-24): Peakhour cannot tell for this store, so the step is not counted (it could never turn "done" and the business could never finish). The note stays, in a neutral tone.
+  if (consent && !r.shopifyOptIn?.cantTell) steps.push({ key: "consent", title: "Ask shoppers for WhatsApp consent at checkout", state: consent });
   if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: r.failed?.test ? "unknown" : r.test && r.test.status !== "failed" ? "done" : "todo" });
   return steps;
 }
@@ -281,9 +282,18 @@ export function testFeeLine(): string {
   return "A test is one marketing message, charged like any other.";
 }
 
+// -- polling a test send (round 6, 2026-12-25) ------------------------------------------------------------------------------------
+export const TEST_POLL_EVERY_MS = 5_000;
+export const TEST_POLL_FOR_MS = 120_000;
 /** ★ Is this status the NEW test? An older one (before this send) is never taken for it. */
 export function isThisTest(test: CartTestStatus | null | undefined, sentAt: string): boolean {
   return !!test && Date.parse(test.lastAt) >= Date.parse(sentAt) - 1000;
+}
+/** What the poll does next after a send the POST confirmed: refetch the status every 5 s while the new test is still "sent" or not found yet, for at most 2 minutes, only while the page is visible. */
+export function testPollNext(a: { test: CartTestStatus | null | undefined; sentAt: string; startedAt: number; now: number; hidden: boolean }): "stop" | "wait" | "refetch" {
+  if (a.now - a.startedAt >= TEST_POLL_FOR_MS) return "stop";
+  if (isThisTest(a.test, a.sentAt) && a.test!.status !== "sent") return "stop";
+  return a.hidden ? "wait" : "refetch";
 }
 
 // -- the dry run ---------------------------------------------------------------------------------------------------------------------

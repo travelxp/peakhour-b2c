@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { execPath } from "node:process";
 
 const TARGET = "src/lib/carts-ac.ts";
-const SPECS = ["src/lib/carts-ac.test.ts", "src/components/commerce/carts-ac.test.tsx", "src/lib/carts-ac-round5.test.ts", "src/lib/carts-ac-round10.test.ts", "src/components/commerce/carts-ac-round5.test.tsx"];
+const SPECS = ["src/lib/carts-ac.test.ts", "src/components/commerce/carts-ac.test.tsx", "src/lib/carts-ac-round5.test.ts", "src/lib/carts-ac-test-codes.test.ts", "src/lib/carts-ac-dryrun-safe.test.ts", "src/components/commerce/carts-ac-dryrun-safe.test.tsx", "src/components/commerce/carts-ac-round5.test.tsx"];
 const VITEST = "node_modules/vitest/vitest.mjs";
 
 const MUTANTS = [
@@ -45,9 +45,9 @@ const MUTANTS = [
   { name: "test poll never stops on a settled test", anchor: 'if (isThisTest(a.test, a.sentAt) && a.test!.status !== "sent") return "stop";', mutated: "" },
   { name: "test poll runs while hidden", anchor: 'return a.hidden ? "wait" : "refetch";', mutated: 'return "refetch";' },
   { name: "test poll has no time limit", anchor: "if (a.now - a.startedAt >= TEST_POLL_FOR_MS) return \"stop\";", mutated: "" },
-  { name: "dry run ignores a blocker", anchor: "if (r.blocker) return dryRunBlockerWords(r.blocker);", mutated: "" },
+  { name: "dry run ignores a blocker", anchor: "if (r.blocker) return dryRunBlockerWords(r.blocker, empty);", mutated: "" },
   { name: "SEND_FAILED read as not accepted", anchor: 'case "SEND_FAILED":\n      return { text: "We couldn\'t confirm that the test was sent.', mutated: 'case "SEND_FAILED":\n      return { text: "WhatsApp did not accept the test message.' },
-  { name: "phone codes link to the business settings", anchor: 'export const TEST_PROFILE_HREF = "/dashboard/settings/whatsapp";', mutated: 'export const TEST_PROFILE_HREF = "/dashboard/settings";' },
+  { name: "phone codes link to the business settings", anchor: 'export const TEST_PROFILE_HREF = WHATSAPP_SETTINGS_HREF;', mutated: 'export const TEST_PROFILE_HREF = "/dashboard/settings";' },
   { name: "a 4xx read as unknown", anchor: 'status >= 400 && status < 500', mutated: "false" },
   { name: "quiet hours promise a wait while nothing will be sent", anchor: '${sending ? "Waits until" : "Would wait until"}', mutated: '${"Waits until"}' },
   { name: "unknown test outcome says nothing was sent", anchor: "\n  return { text: TEST_UNKNOWN_LINE, profileLink: false };\n}", mutated: '\n  return { text: "Nothing was sent.", profileLink: false };\n}' },

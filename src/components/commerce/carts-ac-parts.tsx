@@ -11,7 +11,7 @@ import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/lib/api";
-import { notCountingWords, TEST_UNREAD_LINE, isThisTest, isUnreadCode, dryRunNotice, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_PROFILE_LINK_TEXT, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, profilePhoneReasonWords, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { buttonPointable, notCountingWords, TEST_UNREAD_LINE, isThisTest, isUnreadCode, dryRunNotice, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_PROFILE_LINK_TEXT, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, profilePhoneReasonWords, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -41,7 +41,6 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
   const notCounting = notCountingWords(f?.notCounting);
   const retryBtn = isUnreadCode(f?.notCounting) ? <> <button type="button" className="underline" data-not-counting-retry onClick={onRetry}>Try again</button></> : null;
   const savedLine = buttonSavedLine(extras.cartButton);
-  const retryBtn = isUnreadCode(f?.notCounting) ? <> <button type="button" className="underline" data-not-counting-retry onClick={onRetry}>Try again</button></> : null;
   const left = (f?.valueLeft ?? []).map((v) => moneyMinor(v.minor, v.currency, formatNumber)).join(" + ");
   return (
     <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" data-funnel={view.kind}>

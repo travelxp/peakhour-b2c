@@ -16,6 +16,7 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
   useCartOptions: () => ({ isPending: true }),
   useWaOverview: () => ({}),
 }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }] }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: { name: "Table Story", currency: "INR" } }) }));
 vi.mock("@/hooks/use-locale", () => ({
   useLocale: () => ({ formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-US", o).format(n), formatDateTime: (d: string | Date) => String(d), formatDate: (d: string) => `D(${d})`, formatRelativeTime: () => "2 minutes ago" }),
@@ -178,7 +179,7 @@ describe("round 6: the phone codes link to where a number is verified", () => {
     const { ApiError } = await import("@/lib/api");
     send.value = { mutate: () => {}, isPending: false, isError: true, isSuccess: false, error: new ApiError("PROFILE_PHONE_NO_COUNTRY", "x", 409) };
     const out = clean(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: null }} />));
-    expect(out).toContain('href="/dashboard/settings/whatsapp"');
+    expect(out).toContain('href="/dashboard/settings/whatsapp?tab=settings"');
     expect(out).toContain("Verify your number in Settings › WhatsApp");
     send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null };
   });
@@ -197,7 +198,8 @@ describe("round 7: an empty checkout list still shows why", () => {
     for (const blocker of ["unknown", "plan_unknown"]) {
       const out = draw({ checkouts: [], blocker });
       expect(out, blocker).toContain("data-dry-run-retry");
-      expect(out, blocker).not.toContain("No checkout was left recently");
+      // the checkouts WERE read: only a store Peakhour cannot read hides the empty line (review 2026-12-25)
+      expect(out, blocker).toContain("No checkout was left recently");
     }
     // a known blocker explains itself and the empty line may stay
     expect(draw({ checkouts: [], blocker: "no_plan" })).toContain("data-dry-run-notice");

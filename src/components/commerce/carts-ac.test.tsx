@@ -278,7 +278,7 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
     expect(clean(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: "•••1" }} />))).toContain("Only the store owner can send a test.");
     send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: true, data: { sentAt: "2026-12-24T10:00:00Z", status: "failed" }, error: null };
     const failed = clean(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: "•••1" }} />));
-    expect(failed).toContain("may not have arrived");
+    expect(failed).toContain("WhatsApp couldn't deliver the last test");
     expect(failed).not.toContain("Sent at");
     send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null };
   });
@@ -304,10 +304,10 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
     const plain = clean(renderToStaticMarkup(<ButtonView data={data({ cartButton: { enabled: true, whatsappReady: false, embedSeen: null, counts: null } })} onRetry={() => {}} />));
     expect(plain).toContain("Connect or reconnect WhatsApp");
   });
-  it("a recorded failed last test reads 'may not have arrived', not a refusal", () => {
+  it("a recorded failed last test reads as not delivered, never 'check your phone' (review 2026-12-25)", () => {
     const out = clean(renderToStaticMarkup(<SetupView data={data({ test: { lastAt: "2026-12-24T10:00:00Z", status: "failed", phoneMask: "•••1" } })} onRecheck={() => {}} />));
-    expect(out).toContain("The last test may not have arrived. Check your phone.");
-    expect(out).not.toContain("couldn't deliver");
+    expect(out).toContain("WhatsApp couldn't deliver the last test.");
+    expect(out).not.toMatch(/check your phone|may not have arrived/i);
   });
   it("funnel notCounting: the reason shows above the figures and zeros are not drawn as figures", async () => {
     const { FunnelCard, FunnelTiles } = await import("./carts-ac-parts");
