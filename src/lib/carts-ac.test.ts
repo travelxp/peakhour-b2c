@@ -285,8 +285,9 @@ describe("review 2026-12-24 (Shopify app review findings)", () => {
       expect(tew(c, 503).text).not.toMatch(/nothing was (sent|charged)/i);
     }
   });
-  it("SEND_FAILED may have reached Meta: the unknown-outcome line, never 'did not accept'", () => {
-    expect(tew("SEND_FAILED", 502).text).toBe(TEST_UNKNOWN_LINE);
+  it("SEND_FAILED says the api's own words (CONTRACT round 10 replaces the earlier unknown-outcome line); an unknown code on a 5xx still says unknown", () => {
+    expect(tew("SEND_FAILED", 502).text).toBe("WhatsApp did not accept the test message. Try again in a moment.");
+    expect(tew("SOMETHING_NEW", 502).text).toBe(TEST_UNKNOWN_LINE);
   });
   it("testErrorWords uses the status: a 4xx means not sent (401, 403, 404 each their own line); a 5xx or no status is unknown", () => {
     expect(tew(undefined, 401).text).toMatch(/session has ended.*Nothing was sent/);

@@ -73,6 +73,8 @@ export interface CartStatusExtras {
   shopifyConsentField?: ConsentField | null;
   test?: CartTestStatus | null;
   profilePhoneMask?: string | null;
+  /** ★ Round 10: a part that could not be READ is named here (null AND named, never "none"). `test: null` without `failed.test` is "no test yet"; `profilePhoneMask: null` without `failed.profilePhoneMask` is "no phone on your profile". */
+  failed?: { test?: { reason: "unavailable" }; profilePhoneMask?: { reason: "unavailable" } };
   shopHandle?: string | null;
   /** The connected WhatsApp number as it is shown, or null. */
   whatsappNumber?: string | null;
@@ -121,7 +123,7 @@ export interface SetupStep {
   state: StepState;
 }
 
-type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"]; test?: CartStatusExtras["test"] };
+type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"]; test?: CartStatusExtras["test"]; failed?: CartStatusExtras["failed"] };
 // ★ No `failed` field here (review 2026-12-24): on the Console status a failed test read makes the whole status error, so the page offers its own retry. `failed` exists only on the Shopify embedded read.
 
 /** Step 3 is done when Shopify's consent has been seen; "Not seen yet" when false; "Could not check" when the read failed. ★ A null read is never "done" and never "not seen". */
@@ -154,7 +156,7 @@ export function setupSteps(r: StepInput): SetupStep[] {
   const consent = consentStepState(r.shopifyOptIn);
   // ★ two-store business (review round 5, 2026-12-24): Peakhour cannot tell for this store, so the step is not counted (it could never turn "done" and the business could never finish). The note stays, in a neutral tone.
   if (consent && !r.shopifyOptIn?.cantTell) steps.push({ key: "consent", title: "Ask shoppers for WhatsApp consent at checkout", state: consent });
-  if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: r.test && r.test.status !== "failed" ? "done" : "todo" });
+  if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: r.failed?.test ? "unknown" : r.test && r.test.status !== "failed" ? "done" : "todo" });
   return steps;
 }
 
@@ -202,21 +204,29 @@ export function testErrorWords(code: string | undefined, status?: number): { tex
       return { text: "Only the store owner can send a test.", profileLink: false };
     case "FORBIDDEN":
       return { text: "Viewers can't send a test message.", profileLink: false };
+    // ★ Round 10 (CONTRACT, AC-TEST 2026-12-25): the nine test-send codes, the words as given. The 503 ones are a retry, never "not ready". SEND_FAILED is the api's own wording now.
     case "RATE_LIMITED":
       return { text: "You've sent 5 tests in the last day, which is the limit. Try again tomorrow. Nothing was sent.", profileLink: false };
     case "NO_PROFILE_PHONE":
-      return { text: "Your profile has no phone number, so there is nowhere to send the test. Add it in your profile settings.", profileLink: true };
+      return { text: "There is no verified phone number on your Peakhour profile, so there is nowhere to send the test. Add and verify your number in your profile. Nothing was sent.", profileLink: true };
+    case "PROFILE_PHONE_NO_COUNTRY":
+      return { text: "Add your number with + and the country code to your Peakhour profile, then verify it. Nothing was sent.", profileLink: true };
+    case "PROFILE_PHONE_COUNTRY_UNKNOWN":
+      return { text: "We don't recognise the country code on your Peakhour profile number. Check the number, then verify it again. Nothing was sent.", profileLink: true };
     case "NOT_READY":
-      return { text: "Reminders can't be sent yet: connect WhatsApp and wait for Meta to approve the reminder message.", profileLink: false };
+      return { text: "The cart reminder can't be sent yet: WhatsApp isn't connected or the message isn't approved. Nothing was sent.", profileLink: false };
+    case "READINESS_UNKNOWN":
+      return { text: "We couldn't check WhatsApp just now, so the test was not sent. Try again.", profileLink: false };
+    case "LIMIT_UNKNOWN":
+      return { text: "We couldn't check how many tests you've sent today, so the test was not sent. Try again.", profileLink: false };
     case "REFRESH_UNAVAILABLE":
       return { text: "We couldn't refresh your session, so the test was not sent. Sign in again, then try again.", profileLink: false };
     case "CONFIG_ERROR":
       return { text: "Peakhour could not reach its server from this page, so the test was not sent. Try again, and tell support if it keeps happening.", profileLink: false };
     case "STOPPED":
-      return { text: "Your emergency stop is on, so nothing is sent. Turn it off in Autopilot first.", profileLink: false };
+      return { text: "Sending is stopped for this business (the emergency stop is on), so no test can go out. Nothing was sent.", profileLink: false };
     case "SEND_FAILED":
-      // ★ the message may have reached Meta before it failed: the outcome is unknown, never "not accepted" (review 2026-12-24)
-      return { text: TEST_UNKNOWN_LINE, profileLink: false };
+      return { text: "WhatsApp did not accept the test message. Try again in a moment.", profileLink: false };
     default:
       break;
   }
@@ -230,6 +240,8 @@ export function testErrorWords(code: string | undefined, status?: number): { tex
   return { text: TEST_UNKNOWN_LINE, profileLink: false };
 }
 
+/** A part of the status the api could not read: said so, with a retry beside it. Never "no test" or "no number". */
+export const TEST_UNREAD_LINE = "We couldn't check just now.";
 export const TEST_UNKNOWN_LINE = "We could not confirm whether the test was sent. Check your phone before you try again.";
 // ★ A recorded `failed` can come from SEND_FAILED, where the message may have reached Meta: one wording that never contradicts "We could not confirm" (review round 3, 2026-12-24).
 export const TEST_MAYBE_LINE = "The last test may not have arrived. Check your phone.";

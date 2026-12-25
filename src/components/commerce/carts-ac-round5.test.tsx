@@ -114,3 +114,29 @@ describe("the Settings time-zone line", () => {
     expect(f).toContain("Posts, reports and quiet hours follow this time. Cart reminders follow the shopper&apos;s local time.");
   });
 });
+
+describe("round 10: a part that could not be read", () => {
+  it("failed.test on the setup page says couldn't check with Try again, not 'no test yet' or a date", () => {
+    const out = clean(renderToStaticMarkup(<SetupView data={data({ test: null, failed: { test: { reason: "unavailable" } }, profilePhoneMask: "•••1" })} onRecheck={() => {}} />));
+    expect(out).toContain("We couldn't check just now.");
+    expect(out).toContain("Try again");
+    expect(out).not.toContain("Sends the reminder to the number in your own profile");
+    expect(out).toMatch(/data-step="3"[^>]*data-state="unknown"/);
+  });
+  it("without failed.test, test: null is 'no test yet'", () => {
+    const out = clean(renderToStaticMarkup(<SetupView data={data({ test: null, profilePhoneMask: "•••1" })} onRecheck={() => {}} />));
+    expect(out).toContain("Sends the reminder to the number in your own profile");
+    expect(out).not.toContain("couldn't check just now");
+  });
+  it("failed.profilePhoneMask says couldn't check your number, never 'no number', and shows no mask", async () => {
+    const { TestSender } = await import("./carts-ac-parts");
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: true, data: { sentAt: "2026-12-24T10:00:00Z", status: "sent" }, error: null };
+    const out = clean(renderToStaticMarkup(<TestSender extras={{ test: { ...done, lastAt: "2026-12-01T10:00:00Z" }, profilePhoneMask: null, failed: { profilePhoneMask: { reason: "unavailable" } } }} onRetry={() => {}} />));
+    expect(out).toContain("We couldn't check your number just now.");
+    expect(out).toContain("Try again");
+    expect(out).not.toMatch(/no number|no phone|•••1/i);
+    const plain = clean(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: null }} />));
+    expect(plain).not.toContain("couldn't check your number");
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null };
+  });
+});

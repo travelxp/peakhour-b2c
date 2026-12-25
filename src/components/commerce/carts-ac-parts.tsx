@@ -10,7 +10,7 @@ import { rateOf } from "@/lib/commerce-console";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
-import { isThisTest, notCountingWords, TEST_MAYBE_LINE, buttonPointable, dryRunNotice, TEST_FAILED_LINE, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { TEST_UNREAD_LINE, isThisTest, notCountingWords, TEST_MAYBE_LINE, buttonPointable, dryRunNotice, TEST_FAILED_LINE, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -79,23 +79,26 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
 }
 
 /** "Send a test to my number": asks nothing first (the fee line sits beside it) and shows the result in place. */
-export function TestSender({ extras, label = "Send a test to my number" }: { extras: CartStatusExtras; label?: string }) {
+export function TestSender({ extras, label = "Send a test to my number", onRetry }: { extras: CartStatusExtras; label?: string; onRetry?: () => void }) {
   const send = useSendCartTest();
   const { formatDateTime } = useLocale();
   // absent = an older api with no test route: no button
-  if (extras.test === undefined && extras.profilePhoneMask === undefined) return null;
+  if (extras.test === undefined && extras.profilePhoneMask === undefined && !extras.failed) return null;
   // ★ a 200 whose test is "failed" is not a success; a 5xx or a lost connection with no known code is "outcome unknown", never "nothing was sent"
   const failedAnswer = send.isSuccess && send.data.status === "failed";
   const err = send.error instanceof ApiError ? testErrorWords(send.error.code, send.error.status) : send.isError ? testErrorWords(undefined) : failedAnswer ? { text: TEST_FAILED_LINE, profileLink: false } : null;
   // ★ once the status holds THIS send's test, the line above (from the status) is the one result: "Sent at ..." here would sit beside "may not have arrived" (round 5, 2026-12-24)
   const statusHasThisSend = send.isSuccess && isThisTest(extras.test, send.data.sentAt);
-  const mask = extras.profilePhoneMask ?? extras.test?.phoneMask ?? null;
+  // ★ round 10: a number that could not be READ is "couldn't check", never "no number" (and never a guessed mask)
+  const maskUnread = !!extras.failed?.profilePhoneMask;
+  const mask = maskUnread ? null : extras.profilePhoneMask ?? extras.test?.phoneMask ?? null;
   return (
     <div className="flex flex-col gap-1" data-test-sender>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : label}</Button>
         <span className="text-micro text-muted-foreground">{testFeeLine()}</span>
       </div>
+      {maskUnread && <p className="text-sm text-muted-foreground" data-mask-unread>We couldn't check your number just now. {onRetry && <button type="button" className="underline" onClick={onRetry}>Try again</button>}</p>}
       {send.isSuccess && !failedAnswer && !statusHasThisSend && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
       {err && (
         <p role="alert" className="text-sm text-destructive">
@@ -107,6 +110,11 @@ export function TestSender({ extras, label = "Send a test to my number" }: { ext
 }
 
 /** The last test, as the status holds it: "Sent at 3:42 pm to +91 ••••• •2345. Delivered and read." */
+/** The last test when the status could not read it: said so, with Try again beside it where the page has a retry. */
+export function LastTestUnread({ onRetry }: { onRetry?: () => void }) {
+  return <>{TEST_UNREAD_LINE} {onRetry && <button type="button" className="underline" onClick={onRetry}>Try again</button>}</>;
+}
+
 export function lastTestWords(t: NonNullable<CartStatusExtras["test"]>, formatDateTime: (iso: string) => string): string {
   if (t.status === "failed") return `Tried at ${formatDateTime(t.lastAt)} to ${t.phoneMask}. ${TEST_MAYBE_LINE}`;
   return `Sent at ${formatDateTime(t.lastAt)} to ${t.phoneMask}. ${TEST_STATUS_WORDS[t.status]}.`;
