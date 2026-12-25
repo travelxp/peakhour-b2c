@@ -209,21 +209,23 @@ export function testErrorWords(code: string | undefined, status?: number): { tex
       return { text: "Only the store owner can send a test.", profileLink: false };
     case "FORBIDDEN":
       return { text: "Viewers can't send a test message.", profileLink: false };
-    // ★ Round 10 (CONTRACT, AC-TEST 2026-12-25): the test-send codes (eleven since 2026-12-25: NO_PLAN, STORE_DETAILS_MISSING), the words as given. The 503 ones are a retry, never "not ready". SEND_FAILED is the api's own wording now.
+    // ★ Round 10 (CONTRACT, AC-TEST 2026-12-25): the test-send codes (twelve since 2026-12-25: NO_PLAN, STORE_DETAILS_MISSING, SEND_REJECTED, PHONE_OPTED_OUT; PROFILE_PHONE_COUNTRY_UNKNOWN is retired and never sent), the words as given. The 503 ones are a retry, never "not ready". SEND_FAILED is the api's own wording now.
     case "RATE_LIMITED":
       return { text: "You've sent 5 tests in the last day, which is the limit. Try again tomorrow. Nothing was sent.", profileLink: false };
     case "NO_PROFILE_PHONE":
       return { text: "There is no verified phone number for you, so there is nowhere to send the test. Add and verify your number in the Peakhour Console, under Settings › WhatsApp. Nothing was sent.", profileLink: true };
     case "PROFILE_PHONE_NO_COUNTRY":
       return { text: "Your number has no country code. Verify it with + and the country code in the Peakhour Console, under Settings › WhatsApp. Nothing was sent.", profileLink: true };
-    case "PROFILE_PHONE_COUNTRY_UNKNOWN":
-      return { text: "We don't recognise the country code on your number. Verify the right number in the Peakhour Console, under Settings › WhatsApp. Nothing was sent.", profileLink: true };
     case "NOT_READY":
       return { text: "The cart reminder can't be sent yet: WhatsApp isn't connected or the message isn't approved. Nothing was sent.", profileLink: false };
     case "NO_PLAN":
       return { text: "This store has no active plan, so the test can't be sent. Choose a plan to carry on. Nothing was sent.", profileLink: false };
     case "STORE_DETAILS_MISSING":
       return { text: "Your store's name or web address is missing, so the test can't be sent. Nothing was sent.", profileLink: false };
+    case "SEND_REJECTED":
+      return { text: "WhatsApp refused the test, so it was not sent. Check your WhatsApp account and the message template, then try again.", profileLink: false };
+    case "PHONE_OPTED_OUT":
+      return { text: "This number has asked Peakhour to stop sending messages, so the test can't go to it. Nothing was sent.", profileLink: false };
     case "READINESS_UNKNOWN":
       return { text: "We couldn't check WhatsApp just now, so the test was not sent. Try again.", profileLink: false };
     case "LIMIT_UNKNOWN":

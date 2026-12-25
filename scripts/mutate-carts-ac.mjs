@@ -64,6 +64,8 @@ const MUTANTS = [
   { name: "NO_PLAN falls to the generic 4xx line", anchor: '    case "NO_PLAN":\n', mutated: '    case "NO_PLAN_X":\n' },
   { name: "STORE_DETAILS_MISSING falls to the generic 4xx line", anchor: '    case "STORE_DETAILS_MISSING":\n', mutated: '    case "STORE_DETAILS_MISSING_X":\n' },
   { name: "NOT_READY words dropped", anchor: '    case "NOT_READY":\n', mutated: '    case "NOT_READY_X":\n' },
+  { name: "SEND_REJECTED falls to the generic 5xx line", anchor: '    case "SEND_REJECTED":\n', mutated: '    case "SEND_REJECTED_X":\n' },
+  { name: "PHONE_OPTED_OUT falls to the generic 4xx line", anchor: '    case "PHONE_OPTED_OUT":\n', mutated: '    case "PHONE_OPTED_OUT_X":\n' },
 ];
 
 const original = readFileSync(TARGET, "utf8");
