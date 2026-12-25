@@ -111,7 +111,10 @@ const STATUS: Record<string, { tone: StatusTone; label: string; detail?: string 
   no_phone: { tone: "high", label: "No phone number", detail: "No reminder sent" },
   no_contact: { tone: "med", label: "No contact details", detail: "Left before entering any" },
   over_cap: { tone: "med", label: "Over your message limit", detail: "No reminder sent" },
-  quiet_hours: { tone: "med", label: "Waiting for quiet hours to end" },
+  quiet_hours: { tone: "med", label: "Waiting for the shopper's daytime" },
+  // with no `nextReminder`: the reminder hours are read on the shopper's clock, so there is no time to name
+  reminder_due: { tone: "med", label: "Reminder goes in the shopper's daytime", detail: "No reminder sent yet" },
+  check_due: { tone: "med", label: "To be checked for a reminder", detail: "Timed to the shopper's daytime. No reminder sent yet" },
   too_old: { tone: "med", label: "Too late for a reminder", detail: "No reminder sent" },
   consent_unchecked: { tone: "med", label: "Couldn't check WhatsApp consent", detail: "No reminder sent" },
   send_failed: { tone: "high", label: "WhatsApp couldn't deliver" },

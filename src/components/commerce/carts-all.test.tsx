@@ -287,6 +287,11 @@ describe("what happened", () => {
   it("names the next reminder and what went before it", () => {
     expect(words({ status: "reminder_due", nextReminder: { step: 2, at: "2026-12-25T05:00:00.000Z" }, lastReminder: { step: 1, delayMinutes: 60, status: "read" } })).toEqual({ tone: "med", label: "24-hour reminder tomorrow", detail: "1-hour reminder read" });
   });
+  it("a time on the shopper's clock is not named, and never reads as no reminder", () => {
+    expect(words({ status: "reminder_due", nextReminder: null })).toEqual({ tone: "med", label: "Reminder goes in the shopper's daytime", detail: "No reminder sent yet" });
+    expect(words({ status: "check_due", nextReminder: null })).toEqual({ tone: "med", label: "To be checked for a reminder", detail: "Timed to the shopper's daytime. No reminder sent yet" });
+    expect(words({ status: "quiet_hours" })).toEqual({ tone: "med", label: "Waiting for the shopper's daytime", detail: null });
+  });
   it("never guesses a reason that is gone", () => {
     expect(words({ status: "no_reminder", reasonExpired: true })).toMatchObject({ label: "No reminder sent", detail: "Reasons are kept for 5 days" });
     expect(words({ status: "something_new" })).toMatchObject({ label: "No reminder sent" });
