@@ -201,12 +201,14 @@ export function useSendCartTest() {
   const { store, key } = useScope();
   return useMutation({
     mutationFn: () => api.post<{ sentAt: string; status: "sent" | "failed" }>(store.path(`${BASE}/carts/test`)),
+    // ★ the store the send STARTED in (round 7, 2026-12-25): a store switch while the POST is in flight must not write the wait record, or refetch, under the new store
+    onMutate: () => ({ key }),
     // the status carries the last test: refetch it so "Sent at ... to •••" and step 4 follow
-    onSuccess: (r) => {
+    onSuccess: (r, _v, ctx) => {
       // the page's overview query polls while this record is there (`testPollInterval`)
-      if (r.status === "sent") qc.setQueryData(testWaitKey(key), { sentAt: r.sentAt, startedAt: Date.now() });
+      if (r.status === "sent") qc.setQueryData(testWaitKey(ctx?.key ?? key), { sentAt: r.sentAt, startedAt: Date.now() });
     },
     // onSettled, not onSuccess: a SEND_FAILED answer is an error, but the api records the failed test, and the status must show it
-    onSettled: () => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview", ...key] }),
+    onSettled: (_d, _e, _v, ctx) => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview", ...(ctx?.key ?? key)] }),
   });
 }

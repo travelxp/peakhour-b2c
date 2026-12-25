@@ -183,3 +183,28 @@ describe("round 6: the phone codes link to where a number is verified", () => {
     send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null };
   });
 });
+
+describe("round 7: an empty checkout list still shows why", () => {
+  it("stopped, blocker and could-not-check notices are drawn above an empty list, and an unread store is never 'no checkout'", async () => {
+    const { DryRunCard } = await import("./carts-ac-parts");
+    const draw = (data: object) => { dry.value = { isPending: false, isError: false, data, refetch: vi.fn() }; return clean(renderToStaticMarkup(<DryRunCard />)); };
+    const stopped = draw({ checkouts: [], stopped: true });
+    expect(stopped).toContain("data-dry-run-notice");
+    expect(stopped).toContain("Sending is stopped");
+    const noStore = draw({ checkouts: [], blocker: "no_store_connection" });
+    expect(noStore).toContain("Peakhour can't read this store's checkouts. Reconnect Shopify.");
+    expect(noStore).not.toContain("No checkout was left recently");
+    for (const blocker of ["unknown", "plan_unknown"]) {
+      const out = draw({ checkouts: [], blocker });
+      expect(out, blocker).toContain("data-dry-run-retry");
+      expect(out, blocker).not.toContain("No checkout was left recently");
+    }
+    // a known blocker explains itself and the empty line may stay
+    expect(draw({ checkouts: [], blocker: "no_plan" })).toContain("data-dry-run-notice");
+    // nothing wrong and nothing to show: the plain empty line
+    const plain = draw({ checkouts: [] });
+    expect(plain).toContain("No checkout was left recently");
+    expect(plain).not.toContain("data-dry-run-notice");
+    dry.value = { isPending: true };
+  });
+});

@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { execPath } from "node:process";
 
 const TARGET = "src/lib/carts-ac.ts";
-const SPECS = ["src/lib/carts-ac.test.ts", "src/components/commerce/carts-ac.test.tsx", "src/lib/carts-ac-round5.test.ts", "src/components/commerce/carts-ac-round5.test.tsx"];
+const SPECS = ["src/lib/carts-ac.test.ts", "src/components/commerce/carts-ac.test.tsx", "src/lib/carts-ac-round5.test.ts", "src/lib/carts-ac-round10.test.ts", "src/components/commerce/carts-ac-round5.test.tsx"];
 const VITEST = "node_modules/vitest/vitest.mjs";
 
 const MUTANTS = [
@@ -60,6 +60,10 @@ const MUTANTS = [
   { name: "no_store_connection notCounting falls to the generic line", anchor: '  if (n === "no_store_connection") return NO_STORE_CONNECTION_LINE;\n', mutated: "" },
   { name: "no_store_connection blocker falls to the generic line", anchor: '  if (b === "no_store_connection") return NO_STORE_CONNECTION_LINE;\n', mutated: "" },
   { name: "first-time label drawn for a null firstTime", anchor: 'why: c.firstTime ? "first-time shopper, no WhatsApp consent"', mutated: 'why: c.firstTime !== false ? "first-time shopper, no WhatsApp consent"' },
+  // round 7 (2026-12-25)
+  { name: "NO_PLAN falls to the generic 4xx line", anchor: '    case "NO_PLAN":\n', mutated: '    case "NO_PLAN_X":\n' },
+  { name: "STORE_DETAILS_MISSING falls to the generic 4xx line", anchor: '    case "STORE_DETAILS_MISSING":\n', mutated: '    case "STORE_DETAILS_MISSING_X":\n' },
+  { name: "NOT_READY words dropped", anchor: '    case "NOT_READY":\n', mutated: '    case "NOT_READY_X":\n' },
 ];
 
 const original = readFileSync(TARGET, "utf8");

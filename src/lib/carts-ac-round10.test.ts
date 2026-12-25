@@ -3,19 +3,21 @@ import { describe, expect, it } from "vitest";
 import { testErrorWords, setupSteps, TEST_UNREAD_LINE } from "@/lib/carts-ac";
 
 const TABLE: { code: string; status: number; text: string; profileLink: boolean }[] = [
-  { code: "NO_PROFILE_PHONE", status: 409, text: "There is no verified phone number on your Peakhour profile, so there is nowhere to send the test. Add and verify your number in your profile. Nothing was sent.", profileLink: true },
-  { code: "PROFILE_PHONE_NO_COUNTRY", status: 409, text: "Add your number with + and the country code to your Peakhour profile, then verify it. Nothing was sent.", profileLink: true },
-  { code: "PROFILE_PHONE_COUNTRY_UNKNOWN", status: 409, text: "We don't recognise the country code on your Peakhour profile number. Check the number, then verify it again. Nothing was sent.", profileLink: true },
+  { code: "NO_PROFILE_PHONE", status: 409, text: "There is no verified phone number for you, so there is nowhere to send the test. Add and verify your number in the Peakhour Console, under Settings › WhatsApp. Nothing was sent.", profileLink: true },
+  { code: "PROFILE_PHONE_NO_COUNTRY", status: 409, text: "Your number has no country code. Verify it with + and the country code in the Peakhour Console, under Settings › WhatsApp. Nothing was sent.", profileLink: true },
+  { code: "PROFILE_PHONE_COUNTRY_UNKNOWN", status: 409, text: "We don't recognise the country code on your number. Verify the right number in the Peakhour Console, under Settings › WhatsApp. Nothing was sent.", profileLink: true },
   { code: "NOT_READY", status: 409, text: "The cart reminder can't be sent yet: WhatsApp isn't connected or the message isn't approved. Nothing was sent.", profileLink: false },
   { code: "READINESS_UNKNOWN", status: 503, text: "We couldn't check WhatsApp just now, so the test was not sent. Try again.", profileLink: false },
   { code: "LIMIT_UNKNOWN", status: 503, text: "We couldn't check how many tests you've sent today, so the test was not sent. Try again.", profileLink: false },
   { code: "STOPPED", status: 409, text: "Sending is stopped for this business (the emergency stop is on), so no test can go out. Nothing was sent.", profileLink: false },
   { code: "RATE_LIMITED", status: 429, text: "You've sent 5 tests in the last day, which is the limit. Try again tomorrow. Nothing was sent.", profileLink: false },
+  { code: "NO_PLAN", status: 409, text: "This store has no active plan, so the test can't be sent. Choose a plan to carry on. Nothing was sent.", profileLink: false },
+  { code: "STORE_DETAILS_MISSING", status: 409, text: "Your store's name or web address is missing, so the test can't be sent. Nothing was sent.", profileLink: false },
   { code: "SEND_FAILED", status: 502, text: "We couldn't confirm that the test was sent. Check your phone before you try again.", profileLink: false },
 ];
 
 describe("test send codes (round 10)", () => {
-  it("the table has all nine codes", () => expect(TABLE).toHaveLength(9));
+  it("the table has all eleven codes", () => expect(TABLE).toHaveLength(11));
   for (const row of TABLE) {
     it(`${row.code} (${row.status}) says the given words`, () => {
       const w = testErrorWords(row.code, row.status);

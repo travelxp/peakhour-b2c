@@ -137,6 +137,7 @@ export function DryRunCard() {
   const { formatNumber, formatDateTime, formatDate } = useLocale();
   const [all, setAll] = useState(false);
   const notice = q.data && q.data.checkouts ? dryRunNotice(q.data) : "";
+  const noticeEl = notice && q.data && q.data.checkouts ? <p className="text-sm font-medium" role="status" data-dry-run-notice>{notice}{isUnreadCode(q.data.blocker) && <> <button type="button" className="underline" data-dry-run-retry onClick={() => void q.refetch()}>Try again</button></>}</p> : null;
   // ★ an older api has no dry-run route: a 404 / NOT_FOUND is "absent", the card is not drawn (an error nobody could clear is worse than nothing)
   if (q.isError && isAbsentRead(q.error as { status?: number; code?: string; message?: string } | null)) return null;
   return (
@@ -150,10 +151,14 @@ export function DryRunCard() {
       ) : q.isError || !q.data || q.data.checkouts === null ? (
         <ErrorState what="your last checkouts" reason="Nothing was sent." onRetry={() => void q.refetch()} />
       ) : q.data.checkouts.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No checkout was left recently.</p>
+        <>
+          {noticeEl}
+          {/* ★ an unread store (no connection, or a check that failed) is never "no checkout": that would show it as zero (round 7, 2026-12-25) */}
+          {q.data.blocker === "no_store_connection" || isUnreadCode(q.data.blocker) ? null : <p className="text-sm text-muted-foreground">No checkout was left recently.</p>}
+        </>
       ) : (
         <>
-          {notice && <p className="text-sm font-medium" role="status" data-dry-run-notice>{notice}{isUnreadCode(q.data.blocker) && <> <button type="button" className="underline" data-dry-run-retry onClick={() => void q.refetch()}>Try again</button></>}</p>}
+          {noticeEl}
           <DryRunTable sending={!notice} rows={q.data.checkouts} all={all} onAll={() => setAll(true)} formatNumber={formatNumber} fmt={formatDateTime} fmtDate={(iso) => formatDate(iso, { day: "numeric", month: "short" })} />
         </>
       )}
