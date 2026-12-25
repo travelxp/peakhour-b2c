@@ -9,6 +9,7 @@ import { tileDeltaOf } from "@/lib/api/commerce-console";
 import { rateOf } from "@/lib/commerce-console";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
+import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/lib/api";
 import { notCountingWords, TEST_UNREAD_LINE, isThisTest, isUnreadCode, dryRunNotice, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_PROFILE_LINK_TEXT, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, profilePhoneReasonWords, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
@@ -76,6 +77,13 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
 }
 
 /** "Send a test to my number": asks nothing first (the fee line sits beside it) and shows the result in place. */
+/** The same derivation as the Settings › WhatsApp page, which hands it to VerifiedNumbers: only an owner or admin can register a number (review 2026-12-25). */
+function useCanVerifyNumbers(): boolean {
+  const { orgs, org } = useAuth();
+  const role = orgs.find((o) => o._id === org?._id)?.role || "viewer";
+  return role === "admin" || role === "owner";
+}
+
 export function TestSender({ extras, label = "Send a test to my number", onRetry }: { extras: CartStatusExtras; label?: string; onRetry?: () => void }) {
   const send = useSendCartTest();
   const { formatDateTime } = useLocale();
@@ -83,12 +91,13 @@ export function TestSender({ extras, label = "Send a test to my number", onRetry
   if (extras.test === undefined && extras.profilePhoneMask === undefined && !extras.failed) return null;
   // ★ a 200 whose test is "failed" is not a success; a 5xx or a lost connection with no known code is "outcome unknown", never "nothing was sent" (and never "Nothing was charged")
   const failedAnswer = send.isSuccess && send.data.status === "failed";
-  const err = send.error instanceof ApiError ? testErrorWords(send.error.code, send.error.status) : send.isError ? testErrorWords(undefined) : failedAnswer ? { text: TEST_FAILED_LINE, profileLink: false } : null;
+  const canVerify = useCanVerifyNumbers();
+  const err = send.error instanceof ApiError ? testErrorWords(send.error.code, send.error.status, canVerify) : send.isError ? testErrorWords(undefined) : failedAnswer ? { text: TEST_FAILED_LINE, profileLink: false } : null;
   // ★ once the status holds THIS send's test, the line above (from the status) is the one result: "Sent at ..." here would sit beside "WhatsApp couldn't deliver the last test"
   const statusHasThisSend = send.isSuccess && isThisTest(extras.test, send.data.sentAt);
   // ★ a number that could not be READ is "couldn't check", never "no number" (and never a guessed mask)
   const maskUnread = !!extras.failed?.profilePhoneMask;
-  const noPhone = !maskUnread && extras.profilePhoneMask === null ? profilePhoneReasonWords(extras.profilePhoneReason) : null;
+  const noPhone = !maskUnread && extras.profilePhoneMask === null ? profilePhoneReasonWords(extras.profilePhoneReason, canVerify) : null;
   const mask = maskUnread ? null : extras.profilePhoneMask ?? extras.test?.phoneMask ?? null;
   return (
     <div className="flex flex-col gap-1" data-test-sender>
@@ -124,7 +133,8 @@ export function DryRunCard() {
   const q = useCartDryRun(true);
   const { formatNumber, formatDateTime, formatDate } = useLocale();
   const [all, setAll] = useState(false);
-  const notice = q.data && q.data.checkouts ? dryRunNotice(q.data) : "";
+  const empty = !!q.data?.checkouts && q.data.checkouts.length === 0;
+  const notice = q.data && q.data.checkouts ? dryRunNotice(q.data, empty) : "";
   const noticeEl = notice && q.data && q.data.checkouts ? <p className="text-sm font-medium" role="status" data-dry-run-notice>{notice}{isUnreadCode(q.data.blocker) && <> <button type="button" className="underline" data-dry-run-retry onClick={() => void q.refetch()}>Try again</button></>}</p> : null;
   // ★ an older api has no dry-run route: a 404 / NOT_FOUND is "absent", the card is not drawn (an error nobody could clear is worse than nothing)
   if (q.isError && isAbsentRead(q.error as { status?: number; code?: string; message?: string } | null)) return null;
@@ -141,8 +151,8 @@ export function DryRunCard() {
       ) : q.data.checkouts.length === 0 ? (
         <>
           {noticeEl}
-          {/* ★ an unread store (no connection, or a check that failed) is never "no checkout": that would show it as zero (round 7, 2026-12-25) */}
-          {q.data.blocker === "no_store_connection" || isUnreadCode(q.data.blocker) ? null : <p className="text-sm text-muted-foreground">No checkout was left recently.</p>}
+          {/* ★ a store Peakhour cannot read (no connection) is never "no checkout": that would show it as zero. A failed CHECK of the gate (unknown, plan_unknown) is not that: the checkouts were read (review 2026-12-25) */}
+          {q.data.blocker === "no_store_connection" ? null : <p className="text-sm text-muted-foreground">No checkout was left recently.</p>}
         </>
       ) : (
         <>

@@ -11,7 +11,7 @@ vi.mock("@/lib/api", async () => {
   class ApiError extends Error { constructor(public code: string, message: string, public status: number) { super(message); } }
   return { ApiError, api: { post: vi.fn(async () => { throw new ApiError(post.code, "x", 502); }), get: vi.fn() } };
 });
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, org: { _id: "o" }, business: { _id: "b" } }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }], business: { _id: "b" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ merchantId: "m", store: { merchantId: "m" }, path: (p: string) => p }) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: String, formatDateTime: String, formatDate: String, formatRelativeTime: () => "now" }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));

@@ -7,7 +7,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ApiError } from "@/lib/api";
 
 const send = vi.hoisted(() => ({ value: { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null } as Record<string, unknown> }));
+const auth = vi.hoisted(() => ({ role: "owner" }));
 const dry = vi.hoisted(() => ({ value: { isPending: true } as Record<string, unknown> }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, orgs: [{ _id: "o", role: auth.role }] }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: { name: "Table Story", currency: "INR" } }) }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useSaveWaSettings: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
@@ -16,6 +18,7 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
   useWaOverview: () => ({}),
   useSendCartTest: () => send.value,
   useCartDryRun: () => dry.value,
+  recheckDryRun: vi.fn(),
 }));
 vi.mock("@/hooks/use-locale", () => ({
   useLocale: () => ({ formatNumber: (n: number) => String(n), formatDateTime: (d: string | Date) => String(d), formatDate: (d: string) => `D(${d})`, formatRelativeTime: () => "now" }),
@@ -90,12 +93,15 @@ describe("DryRunCard with the new api", () => {
     expect(out).toContain("Peakhour can't read this store's checkouts. Reconnect Shopify.");
     expect(out).not.toContain("No checkout was left recently");
   });
-  it("could not check (unknown, plan_unknown) has a Try again button and no 'no checkout' line", () => {
+  it("could not check on an EMPTY list: the checkouts WERE read, so 'No checkout was left recently' shows, and the notice has no 'these rows'", () => {
     for (const blocker of ["unknown", "plan_unknown"]) {
       const out = draw({ checkouts: [], blocker });
       expect(out, blocker).toMatch(/<button[^>]*data-dry-run-retry[^>]*>Try again<\/button>/);
-      expect(out, blocker).not.toContain("No checkout was left recently");
+      expect(out, blocker).toContain("We could not check whether reminders can go.");
+      expect(out, blocker).not.toContain("these rows");
+      expect(out, blocker).toContain("No checkout was left recently");
     }
+    expect(draw({ checkouts: [], blocker: "no_store_connection" })).not.toContain("No checkout was left recently");
   });
 });
 
@@ -122,6 +128,20 @@ describe("TestSender", () => {
     expect(out).toContain("This number has asked Peakhour to stop sending messages, so the test can't go to it.");
     expect(out).not.toContain("Nothing was sent");
     expect(out).not.toContain("settings/whatsapp");
+  });
+  it("a viewer or editor with no number is told to ask an owner or admin, with no link (the send error and the page line)", () => {
+    auth.role = "editor";
+    try {
+      const err = drawSend({ isError: true, error: new ApiError("NO_PROFILE_PHONE", "x", 409) });
+      expect(err).toContain("Ask an owner or admin to add your number in Settings › WhatsApp.");
+      expect(err).not.toContain("settings/whatsapp");
+      const page = drawSend({}, { test: null, profilePhoneMask: null, profilePhoneReason: "PROFILE_PHONE_NO_COUNTRY" } as never);
+      expect(page).toContain("Ask an owner or admin to add your number in Settings › WhatsApp.");
+      expect(page).not.toContain("settings/whatsapp");
+      expect(drawSend({}, { test: null, profilePhoneMask: null, profilePhoneReason: "PHONE_OPTED_OUT" } as never)).toContain("asked Peakhour to stop");
+    } finally { auth.role = "owner"; }
+    auth.role = "admin";
+    try { expect(drawSend({ isError: true, error: new ApiError("NO_PROFILE_PHONE", "x", 409) })).toContain("settings/whatsapp"); } finally { auth.role = "owner"; }
   });
   it("profilePhoneReason absent, null or unknown keeps today's page, and an unread number says so", () => {
     const base = drawSend({}, { test: null, profilePhoneMask: null } as never);

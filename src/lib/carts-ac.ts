@@ -193,14 +193,15 @@ export const TEST_PROFILE_HREF = WHATSAPP_SETTINGS_HREF;
 export const TEST_PROFILE_LINK_TEXT = "Verify your number in Settings › WhatsApp";
 
 /** ★ The page says why there is no phone before anyone presses anything (coordinator 2026-12-25): the contract's words for the code, without "Nothing was sent." Absent or an unknown code: null, today's page. The Settings link is for the first two only (an opted-out number is not fixed there). */
-export function profilePhoneReasonWords(code: string | null | undefined): { text: string; profileLink: boolean } | null {
+export function profilePhoneReasonWords(code: string | null | undefined, canVerify = true): { text: string; profileLink: boolean } | null {
   if (code !== "NO_PROFILE_PHONE" && code !== "PROFILE_PHONE_NO_COUNTRY" && code !== "PHONE_OPTED_OUT") return null;
-  const w = testErrorWords(code);
+  const w = testErrorWords(code, undefined, canVerify);
   return { text: w.text.replace(/ Nothing was sent\.$/, ""), profileLink: w.profileLink };
 }
 
 /** What a failed test says, from the api's code. NO_PROFILE_PHONE is the one with a link (to the profile settings page). */
-export function testErrorWords(code: string | undefined, status?: number): { text: string; profileLink: boolean } {
+export const ASK_ADMIN_LINE = "Ask an owner or admin to add your number in Settings › WhatsApp.";
+export function testErrorWords(code: string | undefined, status?: number, canVerify = true): { text: string; profileLink: boolean } {
   switch (code) {
     case "OWNER_ONLY":
       return { text: "Only the store owner can send a test.", profileLink: false };
@@ -209,9 +210,12 @@ export function testErrorWords(code: string | undefined, status?: number): { tex
     // ★ Round 10 (CONTRACT, AC-TEST 2026-12-25): the test-send codes (twelve since 2026-12-25: NO_PLAN, STORE_DETAILS_MISSING, SEND_REJECTED, PHONE_OPTED_OUT; PROFILE_PHONE_COUNTRY_UNKNOWN is retired and never sent), the words as given. The 503 ones are a retry, never "not ready". SEND_FAILED is the api's own wording now.
     case "RATE_LIMITED":
       return { text: "You've sent 5 tests in the last day, which is the limit. Try again tomorrow. Nothing was sent.", profileLink: false };
+    // ★ Review 2026-12-25: only owners and admins can register a number (VerifiedNumbers), so anyone else is told to ask, with no link
     case "NO_PROFILE_PHONE":
+      if (!canVerify) return { text: ASK_ADMIN_LINE, profileLink: false };
       return { text: "There is no verified phone number for you, so there is nowhere to send the test. Add and verify your number in the Peakhour Console, under Settings › WhatsApp. Nothing was sent.", profileLink: true };
     case "PROFILE_PHONE_NO_COUNTRY":
+      if (!canVerify) return { text: ASK_ADMIN_LINE, profileLink: false };
       return { text: "Your number has no country code. Verify it with + and the country code in the Peakhour Console, under Settings › WhatsApp. Nothing was sent.", profileLink: true };
     case "NOT_READY":
       return { text: "The cart reminder can't be sent yet: WhatsApp isn't connected or the message isn't approved. Nothing was sent.", profileLink: false };
@@ -289,7 +293,8 @@ export function notCountingWords(n: Funnel["notCounting"]): string {
   if (n === "off") return COUNTS_START_LINE;
   if (n === "stopped") return "Not counting: sending is stopped, so new checkouts are not being counted.";
   if (n === "no_store_connection") return NO_STORE_CONNECTION_LINE;
-  if (BLOCKER_UNREAD.has(n)) return "Not counting: we could not check.";
+  // ★ a check that failed is not "Not counting": it is unknown whether counting is on (review 2026-12-25)
+  if (BLOCKER_UNREAD.has(n)) return "We could not check whether checkouts are being counted.";
   const w: Record<string, string> = { no_template: "The reminder message is not approved yet.", template_not_approved: "The reminder message is not approved yet.", no_whatsapp: "WhatsApp is not connected.", no_store_name: "Add your business name.", no_plan: "There is no active plan." };
   return `Not counting: ${w[n] ?? "something is stopping reminders."}`;
 }
@@ -297,10 +302,11 @@ export function notCountingWords(n: Funnel["notCounting"]): string {
 /** ★ A "could not check" code: its line has a Try again button beside it (round 6). */
 export const isUnreadCode = (c: string | null | undefined): boolean => !!c && BLOCKER_UNREAD.has(c);
 /** ★ Never breaks on a code it does not know: it gets the plain line, and the rows still read "Would". */
-export function dryRunBlockerWords(b: DryRunBlocker | undefined): string {
+export function dryRunBlockerWords(b: DryRunBlocker | undefined, empty = false): string {
   if (!b) return "";
   if (b === "no_store_connection") return NO_STORE_CONNECTION_LINE;
-  if (BLOCKER_UNREAD.has(b)) return "We could not check whether reminders can go, so these rows are what would happen.";
+  // ★ on an EMPTY list there are no rows, and the checkouts WERE read (review 2026-12-25)
+  if (BLOCKER_UNREAD.has(b)) return empty ? "We could not check whether reminders can go." : "We could not check whether reminders can go, so these rows are what would happen.";
   const why = BLOCKER_REASON[b];
   return why ? `Reminders can't go yet: ${why}, so nothing will be sent.` : "Something is stopping reminders, so nothing will be sent.";
 }
@@ -319,10 +325,10 @@ export function laterWords(fromIso: string, toIso: string): string {
 
 /** `fmtDate` is the business-zone date ("2 Dec"); `leftAt` dates the "ordered N minutes later" line (coordinator 2026-12-23: `at` = completedAt for ordered, when the STOP was recorded for opted_out). */
 const STOPPED_LINE = "Sending is stopped (the emergency stop is on), so nothing will be sent.";
-export function dryRunNotice(r: { remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker | null }): string {
+export function dryRunNotice(r: { remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker | null }, empty = false): string {
   // ★ Review 2026-12-25: a stop AND a store that could not be read are two facts: the stop first, then why the list is missing (the Try again button follows the could-not-check sentence).
-  if (r.stopped) return r.blocker === "no_store_connection" || isUnreadCode(r.blocker) ? `${STOPPED_LINE} ${dryRunBlockerWords(r.blocker ?? undefined)}` : STOPPED_LINE;
-  if (r.blocker) return dryRunBlockerWords(r.blocker);
+  if (r.stopped) return r.blocker === "no_store_connection" || isUnreadCode(r.blocker) ? `${STOPPED_LINE} ${dryRunBlockerWords(r.blocker ?? undefined, empty)}` : STOPPED_LINE;
+  if (r.blocker) return dryRunBlockerWords(r.blocker, empty);
   if (r.remindersOn === false) return "Reminders are off, so nothing will be sent.";
   return "";
 }

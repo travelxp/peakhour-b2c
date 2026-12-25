@@ -124,18 +124,21 @@ export function invalidateWa(qc: QueryClient) {
 }
 
 /**
- * ★ Review 2026-12-25: the card shows `remindersOn`, so switching reminders on or off changes it, and so do the hours and the message limit (each can change a verdict). The delay, the second reminder, broadcasts and the cart button cannot.
+ * ★ Review 2026-12-25: any cart reminder change (on or off, the hours, the delay, the second reminder: `dueStep` reads them all) or message limit change can alter a verdict, so each refetches the dry run. Only broadcasts and the cart button cannot.
  */
 export function changesDryRun(patch: WaSettingsPatch): boolean {
-  const c = patch.cartRecovery;
-  if (c && ("enabled" in c || "sendWindow" in c)) return true;
-  return !!patch.frequencyCap && Object.keys(patch.frequencyCap).length > 0;
+  return !!patch.cartRecovery || !!patch.frequencyCap;
+}
+
+/** "Check again" on Set up reads the dry run again too (every blocker and the stop show there), while its card is on screen. */
+export function recheckDryRun(qc: QueryClient) {
+  return qc.invalidateQueries({ queryKey: [WA_KEY, "cart-dry-run"], refetchType: "active" });
 }
 
 /** After a settings save: the status and funnel refetch; the dry run only when the change can alter it, and only while its card is on screen (`refetchType: "active"`). */
 export function invalidateAfterSave(qc: QueryClient, patch: WaSettingsPatch) {
   void invalidateWa(qc);
-  if (changesDryRun(patch)) void qc.invalidateQueries({ queryKey: [WA_KEY, "cart-dry-run"], refetchType: "active" });
+  if (changesDryRun(patch)) void recheckDryRun(qc);
 }
 
 export function useSaveWaSettings() {

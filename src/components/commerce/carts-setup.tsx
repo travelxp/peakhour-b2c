@@ -12,7 +12,8 @@ import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { DryRunCard, LastTestUnread, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
 import { CartMessagePreview } from "@/components/commerce/carts-list";
-import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
+import { useQueryClient } from "@tanstack/react-query";
+import { recheckDryRun, useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
 import type { WaOverview } from "@/lib/wa-marketing";
@@ -34,10 +35,12 @@ export function CartsSetupPage() {
 
 function SetupBody() {
   const q = useWaOverview();
+  const qc = useQueryClient();
   if (q.isPending) return <LoadingState shape="list" label="Checking your setup" />;
   if (q.isError || !q.data) return <ErrorState what="your setup" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   if (!q.data.supported) return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
-  return <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={() => void q.refetch()} rechecking={q.isFetching} />;
+  // ★ Check again reads the dry run too: every blocker and the stop show in its card (review 2026-12-25)
+  return <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={() => { void q.refetch(); void recheckDryRun(qc); }} rechecking={q.isFetching} />;
 }
 
 const PATH = ["Shopify admin", "Settings", "Checkout", "Marketing opt-in", "WhatsApp", "Checkout only", "Save"];

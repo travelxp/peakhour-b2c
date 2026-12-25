@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { whatsappTabFromParam, WHATSAPP_SETTINGS_HREF, WHATSAPP_SETTINGS_TAB, WHATSAPP_TAB_PARAM } from "@/lib/control-plane";
-import { TEST_PROFILE_HREF, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_STATUS_WORDS, dryRunWords, dryRunNotice, dryRunBlockerWords, isUnreadCode, type DryRun, type DryVerdict } from "@/lib/carts-ac";
+import { TEST_PROFILE_HREF, testErrorWords, profilePhoneReasonWords, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_STATUS_WORDS, dryRunWords, dryRunNotice, dryRunBlockerWords, isUnreadCode, type DryRun, type DryVerdict } from "@/lib/carts-ac";
 
 const fmt = (iso: string) => `T(${iso})`;
 // every verdict the api can send (peakhour-api-ac-test cart-dry-run.ts DryRunVerdict) plus the client-only "off"
@@ -117,5 +117,32 @@ describe("review round 1 on #1156 (2026-12-25)", () => {
       expect(n).toContain(dryRunBlockerWords(blocker));
     }
     expect(dryRunNotice({ stopped: true, blocker: "no_plan" })).not.toMatch(/no active plan/);
+  });
+});
+
+describe("review round 2 on #1156 (2026-12-25)", () => {
+  it("unknown and plan_unknown: could not check whether checkouts are being counted, never Not counting", () => {
+    for (const c of ["unknown", "plan_unknown"] as const) {
+      expect(notCountingWords(c)).toBe("We could not check whether checkouts are being counted.");
+    }
+    expect(notCountingWords("no_plan")).toMatch(/^Not counting:/);
+  });
+  it("an empty list: could not check says it without 'these rows'; with rows it keeps them", () => {
+    for (const b of ["unknown", "plan_unknown"] as const) {
+      expect(dryRunBlockerWords(b, true)).toBe("We could not check whether reminders can go.");
+      expect(dryRunBlockerWords(b)).toMatch(/these rows/);
+      expect(dryRunNotice({ blocker: b }, true)).toBe("We could not check whether reminders can go.");
+    }
+  });
+  it("only an owner or admin can register a number: anyone else is told to ask, with no link", () => {
+    for (const code of ["NO_PROFILE_PHONE", "PROFILE_PHONE_NO_COUNTRY"]) {
+      const w = testErrorWords(code, 409, false);
+      expect(w.text).toBe("Ask an owner or admin to add your number in Settings › WhatsApp.");
+      expect(w.profileLink).toBe(false);
+      expect(testErrorWords(code, 409, true).profileLink).toBe(true);
+      expect(testErrorWords(code, 409).profileLink).toBe(true);
+      expect(profilePhoneReasonWords(code, false)).toEqual({ text: "Ask an owner or admin to add your number in Settings › WhatsApp.", profileLink: false });
+    }
+    expect(testErrorWords("PHONE_OPTED_OUT", 409, false)).toEqual(testErrorWords("PHONE_OPTED_OUT", 409, true));
   });
 });
