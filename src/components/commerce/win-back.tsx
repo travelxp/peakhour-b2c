@@ -21,7 +21,7 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { useCartOptions, useSaveWaSettings, useWaFunnel, useWaOverview } from "@/hooks/use-wa-marketing";
 import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, safeZone, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
-import { FunnelCard, FunnelTiles, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
+import { FunnelCard, FunnelTiles, LastTestUnread, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
 import { funnelDays, funnelWindowLine, buttonRowWords, setupBannerSentence, setupRowWords, setupSteps, setupSummary, type CartStatusExtras } from "@/lib/carts-ac";
 
 const DELAYS = [30, 60, 120, 360, 1440];
@@ -80,7 +80,7 @@ export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () 
   // ★ the funnel for the page's window: a failed funnel read is null (said in words, never zeros); until it answers, the status's own funnel (the api's default window, labelled with its own window) stands in
   const funnel = funnelQ.isError ? null : funnelQ.data ? funnelQ.data.recovery.funnel : data.recovery.funnel;
   const extras: CartStatusExtras = { ...data.recovery, funnel };
-  const steps = setupSteps({ ready: data.recovery.ready, shopifyOptIn: extras.shopifyOptIn, test: extras.test });
+  const steps = setupSteps({ ready: data.recovery.ready, shopifyOptIn: extras.shopifyOptIn, test: extras.test, failed: extras.failed });
   const summary = setupSummary(steps);
   const button = extras.cartButton;
   const delays = withCurrent(DELAYS, delay);
@@ -250,7 +250,7 @@ export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () 
             <Link className="underline" href="/dashboard/commerce/carts/button">{buttonRowWords(button).action}</Link>
           </div>
         )}
-        {extras.test && <p className="text-micro text-muted-foreground" data-last-test>Last test: {lastTestWords(extras.test, formatDateTime)}</p>}
+        {extras.failed?.test ? <p className="text-micro text-muted-foreground" data-last-test>Last test: <LastTestUnread onRetry={onRetry} /></p> : extras.test && <p className="text-micro text-muted-foreground" data-last-test>Last test: {lastTestWords(extras.test, formatDateTime)}</p>}
         <div className="flex flex-col gap-1.5">
           <h3 className="text-sm font-semibold">The message</h3>
           <CartMessagePreview />
@@ -263,7 +263,7 @@ export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () 
           <Button onClick={onSave} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</Button>
           <span className="text-micro text-muted-foreground">Turning reminders off asks first and stops messages that are already waiting.</span>
         </div>
-        <TestSender extras={extras} />
+        <TestSender extras={extras} onRetry={onRetry} />
       </section>
       <ConfirmAction
         open={confirmOff}

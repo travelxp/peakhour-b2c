@@ -19,6 +19,8 @@ export interface Funnel {
   valueLeft: Array<{ currency: string; minor: number }>;
   /** The same-length window before (for the tiles' change). Absent or null: no change figure is drawn. */
   prior?: Omit<Funnel, "prior" | "windowDays"> | null;
+  /** Why counting has not started (api#2755): the zeros are then NOT "nobody abandoned a checkout". `"off"` = reminders are off for this store. Absent/null = counting. A code this screen does not know still reads as "not counting". */
+  notCounting?: "stopped" | "off" | DryRunBlocker | null;
 }
 
 /** "no_access": Shopify refuses Peakhour customer data at all (protected-customer-data approval or scope), a wider block than "refused" (coordinator 2026-12-23). */
@@ -75,6 +77,8 @@ export interface CartStatusExtras {
   /** The connected WhatsApp number as it is shown, or null. */
   whatsappNumber?: string | null;
   cartButton?: CartButtonStatus;
+  /** ★ A part that could not be READ is named here (null AND named, never "none"). `test: null` without `failed.test` is "no test yet"; `profilePhoneMask: null` without `failed.profilePhoneMask` is "no phone on your profile". */
+  failed?: { test?: { reason: "unavailable" }; profilePhoneMask?: { reason: "unavailable" } };
 }
 
 // -- the funnel ("Where your N checkouts went") -------------------------------------------------------------------------------------
@@ -119,7 +123,7 @@ export interface SetupStep {
   state: StepState;
 }
 
-type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"]; test?: CartStatusExtras["test"] };
+type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"]; test?: CartStatusExtras["test"]; failed?: CartStatusExtras["failed"] };
 
 /** Step 3 is done when Shopify's consent has been seen; "Not seen yet" when false; "Could not check" when the read failed. ★ A null read is never "done" and never "not seen". */
 export function consentStepState(o: CartStatusExtras["shopifyOptIn"]): StepState | null {
@@ -138,7 +142,7 @@ export function setupSteps(r: StepInput): SetupStep[] {
   ];
   const consent = consentStepState(r.shopifyOptIn);
   if (consent) steps.push({ key: "consent", title: "Ask shoppers for WhatsApp consent at checkout", state: consent });
-  if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: r.test && r.test.status !== "failed" ? "done" : "todo" });
+  if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: r.failed?.test ? "unknown" : r.test && r.test.status !== "failed" ? "done" : "todo" });
   return steps;
 }
 
@@ -266,6 +270,18 @@ export const BLOCKER_REASON: Record<string, string> = {
 /** ★ CONTRACT round 9: the same sentence on every screen for a store Peakhour cannot read. */
 export const NO_STORE_CONNECTION_LINE = "Peakhour can't read this store's checkouts. Reconnect Shopify.";
 const BLOCKER_UNREAD = new Set(["unknown", "plan_unknown"]);
+export const COUNTS_START_LINE = "Counts start when reminders are on.";
+/** The funnel's `notCounting`: why counting has not started, so a funnel of zeros is not read as "nobody abandoned a checkout". "" when counting. */
+export function notCountingWords(n: Funnel["notCounting"]): string {
+  if (!n) return "";
+  if (n === "off") return COUNTS_START_LINE;
+  if (n === "stopped") return "Not counting: sending is stopped, so new checkouts are not being counted.";
+  if (n === "no_store_connection") return NO_STORE_CONNECTION_LINE;
+  if (BLOCKER_UNREAD.has(n)) return "Not counting: we could not check.";
+  const w: Record<string, string> = { no_template: "The reminder message is not approved yet.", template_not_approved: "The reminder message is not approved yet.", no_whatsapp: "WhatsApp is not connected.", no_store_name: "Add your business name.", no_plan: "There is no active plan." };
+  return `Not counting: ${w[n] ?? "something is stopping reminders."}`;
+}
+
 /** ★ A "could not check" code: its line has a Try again button beside it (round 6). */
 export const isUnreadCode = (c: string | null | undefined): boolean => !!c && BLOCKER_UNREAD.has(c);
 /** ★ Never breaks on a code it does not know: it gets the plain line, and the rows still read "Would". */

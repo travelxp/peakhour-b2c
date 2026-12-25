@@ -68,3 +68,26 @@ describe("dryRunNotice (today's api sends none of the fields: nothing is shown)"
     expect(dryRunBlockerWords("a_newer_code")).toMatch(/Something is stopping reminders/);
   });
 });
+
+import { notCountingWords, setupSteps, COUNTS_START_LINE, type Funnel } from "@/lib/carts-ac";
+describe("notCountingWords: every code of the union", () => {
+  const ALL = ["stopped", "off", "no_template", "no_whatsapp", "unknown", "template_not_approved", "no_store_name", "no_store_connection", "no_plan", "plan_unknown"] as NonNullable<Funnel["notCounting"]>[];
+  it("null and absent (today's api) say nothing; every code has its own words", () => {
+    expect(notCountingWords(null)).toBe("");
+    expect(notCountingWords(undefined)).toBe("");
+    for (const c of ALL) {
+      expect(notCountingWords(c), c).not.toBe("");
+      if (c !== "unknown" && c !== "plan_unknown") expect(notCountingWords(c), c).not.toMatch(/something is stopping/);
+    }
+    expect(notCountingWords("off")).toBe(COUNTS_START_LINE);
+    expect(notCountingWords("no_store_connection")).toBe("Peakhour can't read this store's checkouts. Reconnect Shopify.");
+    expect(notCountingWords("a_newer_code")).toMatch(/something is stopping/);
+  });
+});
+describe("failed.test in the setup steps", () => {
+  it("makes the test step 'unknown', never todo or done; today's api is unchanged", () => {
+    const base = { ready: "ready", test: null };
+    expect(setupSteps({ ...base, failed: { test: { reason: "unavailable" } } }).find((x) => x.key === "test")?.state).toBe("unknown");
+    expect(setupSteps(base).find((x) => x.key === "test")?.state).toBe("todo");
+  });
+});

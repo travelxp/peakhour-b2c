@@ -10,7 +10,7 @@ import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
-import { DryRunCard, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
+import { DryRunCard, LastTestUnread, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
 import { CartMessagePreview } from "@/components/commerce/carts-list";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
@@ -44,7 +44,7 @@ const PATH = ["Shopify admin", "Settings", "Checkout", "Marketing opt-in", "What
 
 export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: WaOverview; checkedAt?: number; onRecheck: () => void; rechecking?: boolean }) {
   const r = data.recovery;
-  const steps = setupSteps({ ready: r.ready, shopifyOptIn: r.shopifyOptIn, test: r.test });
+  const steps = setupSteps({ ready: r.ready, shopifyOptIn: r.shopifyOptIn, test: r.test, failed: r.failed });
   const sum = setupSummary(steps);
   const links = shopifyLinks(r.shopHandle);
   const { formatDateTime, formatRelativeTime } = useLocale();
@@ -103,9 +103,9 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
               n={stepNumber(steps, "test") ?? 4}
               state={stateOf("test")}
               title="Send yourself a test"
-              body={r.test ? lastTestWords(r.test, formatDateTime) : "Sends the reminder to the number in your own profile, so a test can never message a shopper."}
+              body={r.failed?.test ? <LastTestUnread onRetry={onRecheck} /> : r.test ? lastTestWords(r.test, formatDateTime) : "Sends the reminder to the number in your own profile, so a test can never message a shopper."}
             >
-              <div className="mt-2"><TestSender extras={r} label={r.test ? "Send again" : "Send a test to my number"} /></div>
+              <div className="mt-2"><TestSender extras={r} onRetry={onRecheck} label={r.test && !r.failed?.test ? "Send again" : "Send a test to my number"} /></div>
             </Row>
           )}
         </ol>
@@ -130,7 +130,7 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
   );
 }
 
-function Row({ n, state, title, body, right, children }: { n: number; state: SetupStep["state"] | undefined; title: string; body: string; right?: React.ReactNode; children?: React.ReactNode }) {
+function Row({ n, state, title, body, right, children }: { n: number; state: SetupStep["state"] | undefined; title: string; body: React.ReactNode; right?: React.ReactNode; children?: React.ReactNode }) {
   const done = state === "done";
   return (
     <li className="grid grid-cols-[28px_minmax(0,1fr)_auto] gap-x-3 border-t py-3.5 first:border-t-0 max-sm:grid-cols-[28px_minmax(0,1fr)]" data-step={n} data-state={state}>

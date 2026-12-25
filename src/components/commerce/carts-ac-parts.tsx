@@ -10,7 +10,7 @@ import { rateOf } from "@/lib/commerce-console";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
-import { isThisTest, isUnreadCode, dryRunNotice, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_PROFILE_LINK_TEXT, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { notCountingWords, TEST_UNREAD_LINE, isThisTest, isUnreadCode, dryRunNotice, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_PROFILE_LINK_TEXT, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -27,22 +27,25 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
   const f = extras.funnel;
   const days = f ? funnelWindowOf(f) : undefined;
   const noConsent = f?.excluded?.not_opted_in ?? 0;
+  const notCounting = notCountingWords(f?.notCounting);
+  const retryBtn = isUnreadCode(f?.notCounting) ? <> <button type="button" className="underline" data-not-counting-retry onClick={onRetry}>Try again</button></> : null;
   const savedLine = buttonSavedLine(extras.cartButton);
   const left = (f?.valueLeft ?? []).map((v) => moneyMinor(v.minor, v.currency, formatNumber)).join(" + ");
   return (
     <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" data-funnel={view.kind}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-[0.9375rem] font-semibold">{view.kind === "rows" ? `Where your ${formatNumber(view.total)} checkouts went` : "Where your checkouts went"}</h2>
-        {view.kind === "rows" && days ? <span className="text-micro text-muted-foreground">last {days} days · one reason per checkout</span> : null}
+        <h2 className="font-display text-[0.9375rem] font-semibold">{view.kind === "rows" && !(notCounting && view.total === 0) ? `Where your ${formatNumber(view.total)} checkouts went` : "Where your checkouts went"}</h2>
+        {view.kind === "rows" && days && !(notCounting && view.total === 0) ? <span className="text-micro text-muted-foreground">last {days} days · one reason per checkout</span> : null}
       </div>
       {view.kind === "unread" ? (
         <ErrorState what="where your checkouts went" reason="Nothing was changed." onRetry={onRetry} />
       ) : view.kind === "off" ? (
         <p className="text-sm text-muted-foreground" data-funnel-off>Counts start when reminders are on.</p>
       ) : view.rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No checkout was left in the last {days} days.</p>
+        notCounting ? <p className="text-sm text-muted-foreground" data-not-counting>{notCounting}{retryBtn}</p> : <p className="text-sm text-muted-foreground">No checkout was left in the last {days} days.</p>
       ) : (
         <>
+          {notCounting && <p className="text-sm font-medium" data-not-counting>{notCounting}{retryBtn}</p>}
           <ul className="flex flex-col gap-1.5" aria-label="Checkouts by what happened to them">
             {view.rows.map((r) => (
               <li key={r.key} className="grid grid-cols-[8.5rem_minmax(0,1fr)_auto] items-center gap-2 text-sm sm:grid-cols-[13.75rem_minmax(0,1fr)_auto]">
@@ -73,23 +76,26 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
 }
 
 /** "Send a test to my number": asks nothing first (the fee line sits beside it) and shows the result in place. */
-export function TestSender({ extras, label = "Send a test to my number" }: { extras: CartStatusExtras; label?: string }) {
+export function TestSender({ extras, label = "Send a test to my number", onRetry }: { extras: CartStatusExtras; label?: string; onRetry?: () => void }) {
   const send = useSendCartTest();
   const { formatDateTime } = useLocale();
   // absent = an older api with no test route: no button
-  if (extras.test === undefined && extras.profilePhoneMask === undefined) return null;
+  if (extras.test === undefined && extras.profilePhoneMask === undefined && !extras.failed) return null;
   // ★ a 200 whose test is "failed" is not a success; a 5xx or a lost connection with no known code is "outcome unknown", never "nothing was sent" (and never "Nothing was charged")
   const failedAnswer = send.isSuccess && send.data.status === "failed";
   const err = send.error instanceof ApiError ? testErrorWords(send.error.code, send.error.status) : send.isError ? testErrorWords(undefined) : failedAnswer ? { text: TEST_FAILED_LINE, profileLink: false } : null;
   // ★ once the status holds THIS send's test, the line above (from the status) is the one result: "Sent at ..." here would sit beside "may not have arrived"
   const statusHasThisSend = send.isSuccess && isThisTest(extras.test, send.data.sentAt);
-  const mask = extras.profilePhoneMask ?? extras.test?.phoneMask ?? null;
+  // ★ a number that could not be READ is "couldn't check", never "no number" (and never a guessed mask)
+  const maskUnread = !!extras.failed?.profilePhoneMask;
+  const mask = maskUnread ? null : extras.profilePhoneMask ?? extras.test?.phoneMask ?? null;
   return (
     <div className="flex flex-col gap-1" data-test-sender>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : label}</Button>
         <span className="text-micro text-muted-foreground">{testFeeLine()}</span>
       </div>
+      {maskUnread && <p className="text-sm text-muted-foreground" data-mask-unread>We couldn&apos;t check your number just now. {onRetry && <button type="button" className="underline" onClick={onRetry}>Try again</button>}</p>}
       {send.isSuccess && !failedAnswer && !statusHasThisSend && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
       {err && (
         <p role="alert" className="text-sm text-destructive">
@@ -101,6 +107,11 @@ export function TestSender({ extras, label = "Send a test to my number" }: { ext
 }
 
 /** The last test, as the status holds it: "Sent at 3:42 pm to +91 ••••• •2345. Delivered and read." */
+/** The last test when the status could not read it: said so, with Try again beside it where the page has a retry. Never "no test yet". */
+export function LastTestUnread({ onRetry }: { onRetry?: () => void }) {
+  return <>{TEST_UNREAD_LINE} {onRetry && <button type="button" className="underline" onClick={onRetry}>Try again</button>}</>;
+}
+
 export function lastTestWords(t: NonNullable<CartStatusExtras["test"]>, formatDateTime: (iso: string) => string): string {
   if (t.status === "failed") return `Tried at ${formatDateTime(t.lastAt)} to ${t.phoneMask}. ${TEST_MAYBE_LINE}`;
   return `Sent at ${formatDateTime(t.lastAt)} to ${t.phoneMask}. ${TEST_STATUS_WORDS[t.status]}.`;
@@ -204,6 +215,17 @@ export function FunnelTiles({ funnel, remindersOn, compare, formatNumber }: { fu
         <Tile label="Checkouts left" na="Could not be read" source="every abandoned checkout Shopify reports" />
         <Tile label="Could get a reminder" na="Could not be read" source="had a phone and WhatsApp consent" />
         <Tile label="Orders after a reminder" na="Could not be read" source="checkout completed after a reminder" />
+      </>
+    );
+  }
+  // ★ a funnel that is not counting (stopped, WhatsApp or the template missing, no plan, no store connection) is not "nobody abandoned a checkout": the zeros are not drawn as figures
+  if (funnel.notCounting && funnel.abandoned === 0) {
+    const na = funnel.notCounting === "off" ? "Counts start when reminders are on" : notCountingWords(funnel.notCounting).replace(/^Not counting: /, "Not counting yet: ");
+    return (
+      <>
+        <Tile label="Checkouts left" na={na} />
+        <Tile label="Could get a reminder" na={na} />
+        <Tile label="Orders after a reminder" na={na} />
       </>
     );
   }

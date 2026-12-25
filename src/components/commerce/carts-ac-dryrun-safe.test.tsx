@@ -8,7 +8,12 @@ import { ApiError } from "@/lib/api";
 
 const send = vi.hoisted(() => ({ value: { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null } as Record<string, unknown> }));
 const dry = vi.hoisted(() => ({ value: { isPending: true } as Record<string, unknown> }));
+vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: { name: "Table Story", currency: "INR" } }) }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
+  useSaveWaSettings: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+  useCartPreview: () => ({ isPending: true }),
+  useCartOptions: () => ({ isPending: true }),
+  useWaOverview: () => ({}),
   useSendCartTest: () => send.value,
   useCartDryRun: () => dry.value,
 }));
@@ -16,7 +21,8 @@ vi.mock("@/hooks/use-locale", () => ({
   useLocale: () => ({ formatNumber: (n: number) => String(n), formatDateTime: (d: string | Date) => String(d), formatDate: (d: string) => `D(${d})`, formatRelativeTime: () => "now" }),
 }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
-const { DryRunCard, TestSender } = await import("./carts-ac-parts");
+const { DryRunCard, TestSender, FunnelCard, FunnelTiles } = await import("./carts-ac-parts");
+const { SetupView } = await import("./carts-setup");
 
 const clean = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 const row = (over: Record<string, unknown> = {}) => ({ leftAt: "2026-12-24T09:00:00Z", totalMinor: 1000, currency: "INR", phoneMask: "•••1", verdict: "remind_at", at: "2026-12-24T11:00:00Z", firstTime: false, ...over });
@@ -109,5 +115,67 @@ describe("TestSender", () => {
   });
   it("a confirmed send shows Sent at (today's api: the status has no test of this send yet)", () => {
     expect(drawSend({ isSuccess: true, data: { sentAt: "2026-12-24T10:00:00Z", status: "sent" } })).toContain("Sent at");
+  });
+});
+
+const zero = { windowDays: 30, abandoned: 0, reminded: 0, orderedAfterReminder: 0, orderedWithoutReminder: 0, excluded: {}, valueLeft: [] };
+const CODES = ["stopped", "off", "no_template", "no_whatsapp", "unknown", "template_not_approved", "no_store_name", "no_store_connection", "no_plan", "plan_unknown"] as const;
+
+describe("funnel.notCounting (every code), against today's api (absent) and the new one", () => {
+  it("today's api (no notCounting): a funnel of zeros says no checkout was left", () => {
+    const out = clean(renderToStaticMarkup(<FunnelCard extras={{ funnel: zero }} remindersOn onRetry={() => {}} />));
+    expect(out).toContain("No checkout was left in the last 30 days");
+    expect(out).not.toContain("data-not-counting");
+  });
+  for (const c of CODES) {
+    it(`${c}: a line says why, never a figure of zero and never 'no checkout'`, () => {
+      const card = clean(renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...zero, notCounting: c } }} remindersOn onRetry={() => {}} />));
+      expect(card).toContain("data-not-counting");
+      expect(card).not.toMatch(/Where your 0/);
+      expect(card).not.toContain("No checkout was left");
+      expect(card).not.toContain("last 30 days");
+      const tiles = clean(renderToStaticMarkup(<FunnelTiles funnel={{ ...zero, notCounting: c }} remindersOn compare={false} formatNumber={String} />));
+      expect(tiles, c).not.toMatch(/>0</);
+    });
+  }
+  it("no_store_connection is the shared sentence; unknown and plan_unknown have a Try again button; a known reason has none", () => {
+    expect(clean(renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...zero, notCounting: "no_store_connection" } }} remindersOn onRetry={() => {}} />))).toContain("Peakhour can't read this store's checkouts. Reconnect Shopify.");
+    for (const c of ["unknown", "plan_unknown"] as const) expect(renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...zero, notCounting: c } }} remindersOn onRetry={() => {}} />)).toMatch(/data-not-counting-retry[^>]*>Try again<\/button>/);
+    expect(renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...zero, notCounting: "no_plan" } }} remindersOn onRetry={() => {}} />)).not.toContain("data-not-counting-retry");
+  });
+  it("rows already counted stay beside the line, and a real total keeps its heading", () => {
+    const out = clean(renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...zero, abandoned: 10, reminded: 4, notCounting: "stopped" } }} remindersOn onRetry={() => {}} />));
+    expect(out).toContain("Where your 10 checkouts went");
+    expect(out).toContain("data-not-counting");
+  });
+});
+
+describe("failed.test and failed.profilePhoneMask (couldn't check, never 'none yet' or 'no phone')", () => {
+  const data = (extras: object) => ({ supported: true, stopped: false, settings: { cartRecovery: { enabled: true, delayMinutes: 60, secondReminder: true }, broadcasts: { enabled: false }, frequencyCap: { max: 1, perDays: 3 } }, recovery: { ready: "ready", counts: { watching: 0, reminded: 0, recovered: 0 }, recoveredRevenue: [], windowDays: 28, ...extras }, ratesAsOf: "2026-12-23", currency: "INR" }) as never;
+  it("today's api (no failed): test null is 'no test yet'", () => {
+    const out = clean(renderToStaticMarkup(<SetupView data={data({ test: null, profilePhoneMask: "•••1" })} onRecheck={() => {}} />));
+    expect(out).toContain("Sends the reminder to the number in your own profile");
+    expect(out).not.toContain("couldn't check just now");
+  });
+  it("failed.test says couldn't check with Try again, and the step is 'could not check'", () => {
+    const out = clean(renderToStaticMarkup(<SetupView data={data({ test: null, failed: { test: { reason: "unavailable" } }, profilePhoneMask: "•••1" })} onRecheck={() => {}} />));
+    expect(out).toContain("We couldn't check just now.");
+    expect(out).toContain("Try again");
+    expect(out).not.toContain("Sends the reminder to the number in your own profile");
+    expect(out).toMatch(/data-state="unknown"/);
+  });
+  it("a send while the number could not be read confirms the time without naming an old number", () => {
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: true, data: { sentAt: "2026-12-24T10:00:00Z", status: "sent" }, error: null };
+    const out = clean(renderToStaticMarkup(<TestSender extras={{ test: { lastAt: "2026-12-01T10:00:00Z", status: "delivered", phoneMask: "•••1" }, profilePhoneMask: null, failed: { profilePhoneMask: { reason: "unavailable" } } }} />));
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null };
+    expect(out).toContain("Sent at 2026-12-24T10:00:00Z.");
+    expect(out).not.toContain("•••1");
+  });
+  it("failed.profilePhoneMask says couldn't check your number, shows no mask, never 'no number'", () => {
+    const out = clean(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: null, failed: { profilePhoneMask: { reason: "unavailable" } } }} onRetry={() => {}} />));
+    expect(out).toContain("We couldn't check your number just now.");
+    expect(out).toContain("Try again");
+    expect(out).not.toMatch(/no number|no phone/i);
+    expect(clean(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: null }} />))).not.toContain("couldn't check your number");
   });
 });
