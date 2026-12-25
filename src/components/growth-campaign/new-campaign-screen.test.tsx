@@ -346,14 +346,14 @@ describe("a split that no longer fits the plan", () => {
 
 describe("when the business has no time zone", () => {
   it("says so specifically, and the standard draft keeps the tapped suggestion's products and end date", async () => {
-    h.suggestions = { data: { suggestions: [{ ...SUGGESTIONS[0]!, productIds: ["a".repeat(24)], endDate: "2026-12-24" }], gaps: [] }, isError: false };
+    h.suggestions = { data: { suggestions: [{ ...SUGGESTIONS[0]!, productIds: ["a".repeat(24)], endDate: "2099-12-24" }], gaps: [] }, isError: false };
     h.fromData.mockRejectedValue(new ApiError("TIME_ZONE_MISSING", "Set its time zone", 422));
     await mount();
     await act(async () => { buttonWith("Christmas is in 18 days").click(); });
     await act(async () => { buttonWith("Draft the plan").click(); });
     expect(readDraftBasis("saved-1")?.split).toBe(TIME_ZONE_DRAFT_LINE);
     expect(TIME_ZONE_DRAFT_LINE).toContain("time zone");
-    expect(h.created[0]).toMatchObject({ productIds: ["a".repeat(24)], endDate: "2026-12-24" });
+    expect(h.created[0]).toMatchObject({ productIds: ["a".repeat(24)], endDate: "2099-12-24" });
   });
 });
 
