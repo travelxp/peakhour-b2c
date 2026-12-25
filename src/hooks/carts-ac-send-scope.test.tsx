@@ -15,8 +15,7 @@ const { useSendCartTest, testWaitKey } = await import("@/hooks/use-wa-marketing"
 let host: HTMLDivElement;
 let root: Root;
 let qc: QueryClient;
-let send: ReturnType<typeof useSendCartTest>;
-function Probe() { send = useSendCartTest(); return null; }
+function Probe() { const m = useSendCartTest(); return <button id="go" onClick={() => m.mutate()}>go</button>; }
 const view = () => <QueryClientProvider client={qc}><Probe /></QueryClientProvider>;
 beforeEach(() => { qc = new QueryClient(); st.merchant = "A"; host = document.createElement("div"); root = createRoot(host); });
 afterEach(() => { act(() => root.unmount()); });
@@ -28,7 +27,7 @@ describe("useSendCartTest keeps the store the send started in", () => {
     const bKey = ["wa-marketing", "overview", "o", "b", "B"];
     qc.setQueryData(aKey, { recovery: {} });
     qc.setQueryData(bKey, { recovery: {} });
-    await act(async () => { send.mutate(); });
+    await act(async () => { host.querySelector<HTMLButtonElement>("#go")!.click(); });
     st.merchant = "B";
     await act(async () => root.render(view())); // the page now renders store B
     await act(async () => { st.release?.({ sentAt: "2026-12-24T10:00:00.000Z", status: "sent" }); await new Promise((r) => setTimeout(r, 30)); });
