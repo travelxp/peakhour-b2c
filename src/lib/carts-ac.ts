@@ -195,7 +195,12 @@ export function shopifyLinks(handle: string | null | undefined): { checkout: str
 
 // -- the test send -------------------------------------------------------------------------------------------------------------------
 
-export const TEST_PROFILE_HREF = "/dashboard/settings";
+/**
+ * ★ Round 6 (2026-12-25): /dashboard/settings is the business's settings, where a person's number cannot be verified. The number a test goes to is verified in Settings › WhatsApp (VerifiedNumbers: the "Peakhour on WhatsApp" handshake, a verified plt_merchant_contacts row),
+ * and the api (build/ac-test, resolveProfilePhone) takes that verified contact FIRST, over any refusal, so it also fixes "no country code" and "country not recognised".
+ */
+export const TEST_PROFILE_HREF = "/dashboard/settings/whatsapp";
+export const TEST_PROFILE_LINK_TEXT = "Verify your number in Settings › WhatsApp";
 
 /** What a failed test says, from the api's code. NO_PROFILE_PHONE is the one with a link (to the profile settings page). */
 export function testErrorWords(code: string | undefined, status?: number): { text: string; profileLink: boolean } {
@@ -268,11 +273,13 @@ export const BLOCKER_REASON: Record<string, string> = {
 /** ★ CONTRACT round 9: the same sentence on every screen for a store Peakhour cannot read. */
 export const NO_STORE_CONNECTION_LINE = "Peakhour can't read this store's checkouts. Reconnect Shopify.";
 const BLOCKER_UNREAD = new Set(["unknown", "plan_unknown"]);
+/** ★ A "could not check" code: its line has a Try again button beside it (round 6). */
+export const isUnreadCode = (c: string | null | undefined): boolean => !!c && BLOCKER_UNREAD.has(c);
 /** ★ Never breaks on a code it does not know: it gets the plain line, and the rows still read "Would". */
 export function dryRunBlockerWords(b: DryRunBlocker | undefined): string {
   if (!b) return "";
   if (b === "no_store_connection") return NO_STORE_CONNECTION_LINE;
-  if (BLOCKER_UNREAD.has(b)) return "We could not check whether reminders can go, so these rows are what would happen. Try again.";
+  if (BLOCKER_UNREAD.has(b)) return "We could not check whether reminders can go, so these rows are what would happen.";
   const why = BLOCKER_REASON[b];
   return why ? `Reminders can't go yet: ${why}, so nothing will be sent.` : "Something is stopping reminders, so nothing will be sent.";
 }
@@ -299,7 +306,7 @@ export function notCountingWords(n: Funnel["notCounting"]): string {
   if (n === "off") return COUNTS_START_LINE;
   if (n === "no_store_connection") return NO_STORE_CONNECTION_LINE;
   if (n === "stopped") return "Not counting: sending is stopped, so new checkouts are not being counted.";
-  if (BLOCKER_UNREAD.has(n)) return "Not counting: we could not check, try again.";
+  if (BLOCKER_UNREAD.has(n)) return "Not counting: we could not check.";
   const w: Record<string, string> = { no_template: "The reminder message is not approved yet.", template_not_approved: "The reminder message is not approved yet.", no_whatsapp: "WhatsApp is not connected.", no_store_name: "Add your business name.", no_plan: "There is no active plan." };
   return `Not counting: ${w[n] ?? "something is stopping reminders."}`;
 }

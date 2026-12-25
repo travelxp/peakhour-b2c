@@ -21,7 +21,7 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { useCartOptions, useSaveWaSettings, useWaFunnel, useWaOverview } from "@/hooks/use-wa-marketing";
 import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, safeZone, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
-import { FunnelCard, FunnelTiles, TestSender, LastTestUnread, lastTestWords } from "@/components/commerce/carts-ac-parts";
+import { FunnelCard, FunnelTiles, StaleBanner, TestSender, LastTestUnread, lastTestWords } from "@/components/commerce/carts-ac-parts";
 import { consentNoteIsNeutral, consentNotes, funnelDays, funnelWindowLine, buttonRowWords, setupBannerSentence, setupRowWords, setupSteps, setupSummary, type CartStatusExtras } from "@/lib/carts-ac";
 
 const DELAYS = [30, 60, 120, 360, 1440];
@@ -50,7 +50,12 @@ function CartsBody() {
   if (!q.data) return <ErrorState what="your cart reminders" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   if (!q.data.supported) return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
   // Not keyed by the stored settings: a remount after a save would reset the form and lose the "Saved." confirmation.
-  return <WinBackView data={q.data} onRetry={() => void q.refetch()} />;
+  return (
+    <>
+      {q.isError && <StaleBanner onRetry={() => void q.refetch()} />}
+      <WinBackView data={q.data} onRetry={() => void q.refetch()} />
+    </>
+  );
 }
 
 export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () => void }) {

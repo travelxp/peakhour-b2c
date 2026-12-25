@@ -28,7 +28,8 @@ function useScope() {
  */
 export function useWaOverview() {
   const { store, enabled, key } = useScope();
-  return useQuery<WaOverview>({ queryKey: [WA_KEY, "overview", ...key], queryFn: () => api.get<WaOverview>(store.path(`${BASE}/overview`)), enabled, retry: false });
+  const qc = useQueryClient();
+  return useQuery<WaOverview>({ queryKey: [WA_KEY, "overview", ...key], queryFn: () => api.get<WaOverview>(store.path(`${BASE}/overview`)), enabled, retry: false, refetchInterval: (q) => testPollInterval(qc, key, q.state.data) });
 }
 
 /** The funnel for the page's window (`days` is 7, 14, 30, 60 or 90; left out, the api answers 30). A window change keeps the last answer on screen (labelled with its own window) while the new one loads. */
@@ -177,33 +178,24 @@ export function useCartDryRun(active: boolean) {
   return useQuery<DryRun>({ queryKey: [WA_KEY, "cart-dry-run", ...key], queryFn: () => api.get<DryRun>(store.path(`${BASE}/carts/dry-run`)), enabled: enabled && active, retry: false, refetchOnWindowFocus: false });
 }
 
-/** AC-TEST: sends the approved cart message to the signed-in person's own phone (the api reads it from their profile; no number is sent from here). Asks nothing first. */
-let stopTestPoll: (() => void) | null = null;
 /**
- * After a confirmed send: read the cart status on a timer until the new test leaves "sent" (Delivered, Read or Failed) or 2 minutes pass. One poll at a time; a newer send replaces it.
- * ★ Quiet and one store (review round 5, 2026-12-24): it reads and writes ONLY `key` (the active store's overview), and writes on success only. A failed background read neither flips the query to an error (the page would show its error state and drop unsaved settings) nor touches another store's cache.
+ * ★ Waiting for a test's delivery status (round 6, 2026-12-25). The module-level timer this replaces could write one business's status under another's key, and an old read over just-saved settings. It is react-query's own polling now:
+ * the overview query's `refetchInterval` asks this function, and it answers 5 s only while a confirmed send is waiting for ITS status, for at most 2 minutes, and never while the tab is in the background (react-query does not poll a hidden tab).
+ * The wait is a record in the cache under THIS store's key, so another store never reads it; unmounting the page, a scope change, a cancelled read and an invalidation are all react-query's own business.
  */
-export function pollCartTest(qc: QueryClient, key: readonly unknown[], read: () => Promise<WaOverview>, sentAt: string, now: () => number = Date.now, isHidden: () => boolean = () => typeof document !== "undefined" && document.hidden): () => void {
-  stopTestPoll?.();
-  const startedAt = now();
-  let inFlight = false;
-  const timer = setInterval(() => {
-    const test = qc.getQueryData<WaOverview>(key)?.recovery?.test;
-    const next = testPollNext({ test, sentAt, startedAt, now: now(), hidden: isHidden() });
-    if (next === "stop") stop();
-    else if (next === "refetch" && !inFlight) {
-      inFlight = true;
-      read().then((d) => { qc.setQueryData(key, d); }, () => {}).finally(() => { inFlight = false; });
-    }
-  }, TEST_POLL_EVERY_MS);
-  const stop = () => {
-    clearInterval(timer);
-    if (stopTestPoll === stop) stopTestPoll = null;
-  };
-  stopTestPoll = stop;
-  return stop;
+export const testWaitKey = (key: readonly unknown[]) => [WA_KEY, "test-wait", ...key] as const;
+export function testPollInterval(qc: QueryClient, key: readonly unknown[], data: WaOverview | undefined, now: number = Date.now()): number | false {
+  const wait = qc.getQueryData<{ sentAt: string; startedAt: number }>(testWaitKey(key));
+  if (!wait) return false;
+  const next = testPollNext({ test: data?.recovery?.test, sentAt: wait.sentAt, startedAt: wait.startedAt, now, hidden: false });
+  if (next === "stop") {
+    qc.removeQueries({ queryKey: testWaitKey(key), exact: true });
+    return false;
+  }
+  return TEST_POLL_EVERY_MS;
 }
 
+/** AC-TEST: sends the approved cart message to the signed-in person's own phone (the api reads it from their profile; no number is sent from here). Asks nothing first. */
 export function useSendCartTest() {
   const qc = useQueryClient();
   const { store, key } = useScope();
@@ -211,7 +203,8 @@ export function useSendCartTest() {
     mutationFn: () => api.post<{ sentAt: string; status: "sent" | "failed" }>(store.path(`${BASE}/carts/test`)),
     // the status carries the last test: refetch it so "Sent at ... to •••" and step 4 follow
     onSuccess: (r) => {
-      if (r.status === "sent") pollCartTest(qc, [WA_KEY, "overview", ...key], () => api.get<WaOverview>(store.path(`${BASE}/overview`)), r.sentAt);
+      // the page's overview query polls while this record is there (`testPollInterval`)
+      if (r.status === "sent") qc.setQueryData(testWaitKey(key), { sentAt: r.sentAt, startedAt: Date.now() });
     },
     // onSettled, not onSuccess: a SEND_FAILED answer is an error, but the api records the failed test, and the status must show it
     onSettled: () => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview", ...key] }),

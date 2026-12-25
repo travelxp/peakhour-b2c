@@ -10,7 +10,7 @@ import { rateOf } from "@/lib/commerce-console";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
-import { TEST_UNREAD_LINE, isThisTest, notCountingWords, TEST_MAYBE_LINE, buttonPointable, dryRunNotice, TEST_FAILED_LINE, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { TEST_PROFILE_LINK_TEXT, isUnreadCode, TEST_UNREAD_LINE, isThisTest, notCountingWords, TEST_MAYBE_LINE, buttonPointable, dryRunNotice, TEST_FAILED_LINE, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +18,16 @@ import { cn } from "@/lib/utils";
  * The parts of the AC screens that appear on more than one page (owner approved 2026-12-23): the funnel card, the test send, the dry run.
  * ★ Every read here has three outcomes: absent (an older api: the part is hidden), null / failed (it says it could not be read, with Retry), a value.
  */
+
+/** ★ A refresh that failed with an answer already on screen (round 6, 2026-12-25): the page keeps its last answer and what was typed, and says it is not fresh. */
+export const STALE_LINE = "Couldn't refresh. Showing the last answer.";
+export function StaleBanner({ onRetry }: { onRetry: () => void }) {
+  return (
+    <p role="status" data-stale-banner className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 p-3 text-sm">
+      {STALE_LINE} <button type="button" className="underline" onClick={onRetry}>Try again</button>
+    </p>
+  );
+}
 
 /** "Where your N checkouts went": one bar per reason that has a count, in the drawn order. */
 export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatusExtras; remindersOn: boolean; onRetry: () => void }) {
@@ -29,6 +39,7 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
   const noConsent = f?.excluded?.not_opted_in ?? 0;
   const notCounting = notCountingWords(f?.notCounting);
   const savedLine = buttonSavedLine(extras.cartButton);
+  const retryBtn = isUnreadCode(f?.notCounting) ? <> <button type="button" className="underline" data-not-counting-retry onClick={onRetry}>Try again</button></> : null;
   const left = (f?.valueLeft ?? []).map((v) => moneyMinor(v.minor, v.currency, formatNumber)).join(" + ");
   return (
     <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" data-funnel={view.kind}>
@@ -41,10 +52,10 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
       ) : view.kind === "off" ? (
         <p className="text-sm text-muted-foreground" data-funnel-off>Counts start when reminders are on.</p>
       ) : view.rows.length === 0 ? (
-        notCounting ? <p className="text-sm text-muted-foreground" data-not-counting>{notCounting}</p> : <p className="text-sm text-muted-foreground">No checkout was left in the last {days} days.</p>
+        notCounting ? <p className="text-sm text-muted-foreground" data-not-counting>{notCounting}{retryBtn}</p> : <p className="text-sm text-muted-foreground">No checkout was left in the last {days} days.</p>
       ) : (
         <>
-          {notCounting && <p className="text-sm font-medium" data-not-counting>{notCounting}</p>}
+          {notCounting && <p className="text-sm font-medium" data-not-counting>{notCounting}{retryBtn}</p>}
           <ul className="flex flex-col gap-1.5" aria-label="Checkouts by what happened to them">
             {view.rows.map((r) => (
               <li key={r.key} className="grid grid-cols-[8.5rem_minmax(0,1fr)_auto] items-center gap-2 text-sm sm:grid-cols-[13.75rem_minmax(0,1fr)_auto]">
@@ -102,7 +113,7 @@ export function TestSender({ extras, label = "Send a test to my number", onRetry
       {send.isSuccess && !failedAnswer && !statusHasThisSend && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
       {err && (
         <p role="alert" className="text-sm text-destructive">
-          {err.text} {err.profileLink && <Link className="underline" href={TEST_PROFILE_HREF}>Open profile settings</Link>}
+          {err.text} {err.profileLink && <Link className="underline" href={TEST_PROFILE_HREF}>{TEST_PROFILE_LINK_TEXT}</Link>}
         </p>
       )}
     </div>
@@ -142,7 +153,7 @@ export function DryRunCard() {
         <p className="text-sm text-muted-foreground">No checkout was left recently.</p>
       ) : (
         <>
-          {notice && <p className="text-sm font-medium" role="status" data-dry-run-notice>{notice}</p>}
+          {notice && <p className="text-sm font-medium" role="status" data-dry-run-notice>{notice}{isUnreadCode(q.data.blocker) && <> <button type="button" className="underline" data-dry-run-retry onClick={() => void q.refetch()}>Try again</button></>}</p>}
           <DryRunTable sending={!notice} rows={q.data.checkouts} all={all} onAll={() => setAll(true)} formatNumber={formatNumber} fmt={formatDateTime} fmtDate={(iso) => formatDate(iso, { day: "numeric", month: "short" })} />
         </>
       )}

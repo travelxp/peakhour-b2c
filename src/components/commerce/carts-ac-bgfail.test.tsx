@@ -28,6 +28,7 @@ vi.mock("@/lib/api", () => ({
     get: vi.fn(async (path: string) => {
       calls.paths.push(path);
       if (calls.fail && path.endsWith("/overview")) throw new Error("network down");
+      if (path.includes("/carts/dry-run")) return { checkouts: [] };
       if (path.includes("/carts/options")) return { offers: [], zone: "Asia/Kolkata", selected: null };
       const m = /overview\?days=(\d+)/.exec(path);
       if (m && Number(m[1]) !== 30) await new Promise<void>((r) => (calls.release = r)); // the second window answers slowly: the page must not blank while it loads
@@ -48,6 +49,7 @@ vi.mock("@/components/commerce/store-required", () => ({ StoreRequired: ({ child
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
 const { CartsPage } = await import("./win-back");
+const { CartsSetupPage } = await import("./carts-setup");
 
 let host: HTMLDivElement;
 let root: Root;
@@ -89,7 +91,21 @@ describe("a failed background read of the status", () => {
     expect(client.getQueryState(["wa-marketing", "overview", "o", "b", null])?.status).toBe("error");
     expect(host.querySelector("#wb-max")).not.toBeNull();
     expect(max().value).toBe("7");
-    expect(host.textContent).not.toContain("Try again");
+    // ★ round 6: the page says so, and offers a retry, instead of looking current
+    expect(host.textContent).toContain("Couldn't refresh. Showing the last answer.");
+    expect(host.textContent).toContain("Try again");
+    expect(host.querySelector("[data-stale-banner]")).not.toBeNull();
+    calls.fail = false;
+  });
+  it("the Set up page keeps its steps and says it could not refresh, with Try again", async () => {
+    await act(async () => root.render(<QueryClientProvider client={client}><CartsSetupPage /></QueryClientProvider>));
+    await tick();
+    expect(host.querySelector("[data-setup]")).not.toBeNull();
+    calls.fail = true;
+    await act(async () => { await client.invalidateQueries({ queryKey: ["wa-marketing", "overview"] }); });
+    await tick();
+    expect(host.querySelector("[data-setup]")).not.toBeNull();
+    expect(host.querySelector("[data-stale-banner]")?.textContent).toContain("Couldn't refresh. Showing the last answer.");
     calls.fail = false;
   });
 });

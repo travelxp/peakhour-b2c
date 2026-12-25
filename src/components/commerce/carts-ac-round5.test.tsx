@@ -140,3 +140,46 @@ describe("round 10: a part that could not be read", () => {
     send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null };
   });
 });
+
+describe("round 6: Try again is a button", () => {
+  const row = { leftAt: "2026-12-24T09:00:00Z", totalMinor: 1000, currency: "INR", phoneMask: null, verdict: "remind_at", at: "2026-12-24T11:00:00Z", firstTime: false };
+  it("a dry run that could not check (unknown, plan_unknown) has a Try again button wired to the refetch", async () => {
+    const { DryRunCard } = await import("./carts-ac-parts");
+    for (const blocker of ["unknown", "plan_unknown"]) {
+      dry.value = { isPending: false, isError: false, data: { checkouts: [row], blocker }, refetch: vi.fn() };
+      const out = clean(renderToStaticMarkup(<DryRunCard />));
+      expect(out, blocker).toMatch(/<button[^>]*data-dry-run-retry[^>]*>Try again<\/button>/);
+      expect(out, blocker).toContain("We could not check whether reminders can go");
+    }
+    // a blocker that is known has no retry
+    dry.value = { isPending: false, isError: false, data: { checkouts: [row], blocker: "no_plan" }, refetch: vi.fn() };
+    expect(renderToStaticMarkup(<DryRunCard />)).not.toContain("data-dry-run-retry");
+    dry.value = { isPending: true };
+  });
+  it("the funnel's could-not-check line has a Try again button; a known reason has none", () => {
+    for (const c of ["unknown", "plan_unknown"] as const) {
+      const out = clean(renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...zero, notCounting: c } }} remindersOn onRetry={() => {}} />));
+      expect(out, c).toMatch(/<button[^>]*data-not-counting-retry[^>]*>Try again<\/button>/);
+    }
+    const known = renderToStaticMarkup(<FunnelCard extras={{ funnel: { ...zero, notCounting: "no_plan" } }} remindersOn onRetry={() => {}} />);
+    expect(known).not.toContain("data-not-counting-retry");
+  });
+  it("the stale banner says so and has the button", async () => {
+    const { StaleBanner } = await import("./carts-ac-parts");
+    const out = clean(renderToStaticMarkup(<StaleBanner onRetry={() => {}} />));
+    expect(out).toContain("Couldn't refresh. Showing the last answer.");
+    expect(out).toContain("Try again</button>");
+  });
+});
+
+describe("round 6: the phone codes link to where a number is verified", () => {
+  it("the link goes to Settings > WhatsApp (VerifiedNumbers), and says so", async () => {
+    const { TestSender } = await import("./carts-ac-parts");
+    const { ApiError } = await import("@/lib/api");
+    send.value = { mutate: () => {}, isPending: false, isError: true, isSuccess: false, error: new ApiError("PROFILE_PHONE_NO_COUNTRY", "x", 409) };
+    const out = clean(renderToStaticMarkup(<TestSender extras={{ test: null, profilePhoneMask: null }} />));
+    expect(out).toContain('href="/dashboard/settings/whatsapp"');
+    expect(out).toContain("Verify your number in Settings › WhatsApp");
+    send.value = { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null };
+  });
+});
