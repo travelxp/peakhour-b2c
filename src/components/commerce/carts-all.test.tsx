@@ -8,11 +8,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 import { ROUTE_NOT_FOUND_MESSAGE, isAbsentRead } from "@/lib/carts-ac";
-import { cartsErrorWords, chipCounts, statusWords, type AllCartRow } from "@/lib/carts-all";
+import { cartTimeOptions, cartsErrorWords, chipCounts, statusWords, type AllCartRow } from "@/lib/carts-all";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const h = vi.hoisted(() => ({ business: "b1", paths: [] as string[], answer: null as null | ((path: string) => unknown) }));
+const h = vi.hoisted(() => ({ business: "b1", paths: [] as string[], answer: null as null | ((path: string) => unknown), zone: "Asia/Kolkata" as string | null, dateFormat: undefined as string | undefined }));
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<object>()),
   api: {
@@ -24,13 +24,27 @@ vi.mock("@/lib/api", async (orig) => ({
     post: vi.fn(),
   },
 }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, user: { _id: "u" }, org: { _id: "o" }, business: { _id: h.business } }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, user: { _id: "u", preferences: { dateFormat: h.dateFormat } }, org: { _id: "o" }, business: { _id: h.business } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ merchantId: undefined, path: (p: string) => p }) }));
+vi.mock("@/providers/business-zone-provider", () => ({ useBusinessZoneState: () => ({ zone: h.zone, status: h.zone === null ? "pending" : "ready", unset: false, retry: () => {} }), PickZonePrompt: () => null }));
 vi.mock("@/components/support/report-this-button", () => ({ ReportThisButton: () => null }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-IN", o).format(n), formatDateTime: (d: string) => d }) }));
+// ★the REAL formatters, with the "Browser default" date format (no `dateFormat` in the preferences): a fake that echoed the ISO string hid that a time was shown with no date
+vi.mock("@/hooks/use-locale", async () => {
+  const real = await vi.importActual<typeof import("@/lib/locale")>("@/lib/locale");
+  const base = { timezone: "Asia/Kolkata", numberLocale: "en-IN" };
+  const prefs = () => ({ ...base, dateFormat: h.dateFormat }) as never;
+  return {
+    useLocale: () => ({
+      formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-IN", o).format(n),
+      formatDate: (d: string, o?: Intl.DateTimeFormatOptions) => real.formatDate(d, prefs(), o),
+      formatDateTime: (d: string) => real.formatDateTime(d, prefs()),
+    }),
+  };
+});
 
 const { AllCartsCard } = await import("./carts-all");
 const { useAllCarts } = await import("@/hooks/use-carts-all");
+const { useCartsDetail } = await import("@/hooks/use-commerce-console");
 const { useSaveWaSettings } = await import("@/hooks/use-wa-marketing");
 const { useSavePromoSettings } = await import("@/hooks/use-promo-ai");
 
@@ -63,6 +77,7 @@ const click = async (text: string) => {
 
 beforeEach(() => {
   h.business = "b1";
+  h.zone = "Asia/Kolkata";
   h.paths.length = 0;
   h.answer = () => page([row()]);
   host = document.createElement("div");
@@ -81,7 +96,7 @@ describe("the list", () => {
     const text = host.textContent!;
     for (const s of ["Anjali Menon", "+91 55501 04821", "anjali@example.com", "Hamper ×2", "5,900", "No WhatsApp consent", "No reminder sent", "only owners and admins see them"]) expect(text).toContain(s);
     expect(host.querySelectorAll('button[aria-label^="Copy"]')).toHaveLength(2);
-    expect(h.paths[0]).toBe("/v1/commerce/carts/list?from=2026-11-25&to=2026-12-24");
+    expect(h.paths[0]).toBe("/v1/commerce/carts/list?from=2026-11-25&to=2026-12-24&tz=Asia%2FKolkata");
   });
 
   it("team member: the last 4 digits only, no Copy, and says who sees the rest", async () => {
@@ -195,11 +210,40 @@ describe("a failed read is worded by what failed", () => {
     expect((await fail("STORE_PERMISSION")).text).toContain("accept the permissions");
     expect((await fail("STORE_RECONNECT")).text).toContain("Reconnect Shopify");
   });
-  it("offers no retry for a period the api will refuse again", async () => {
-    const { text, retry } = await fail("BAD_WINDOW", "Choose a period that starts in the last 366 days.", 400);
-    expect(text).toContain("last 366 days");
+  it("offers no retry for a period the api will refuse again, and words it itself", async () => {
+    const { text, retry } = await fail("BAD_WINDOW", "Send from and to as YYYY-MM-DD, from on or before to.", 400);
+    expect(text).toContain("start in the last 366 days");
+    expect(text).not.toContain("YYYY-MM-DD");
     expect(retry).toBe(false);
-    expect(cartsErrorWords("BAD_WINDOW", undefined).retry).toBe(false);
+    expect(cartsErrorWords("BAD_WINDOW").retry).toBe(false);
+  });
+});
+
+describe("review round 2", () => {
+  it("Left and the pending pill carry the day as well as the time", async () => {
+    h.answer = () => page([row({ status: "check_due", nextReminder: { step: 1, at: "2026-12-24T15:00:00.000Z" } })]);
+    await show();
+    const cells = host.querySelector("table")!.textContent!;
+    expect(cells).toMatch(/24 Dec.{0,6}7:12/);
+    expect(cells).toMatch(/To be checked for a reminder at 24 Dec.{0,6}8:30/);
+  });
+
+  it("a cart past its window is 'too late', with no cause guessed", () => {
+    expect(statusWords(row({ status: "too_old" }), new Date(), "Asia/Kolkata", (d) => d).label).toBe("Too late for a reminder");
+  });
+
+  it("a refresh that fails with rows on screen says so, with Try again", async () => {
+    await show();
+    h.answer = () => {
+      throw new ApiError("STORE_UNREADABLE", "x", 502);
+    };
+    await act(async () => void (await client.refetchQueries()));
+    await tick();
+    expect(host.textContent).toContain("This list could not be refreshed");
+    expect(host.textContent).toContain("Anjali Menon");
+    h.answer = () => page([row()]);
+    await click("Try again");
+    expect(host.textContent).not.toContain("could not be refreshed");
   });
 });
 
@@ -251,4 +295,74 @@ describe("what happened", () => {
 
 it("an api without the route answers the 404 the page treats as absent", () => {
   expect(isAbsentRead(new ApiError("NOT_FOUND", ROUTE_NOT_FOUND_MESSAGE, 404))).toBe(true);
+});
+
+describe("review round 3", () => {
+  function Detail() {
+    useCartsDetail(w, h.zone);
+    return null;
+  }
+  const both = () => act(async () => root.render(<QueryClientProvider client={client}><Card /><Detail /></QueryClientProvider>));
+
+  it("nothing is read until the business's zone is known, then each once, in that zone", async () => {
+    h.zone = null;
+    await both();
+    await tick();
+    expect(h.paths).toEqual([]);
+    h.zone = "America/New_York";
+    await both();
+    await tick();
+    expect(h.paths.filter((p) => p.includes("/carts/"))).toEqual([
+      "/v1/commerce/carts/list?from=2026-11-25&to=2026-12-24&tz=America%2FNew_York",
+      "/v1/commerce/carts/detail?from=2026-11-25&to=2026-12-24&tz=America%2FNew_York",
+    ]);
+  });
+
+  it("a cart from another year in the business's zone says its year", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T15:00:00.000Z"));
+    // 31 Dec 20:00 UTC is already 2026 in India; a year before that is not
+    h.answer = () => page([row({ id: "1", leftAt: "2025-12-31T20:00:00.000Z" }), row({ id: "2", leftAt: "2025-12-30T10:00:00.000Z" })]);
+    await show();
+    vi.useRealTimers();
+    expect(host.textContent).toContain("30 Dec 2025");
+    expect(host.textContent).not.toContain("1 Jan 2026");
+    expect(host.textContent).toContain("1 Jan");
+  });
+
+  it.each([
+    ["STORE_PERMISSION", "accept the permissions", true],
+    ["BAD_WINDOW", "last 366 days", false],
+  ])("a failed refresh (%s) says why, and offers Try again only when asking again can help", async (code, words, retry) => {
+    await show();
+    h.answer = () => {
+      throw new ApiError(code, "no", 502);
+    };
+    await act(async () => void (await client.refetchQueries()));
+    await tick();
+    const alert = host.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toContain("could not be refreshed");
+    expect(alert.textContent).toContain(words);
+    expect(!!alert.querySelector("button")).toBe(retry);
+  });
+});
+
+describe("review round 4", () => {
+  afterEach(() => void (h.dateFormat = undefined));
+
+  it("a date that cannot be read is a dash, not a crash", async () => {
+    expect(() => cartTimeOptions("not a date", new Date(), "Asia/Kolkata")).not.toThrow();
+    h.answer = () => page([row({ leftAt: "not a date" })]);
+    await show();
+    expect(host.textContent).toContain("Hamper");
+    expect(host.textContent).toContain("—");
+  });
+
+  it("a saved date format is the one shown, with the time", async () => {
+    h.dateFormat = "MM/DD/YYYY";
+    h.answer = () => page([row()]);
+    await show();
+    expect(host.textContent).toMatch(/12\/24\/2026, 7:12\sPM/);
+    expect(host.textContent).not.toContain("24 Dec");
+  });
 });

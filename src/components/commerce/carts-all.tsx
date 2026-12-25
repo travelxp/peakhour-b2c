@@ -9,10 +9,12 @@ import { Toolbar } from "@/components/console/toolbar";
 import { windowWords } from "@/lib/api/commerce-console";
 import type { ConsoleWindow } from "@/components/console/window";
 import type { useAllCarts } from "@/hooks/use-carts-all";
+import { useBusinessZoneState } from "@/providers/business-zone-provider";
+import { useAuth } from "@/providers/auth-provider";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
 import { moneyMinor } from "@/lib/wa-marketing";
-import { CHANNEL_CHIPS, FILTER_LABELS, cartsErrorWords, chipCounts, itemsWords, statusWords, type AllCartRow, type CartChannel, type CartFilter, type CartShopper, type ListedPage } from "@/lib/carts-all";
+import { CHANNEL_CHIPS, FILTER_LABELS, cartTimeOptions, cartsErrorWords, chipCounts, itemsWords, statusWords, type AllCartRow, type CartChannel, type CartFilter, type CartShopper, type ListedPage } from "@/lib/carts-all";
 
 /**
  * Commerce › Abandoned carts: the list of every abandoned checkout (owner approved 2026-12-24). Shopify's are read live; WooCommerce's are not recorded yet and Amazon shares none.
@@ -46,11 +48,15 @@ export function AllCartsCard({ q, window: w }: { q: ReturnType<typeof useAllCart
 
 function ShopifyCarts({ q }: { q: ReturnType<typeof useAllCarts> }) {
   const [filter, setFilter] = useState<CartFilter>("all");
-  const { formatNumber, formatDateTime } = useLocale();
+  const { formatNumber, formatDate, formatDateTime } = useLocale();
+  const saved = useAuth().user?.preferences?.dateFormat;
+  const businessZone = useBusinessZoneState()?.zone ?? null;
+  // ★THE PERSON'S SAVED DATE FORMAT, where they chose one
+  const at = (iso: string) => (saved ? formatDateTime(iso) : formatDate(iso, cartTimeOptions(iso, new Date(), businessZone)));
   if (q.isPending) return <LoadingState shape="list" label="Loading your carts" />;
   if (!q.data) {
     const api = q.error instanceof ApiError ? q.error : null;
-    const said = cartsErrorWords(api?.code, api?.message);
+    const said = cartsErrorWords(api?.code);
     return <ErrorState what="your abandoned carts" reason={said.reason} onRetry={said.retry ? () => void q.refetch() : undefined} />;
   }
   const pages = q.data.pages.filter((p): p is ListedPage => p.support === "listed");
@@ -62,6 +68,7 @@ function ShopifyCarts({ q }: { q: ReturnType<typeof useAllCarts> }) {
   const full = pages[0]!.contact === "full";
   const zone = pages[0]!.zone;
   const now = new Date();
+  const refreshSaid = cartsErrorWords(q.error instanceof ApiError ? q.error.code : undefined);
   const empty = q.hasNextPage
     ? `None among the ${formatNumber(rows.length)} newest checkouts. Show more to look further back.`
     : filter === "all"
@@ -69,6 +76,12 @@ function ShopifyCarts({ q }: { q: ReturnType<typeof useAllCarts> }) {
       : "No checkout in this period matches.";
   return (
     <div className="flex flex-col gap-2.5">
+      {q.isRefetchError && (
+        <p role="alert" className="text-sm text-destructive">
+          This list could not be refreshed, so it may be out of date. {refreshSaid.reason}
+          {refreshSaid.retry && <>{" "}<button type="button" className="underline" onClick={() => void q.refetch()}>Try again</button></>}
+        </p>
+      )}
       {withheld && <p role="status" className="text-sm">We couldn&apos;t check who asked to have their details deleted, so contact details are hidden. Reload the page to try again.</p>}
       <div role="group" aria-label="What happened">
         <Toolbar chips={FILTER_LABELS.map((f) => ({ ...f, ...(counts ? { count: formatNumber(counts[f.key]) } : {}) }))} value={filter} onChange={(k) => setFilter(k as CartFilter)} />
@@ -82,12 +95,12 @@ function ShopifyCarts({ q }: { q: ReturnType<typeof useAllCarts> }) {
           { key: "shopper", header: "Shopper", render: (r: AllCartRow) => <Shopper s={r.shopper} /> },
           { key: "cart", header: "Cart", render: (r: AllCartRow) => itemsWords(r) },
           { key: "value", header: "Value", numeric: true, render: (r: AllCartRow) => moneyMinor(r.totalMinor, r.currency, formatNumber), sortValue: (r: AllCartRow) => r.totalMinor },
-          { key: "leftAt", header: "Left", render: (r: AllCartRow) => <span className="whitespace-nowrap">{formatDateTime(r.leftAt)}</span>, sortValue: (r: AllCartRow) => r.leftAt },
+          { key: "leftAt", header: "Left", render: (r: AllCartRow) => <span className="whitespace-nowrap">{at(r.leftAt)}</span>, sortValue: (r: AllCartRow) => r.leftAt },
           {
             key: "status",
             header: "What happened",
             render: (r: AllCartRow) => {
-              const s = statusWords(r, now, zone, formatDateTime);
+              const s = statusWords(r, now, zone, at);
               return (
                 <span className="flex flex-col items-start gap-0.5">
                   <StatusPill tone={s.tone}>{s.label}</StatusPill>

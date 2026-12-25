@@ -47,6 +47,8 @@ vi.mock("@/lib/api", async (orig) => ({
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, org: { _id: "o" }, business: { _id: "b" }, user: null }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: { merchantId: "m", name: "Acme", currency: "INR" }, merchantId: undefined, path: (p: string) => p }) }));
 vi.mock("@/components/console/window-picker", () => ({ useWindow: () => ({ compare: true, window: "custom", days: win.days, from: "2026-11-07", to: "2026-12-04", compareLabel: "vs prior" }) }));
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: () => {} }) }));
+vi.mock("@/providers/business-zone-provider", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", status: "ready", unset: false, retry: () => {} }), PickZonePrompt: () => null }));
 vi.mock("@/hooks/use-commerce-console", () => ({ useCartsDetail: () => ({ isPending: true, isError: false, data: undefined }) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDate: (d: string) => d, formatDateTime: (d: string) => d, formatRelativeTime: () => "now" }) }));
 vi.mock("@/components/commerce/carts-list", () => ({ CartsList: () => null, CartMessagePreview: () => null }));

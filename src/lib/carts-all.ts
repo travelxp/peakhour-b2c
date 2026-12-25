@@ -70,7 +70,7 @@ export function chipCounts(rows: AllCartRow[], complete: boolean): CartCounts | 
 }
 
 /** A failed read in words, by the api's code. `retry: false` where asking again would get the same answer. */
-export function cartsErrorWords(code: string | undefined, message: string | undefined): { reason: string; retry: boolean } {
+export function cartsErrorWords(code: string | undefined): { reason: string; retry: boolean } {
   switch (code) {
     case "STORE_RECONNECT":
       return { reason: "Reconnect Shopify in Connected accounts. Nothing was changed.", retry: true };
@@ -79,7 +79,8 @@ export function cartsErrorWords(code: string | undefined, message: string | unde
     case "STORE_UNREADABLE":
       return { reason: "Shopify did not answer as expected. Nothing was changed.", retry: true };
     case "BAD_WINDOW":
-      return { reason: message || "Choose a shorter, more recent period.", retry: false };
+      // our own words: the api's are written for a caller of the api
+      return { reason: "This list only covers periods that start in the last 366 days. Choose a more recent or shorter period.", retry: false };
     case "RATE_LIMITED":
       return { reason: "Too many reloads. Wait a moment and try again.", retry: true };
     default:
@@ -111,7 +112,7 @@ const STATUS: Record<string, { tone: StatusTone; label: string; detail?: string 
   no_contact: { tone: "med", label: "No contact details", detail: "Left before entering any" },
   over_cap: { tone: "med", label: "Over your message limit", detail: "No reminder sent" },
   quiet_hours: { tone: "med", label: "Waiting for quiet hours to end" },
-  too_old: { tone: "med", label: "Too late: reminders were off", detail: "No reminder sent" },
+  too_old: { tone: "med", label: "Too late for a reminder", detail: "No reminder sent" },
   consent_unchecked: { tone: "med", label: "Couldn't check WhatsApp consent", detail: "No reminder sent" },
   send_failed: { tone: "high", label: "WhatsApp couldn't deliver" },
   saved_on_whatsapp: { tone: "info", label: "Already sent the cart by the button" },
@@ -120,6 +121,18 @@ const STATUS: Record<string, { tone: StatusTone; label: string; detail?: string 
   no_reminder: { tone: "med", label: "No reminder sent" },
   no_record: { tone: "med", label: "No record kept", detail: "This cart is older than reminder records" },
 };
+
+/** ★Always a date AND a time: with the "Browser default" date format `formatDateTime` gives the time alone, which says nothing about a cart left days ago. */
+export const CART_TIME: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" };
+
+/** The browser-default date format only (a saved format is shown as saved). The same, with the year where it is not this year's in the business's zone: "24 Dec" alone does not say which December. */
+export function cartTimeOptions(iso: string, now: Date, zone: string | null): Intl.DateTimeFormatOptions {
+  const yearOf = (d: Date) => new Intl.DateTimeFormat("en", { year: "numeric", ...(zone ? { timeZone: zone } : {}) }).format(d);
+  const left = new Date(iso);
+  // an unreadable date: `formatDate` prints its own dash (formatting it here would throw)
+  if (Number.isNaN(left.getTime())) return CART_TIME;
+  return yearOf(left) === yearOf(now) ? CART_TIME : { ...CART_TIME, year: "numeric" };
+}
 
 /** The pill and the line under it. A status this build does not know says "No reminder sent" only when none went. */
 export function statusWords(r: AllCartRow, now: Date, zone: string | null, formatDateTime: (iso: string) => string): { tone: StatusTone; label: string; detail: string | null } {

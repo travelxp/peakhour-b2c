@@ -8,7 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { BreakdownTable } from "@/components/console/breakdown-table";
 import { TrendChart } from "@/components/console/trend-chart";
-import { useWindow } from "@/components/console/window-picker";
+import { useBusinessDay, useWindow, WindowPicker } from "@/components/console/window-picker";
+import { PickZonePrompt, useBusinessZoneState } from "@/providers/business-zone-provider";
 import { useCartsDetail } from "@/hooks/use-commerce-console";
 import { cartsReadOf, cartWeekPoints, tileDeltaOf, weeksOfCurrency, windowWords, type CartsRead, type ReminderRow } from "@/lib/api/commerce-console";
 import { ConfirmAction } from "@/components/console/confirm-action";
@@ -31,6 +32,42 @@ const DELAYS = [30, 60, 120, 360, 1440];
 const STOP_HOURS = [17, 18, 19, 20, 21, 22];
 const START_HOURS = [8, 9, 10, 11, 12];
 const withCurrent = (list: number[], v: number) => [...new Set([...list, v])].sort((a, b) => a - b);
+
+/** The longest period the list answers for (the api keeps erasure records just past it). */
+const LIST_DAYS = 366;
+
+/** ★THE BUSINESS'S DAYS, never UTC's: cut on UTC, today's carts were missing until 05:30 in India. Nothing is read while the zone is not known (`zone` null). */
+function useCartsWindow() {
+  // ★THE ORDERS PAGE'S RESOLUTION (`useWhenZoneState`), as the dashboard's provider holds it: the two Commerce pages cut the same days
+  const zone = useBusinessZoneState();
+  return { zone, w: useWindow(zone?.zone ?? null) };
+}
+
+function useCartsRead() {
+  const { zone, w } = useCartsWindow();
+  return { w, q: useCartsDetail(w, zone?.zone ?? null) };
+}
+
+/** Why the days cannot be cut yet: still reading the zone, could not read it, or none is set. */
+function ZoneWait({ zone }: { zone: ReturnType<typeof useBusinessZoneState> }) {
+  if (zone?.status === "error") return <ErrorState what="your business time zone" reason="Carts are listed by your business's days, so none are shown yet." onRetry={zone.retry} />;
+  if (zone?.unset) return <PickZonePrompt />;
+  return <LoadingState shape="list" label="Reading your business time zone" />;
+}
+
+/** The page's picker: the business's days, and never a period the list would refuse. None until the zone is known. */
+export function CartsWindowPicker() {
+  const state = useBusinessZoneState();
+  return state?.zone ? <ZonedPicker zone={state.zone} /> : null;
+}
+
+function ZonedPicker({ zone }: { zone: string }) {
+  // the business's today, which moves on while the page is open
+  const today = useBusinessDay(zone);
+  // two days inside the limit: the oldest day starts at its midnight, up to a day (and a clock change) before this time of day
+  const minDate = new Date(Date.parse(`${today}T12:00:00.000Z`) - (LIST_DAYS - 2) * 86_400_000).toISOString().slice(0, 10);
+  return <WindowPicker timeZone={zone} noFuture minDate={minDate} maxDays={LIST_DAYS} />;
+}
 
 /**
  * Commerce › Abandoned carts (T3 with a T5 section): what the reminders did in the page's window (the four tiles against the window before, sales won back by week, the two reminders side by side, what changed, the carts), then the
@@ -57,15 +94,16 @@ function CartsBody() {
 
 /** The list alone, for an active store that takes no reminders: the api lists the business's Shopify store, or says what it has. An api without the list keeps the old line. */
 function ListOnly() {
-  const w = useWindow();
+  const { zone, w } = useCartsWindow();
   const all = useAllCarts({ from: w.from, to: w.to });
   const absent = !all.data && all.isError && isAbsentRead(all.error as { status?: number; code?: string; message?: string });
-  const page = all.data?.pages[0];
-  const hasShopify = page?.support === "listed";
+  // ★"Connect a store" only when we KNOW there is none: the list said so, or there is no list to ask. Loading and a failed read say neither.
+  const noStore = absent || all.data?.pages[0]?.support === "no_store";
+  const hasShopify = all.data?.pages[0]?.support === "listed";
   return (
     <div className="flex flex-col gap-4">
-      {!absent && <AllCartsCard q={all} window={w} />}
-      <p className="text-sm text-muted-foreground">{hasShopify ? "Cart reminders work with Shopify stores. Switch to your Shopify store to set them up." : "Cart reminders work with Shopify stores. Connect a Shopify store to use them."}</p>
+      {!zone?.zone ? <ZoneWait zone={zone} /> : !absent && <AllCartsCard q={all} window={w} />}
+      <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores.{hasShopify ? " Switch to your Shopify store to set them up." : noStore ? " Connect a Shopify store to use them." : ""}</p>
     </div>
   );
 }
@@ -74,7 +112,7 @@ export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () 
   const save = useSaveWaSettings();
   const options = useCartOptions();
   const { formatDate, formatDateTime } = useLocale();
-  const w = useWindow();
+  const { zone, w } = useCartsWindow();
   // the funnel is its own read, so a window change never resets this form (review round 2)
   const funnelQ = useWaFunnel(funnelDays(w.days));
   const retry = () => {
@@ -135,15 +173,16 @@ export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () 
           {banner.retry && <Button type="button" variant="outline" size="sm" className="mt-2" onClick={retry}>Try again</Button>}
         </div>
       )}
-      <CartTiles extras={extras} remindersOn={c.enabled} second={c.secondReminder} />
+      {zone?.zone ? <CartTiles extras={extras} remindersOn={c.enabled} second={c.secondReminder} /> : <ZoneWait zone={zone} />}
       {steps.length > 0 && !summary.complete && (
         <div role="status" data-setup-banner className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-4 text-sm">
           <span><b>Setup: {summary.done} of {summary.total} done.</b> {setupBannerSentence(steps, extras.shopifyConsentField)}</span>
           <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/carts/setup">Finish setup</Link></Button>
         </div>
       )}
-      {!noAllCarts && <AllCartsCard q={all} window={w} />}
+      {zone?.zone && !noAllCarts && <AllCartsCard q={all} window={w} />}
       <FunnelCard extras={extras} remindersOn={c.enabled} onRetry={retry} />
+      {zone?.zone && <>
       <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
         <WeeklyRecovered />
       </section>
@@ -166,6 +205,7 @@ export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () 
           <CartsList delayMinutes={c.delayMinutes} window={{ from: w.from, to: w.to }} />
         </section>
       )}
+      </>}
       <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5">
         <div className="flex flex-wrap items-baseline gap-2">
           <h2 className="font-display text-[0.9375rem] font-semibold">Reminder settings</h2>
@@ -312,8 +352,7 @@ export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () 
 
 /** The four tiles in the page's window, each against the window before. A change is left out, with the reason, where the window before is not wholly in the 60 days cart records are kept. */
 function CartTiles({ extras, remindersOn, second }: { extras: CartStatusExtras; remindersOn: boolean; second: boolean }) {
-  const w = useWindow();
-  const q = useCartsDetail(w);
+  const { w, q } = useCartsRead();
   const { formatNumber } = useLocale();
   if (q.isPending) return <LoadingState shape="tiles" label="Loading your cart reminders" />;
   if (q.isError || !q.data) return <ErrorState what="your cart numbers" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
@@ -363,8 +402,7 @@ function CartTiles({ extras, remindersOn, second }: { extras: CartStatusExtras; 
 
 /** "386 in this window · newest first", from the same read as the tiles (no second count). */
 function CartsCount() {
-  const w = useWindow();
-  const q = useCartsDetail(w);
+  const { q } = useCartsRead();
   const { formatNumber } = useLocale();
   const d = q.data ? cartsReadOf(q.data) : null;
   const n = d?.tiles?.current.watched;
@@ -373,8 +411,7 @@ function CartsCount() {
 
 /** Sales recovered per week in the chosen period, with the same weeks of the period before dashed. One currency is drawn; a second one is named, never added in. */
 function WeeklyRecovered() {
-  const w = useWindow();
-  const q = useCartsDetail(w);
+  const { w, q } = useCartsRead();
   const { formatNumber } = useLocale();
   const head = (right?: string) => (
     <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -415,8 +452,7 @@ function WeeklyRecovered() {
 
 /** First and second reminder side by side, with the Meta fee estimate. "Read" is a share of the reminders whose record is kept: a dash, never 0%, where none is. */
 function ByReminder() {
-  const w = useWindow();
-  const q = useCartsDetail(w);
+  const { w, q } = useCartsRead();
   const { formatNumber } = useLocale();
   if (q.isPending) return <LoadingState shape="list" label="Loading the reminders" />;
   if (q.isError || !q.data) return <ErrorState what="the results by reminder" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
@@ -443,8 +479,7 @@ function ByReminder() {
 
 /** What the window's carts say, only where the numbers back it. An empty list is its own sentence, not an error. */
 function WhatChanged() {
-  const w = useWindow();
-  const q = useCartsDetail(w);
+  const { w, q } = useCartsRead();
   if (q.isPending) return <LoadingState shape="list" label="Loading what changed" />;
   if (q.isError || !q.data) return <ErrorState what="what changed" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   const insights = cartsReadOf(q.data).insights;

@@ -23,6 +23,8 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
   useCartDryRun: () => ({ isPending: true }),
 }));
 // The cart reminders view reads the window and the weekly detail; here the detail is "still loading" so the static markup holds only what this test is about.
+vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: () => {} }) }));
+vi.mock("@/providers/business-zone-provider", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", status: "ready", unset: false, retry: () => {} }), PickZonePrompt: () => null }));
 vi.mock("@/hooks/use-commerce-console", () => ({
   useCartsDetail: () => detailState.value,
   useDeletePromoDraft: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
