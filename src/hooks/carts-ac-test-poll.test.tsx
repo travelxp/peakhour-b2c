@@ -116,9 +116,9 @@ describe("test status polling by react-query", () => {
     expect(qc.getQueryState(KEY)?.data).toBeTruthy();
   });
   it("an invalidation (a saved setting) cancels the poll's in-flight read instead of letting it land over the save", async () => {
-    let release: (() => void) | null = null;
+    const rel: { fn: (() => void) | null } = { fn: null };
     let calls = 0;
-    const obs = new QueryObserver(qc, { queryKey: KEY, queryFn: async ({ signal }) => { calls += 1; await new Promise<void>((r, rej) => { release = r; signal.addEventListener("abort", () => rej(new Error("aborted"))); }); return body(); }, staleTime: Infinity, retry: false });
+    const obs = new QueryObserver(qc, { queryKey: KEY, queryFn: async ({ signal }) => { calls += 1; await new Promise<void>((r, rej) => { rel.fn = r; signal.addEventListener("abort", () => rej(new Error("aborted"))); }); return body(); }, staleTime: Infinity, retry: false });
     qc.setQueryData(KEY, body());
     unsub = obs.subscribe(() => {});
     await vi.advanceTimersByTimeAsync(0);
@@ -128,6 +128,6 @@ describe("test status polling by react-query", () => {
     void qc.invalidateQueries({ queryKey: KEY }); // the save
     await vi.advanceTimersByTimeAsync(0);
     expect(calls).toBe(first + 1); // the second read replaced the first (cancelRefetch): the old one cannot land late
-    release?.();
+    rel.fn?.();
   });
 });
