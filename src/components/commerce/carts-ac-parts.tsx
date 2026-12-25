@@ -87,11 +87,11 @@ function useCanVerifyNumbers(): boolean {
 export function TestSender({ extras, label = "Send a test to my number", onRetry }: { extras: CartStatusExtras; label?: string; onRetry?: () => void }) {
   const send = useSendCartTest();
   const { formatDateTime } = useLocale();
+  const canVerify = useCanVerifyNumbers();
   // absent = an older api with no test route: no button
   if (extras.test === undefined && extras.profilePhoneMask === undefined && !extras.failed) return null;
   // ★ a 200 whose test is "failed" is not a success; a 5xx or a lost connection with no known code is "outcome unknown", never "nothing was sent" (and never "Nothing was charged")
   const failedAnswer = send.isSuccess && send.data.status === "failed";
-  const canVerify = useCanVerifyNumbers();
   const err = send.error instanceof ApiError ? testErrorWords(send.error.code, send.error.status, canVerify) : send.isError ? testErrorWords(undefined) : failedAnswer ? { text: TEST_FAILED_LINE, profileLink: false } : null;
   // ★ once the status holds THIS send's test, the line above (from the status) is the one result: "Sent at ..." here would sit beside "WhatsApp couldn't deliver the last test"
   const statusHasThisSend = send.isSuccess && isThisTest(extras.test, send.data.sentAt);
