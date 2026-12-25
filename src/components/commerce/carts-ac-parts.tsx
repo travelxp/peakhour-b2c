@@ -98,7 +98,7 @@ export function TestSender({ extras, label = "Send a test to my number", onRetry
         <Button type="button" variant="outline" disabled={send.isPending} onClick={() => send.mutate()}>{send.isPending ? "Sending…" : label}</Button>
         <span className="text-micro text-muted-foreground">{testFeeLine()}</span>
       </div>
-      {maskUnread && <p className="text-sm text-muted-foreground" data-mask-unread>We couldn't check your number just now. {onRetry && <button type="button" className="underline" onClick={onRetry}>Try again</button>}</p>}
+      {maskUnread && <p className="text-sm text-muted-foreground" data-mask-unread>We couldn&apos;t check your number just now. {onRetry && <button type="button" className="underline" onClick={onRetry}>Try again</button>}</p>}
       {send.isSuccess && !failedAnswer && !statusHasThisSend && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
       {err && (
         <p role="alert" className="text-sm text-destructive">
