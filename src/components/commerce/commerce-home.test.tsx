@@ -11,14 +11,19 @@ const h = vi.hoisted(() => {
   const ok = (data: unknown) => ({ data, isPending: false, isLoading: false, isError: false, refetch: vi.fn() });
   return {
     ok,
+    ordersBefore: undefined as unknown,
+    holds: undefined as unknown[] | undefined,
     summary: {} as ReturnType<typeof ok>,
     summaryArgs: [] as unknown[],
     priorArgs: [] as unknown[],
     prior: {} as { isPending: boolean; isSuccess: boolean; isError: boolean; data?: unknown },
-    win: { window: "28d", from: "2026-11-26", to: "2026-12-23", compareLabel: "vs prior 28 days" },
+    win: { window: "28d", from: "2026-11-26", to: "2026-12-23", compareLabel: "vs prior 28 days" } as { window: string; from: string; to: string; compareLabel: string; days?: number; prevFrom?: string; prevTo?: string },
     sync: {} as ReturnType<typeof ok>,
     stores: {} as ReturnType<typeof ok>,
     active: {} as { store?: { merchantId: string } },
+    orders: {} as Record<string, unknown>,
+    orderReads: [] as boolean[],
+    zone: {} as Record<string, unknown>,
   };
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,9 +35,12 @@ vi.mock("@/components/commerce/store-required", () => ({ StoreRequired: ({ child
 vi.mock("@/components/commerce/pending-executions", () => ({ PendingExecutions: () => null }));
 vi.mock("@/components/commerce/approve-rec-button", () => ({ ApproveRecButton: () => null, RejectRecButton: () => null, RoleNotice: () => null }));
 vi.mock("@/components/console/window-picker", () => ({ useWindow: () => h.win }));
+vi.mock("@/lib/zoned-format", () => ({ formatInBusinessZone: (v: string) => `day:${String(v).slice(0, 10)}` }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (n: number) => `₹${n}` }));
+vi.mock("@/hooks/use-commerce-orders", () => ({ useOrdersSummary: (w: { from: string }, _channel?: string, on = true) => (h.orderReads.push(on), h.ordersBefore && w.from === h.win.prevFrom ? h.ordersBefore : h.orders), useOrdersList: () => ({}) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatRelativeTime: () => "just now" }) }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: vi.fn() }) }));
+vi.mock("@/hooks/use-when-zone", () => ({ useWhenZoneState: () => h.zone }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.parse("2026-12-23T10:00:00Z") }));
 vi.mock("@/hooks/use-commerce-summary", () => ({ useCommerceSummary: (...args: unknown[]) => (h.summaryArgs.push(args), h.summary), useAtRiskPrior: (w: unknown) => (h.priorArgs.push(w), h.prior) }));
 vi.mock("@/hooks/use-commerce-console", () => ({
@@ -41,7 +49,7 @@ vi.mock("@/hooks/use-commerce-console", () => ({
 }));
 vi.mock("@/hooks/use-commerce-activity", () => ({ useCommerceActivity: () => ok({ items: [] }) }));
 vi.mock("@/hooks/use-commerce-catalog", () => ({ useCommerceCatalog: () => ok({ items: [], total: 0 }) }));
-vi.mock("@/hooks/use-commerce-cod-orders", () => ({ useCodOnHold: () => ok({ connected: false, rows: [] }) }));
+vi.mock("@/hooks/use-commerce-cod-orders", () => ({ useCodOnHold: () => ok({ connected: false, rows: [] }), useCodOnHoldByStore: () => h.holds ?? [{ name: "", id: "m1", current: true, q: ok({ connected: false, rows: [] }) }] }));
 vi.mock("@/hooks/use-commerce-stores", () => ({ useCommerceStores: () => h.stores }));
 vi.mock("@/hooks/use-commerce-offers", () => ({ useOffers: () => ok({ waiting: [] }) }));
 vi.mock("@/hooks/use-commerce-recommendations", () => ({ useCommerceRecommendations: () => ok({ items: [], total: 0 }), useDecideRecommendation: () => idle }));
@@ -70,7 +78,12 @@ const synced = () => [...container.querySelectorAll('[data-slot="status-pill"]')
 
 beforeEach(() => {
   h.summary = summary();
+  h.zone = { zone: "Asia/Kolkata", status: "ready", unset: false, retry: vi.fn() };
+  h.orderReads = [];
+  h.orders = { data: undefined, isError: false };
   h.summaryArgs = [];
+  h.ordersBefore = undefined;
+  h.holds = undefined;
   h.priorArgs = [];
   h.prior = priorOk(3, 28);
   h.win = { window: "28d", from: "2026-11-26", to: "2026-12-23", compareLabel: "vs prior 28 days" };
@@ -190,5 +203,154 @@ describe("Commerce home tiles and Stores card", () => {
     expect(container.textContent).not.toContain("0 in stock");
     expect([...container.querySelectorAll("button")].some((b) => b.textContent?.includes("Try again"))).toBe(true);
     expect(tile("Products at risk of selling out")).toBeUndefined();
+  });
+});
+
+describe("Order value on Commerce home (the Orders page's own read)", () => {
+  const part = (orders: number, amountMinor: number) => ({ orders, amountMinor, unknownOrders: 0 });
+  const totals = { currency: "INR", orders: 4, valueMinor: 1000, unknownOrders: 0, prepaidOrders: 2, codOrders: 2, prepaid: part(2, 500), codCollected: part(1, 300), codToCollect: part(1, 200), prepaidPending: part(0, 0), statusUnknown: part(0, 0), adjusted: part(0, 0), switched: part(0, 0) };
+  const read = (o: Record<string, unknown> = {}) => ({ data: { available: true, ordersRead: true, totals: [totals], notRead: [], counts: { orders: 4 }, ...o }, isError: false });
+
+  it("draws order value with its split, linking to Orders, and average = value / orders", () => {
+    h.orders = read();
+    show();
+    const t = tile("Order value")!;
+    expect(t.textContent).toContain("₹1000");
+    expect(t.textContent).toContain("4 orders · Prepaid ₹500 · COD ₹500");
+    expect(t.getAttribute("href")).toBe("/dashboard/commerce/orders?window=28d");
+    expect(tile("Average order")!.textContent).toContain("₹250");
+    expect(tile("Sales")).toBeUndefined();
+    expect(container.textContent).toContain("Sales by owner (paid orders)");
+  });
+
+  it("a failed read is said with a retry, never a zero; a missing route is the same, with no older Sales tile", () => {
+    for (const error of [{ status: 500 }, { status: 404, message: "Route not found" }]) {
+      const refetch = vi.fn();
+      h.orders = { data: undefined, isError: true, error, refetch };
+      show();
+      expect(tile("Order value")!.textContent).toContain("Couldn't read your orders.");
+      expect(tile("Order value")!.textContent).not.toContain("₹");
+      expect(tile("Sales")).toBeUndefined();
+      act(() => [...container.querySelectorAll("button")].find((b) => b.textContent === "Try again")!.click());
+      expect(refetch).toHaveBeenCalled();
+    }
+  });
+
+  const prior = () => {
+    h.win = { window: "30d", from: "2026-11-25", to: "2026-12-24", days: 30, prevFrom: "2026-10-26", prevTo: "2026-11-24", compareLabel: "vs prior 30 days" };
+  };
+
+  it("draws a change only between two reads that cover every store in full", () => {
+    prior();
+    h.orders = read();
+    h.ordersBefore = read({ totals: [{ ...totals, valueMinor: 500 }] });
+    show();
+    expect(tile("Order value")!.querySelector("[data-tone]")).not.toBeNull();
+    for (const gap of [{ partial: [{ channel: "shopify", label: "Shopify", name: "Table Story", since: "2026-11-01T00:00:00Z" }] }, { notRead: [{ channel: "shopify", label: "Shopify", name: "Table Story" }] }]) {
+      act(() => root.unmount());
+      root = createRoot(container);
+      h.ordersBefore = read({ totals: [{ ...totals, valueMinor: 500 }], ...gap });
+      show();
+      expect(tile("Order value")!.querySelector("[data-tone]")).toBeNull();
+      expect(tile("Average order")!.querySelector("[data-tone]")).toBeNull();
+    }
+  });
+
+  it("says from which date a store was read, and never prints a currency nobody gave", () => {
+    h.orders = read({ partial: [{ channel: "shopify", label: "Shopify", name: "Table Story", since: "2026-12-10T00:00:00Z" }] });
+    show();
+    expect(tile("Order value")!.textContent).toContain("read only from day:2026-12-10");
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.orders = read({ totals: [{ ...totals, currency: null, valueMinor: 0, unknownOrders: 4 }] });
+    show();
+    expect(tile("Order value")!.textContent).toContain("an amount in an unknown currency");
+    expect(tile("Average order")!.textContent).not.toContain("₹");
+  });
+
+  it("the owner split says it can differ from Orders for WooCommerce cash on delivery, only with such a store", () => {
+    show();
+    expect(container.textContent).not.toContain("WooCommerce cash-on-delivery order counts here");
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.stores = ok([store("m1"), { ...store("w1"), platform: "woocommerce" }]);
+    show();
+    expect(container.textContent).toContain("WooCommerce cash-on-delivery order counts here");
+  });
+
+  it("the tile links open Orders on the days the tile counted", () => {
+    h.orders = read();
+    h.win = { window: "custom", from: "2026-11-01", to: "2026-11-30", days: 30, compareLabel: "" };
+    show();
+    for (const label of ["Order value", "Average order"]) expect(tile(label)!.getAttribute("href")).toBe("/dashboard/commerce/orders?window=custom&from=2026-11-01&to=2026-11-30");
+  });
+
+  it("says all stores on both tiles when there is more than one", () => {
+    h.orders = read();
+    show();
+    expect(tile("Order value")!.textContent).not.toContain("all stores");
+    h.stores = ok([store("m1"), store("m2")]);
+    show();
+    for (const label of ["Order value", "Average order"]) expect(tile(label)!.textContent).toContain("all stores");
+  });
+
+  it("Needs you counts the held orders of every store, and says a store it could not check", () => {
+    const q = (n: number) => ok({ connected: true, rows: Array.from({ length: n }, () => ({ placedAt: null })), atLeast: false });
+    h.holds = [{ name: "Table Story", id: "m1", current: true, q: q(1) }, { name: "Walk Club", id: "m2", current: false, q: q(2) }];
+    show();
+    expect(container.textContent).toContain("3 cash-on-delivery orders on hold");
+    expect(container.textContent).toContain("Table Story 1, Walk Club 2");
+    const refetch = vi.fn();
+    h.holds = [{ name: "Table Story", id: "m1", current: true, q: q(1) }, { name: "Walk Club", id: "m2", current: false, q: { ...ok(undefined), isError: true, refetch } }];
+    show();
+    expect(container.textContent).toContain("1+ cash-on-delivery orders on hold");
+    act(() => [...container.querySelectorAll('[data-slot="needs-you-list"] button')].find((b) => b.textContent === "Try again")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("a connected store not read for the period says so, not 'connect order access'", () => {
+    h.orders = read({ ordersRead: false, totals: [], notRead: [{ channel: "shopify", label: "Shopify", name: "Table Story", since: "2026-12-24T00:00:00Z" }] });
+    show();
+    expect(tile("Order value")!.textContent).toContain("Table Story (Shopify) has been read only from day:2026-12-24");
+    expect(tile("Order value")!.textContent).not.toContain("connect order access");
+  });
+
+  it("no orders read until the business zone is known; a failed zone read has words and a retry", () => {
+    const retry = vi.fn();
+    h.orders = read();
+    h.zone = { zone: null, status: "pending", unset: false, retry };
+    show();
+    expect(h.orderReads.length).toBeGreaterThan(0);
+    expect(h.orderReads.every((on) => !on)).toBe(true);
+    expect(tile("Order value")!.textContent).toContain("Loading your orders");
+    h.zone = { zone: null, status: "error", unset: false, retry };
+    h.orders = { data: undefined, isError: false };
+    show();
+    expect(tile("Order value")!.textContent).toContain("Couldn't read your business time zone.");
+    act(() => [...container.querySelectorAll("button")].find((b) => b.textContent === "Try again")!.click());
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it("'connect order access' is for a missing grant only", () => {
+    h.orders = read({ ordersRead: false, totals: [], notRead: [{ channel: "shopify", label: "Shopify", name: "Table Story", reason: "no_access" }] });
+    show();
+    expect(tile("Order value")!.textContent).toContain("connect order access");
+    h.orders = read({ ordersRead: false, totals: [], notRead: [{ channel: "shopify", label: "Shopify", name: "Table Story", reason: "not_read" }] });
+    show();
+    expect(tile("Order value")!.textContent).toContain("Orders from Table Story (Shopify) haven't been read yet");
+    expect(tile("Order value")!.textContent).not.toContain("connect order access");
+  });
+
+  it("without WhatsApp the holds are unchecked, never 'nothing is waiting', and there is no retry", () => {
+    h.holds = [{ name: "Table Story", id: "m1", current: true, q: { ...ok(undefined), isError: true, error: { code: "WHATSAPP_UNAVAILABLE" } } }];
+    show();
+    const card = container.querySelector('[data-slot="needs-you-list"]')!;
+    expect(card.textContent).toContain("Held orders for Table Story can't be checked while WhatsApp isn't available.");
+    expect(card.textContent).not.toContain("Nothing is waiting");
+    expect(card.textContent).not.toContain("Nothing waiting");
+    expect([...card.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Try again");
+    h.holds = [{ name: "Table Story", id: "m1", current: true, q: { ...ok(undefined), isError: true, error: { code: "NOT_SHOPIFY_STORE" } } }];
+    show();
+    expect(card.textContent).toContain("Nothing is waiting");
   });
 });

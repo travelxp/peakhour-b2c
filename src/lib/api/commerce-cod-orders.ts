@@ -12,10 +12,8 @@ const BASE = "/v1/commerce/cod-orders";
 export const codOrdersPaths = {
   /** The report's window: a number of days (the picker's presets), or a custom range of dates (YYYY-MM-DD, both days included; the api reads it in the business's time zone, up to 365 days). */
   page: (win: number | { from: string; to: string }) => `${BASE}/page?${typeof win === "number" ? `days=${win}` : `from=${encodeURIComponent(win.from)}&to=${encodeURIComponent(win.to)}`}`,
-  table: (filter: CodOrdersFilter, cursor?: string | null) => `${BASE}/table?filter=${encodeURIComponent(filter)}&limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
   onHold: `${BASE}/on-hold`,
   /** One order of this store by id, whatever list it would be on (the Inbox's "Open order" link). 404 = gone or not this store's. */
-  order: (id: string) => `${BASE}/order/${encodeURIComponent(id)}`,
   writes: `${BASE}/writes`,
   releaseHold: (id: string) => `${BASE}/${encodeURIComponent(id)}/release-hold`,
   cancel: (id: string) => `${BASE}/${encodeURIComponent(id)}/cancel`,
@@ -57,13 +55,6 @@ export interface CodOrderRow {
   conversationId?: string | null;
   /** A request the shopper made on this order (an address change, a cancel, a refund) that waits for the team. */
   request?: { title: string } | null;
-}
-
-export interface CodOrdersTable {
-  connected: boolean;
-  filter: CodOrdersFilter;
-  rows: CodOrderRow[];
-  nextCursor: string | null;
 }
 
 /** The orders Peakhour is holding now: the same read as the app's Do next count. */
@@ -108,11 +99,6 @@ export interface CodWriteAnswer {
   message: string;
   row: CodOrderRow | null;
   link?: { url: string; kind: string; expiresAt: string; discountPct: number | null; amountDueFormatted: string | null };
-}
-
-/** The chip Recent orders reads: every order where WhatsApp asks, else the cash-on-delivery ones. (On hold is its own read, `onHold`.) */
-export function recentFilter(filters: readonly CodOrdersFilter[]): CodOrdersFilter | null {
-  return filters.includes("all") ? "all" : filters.includes("cod") ? "cod" : null;
 }
 
 /** The order's status in the words the Shopify app uses. */
@@ -182,6 +168,11 @@ export function parseReturnCost(text: string): { ok: true; value: number | null 
 }
 
 /** What an api refusal means for the whole page, or null when it is an ordinary failure (shown with Try again). */
+/** The two final refusals of an on-hold read, told apart: a store that is not Shopify holds nothing; where WhatsApp isn't available, held orders cannot be checked. */
+export const nothingHeld = (error: unknown): boolean => (error as { code?: string } | null)?.code === "NOT_SHOPIFY_STORE";
+export const cannotCheck = (error: unknown): boolean => (error as { code?: string } | null)?.code === "WHATSAPP_UNAVAILABLE";
+export const blockedWords = (store: string): string => `Held orders for ${store || "your store"} can't be checked while WhatsApp isn't available.`;
+
 export function pageRefusal(error: unknown): { title: string; text: string; connect?: boolean } | null {
   const code = (error as { code?: string } | null)?.code;
   if (code === "WHATSAPP_UNAVAILABLE") return { title: "Not available in your country yet", text: "Peakhour's WhatsApp confirmations for cash-on-delivery orders aren't offered where your store is." };

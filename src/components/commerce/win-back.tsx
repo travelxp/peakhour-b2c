@@ -287,9 +287,9 @@ export function WinBackView({ data, onRetry }: { data: WaOverview; onRetry?: () 
               {!hours ? (
                 "Reminders go out at any hour. Set quiet hours to hold them until the morning."
               ) : options.data && options.data.zone === null ? (
-                "Peakhour does not know your store's time zone, so quiet hours cannot be applied and a reminder may go out at any hour. Set it in your store settings."
+                `${quietHoursWords(hours)}, in the shopper's local time. Peakhour does not know your store's time zone, so when it also cannot tell where a shopper is, a reminder may go out at any hour. Set it in your store settings.`
               ) : (
-                <>{quietHoursWords(hours)}{options.data ? `, ${options.data.zone}` : ""}. A reminder that comes due then goes out when they end.</>
+                <>{quietHoursWords(hours)}, in the shopper&apos;s local time. When Peakhour cannot tell where a shopper is, it uses your store&apos;s time{options.data ? ` (${options.data.zone})` : ""}. A reminder that comes due then goes out when they end.</>
               )}
             </span>
           </div>
