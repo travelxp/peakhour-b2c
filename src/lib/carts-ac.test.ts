@@ -37,7 +37,7 @@ describe("funnelView", () => {
     const v = funnelView(funnel({ excluded: { too_old: 5, not_opted_in: 402, send_failed: 2, no_phone: 0 } }), true);
     expect(v.kind).toBe("rows");
     if (v.kind !== "rows") return;
-    expect(v.rows.map((r) => r.label)).toEqual(["Reminded", "Ordered before a reminder", "No WhatsApp consent", "WhatsApp couldn't deliver", "Too late: reminders were off"]);
+    expect(v.rows.map((r) => r.label)).toEqual(["Reminded", "Ordered before a reminder", "No WhatsApp consent", "WhatsApp couldn't deliver", "Too late to remind"]);
     expect(v.total).toBe(1140);
   });
   it("gives the two failure reasons plain labels", () => {

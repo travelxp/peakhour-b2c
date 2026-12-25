@@ -9,7 +9,7 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { useLocale } from "@/hooks/use-locale";
-import { buttonHiddenWords, buttonWhatsappState, buttonHintWords, sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
+import { buttonHiddenWords, buttonNotReadyWords, buttonWhatsappState, buttonHintWords, sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
 import { BRAND_COLORS } from "@/components/brand/brand-colors";
 import { moneyMinor, type WaOverview } from "@/lib/wa-marketing";
 
@@ -62,7 +62,7 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
         {b.enabled === null && <p role="alert" className="text-sm text-destructive" data-button-unread>Couldn&apos;t read the cart button setting. <button type="button" className="underline" onClick={onRetry}>Try again</button></p>}
         {buttonWhatsappState(b) === "unread" && <p role="alert" className="text-sm text-destructive" data-button-wa-unread>Couldn&apos;t check WhatsApp. <button type="button" className="underline" onClick={onRetry}>Try again</button></p>}
         {buttonHiddenWords(b) && <p className="text-sm text-muted-foreground" data-button-hidden>{buttonHiddenWords(b)}</p>}
-        {buttonWhatsappState(b) === "not_ready" && <p className="text-sm text-muted-foreground" data-button-not-ready>WhatsApp is not connected yet, so the button has nothing to open. Connect WhatsApp first.</p>}
+        {buttonNotReadyWords(b) && <p className="text-sm text-muted-foreground" data-button-not-ready>{buttonNotReadyWords(b)}</p>}
         {save.isError && <p role="alert" className="text-sm text-destructive">{save.error instanceof Error ? save.error.message : "We could not save that."} Nothing was changed.</p>}
         <dl className="grid gap-3 text-sm sm:grid-cols-[10rem_minmax(0,1fr)]">
           <dt className="font-semibold">Where</dt>

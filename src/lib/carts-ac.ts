@@ -61,7 +61,9 @@ export interface CartButtonStatus {
   /** null = the WhatsApp connection could not be read: "Couldn't check WhatsApp" with Try again, never "not ready". */
   whatsappReady: boolean | null;
   /** "quiet_number": the number is set to inbox-only, so the api hides the button on the store. Absent = null. */
-  hiddenReason?: "quiet_number" | null;
+  hiddenReason?: "quiet_number" | "assistant_paused" | null;
+  /** api#2747: the api's own sentence for why the button is not offered (no trailing full stop), e.g. a number shared with another business. Absent on today's api. The Console words quiet_number and assistant_paused itself. */
+  notReadyReason?: string | null;
   /** The storefront embed called the proxy in the last 7 days; null = unknown. */
   embedSeen: boolean | null;
   counts: { saved: number; ordered: number; newContacts: number; windowDays: number; alreadyOptedIn?: number } | null;
@@ -98,7 +100,7 @@ export const FUNNEL_ORDER: ReadonlyArray<{ key: "reminded" | "orderedWithoutRemi
   { key: "over_cap", label: "Over your message limit" },
   { key: "held_quiet_hours", label: "Waiting for quiet hours to end" },
   { key: "covered_by_cart_button", label: "Already sent the cart by the button" },
-  { key: "too_old", label: "Too late: reminders were off" },
+  { key: "too_old", label: "Too late to remind" },
 ];
 
 export type FunnelView =
@@ -268,9 +270,18 @@ export function testFeeLine(): string {
   return "A test is one marketing message, charged like any other.";
 }
 
+// -- polling a test send (round 6, 2026-12-25) ------------------------------------------------------------------------------------
+export const TEST_POLL_EVERY_MS = 5_000;
+export const TEST_POLL_FOR_MS = 120_000;
 /** ★ Is this status the NEW test? An older one (before this send) is never taken for it. */
 export function isThisTest(test: CartTestStatus | null | undefined, sentAt: string): boolean {
   return !!test && Date.parse(test.lastAt) >= Date.parse(sentAt) - 1000;
+}
+/** What the poll does next after a send the POST confirmed: refetch the status every 5 s while the new test is still "sent" or not found yet, for at most 2 minutes, only while the page is visible. */
+export function testPollNext(a: { test: CartTestStatus | null | undefined; sentAt: string; startedAt: number; now: number; hidden: boolean }): "stop" | "wait" | "refetch" {
+  if (a.now - a.startedAt >= TEST_POLL_FOR_MS) return "stop";
+  if (isThisTest(a.test, a.sentAt) && a.test!.status !== "sent") return "stop";
+  return a.hidden ? "wait" : "refetch";
 }
 
 // -- the dry run ---------------------------------------------------------------------------------------------------------------------
@@ -413,7 +424,21 @@ export function setupRowWords(steps: SetupStep[]): string {
 export const QUIET_NUMBER_LINE = "Your WhatsApp number is set to inbox-only, so the button is hidden.";
 
 /** The line for a button the api hides on the store; "" otherwise (absent is null). */
-export const buttonHiddenWords = (b: Partial<CartButtonStatus>): string => (b.hiddenReason === "quiet_number" ? QUIET_NUMBER_LINE : "");
+export const ASSISTANT_PAUSED_LINE = "Your assistant is paused, so the button is hidden.";
+export const buttonHiddenWords = (b: Partial<CartButtonStatus>): string => (b.hiddenReason === "quiet_number" ? QUIET_NUMBER_LINE : b.hiddenReason === "assistant_paused" ? ASSISTANT_PAUSED_LINE : "");
+
+/** ★ A line may point a shopper-reach gap at the cart button only when the button can work: WhatsApp read as ready and the api is not hiding it (review 2026-12-24). Absent or unread = do not point. */
+export const buttonPointable = (b: Partial<CartButtonStatus> | undefined): boolean => !!b && b.whatsappReady === true && !b.hiddenReason;
+
+/**
+ * ★ A button that cannot show for a reason `hiddenReason` does not name (api#2747): WhatsApp is not connected (no reason), or the number is shared with another business (the api's own sentence in `notReadyReason`, long, no full stop).
+ * "" when WhatsApp is ready, could not be read (that has its own Try again line) or the Console already has words for the reason.
+ */
+export function buttonNotReadyWords(b: Partial<CartButtonStatus>): string {
+  if (b.whatsappReady !== false || buttonHiddenWords(b)) return "";
+  const why = typeof b.notReadyReason === "string" ? b.notReadyReason.trim().replace(/[.\s]+$/, "") : "";
+  return why ? `${why}. The button is hidden.` : "WhatsApp is not connected, so the button is hidden. Connect or reconnect WhatsApp.";
+}
 
 /** ★ three states: a failed read is "unread", never "not_ready". */
 export const buttonWhatsappState = (b: Pick<CartButtonStatus, "whatsappReady">): "ready" | "not_ready" | "unread" => (b.whatsappReady === null ? "unread" : b.whatsappReady ? "ready" : "not_ready");
@@ -422,6 +447,7 @@ export function buttonRowWords(b: CartButtonStatus): { text: string; action: str
   // the row names what stops the button first: a failed WhatsApp read, then a quiet number
   if (b.whatsappReady === null) return { text: "Couldn't check WhatsApp.", action: "Open" };
   if (buttonHiddenWords(b)) return { text: buttonHiddenWords(b), action: "Open" };
+  if (buttonNotReadyWords(b)) return { text: buttonNotReadyWords(b), action: "Open" };
   if (b.enabled === null) return { text: "Couldn't read the cart button setting.", action: "Open" };
   return b.enabled ? { text: "On, in the cart page and cart drawer.", action: "Change" } : { text: "Off until you turn it on.", action: "Set it up" };
 }
