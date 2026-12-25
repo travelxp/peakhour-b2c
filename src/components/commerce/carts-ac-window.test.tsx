@@ -35,7 +35,7 @@ vi.mock("@/lib/api", () => ({
     post: vi.fn(),
   },
 }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, org: { _id: "o" }, business: { _id: "b" }, user: null }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }], business: { _id: "b" }, user: null }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: { merchantId: "m", name: "Acme", currency: "INR" }, merchantId: undefined, path: (p: string) => p }) }));
 vi.mock("@/components/console/window-picker", () => ({ useWindow: () => ({ compare: true, window: "custom", days: win.days, from: "2026-11-07", to: "2026-12-04", compareLabel: "vs prior" }) }));
 vi.mock("@/hooks/use-commerce-console", () => ({ useCartsDetail: () => ({ isPending: true, isError: false, data: undefined }) }));
