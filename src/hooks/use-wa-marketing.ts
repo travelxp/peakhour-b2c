@@ -118,16 +118,28 @@ export interface BroadcastDraft {
 /** A PATCH holds only what changed, so each group may be partial (the api merges it). */
 export type WaSettingsPatch = { cartRecovery?: Partial<WaSettings["cartRecovery"]>; broadcasts?: Partial<WaSettings["broadcasts"]>; cartButton?: { enabled: boolean }; frequencyCap?: Partial<WaSettings["frequencyCap"]> };
 
-/** ★ Everything under the wa-marketing key except the dry run: it reads Shopify, and a settings save changes nothing it shows (review round 2). */
+/** ★ Everything under the wa-marketing key except the dry run: it reads Shopify, so a save refetches it only when the change can alter what its card shows (`invalidateAfterSave`, review 2026-12-25). */
 export const isDryRunKey = (queryKey: readonly unknown[]): boolean => queryKey[0] === WA_KEY && queryKey[1] === "cart-dry-run";
 export function invalidateWa(qc: QueryClient) {
   return qc.invalidateQueries({ queryKey: [WA_KEY], predicate: (q) => !isDryRunKey(q.queryKey) });
 }
 
-/** After a settings save: the status and funnel refetch; the dry run only when the change can alter a verdict and only while its card is on screen (`refetchType: "active"`). */
+/**
+ * ★ Review 2026-12-25: any cart reminder change (on or off, the hours, the delay, the second reminder: `dueStep` reads them all) or message limit change can alter a verdict, so each refetches the dry run. Only broadcasts and the cart button cannot.
+ */
+export function changesDryRun(patch: WaSettingsPatch): boolean {
+  return !!patch.cartRecovery || !!patch.frequencyCap;
+}
+
+/** "Check again" on Set up reads the dry run again too (every blocker and the stop show there), while its card is on screen. */
+export function recheckDryRun(qc: QueryClient) {
+  return qc.invalidateQueries({ queryKey: [WA_KEY, "cart-dry-run"], refetchType: "active" });
+}
+
+/** After a settings save: the status and funnel refetch; the dry run only when the change can alter it, and only while its card is on screen (`refetchType: "active"`). */
 export function invalidateAfterSave(qc: QueryClient, patch: WaSettingsPatch) {
   void invalidateWa(qc);
-  if (patch.cartRecovery || patch.frequencyCap) void qc.invalidateQueries({ queryKey: [WA_KEY, "cart-dry-run"], refetchType: "active" });
+  if (changesDryRun(patch)) void recheckDryRun(qc);
 }
 
 export function useSaveWaSettings() {
@@ -135,7 +147,6 @@ export function useSaveWaSettings() {
   const { store } = useScope();
   return useMutation({
     mutationFn: (patch: WaSettingsPatch) => api.patch<{ settings: WaSettings }>(store.path(`${BASE}/settings`), patch),
-    // ★ the dry run is refetched (while its card is on screen) only when the saved change can alter a verdict: the reminder settings, the message limit. The button and broadcast groups cannot.
     onSuccess: (_d, patch) => invalidateAfterSave(qc, patch),
   });
 }
@@ -201,14 +212,8 @@ export function useSendCartTest() {
   const { store, key } = useScope();
   return useMutation({
     mutationFn: () => api.post<{ sentAt: string; status: "sent" | "failed" }>(store.path(`${BASE}/carts/test`)),
-    // ★ the store the send STARTED in (round 7, 2026-12-25): a store switch while the POST is in flight must not write the wait record, or refetch, under the new store
-    onMutate: () => ({ key }),
-    // the status carries the last test: refetch it so "Sent at ... to •••" and step 4 follow
-    onSuccess: (r, _v, ctx) => {
-      // the page's overview query polls while this record is there (`testPollInterval`)
-      if (r.status === "sent") qc.setQueryData(testWaitKey(ctx?.key ?? key), { sentAt: r.sentAt, startedAt: Date.now() });
-    },
-    // onSettled, not onSuccess: a SEND_FAILED answer is an error, but the api records the failed test, and the status must show it
-    onSettled: (_d, _e, _v, ctx) => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview", ...(ctx?.key ?? key)] }),
+    // the status carries the last test: refetch it so "Sent at ... to •••" and step 4 follow.
+    // onSettled, not onSuccess: a refused send (SEND_REJECTED) is an error, but the api records it as a failed test, and the status must show it (an unknown outcome records nothing)
+    onSettled: () => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview"] }),
   });
 }

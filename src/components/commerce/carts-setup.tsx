@@ -12,7 +12,8 @@ import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { DryRunCard, LastTestUnread, StaleBanner, TestSender, lastTestWords } from "@/components/commerce/carts-ac-parts";
 import { CartMessagePreview } from "@/components/commerce/carts-list";
-import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
+import { useQueryClient } from "@tanstack/react-query";
+import { recheckDryRun, useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
 import { CANT_TELL_LINE, consentPillTone, consentPillWords, STEP3_ON_TITLE, STEP3_ON_PATH, STEP3_ON_NOTE, STEP3_PATH_TITLE, buttonPointable, STEP3_PATH, STEP3_REGION_NOTE, STEP3_MISSING_TITLE, STEP3_MISSING, STEP3_FOOTER, STEP3_TEST, testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
 import type { WaOverview } from "@/lib/wa-marketing";
@@ -34,14 +35,16 @@ export function CartsSetupPage() {
 
 function SetupBody() {
   const q = useWaOverview();
+  const qc = useQueryClient();
   if (q.isPending) return <LoadingState shape="list" label="Checking your setup" />;
   // ★ error only when there is nothing to show (round 5): a failed background read keeps the page and what was typed
   if (!q.data) return <ErrorState what="your setup" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   if (!q.data.supported) return <p className="text-sm text-muted-foreground">Cart reminders work with Shopify stores. Connect a Shopify store to use them.</p>;
+  // ★ Check again reads the dry run too: every blocker and the stop show in its card (review 2026-12-25)
   return (
     <>
       {q.isError && <StaleBanner onRetry={() => void q.refetch()} />}
-      <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={() => void q.refetch()} rechecking={q.isFetching} />
+      <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={() => { void q.refetch(); void recheckDryRun(qc); }} rechecking={q.isFetching} />
     </>
   );
 }
@@ -145,7 +148,7 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
   );
 }
 
-function Row({ n, state, title, body, right, children }: { n: number | null; state: SetupStep["state"] | undefined; title: string; body: React.ReactNode; right?: React.ReactNode; children?: React.ReactNode }) {
+function Row({ n, state, title, body, right, children }: { n: number; state: SetupStep["state"] | undefined; title: string; body: React.ReactNode; right?: React.ReactNode; children?: React.ReactNode }) {
   const done = state === "done";
   return (
     <li className="grid grid-cols-[28px_minmax(0,1fr)_auto] gap-x-3 border-t py-3.5 first:border-t-0 max-sm:grid-cols-[28px_minmax(0,1fr)]" data-step={n} data-state={state}>

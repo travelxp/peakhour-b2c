@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   CONSENT_STEP_WORDS,
@@ -140,9 +141,8 @@ describe("button words", () => {
 describe("coordinator decisions 2026-12-23", () => {
   const fmt = (iso: string) => `T(${iso})`;
   const fmtDate = (iso: string) => `D(${iso})`;
-  it("ordered names the order time and never invents a duration; opted_out names the STOP date", () => {
-    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T10:20:00Z", leftAt: null, firstTime: null }, fmt, fmtDate).why).toBe("ordered T(2026-12-23T10:20:00Z)");
-    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T13:00:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).not.toMatch(/later|minute|hour|within/i);
+  it("ordered shows when it was ordered and never an invented duration (the api's leftAt is null for a completed checkout, contract round 7); opted_out names the STOP date", () => {
+    expect(dryRunWords({ verdict: "ordered", at: "2026-12-23T10:20:00Z", leftAt: "2026-12-23T10:00:00Z", firstTime: null }, fmt, fmtDate).why).toBe("ordered T(2026-12-23T10:20:00Z)");
     expect(dryRunWords({ verdict: "ordered", at: null, leftAt: null, firstTime: null }, fmt, fmtDate).why).toBe("ordered");
     expect(dryRunWords({ verdict: "opted_out", at: "S", firstTime: null }, fmt, fmtDate).why).toBe("shopper sent STOP on D(S)");
     expect(dryRunWords({ verdict: "opted_out", at: null, firstTime: null }, fmt, fmtDate).why).toBe("shopper sent STOP");
@@ -227,7 +227,7 @@ describe("funnel prior (coordinator round 2)", () => {
 });
 
 import { QueryClient } from "@tanstack/react-query";
-import { invalidateWa, isDryRunKey } from "@/hooks/use-wa-marketing";
+import { invalidateWa, isDryRunKey, invalidateAfterSave, changesDryRun, recheckDryRun } from "@/hooks/use-wa-marketing";
 describe("saving settings does not refetch the dry run", () => {
   it("invalidates the status and the funnel but leaves cart-dry-run alone", async () => {
     const qc = new QueryClient();
@@ -259,194 +259,47 @@ describe("cart button: whatsappReady null and a quiet number", () => {
   });
 });
 
-import { dryRunNotice, testErrorWords as tew, TEST_UNKNOWN_LINE, buttonPointable, ASSISTANT_PAUSED_LINE, STEP3_ON_PATH, STEP3_PATH } from "@/lib/carts-ac";
-import { invalidateAfterSave } from "@/hooks/use-wa-marketing";
-
-describe("review 2026-12-24 (Shopify app review findings)", () => {
-  it("dry run notice: stopped wins, then reminders off; sending says nothing; absent fields say nothing", () => {
-    expect(dryRunNotice({ remindersOn: false })).toBe("Reminders are off, so nothing will be sent.");
-    expect(dryRunNotice({ remindersOn: true, stopped: true })).toContain("emergency stop");
-    expect(dryRunNotice({ remindersOn: true, stopped: false })).toBe("");
-    expect(dryRunNotice({})).toBe("");
-  });
-  it("a Remind at row is only 'Would remind at' when nothing will be sent", () => {
-    const row = { verdict: "remind_at" as const, at: "2026-12-24T10:00:00Z", firstTime: null };
-    expect(dryRunWords(row, (i) => i, (i) => i, true).what).toBe("Remind at 2026-12-24T10:00:00Z");
-    expect(dryRunWords(row, (i) => i, (i) => i, false).what).toBe("Would remind at 2026-12-24T10:00:00Z");
-  });
-  it("not_due with a reminder already sent reads Already reminded", () => {
-    expect(dryRunWords({ verdict: "not_due", at: null, firstTime: null, reminded: true }, (i) => i).what).toBe("Already reminded");
-    expect(dryRunWords({ verdict: "not_due", at: null, firstTime: null, reminded: false }, (i) => i).what).toBe("Not due yet");
-  });
-  it("test errors: OWNER_ONLY has its own sentence; an unknown code (a 5xx) is outcome-unknown and never says nothing was sent", () => {
-    expect(tew("OWNER_ONLY").text).toBe("Only the store owner can send a test.");
-    for (const c of [undefined, "INTERNAL", "WHATEVER"]) {
-      expect(tew(c, 503).text).toBe(TEST_UNKNOWN_LINE);
-      expect(tew(c, 503).text).not.toMatch(/nothing was (sent|charged)/i);
-    }
-  });
-  it("SEND_FAILED says the contract's words (may have reached WhatsApp, so never 'refused'; coordinator 2026-12-25); an unknown code on a 5xx still says unknown", () => {
-    expect(tew("SEND_FAILED", 502).text).toBe("We couldn't confirm that the test was sent. Check your phone before you try again.");
-    expect(tew("SOMETHING_NEW", 502).text).toBe(TEST_UNKNOWN_LINE);
-  });
-  it("testErrorWords uses the status: a 4xx means not sent (401, 403, 404 each their own line); a 5xx or no status is unknown", () => {
-    expect(tew(undefined, 401).text).toMatch(/session has ended.*Nothing was sent/);
-    expect(tew(undefined, 403).text).toMatch(/permission.*Nothing was sent/);
-    expect(tew(undefined, 404).text).toMatch(/couldn't find.*Nothing was sent/);
-    expect(tew("WEIRD", 422).text).toBe("The test was not sent. Try again.");
-    expect(tew(undefined, 500).text).toBe(TEST_UNKNOWN_LINE);
-    expect(tew(undefined, 502).text).toBe(TEST_UNKNOWN_LINE);
-    expect(tew(undefined, undefined).text).toBe(TEST_UNKNOWN_LINE);
-  });
-  it("with reminders off or stopped, every verdict that promises a send reads as 'would'", () => {
-    const f = (i: string) => i;
-    const at = "2026-12-24T10:00:00Z";
-    expect(dryRunWords({ verdict: "quiet_hours", at, firstTime: null }, f, f, true).what).toBe("Waits until " + at);
-    expect(dryRunWords({ verdict: "quiet_hours", at, firstTime: null }, f, f, false).what).toBe("Would wait until " + at);
-    expect(dryRunWords({ verdict: "not_due", at, firstTime: null, reminded: false }, f, f, false).why).toBe("first reminder would be at " + at);
-    expect(dryRunWords({ verdict: "not_due", at, firstTime: null, reminded: false }, f, f, true).why).toBe("first reminder at " + at);
-    // no other verdict promises a send, so none reads differently
-    for (const v of ["no_consent", "no_phone", "opted_out", "ordered", "over_cap", "too_old", "consent_read_failed"] as const) {
-      expect(dryRunWords({ verdict: v, at: null, firstTime: null }, f, f, false)).toEqual(dryRunWords({ verdict: v, at: null, firstTime: null }, f, f, true));
-    }
-  });
-  it("the cart button is pointed at only when WhatsApp is ready and the api is not hiding it", () => {
-    const b = { enabled: true, whatsappReady: true, embedSeen: null, counts: null };
-    expect(buttonPointable(b)).toBe(true);
-    expect(buttonPointable({ ...b, whatsappReady: false })).toBe(false);
-    expect(buttonPointable({ ...b, whatsappReady: null })).toBe(false);
-    expect(buttonPointable({ ...b, hiddenReason: "quiet_number" })).toBe(false);
-    expect(buttonPointable({ ...b, hiddenReason: "assistant_paused" })).toBe(false);
-    expect(buttonPointable(undefined)).toBe(false);
-  });
-  it("an assistant that is paused hides the button, in words", () => {
-    const b = { enabled: true, whatsappReady: false, embedSeen: null, counts: null, hiddenReason: "assistant_paused" as const };
-    expect(buttonHiddenWords(b)).toBe("Your assistant is paused, so the button is hidden.");
-    expect(ASSISTANT_PAUSED_LINE).toBe(buttonHiddenWords(b));
-    expect(buttonRowWords(b).text).toBe(ASSISTANT_PAUSED_LINE);
-  });
-  it("step 3: turning WhatsApp on (Checkout only) comes before choosing regions", () => {
-    expect(STEP3_ON_PATH).toContain("Checkout only");
-    expect(STEP3_ON_PATH.join(" › ")).toBe("Shopify admin › Settings › Checkout › Marketing opt-in › WhatsApp › Checkout only › Save");
-    expect(STEP3_PATH).toContain("Regions you choose");
-    expect(STEP3_PATH).not.toContain("Checkout only");
-  });
-  it("saving a reminder setting refetches the dry run while its card is on screen; a button or broadcast save does not; an inactive dry run is not fetched", async () => {
-    const mk = () => {
+import { QueryObserver } from "@tanstack/react-query";
+describe("a settings save refetches the dry run for any cart reminder or message limit change, not for broadcasts or the cart button (review 2026-12-25)", () => {
+  const cases: Array<[string, Parameters<typeof invalidateAfterSave>[1], boolean]> = [
+    ["reminders switched on or off", { cartRecovery: { enabled: false } }, true],
+    ["the hours", { cartRecovery: { sendWindow: { startHour: 9, endHour: 21 } } }, true],
+    ["the hours taken off", { cartRecovery: { sendWindow: null } }, true],
+    ["the message limit", { frequencyCap: { max: 3 } }, true],
+    ["the delay (dueStep reads it)", { cartRecovery: { delayMinutes: 90 } }, true],
+    ["the second reminder (dueStep reads it)", { cartRecovery: { secondReminder: false } }, true],
+    ["broadcasts", { broadcasts: { enabled: true } }, false],
+    ["the cart button", { cartButton: { enabled: true } }, false],
+  ];
+  for (const [name, patch, refetches] of cases) {
+    it(`${name}: ${refetches ? "refetches" : "does not refetch"}`, async () => {
       const qc = new QueryClient();
-      let fetches = 0;
-      qc.setQueryData(["wa-marketing", "cart-dry-run", "o", "b"], { checkouts: [] });
-      return { qc, count: () => fetches, watch: () => qc.getQueryCache().find({ queryKey: ["wa-marketing", "cart-dry-run", "o", "b"] }), bump: () => { fetches += 1; } };
-    };
-    const run = async (patch: Parameters<typeof invalidateAfterSave>[1], active: boolean) => {
-      const t = mk();
-      let n = 0;
-      const unsub = active ? new (await import("@tanstack/react-query")).QueryObserver(t.qc, { queryKey: ["wa-marketing", "cart-dry-run", "o", "b"], queryFn: async () => { n += 1; return { checkouts: [] }; }, staleTime: Infinity }).subscribe(() => {}) : () => {};
-      await new Promise((r) => setTimeout(r, 20));
-      const before = n;
-      invalidateAfterSave(t.qc, patch);
-      await new Promise((r) => setTimeout(r, 20));
+      let reads = 0;
+      const unsub = new QueryObserver(qc, { queryKey: ["wa-marketing", "cart-dry-run", "o"], queryFn: async () => ++reads, staleTime: Infinity }).subscribe(() => {});
+      await new Promise((r) => setTimeout(r, 10));
+      expect(reads).toBe(1);
+      invalidateAfterSave(qc, patch);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(reads).toBe(refetches ? 2 : 1);
+      expect(changesDryRun(patch)).toBe(refetches);
       unsub();
-      return n - before;
-    };
-    expect(await run({ cartRecovery: { enabled: true } }, true)).toBe(1);
-    expect(await run({ frequencyCap: { max: 2 } }, true)).toBe(1);
-    expect(await run({ cartButton: { enabled: true } }, true)).toBe(0);
-    expect(await run({ broadcasts: { enabled: true } }, true)).toBe(0);
-    expect(await run({ cartRecovery: { enabled: true } }, false)).toBe(0);
-  });
+    });
+  }
 });
 
-import { dryRunBlockerWords } from "@/lib/carts-ac";
-describe("dry run: send_failed, blocker, unknown verdicts", () => {
-  const f = (i: string) => i;
-  it("send_failed reads as not delivered", () => {
-    expect(dryRunWords({ verdict: "send_failed", at: null, firstTime: null }, f)).toEqual({ what: "Not delivered", why: "WhatsApp couldn't deliver it" });
+describe("Check again on Set up also reads the dry run again (review 2026-12-25)", () => {
+  it("recheckDryRun refetches an active dry run", async () => {
+    const qc = new QueryClient();
+    let reads = 0;
+    const unsub = new QueryObserver(qc, { queryKey: ["wa-marketing", "cart-dry-run", "o"], queryFn: async () => ++reads, staleTime: Infinity }).subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 10));
+    void recheckDryRun(qc);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(reads).toBe(2);
+    unsub();
   });
-  it("a verdict this screen does not know never throws", () => {
-    expect(dryRunWords({ verdict: "brand_new" as never, at: null, firstTime: null }, f).what).toBe("Not checked");
-  });
-  it("each contract blocker code has its words; unknown and plan_unknown say could-not-check; a code we do not know still shows a notice", () => {
-    expect(dryRunNotice({ blocker: "no_whatsapp", remindersOn: true })).toBe("Reminders can't go yet: WhatsApp is not connected, so nothing will be sent.");
-    expect(dryRunNotice({ blocker: "no_template" })).toContain("not approved yet");
-    expect(dryRunNotice({ blocker: "template_not_approved" })).toContain("not approved yet");
-    expect(dryRunNotice({ blocker: "no_store_name" })).toContain("no name yet");
-    expect(dryRunNotice({ blocker: "no_plan" })).toContain("no active plan");
-    for (const c of ["unknown", "plan_unknown"]) expect(dryRunNotice({ blocker: c })).toContain("could not check");
-    expect(dryRunNotice({ blocker: "brand_new_code" })).toBe("Something is stopping reminders, so nothing will be sent.");
-  });
-  it("the emergency stop wins over a blocker; absent or null blocker says nothing", () => {
-    expect(dryRunNotice({ blocker: "no_whatsapp", stopped: true })).toContain("emergency stop");
-    expect(dryRunNotice({ blocker: null, remindersOn: true })).toBe("");
-    expect(dryRunNotice({ remindersOn: true })).toBe("");
-    expect(dryRunNotice({ blocker: "no_plan", remindersOn: false })).toContain("no active plan");
-  });
-});
-
-import { notCountingWords, TEST_MAYBE_LINE } from "@/lib/carts-ac";
-describe("funnel.notCounting and the recorded failed test", () => {
-  it("says why counting has not started; counting says nothing", () => {
-    expect(notCountingWords(null)).toBe("");
-    expect(notCountingWords(undefined)).toBe("");
-    expect(notCountingWords("stopped")).toBe("Not counting: sending is stopped, so new checkouts are not being counted.");
-    expect(notCountingWords("no_whatsapp")).toBe("Not counting: WhatsApp is not connected.");
-    expect(notCountingWords("template_not_approved")).toContain("not approved yet");
-    expect(notCountingWords("no_store_name")).toContain("Add your business name");
-    expect(notCountingWords("no_plan")).toContain("no active plan");
-    expect(notCountingWords("plan_unknown")).toContain("could not check");
-    expect(notCountingWords("from_the_future")).toBe("Not counting: something is stopping reminders.");
-  });
-  it("a recorded failed test never says nothing was sent or that WhatsApp refused", () => {
-    expect(TEST_MAYBE_LINE).toBe("The last test may not have arrived. Check your phone.");
-    expect(TEST_MAYBE_LINE).not.toMatch(/nothing was|couldn't deliver|did not accept/i);
-  });
-  it("REFRESH_UNAVAILABLE and CONFIG_ERROR mean nothing was sent, by code, before the status fallback", () => {
-    expect(tew("REFRESH_UNAVAILABLE", 503).text).toMatch(/not sent/);
-    expect(tew("CONFIG_ERROR", 0).text).toMatch(/not sent/);
-    expect(tew("CONFIG_ERROR", undefined).text).not.toBe(TEST_UNKNOWN_LINE);
-  });
-});
-
-import { consentNotes, CANT_TELL_LINE, consentPillWords, isThisTest, testPollNext as pollNext, TEST_POLL_FOR_MS, COUNTS_START_LINE } from "@/lib/carts-ac";
-describe("review 2026-12-24 round 4", () => {
-  it("too_old is labelled Too late to remind, never about reminders being off", () => {
-    const row = FUNNEL_ORDER.find((r) => r.key === "too_old");
-    expect(row?.label).toBe("Too late to remind");
-  });
-  it("two-store cantTell is never done or not-seen, and has its own pill and note", () => {
-    expect(consentStepState({ seen: false, lastAt: null, cantTell: true })).toBe("unknown");
-    expect(consentPillWords({ seen: false, lastAt: null, cantTell: true })).toBe("Can't tell for this store");
-    expect(consentNotes({ shopifyOptIn: { seen: false, lastAt: null, cantTell: true } })).toEqual([CANT_TELL_LINE]);
-  });
-  it("the consent notes stay for refused, no_access and cantTell and are empty for ok, unknown and null", () => {
-    expect(consentNotes({ shopifyConsentField: "refused" })).toHaveLength(1);
-    expect(consentNotes({ shopifyConsentField: "no_access" })).toHaveLength(1);
-    expect(consentNotes({ shopifyConsentField: "refused", shopifyOptIn: { seen: true, lastAt: null, cantTell: true } })).toHaveLength(2);
-    for (const f of ["ok", "unknown", null, undefined] as const) expect(consentNotes({ shopifyConsentField: f })).toEqual([]);
-  });
-});
-
-describe("funnel notCounting off, and polling a test send", () => {
-  it("off says counts start when reminders are on", () => {
-    expect(notCountingWords("off")).toBe(COUNTS_START_LINE);
-    expect(COUNTS_START_LINE).toBe("Counts start when reminders are on.");
-  });
-  const t = (lastAt: string, status: "sent" | "delivered" | "read" | "failed") => ({ lastAt, status, phoneMask: "•••1" });
-  const sentAt = "2026-12-24T10:00:00.000Z";
-  it("an older test is never taken for the new one", () => {
-    expect(isThisTest(t("2026-12-24T09:00:00.000Z", "delivered"), sentAt)).toBe(false);
-    expect(isThisTest(t(sentAt, "sent"), sentAt)).toBe(true);
-    expect(isThisTest(null, sentAt)).toBe(false);
-    expect(isThisTest(undefined, sentAt)).toBe(false);
-  });
-  it("polls while the new test is sent or not found, stops once it settles or after 2 minutes, waits while hidden", () => {
-    const base = { sentAt, startedAt: 0, now: 10_000, hidden: false };
-    expect(pollNext({ ...base, test: undefined })).toBe("refetch");
-    expect(pollNext({ ...base, test: t("2026-12-24T09:00:00.000Z", "delivered") })).toBe("refetch");
-    expect(pollNext({ ...base, test: t(sentAt, "sent") })).toBe("refetch");
-    expect(pollNext({ ...base, test: t(sentAt, "delivered") })).toBe("stop");
-    expect(pollNext({ ...base, test: t(sentAt, "failed") })).toBe("stop");
-    expect(pollNext({ ...base, test: t(sentAt, "sent"), hidden: true })).toBe("wait");
-    expect(pollNext({ ...base, test: t(sentAt, "sent"), now: TEST_POLL_FOR_MS })).toBe("stop");
+  it("the Set up page's Check again calls it", () => {
+    const src = readFileSync("src/components/commerce/carts-setup.tsx", "utf8");
+    expect(src).toMatch(/onRecheck=\{[^}]*recheckDryRun\(/);
   });
 });

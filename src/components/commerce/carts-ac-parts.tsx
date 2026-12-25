@@ -9,8 +9,9 @@ import { tileDeltaOf } from "@/lib/api/commerce-console";
 import { rateOf } from "@/lib/commerce-console";
 import { useCartDryRun, useSendCartTest } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
+import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/lib/api";
-import { TEST_PROFILE_LINK_TEXT, isUnreadCode, TEST_UNREAD_LINE, isThisTest, notCountingWords, TEST_MAYBE_LINE, buttonPointable, dryRunNotice, TEST_FAILED_LINE, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
+import { notCountingWords, TEST_UNREAD_LINE, isThisTest, isUnreadCode, dryRunNotice, TEST_MAYBE_LINE, TEST_FAILED_LINE, TEST_PROFILE_LINK_TEXT, couldGetPrior, funnelWindowOf, couldGetReminder, funnelVsLabel, isAbsentRead, buttonSavedLine, TEST_PROFILE_HREF, profilePhoneReasonWords, TEST_STATUS_WORDS, dryRunWords, funnelView, testErrorWords, testFeeLine, type CartStatusExtras, type DryRunCheckout } from "@/lib/carts-ac";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -38,6 +39,7 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
   const days = f ? funnelWindowOf(f) : undefined;
   const noConsent = f?.excluded?.not_opted_in ?? 0;
   const notCounting = notCountingWords(f?.notCounting);
+  const retryBtn = isUnreadCode(f?.notCounting) ? <> <button type="button" className="underline" data-not-counting-retry onClick={onRetry}>Try again</button></> : null;
   const savedLine = buttonSavedLine(extras.cartButton);
   const retryBtn = isUnreadCode(f?.notCounting) ? <> <button type="button" className="underline" data-not-counting-retry onClick={onRetry}>Try again</button></> : null;
   const left = (f?.valueLeft ?? []).map((v) => moneyMinor(v.minor, v.currency, formatNumber)).join(" + ");
@@ -90,18 +92,27 @@ export function FunnelCard({ extras, remindersOn, onRetry }: { extras: CartStatu
 }
 
 /** "Send a test to my number": asks nothing first (the fee line sits beside it) and shows the result in place. */
+/** The same derivation as the Settings › WhatsApp page, which hands it to VerifiedNumbers: only an owner or admin can register a number (review 2026-12-25). */
+function useCanVerifyNumbers(): boolean {
+  const { orgs, org } = useAuth();
+  const role = orgs.find((o) => o._id === org?._id)?.role || "viewer";
+  return role === "admin" || role === "owner";
+}
+
 export function TestSender({ extras, label = "Send a test to my number", onRetry }: { extras: CartStatusExtras; label?: string; onRetry?: () => void }) {
   const send = useSendCartTest();
   const { formatDateTime } = useLocale();
+  const canVerify = useCanVerifyNumbers();
   // absent = an older api with no test route: no button
   if (extras.test === undefined && extras.profilePhoneMask === undefined && !extras.failed) return null;
-  // ★ a 200 whose test is "failed" is not a success; a 5xx or a lost connection with no known code is "outcome unknown", never "nothing was sent"
+  // ★ a 200 whose test is "failed" is not a success; a 5xx or a lost connection with no known code is "outcome unknown", never "nothing was sent" (and never "Nothing was charged")
   const failedAnswer = send.isSuccess && send.data.status === "failed";
-  const err = send.error instanceof ApiError ? testErrorWords(send.error.code, send.error.status) : send.isError ? testErrorWords(undefined) : failedAnswer ? { text: TEST_FAILED_LINE, profileLink: false } : null;
-  // ★ once the status holds THIS send's test, the line above (from the status) is the one result: "Sent at ..." here would sit beside "may not have arrived" (round 5, 2026-12-24)
+  const err = send.error instanceof ApiError ? testErrorWords(send.error.code, send.error.status, canVerify) : send.isError ? testErrorWords(undefined) : failedAnswer ? { text: TEST_FAILED_LINE, profileLink: false } : null;
+  // ★ once the status holds THIS send's test, the line above (from the status) is the one result: "Sent at ..." here would sit beside "WhatsApp couldn't deliver the last test"
   const statusHasThisSend = send.isSuccess && isThisTest(extras.test, send.data.sentAt);
-  // ★ round 10: a number that could not be READ is "couldn't check", never "no number" (and never a guessed mask)
+  // ★ a number that could not be READ is "couldn't check", never "no number" (and never a guessed mask)
   const maskUnread = !!extras.failed?.profilePhoneMask;
+  const noPhone = !maskUnread && extras.profilePhoneMask === null ? profilePhoneReasonWords(extras.profilePhoneReason, canVerify) : null;
   const mask = maskUnread ? null : extras.profilePhoneMask ?? extras.test?.phoneMask ?? null;
   return (
     <div className="flex flex-col gap-1" data-test-sender>
@@ -110,6 +121,7 @@ export function TestSender({ extras, label = "Send a test to my number", onRetry
         <span className="text-micro text-muted-foreground">{testFeeLine()}</span>
       </div>
       {maskUnread && <p className="text-sm text-muted-foreground" data-mask-unread>We couldn&apos;t check your number just now. {onRetry && <button type="button" className="underline" onClick={onRetry}>Try again</button>}</p>}
+      {noPhone && <p className="text-sm text-muted-foreground" data-no-phone>{noPhone.text} {noPhone.profileLink && <Link className="underline" href={TEST_PROFILE_HREF}>{TEST_PROFILE_LINK_TEXT}</Link>}</p>}
       {send.isSuccess && !failedAnswer && !statusHasThisSend && <p role="status" className="text-sm text-muted-foreground">Sent at {formatDateTime(send.data.sentAt)}{mask ? ` to ${mask}` : ""}.</p>}
       {err && (
         <p role="alert" className="text-sm text-destructive">
@@ -121,7 +133,7 @@ export function TestSender({ extras, label = "Send a test to my number", onRetry
 }
 
 /** The last test, as the status holds it: "Sent at 3:42 pm to +91 ••••• •2345. Delivered and read." */
-/** The last test when the status could not read it: said so, with Try again beside it where the page has a retry. */
+/** The last test when the status could not read it: said so, with Try again beside it where the page has a retry. Never "no test yet". */
 export function LastTestUnread({ onRetry }: { onRetry?: () => void }) {
   return <>{TEST_UNREAD_LINE} {onRetry && <button type="button" className="underline" onClick={onRetry}>Try again</button>}</>;
 }
@@ -136,7 +148,8 @@ export function DryRunCard() {
   const q = useCartDryRun(true);
   const { formatNumber, formatDateTime, formatDate } = useLocale();
   const [all, setAll] = useState(false);
-  const notice = q.data && q.data.checkouts ? dryRunNotice(q.data) : "";
+  const empty = !!q.data?.checkouts && q.data.checkouts.length === 0;
+  const notice = q.data && q.data.checkouts ? dryRunNotice(q.data, empty) : "";
   const noticeEl = notice && q.data && q.data.checkouts ? <p className="text-sm font-medium" role="status" data-dry-run-notice>{notice}{isUnreadCode(q.data.blocker) && <> <button type="button" className="underline" data-dry-run-retry onClick={() => void q.refetch()}>Try again</button></>}</p> : null;
   // ★ an older api has no dry-run route: a 404 / NOT_FOUND is "absent", the card is not drawn (an error nobody could clear is worse than nothing)
   if (q.isError && isAbsentRead(q.error as { status?: number; code?: string; message?: string } | null)) return null;
@@ -153,8 +166,8 @@ export function DryRunCard() {
       ) : q.data.checkouts.length === 0 ? (
         <>
           {noticeEl}
-          {/* ★ an unread store (no connection, or a check that failed) is never "no checkout": that would show it as zero (round 7, 2026-12-25) */}
-          {q.data.blocker === "no_store_connection" || isUnreadCode(q.data.blocker) ? null : <p className="text-sm text-muted-foreground">No checkout was left recently.</p>}
+          {/* ★ a store Peakhour cannot read (no connection) is never "no checkout": that would show it as zero. A failed CHECK of the gate (unknown, plan_unknown) is not that: the checkouts were read (review 2026-12-25) */}
+          {q.data.blocker === "no_store_connection" ? null : <p className="text-sm text-muted-foreground">No checkout was left recently.</p>}
         </>
       ) : (
         <>
@@ -232,7 +245,7 @@ export function FunnelTiles({ funnel, remindersOn, compare, formatNumber }: { fu
       </>
     );
   }
-  // ★ a funnel that is not counting (stopped, WhatsApp or the template missing, no plan) is not "nobody abandoned a checkout": the zeros are not drawn as figures
+  // ★ a funnel that is not counting (stopped, WhatsApp or the template missing, no plan, no store connection) is not "nobody abandoned a checkout": the zeros are not drawn as figures
   if (funnel.notCounting && funnel.abandoned === 0) {
     const na = funnel.notCounting === "off" ? "Counts start when reminders are on" : notCountingWords(funnel.notCounting).replace(/^Not counting: /, "Not counting yet: ");
     return (

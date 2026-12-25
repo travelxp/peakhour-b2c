@@ -8,6 +8,7 @@ import { STEP3_PATH, STEP3_MISSING } from "@/lib/carts-ac";
 const mutate = vi.fn();
 const send = vi.hoisted(() => ({ value: { mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null } as Record<string, unknown> }));
 const dry = vi.hoisted(() => ({ value: { isPending: true } as Record<string, unknown> }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }] }) }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useSaveWaSettings: () => ({ mutate, isPending: false, isError: false, error: null }),
   useSendCartTest: () => send.value,
