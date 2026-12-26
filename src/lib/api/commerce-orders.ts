@@ -88,7 +88,7 @@ export type OrdersSummary =
     };
 
 export type RowPayment = "test" | "paid" | "paid_online_was_cod" | "collected" | "to_collect" | "not_collected" | "pending" | "status_unknown" | "not_paid" | "part_paid" | "part_refunded" | "refunded" | "voided";
-export type RowState = "cancelled" | "test" | "delivered" | "shipped" | "part_shipped" | "returned" | "to_ship";
+export type RowState = "cancelled" | "test" | "delivered" | "shipped" | "part_shipped" | "returned" | "to_ship" | "not_known";
 
 export interface OrderListRow extends ChannelRef {
   id: string;
@@ -196,9 +196,12 @@ export function rowStatus(r: Pick<OrderListRow, "status" | "cod">): { words: str
     case "shipped": return { words: "Shipped", tone: "ok" };
     case "part_shipped": return { words: "Part shipped", tone: "med" };
     case "returned": return { words: "Returned", tone: "med" };
-    case "to_ship": {
+    // ★`not_known` (owner 2026-12-26): the shop's own custom status does not say whether the order shipped, so it is never called "To ship"
+    case "to_ship":
+    case "not_known": {
       const s = r.cod?.status;
-      return s && LANE_KINDS.includes(s.kind) ? { words: statusWords(s), tone: statusTone(s) } : { words: "To ship", tone: "med" };
+      if (s && LANE_KINDS.includes(s.kind)) return { words: statusWords(s), tone: statusTone(s) };
+      return r.status === "to_ship" ? { words: "To ship", tone: "med" } : { words: "Status not known", tone: "info" };
     }
   }
 }
