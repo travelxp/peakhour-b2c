@@ -9,7 +9,9 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: str
 const params = new URLSearchParams("site=0123456789abcdef01234567&t=claimtoken123");
 vi.mock("next/navigation", () => ({ useSearchParams: () => params }));
 let signedIn = true;
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: signedIn, isLoading: false }) }));
+const switchOrg = vi.fn(async () => {});
+const switchBusiness = vi.fn(async () => {});
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: signedIn, isLoading: false, switchOrg, switchBusiness }) }));
 
 const { WordpressClaim } = await import("./wordpress-claim");
 const { safeReturnTo } = await import("@/lib/safe-return-to");
@@ -39,6 +41,8 @@ beforeEach(() => {
   signedIn = true;
   bodies = [];
   request.mockReset();
+  switchOrg.mockClear();
+  switchBusiness.mockClear();
   request.mockImplementation(async (path: string, opts: { body: string }) => {
     if (path === "/v1/integrations/wordpress/claim/candidates") {
       return { site: { host: "silk.shop", siteUrl: "https://silk.shop", adminEmail: null }, signedInEmail: null, orgs };
@@ -69,6 +73,31 @@ const text = () => host.textContent ?? "";
 const unsure = () => refusal("INTEGRATION_NEEDS_CONFIRMATION", "This wordpress looks related to silk.in.", { anchor: "silk.in" });
 
 describe("the WordPress claim page", () => {
+  it("a person with no account is handed the site's own: no account is sent, and they land in it", async () => {
+    orgs = [];
+    claim = async () => ({ claimed: true, orgId: ORG_A.orgId, businessId: "d".repeat(24) });
+    await open();
+    expect(text()).toContain("Create your Peakhour account from silk.shop.");
+    expect(button("Connect this site")).toBeUndefined();
+    expect(text()).not.toContain("Pick the Peakhour account");
+    await press("Create my account with this site");
+    expect(bodies).toEqual([{ site: "0123456789abcdef01234567", token: "claimtoken123" }]);
+    expect(switchOrg).toHaveBeenCalledWith(ORG_A.orgId);
+    expect(switchBusiness).toHaveBeenCalledWith("d".repeat(24));
+    expect(text()).toContain("Site connected");
+  });
+
+  it("a site that could not be checked says what to do, once", async () => {
+    const words = "We couldn't check with your site that this link is yours. Make sure the Peakhour.ai plugin is active and your site is online, then try again.";
+    claim = async () => {
+      throw refusal("CLAIM_SITE_UNPROVEN", words);
+    };
+    await open();
+    await press("Connect this site");
+    expect(text()).toContain(words);
+    expect(text()).not.toContain("select “Claim” again");
+  });
+
   it("asks when the api is unsure, and sends confirmed only after the merchant says yes", async () => {
     claim = async (b) => {
       if (!b.confirmed) throw unsure();

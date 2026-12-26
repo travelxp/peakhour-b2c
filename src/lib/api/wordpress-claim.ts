@@ -43,12 +43,13 @@ export async function fetchClaimCandidates(
 export async function claimWordpressSite(
   site: string,
   token: string,
-  orgId: string,
+  /** Left out only by a person with no account: the api hands them the site's own, as their first. */
+  orgId: string | undefined,
   confirmed = false,
-): Promise<{ claimed: boolean; orgId: string }> {
+): Promise<{ claimed: boolean; orgId: string; businessId?: string }> {
   // `confirmed`: the merchant said it is the same business, after a 409
   // INTEGRATION_NEEDS_CONFIRMATION. It never overrides a brand mismatch.
-  return api.request<{ claimed: boolean; orgId: string }>(
+  return api.request<{ claimed: boolean; orgId: string; businessId?: string }>(
     "/v1/integrations/wordpress/claim",
     { method: "POST", body: JSON.stringify({ site, token, orgId, ...(confirmed ? { confirmed: true } : {}) }) },
   );

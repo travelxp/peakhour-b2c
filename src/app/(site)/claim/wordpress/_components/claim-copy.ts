@@ -102,6 +102,9 @@ export function errCopy(
       return { title: "Already connected", body: "This site is already linked to a Peakhour account. Sign in to that account to see it." };
     case "CLAIM_EXPIRED":
       return { title: "This link has expired", body: "Open Peakhour in your WordPress admin and select the new “Claim” link." };
+    case "CLAIM_SITE_UNPROVEN":
+      // The api's sentence already says what to check and to try again.
+      return { title: "Something went wrong", body: fallback };
     case "CLAIM_INVALID":
       return { title: "This link is incomplete", body: "Open Peakhour in your WordPress admin and select “Claim”." };
     case "CLAIM_SITE_NOT_FOUND":

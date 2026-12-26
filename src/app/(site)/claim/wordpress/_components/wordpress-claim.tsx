@@ -22,7 +22,7 @@ export function WordpressClaim() {
   const params = useSearchParams();
   const site = params.get("site") ?? "";
   const token = params.get("t") ?? "";
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, switchOrg, switchBusiness } = useAuth();
 
   const [fetchState, setFetchState] = useState<FetchState>("loading");
   const [data, setData] = useState<ClaimCandidates | null>(null);
@@ -101,6 +101,29 @@ export function WordpressClaim() {
     }
   }
 
+  // A person with no account: the site's own becomes their first, as the
+  // Shopify page does with a store's (owner, 2026-12-26).
+  async function handleAdopt() {
+    setFetchState("claiming");
+    try {
+      const res = await claimWordpressSite(site, token, undefined);
+      // Best-effort: the claim has committed, so a failed switch is not an error.
+      try {
+        await switchOrg(res.orgId);
+        if (res.businessId) await switchBusiness(res.businessId);
+      } catch {
+        /* the switchers pick it up */
+      }
+      setClaimedName("your account");
+      setFetchState("done");
+    } catch (e: unknown) {
+      setErrCode((e as { code?: string })?.code ?? "");
+      setErrMsg((e as { message?: string })?.message ?? "The site didn't connect.");
+      setErrStatus((e as { status?: number })?.status);
+      setFetchState("error");
+    }
+  }
+
   // Sign-in returns straight to this claim link (owner yes 2026-12-26), as the
   // Shopify page does. auth-flow passes this link to the sign-in request, and the api
   // admits a new email for it once the site has proven it runs the plugin.
@@ -150,9 +173,11 @@ export function WordpressClaim() {
 
           {ready && fetchState === "choose" && data && (
             <div className="space-y-4">
-              <p className="text-sm text-muted-foreground">
-                Pick the Peakhour account for this site.
-              </p>
+              {data.orgs.length > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  Pick the Peakhour account for this site.
+                </p>
+              )}
               <div className={flowFacts}>
                 <div>
                   Signed in as{" "}
@@ -167,9 +192,13 @@ export function WordpressClaim() {
               </div>
 
               {data.orgs.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No account found. Create one in Peakhour, then open this link again.
-                </p>
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    Create your Peakhour account from{" "}
+                    <span className="font-medium text-foreground">{data.site.host}</span>.
+                  </p>
+                  <FlowButton onClick={() => void handleAdopt()}>Create my account with this site</FlowButton>
+                </div>
               ) : data.orgs.length === 1 ? (
                 <p className="text-sm">
                   Connect to <span className="font-medium">{data.orgs[0]!.name}</span>.
@@ -218,11 +247,8 @@ export function WordpressClaim() {
                     </FlowButton>
                   </div>
                 </FlowNotice>
-              ) : (
-                <FlowButton
-                  onClick={() => void handleClaim()}
-                  disabled={!selectedOrg || data.orgs.length === 0 || !!refusals[selectedOrg]}
-                >
+              ) : data.orgs.length === 0 ? null : (
+                <FlowButton onClick={() => void handleClaim()} disabled={!selectedOrg || !!refusals[selectedOrg]}>
                   Connect this site
                 </FlowButton>
               )}
