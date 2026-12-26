@@ -260,7 +260,7 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
   useEffect(() => {
     if (!open || !source) return;
     setSelected({});
-    touched.current = false;
+    touchedBlog.current = false;
     setDoneIntent("choose");
     recommendMutation.reset();
     repurposeMutation.reset();
@@ -293,43 +293,53 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
   const mainBlogLost = offersBlog && !mainBlog.isError && mainBlog.data?.mainBlog?.connected === false;
   // Said only where it could matter: with one blog on offer an unread choice changes nothing.
   const mainBlogUnread = offeredChannels.filter(isBlogChannel).length >= 2 && mainBlog.isError;
-  // Whether the merchant has changed a tick: a retried read never overrides them.
-  const touched = useRef(false);
+  // Whether the merchant has ticked or unticked a BLOG themselves: from then on no read of the main blog changes a blog tick (each tick is an article they pay for).
+  const touchedBlog = useRef(false);
+  const blogSettled = useRef(false);
+  // With two blogs on offer the blog ticks wait for the main blog; with one, everything is ticked at once, as it was before there was a main blog.
+  const blogsWait = recommendations.filter((r) => isBlogChannel(r.channel) && !(r.hardBlocks?.length ?? 0)).length >= 2;
 
-  const seedTicks = (overview: typeof mainBlog.data, failed: boolean) => {
-    const seeded: Record<string, boolean> = {};
-    for (const r of recommendations) {
-      const isHardBlocked = (r.hardBlocks?.length ?? 0) > 0;
-      if (isHardBlocked) {
-        seeded[r.channel] = false; // disabled in UI
-      } else {
-        // green + amber pre-checked, grey unchecked (user opt-in); a caller's own list replaces that rule
-        const only = initialRef.current;
-        seeded[r.channel] = only
-          ? only.includes(r.channel)
-          : (r.band === "green" || r.band === "amber") && (!isBlogChannel(r.channel) || mayPreTickBlog(r.channel, offeredChannels, overview, failed));
-      }
-    }
-    return seeded;
+  /** green + amber pre-checked, grey unchecked (user opt-in), a hard block never; a caller's own list replaces that rule. */
+  const fitTick = (r: PlatformRecommendation) => {
+    if ((r.hardBlocks?.length ?? 0) > 0) return false; // disabled in UI
+    const only = initialRef.current;
+    return only ? only.includes(r.channel) : r.band === "green" || r.band === "amber";
   };
 
-  // Seed selection state once recommendations are available. Only
-  // runs on the first mount where data is present — subsequent user
-  // toggles take over.
+  const followMainBlog = (ticks: Record<string, boolean>, overview: typeof mainBlog.data, failed: boolean) => {
+    const next = { ...ticks };
+    for (const r of recommendations) {
+      if (!isBlogChannel(r.channel)) continue;
+      next[r.channel] = fitTick(r) && (!!initialRef.current || mayPreTickBlog(r.channel, offeredChannels, overview, failed));
+    }
+    return next;
+  };
+
+  // The fit's ticks, as soon as the recommendations land, so a tick made while the main blog loads is made on top of them.
   useEffect(() => {
-    if (recommendations.length === 0 || mainBlogPending) return;
+    if (recommendations.length === 0) return;
+    blogSettled.current = false;
     setSelected((prev) => {
-      // Don't overwrite if user already toggled something.
-      if (Object.keys(prev).length > 0) return prev;
-      return seedTicks(mainBlog.data, mainBlog.isError);
+      const seeded: Record<string, boolean> = {};
+      for (const r of recommendations) {
+        if (!(blogsWait && isBlogChannel(r.channel))) seeded[r.channel] = fitTick(r);
+      }
+      return Object.keys(prev).length > 0 ? prev : seeded;
     });
-    // Seeded once, when the recommendations and the main blog are both in; a later refetch of either never re-ticks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recommendations]);
+
+  // Then the blog ticks, once, when the main blog is in; a later refetch never re-ticks.
+  useEffect(() => {
+    if (recommendations.length === 0 || !offersBlog || mainBlogPending || blogSettled.current) return;
+    blogSettled.current = true;
+    if (!touchedBlog.current) setSelected((prev) => followMainBlog(prev, mainBlog.data, mainBlog.isError));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recommendations, mainBlogPending]);
 
   const retryMainBlog = async () => {
     const again = await mainBlog.refetch();
-    if (!again.isError && !touched.current) setSelected(seedTicks(again.data, false));
+    if (!again.isError && !touchedBlog.current) setSelected((prev) => followMainBlog(prev, again.data, false));
   };
 
   const finalPlatforms = useMemo(
@@ -506,7 +516,7 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
               priceByChannel={priceByChannel}
               free={price.quote?.free ?? false}
               onToggle={(channel, value) => {
-                touched.current = true;
+                if (isBlogChannel(channel)) touchedBlog.current = true;
                 setSelected((prev) => ({ ...prev, [channel]: value }));
               }}
             />
@@ -580,7 +590,8 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
                 type="button"
                 size="sm"
                 onClick={handleConfirm}
-                disabled={finalPlatforms.length === 0 || !platformFitId || !price.quote || nothingToWrite(price)}
+                // Not before the blog ticks are in: the press would leave out an article that is about to be ticked.
+                disabled={finalPlatforms.length === 0 || !platformFitId || !price.quote || nothingToWrite(price) || (blogsWait && mainBlogPending)}
               >
                 {writableCount > 0
                   ? `Generate ${writableCount} variant${writableCount === 1 ? "" : "s"}`

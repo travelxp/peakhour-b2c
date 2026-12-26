@@ -178,6 +178,12 @@ describe("the rule card", () => {
     expect(host.textContent).not.toMatch(/Last spawn failed/);
   });
 
+  it("a run that went ahead with a channel left out is a note, not 'Last spawn failed'", async () => {
+    await panel([rule({ lastSpawnError: { at: "2026-11-24T04:00:00Z", code: "CHANNEL_LEFT_OUT", message: "Peakhour cannot publish to your main blog right now." } })]);
+    expect(q("fresh-missed")!.textContent).toBe("Peakhour cannot publish to your main blog right now.");
+    expect(host.textContent).not.toMatch(/Last spawn failed/);
+  });
+
   it("a real spawn error still reads as a failure, with its message (an object, never rendered raw)", async () => {
     await panel([rule({ lastSpawnError: { at: "2026-11-24T04:00:00Z", code: "RECURRING_DRAFT_NOT_FOUND", message: "Draft not found" } })]);
     expect(host.textContent).toMatch(/Last spawn failed: Draft not found/);

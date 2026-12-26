@@ -326,6 +326,54 @@ describe("the main blog decides which blog is ticked (L-6)", () => {
     expect(ticked()).toEqual(["linkedin", "wordpress"]);
   });
 
+  const held = () => {
+    let answer!: (v: unknown) => void;
+    blogs.getMainBlog.mockImplementation(() => new Promise((r) => (answer = r)));
+    return async (channel: string) => {
+      await act(async () => answer({ blogs: [], mainBlog: { connectionId: "c", channel, name: "Journal", connected: true }, canChoose: true }));
+      await flush();
+    };
+  };
+  const press = async (channel: string) => {
+    await act(async () => (host.querySelector(`#repurpose-${channel}`) as HTMLElement).click());
+    await flush();
+  };
+
+  it("a tick made while the main blog loads keeps the other ticks", async () => {
+    const answer = held();
+    await mount();
+    await press("linkedin"); // unticks what was ticked at once
+    await answer("shopify");
+    expect(ticked()).toEqual(["shopify"]);
+  });
+
+  it("a blog ticked while the main blog loads is the merchant's choice, and the others stay", async () => {
+    const answer = held();
+    await mount();
+    expect(ticked()).toEqual(["linkedin"]);
+    await press("wordpress");
+    await answer("shopify");
+    expect(ticked()).toEqual(["linkedin", "wordpress"]);
+  });
+
+  it("with two blogs on offer Generate stays off until the blog ticks are in", async () => {
+    const answer = held();
+    await mount();
+    const generate = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Generate")) as HTMLButtonElement;
+    expect(generate().disabled).toBe(true);
+    await answer("shopify");
+    await flush();
+    await flush();
+    expect(generate().disabled).toBe(false);
+  });
+
+  it("with one blog on offer everything is ticked without waiting for the main blog", async () => {
+    api.recommendPlatforms.mockResolvedValue({ platformFitId: "f".repeat(24), recommendations: [rec("linkedin"), rec("shopify")], connectedChannelsCount: 2 });
+    held();
+    await mount();
+    expect(ticked()).toEqual(["linkedin", "shopify"]);
+  });
+
   it("a caller's own list still wins", async () => {
     main("shopify");
     await mount(["wordpress"]);

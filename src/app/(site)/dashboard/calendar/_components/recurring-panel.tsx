@@ -22,7 +22,7 @@ import type { RecurringRuleDto, RecurringRuleStatus } from "@/lib/scheduler/type
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/molecules/empty-state";
-import { FRESH_COPY, NO_APPROVED_DRAFT } from "@/lib/fresh-recurring";
+import { CHANNEL_LEFT_OUT, FRESH_COPY, NO_APPROVED_DRAFT } from "@/lib/fresh-recurring";
 import { FreshRecurringForm } from "./fresh-recurring-form";
 
 import { formatInBusinessZone } from "@/lib/zoned-format";
@@ -181,8 +181,8 @@ function RuleCard({
     ? `${rule.runsSpawned}/${rule.maxRuns} ${unit}`
     : `${rule.runsSpawned} ${unit}`;
   const spawnError = rule.lastSpawnError;
-  // A post time that came with nothing approved is a note about a missed post, not a failure to run.
-  const missedPost = spawnError?.code === NO_APPROVED_DRAFT;
+  // A post time that came with nothing approved, or a run that went ahead with one channel left out, is a note: not a failure to run.
+  const isNote = spawnError?.code === NO_APPROVED_DRAFT || spawnError?.code === CHANNEL_LEFT_OUT;
 
   return (
     <li>
@@ -236,13 +236,13 @@ function RuleCard({
               Paused: {rule.pauseReason}
             </p>
           )}
-          {spawnError && missedPost && (
+          {spawnError && isNote && (
             <p className="flex items-start gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning-on-tint" data-testid="fresh-missed">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
               <span>{spawnError.message}</span>
             </p>
           )}
-          {spawnError && !missedPost && (
+          {spawnError && !isNote && (
             <p className="flex items-start gap-1.5 rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
               <span>Last spawn failed: {spawnError.message}</span>
