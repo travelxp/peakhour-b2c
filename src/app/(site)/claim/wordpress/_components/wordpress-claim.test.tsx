@@ -1,0 +1,142 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+const request = vi.fn();
+vi.mock("@/lib/api", () => ({ api: { request: (...a: unknown[]) => request(...a) } }));
+vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
+const params = new URLSearchParams("site=0123456789abcdef01234567&t=claimtoken123");
+vi.mock("next/navigation", () => ({ useSearchParams: () => params }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, isLoading: false }) }));
+
+const { WordpressClaim } = await import("./wordpress-claim");
+
+/**
+ * The page against the api's own answers (wp-bridge claim/candidates + claim):
+ * a brand it is unsure of is asked about and sent back `confirmed`; a refusal
+ * says why and what to do next.
+ */
+const ORG_A = { orgId: "a".repeat(24), name: "Silk Co", role: "owner" };
+const ORG_B = { orgId: "b".repeat(24), name: "Quests", role: "owner" };
+
+const refusal = (code: string, message: string, details?: unknown) => Object.assign(new Error(message), { code, details });
+
+let orgs = [ORG_A];
+let claim: (body: Record<string, unknown>) => Promise<unknown>;
+let bodies: Record<string, unknown>[] = [];
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  orgs = [ORG_A];
+  bodies = [];
+  request.mockReset();
+  request.mockImplementation(async (path: string, opts: { body: string }) => {
+    if (path === "/v1/integrations/wordpress/claim/candidates") {
+      return { site: { host: "silk.shop", siteUrl: "https://silk.shop", adminEmail: null }, signedInEmail: null, orgs };
+    }
+    const body = JSON.parse(opts.body) as Record<string, unknown>;
+    bodies.push(body);
+    return claim(body);
+  });
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+const open = () => act(async () => root.render(<WordpressClaim />));
+const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith(label));
+const press = (label: string) =>
+  act(async () => {
+    const b = button(label);
+    if (!b) throw new Error(`no button "${label}" in: ${host.textContent}`);
+    b.click();
+  });
+const text = () => host.textContent ?? "";
+
+const unsure = () => refusal("INTEGRATION_NEEDS_CONFIRMATION", "This wordpress looks related to silk.in.", { anchor: "silk.in" });
+
+describe("the WordPress claim page", () => {
+  it("asks when the api is unsure, and sends confirmed only after the merchant says yes", async () => {
+    claim = async (b) => {
+      if (!b.confirmed) throw unsure();
+      return { claimed: true };
+    };
+    await open();
+    await press("Connect this site");
+    expect(bodies[0]).not.toHaveProperty("confirmed");
+    expect(text()).toContain("We couldn't confirm silk.shop belongs to the business in Silk Co (silk.in). Is it the same business?");
+    expect(button("Connect this site")).toBeUndefined();
+
+    await press("It's the same business, connect it");
+    expect(bodies[1]).toMatchObject({ orgId: ORG_A.orgId, confirmed: true });
+    expect(text()).toContain("Site connected");
+  });
+
+  it("drops the question when another account is picked, so a yes is never carried over", async () => {
+    orgs = [ORG_A, ORG_B];
+    claim = async () => {
+      throw unsure();
+    };
+    await open();
+    await press("Silk Co");
+    await press("Connect this site");
+    expect(button("It's the same business")).toBeDefined();
+    await press("Quests");
+    expect(button("It's the same business")).toBeUndefined();
+    await press("Connect this site");
+    expect(bodies[1]).not.toHaveProperty("confirmed");
+  });
+
+  it("a different business with one account: says why and who to ask, with no confirm", async () => {
+    claim = async () => {
+      throw refusal("INTEGRATION_MISMATCH", "This wordpress is a different brand.", { anchor: "quests.travel" });
+    };
+    await open();
+    await press("Connect this site");
+    expect(text()).toContain("silk.shop looks like a different business from quests.travel, so it can't be added to Silk Co. Contact support and we'll set it up for you.");
+    expect(button("It's the same business")).toBeUndefined();
+    expect(host.querySelector('a[href="/dashboard"]')).not.toBeNull();
+  });
+
+  it("a refusal about one account keeps the choice open for another", async () => {
+    orgs = [ORG_A, ORG_B];
+    claim = async (b) => {
+      if (b.orgId === ORG_A.orgId) throw refusal("INTEGRATION_MISMATCH", "no", { anchor: "quests.travel" });
+      return { claimed: true };
+    };
+    await open();
+    await press("Silk Co");
+    await press("Connect this site");
+    expect(text()).toContain("Choose another account, or contact support");
+    expect(button("Connect this site")!.disabled).toBe(true);
+    await press("Quests");
+    expect(text()).not.toContain("different business");
+    await press("Connect this site");
+    expect(text()).toContain("Site connected");
+  });
+
+  it.each([
+    ["CLAIM_FORBIDDEN_ORG", "Ask the owner of this account to connect it."],
+    ["CLAIM_NO_BUSINESS", "Add a business to it, then open the claim link again."],
+    ["CLAIM_ORG_HAS_SITE", "Open the dashboard to see it."],
+    ["CLAIM_ALREADY_CLAIMED", "Sign in to that account to see it."],
+    ["CLAIM_EXPIRED", "select the new “Claim” link."],
+    ["CLAIM_INVALID", "select “Claim”."],
+    ["CLAIM_SITE_NOT_FOUND", "select “Claim” again."],
+    ["INTERNAL", "The server said no. Reload this page to try again."],
+  ])("%s says what to do next", async (code, next) => {
+    claim = async () => {
+      throw refusal(code, "The server said no");
+    };
+    await open();
+    await press("Connect this site");
+    expect(text()).toContain(next);
+  });
+});

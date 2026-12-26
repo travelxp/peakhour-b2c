@@ -1,0 +1,95 @@
+/**
+ * What the WordPress claim page says, as pure functions the page renders
+ * (the Shopify claim page keeps its words the same way).
+ *
+ * ★EVERY REFUSAL SAYS WHY AND WHAT TO DO NEXT (plan W0-3). The api already
+ * accepted `confirmed` on POST /v1/integrations/wordpress/claim; the page never
+ * sent it, so a site that only needed a "yes" ended on "Something went wrong".
+ */
+
+/** 409 from the api's brand guard: unsure, so it asks. `confirmed: true` clears it. */
+export const NEEDS_CONFIRMATION = "INTEGRATION_NEEDS_CONFIRMATION";
+
+/**
+ * Refusals about the ACCOUNT picked, not the link: with another account to
+ * pick, the page goes back to the choice instead of ending there.
+ * ★`confirmed` overrides none of these (a brand mismatch is a hard stop).
+ */
+export const ACCOUNT_REFUSALS: readonly string[] = [
+  "INTEGRATION_MISMATCH",
+  "CLAIM_FORBIDDEN_ORG",
+  "CLAIM_NO_BUSINESS",
+  "CLAIM_ORG_HAS_SITE",
+];
+
+export interface ClaimRefusalContext {
+  /** The WordPress site's host. */
+  host: string;
+  /** The account the merchant picked. */
+  orgName: string;
+  /** The brand the api compared the site with (409 `details.anchor`), when it has one. */
+  anchor?: string;
+  /** Whether there is another account to pick on this page. */
+  hasOtherAccounts: boolean;
+}
+
+/** `details.anchor` of a claim 409, when the api sent one. */
+export function anchorOf(details: unknown): string | undefined {
+  const anchor = (details as { anchor?: unknown } | null | undefined)?.anchor;
+  return typeof anchor === "string" && anchor ? anchor : undefined;
+}
+
+/**
+ * The confirm question. Written here and not taken from the api, whose sentence
+ * names the provider id ("This wordpress ...").
+ */
+export function confirmQuestion({ host, orgName, anchor }: Pick<ClaimRefusalContext, "host" | "orgName" | "anchor">): string {
+  const compared = anchor ? ` (${anchor})` : "";
+  return `We couldn't confirm ${host || "this site"} belongs to the business in ${orgName}${compared}. Is it the same business?`;
+}
+
+export function errCopy(
+  code: string,
+  fallback: string,
+  ctx: ClaimRefusalContext,
+): { title: string; body: string } {
+  const account = ctx.orgName || "that account";
+  const orAnother = ctx.hasOtherAccounts ? "Choose another account, or " : "";
+  const sentence = (s: string) => (orAnother ? `${orAnother}${s[0]!.toLowerCase()}${s.slice(1)}` : s);
+  switch (code) {
+    case "INTEGRATION_MISMATCH":
+      // ★NOT "create a new workspace": the claim always joins the account's
+      //  FIRST business (api), so a new workspace there changes nothing.
+      return {
+        title: "That's a different business",
+        body: `${ctx.host || "This site"} looks like a different business from ${ctx.anchor ?? `the one in ${account}`}, so it can't be added to ${account}. ${sentence("Contact support and we'll set it up for you.")}`,
+      };
+    case "CLAIM_FORBIDDEN_ORG":
+      return {
+        title: "No permission",
+        body: `You can only connect a site to an account you own or admin. ${sentence("Ask the owner of this account to connect it.")}`,
+      };
+    case "CLAIM_NO_BUSINESS":
+      return {
+        title: "Set up a business first",
+        body: `${account} has no business yet. ${sentence("Add a business to it, then open the claim link again.")}`,
+      };
+    case "CLAIM_ORG_HAS_SITE":
+      return {
+        title: "Already connected",
+        body: `${account} is already connected to this site. ${sentence("Open the dashboard to see it.")}`,
+      };
+    case "CLAIM_ALREADY_CLAIMED":
+      return { title: "Already connected", body: "This site is already linked to a Peakhour account. Sign in to that account to see it." };
+    case "CLAIM_EXPIRED":
+      return { title: "This link has expired", body: "Open Peakhour in your WordPress admin and select the new “Claim” link." };
+    case "CLAIM_INVALID":
+      return { title: "This link is incomplete", body: "Open Peakhour in your WordPress admin and select “Claim”." };
+    case "CLAIM_SITE_NOT_FOUND":
+      return { title: "Site not found", body: "This site is no longer available to claim. Open Peakhour in your WordPress admin and select “Claim” again." };
+    default: {
+      const reason = fallback.trim().replace(/[.!?]?$/, (end) => end || ".");
+      return { title: "Something went wrong", body: `${reason} Reload this page to try again.` };
+    }
+  }
+}
