@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { TEST_POLL_EVERY_MS, testPollNext, type DryRun } from "@/lib/carts-ac";
+import { WA_KEY } from "@/lib/wa-marketing-key";
 import type { Audience, Broadcast, CartOptions, CartPage, CartPreview, Preview, WaOverview, WaSettings, WaTemplate } from "@/lib/wa-marketing";
 
 /**
@@ -14,7 +15,6 @@ import type { Audience, Broadcast, CartOptions, CartPage, CartPreview, Preview, 
  */
 
 const BASE = "/v1/commerce/wa-marketing";
-export const WA_KEY = "wa-marketing";
 
 function useScope() {
   const store = useActiveStore();

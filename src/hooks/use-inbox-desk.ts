@@ -6,7 +6,7 @@ import { deskKeys, useDeskSettings, useWaOrderOnlyOn } from "./use-desk-settings
 
 export { deskKeys, useDeskSettings, useWaOrderOnlyOn };
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { WA_KEY } from "@/hooks/use-wa-marketing";
+import { WA_KEY } from "@/lib/wa-marketing-key";
 import { api } from "@/lib/api";
 import { deskTagsQuery } from "@/lib/nav-queries";
 import { useAuth } from "@/providers/auth-provider";

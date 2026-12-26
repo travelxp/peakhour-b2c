@@ -16,7 +16,7 @@ import { WhatsappRepliesControl } from "@/components/inbox/whatsapp-replies";
 import { WhatsAppEmbeddedSignup } from "@/components/integrations/whatsapp-embedded-signup";
 import { movedFromNotice, type MovedFields } from "@/components/integrations/whatsapp-connect-outcome";
 import { WhatsAppTabs } from "@/components/whatsapp/whatsapp-tabs";
-import { WA_KEY } from "@/hooks/use-wa-marketing";
+import { WA_KEY } from "@/lib/wa-marketing-key";
 import { useDeskSettings } from "@/hooks/use-inbox-desk";
 import { useOrgRole } from "@/hooks/use-autonomy-page";
 import { useMessageList, useNumberHealth, useWaConnection, useWaResults } from "@/hooks/use-wa-channel";

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import { WA_KEY } from "@/hooks/use-wa-marketing";
+import { WA_KEY } from "@/lib/wa-marketing-key";
 import type { LearningAnswer, PromoAudienceRule, PromoPreviewAnswer, SuggestionsAnswer, UsedAnswer } from "@/lib/promo-ai";
 
 /**
