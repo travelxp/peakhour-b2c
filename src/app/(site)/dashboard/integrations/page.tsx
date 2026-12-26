@@ -20,6 +20,7 @@ import dynamic from "next/dynamic";
 import { tiktokAdvertisers, tiktokAdvertisersTruncated, tiktokConnectionPresent } from "@/lib/tiktok-tracking";
 import { WordPressImagesCard } from "@/components/integrations/wordpress-images-card";
 import { WordPressBusinessCard } from "@/components/integrations/wordpress-business-card";
+import { MainBlogCard } from "@/components/integrations/main-blog-card";
 import { WordPressConnectModal } from "@/components/integrations/wordpress-connect-modal";
 import { MeasurementHealthPanel } from "@/components/growth/measurement-health-panel";
 import { affectsMeasurementHealth } from "@/lib/measurement-health";
@@ -724,6 +725,13 @@ export default function IntegrationsPage() {
           );
         })
       )}
+
+      {/* Which of two blogs new articles go to (L-6). Renders nothing for a business with one blog. */}
+      <MainBlogCard
+        key={businessId ?? "none"}
+        connections={integrations.filter((i) => i.connected).map((i) => i.provider).join(",")}
+        expectTwo={["shopify", "wordpress"].every((p) => integrations.some((i) => i.provider === p && i.connected))}
+      />
 
       <ConnectTargetDialog
         open={targetPending !== null}

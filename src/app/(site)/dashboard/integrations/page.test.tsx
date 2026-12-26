@@ -28,6 +28,7 @@ vi.mock("@/components/integrations/x-dm-connect", () => ({ XDmConnect: () => <di
 vi.mock("@/components/integrations/wordpress-images-card", () => ({ WordPressImagesCard: () => <div data-testid="wp-images" /> }));
 vi.mock("@/components/integrations/wordpress-business-card", () => ({ WordPressBusinessCard: () => <div data-testid="wp-business" /> }));
 vi.mock("@/components/integrations/wordpress-connect-modal", () => ({ WordPressConnectModal: () => null }));
+vi.mock("@/components/integrations/main-blog-card", () => ({ MainBlogCard: () => null }));
 vi.mock("@/components/integrations/connect-target-dialog", () => ({ ConnectTargetDialog: () => null }));
 vi.mock("@/components/integrations/overseas-ack-dialog", () => ({ OverseasAckDialog: () => null }));
 vi.mock("./_components/connect-modals", () => ({

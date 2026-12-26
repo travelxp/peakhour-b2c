@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
   repurposeQuote: vi.fn(),
 }));
 vi.mock("@/lib/api/repurpose", async (orig) => ({ ...((await orig()) as object), ...api }));
+const blogs = vi.hoisted(() => ({ getMainBlog: vi.fn() }));
+vi.mock("@/lib/api/main-blog", async (orig) => ({ ...((await orig()) as object), ...blogs }));
 const { ApiErrorStub } = vi.hoisted(() => ({
   ApiErrorStub: class extends Error {
     constructor(public code: string, message: string, public status: number) {
@@ -84,6 +86,8 @@ const tick = async (channel: string) => {
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
+  blogs.getMainBlog.mockReset();
+  blogs.getMainBlog.mockResolvedValue({ blogs: [], mainBlog: null, canChoose: true });
   api.recommendPlatforms.mockResolvedValue({ platformFitId: "f".repeat(24), recommendations: [rec("linkedin"), rec("x"), rec("threads", "grey")], connectedChannelsCount: 3 });
   api.repurposeQuote.mockImplementation(async (platforms: string[]) => quoteFor(platforms));
   api.repurpose.mockResolvedValue({ socialPostId: "s1", sourceTitle: "T", adaptations: [], blogDrafts: [], failedPlatforms: [] });
@@ -247,5 +251,46 @@ describe("Generate sends the receipt for the price that was shown", () => {
     expect(footer()!.textContent).toBe("Free — you are never charged for this.");
     expect(host.querySelector('[data-testid="repurpose-price-linkedin"]')!.textContent).toBe("Free");
     expect(host.textContent).not.toContain("0 Peaks");
+  });
+});
+
+describe("the main blog decides which blog is ticked (L-6)", () => {
+  const main = (channel: string | null, connected = true) =>
+    blogs.getMainBlog.mockResolvedValue({ blogs: [], mainBlog: channel ? { connectionId: "c", channel, name: "Journal", connected } : null, canChoose: true });
+  const ticked = () => ["linkedin", "wordpress", "shopify"].filter((c) => (host.querySelector(`#repurpose-${c}`) as HTMLInputElement | null)?.checked);
+  beforeEach(() => {
+    api.recommendPlatforms.mockResolvedValue({ platformFitId: "f".repeat(24), recommendations: [rec("linkedin"), rec("wordpress"), rec("shopify")], connectedChannelsCount: 3 });
+  });
+
+  it("no choice: the fit ticks both, as before", async () => {
+    main(null);
+    await mount();
+    expect(ticked()).toEqual(["linkedin", "wordpress", "shopify"]);
+  });
+
+  it("a main blog: only that one", async () => {
+    main("shopify");
+    await mount();
+    expect(ticked()).toEqual(["linkedin", "shopify"]);
+  });
+
+  it("a disconnected main blog: none, and it says so", async () => {
+    main("wordpress", false);
+    await mount();
+    expect(ticked()).toEqual(["linkedin"]);
+    expect(host.textContent).toContain("Your main blog is disconnected");
+  });
+
+  it("unreadable with two blogs: none, with a retry", async () => {
+    blogs.getMainBlog.mockRejectedValue(new Error("down"));
+    await mount();
+    expect(ticked()).toEqual(["linkedin"]);
+    expect(host.textContent).toContain("Your main blog could not be read");
+  });
+
+  it("a caller's own list still wins", async () => {
+    main("shopify");
+    await mount(["wordpress"]);
+    expect(ticked()).toEqual(["wordpress"]);
   });
 });

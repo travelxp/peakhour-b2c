@@ -42,6 +42,9 @@ import {
 import { SchedulerComposer } from "@/components/scheduler/scheduler-composer";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
+import { useMainBlog } from "@/hooks/use-main-blog";
+import { isBlogChannel } from "@/lib/content-create-versions";
+import { mayPreTickBlog } from "@/lib/main-blog-ticks";
 import { channelPriceText, nothingToWrite, repurposeFooterText } from "@/lib/repurpose-price";
 import { ApiError } from "@/lib/api";
 import type {
@@ -280,11 +283,18 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
   );
   const platformFitId = recommendData?.platformFitId ?? null;
 
+  // Which blog new articles go to (L-6): only that one is pre-ticked. Read only when a blog is on offer, so nothing changes for anyone else.
+  const offeredChannels = useMemo(() => recommendations.map((r) => r.channel), [recommendations]);
+  const offersBlog = offeredChannels.some(isBlogChannel);
+  const mainBlog = useMainBlog({ enabled: open && offersBlog });
+  const mainBlogPending = offersBlog && mainBlog.isFetching && mainBlog.data === undefined;
+  const mainBlogLost = offersBlog && mainBlog.data?.mainBlog?.connected === false;
+
   // Seed selection state once recommendations are available. Only
   // runs on the first mount where data is present — subsequent user
   // toggles take over.
   useEffect(() => {
-    if (recommendations.length === 0) return;
+    if (recommendations.length === 0 || mainBlogPending) return;
     setSelected((prev) => {
       // Don't overwrite if user already toggled something.
       if (Object.keys(prev).length > 0) return prev;
@@ -296,12 +306,16 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
         } else {
           // green + amber pre-checked, grey unchecked (user opt-in); a caller's own list replaces that rule
           const only = initialRef.current;
-          seeded[r.channel] = only ? only.includes(r.channel) : r.band === "green" || r.band === "amber";
+          seeded[r.channel] = only
+            ? only.includes(r.channel)
+            : (r.band === "green" || r.band === "amber") && (!isBlogChannel(r.channel) || mayPreTickBlog(r.channel, offeredChannels, mainBlog.data, mainBlog.isError));
         }
       }
       return seeded;
     });
-  }, [recommendations]);
+    // Seeded once, when the recommendations and the main blog are both in; a later refetch of either never re-ticks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recommendations, mainBlogPending]);
 
   const finalPlatforms = useMemo(
     () => Object.entries(selected).filter(([, v]) => v).map(([k]) => k),
@@ -458,6 +472,17 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
               }
               onRetry={() => source && recommendMutation.mutate(source)}
             />
+          )}
+          {stage === "recommend" && mainBlogLost && (
+            <p role="alert" className="text-sm text-destructive-on-tint">
+              Your main blog is disconnected, so no blog is ticked. Choose where this article goes, or change the main blog in Connected accounts.
+            </p>
+          )}
+          {stage === "recommend" && offersBlog && mainBlog.isError && (
+            <p role="alert" className="text-sm text-muted-foreground">
+              Your main blog could not be read.{" "}
+              <button type="button" className="underline" onClick={() => void mainBlog.refetch()}>Try again</button>
+            </p>
           )}
           {stage === "recommend" && (
             <RecommendationList
