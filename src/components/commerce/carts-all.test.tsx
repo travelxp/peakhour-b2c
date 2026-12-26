@@ -224,8 +224,9 @@ describe("review round 2", () => {
     h.answer = () => page([row({ status: "check_due", nextReminder: { step: 1, at: "2026-12-24T15:00:00.000Z" } })]);
     await show();
     const cells = host.querySelector("table")!.textContent!;
-    expect(cells).toMatch(/24 Dec.{0,6}7:12/);
-    expect(cells).toMatch(/To be checked for a reminder at 24 Dec.{0,6}8:30/);
+    // the browser's own order: "24 Dec" or "Dec 24" (the build machine's)
+    expect(cells).toMatch(/(24 Dec|Dec 24).{0,6}7:12/);
+    expect(cells).toMatch(/To be checked for a reminder at (24 Dec|Dec 24).{0,6}8:30/);
   });
 
   it("a cart past its window is 'too late', with no cause guessed", () => {
@@ -330,9 +331,9 @@ describe("review round 3", () => {
     h.answer = () => page([row({ id: "1", leftAt: "2025-12-31T20:00:00.000Z" }), row({ id: "2", leftAt: "2025-12-30T10:00:00.000Z" })]);
     await show();
     vi.useRealTimers();
-    expect(host.textContent).toContain("30 Dec 2025");
-    expect(host.textContent).not.toContain("1 Jan 2026");
-    expect(host.textContent).toContain("1 Jan");
+    expect(host.textContent).toMatch(/30 Dec 2025|Dec 30, 2025/);
+    expect(host.textContent).not.toMatch(/1 Jan 2026|Jan 1, 2026/);
+    expect(host.textContent).toMatch(/1 Jan|Jan 1/);
   });
 
   it.each([
