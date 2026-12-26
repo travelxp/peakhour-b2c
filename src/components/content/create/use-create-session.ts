@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { hasSiteChoice, MAIN_BLOG_LOST, SITE_READING, SITE_UNREAD, twoBlogs, type WpPublishOptions } from "@/lib/wp-publish";
+import { adoptSite, hasSiteChoice, MAIN_BLOG_LOST, MOVED_TEXT, movedHeading, siteMoved, SITE_READING, SITE_UNREAD, twoBlogs, type WpPublishOptions } from "@/lib/wp-publish";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { useOptionalAuth } from "@/providers/auth-provider";
@@ -133,6 +133,8 @@ export interface Session {
   setVersionSettings: (platform: string, patch: ArticleSettings) => void;
   /** "When" on an article: a chosen date and time, or now. */
   setWhen: (platform: string, chosen: boolean) => void;
+  /** The merchant has the changed-site message of this article on screen. */
+  seeSite: (platform: string) => void;
   /** The business's WordPress site: what its publish settings offer. */
   wp: UseQueryResult<WpPublishOptions>;
   setVersionMedia: (platform: string, urls: string[]) => void;
@@ -531,6 +533,20 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   };
   const linkedinReady = !!author;
   const linkedinFailed = identity.isError && !identity.data;
+  /** The changed-site messages the merchant has opened, by draft, channel and site. */
+  const [seenSites, setSeenSites] = useState<ReadonlySet<string>>(new Set<string>());
+  const siteKey = (platform: string, connectionId: string) => `${batchRef.current}:${platform}:${connectionId}`;
+  const seeSite = (platform: string) => {
+    if (wp.data?.state !== "ready") return;
+    const key = siteKey(platform, wp.data.connectionId);
+    setSeenSites((cur) => (cur.has(key) ? cur : new Set([...cur, key])));
+  };
+  /** The article as a save or a publish writes it: with a changed site the merchant has seen, the choice on screen replaces the other site's. */
+  const asShown = (v: PageVersion): PageVersion => {
+    const o = wp.data;
+    if (v.platform !== "wordpress" || !v.blog || o?.state !== "ready" || !siteMoved(v.blog.publish, o.connectionId) || !seenSites.has(siteKey(v.platform, o.connectionId))) return v;
+    return { ...v, blog: { ...v.blog, publish: adoptSite(v, o) } };
+  };
   /** "When" on an article: a chosen date and time, or now. */
   const setWhen = (platform: string, chosen: boolean) => patchVersion(platform, { timeTouched: chosen, dirty: true });
   /**
@@ -542,6 +558,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     const code = wp.error instanceof ApiError ? wp.error.code : null;
     if (code === "MAIN_BLOG_DISCONNECTED") return MAIN_BLOG_LOST;
     if (code === "AMBIGUOUS_CONNECTION") return twoBlogs(businessName);
+    // ★no press gets past the changed-site message unseen: opening the article's tab shows it
+    const o = wp.data;
+    if (o?.state === "ready" && siteMoved(v.blog.publish, o.connectionId) && !seenSites.has(siteKey(v.platform, o.connectionId))) return `${movedHeading(o.siteName)}. ${MOVED_TEXT}`;
     if (!hasSiteChoice(v.blog.publish)) return null;
     if (wp.isError) return SITE_UNREAD;
     return wp.data ? null : SITE_READING;
@@ -608,7 +627,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const plannedOf = (v: PageVersion): string | null => (v.timeTouched ? timeToUtc(v.time, zoneRef.current) : null);
 
   /** Save the original and every unlocked version. Returns false (and says why) when it did not save: nothing is sent after a failed save. Only what was saved is marked saved: a key typed meanwhile stays unsaved. */
-  async function persist(extra: { keep?: Record<string, string> } = {}): Promise<boolean> {
+  async function persist(extra: { keep?: Record<string, string>; /** A save or publish the merchant asked for. */ chosen?: boolean } = {}): Promise<boolean> {
     const id = batchRef.current;
     const o = live.current.orig;
     if (!id || !o) return true;
@@ -618,7 +637,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       toast.error("Write the post first. Nothing was sent.");
       return false;
     }
-    const sentVersions = live.current.versions.filter((v) => !isLocked(v.state));
+    const held = live.current.versions.filter((v) => !isLocked(v.state));
+    const sentVersions = extra.chosen ? held.map(asShown) : held;
     if (!loadedAt.current) {
       toast.error("This draft is still loading. Try again in a moment. Nothing was saved.");
       return false;
@@ -651,6 +671,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
           const sv = sentVersions.find((x) => x.platform === v.platform);
           const unchanged = !!sv && sv.text === v.text && same(sv.thread, v.thread) && sv.mediaUrls.join() === v.mediaUrls.join() && JSON.stringify(sv.blog?.publish) === JSON.stringify(v.blog?.publish)
             && sv.blog?.title === v.blog?.title && (!sv.blog || (sv.time === v.time && !!sv.timeTouched === !!v.timeTouched));
+          // a changed site's choice that was just written is now the page's too (unless it was edited meanwhile)
+          const was = held.find((x) => x.platform === v.platform);
+          if (sv && was && sv !== was && v.blog && sv.blog && JSON.stringify(v.blog.publish) === JSON.stringify(was.blog?.publish)) v = { ...v, blog: { ...v.blog, publish: sv.blog.publish } };
           // what the draft holds now is what was sent, whatever has been typed since
           const blog = v.blog && sv?.blog ? { ...v.blog, saved: { text: sv.text, title: sv.blog.title, publish: sv.blog.publish, mediaUrls: sv.mediaUrls, time: sv.timeTouched ? sv.time : null } } : v.blog;
           return {
@@ -780,7 +803,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     try {
       const id = await ensureBatch(opts?.address !== false);
       if (!id) return false;
-      if (await persist()) {
+      if (await persist({ chosen: true })) {
         toast.success(`Draft saved with ${live.current.versions.length + 1} version${live.current.versions.length === 0 ? "" : "s"}.`);
         return true;
       }
@@ -894,7 +917,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     busyRef.current = true;
     setBusy("saving");
     try {
-      if (!(await persist())) return;
+      if (!(await persist({ chosen: true }))) return;
       await contentCreate.sendForApproval(id, platform);
       if (batchRef.current !== id) return;
       setVersions((vs) => vs.filter((v) => v.platform !== platform));
@@ -946,7 +969,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     const ep = epoch.current;
     try {
       const id = await ensureBatch();
-      if (!id || !(await persist())) return;
+      if (!id || !(await persist({ chosen: true }))) return;
       const targets = targetsOf(only);
       const done: string[] = [];
       const failed: Array<{ name: string; why: string }> = [];
@@ -1007,7 +1030,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     const ep = epoch.current;
     try {
       const id = await ensureBatch();
-      if (!id || !(await persist())) return false;
+      if (!id || !(await persist({ chosen: true }))) return false;
       const all = targetsOf(only);
       // ★A VERSION WITH AN OPEN SENT ENTRY (never confirmed sent, or waiting) is sent again through ITS OWN plan, never committed as a new post beside it
       const open = all.filter((v) => ["unsent", "waiting"].includes(sent.current.get(v.platform)?.entry.state ?? ""));
@@ -1272,6 +1295,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setVersionTitle,
     setVersionSettings,
     setWhen,
+    seeSite,
     wp,
     setVersionMedia,
     setTime,

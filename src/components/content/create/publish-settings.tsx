@@ -4,6 +4,7 @@
  * The publish settings of a WordPress article, and what came of a publish (P-1). Design approved 2026-12-26 ("Publish settings": before publishing, published with a gap,
  * older plugin): its words and controls, nothing more.
  */
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { DrivePicker } from "@/components/composer";
@@ -11,7 +12,7 @@ import { MediaImage } from "@/components/shared/media-image";
 import { scheduler } from "@/lib/scheduler/client";
 import { ApiError } from "@/lib/api";
 import { contentCreate } from "@/lib/api/content-create";
-import { authorsFor, categoryLabel, notTakenLine, settingsChange, settingsFor, SITE_UNREAD } from "@/lib/wp-publish";
+import { authorsFor, categoryLabel, MOVED_TEXT, movedHeading, notTakenLine, settingsChange, settingsFor, siteMoved, SITE_UNREAD } from "@/lib/wp-publish";
 import type { PageVersion } from "@/lib/content-create-versions";
 import { OneVersionConfirm } from "./confirm-box";
 import type { Session } from "./use-create-session";
@@ -30,6 +31,12 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
   const busy = s.busy !== "idle" || s.viewerNote !== null;
   const code = q.error instanceof ApiError ? q.error.code : null;
   const blocked = code === "MAIN_BLOG_DISCONNECTED" || code === "AMBIGUOUS_CONNECTION" ? (problems.at(-1) ?? null) : null;
+  // the saved category or author was chosen on another site: said above the fields, and seeing it here is what lets the page's Schedule and Publish now go
+  const moved = !!ready && siteMoved(v.blog?.publish, ready.connectionId);
+  const { seeSite } = s;
+  useEffect(() => {
+    if (moved) seeSite(v.platform);
+  }, [moved, v.platform, seeSite]);
   const host = o ? o.siteUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "") : "";
 
   return (
@@ -47,6 +54,12 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
           )}
         </div>
       )}
+      {moved && (
+        <p role="status" className="rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
+          <strong className="block font-semibold">{movedHeading(ready.siteName)}</strong>
+          {MOVED_TEXT}
+        </p>
+      )}
       {o?.state === "old_plugin" && (
         <p role="status" className="rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
           <strong className="block font-semibold">Update the Peakhour.ai plugin to use these settings</strong>
@@ -57,7 +70,7 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
       {value && ready && (
         <div className="space-y-3">
           {/* a main image is a picture: the rules of a page photo, not of a post (which takes video) */}
-          <DrivePicker destination={{ kind: "page", use: "photo" }} single attached={0} addLabel="Change the image" onSelect={(assets) => assets[0] && s.setVersionMedia(v.platform, [assets[0].url])} />
+          <DrivePicker trigger={<Button type="button" size="sm" variant="outline">Change the image</Button>} destination={{ kind: "page", use: "photo" }} single attached={0} addLabel="Change the image" onSelect={(assets) => assets[0] && s.setVersionMedia(v.platform, [assets[0].url])} />
           <label className="block space-y-1 text-sm font-medium">
             Image description
             <input className={field} value={value.imageAlt} maxLength={300} onChange={(e) => set({ imageAlt: e.target.value })} />

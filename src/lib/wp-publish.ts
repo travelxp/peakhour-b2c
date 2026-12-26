@@ -56,6 +56,18 @@ const SITE_KEYS = ["category", "categoryId", "authorId", "authorName"] as const;
 /** Whether the merchant chose a category or an author: such an article waits for the site to be read before it can go out. */
 export const hasSiteChoice = (publish: ArticleSettings | undefined): boolean => !!publish && SITE_KEYS.some((k) => publish[k] !== undefined);
 
+/** The saved category or author belongs to another site than the one the article would go to (approved message "This article now goes to ..."). */
+export const siteMoved = (publish: ArticleSettings | undefined, connectionId: string): boolean => hasSiteChoice(publish) && publish!.connectionId !== connectionId;
+
+export const movedHeading = (siteName: string): string => `This article now goes to ${siteName || "your site"}`;
+export const MOVED_TEXT = "Check the author and category, because your earlier choices were for another site.";
+
+/** The settings with the choice now on screen in place of the other site's: written only once the merchant has seen the message and saves or publishes. */
+export function adoptSite(v: Parameters<typeof settingsFor>[0], options: Extract<WpPublishOptions, { state: "ready" }>): ArticleSettings {
+  const shown = settingsFor(v, options);
+  return { ...v.blog?.publish, connectionId: options.connectionId, category: shown.category, categoryId: shown.categoryId, authorId: shown.authorId, authorName: shown.authorName };
+}
+
 /**
  * What one change on the screen saves. ★A choice made on another site is never erased by editing something else: only a new category or author replaces it (and then the
  * other one with it, because its id means nothing here).

@@ -1088,6 +1088,42 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(h.save.mock.calls.at(-1)![1].versions[0]).toMatchObject({ title: "Typed here", publish: { slug: "theirs" } });
   });
 
+  const elsewhere = { connectionId: "b".repeat(24), categoryId: 9, category: "Elsewhere", authorId: 7, authorName: "Meera" };
+  const moved = "This article now goes to Journal";
+
+  it("publish settings: a changed site is said above the fields, and the other site's choice stays stored until a save", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle(richArticle({ publish: elsewhere }));
+    expect(document.body.textContent).toContain(moved);
+    expect(document.body.textContent).toContain("Check the author and category, because your earlier choices were for another site.");
+    await click(button(/^Save for later$/));
+    expect(h.save.mock.calls.at(-1)![1].versions[0].publish).toEqual({ connectionId: "a".repeat(24), category: "News", categoryId: 3, authorId: 1, authorName: "Asha" });
+    expect(document.body.textContent).not.toContain(moved);
+  });
+
+  it("publish settings: the page's Publish now does not get past an unseen changed-site message, and does once the tab was opened", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    h.get.mockResolvedValue(batch([article(richArticle({ publish: elsewhere }))]));
+    await mount("b1");
+    const confirm = () => all("button").filter((b) => b.textContent === "Publish now").pop() as HTMLButtonElement;
+    await click(button(/^Publish now$/));
+    expect(document.body.textContent).toContain(`WordPress: ${moved}. Check the author and category`);
+    expect(confirm().disabled).toBe(true);
+    await click(button(/^Publish now$/));
+    await click(tab(/WordPress/));
+    await click(button(/^Publish now$/));
+    expect(confirm().disabled).toBe(false);
+  });
+
+  it("publish settings: an edit saved by leaving the article keeps the other site's choice, so changing the main blog back restores it", async () => {
+    h.wpOptions.mockResolvedValue({ ...site, connectionId: elsewhere.connectionId, categories: [{ id: 9, name: "Elsewhere" }] });
+    await openArticle(richArticle({ publish: elsewhere }));
+    expect(document.body.textContent).not.toContain(moved);
+    await click(button(/^Save for later$/));
+    expect(h.save.mock.calls.at(-1)![1].versions[0].publish).toEqual(elsewhere);
+  });
+
   it("publish settings: a saved date is shown again", async () => {
     h.wpOptions.mockResolvedValue(site);
     await openArticle(richArticle({ plannedAt: "2027-01-02T05:00:00.000Z" }));

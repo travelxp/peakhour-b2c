@@ -220,7 +220,7 @@ describe("an article is a version", () => {
 });
 
 describe("an article changed here, after another window saved the draft", () => {
-  const dtoOf = (blog: Record<string, unknown>, text = "Words") => dto({ platform: "wordpress", text, blog });
+  const dtoOf = (blog: Record<string, unknown>, text = "Words") => dto({ platform: "wordpress", text, blog: blog as CreateVersionDto["blog"] });
   const read = (blog: Record<string, unknown>, text?: string) => toPageVersions([dtoOf(blog, text)], new Date("2026-12-26T00:00:00Z"), [], "Asia/Kolkata")[0]!;
   const start = { title: "Old title", html: "<p>Words</p>", publish: { slug: "old", seoTitle: "old", connectionId: "a", categoryId: 1, category: "One" } };
   it("keeps what was changed here and takes everything else from the newest save", () => {
