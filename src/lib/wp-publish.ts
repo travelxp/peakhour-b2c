@@ -1,0 +1,120 @@
+/**
+ * The WordPress publish settings (P-1, design approved 2026-12-26). ★WHAT THE SCREEN SHOWS IS WHAT IS SENT: Peakhour fills every field, the merchant's changes are kept on
+ * the version (`blog.publish`), and the two are merged here for both.
+ */
+import type { ArticleSettings } from "@/lib/api/content-create";
+
+export type WpPublishOptions =
+  | { state: "old_plugin"; siteUrl: string }
+  | {
+      state: "ready";
+      siteUrl: string;
+      siteName: string;
+      /** The SEO plugin that takes the Google title and description; "" is Peakhour.ai itself. */
+      seoPlugin: string;
+      categories: Array<{ id: number; name: string; parent: string }>;
+      categoriesCut: boolean;
+      defaultCategory: string;
+      authors: Array<{ id: number; name: string; canPages: boolean }>;
+      authorsCut: boolean;
+      defaultAuthorId: number;
+    };
+
+export function authorsFor(options: Extract<WpPublishOptions, { state: "ready" }>, postType: "post" | "page") {
+  return postType === "page" ? options.authors.filter((a) => a.canPages) : options.authors;
+}
+
+/** A category with its parent, so two of one name can be told apart. */
+export const categoryLabel = (c: { name: string; parent: string }): string => (c.parent ? `${c.parent} / ${c.name}` : c.name);
+
+/** An address from a title: the site's own rule in short (letters and numbers of any script, hyphens between). */
+export const slugOf = (title: string): string =>
+  title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+
+/** The first words of the article, ending on a whole word. */
+function summaryOf(text: string): string {
+  const one = text.replace(/\s+/g, " ").trim();
+  if (one.length <= 155) return one;
+  const cut = one.slice(0, 155);
+  return cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : 155);
+}
+
+/** Every field as the screen shows it: what Peakhour fills in, under what the merchant changed. */
+export function settingsFor(v: { text: string; blog: { title: string; publish?: ArticleSettings } | null }, options: Extract<WpPublishOptions, { state: "ready" }>): Required<Omit<ArticleSettings, "authorId" | "categoryId">> & { authorId?: number; categoryId?: number } {
+  const title = v.blog?.title.trim() ?? "";
+  const mine = v.blog?.publish ?? {};
+  // a page takes only someone who can write pages
+  const author = authorsFor(options, mine.postType ?? "post").find((a) => a.id === (mine.authorId ?? options.defaultAuthorId));
+  const wanted = mine.category ?? options.defaultCategory;
+  // by id when one was chosen: two categories can share a name under different parents
+  const category = options.categories.find((c) => (mine.categoryId ? c.id === mine.categoryId : c.name === wanted));
+  return {
+    postType: "post",
+    category: options.defaultCategory,
+    slug: slugOf(title),
+    seoTitle: title,
+    metaDescription: summaryOf(v.text),
+    imageAlt: title,
+    ...mine,
+    ...(category ? { categoryId: category.id, category: category.name } : {}),
+    authorId: author?.id,
+    // a saved author who cannot write what was chosen is dropped, not sent to be refused
+    authorName: author?.name ?? "",
+  };
+}
+
+/**
+ * The extra `channelOptions` of a WordPress article. With an older plugin, nothing: the article goes with its title and text. While the site's options are not read, only what
+ * the merchant chose and saved.
+ */
+export function wpChannelOptions(v: { text: string; blog: { title: string; publish?: ArticleSettings } | null }, options: WpPublishOptions | undefined): Record<string, unknown> {
+  if (options?.state === "old_plugin") return {};
+  const s: ArticleSettings = options ? settingsFor(v, options) : (v.blog?.publish ?? {});
+  const page = s.postType === "page";
+  const out: Record<string, unknown> = {
+    postType: s.postType,
+    // a page has no category
+    category: page ? undefined : s.category,
+    categoryId: page ? undefined : s.categoryId,
+    authorId: s.authorId,
+    authorName: s.authorName,
+    slug: s.slug,
+    seoTitle: s.seoTitle,
+    metaDescription: s.metaDescription,
+    featuredImageAlt: s.imageAlt,
+  };
+  return Object.fromEntries(Object.entries(out).filter(([, x]) => x !== undefined && x !== ""));
+}
+
+/** One line of "Published, but ... not set", in the drawn words. */
+export function notTakenLine(x: { part: string; reason: string; wanted?: string; used?: string }): string {
+  if (x.part === "author" && x.wanted) return `Author: ${x.wanted} has no account on the site, so it shows as ${x.used || "another author"}.`;
+  if (x.part === "categories" && x.wanted) return `Category: ${x.wanted} does not exist on the site, so it is in ${x.used || "the default category"}.`;
+  const name = PART_NAMES[x.part] ?? x.part;
+  return `${name}: ${REASONS[x.reason] ?? "the site did not take it."}`;
+}
+
+const PART_NAMES: Record<string, string> = {
+  author: "Author",
+  categories: "Category",
+  tags: "Tags",
+  featured_image: "Main image",
+  slug: "Address",
+  seo_title: "Title in Google",
+  meta_description: "Description in Google",
+  date: "Date",
+  type: "Publish as",
+};
+const REASONS: Record<string, string> = {
+  plugin_too_old: "the site's Peakhour.ai plugin is too old to set it.",
+  seo_plugin: "the site's SEO plugin did not take it.",
+  image_failed: "the site could not save it.",
+  slug_taken: "another page has it, so the site changed it.",
+  no_such_author: "there is no such account on the site.",
+  not_for_pages: "a page does not have one.",
+  already_live: "the post is already live.",
+};

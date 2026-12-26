@@ -1,3 +1,4 @@
+import { wpChannelOptions, type WpPublishOptions } from "@/lib/wp-publish";
 import { buildChannels, channelProblems, type LinkedInAuthorChoice, type MediaItem } from "@/lib/content-create";
 import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { isComposeChannel, type ComposeChannel } from "@/lib/compose-channel";
@@ -41,9 +42,12 @@ export function blogProblems(v: Pick<PageVersion, "text" | "blog">): string[] {
 }
 
 /** The scheduler entry for an article: the site's own publisher takes the title and the body markup. A body the merchant has not touched is the writer's own markup. */
-export function blogChannelEntry(v: Pick<PageVersion, "platform" | "text" | "blog" | "dirty" | "edited">): CommitPlanRequest["channels"] {
+export function blogChannelEntry(v: Pick<PageVersion, "platform" | "text" | "blog" | "dirty" | "edited"> & { mediaUrls?: string[] }, wp?: WpPublishOptions): CommitPlanRequest["channels"] {
   const html = v.dirty || v.edited || !v.blog?.html ? articleHtml(v.text) : v.blog.html;
-  return [{ channel: v.platform, payload: { text: html, channelOptions: { title: (v.blog?.title ?? "").trim(), contentHtml: html } } }];
+  // only WordPress has publish settings; an older plugin takes the title and text alone
+  const extra = v.platform === "wordpress" ? wpChannelOptions(v, wp) : {};
+  const image = v.platform === "wordpress" && wp?.state !== "old_plugin" ? v.mediaUrls?.[0] : undefined;
+  return [{ channel: v.platform, payload: { text: html, ...(image ? { mediaUrls: [image] } : {}), channelOptions: { title: (v.blog?.title ?? "").trim(), contentHtml: html, ...extra } } }];
 }
 
 export const isBlogChannel = (channel: string): boolean => (BLOG_CHANNELS as readonly string[]).includes(channel);

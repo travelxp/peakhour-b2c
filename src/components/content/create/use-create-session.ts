@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import type { WpPublishOptions } from "@/lib/wp-publish";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
-import { contentCreate, type CreateBatchDto, type VersionEditDto } from "@/lib/api/content-create";
+import { type ArticleSettings, contentCreate, type CreateBatchDto, type VersionEditDto } from "@/lib/api/content-create";
 import { recommendPlatforms, repurpose, type PlatformRecommendation, type RepurposeQuoteTokens } from "@/lib/api/repurpose";
 import { xApi } from "@/lib/api/x";
 import { scheduler } from "@/lib/scheduler/client";
@@ -126,6 +127,10 @@ export interface Session {
   markRewriting: (platform: string, on: boolean) => void;
   setVersionThread: (platform: string, parts: string[]) => void;
   setVersionTitle: (platform: string, title: string) => void;
+  /** A WordPress article's publish settings: what the merchant changed. */
+  setVersionSettings: (platform: string, patch: ArticleSettings) => void;
+  /** The business's WordPress site: what its publish settings offer. */
+  wp: UseQueryResult<WpPublishOptions>;
   setVersionMedia: (platform: string, urls: string[]) => void;
   setTime: (platform: string, local: string) => void;
   problems: (v: PageVersion) => string[];
@@ -275,6 +280,14 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   // Until the connections list has been read a blog site's state is "unknown" (never "not connected": that would claim what nobody has read).
   const blogStates = useMemo(() => Object.fromEntries(BLOG_CHANNELS.map((c) => [c, integrations.data ? blogConnection(integrations.data, c) : "unknown"])) as Record<string, BlogState>, [integrations.data]);
   const blogConnected = useMemo(() => BLOG_CHANNELS.filter((c) => blogStates[c] === "connected"), [blogStates]);
+  // the WordPress site's categories, authors and SEO plugin, read once a WordPress article is on the page
+  const wp = useQuery({
+    queryKey: ["wp-publish-options", bizKey],
+    enabled: !!bizKey && blogConnected.includes("wordpress") && versions.some((v) => v.platform === "wordpress" && !!v.blog),
+    staleTime: 60_000,
+    retry: false,
+    queryFn: () => contentCreate.wordpressOptions(),
+  });
   const liIdentity = identity.data;
   const authorOptions = useMemo(() => (liIdentity ? buildAuthorOptions(liIdentity) : []), [liIdentity]);
   const activeAuthor = authorKey ?? (liIdentity?.activePageId ? `org:${liIdentity.activePageId}` : authorOptions[0]?.value) ?? null;
@@ -498,6 +511,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const setVersionText = (platform: string, t: string) => patchVersion(platform, { text: t, dirty: true });
   const setVersionThread = (platform: string, parts: string[]) => patchVersion(platform, { thread: parts, dirty: true });
   const setVersionTitle = (platform: string, title: string) => setVersions((vs) => vs.map((v) => (v.platform === platform && v.blog ? { ...v, blog: { ...v.blog, title }, dirty: true } : v)));
+  const setVersionSettings = (platform: string, patch: ArticleSettings) =>
+    setVersions((vs) => vs.map((v) => (v.platform === platform && v.blog ? { ...v, blog: { ...v.blog, publish: { ...v.blog.publish, ...patch } }, dirty: true } : v)));
   const setVersionMedia = (platform: string, urls: string[]) => {
     if (orig && platform === orig.platform) patchOrig({ mediaUrls: urls, dirty: true });
     else patchVersion(platform, { mediaUrls: urls, dirty: true });
@@ -594,7 +609,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         text: v.text,
         ...(v.thread && v.thread.some((t) => t.trim()) ? { thread: v.thread } : {}),
         mediaUrls: v.mediaUrls,
-        ...(v.blog ? { title: v.blog.title } : {}),
+        ...(v.blog ? { title: v.blog.title, ...(v.blog.publish ? { publish: v.blog.publish } : {}) } : {}),
         ...(extra.keep?.[v.platform] ? { writtenFromHash: extra.keep[v.platform] } : {}),
       })),
     };
@@ -609,7 +624,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       setVersions((vs) =>
         vs.map((v) => {
           const sv = sentVersions.find((x) => x.platform === v.platform);
-          const unchanged = !!sv && sv.text === v.text && same(sv.thread, v.thread) && sv.mediaUrls.join() === v.mediaUrls.join();
+          const unchanged = !!sv && sv.text === v.text && same(sv.thread, v.thread) && sv.mediaUrls.join() === v.mediaUrls.join() && JSON.stringify(sv.blog?.publish) === JSON.stringify(v.blog?.publish);
           return {
             ...v,
             ...(unchanged ? { dirty: false, savedText: v.text } : {}),
@@ -716,7 +731,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         .map((sv) => {
           const mine = cur.find((c) => c.platform === sv.platform);
           if (!mine || replace.has(sv.platform) || !mine.dirty) return sv;
-          return { ...sv, text: mine.text, thread: mine.thread, mediaUrls: mine.mediaUrls, dirty: true };
+          return { ...sv, text: mine.text, thread: mine.thread, mediaUrls: mine.mediaUrls, ...(sv.blog && mine.blog ? { blog: { ...sv.blog, publish: mine.blog.publish } } : {}), dirty: true };
         }),
     );
     if (serverOrig) {
@@ -913,7 +928,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
           const wrong = v.blog ? (blogProblems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : ch ? (problems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : "That channel cannot be sent from here.";
           if ((!ch && !v.blog) || !when || wrong) return void failed.push({ name, why: wrong ?? "Pick a date and time." });
           // an article goes through the site's own publisher with its title and body; every post through its channel's entry
-          const channels = v.blog ? blogChannelEntry(v) : versionChannel(ch!, v, author);
+          const channels = v.blog ? blogChannelEntry(v, wp.data) : versionChannel(ch!, v, author);
           const body: CommitPlanRequest = { title: postTitle(v.text), source: sourceFor(v, id), channels, staggerStrategy: "synchronized", canonicalScheduledAtUtc: when, timezone: zoneRef.current };
           const keeper = keeperFor(scheduleKeys, v.platform);
           try {
@@ -983,7 +998,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         const ch = asComposeChannel(v.platform);
         if (v.blog) {
           if (blogProblems(v).length > 0) continue;
-          channels.push(...blogChannelEntry(v));
+          channels.push(...blogChannelEntry(v, wp.data));
           continue;
         }
         if (!ch || problems(v).length > 0) continue;
@@ -1225,6 +1240,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     markRewriting,
     setVersionThread,
     setVersionTitle,
+    setVersionSettings,
+    wp,
     setVersionMedia,
     setTime,
     problems,

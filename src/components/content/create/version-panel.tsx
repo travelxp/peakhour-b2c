@@ -15,6 +15,7 @@ import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
 import { hasOwnEdits, isLocked, isStale, type PageVersion, versionName, versionWords } from "@/lib/content-create-versions";
 import { OneVersionConfirm, RetryButton } from "./confirm-box";
 import { PhotosRow } from "./photos-row";
+import { PublishedArticle, PublishSettings } from "./publish-settings";
 import { PostCheckCard } from "./post-check-card";
 import { VersionPreview } from "./version-preview";
 import type { Session } from "./use-create-session";
@@ -84,7 +85,9 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
         </div>
       )}
       {!locked && problems.length > 0 && <p role="alert" className="text-sm text-destructive-on-tint">{problems.join(" ")}</p>}
-      {!locked && connected && (
+      {v.platform === "wordpress" && v.state === "published" && <PublishedArticle s={s} v={v} />}
+      {!locked && connected && v.platform === "wordpress" && <PublishSettings s={s} v={v} bestTime={bestTime} problems={problems} />}
+      {!locked && connected && v.platform !== "wordpress" && (
         <div className="space-y-1">
           <label htmlFor={`time-${v.platform}`} className="text-sm font-medium">Goes out <span className="font-normal text-muted-foreground">· {s.zone.name}</span></label>
           <input id={`time-${v.platform}`} type="datetime-local" value={v.time} onChange={(e) => s.setTime(v.platform, e.target.value)} className="block h-9 w-full max-w-64 rounded-md border bg-background px-2 text-sm" />
@@ -112,7 +115,7 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
         <div className="flex flex-wrap gap-2 border-t pt-3">
           {hasOwnEdits(v) && <p className="basis-full text-xs text-muted-foreground">You edited this version, so writing it again replaces your words.</p>}
           <PriceButton size="sm" variant="outline" price={peaks} disabled={busy || quote.unavailable || quote.loading} onClick={() => void s.write([v.platform], quote.tokens, "again")}>Write again</PriceButton>
-          {connected && <OneVersionConfirm s={s} v={v} kind="sch" label="Schedule only this" disabled={problems.length > 0} />}
+          {connected && v.platform !== "wordpress" && <OneVersionConfirm s={s} v={v} kind="sch" label="Schedule only this" disabled={problems.length > 0} />}
           {!connected && <Button size="sm" variant="outline" disabled={busy || problems.length > 0} onClick={() => void s.sendForApproval(v.platform)}>Send to Needs your OK</Button>}
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void s.remove(v.platform)}>Remove</Button>
         </div>

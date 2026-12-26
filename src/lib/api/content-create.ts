@@ -1,3 +1,4 @@
+import type { WpPublishOptions } from "@/lib/wp-publish";
 import { api } from "@/lib/api";
 
 /**
@@ -28,7 +29,21 @@ export interface CreateVersionDto {
   scheduledAt: string | null;
   failReason: string | null;
   /** An article's own fields (a blog channel's version): its title and the body markup the site will show. Null for every post. The body words are `text`. */
-  blog: { title: string; html: string } | null;
+  blog: { title: string; html: string; publish?: ArticleSettings } | null;
+}
+
+/** What a blog article is published with besides its title and body; only what the merchant changed is kept. */
+export interface ArticleSettings {
+  imageAlt?: string;
+  postType?: "post" | "page";
+  category?: string;
+  /** The category's id on the site, which the site goes by. */
+  categoryId?: number;
+  authorId?: number;
+  authorName?: string;
+  slug?: string;
+  seoTitle?: string;
+  metaDescription?: string;
 }
 
 export interface CreateBatchDto {
@@ -46,6 +61,8 @@ export interface VersionEditDto {
   mediaUrls?: string[];
   /** An article's title (a blog version only). */
   title?: string;
+  /** An article's publish settings (a blog version only). */
+  publish?: ArticleSettings;
   /** "Keep as it is": the version is judged against this original from now on. */
   writtenFromHash?: string;
 }
@@ -102,6 +119,8 @@ export const contentCreate = {
   remove: (id: string, platform: string) => api.delete<{ id: string; removed: string; updatedAt: string | null }>(`/v1/content/repurposed/${encodeURIComponent(id)}/versions/${encodeURIComponent(platform)}`),
   record: (id: string, platform: string, body: { state: "scheduled" | "published" | "failed"; itemId?: string; reason?: string }) =>
     api.put<{ id: string; platform: string; state: CreateVersionState; updatedAt: string | null }>(`/v1/content/repurposed/${encodeURIComponent(id)}/versions/${encodeURIComponent(platform)}/state`, body),
+  /** What the business's WordPress site offers to publish with. */
+  wordpressOptions: () => api.get<WpPublishOptions>("/v1/content/repurposed/publish-options/wordpress"),
   /** The article of a blog channel leaves the draft and waits in Needs your OK (a site that is not connected cannot publish it). */
   sendForApproval: (id: string, platform: string) => api.post<{ id: string; platform: string; draftId: string; updatedAt: string | null }>(`/v1/content/repurposed/${encodeURIComponent(id)}/versions/${encodeURIComponent(platform)}/needs-ok`, {}),
 };

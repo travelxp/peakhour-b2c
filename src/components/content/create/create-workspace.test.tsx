@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   toastError: vi.fn(), toastSuccess: vi.fn(), toastInfo: vi.fn(),
   approve: vi.fn(), xQuote: vi.fn(), identity: vi.fn(), integrations: vi.fn(), metaPublish: vi.fn(),
   checkPost: vi.fn(), rewrite: vi.fn(), list: vi.fn(), discard: vi.fn(),
+  wpOptions: vi.fn(), getItem: vi.fn(),
 }));
 
 vi.mock("@/providers/auth-provider", () => ({
@@ -85,13 +86,14 @@ vi.mock("@/lib/api/content-create", () => ({
       return h.record(id, platform, rec);
     },
     sendForApproval: h.approve,
+    wordpressOptions: h.wpOptions,
   },
 }));
 vi.mock("@/lib/api/repurpose", () => ({ repurpose: h.repurpose, repurposeQuote: h.quote, recommendPlatforms: h.recommend }));
 vi.mock("@/lib/api/x", () => ({ xApi: { quote: h.xQuote } }));
 vi.mock("@/lib/api/content", () => ({ createDraft: vi.fn(), checkPost: h.checkPost, rewriteContent: h.rewrite }));
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => ({ state: "priced", peaks: 25, upTo: false }) }));
-vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan } }));
+vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan, getItem: h.getItem } }));
 vi.mock("@/lib/scheduler/publish-now", async (orig) => ({ ...(await orig<typeof import("@/lib/scheduler/publish-now")>()), commitNow: h.commitNow, sendAllNow: h.sendAllNow, sendNow: h.sendNow, refreshQueued: h.refresh }));
 // the channels'' best times: a test sets `bestMock.v` (and re-renders by touching the clock) to say what the api answered
 const bestMock = vi.hoisted(() => ({ v: { views: {} as Record<string, unknown>, settled: true } }));
@@ -130,6 +132,14 @@ const button = (label: RegExp) => all("button").find((b) => label.test(b.textCon
 async function viaConfirm(trigger: RegExp, confirm: string) {
   await click(button(trigger));
   await click(all("button").filter((b) => b.textContent === confirm).pop());
+}
+/** A WordPress article's "When": choose a date and time (the page holds one already). */
+async function chooseDate() {
+  const when = [...document.querySelectorAll("select")].find((x) => x.textContent?.includes("Choose a date and time"))!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(when, "at");
+    when.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 }
 async function click(el: HTMLElement | undefined) {
   expect(el, "element to click").toBeTruthy();
@@ -190,6 +200,7 @@ beforeEach(() => {
   clock.retry.mockReset();
   settlePolling.delayMs = 0;
   h.xQuote.mockResolvedValue({ total: 12 });
+  h.wpOptions.mockRejectedValue(new Error("unreachable"));
   h.identity.mockReturnValue({ data: undefined, isError: false, refetch: vi.fn() });
   h.integrations.mockReturnValue([]);
   h.metaPublish.mockReset().mockReturnValue(undefined);
@@ -870,11 +881,101 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="WordPress article body"]')!.value).toContain("Steep it well.");
     await click(button(/^Preview$/));
     expect(document.body.textContent).toContain("Then wait.");
-    await viaConfirm(/Schedule only this/, "Schedule");
+    await chooseDate();
+    await viaConfirm(/^Publish$/, "Schedule");
     expect(h.commitPlan).toHaveBeenCalledTimes(1);
     const body = h.commitPlan.mock.calls[0]![0];
     expect(body.channels).toEqual([{ channel: "wordpress", payload: { text: "<p>Steep it well.</p>", channelOptions: { title: "Tea, properly", contentHtml: "<p>Steep it well.</p>" } } }]);
     expect(h.record).toHaveBeenCalledWith("b1", "wordpress", expect.objectContaining({ state: "scheduled" }));
+  });
+
+  const site = {
+    state: "ready", siteUrl: "https://j.example.com/", siteName: "Journal", seoPlugin: "Yoast SEO",
+    categories: [{ id: 3, name: "News", parent: "" }, { id: 5, name: "News", parent: "Shop" }], categoriesCut: false, defaultCategory: "News",
+    authors: [{ id: 1, name: "Asha", canPages: true }, { id: 7, name: "Meera", canPages: false }], authorsCut: false, defaultAuthorId: 1,
+  };
+  const openArticle = async (over: Record<string, unknown> = {}) => {
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    h.get.mockResolvedValue(batch([article(over)]));
+    await mount("b1");
+    await click(tab(/WordPress/));
+  };
+  const select = (label: string) => all("label").find((l) => l.textContent?.startsWith(label))?.querySelector("select") ?? null;
+  const choose = (el: HTMLSelectElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+  it("publish settings: says it is reading, and Publish waits", async () => {
+    h.wpOptions.mockReturnValue(new Promise(() => {}));
+    await openArticle();
+    expect(document.body.textContent).toContain("Reading your site");
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("publish settings: a failed read is said, with a retry that fills the fields", async () => {
+    await openArticle();
+    expect(document.body.textContent).toContain("could not be read");
+    expect(select("Category")).toBeNull();
+    h.wpOptions.mockResolvedValue(site);
+    await click(button(/^Try again$/));
+    expect(select("Category")).not.toBeNull();
+    expect(document.body.textContent).toContain("go to Yoast SEO");
+  });
+
+  it("publish settings: an older plugin shows the update note and no settings", async () => {
+    h.wpOptions.mockResolvedValue({ state: "old_plugin", siteUrl: "https://j.example.com/" });
+    await openArticle();
+    expect(document.body.textContent).toContain("Update the Peakhour.ai plugin");
+    expect(select("Publish as")).toBeNull();
+    expect(select("When")).toBeNull();
+    expect(button(/^Publish$/)).toBeTruthy();
+  });
+
+  it("publish settings: categories are told apart by parent, and a page offers only those who write pages", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    expect([...select("Category")!.options].map((o) => o.textContent)).toEqual(["News", "Shop / News"]);
+    expect([...select("Author")!.options].map((o) => o.textContent)).toEqual(["Asha", "Meera"]);
+    await choose(select("Publish as")!, "page");
+    expect(select("Category")).toBeNull();
+    expect([...select("Author")!.options].map((o) => o.textContent)).toEqual(["Asha"]);
+  });
+
+  it("publish settings: says a list was cut only when the site says so", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    expect(document.body.textContent).not.toContain("Showing the first");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    h.wpOptions.mockResolvedValue({ ...site, categoriesCut: true });
+    await openArticle();
+    expect(document.body.textContent).toContain("Showing the first 200 categories");
+    expect(document.body.textContent).not.toContain("authors");
+  });
+
+  it("publish settings: says the authors were cut", async () => {
+    h.wpOptions.mockResolvedValue({ ...site, authorsCut: true });
+    await openArticle();
+    expect(document.body.textContent).toContain("Showing the first 100 authors");
+    expect(document.body.textContent).not.toContain("200 categories");
+  });
+
+  it("publish settings: a published article says what the site did not take, with both ways to it", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.getItem.mockResolvedValue({ item: { publishedAt: "2026-12-26T10:00:00.000Z", externalUrl: "https://j.example.com/?p=42", notTaken: [{ part: "slug", reason: "slug_taken" }] } });
+    await openArticle({ state: "published", scheduledItemId: "item-wp" });
+    expect(document.body.textContent).toContain("Published on Journal");
+    expect(document.body.textContent).toContain("Published, but one thing was not set");
+    expect([...host.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(expect.arrayContaining(["https://j.example.com/?p=42", "https://j.example.com/wp-admin/post.php?post=42&action=edit"]));
+  });
+
+  it("publish settings: what was published could not be read is said, with a retry", async () => {
+    h.getItem.mockRejectedValue(new Error("down"));
+    await openArticle({ state: "published", scheduledItemId: "item-wp" });
+    expect(document.body.textContent).toContain("Could not read what was published");
+    expect(button(/^Try again$/)).toBeTruthy();
   });
 
   it("saves an edited title with the words", async () => {
@@ -937,7 +1038,8 @@ describe("round 2 review: an article is a tab of the draft", () => {
     await click(tab(/WordPress/));
     expect(document.body.textContent).not.toContain("Needs reconnecting");
     expect(document.body.textContent).not.toContain("not connected");
-    expect(button(/Schedule only this/)).toBeTruthy();
+    // an article publishes from its own settings, not the per-version schedule button
+    expect(button(/^Publish$/)).toBeTruthy();
   });
 
   it("a connected blog site is offered in Repurpose as an article, priced, and never ticked for the merchant", async () => {
