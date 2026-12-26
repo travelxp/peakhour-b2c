@@ -285,6 +285,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     queryKey: ["wp-publish-options", bizKey],
     enabled: !!bizKey && blogConnected.includes("wordpress") && versions.some((v) => v.platform === "wordpress" && !!v.blog),
     staleTime: 60_000,
+    // read again on every visit: the main blog may have changed since, and the article goes to the site named here
+    refetchOnMount: "always",
     retry: false,
     queryFn: () => contentCreate.wordpressOptions(),
   });

@@ -890,7 +890,7 @@ describe("round 2 review: an article is a tab of the draft", () => {
   });
 
   const site = {
-    state: "ready", siteUrl: "https://j.example.com/", siteName: "Journal", seoPlugin: "Yoast SEO",
+    state: "ready", connectionId: "a".repeat(24), siteUrl: "https://j.example.com/", siteName: "Journal", seoPlugin: "Yoast SEO",
     categories: [{ id: 3, name: "News", parent: "" }, { id: 5, name: "News", parent: "Shop" }], categoriesCut: false, defaultCategory: "News",
     authors: [{ id: 1, name: "Asha", canPages: true }, { id: 7, name: "Meera", canPages: false }], authorsCut: false, defaultAuthorId: 1,
   };
@@ -925,7 +925,7 @@ describe("round 2 review: an article is a tab of the draft", () => {
   });
 
   it("publish settings: an older plugin shows the update note and no settings", async () => {
-    h.wpOptions.mockResolvedValue({ state: "old_plugin", siteUrl: "https://j.example.com/" });
+    h.wpOptions.mockResolvedValue({ state: "old_plugin", connectionId: "a".repeat(24), siteUrl: "https://j.example.com/" });
     await openArticle();
     expect(document.body.textContent).toContain("Update the Peakhour.ai plugin");
     expect(select("Publish as")).toBeNull();
@@ -953,6 +953,18 @@ describe("round 2 review: an article is a tab of the draft", () => {
     await openArticle();
     expect(document.body.textContent).toContain("Showing the first 200 categories");
     expect(document.body.textContent).not.toContain("authors");
+  });
+
+  it("publish settings: a change is saved with its site, another site's choices are dropped, and Publish names the site shown", async () => {
+    h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle({ blog: { title: "Tea, properly", html: "<p>Steep it well.</p>", publish: { connectionId: "b".repeat(24), categoryId: 9, category: "Elsewhere", authorId: 7, authorName: "Meera" } } });
+    await choose(select("Category")!, "5");
+    await click(button(/^Save for later$/));
+    expect(h.save.mock.calls.at(-1)![1].versions[0].publish).toEqual({ connectionId: "a".repeat(24), category: "News", categoryId: 5 });
+    await viaConfirm(/^Publish$/, "Publish now");
+    const [c] = h.commitNow.mock.calls[0]![0].channels;
+    expect(c).toMatchObject({ connectionId: "a".repeat(24), payload: { channelOptions: { categoryId: 5, authorId: 1 } } });
   });
 
   it("publish settings: says the authors were cut", async () => {

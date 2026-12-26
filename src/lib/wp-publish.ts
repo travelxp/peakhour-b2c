@@ -5,9 +5,11 @@
 import type { ArticleSettings } from "@/lib/api/content-create";
 
 export type WpPublishOptions =
-  | { state: "old_plugin"; siteUrl: string }
+  | { state: "old_plugin"; connectionId: string; siteUrl: string }
   | {
       state: "ready";
+      /** The site these lists were read from: the article is published through it. */
+      connectionId: string;
       siteUrl: string;
       siteName: string;
       /** The SEO plugin that takes the Google title and description; "" is Peakhour.ai itself. */
@@ -27,6 +29,27 @@ export function authorsFor(options: Extract<WpPublishOptions, { state: "ready" }
 /** A category with its parent, so two of one name can be told apart. */
 export const categoryLabel = (c: { name: string; parent: string }): string => (c.parent ? `${c.parent} / ${c.name}` : c.name);
 
+/**
+ * ★Category and author ids belong to one site. Chosen on another one (the main blog changed, or the site was connected again), neither they nor their names are carried
+ * over: the screen shows this site's defaults, and those are what is sent.
+ */
+function forSite(mine: ArticleSettings, connectionId: string): ArticleSettings {
+  if (mine.connectionId === connectionId) return mine;
+  const kept = { ...mine };
+  delete kept.category;
+  delete kept.categoryId;
+  delete kept.authorId;
+  delete kept.authorName;
+  delete kept.connectionId;
+  return kept;
+}
+
+/** What one change on the screen saves: the change and the site it was made for. The other site's choices are cleared with it. */
+export function settingsChange(saved: ArticleSettings | undefined, patch: ArticleSettings, connectionId: string): ArticleSettings {
+  const elsewhere = saved?.connectionId !== connectionId;
+  return { ...(elsewhere ? { category: undefined, categoryId: undefined, authorId: undefined, authorName: undefined } : {}), ...patch, connectionId };
+}
+
 /** An address from a title: the site's own rule in short (letters and numbers of any script, hyphens between). */
 export const slugOf = (title: string): string =>
   title
@@ -44,9 +67,9 @@ function summaryOf(text: string): string {
 }
 
 /** Every field as the screen shows it: what Peakhour fills in, under what the merchant changed. */
-export function settingsFor(v: { text: string; blog: { title: string; publish?: ArticleSettings } | null }, options: Extract<WpPublishOptions, { state: "ready" }>): Required<Omit<ArticleSettings, "authorId" | "categoryId">> & { authorId?: number; categoryId?: number } {
+export function settingsFor(v: { text: string; blog: { title: string; publish?: ArticleSettings } | null }, options: Extract<WpPublishOptions, { state: "ready" }>): Required<Omit<ArticleSettings, "authorId" | "categoryId" | "connectionId">> & { authorId?: number; categoryId?: number } {
   const title = v.blog?.title.trim() ?? "";
-  const mine = v.blog?.publish ?? {};
+  const mine = forSite(v.blog?.publish ?? {}, options.connectionId);
   // a page takes only someone who can write pages
   const author = authorsFor(options, mine.postType ?? "post").find((a) => a.id === (mine.authorId ?? options.defaultAuthorId));
   const wanted = mine.category ?? options.defaultCategory;
@@ -69,11 +92,11 @@ export function settingsFor(v: { text: string; blog: { title: string; publish?: 
 
 /**
  * The extra `channelOptions` of a WordPress article. With an older plugin, nothing: the article goes with its title and text. While the site's options are not read, only what
- * the merchant chose and saved.
+ * the merchant chose and saved, without the ids: which site it will reach is not known, and a name is matched there or reported.
  */
 export function wpChannelOptions(v: { text: string; blog: { title: string; publish?: ArticleSettings } | null }, options: WpPublishOptions | undefined): Record<string, unknown> {
   if (options?.state === "old_plugin") return {};
-  const s: ArticleSettings = options ? settingsFor(v, options) : (v.blog?.publish ?? {});
+  const s: ArticleSettings = options ? settingsFor(v, options) : { ...(v.blog?.publish ?? {}), categoryId: undefined, authorId: undefined };
   const page = s.postType === "page";
   const out: Record<string, unknown> = {
     postType: s.postType,

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { DrivePicker } from "@/components/composer";
 import { MediaImage } from "@/components/shared/media-image";
 import { scheduler } from "@/lib/scheduler/client";
-import { authorsFor, categoryLabel, notTakenLine, settingsFor } from "@/lib/wp-publish";
+import { authorsFor, categoryLabel, notTakenLine, settingsChange, settingsFor } from "@/lib/wp-publish";
 import type { PageVersion } from "@/lib/content-create-versions";
 import { OneVersionConfirm } from "./confirm-box";
 import type { Session } from "./use-create-session";
@@ -23,7 +23,7 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
   const o = q.data;
   const ready = o?.state === "ready" ? o : null;
   const value = ready ? settingsFor(v, ready) : null;
-  const set = (patch: Parameters<Session["setVersionSettings"]>[1]) => s.setVersionSettings(v.platform, patch);
+  const set = (patch: Parameters<Session["setVersionSettings"]>[1]) => ready && s.setVersionSettings(v.platform, settingsChange(v.blog?.publish, patch, ready.connectionId));
   const id = (name: string) => `wp-${name}`;
   const image = v.mediaUrls[0];
   const busy = s.busy !== "idle" || s.viewerNote !== null;

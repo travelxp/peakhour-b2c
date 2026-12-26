@@ -36,6 +36,8 @@ export interface CreateVersionDto {
 export interface ArticleSettings {
   imageAlt?: string;
   postType?: "post" | "page";
+  /** The site the category and author were chosen on. */
+  connectionId?: string;
   category?: string;
   /** The category's id on the site, which the site goes by. */
   categoryId?: number;

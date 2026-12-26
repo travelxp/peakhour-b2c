@@ -47,7 +47,9 @@ export function blogChannelEntry(v: Pick<PageVersion, "platform" | "text" | "blo
   // only WordPress has publish settings; an older plugin takes the title and text alone
   const extra = v.platform === "wordpress" ? wpChannelOptions(v, wp) : {};
   const image = v.platform === "wordpress" && wp?.state !== "old_plugin" ? v.mediaUrls?.[0] : undefined;
-  return [{ channel: v.platform, payload: { text: html, ...(image ? { mediaUrls: [image] } : {}), channelOptions: { title: (v.blog?.title ?? "").trim(), contentHtml: html, ...extra } } }];
+  // ★named, so the article goes to the site whose categories and authors the screen showed
+  const site = v.platform === "wordpress" && wp ? { connectionId: wp.connectionId } : {};
+  return [{ channel: v.platform, ...site, payload: { text: html, ...(image ? { mediaUrls: [image] } : {}), channelOptions: { title: (v.blog?.title ?? "").trim(), contentHtml: html, ...extra } } }];
 }
 
 export const isBlogChannel = (channel: string): boolean => (BLOG_CHANNELS as readonly string[]).includes(channel);
