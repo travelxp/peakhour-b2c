@@ -9,7 +9,8 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { useLocale } from "@/hooks/use-locale";
-import { buttonHiddenWords, buttonWhatsappState, buttonHintWords, sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
+import { StaleBanner } from "@/components/commerce/carts-ac-parts";
+import { buttonHiddenWords, buttonNotReadyWords, buttonWhatsappState, buttonHintWords, sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
 import { BRAND_COLORS } from "@/components/brand/brand-colors";
 import { moneyMinor, type WaOverview } from "@/lib/wa-marketing";
 
@@ -25,12 +26,18 @@ export function CartsButtonPage() {
   );
 }
 
-function ButtonBody() {
+export function ButtonBody() {
   const q = useWaOverview();
   if (q.isPending) return <LoadingState shape="list" label="Loading the cart button" />;
-  if (q.isError || !q.data) return <ErrorState what="the cart button" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  // ★ error only when there is nothing to show (review 2026-12-25): the 5 s test-status poll shares this read, and a failed refresh keeps the page
+  if (!q.data) return <ErrorState what="the cart button" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   if (!q.data.supported) return <p className="text-sm text-muted-foreground">The cart button works with Shopify stores. Connect a Shopify store to use it.</p>;
-  return <ButtonView data={q.data} onRetry={() => void q.refetch()} />;
+  return (
+    <>
+      {q.isError && <StaleBanner onRetry={() => void q.refetch()} />}
+      <ButtonView data={q.data} onRetry={() => void q.refetch()} />
+    </>
+  );
 }
 
 export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () => void }) {
@@ -62,7 +69,7 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
         {b.enabled === null && <p role="alert" className="text-sm text-destructive" data-button-unread>Couldn&apos;t read the cart button setting. <button type="button" className="underline" onClick={onRetry}>Try again</button></p>}
         {buttonWhatsappState(b) === "unread" && <p role="alert" className="text-sm text-destructive" data-button-wa-unread>Couldn&apos;t check WhatsApp. <button type="button" className="underline" onClick={onRetry}>Try again</button></p>}
         {buttonHiddenWords(b) && <p className="text-sm text-muted-foreground" data-button-hidden>{buttonHiddenWords(b)}</p>}
-        {buttonWhatsappState(b) === "not_ready" && <p className="text-sm text-muted-foreground" data-button-not-ready>WhatsApp is not connected yet, so the button has nothing to open. Connect WhatsApp first.</p>}
+        {buttonNotReadyWords(b) && <p className="text-sm text-muted-foreground" data-button-not-ready>{buttonNotReadyWords(b)}</p>}
         {save.isError && <p role="alert" className="text-sm text-destructive">{save.error instanceof Error ? save.error.message : "We could not save that."} Nothing was changed.</p>}
         <dl className="grid gap-3 text-sm sm:grid-cols-[10rem_minmax(0,1fr)]">
           <dt className="font-semibold">Where</dt>

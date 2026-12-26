@@ -76,7 +76,7 @@ export interface DashboardOrgPlanSummary {
   location?: { country?: string } | null;
   address?: { line1: string; line2?: string; city: string; region?: string; postalCode?: string; country: string } | null;
   canEditGeneral?: boolean;
-  /** THE BUSINESS TIME ZONE (one value, owner or admin sets it): the zone in force for the business, and whether someone chose it. Posts, reports and quiet hours follow it. */
+  /** THE BUSINESS TIME ZONE (one value, owner or admin sets it): the zone in force for the business, and whether someone chose it. Posts, reports and quiet hours follow it, except cart reminders: their quiet hours follow the shopper's own clock (api#2768, owner 2026-12-24) and use this zone only for a shopper who cannot be placed. */
   businessTimeZone?: { timeZone?: string | null; chosen?: boolean; /** The api could not read the zone: an error with a retry, never "no zone". */ error?: boolean };
   contact?: { phone: string | null; phoneMasked: string | null; email: string | null };
   /** The buyer's billing profile as General shows it: the legal name and the ONE tax number for the address country, with its label. */

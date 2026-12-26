@@ -15,7 +15,7 @@ import { CartMessagePreview } from "@/components/commerce/carts-list";
 import { useQueryClient } from "@tanstack/react-query";
 import { recheckDryRun, useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useLocale } from "@/hooks/use-locale";
-import { testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
+import { buttonPointable, testFeeLine, stepNumber, consentFieldWarning, CONSENT_STEP_WORDS, consentStepState, setupBannerSentence, setupSteps, setupSummary, shopifyLinks, type SetupStep } from "@/lib/carts-ac";
 import type { WaOverview } from "@/lib/wa-marketing";
 import { cn } from "@/lib/utils";
 
@@ -36,6 +36,12 @@ export function CartsSetupPage() {
 function SetupBody() {
   const q = useWaOverview();
   const qc = useQueryClient();
+  // ★ the button says "Checking…" only for its own press (review 2026-12-26), never for the 5 s status poll after a test send, which would grey it out and announce it again and again
+  const [rechecking, setRechecking] = useState(false);
+  const recheck = () => {
+    setRechecking(true);
+    void Promise.allSettled([q.refetch(), recheckDryRun(qc)]).then(() => setRechecking(false));
+  };
   if (q.isPending) return <LoadingState shape="list" label="Checking your setup" />;
   // ★ error only when there is nothing to show (round 5): a failed background read keeps the page and what was typed
   if (!q.data) return <ErrorState what="your setup" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
@@ -44,7 +50,7 @@ function SetupBody() {
   return (
     <>
       {q.isError && <StaleBanner onRetry={() => void q.refetch()} />}
-      <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={() => { void q.refetch(); void recheckDryRun(qc); }} rechecking={q.isFetching} />
+      <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={recheck} rechecking={rechecking} />
     </>
   );
 }
@@ -123,7 +129,7 @@ export function SetupView({ data, checkedAt, onRecheck, rechecking }: { data: Wa
         <h2 className="font-display text-[0.9375rem] font-semibold">Who can get a reminder</h2>
         <ul className="m-0 grid list-none gap-2 p-0 text-sm">
           <li className="flex gap-2.5"><b className="w-4 flex-none text-center text-success-on-tint" aria-label="Yes">✓</b><span>Shoppers who ticked WhatsApp at an earlier checkout and placed that order. Shopify keeps their choice, and Peakhour reads it.</span></li>
-          <li className="flex gap-2.5"><b className="w-4 flex-none text-center text-success-on-tint" aria-label="Yes">✓</b><span>Shoppers who tapped &ldquo;Get my cart on WhatsApp&rdquo; in your store, if you turn that button on. <Link className="underline" href="/dashboard/commerce/carts/button">Set it up</Link></span></li>
+          {buttonPointable(r.cartButton) && <li className="flex gap-2.5"><b className="w-4 flex-none text-center text-success-on-tint" aria-label="Yes">✓</b><span>Shoppers who tapped &ldquo;Get my cart on WhatsApp&rdquo; in your store, if you turn that button on. <Link className="underline" href="/dashboard/commerce/carts/button">Set it up</Link></span></li>}
           <li className="flex gap-2.5"><b className="w-4 flex-none text-center text-success-on-tint" aria-label="Yes">✓</b><span>Shoppers who messaged you START on WhatsApp.</span></li>
           <li className="flex gap-2.5"><b className="w-4 flex-none text-center text-destructive-on-tint" aria-label="No">✕</b><span>First-time shoppers who leave before paying. Shopify saves the WhatsApp box only when the shopper pays, and WhatsApp does not allow a reminder without consent. Shopify&apos;s own abandoned checkout email can still reach them: Shopify admin › Marketing › Automations.</span></li>
         </ul>

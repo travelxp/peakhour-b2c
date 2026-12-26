@@ -22,6 +22,7 @@ import { BreakdownTable } from "@/components/console/breakdown-table";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { QueueSplit } from "@/components/console/queue-split";
+import { StaleBanner } from "@/components/commerce/carts-ac-parts";
 import { Toolbar } from "@/components/console/toolbar";
 import { PriceButton } from "@/components/console/price-button";
 import { useCommercePrice } from "@/hooks/use-commerce-price";
@@ -149,7 +150,8 @@ export function PromosBody() {
   const shown = useMemo(() => filterPromos(items, filter, q, audience), [items, filter, q, audience]);
 
   if (overview.isPending) return <LoadingState shape="split" label="Loading your promo messages" />;
-  if (overview.isError || !overview.data) return <ErrorState what="your promo messages" reason="Nothing was sent." onRetry={() => void overview.refetch()} />;
+  // ★ error only when there is nothing to show (review 2026-12-25): the status poll shares this read, and a failed refresh keeps the composer and what was typed
+  if (!overview.data) return <ErrorState what="your promo messages" reason="Nothing was sent." onRetry={() => void overview.refetch()} />;
   const d = overview.data;
   // Promos need the stop to be off and WhatsApp connected; the cart reminder's template approval is not their concern.
   const banner = d.stopped ? readinessCopy("ready", true) : d.recovery.ready === "no_whatsapp" || d.recovery.ready === "unknown" ? readinessCopy(d.recovery.ready, false) : null;
@@ -215,6 +217,7 @@ export function PromosBody() {
 
   return (
     <div className="flex flex-col gap-4" data-broadcasts="ready">
+      {overview.isError && <StaleBanner onRetry={() => void overview.refetch()} />}
       <p className="max-w-prose text-sm text-muted-foreground">{BROADCAST_INTRO} {FEES_NOTE}</p>
       {banner && (
         <div role="status" className="rounded-lg border bg-muted/40 p-4">

@@ -214,7 +214,8 @@ function HomeTiles() {
 
   let recovered: { value?: string; na?: string; source?: string };
   if (wa.isPending) recovered = { na: "Loading recovered carts" };
-  else if (wa.isError || !wa.data) recovered = { na: "Couldn't read recovered carts. Open Abandoned carts to try again." };
+  // ★ the figure stays when only a background refresh failed (the status polls after a test send); the error is for no figure at all
+  else if (!wa.data) recovered = { na: "Couldn't read recovered carts. Open Abandoned carts to try again." };
   else if (!wa.data.supported) recovered = { na: "Cart reminders work with Shopify stores." };
   else {
     const r = wa.data.recovery;

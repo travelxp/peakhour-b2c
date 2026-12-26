@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { WA_KEY } from "@/lib/wa-marketing-key";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 
@@ -116,7 +117,11 @@ export function useSetKillSwitch() {
     onError: (_e, _v, ctx) => {
       if ((ctx as { prev?: AutonomyBoard })?.prev) qc.setQueryData(key, (ctx as { prev: AutonomyBoard }).prev);
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+    // ★ the emergency stop changes what the cart reminders would do: the WhatsApp status and an on-screen dry run refetch too (review 2026-12-24)
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: [WA_KEY] });
+      return qc.invalidateQueries({ queryKey: key });
+    },
   });
 }
 

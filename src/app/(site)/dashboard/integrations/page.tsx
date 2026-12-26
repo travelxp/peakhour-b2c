@@ -278,6 +278,8 @@ export default function IntegrationsPage() {
     // Messenger and Instagram messages follow the Meta connection and its Pages: re-read them with the list (connect, reconnect,
     // refresh and disconnect all land here).
     void queryClient.invalidateQueries({ queryKey: DM_STATUS_KEY });
+    // ★ the WhatsApp connection decides the cart status' whatsappReady and the dry run's blocker: the Carts pages refetch when next opened (review 2026-12-24)
+    void queryClient.invalidateQueries({ queryKey: ["wa-marketing"] });
     try {
       const listQuery = integrationsListQuery(org?._id, business?._id);
       // Stale-while-revalidate, never stale-only: a list a nav-link prefetch

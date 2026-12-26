@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   CONSENT_STEP_WORDS,
@@ -37,7 +36,7 @@ describe("funnelView", () => {
     const v = funnelView(funnel({ excluded: { too_old: 5, not_opted_in: 402, send_failed: 2, no_phone: 0 } }), true);
     expect(v.kind).toBe("rows");
     if (v.kind !== "rows") return;
-    expect(v.rows.map((r) => r.label)).toEqual(["Reminded", "Ordered before a reminder", "No WhatsApp consent", "WhatsApp couldn't deliver", "Too late: reminders were off"]);
+    expect(v.rows.map((r) => r.label)).toEqual(["Reminded", "Ordered before a reminder", "No WhatsApp consent", "WhatsApp couldn't deliver", "Too late to remind"]);
     expect(v.total).toBe(1140);
   });
   it("gives the two failure reasons plain labels", () => {
@@ -298,8 +297,5 @@ describe("Check again on Set up also reads the dry run again (review 2026-12-25)
     expect(reads).toBe(2);
     unsub();
   });
-  it("the Set up page's Check again calls it", () => {
-    const src = readFileSync("src/components/commerce/carts-setup.tsx", "utf8");
-    expect(src).toMatch(/onRecheck=\{[^}]*recheckDryRun\(/);
-  });
+  // that the Set up page's button does it is asked of the page itself: components/commerce/carts-ac-refresh.test.tsx
 });

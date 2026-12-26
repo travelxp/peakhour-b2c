@@ -4,7 +4,8 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import type { DryRun } from "@/lib/carts-ac";
+import { TEST_POLL_EVERY_MS, testPollNext, type DryRun } from "@/lib/carts-ac";
+import { WA_KEY } from "@/lib/wa-marketing-key";
 import type { Audience, Broadcast, CartOptions, CartPage, CartPreview, Preview, WaOverview, WaSettings, WaTemplate } from "@/lib/wa-marketing";
 
 /**
@@ -14,7 +15,6 @@ import type { Audience, Broadcast, CartOptions, CartPage, CartPreview, Preview, 
  */
 
 const BASE = "/v1/commerce/wa-marketing";
-export const WA_KEY = "wa-marketing";
 
 function useScope() {
   const store = useActiveStore();
@@ -28,7 +28,8 @@ function useScope() {
  */
 export function useWaOverview() {
   const { store, enabled, key } = useScope();
-  return useQuery<WaOverview>({ queryKey: [WA_KEY, "overview", ...key], queryFn: () => api.get<WaOverview>(store.path(`${BASE}/overview`)), enabled, retry: false });
+  const qc = useQueryClient();
+  return useQuery<WaOverview>({ queryKey: [WA_KEY, "overview", ...key], queryFn: () => api.get<WaOverview>(store.path(`${BASE}/overview`)), enabled, retry: false, refetchInterval: (q) => testPollInterval(qc, key, q.state.data) });
 }
 
 /** The funnel for the page's window (`days` is 7, 14, 30, 60 or 90; left out, the api answers 30). A window change keeps the last answer on screen (labelled with its own window) while the new one loads. */
@@ -141,12 +142,22 @@ export function invalidateAfterSave(qc: QueryClient, patch: WaSettingsPatch) {
   if (changesDryRun(patch)) void recheckDryRun(qc);
 }
 
+/** ★ Review 2026-12-26: a cart button switch that WAS saved stays where the merchant put it even when the refetch after the save fails: the page keeps its last answer then, and that answer must hold what was saved, not the value before it. */
+export function keepSavedButton(qc: QueryClient, key: readonly unknown[], enabled: boolean) {
+  qc.setQueryData<WaOverview>([WA_KEY, "overview", ...key], (d) => (d?.recovery?.cartButton ? { ...d, recovery: { ...d.recovery, cartButton: { ...d.recovery.cartButton, enabled } } } : d));
+}
+
 export function useSaveWaSettings() {
   const qc = useQueryClient();
-  const { store } = useScope();
+  const { store, key } = useScope();
   return useMutation({
     mutationFn: (patch: WaSettingsPatch) => api.patch<{ settings: WaSettings }>(store.path(`${BASE}/settings`), patch),
-    onSuccess: (_d, patch) => invalidateAfterSave(qc, patch),
+    // the store the save STARTED in: a store switch while it is in flight must not mark the new store's button
+    onMutate: () => ({ key }),
+    onSuccess: (_d, patch, started) => {
+      if (patch.cartButton) keepSavedButton(qc, started.key, patch.cartButton.enabled);
+      invalidateAfterSave(qc, patch);
+    },
   });
 }
 
@@ -180,7 +191,7 @@ export function useCancelBroadcast() {
 }
 
 /**
- * AC-TEST: the last 20 Shopify checkouts and what Peakhour would do with each. Read-only: nothing is written, nothing is sent. Not refetched on focus, and not refetched when settings are saved (it is a read of Shopify).
+ * AC-TEST: the last 20 Shopify checkouts and what Peakhour would do with each. Read-only: nothing is written, nothing is sent. Not refetched on focus. It is refetched when a saved reminder setting could change a verdict (`useSaveWaSettings`), and only while its card is on screen.
  * An api that has no such route answers the router's own "Route not found" 404: the card is then not drawn (`isAbsentRead`). Any other failure shows the error with Retry.
  */
 export function useCartDryRun(active: boolean) {
@@ -188,14 +199,37 @@ export function useCartDryRun(active: boolean) {
   return useQuery<DryRun>({ queryKey: [WA_KEY, "cart-dry-run", ...key], queryFn: () => api.get<DryRun>(store.path(`${BASE}/carts/dry-run`)), enabled: enabled && active, retry: false, refetchOnWindowFocus: false });
 }
 
+/**
+ * ★ Waiting for a test's delivery status (round 6, 2026-12-25). The module-level timer this replaces could write one business's status under another's key, and an old read over just-saved settings. It is react-query's own polling now:
+ * the overview query's `refetchInterval` asks this function, and it answers 5 s only while a confirmed send is waiting for ITS status, for at most 2 minutes, and never while the tab is in the background (react-query does not poll a hidden tab).
+ * The wait is a record in the cache under THIS store's key, so another store never reads it; unmounting the page, a scope change, a cancelled read and an invalidation are all react-query's own business.
+ */
+export const testWaitKey = (key: readonly unknown[]) => [WA_KEY, "test-wait", ...key] as const;
+export function testPollInterval(qc: QueryClient, key: readonly unknown[], data: WaOverview | undefined, now: number = Date.now()): number | false {
+  const wait = qc.getQueryData<{ sentAt: string; startedAt: number }>(testWaitKey(key));
+  if (!wait) return false;
+  const next = testPollNext({ test: data?.recovery?.test, sentAt: wait.sentAt, startedAt: wait.startedAt, now, hidden: false });
+  if (next === "stop") {
+    qc.removeQueries({ queryKey: testWaitKey(key), exact: true });
+    return false;
+  }
+  return TEST_POLL_EVERY_MS;
+}
+
 /** AC-TEST: sends the approved cart message to the signed-in person's own phone (the api reads it from their profile; no number is sent from here). Asks nothing first. */
 export function useSendCartTest() {
   const qc = useQueryClient();
-  const { store } = useScope();
+  const { store, key } = useScope();
   return useMutation({
     mutationFn: () => api.post<{ sentAt: string; status: "sent" | "failed" }>(store.path(`${BASE}/carts/test`)),
-    // the status carries the last test: refetch it so "Sent at ... to •••" and step 4 follow.
+    // ★ the store the send STARTED in (round 7, 2026-12-25): a store switch while the POST is in flight must not write the wait record, or refetch, under the new store
+    onMutate: () => ({ key }),
+    // the status carries the last test: refetch it so "Sent at ... to •••" and step 4 follow
+    onSuccess: (r, _v, ctx) => {
+      // the page's overview query polls while this record is there (`testPollInterval`)
+      if (r.status === "sent") qc.setQueryData(testWaitKey(ctx?.key ?? key), { sentAt: r.sentAt, startedAt: Date.now() });
+    },
     // onSettled, not onSuccess: a refused send (SEND_REJECTED) is an error, but the api records it as a failed test, and the status must show it (an unknown outcome records nothing)
-    onSettled: () => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview"] }),
+    onSettled: (_d, _e, _v, ctx) => void qc.invalidateQueries({ queryKey: [WA_KEY, "overview", ...(ctx?.key ?? key)] }),
   });
 }

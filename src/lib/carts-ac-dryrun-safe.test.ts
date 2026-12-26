@@ -9,7 +9,7 @@ import { TEST_PROFILE_HREF, testErrorWords, profilePhoneReasonWords, TEST_MAYBE_
 
 const fmt = (iso: string) => `T(${iso})`;
 // every verdict the api can send (peakhour-api-ac-test cart-dry-run.ts DryRunVerdict) plus the client-only "off"
-const VERDICTS: DryVerdict[] = ["remind_at", "no_consent", "no_phone", "opted_out", "quiet_hours", "over_cap", "too_old", "ordered", "not_due", "consent_read_failed", "send_failed", "off"];
+const VERDICTS: DryVerdict[] = ["remind_at", "no_consent", "no_phone", "opted_out", "quiet_hours", "over_cap", "too_old", "ordered", "not_due", "consent_read_failed", "send_failed", "covered_by_cart_button", "off"];
 const TODAY = { leftAt: "2026-12-24T09:00:00Z", firstTime: false } as const;
 const NEW = { leftAt: null, firstTime: null, reminded: true } as const;
 

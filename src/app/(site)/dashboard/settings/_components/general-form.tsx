@@ -446,7 +446,7 @@ export function GeneralForm({
                   Pick your business time zone
                 </p>
               ) : null}
-              <p className="text-xs text-muted-foreground">Search by city or country. Posts, reports and quiet hours follow this time.{org.businessTimeZone && !zoneReadFailed && !org.businessTimeZone.chosen ? " Worked out from your store until you choose one." : ""}</p>
+              <p className="text-xs text-muted-foreground">Search by city or country. Posts, reports and quiet hours follow this time. Cart reminders follow the shopper&apos;s local time.{org.businessTimeZone && !zoneReadFailed && !org.businessTimeZone.chosen ? " Worked out from your store until you choose one." : ""}</p>
             </div>
             <div className="grid gap-1.5">
               <p className="text-sm font-medium">Store currency</p>
