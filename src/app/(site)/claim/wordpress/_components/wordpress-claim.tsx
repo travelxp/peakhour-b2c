@@ -131,7 +131,8 @@ export function WordpressClaim() {
   const showSignIn = !isLoading && !!site && !!token && !isAuthenticated;
 
   // An api that lists businesses: the approved "Which business is this site for?" screen. An older one: as before.
-  if (ready && fetchState === "choose" && data?.businesses) {
+  // So is a person with no account at all, who has no business to choose.
+  if (ready && fetchState === "choose" && data?.businesses && data.orgs.length > 0) {
     return (
       <BusinessChooser
         site={site}

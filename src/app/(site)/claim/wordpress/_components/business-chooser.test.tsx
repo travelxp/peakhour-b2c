@@ -28,7 +28,7 @@ const { WordpressClaim } = await import("./wordpress-claim");
  */
 const ORG_A = "a".repeat(24);
 const ORG_B = "b".repeat(24);
-const account = (orgId: string, name: string, canAddBusiness = true) => ({ orgId, name, role: "owner", canAddBusiness, addBusinessReason: null });
+const account = (orgId: string, name: string, canAddBusiness = true) => ({ orgId, name, role: "owner", canAddBusiness, addBusinessReason: null as string | null, addBusinessCode: null as string | null });
 const business = (id: string, name: string, attach: "allow" | "confirm" | "block", more: Record<string, unknown> = {}) => ({
   orgId: ORG_A,
   orgName: "Priya's account",
@@ -232,6 +232,14 @@ describe("Which business is this site for?", () => {
     expect(button("Marigold HomeBest match")).toBeDefined();
   });
 
+  // A person with no account yet has nothing to choose between: that state is not this screen's.
+  it("with no account at all, the page stays as before", async () => {
+    given([], [], null);
+    await open();
+    expect(host.querySelector("h1")!.textContent).toBe("Connect your WordPress site");
+    expect(text()).toContain("No account found.");
+  });
+
   it("the only business is picked even when the api suggests none", async () => {
     given([KIDS], [account(ORG_A, "Priya's account")], null);
     await open();
@@ -239,7 +247,7 @@ describe("Which business is this site for?", () => {
   });
 
   it("a refusal a plan cannot fix is said in the api's words, with no plan offered", async () => {
-    given([HOME], [{ ...account(ORG_A, "Priya's account", false), addBusinessReason: "The store has orders.", addBusinessCode: "store_orders" } as ReturnType<typeof account>]);
+    given([HOME], [{ ...account(ORG_A, "Priya's account", false), addBusinessReason: "The store has orders.", addBusinessCode: "store_orders" }]);
     await open();
     await press("A new business for this site");
     expect(text()).toContain("The store has orders.");
