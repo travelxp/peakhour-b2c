@@ -142,12 +142,22 @@ export function invalidateAfterSave(qc: QueryClient, patch: WaSettingsPatch) {
   if (changesDryRun(patch)) void recheckDryRun(qc);
 }
 
+/** ★ Review 2026-12-26: a cart button switch that WAS saved stays where the merchant put it even when the refetch after the save fails: the page keeps its last answer then, and that answer must hold what was saved, not the value before it. */
+export function keepSavedButton(qc: QueryClient, key: readonly unknown[], enabled: boolean) {
+  qc.setQueryData<WaOverview>([WA_KEY, "overview", ...key], (d) => (d?.recovery?.cartButton ? { ...d, recovery: { ...d.recovery, cartButton: { ...d.recovery.cartButton, enabled } } } : d));
+}
+
 export function useSaveWaSettings() {
   const qc = useQueryClient();
-  const { store } = useScope();
+  const { store, key } = useScope();
   return useMutation({
     mutationFn: (patch: WaSettingsPatch) => api.patch<{ settings: WaSettings }>(store.path(`${BASE}/settings`), patch),
-    onSuccess: (_d, patch) => invalidateAfterSave(qc, patch),
+    // the store the save STARTED in: a store switch while it is in flight must not mark the new store's button
+    onMutate: () => ({ key }),
+    onSuccess: (_d, patch, started) => {
+      if (patch.cartButton) keepSavedButton(qc, started.key, patch.cartButton.enabled);
+      invalidateAfterSave(qc, patch);
+    },
   });
 }
 

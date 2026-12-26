@@ -36,6 +36,12 @@ export function CartsSetupPage() {
 function SetupBody() {
   const q = useWaOverview();
   const qc = useQueryClient();
+  // ★ the button says "Checking…" only for its own press (review 2026-12-26), never for the 5 s status poll after a test send, which would grey it out and announce it again and again
+  const [rechecking, setRechecking] = useState(false);
+  const recheck = () => {
+    setRechecking(true);
+    void Promise.allSettled([q.refetch(), recheckDryRun(qc)]).then(() => setRechecking(false));
+  };
   if (q.isPending) return <LoadingState shape="list" label="Checking your setup" />;
   // ★ error only when there is nothing to show (round 5): a failed background read keeps the page and what was typed
   if (!q.data) return <ErrorState what="your setup" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
@@ -44,7 +50,7 @@ function SetupBody() {
   return (
     <>
       {q.isError && <StaleBanner onRetry={() => void q.refetch()} />}
-      <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={() => { void q.refetch(); void recheckDryRun(qc); }} rechecking={q.isFetching} />
+      <SetupView data={q.data} checkedAt={q.dataUpdatedAt} onRecheck={recheck} rechecking={rechecking} />
     </>
   );
 }
