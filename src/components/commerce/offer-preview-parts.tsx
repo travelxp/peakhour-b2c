@@ -1,7 +1,7 @@
 "use client";
 
 import { useActiveProductIds } from "@/hooks/use-commerce-catalog";
-import { lazy, Suspense, useId, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +15,8 @@ import { offerSentences, tickWords, warningKinds, type ComposeGroup, type Compos
  * count is worked out on the client. A null figure reads "Not known" or "couldn't be read", never 0.
  */
 
-export const BUDGET_PAGE_HREF = "/dashboard/commerce/offers#offer-budget";
+// it lands with the budget editor open
+export const BUDGET_PAGE_HREF = "/dashboard/commerce/offers?budget=edit#offer-budget";
 export const ASK_OWNER_APPROVE = "Only an owner or admin can approve offers. Ask an owner or admin to open this one.";
 // the Console's own store-product picker, loaded only when "Choose other products" is opened
 const ProductPicker = lazy(async () => ({ default: (await import("@/components/growth-campaign/setting-editors/products-editor")).ProductPicker }));
@@ -30,16 +31,20 @@ export function lengthWords(hours: number): string {
   return `${hours / 24} days`;
 }
 
+/** A negative amount never breaks after its minus sign (a word joiner). */
+export const unbroken = (amount: string) => amount.replace(/[-−]/, "$&\u2060");
+
 function useStoreMoney(currency: string | null | undefined) {
   const money = useCommerceMoney();
-  return (minor: number | null | undefined) => (minor === null || minor === undefined || !currency ? "Not known" : money(minor, currency, { decimals: true }));
+  return (minor: number | null | undefined) => (minor === null || minor === undefined || !currency ? "Not known" : unbroken(money(minor, currency, { decimals: true })));
 }
 
 export const previewCurrency = (p: ComposePreview): string | undefined => p.terms?.currency ?? p.products[0]?.currency;
 
 function Chip({ on, disabled, onClick, children }: { on: boolean; disabled: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <Button type="button" size="sm" variant={on ? "default" : "outline"} className="rounded-full" aria-pressed={on} disabled={disabled} onClick={onClick}>{children}</Button>
+    // ★aria-disabled, not `disabled`: a busy chip keeps the focus it was pressed with; the press is ignored
+    <Button type="button" size="sm" variant={on ? "default" : "outline"} className="rounded-full px-2.5 aria-disabled:cursor-default aria-disabled:opacity-50" aria-pressed={on} aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onClick(); }}>{children}</Button>
   );
 }
 
@@ -59,7 +64,8 @@ export function GroupChips({ groups, maxProducts, failed, retrying, selected, di
   const shared = new Set(groups.filter((g, i) => groups.findIndex((o) => o.label === g.label) !== i).map((g) => g.label));
   const words = (g: ComposeGroup) => (
     <>
-      <span className="max-w-48 truncate">{g.label}</span>
+      {/* a name too large to pick is still read in full */}
+      <span className={g.tooLarge ? "min-w-0 text-left wrap-break-word" : "max-w-48 truncate"}>{g.label}</span>
       {shared.has(g.label) && <span className="text-micro opacity-75">{g.kind === "collection" ? "collection" : "type"}</span>}
       <span className="text-micro opacity-75">{g.productCount}</span>
     </>
@@ -70,7 +76,7 @@ export function GroupChips({ groups, maxProducts, failed, retrying, selected, di
         {groups.map((g) =>
           g.tooLarge ? (
             // ★not the `disabled` attribute: the chip stays reachable by keyboard, so its count and reason can be read
-            <Button key={g.id} type="button" size="sm" variant="outline" className="cursor-not-allowed rounded-full border-dashed text-muted-foreground" aria-disabled="true" aria-describedby={reasonId}>{words(g)}</Button>
+            <Button key={g.id} type="button" size="sm" variant="outline" className="h-auto min-h-8 max-w-full cursor-not-allowed rounded-2xl border-dashed py-1 whitespace-normal text-muted-foreground" aria-disabled="true" aria-describedby={reasonId}>{words(g)}</Button>
           ) : (
             <Chip key={g.id} on={g.id === selected} disabled={disabled} onClick={() => onPick(g.id)}>{words(g)}</Chip>
           ),
@@ -117,7 +123,7 @@ function AddProducts({ max, disabled, state, onState, onAdd }: { max: number; di
  * "or pick it": the products, the discount and the length. With an open offer each press is a free refine; before one, the presses are only remembered for "Show me the offer" (`canDate` off: a group
  * compose takes a length, not dates).
  */
-export function OfferPicks({ depth, hours, refine, groups, beforeOffer = false, adding, onAdding, own: heldOwn, onOwn, startsOn = null, busy, onRefine }: { depth: number | null; hours: number | null; refine: ComposeRefine | null; groups: ReactNode; /** No offer yet: a press is only remembered for "Show me the offer", and dates cannot be sent. */ beforeOffer?: boolean; /** The product picker's state, held by the composer so a refusal does not lose the picks. */ adding?: Adding; onAdding?: (s: Adding) => void; /** Before an offer the typed discount is the composer's. */ own?: string; onOwn?: (v: string) => void; /** The offer's own later start, already worded. */ startsOn?: string | null; busy: boolean; onRefine: (i: Omit<ComposeRefineInput, "sessionId">) => void }) {
+export function OfferPicks({ depth, hours, refine, groups, beforeOffer = false, today, adding, onAdding, own: heldOwn, onOwn, startsOn = null, busy, onRefine }: { depth: number | null; hours: number | null; refine: ComposeRefine | null; groups: ReactNode; /** No offer yet: a press is only remembered for "Show me the offer", and dates cannot be sent. */ beforeOffer?: boolean; /** Today in the business's zone, "2027-01-05". */ today?: () => string | null; /** The product picker's state, held by the composer so a refusal does not lose the picks. */ adding?: Adding; onAdding?: (s: Adding) => void; /** Before an offer the typed discount is the composer's. */ own?: string; onOwn?: (v: string) => void; /** The offer's own later start, already worded. */ startsOn?: string | null; busy: boolean; onRefine: (i: Omit<ComposeRefineInput, "sessionId">) => void }) {
   const left = refine?.editsLeft ?? null;
   const off = busy || (left !== null && left <= 0);
   const [localOwn, setLocalOwn] = useState("");
@@ -126,13 +132,16 @@ export function OfferPicks({ depth, hours, refine, groups, beforeOffer = false, 
   const [dating, setDating] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  // today in the business's zone, read when the form is opened; null when the zone is not known
+  const [minDay, setMinDay] = useState<string | null>(null);
+  const [badDates, setBadDates] = useState<string | null>(null);
   const depths = depth !== null && !DEPTH_PICKS.includes(depth) && (!beforeOffer || own.trim() === "") ? [...DEPTH_PICKS, depth].sort((a, b) => a - b) : DEPTH_PICKS;
   const days = DAY_PICKS;
   const ownValue = Number(own);
   const ownOk = /^\d{1,2}$/.test(own.trim()) && ownValue >= 1;
   return (
     <div data-slot="composer-picks" className="flex flex-col gap-3">
-      <div className="flex items-center gap-2 text-micro text-muted-foreground before:flex-1 before:border-t after:flex-1 after:border-t">or pick it</div>
+      <div className="flex items-center gap-2 text-micro text-muted-foreground before:flex-1 before:border-t before:border-border after:flex-1 after:border-t after:border-border">or pick it</div>
       <div className="grid gap-3 sm:grid-cols-3">
         {(groups || (refine && refine.products.length > 0)) && (
           <div className="flex min-w-0 flex-col gap-1.5">
@@ -146,7 +155,7 @@ export function OfferPicks({ depth, hours, refine, groups, beforeOffer = false, 
                   {refine.products.map((p) => (
                     <li key={p.id} className="flex items-center gap-2">
                       <span className={p.included ? "min-w-0 wrap-break-word" : "min-w-0 wrap-break-word text-muted-foreground line-through"}>{p.title}</span>
-                      <Button type="button" size="sm" variant="ghost" disabled={off} onClick={() => onRefine(p.included ? { excludeProductIds: [p.id] } : { restoreProductIds: [p.id] })}>{p.included ? "Take out" : "Put back"}</Button>
+                      <Button type="button" size="sm" variant="ghost" disabled={off} aria-label={`${p.included ? "Take out" : "Put back"} ${p.title}`} onClick={() => onRefine(p.included ? { excludeProductIds: [p.id] } : { restoreProductIds: [p.id] })}>{p.included ? "Take out" : "Put back"}</Button>
                     </li>
                   ))}
                 </ul>
@@ -165,25 +174,36 @@ export function OfferPicks({ depth, hours, refine, groups, beforeOffer = false, 
             <span>%</span>
             {!beforeOffer && own.trim() !== "" && <Button type="submit" size="sm" variant="outline" disabled={off || !ownOk}>Use</Button>}
           </form>
-          {beforeOffer && own.trim() !== "" && !ownOk && <p role="alert" className="text-micro text-destructive-on-tint">Enter a whole number from 1 to 99.</p>}
+          {own.trim() !== "" && !ownOk && <p role="alert" className="text-micro text-destructive-on-tint">Enter a whole number from 1 to 99.</p>}
         </div>
         <div className="flex min-w-0 flex-col gap-1.5">
           <span className="text-sm font-semibold">Runs for</span>
-          <div role="group" aria-label="Runs for" className="flex flex-wrap gap-1.5">
+          <div role="group" aria-label="Runs for" className="flex flex-wrap gap-1">
             {days.map((d) => <Chip key={d} on={hours === d * 24} disabled={off} onClick={() => onRefine({ durationHours: d * 24 })}>{d} days</Chip>)}
           </div>
           <p className="text-micro text-muted-foreground">
             {startsOn ? `starts ${startsOn}` : "starts when you approve"}{!beforeOffer && (
               <>
                 , or{" "}
-                <button type="button" className="underline underline-offset-2" aria-expanded={dating} disabled={off} onClick={() => setDating((v) => !v)}>pick a date</button>
+                <button type="button" className="underline underline-offset-2" aria-expanded={dating} disabled={off} onClick={() => { setMinDay(today?.() ?? null); setBadDates(null); setDating((v) => !v); }}>pick a date</button>
               </>
             )}
           </p>
           {dating && !beforeOffer && (
-            <form className="flex flex-col gap-1.5 text-micro" onSubmit={(e) => { e.preventDefault(); if (from && to) onRefine({ windowWords: `${from} to ${to}` }); }}>
-              <label className="flex items-center gap-1.5">From <Input type="date" className="h-7" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-              <label className="flex items-center gap-1.5">To <Input type="date" className="h-7" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+            <form
+              noValidate
+              className="flex flex-col gap-1.5 text-micro"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!from || !to) return;
+                const bad = minDay !== null && from < minDay ? "Pick a date from today on." : to < from ? "The end date is before the start date." : null;
+                setBadDates(bad);
+                if (!bad) onRefine({ windowWords: `${from} to ${to}` });
+              }}
+            >
+              <label className="flex items-center gap-1.5">From <Input type="date" className="h-7" min={minDay ?? undefined} value={from} onChange={(e) => { setFrom(e.target.value); setBadDates(null); }} /></label>
+              <label className="flex items-center gap-1.5">To <Input type="date" className="h-7" min={from || (minDay ?? undefined)} value={to} onChange={(e) => { setTo(e.target.value); setBadDates(null); }} /></label>
+              {badDates && <p role="alert" className="text-destructive-on-tint">{badDates}</p>}
               <Button type="submit" size="sm" variant="outline" className="w-fit" disabled={off || !from || !to}>Use these dates</Button>
             </form>
           )}
@@ -253,6 +273,19 @@ export function MarginWarnings({ preview, canApprove, ticked, disabled, onTick }
   const worstLow = [...k.low].sort((a, b) => a.marginPct! - b.marginPct!)[0];
   const missing = (p: { costMissing?: true }) => (p.costMissing ? " A cost is also missing, so the real figure may be lower." : "");
   const box = "flex flex-col gap-1.5 rounded-lg border px-3.5 py-3 text-sm";
+  // one tick over everything warned, inside the last box as drawn
+  const last = k.unknown.length > 0 ? "unknown" : worstLow ? "low" : "loss";
+  const tick = canApprove ? (
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm font-semibold">
+          <input type="checkbox" className="mt-0.5 size-4.5 shrink-0 accent-foreground" checked={ticked} disabled={disabled} onChange={(e) => onTick(e.target.checked)} />
+          <span>
+            {tickWords(w)}
+            <span className="block text-micro font-normal text-muted-foreground">For this offer only. Your cost prices and usual minimum stay as they are.</span>
+          </span>
+        </label>
+      ) : (
+        <p className="text-micro text-muted-foreground">An owner or admin has to approve this.</p>
+      );
   return (
     <div role="alert" data-slot="composer-warnings" className="flex flex-col gap-2">
       {worstLoss && (
@@ -266,6 +299,7 @@ export function MarginWarnings({ preview, canApprove, ticked, disabled, onTick }
               worstLoss.detail
             )}
           </span>
+          {last === "loss" && tick}
         </div>
       )}
       {worstLow && (
@@ -273,6 +307,7 @@ export function MarginWarnings({ preview, canApprove, ticked, disabled, onTick }
           <span>
             <b>This leaves less than your usual {w.floorPct}% margin{total > 1 ? ` on ${ofAll(k.low)}` : ""}.</b> {k.low.length > 1 ? "The lowest is " : ""}{worstLow.title}{k.low.length > 1 ? " at " : " is at "}{worstLow.marginPct}%{worstLow.keepMinor !== undefined ? `: you keep ${m(worstLow.keepMinor)} on each` : ""}.{missing(worstLow)}
           </span>
+          {last === "low" && tick}
         </div>
       )}
       {k.unknown.length > 0 && (
@@ -281,18 +316,8 @@ export function MarginWarnings({ preview, canApprove, ticked, disabled, onTick }
             <b>Profit isn&apos;t known for {k.unknown.map((p) => p.title).join(", ")}.</b> {k.unknown.length === 1 ? "It has" : "They have"} no cost saved, so we can&apos;t tell you what you keep. You can{" "}
             <Link href="/dashboard/commerce/products" className="underline underline-offset-2">add {k.unknown.length === 1 ? "its" : "their"} cost</Link> or leave {k.unknown.length === 1 ? "it" : "them"} out.
           </span>
+          {tick}
         </div>
-      )}
-      {canApprove ? (
-        <label className="flex cursor-pointer items-start gap-2.5 text-sm font-semibold">
-          <input type="checkbox" className="mt-0.5 size-4.5 shrink-0 accent-foreground" checked={ticked} disabled={disabled} onChange={(e) => onTick(e.target.checked)} />
-          <span>
-            {tickWords(w)}
-            <span className="block text-micro font-normal text-muted-foreground">For this offer only. Your cost prices and usual minimum stay as they are.</span>
-          </span>
-        </label>
-      ) : (
-        <p className="text-micro text-muted-foreground">An owner or admin has to approve this.</p>
       )}
     </div>
   );
@@ -323,7 +348,7 @@ export function OverBudgetPanel({ figures, message, currency, canRaise, busy, on
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" disabled={busy} onClick={() => onRaise(figures.raiseToThreeMinor)}>Raise to {m(figures.raiseToThreeMinor)} · about 3 orders</Button>
             <Button type="button" variant="outline" disabled={busy} onClick={() => onRaise(figures.raiseToOneMinor)}>Raise to {m(figures.raiseToOneMinor)} · 1 order</Button>
-            <Button asChild variant="ghost"><Link href={BUDGET_PAGE_HREF}>Set my own amount</Link></Button>
+            <Button asChild variant="ghost"><Link href={BUDGET_PAGE_HREF} target="_blank">Set my own amount</Link></Button>
           </div>
           <span className="text-micro text-muted-foreground">This changes your 30-day offer budget from {m(figures.totalMinor)}. It is saved only when you approve the offer. No Peaks are used.</span>
         </>
@@ -438,13 +463,19 @@ export interface StartedOffer {
 }
 
 export function StartedCard({ offer }: { offer: StartedOffer }) {
+  // the card that had the focus has gone: it lands here (never taken from something the merchant moved to)
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body) ref.current?.focus();
+  }, []);
   const q = useOwnOfferBudget();
   const m = useStoreMoney(offer.currency ?? q.data?.storeCurrency);
   const card = q.data?.budget;
   const row = offer.campaignId ? card?.offers.find((o) => o.campaignId === offer.campaignId) : undefined;
   const unread = q.isError || (card !== undefined && card.unreadable !== null) || (row !== undefined && row.givenMinor === null);
   return (
-    <article data-slot="composer-started" className="flex flex-col gap-3 rounded-lg border px-4 py-3 text-sm">
+    <article ref={ref} tabIndex={-1} data-slot="composer-started" className="flex flex-col gap-3 rounded-lg border px-4 py-3 text-sm">
       <header className="flex flex-wrap items-start justify-between gap-2">
         <h2 className="font-display text-lg font-semibold">{offer.title}</h2>
         <span className="rounded-full bg-success/15 px-2 py-0.5 text-micro text-success-on-tint">{offer.state === "live" ? "Live" : "Scheduled"}</span>

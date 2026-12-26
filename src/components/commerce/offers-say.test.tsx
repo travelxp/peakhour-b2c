@@ -5,6 +5,7 @@ import { act } from "react";
 import { ApiError } from "@/lib/api";
 
 const h = vi.hoisted(() => ({
+  noZone: false,
   access: { known: true, canDecide: true, canAct: true },
   blockers: {} as Record<string, unknown>,
   turn: { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false },
@@ -17,7 +18,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
 vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeGroups: () => ({ data: undefined, isError: false, refetch: vi.fn() }), useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useCurrentBusinessId: () => () => "b1", useOffersWhileSettingUp: () => ({ data: undefined, refetch: () => undefined, dataUpdatedAt: 9e15 }), useDismissOfferIdea: () => ({ mutate: () => undefined, isPending: false }) }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatDateOrNull: (iso: string) => (h.noZone ? null : `d:${iso.slice(0, 10)}`), formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p }) }));
 // SO6: the composer is keyed by the business it is on (a switch drops the old card)

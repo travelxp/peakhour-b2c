@@ -70,13 +70,14 @@ export function OfferList({ offers, ended, canDecide, codeWriting, timezone }: {
 
 /** "12 Dec" in the store's own time zone (a zone the browser does not know falls back to the viewer's). */
 export function useOfferDate(timezone: string | null) {
-  const { formatDate } = useLocale();
+  // null while the business's zone is unread or unreadable, so the sentence drops or rewords the date instead of printing "-"
+  const { formatDateOrNull } = useLocale();
   return (iso: string | null) => {
     if (!iso) return null;
     try {
-      return formatDate(iso, { day: "numeric", month: "short", ...(timezone ? { timeZone: timezone } : {}) });
+      return formatDateOrNull(iso, { day: "numeric", month: "short", ...(timezone ? { timeZone: timezone } : {}) });
     } catch {
-      return formatDate(iso, { day: "numeric", month: "short" });
+      return formatDateOrNull(iso, { day: "numeric", month: "short" });
     }
   };
 }

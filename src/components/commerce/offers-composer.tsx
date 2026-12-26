@@ -13,7 +13,7 @@ import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeGroups, useComposeRefine, useComposeRequote, useComposeTurn, useCurrentBusinessId, useDismissOfferIdea, useOffers, useOffersWhileSettingUp } from "@/hooks/use-commerce-offers";
 import { useOfferDate } from "@/components/commerce/offers-running";
-import { ASK_OWNER_APPROVE, BUDGET_PAGE_HREF, GroupChips, KeyFigures, LimitRows, MarginWarnings, OfferPicks, OverBudgetPanel, StartedCard, previewCurrency, type StartedOffer } from "@/components/commerce/offer-preview-parts";
+import { ASK_OWNER_APPROVE, BUDGET_PAGE_HREF, GroupChips, KeyFigures, LimitRows, MarginWarnings, OfferPicks, OverBudgetPanel, StartedCard, previewCurrency, type StartedOffer, unbroken } from "@/components/commerce/offer-preview-parts";
 import { ApiError, api, newActionKey, whileKeepalive } from "@/lib/api";
 import { offerPaths } from "@/lib/api/commerce-offers";
 import { useActiveStore } from "@/providers/active-store-provider";
@@ -402,8 +402,6 @@ function ComposerBody({ business, initialText }: { business: string | null; init
       const hold = a.kind !== "preview" && !held ? oldOffer : null;
       if (old && !held && !hold && old.sessionId !== a.sessionId) abandon.mutate({ sessionId: old.sessionId });
       open(a);
-      // the sentence's offer is gone (or it was never sent): what is in the box can be sent
-      setSent("");
       setFromGroup(group);
       setChosen({ group, depth, hours });
       if (hold) {
@@ -480,21 +478,32 @@ function ComposerBody({ business, initialText }: { business: string | null; init
   // null: no start picked. "": one is, but its day can't be worked out without the store's time zone
   const startDay = refusedStart ?? (laterStart === null ? null : (localDay(laterStart, zone) ?? ""));
   const shownHours = kept ? (laterStart !== null ? daysBetween(laterStart, kept.a.preview.window.endsAt) * 24 || kept.a.preview.window.durationHours : kept.a.preview.window.durationHours) : null;
+  // ★OVER BUDGET: the chips show what was refused, the thing the raise would save. A first compose is known only when it was picked here (the refusal carries no depth, length or group)
+  const tried = over ? refusedEdit : null;
+  const triedDays = /^(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})$/.exec(tried?.windowWords ?? "");
+  const triedHours = tried?.durationHours ?? (triedDays ? (daysBetween(triedDays[1]!, triedDays[2]!) + 1) * 24 : null);
   const shownPicks = kept
-    ? { depth: kept.a.preview.depthPercent, hours: shownHours, refine: kept.a.refine }
-    : over ? { depth: null, hours: null, refine: null } : null;
+    ? { depth: tried?.depthPercent ?? kept.a.preview.depthPercent, hours: triedHours ?? shownHours, refine: kept.a.refine }
+    : over ? { depth: fromGroup ? chosen.depth : null, hours: fromGroup ? chosen.hours : null, refine: null } : null;
   // ★AI DOWN (or the sentence reader failed): said as a notice on the box, with the api's own words
   const aiDown = answer?.kind === "refused" && answer.code === "ai_error";
   const asked = text.trim() !== "" && text.trim() !== sent;
 
   // the chips send themselves only when there is no offer on screen and no question waiting for an answer
   const canPick = !shownPicks && answer?.kind !== "ask" && selectedGroup !== null;
-  const usePick = canPick && (text.trim() === "" || picking);
+  // AI down: the notice says to pick below, so the sentence it could not read is not sent again until it is edited
+  const usePick = canPick && (text.trim() === "" || picking || (aiDown && !asked));
+  // ★THE LAST THING TOUCHED WINS, AND THE SCREEN SAYS SO: unsent words lead (no chip looks chosen) until a chip is pressed, and then the line by the button offers them back
+  const unsent = asked && answer?.kind !== "ask";
+  const sentenceLeads = unsent && !picking;
+  const picksOverSentence = unsent && picking && (shownPicks !== null || selectedGroup !== null);
+  // with an offer on screen the picks are already applied to it: the button comes back for words not yet sent
+  const showSend = turn.isPending || sessionSaved || (!(picksOverSentence && shownPicks) && (!shownPicks || asked || answer?.kind === "ask"));
   // with an offer on screen a chip composes at once, at the discount and length shown (kept inside what a group compose takes)
   const pressGroup = (id: string) => {
+    setPicking(true);
     if (!shownPicks) {
       setChosen((c) => ({ ...c, group: id }));
-      setPicking(true);
       return;
     }
     const depth = shownPicks.depth ?? refusedEdit?.depthPercent ?? chosen.depth;
@@ -502,7 +511,7 @@ function ComposerBody({ business, initialText }: { business: string | null; init
     composeGroup(id, Number.isInteger(depth) && depth >= 1 && depth <= 99 ? depth : chosen.depth, Number.isInteger(hours) && hours >= 1 && hours <= 720 ? hours : chosen.hours);
   };
   const groupChips = groupsFailed || groupList.length > 0
-    ? <GroupChips groups={groupList} maxProducts={groups.data?.maxProducts} failed={groupsFailed} retrying={groups.isFetching === true} selected={shownPicks ? fromGroup : selectedGroup} disabled={busyAny || locked || sessionSaved} onPick={pressGroup} onRetry={() => void groups.refetch()} />
+    ? <GroupChips groups={groupList} maxProducts={groups.data?.maxProducts} failed={groupsFailed} retrying={groups.isFetching === true} selected={sentenceLeads ? null : shownPicks ? fromGroup : selectedGroup} disabled={busyAny || locked || sessionSaved} onPick={pressGroup} onRetry={() => void groups.refetch()} />
     : null;
   // before an offer the discount and length are picked only when there is a group to send them with
   const startPicks = !shownPicks && answer?.kind !== "ask" && selectedGroup !== null && !locked;
@@ -514,6 +523,8 @@ function ComposerBody({ business, initialText }: { business: string | null; init
 
   return (
     <section data-slot="composer" className="flex flex-col gap-4">
+      {/* always present, so a screen reader hears the change */}
+      <p role="status" aria-live="polite" className="sr-only" data-slot="composer-announce">{turn.isPending || refine.isPending || requote.isPending ? "Updating the offer…" : answer?.kind === "preview" && !error ? "The offer preview is ready." : ""}</p>
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
         {aiDown && answer?.kind === "refused" && <div role="status" data-slot="composer-ai-down" className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm">{answer.message}</div>}
         <div className="flex flex-col gap-1.5">
@@ -521,13 +532,13 @@ function ComposerBody({ business, initialText }: { business: string | null; init
           <Textarea id="offer-sentence" value={text} rows={2} maxLength={600} disabled={locked || turn.isPending} placeholder={COMPOSER_INTRO} onChange={(e) => { setText(e.target.value); setPicking(false); }} />
           <p className="text-micro text-muted-foreground">{locked ? "Only an editor, admin or owner can describe an offer." : COMPOSER_FREE_LINE}</p>
         </div>
-        {shownPicks && <OfferPicks key={answer!.sessionId} depth={shownPicks.depth} hours={shownPicks.hours} refine={shownPicks.refine} groups={groupChips} adding={adding} onAdding={setAdding} startsOn={startsOn} busy={busyAny || locked || sessionSaved} onRefine={(i) => doRefine(i)} />}
+        {shownPicks && <OfferPicks key={answer!.sessionId} depth={sentenceLeads ? null : shownPicks.depth} hours={sentenceLeads ? null : shownPicks.hours} today={() => localDay(new Date(arrivalTime()).toISOString(), zone)} refine={shownPicks.refine} groups={groupChips} adding={adding} onAdding={setAdding} startsOn={startsOn} busy={busyAny || locked || sessionSaved} onRefine={(i) => { setPicking(true); doRefine(i); }} />}
         {shownPicks && dateNote && <p role="status" data-slot="composer-date-removed" className="text-sm font-semibold">The start date you picked was removed. This offer starts when you approve; pick the date again if you want it.</p>}
         {startPicks && (
           <OfferPicks
             key="start"
-            depth={startDepth}
-            hours={chosen.hours}
+            depth={sentenceLeads ? null : startDepth}
+            hours={sentenceLeads ? null : chosen.hours}
             own={startOwn}
             onOwn={(v) => {
               setStartOwn(v);
@@ -544,11 +555,18 @@ function ComposerBody({ business, initialText }: { business: string | null; init
           />
         )}
         {groupsAlone}
-        {(!shownPicks || answer?.kind !== "preview" || asked || turn.isPending || sessionSaved) && (
+        {(showSend || picksOverSentence || (answer && answer.kind !== "preview" && !sessionSaved)) && (
           <div className="flex flex-wrap items-center gap-2">
-            <PriceButton price={0} disabled={locked || (!usePick && text.trim() === "") || (usePick && ownTyped !== "" && !ownValid) || busyAny || sessionSaved} onClick={() => (usePick ? composeGroup(selectedGroup!, startDepth, chosen.hours) : start())}>{turn.isPending ? "Reading…" : answer?.kind === "ask" ? "Send" : "Show me the offer"}</PriceButton>
+            {/* while the budget is too small, "Raise" is the one dark button */}
+            {showSend && <PriceButton price={0} variant={over ? "outline" : "default"} disabled={locked || (!usePick && text.trim() === "") || (usePick && ownTyped !== "" && !ownValid) || busyAny || sessionSaved} onClick={() => (usePick ? composeGroup(selectedGroup!, startDepth, chosen.hours) : start())}>{turn.isPending ? "Reading…" : answer?.kind === "ask" ? "Send" : "Show me the offer"}</PriceButton>}
+            {picksOverSentence && (
+              <span className="flex flex-wrap items-center gap-2 text-sm">
+                <span role="status" data-slot="composer-picks-lead">Using your picks, not the sentence above.</span>
+                <Button type="button" size="sm" variant="outline" disabled={busyAny || locked} onClick={() => { setPicking(false); document.getElementById("offer-sentence")?.focus(); }}>Use the sentence</Button>
+              </span>
+            )}
             {answer && answer.kind !== "preview" && !sessionSaved && <Button variant="ghost" onClick={reset} disabled={busyAny}>Start again</Button>}
-            <span className="text-micro text-muted-foreground">Buy one get one, bundles and spend-over offers: describe them above.</span>
+            {showSend && <span className="text-micro text-muted-foreground">Buy one get one, bundles and spend-over offers: describe them above.</span>}
           </div>
         )}
         {sessionSaved && answer?.kind === "preview" && <p className="text-micro text-muted-foreground" data-slot="composer-close-hint">Close the offer card below to describe a new one.</p>}
@@ -572,21 +590,21 @@ function ComposerBody({ business, initialText }: { business: string | null; init
       {lost && (
         <SavedElsewhere sessionId={answer!.sessionId} mode={closed.mode} canDecide={access.canDecide} onAnother={() => { open(null); clearIfSame(); setError(null); }} />
       )}
+      {over && answer?.kind === "refused" && !sessionSaved && (
+        <OverBudgetPanel figures={over} message={answer.message} currency={answer.storeCurrency ?? (lastPreview?.sessionId === answer.sessionId ? previewCurrency(lastPreview.preview) : undefined)} canRaise={over.canRaise && access.canDecide} busy={busyAny} onRaise={(minor) => doRefine(refusedEdit ?? {}, minor)} />
+      )}
       {previous && answer && answer.kind !== "preview" && !sessionSaved && (
         <Button type="button" variant="outline" className="w-fit" disabled={busyAny} onClick={keepPrevious}>Keep the offer as it was</Button>
       )}
       {answer && answer.kind !== "preview" && !sessionSaved && lastPreview?.sessionId === answer.sessionId && (
         <Button type="button" variant="outline" className="w-fit" disabled={busyAny} onClick={() => { setError(null); setRefusedEdit(null); open(lastPreview); }}>Keep the offer as it was</Button>
       )}
-      {over && answer?.kind === "refused" && !sessionSaved && (
-        <OverBudgetPanel figures={over} message={answer.message} currency={answer.storeCurrency ?? (lastPreview?.sessionId === answer.sessionId ? previewCurrency(lastPreview.preview) : undefined)} canRaise={over.canRaise && access.canDecide} busy={busyAny} onRaise={(minor) => doRefine(refusedEdit ?? {}, minor)} />
-      )}
       {answer?.kind === "refused" && !over && !aiDown && (
         <div role="status" data-slot="composer-refused" className="flex flex-col gap-1 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
           <p>{answer.message}</p>
           {answer.canSetOwnBudget && (answer.canEditOwnBudget === false
             ? <p>Ask the store owner or an admin to set an offer budget.</p>
-            : <p><Link href={BUDGET_PAGE_HREF} className="underline underline-offset-2">Set your own offer budget</Link></p>)}
+            : <p><Link href={BUDGET_PAGE_HREF} target="_blank" className="underline underline-offset-2">Set your own offer budget</Link></p>)}
         </div>
       )}
       {answer?.kind === "preview" && (
@@ -675,6 +693,9 @@ function SavedElsewhere({ sessionId, mode, canDecide, onAnother }: { sessionId: 
     </div>
   );
 }
+
+/** A column's name beside its figure, shown only where the table is stacked (the header row is then for screen readers). */
+const stacked = (label: string) => <span aria-hidden className="hidden text-micro text-muted-foreground @max-xl:block">{label}</span>;
 
 function PreviewCard({ preview, refine, notes, busy, requoting, raiseTo, onRequote, onRefine, onStartAgain, onStarted, onChanged, onDone, onClosed, onSaved, onPending, onMaybeSaved, sessionClosed, closedRowId, closedMode, saved, unsure, startsOn }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; raiseTo: number | undefined; onRequote: (done?: (ok: boolean) => void, reopen?: boolean) => void; onRefine: (i: Omit<ComposeRefineInput, "sessionId">, raiseTo?: number) => void; onStartAgain: () => void; onStarted: (o: StartedOffer) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void; onMaybeSaved: (m: boolean) => void; sessionClosed: number; closedRowId?: string | null; closedMode?: "row" | "repair" | "unknown" | "terminal"; saved: boolean; unsure: boolean; startsOn: string | null }) {
   const money = useCommerceMoney();
@@ -927,6 +948,17 @@ function PreviewCard({ preview, refine, notes, busy, requoting, raiseTo, onRequo
   useEffect(() => {
     onPending(approve.isPending);
   }, [approve.isPending, onPending]);
+  // ★FOCUS comes back to the Approve button when the dialog closes, or to the card once that button is gone: never to the top of the page
+  const approveRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const focusBack = () => {
+    const b = approveRef.current;
+    (b && !b.disabled ? b : cardRef.current)?.focus();
+  };
+  useEffect(() => {
+    const at = document.activeElement;
+    if (phase !== null && (!at || at === document.body)) cardRef.current?.focus();
+  }, [phase, pending]);
   // a press in flight: a second click in the same tick must not send a second request
   const inFlight = useRef(false);
   const go = () => {
@@ -1106,7 +1138,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, raiseTo, onRequo
           // the numbers or the clashes changed: show the new preview, nothing was saved or charged
           const changed = previewFromError(e);
           if (changed) onChanged(changed.preview, changed.refine);
-          setError(composeFailure(e));
+          // over budget is said by the panel alone
+          if (!short) setError(composeFailure(e));
         },
       },
     );
@@ -1120,7 +1153,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, raiseTo, onRequo
   const more = (preview.conditions?.length ?? 0) > 0 || (notes?.length ?? 0) > 0 || termsRows(preview) !== null || said.where.length > 0;
 
   return (
-    <article data-slot="composer-preview" className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+    <article ref={cardRef} tabIndex={-1} data-slot="composer-preview" className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <header className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h2 className="font-display text-lg font-semibold wrap-break-word">{preview.title}</h2>
         <span className="text-micro text-muted-foreground">preview · nothing is live</span>
@@ -1136,37 +1169,38 @@ function PreviewCard({ preview, refine, notes, busy, requoting, raiseTo, onRequo
         <p role="status" data-slot="composer-raised" className="rounded-md bg-success/12 px-3 py-2 text-sm"><b>Your offer budget will be {money(preview.spend?.budgetTotalMinor ?? raiseTo, previewCurrency(preview), { decimals: true })}</b> once you approve this offer.</p>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm" data-slot="composer-margins">
+      {/* on a narrow card each product is stacked (name and margin, then the three amounts): no column is ever off the side. The roles keep it a table to a screen reader */}
+      <div className="@container overflow-x-auto">
+        <table role="table" className="w-full text-sm @max-xl:block" data-slot="composer-margins">
           <caption className="sr-only">Price and margin with the offer, for each product</caption>
-          <thead>
-            <tr className="text-left text-micro text-muted-foreground">
-              <th className="py-1 pr-3 font-normal">Product</th>
-              <th className="py-1 pr-3 text-right font-normal">Price</th>
-              <th className="py-1 pr-3 text-right font-normal">With the offer</th>
-              {keepColumn && <th className="py-1 pr-3 text-right font-normal">You keep on each</th>}
-              <th className="py-1 text-right font-normal">Margin</th>
+          <thead role="rowgroup" className="@max-xl:sr-only">
+            <tr role="row" className="text-left text-micro text-muted-foreground">
+              <th role="columnheader" className="py-1 pr-3 font-normal">Product</th>
+              <th role="columnheader" className="py-1 pr-3 text-right font-normal">Price</th>
+              <th role="columnheader" className="py-1 pr-3 text-right font-normal">With the offer</th>
+              {keepColumn && <th role="columnheader" className="py-1 pr-3 text-right font-normal">You keep on each</th>}
+              <th role="columnheader" className="py-1 text-right font-normal">Margin</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup" className="@max-xl:block">
             {preview.products.map((p) => {
               const line = preview.marginWarning?.products.find((w) => w.productId === p.id);
               // a warning line's figure is shown when the table has none: it is the worst over the costs that are known
               const margin = p.marginAfterPct ?? line?.marginPct ?? null;
               const loss = (margin !== null && margin < 0) || (p.keepMinor ?? line?.keepMinor ?? 0) < 0;
               return (
-                <tr key={p.id} className="border-t">
-                  <td className="py-1 pr-3">{p.title}</td>
-                  <td className="py-1 pr-3 text-right tabular-nums">{money(p.priceMinor, p.currency, { decimals: true })}</td>
-                  <td className="py-1 pr-3 text-right tabular-nums">{p.finalPriceMinor === null ? "Depends on the basket" : money(p.finalPriceMinor, p.currency, { decimals: true })}</td>
+                <tr key={p.id} role="row" className="border-t @max-xl:grid @max-xl:grid-cols-3 @max-xl:gap-x-2 @max-xl:py-1.5">
+                  <td role="cell" className="py-1 pr-3 @max-xl:col-span-2 @max-xl:font-semibold">{p.title}</td>
+                  <td role="cell" className="py-1 pr-3 text-right tabular-nums @max-xl:row-start-2 @max-xl:text-left">{stacked("Price")}<span className="whitespace-nowrap">{unbroken(money(p.priceMinor, p.currency, { decimals: true }))}</span></td>
+                  <td role="cell" className="py-1 pr-3 text-right tabular-nums @max-xl:row-start-2 @max-xl:text-left">{stacked("With the offer")}{p.finalPriceMinor === null ? "Depends on the basket" : <span className="whitespace-nowrap">{unbroken(money(p.finalPriceMinor, p.currency, { decimals: true }))}</span>}</td>
                   {keepColumn && (
-                    <td className="py-1 pr-3 text-right tabular-nums">
-                      {typeof p.keepMinor === "number" ? money(p.keepMinor, p.currency, { decimals: true }) : "Not known"}
+                    <td role="cell" className="py-1 pr-3 text-right tabular-nums @max-xl:row-start-2 @max-xl:text-left">
+                      {stacked("You keep on each")}{typeof p.keepMinor === "number" ? <span className="whitespace-nowrap">{unbroken(money(p.keepMinor, p.currency, { decimals: true }))}</span> : "Not known"}
                       {/* ★the keep and the margin are this option's, not the one whose price the row shows */}
                       {p.keepOption && <span className="block text-micro text-muted-foreground">{p.keepOption.title ?? "Another option"}: sells for {money(p.keepOption.finalPriceMinor, p.currency, { decimals: true })} with the offer</span>}
                     </td>
                   )}
-                  <td className="py-1 text-right tabular-nums">
+                  <td role="cell" className="py-1 text-right tabular-nums @max-xl:col-start-3 @max-xl:row-start-1">
                     {margin === null ? <span className="rounded-full bg-muted px-2 py-0.5 text-micro">{line ? "No cost" : "Not known"}</span> : <span className={`rounded-full px-2 py-0.5 text-micro ${loss ? "bg-destructive/12 text-destructive-on-tint" : line ? "bg-warning/15 text-warning-on-tint" : "bg-success/15 text-success-on-tint"}`}>{margin}%</span>}
                     {line?.costMissing && <span className="block text-micro text-warning-on-tint">a cost is missing</span>}
                   </td>
@@ -1265,12 +1299,12 @@ function PreviewCard({ preview, refine, notes, busy, requoting, raiseTo, onRequo
             </>
           ) : (
             maybeSaved && priced ? (
-              <Button disabled={!access.canDecide || needsTick || stale || overBudget !== null || pending || busy || cool} onClick={() => setConfirming(true)}>
+              <Button ref={approveRef} disabled={!access.canDecide || needsTick || stale || overBudget !== null || cool} aria-disabled={pending || busy || undefined} className="aria-disabled:opacity-50" onClick={() => { if (!pending && !busy) setConfirming(true); }}>
                 {pending ? "Approving…" : "Approve and start"}
                 {!pending && <span className="font-normal opacity-75" data-slot="price">{priceLabel(price.peaks!)}{price.peaks! > 0 && ` ${EARLIER_PRESS}`}</span>}
               </Button>
             ) : (
-                        <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || needsTick || stale || overBudget !== null || !priced || (lapsed && !maybeSaved) || pending || busy || cool} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
+                        <PriceButton ref={approveRef} price={priced ? price.peaks! : undefined} disabled={!access.canDecide || needsTick || stale || overBudget !== null || !priced || (lapsed && !maybeSaved) || cool} aria-disabled={pending || busy || undefined} className="aria-disabled:opacity-50" title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => { if (!pending && !busy) setConfirming(true); }}>
                 {pending ? "Approving…" : "Approve and start"}
               </PriceButton>
             )
@@ -1300,6 +1334,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, raiseTo, onRequo
         confirmLabel="Approve and start"
         onConfirm={go}
         pending={pending}
+        onCloseFocus={focusBack}
       />
     </article>
   );
@@ -1311,7 +1346,6 @@ function OfferCovers({ preview }: { preview: ComposePreview }) {
   if (!rows) return null;
   return (
     <section data-slot="composer-covers" aria-label="What this offer covers" className="rounded-md bg-muted/40 px-3 py-2 text-sm">
-      <b>What this offer covers</b>
       <dl className="mt-1 grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
         {rows.map((r) => (
           <div key={r.key} className="contents">

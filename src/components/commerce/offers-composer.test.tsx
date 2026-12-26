@@ -6,6 +6,7 @@ import { ApiError, api as apiClient } from "@/lib/api";
 import { beginScopeChange, abortScopeChange } from "@/lib/plan-stash";
 
 const h = vi.hoisted(() => ({
+  noZone: false,
   curBiz: (() => "") as () => string,
   access: { known: true, canDecide: true, canAct: true },
   blockers: {} as Record<string, unknown>,
@@ -27,7 +28,7 @@ vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.acc
 vi.mock("@/hooks/use-own-offer-budget", () => ({ useOwnOfferBudget: () => ({ data: undefined, isError: false, isFetching: false, refetch: vi.fn() }) }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
 vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeGroups: () => ({ data: undefined, isError: false, refetch: vi.fn() }), useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useCurrentBusinessId: () => h.curBiz, useOffersWhileSettingUp: () => ({ data: h.polled, refetch: h.pollRefetch, dataUpdatedAt: h.polledAt ?? 9e15 }), useDismissOfferIdea: () => h.dismiss }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatDateOrNull: (iso: string) => (h.noZone ? null : `d:${iso.slice(0, 10)}`), formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p, merchantId: h.merchant }) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: h.business } }) }));
@@ -369,7 +370,7 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     // the shown token is sent; the api ignores it when a row exists
     expect(h.approve.mutate.mock.calls[1]![0].quoteToken).toBe("tok");
-    for (const b of container.querySelectorAll("[aria-pressed]")) expect((b as HTMLButtonElement).disabled).toBe(true);
+    for (const b of container.querySelectorAll("[aria-pressed]")) expect(b.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("SO6 review: the saved row id survives a later answer without one, and a setting-up answer with no campaignId does not watch and offers Close", async () => {
@@ -1204,7 +1205,7 @@ describe("OfferComposer", () => {
     await show();
     await type("x");
     await act(() => btn("Show me the offer")!.click());
-    expect(container.querySelector("a[href='/dashboard/commerce/offers#offer-budget']")).not.toBeNull();
+    expect(container.querySelector("a[href='/dashboard/commerce/offers?budget=edit#offer-budget']")).not.toBeNull();
     h.turn.mutateAsync = vi.fn(async () => ({ kind: "refused", sessionId: "s3", code: "no_paid_orders", message: "No paid orders yet.", canSetOwnBudget: true, canEditOwnBudget: false }));
     await type("y");
     await act(() => btn("Show me the offer")!.click());

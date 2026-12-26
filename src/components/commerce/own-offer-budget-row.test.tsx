@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api";
 
 const h = vi.hoisted(() => ({
   access: { known: true, canDecide: true, canAct: true },
+  noZone: false,
   q: {} as Record<string, unknown>,
   save: {} as { mutate: ReturnType<typeof vi.fn>; reset: ReturnType<typeof vi.fn>; isPending: boolean; isError: boolean; error?: unknown },
   limit: {} as { mutate: ReturnType<typeof vi.fn>; reset: ReturnType<typeof vi.fn>; isPending: boolean; isError: boolean; error?: unknown },
@@ -17,7 +18,7 @@ vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.acc
 vi.mock("@/hooks/use-own-offer-budget", () => ({ useOwnOfferBudget: () => h.q, useSetOwnOfferBudget: () => h.save }));
 vi.mock("@/hooks/use-commerce-offers", () => ({ useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useChangeOfferLimit: () => h.limit }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
-vi.mock("@/components/commerce/offers-running", () => ({ useOfferDate: () => (iso: string | null) => (iso ? `d:${iso.slice(0, 10)}` : null) }));
+vi.mock("@/components/commerce/offers-running", () => ({ useOfferDate: () => (iso: string | null) => (iso && !h.noZone ? `d:${iso.slice(0, 10)}` : null) }));
 
 const { OfferBudgetCard, parseBudgetInput, BUDGET_FOOT, BUDGET_UNREADABLE, OWN_BUDGET_OWNER_ONLY, OWN_BUDGET_BAD_AMOUNT, OWN_BUDGET_NO_CURRENCY } = await import("./own-offer-budget-row");
 
@@ -39,6 +40,8 @@ function type(el: HTMLInputElement, v: string) {
 const own = () => container.querySelector("#own-offer-budget-input") as HTMLInputElement;
 
 beforeEach(() => {
+  h.noZone = false;
+  window.history.replaceState(null, "", "/");
   h.access = { known: true, canDecide: true, canAct: true };
   h.q = { data: base, isError: false, isFetching: false, refetch: vi.fn() };
   h.save = { mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false };
@@ -220,5 +223,34 @@ describe("Offer budget card", () => {
     expect(btn("Save budget")).toBeUndefined();
     expect(btn("Change limit")).toBeUndefined();
     expect(text()).toContain(OWN_BUDGET_OWNER_ONLY);
+  });
+});
+
+describe("browser check", () => {
+  it("4: an end date that cannot be shown is worded, never a claim it has none", async () => {
+    h.noZone = true;
+    await show();
+    expect(text()).toContain("kept until it ends");
+    expect(text()).not.toContain("until you stop it ");
+    expect(text()).not.toContain("kept until you stop it");
+  });
+
+  it("7: a saved budget and a changed limit are announced", async () => {
+    h.save = { ...h.save, isSuccess: true } as typeof h.save;
+    h.limit = { ...h.limit, isSuccess: true } as typeof h.limit;
+    await show();
+    const said = [...container.querySelectorAll("[aria-live=polite]")].map((e) => e.textContent);
+    expect(said).toContain("Budget saved.");
+    expect(said).toContain("Limit changed.");
+  });
+
+  it("'Set my own amount' lands with the editor open; a plain visit does not", async () => {
+    await show();
+    expect(container.querySelector("details")!.open).toBe(false);
+    act(() => root.unmount());
+    root = createRoot(container);
+    window.history.replaceState(null, "", "/?budget=edit");
+    await show();
+    expect(container.querySelector("details")!.open).toBe(true);
   });
 });

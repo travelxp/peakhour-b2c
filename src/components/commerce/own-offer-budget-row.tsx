@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useOfferDate } from "@/components/commerce/offers-running";
@@ -140,7 +140,7 @@ function OfferRow({ offer, money, date, decimals, canEdit }: { offer: OfferBudge
   const [text, setText] = useState("");
   const [bad, setBad] = useState(false);
   const ends = date(offer.endsAt);
-  const held = offer.holds === "running" ? `${money(offer.keptMinor)} kept ${ends ? `until it ends on ${ends}` : "until you stop it"}` : `${money(offer.keptMinor)} kept${date(offer.heldUntil) ? ` until ${date(offer.heldUntil)}` : ""}. ${offer.why}`;
+  const held = offer.holds === "running" ? `${money(offer.keptMinor)} kept ${ends ? `until it ends on ${ends}` : offer.endsAt ? "until it ends" : "until you stop it"}` : `${money(offer.keptMinor)} kept${date(offer.heldUntil) ? ` until ${date(offer.heldUntil)}` : ""}. ${offer.why}`;
   const given = offer.givenMinor === null ? "What it has given couldn't be read" : `${money(offer.givenMinor)} given`;
   const inputId = `offer-limit-${offer.campaignId}`;
   return (
@@ -172,6 +172,7 @@ function OfferRow({ offer, money, date, decimals, canEdit }: { offer: OfferBudge
         </form>
       )}
       {bad && <p role="alert" className="text-destructive-on-tint">{OWN_BUDGET_BAD_AMOUNT}</p>}
+      <p role="status" aria-live="polite" className="sr-only">{change.isSuccess ? "Limit changed." : ""}</p>
       {change.isError && <p role="alert" className="text-destructive-on-tint">{saveFailure(change.error)}</p>}
     </div>
   );
@@ -191,6 +192,12 @@ function ChangeBudget({ view, money, canEdit }: { view: OwnOfferBudgetView; mone
   const [choice, setChoice] = useState(current);
   const [text, setText] = useState(savedText);
   const [bad, setBad] = useState(false);
+  // "Set my own amount" on the offer page lands here with the editor open
+  const [startOpen] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("budget") === "edit");
+  const editor = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (startOpen) editor.current?.scrollIntoView?.({ block: "center" });
+  }, [startOpen]);
   // reset only when the SAVED budget changes (a refetch of the same answer must not wipe what is being typed); state adjusted during render, not in an effect
   const savedKey = `${saved?.amountMinor ?? ""}|${saved?.currency ?? ""}|${saved?.always ?? ""}|${card.source ?? ""}`;
   const [seenKey, setSeenKey] = useState(savedKey);
@@ -215,7 +222,8 @@ function ChangeBudget({ view, money, canEdit }: { view: OwnOfferBudgetView; mone
   return (
     <>
     {mismatch && <p role="status" className="text-sm text-warning-on-tint">{`Your own offer budget is in ${saved!.currency}, but your store sells in ${code}. Set it again in ${code}.`}</p>}
-    <details className="rounded-lg border px-3 py-2 text-sm">
+    <p role="status" aria-live="polite" className="sr-only">{save.isSuccess ? "Budget saved." : ""}</p>
+    <details ref={editor} open={startOpen || undefined} className="rounded-lg border px-3 py-2 text-sm">
       <summary className="font-semibold">Change the budget</summary>
       <div className="mt-2 flex flex-col gap-2.5">
         <fieldset className="flex flex-col gap-2" disabled={!canEdit || save.isPending}>

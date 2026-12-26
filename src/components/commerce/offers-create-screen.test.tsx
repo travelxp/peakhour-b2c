@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   requote: { mutate: vi.fn(), isPending: false },
   budget: { data: undefined as unknown, isError: false, isFetching: false, refetch: vi.fn() },
   curBiz: () => "b1",
+  noZone: false,
   active: { data: { ids: ["111", "222"], complete: true } as unknown, isError: false, isFetching: false, refetch: vi.fn() },
   groups: { data: undefined as unknown, isError: false, error: null as unknown, isFetching: false, refetch: vi.fn() },
 }));
@@ -23,10 +24,10 @@ vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.acc
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
 vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => ({ data: { canDescribe: true, blockers: [] }, isPending: false }), useComposeGroups: () => h.groups, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useCurrentBusinessId: () => h.curBiz, useOffersWhileSettingUp: () => ({ data: undefined, refetch: undefined, dataUpdatedAt: 0 }), useDismissOfferIdea: () => ({ mutate: vi.fn(), isPending: false }), useChangeOfferLimit: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false }) }));
 vi.mock("@/hooks/use-own-offer-budget", () => ({ useOwnOfferBudget: () => h.budget, useSetOwnOfferBudget: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false }) }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatDateOrNull: (iso: string) => (h.noZone ? null : `d:${iso.slice(0, 10)}`), formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p, merchantId: "m1" }) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" } }) }));
-vi.mock("next/link", () => ({ default: (p: { href: string; children: unknown; className?: string }) => <a href={p.href} className={p.className}>{p.children as never}</a> }));
+vi.mock("next/link", () => ({ default: (p: { href: string; children: unknown; className?: string; target?: string }) => <a href={p.href} target={p.target} className={p.className}>{p.children as never}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn() } }));
 
 vi.mock("@/hooks/use-commerce-catalog", () => ({ useActiveProductIds: () => h.active }));
@@ -83,6 +84,7 @@ const approveFails = (e: unknown) => { h.approve.mutate = vi.fn((_i: unknown, o:
 const approveAnswers = (r: unknown) => { h.approve.mutate = vi.fn((_i: unknown, o: { onSuccess: (x: unknown) => void }) => o.onSuccess(r)); };
 
 beforeEach(() => {
+  h.noZone = false;
   h.access = { known: true, canDecide: true, canAct: true };
   h.turn = { mutateAsync: vi.fn(), isPending: false };
   h.refine = { mutate: vi.fn(), isPending: false };
@@ -399,7 +401,7 @@ describe("what the merchant keeps", () => {
     expect(text()).toContain("You keep at least");
     expect(text()).toContain("INR 480.00 on each");
     expect(text()).toContain("lowest margin 44%, before payment fees; some costs are missing");
-    const cells = [...container.querySelectorAll("tbody tr")].map((r) => r.querySelectorAll("td")[3]!.textContent);
+    const cells = [...container.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")[3]!.childNodes].filter((n) => !(n as Element).getAttribute?.("aria-hidden")).map((n) => n.textContent).join(""));
     expect(cells).toEqual(["INR 480.00", "Not known"]);
   });
 
@@ -730,6 +732,7 @@ describe("review round 2", () => {
     await setValue(box(), "buy one get one on tea");
     h.turn.mutateAsync = vi.fn(async () => second());
     await click(btn("Wedding hampers")!);
+    await click(btn("Use the sentence")!);
     await click(btn("Show me the offer")!);
     expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ text: "buy one get one on tea" });
   });
@@ -740,6 +743,7 @@ describe("review round 2", () => {
     await setValue(box(), "buy one get one on tea");
     h.turn.mutateAsync = vi.fn(async () => { throw new ApiError("INTERNAL", "No.", 500); });
     await click(btn("Wedding hampers")!);
+    await click(btn("Use the sentence")!);
     await click(btn("Show me the offer")!);
     expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ text: "buy one get one on tea" });
   });
@@ -832,5 +836,207 @@ describe("review round 2", () => {
     expect(h.abandon.mutate).toHaveBeenCalledWith({ sessionId: "s1" });
     expect(h.abandon.mutate).toHaveBeenCalledWith({ sessionId: "s2" });
     root = createRoot(container);
+  });
+});
+
+describe("browser check", () => {
+  const groups2 = () => { h.groups = { ...h.groups, data: { maxProducts: 20, groups: [{ id: "g-1", kind: "collection", label: "Gift hampers", productCount: 4 }, { id: "g-2", kind: "collection", label: "Wedding hampers", productCount: 3 }, { id: "g-3", kind: "collection", label: "Everything in the festive season catalogue", productCount: 412, tooLarge: true }] } }; };
+  const start = () => act(() => root.render(<OfferComposer />));
+  const box = () => container.querySelector("textarea")!;
+  const lead = () => container.querySelector("[data-slot=composer-picks-lead]");
+  const onChips = () => [...container.querySelectorAll("[data-slot=composer-picks] [aria-pressed=true]")].map((b) => b.textContent);
+  const over = { kind: "refused", sessionId: "s1", code: "over_budget", message: "Too small.", retryable: false, storeCurrency: "INR", budget: { canRaise: true, freeMinor: 100000, oneOrderMinor: 300000, totalMinor: 200000, raiseToOneMinor: 600000, raiseToThreeMinor: 900000 } };
+  const announce = () => container.querySelector("[data-slot=composer-announce]")!.textContent;
+  const openDates = async () => { await click(btn("pick a date")!); return [...container.querySelectorAll("input[type=date]")] as HTMLInputElement[]; };
+
+  it("1: the last thing touched leads and the screen says so, both ways, and hands back", async () => {
+    groups2();
+    await start();
+    h.turn.mutateAsync = vi.fn(async () => answer());
+    await setValue(box(), "30% off winter coats");
+    expect(onChips()).toEqual([]);
+    expect(lead()).toBeNull();
+    await click(btn("20%")!);
+    expect(lead()!.textContent).toBe("Using your picks, not the sentence above.");
+    expect(onChips()).toContain("20%");
+    await click(btn("Use the sentence")!);
+    expect(lead()).toBeNull();
+    expect(onChips()).toEqual([]);
+    expect(box().value).toBe("30% off winter coats");
+    expect(document.activeElement).toBe(box());
+    await click(btn("Show me the offer")!);
+    expect(h.turn.mutateAsync).toHaveBeenCalledWith({ text: "30% off winter coats" });
+  });
+
+  it("1: a chip first, then words: the words lead", async () => {
+    groups2();
+    await start();
+    h.turn.mutateAsync = vi.fn(async () => answer());
+    await click(btn("20%")!);
+    await setValue(box(), "tea");
+    expect(onChips()).toEqual([]);
+    expect(lead()).toBeNull();
+    await click(btn("Show me the offer")!);
+    expect(h.turn.mutateAsync).toHaveBeenCalledWith({ text: "tea" });
+  });
+
+  it("1: a group chip after words takes over, and so does a chip on an open offer", async () => {
+    groups2();
+    await start();
+    await setValue(box(), "tea");
+    await click(btn("Wedding hampers")!);
+    expect(lead()).not.toBeNull();
+    expect(onChips().join(" ")).toContain("Wedding hampers");
+    await act(() => root.unmount());
+    root = createRoot(container);
+    await open(answer());
+    await setValue(box(), "tea and coffee");
+    expect(onChips()).toEqual([]);
+    await click(btn("20%")!);
+    expect(lead()).not.toBeNull();
+    expect(onChips().length).toBeGreaterThan(0);
+  });
+
+  it("2: after a group switch over an offer, the sent sentence is not offered again", async () => {
+    groups2();
+    await open(answer());
+    h.turn.mutateAsync = vi.fn(async () => ({ ...answer(preview({ sessionId: "s2" })), sessionId: "s2" }));
+    await click(btn("Wedding hampers")!);
+    expect(btn("Show me the offer")).toBeUndefined();
+    expect(lead()).toBeNull();
+  });
+
+  it("2: with AI down the button sends the picks, not the sentence it could not read", async () => {
+    groups2();
+    await open({ kind: "refused", sessionId: "s1", code: "ai_error", message: "Can't read that.", retryable: true });
+    h.turn.mutateAsync = vi.fn(async () => answer());
+    await click(btn("Show me the offer")!);
+    expect(h.turn.mutateAsync).toHaveBeenCalledWith({ group: "g-1", depthPercent: 10, durationHours: 120 });
+  });
+
+  it("3: each amount in the table is labelled and a negative one cannot break after its sign", async () => {
+    await open(answer(preview({ products: [{ ...product("p1", "Small spice hamper", -5), keepMinor: -20000 }] })));
+    const cells = [...container.querySelectorAll("tbody tr td")].map((c) => c.textContent);
+    expect(cells[1]).toContain("Price");
+    expect(cells[2]).toContain("With the offer");
+    expect(cells[3]).toContain("You keep on each");
+    // the minus of a negative amount is joined to what follows it
+    expect(cells[3]).toMatch(/[-\u2212]\u2060/);
+  });
+
+  it("4: a zone that cannot be read words the start, never '-'", async () => {
+    h.noZone = true;
+    await open(answer(preview({ window: { startsAt: "2027-01-04T18:30:00.000Z", endsAt: "2027-01-09T18:30:00.000Z", durationHours: 120, read: null } })));
+    expect(text()).toContain("Starts on the date you picked.");
+  });
+
+  it("5: a busy chip keeps focus and ignores the press", async () => {
+    await open(answer());
+    h.refine.isPending = true;
+    await act(() => root.render(<OfferComposer />));
+    const chip = btn("20%")!;
+    expect(chip.disabled).toBe(false);
+    expect(chip.getAttribute("aria-disabled")).toBe("true");
+    chip.focus();
+    await click(chip);
+    expect(h.refine.mutate).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(chip);
+  });
+
+  it("5: closing the approve dialog returns focus to Approve; after approval it is on the started card", async () => {
+    await open(answer());
+    await click(approveBtn());
+    await act(async () => { btn("Cancel")!.click(); await new Promise((r) => setTimeout(r, 10)); });
+    expect(document.activeElement).toBe(approveBtn());
+    approveAnswers({ approved: true, start: { approved: true, liveState: "live", campaignId: "c1" } });
+    await confirmApprove();
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect((document.activeElement as HTMLElement).dataset.slot).toBe("composer-started");
+  });
+
+  it("6: a refused change over budget shows what was refused, Raise is the dark button, keep sits below", async () => {
+    groups2();
+    await open(answer());
+    refineAnswers(over);
+    await click(btn("20%")!);
+    await click(btn("7 days")!);
+    expect(onChips()).toEqual(["20%", "7 days"]);
+    expect(btn("Show me the offer")).toBeUndefined();
+    const panel = container.querySelector("[data-slot=composer-over-budget]")!;
+    expect(panel.compareDocumentPosition(btn("Keep the offer as it was")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("6: a first compose over budget keeps the picked group, discount and length selected", async () => {
+    groups2();
+    await start();
+    h.turn.mutateAsync = vi.fn(async () => over);
+    await click(btn("Wedding hampers")!);
+    await click(btn("20%")!);
+    await click(btn("7 days")!);
+    await click(btn("Show me the offer")!);
+    expect(onChips().map((t) => t!.replace(/\d+$/, ""))).toEqual(["Wedding hampers", "20%", "7 days"]);
+    // Raise is the one dark button: words typed now bring the send button back, outlined
+    await setValue(box(), "tea");
+    expect(btn("Show me the offer")!.dataset.variant).toBe("outline");
+  });
+
+  it("6: a refused sentence shows no guess", async () => {
+    groups2();
+    await open(over);
+    expect(onChips()).toEqual([]);
+  });
+
+  it("7: progress and the result are announced politely", async () => {
+    await open(answer());
+    expect(announce()).toBe("The offer preview is ready.");
+    h.refine.isPending = true;
+    await act(() => root.render(<OfferComposer />));
+    expect(announce()).toBe("Updating the offer…");
+  });
+
+  it("over budget found at approve is said once", async () => {
+    await open(answer());
+    approveFails(new ApiError("OVER_BUDGET", "One order is more than is free.", 409, undefined, { budget: over.budget }));
+    await confirmApprove();
+    expect(container.querySelectorAll("[role=alert]")).toHaveLength(1);
+  });
+
+  it("'What this offer covers' is said once; Take out names its product", async () => {
+    await open(answer(preview({ terms: { currency: "INR", capMinor: null, customers: { sentence: "All customers." } } })));
+    expect(text().split("What this offer covers")).toHaveLength(2);
+    expect(btn("Take out")!.getAttribute("aria-label")).toBe("Take out Small spice hamper");
+  });
+
+  it("an invalid own discount on an open offer says why", async () => {
+    await open(answer());
+    await setValue(container.querySelector("#offer-own-depth") as HTMLInputElement, "150");
+    expect(text()).toContain("Enter a whole number from 1 to 99.");
+  });
+
+  it("dates: from today on, and an end before the start is said and not sent", async () => {
+    await open(answer());
+    const [from, to] = await openDates();
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    expect(from!.min).toBe(today);
+    await setValue(from!, "2999-01-10");
+    await setValue(to!, "2999-01-05");
+    await click(btn("Use these dates")!);
+    expect(text()).toContain("The end date is before the start date.");
+    await setValue(from!, "2001-01-01");
+    await click(btn("Use these dates")!);
+    expect(text()).toContain("Pick a date from today on.");
+    expect(h.refine.mutate).not.toHaveBeenCalled();
+  });
+
+  it("a name too large to pick is not cut; the tick is inside its warning box; own amount opens a new tab", async () => {
+    groups2();
+    await open(answer(preview({ marginWarning: warn([low]) })));
+    const name = [...container.querySelectorAll("span")].find((s) => s.textContent === "Everything in the festive season catalogue")!;
+    expect(name.className).not.toContain("truncate");
+    expect(tick()!.closest("[data-kind]")!.getAttribute("data-kind")).toBe("low");
+    refineAnswers(over);
+    await click(btn("20%")!);
+    const link = [...container.querySelectorAll("a")].find((a) => a.textContent === "Set my own amount")!;
+    expect(link.getAttribute("target")).toBe("_blank");
   });
 });
