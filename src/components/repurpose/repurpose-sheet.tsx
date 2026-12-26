@@ -260,6 +260,7 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
   useEffect(() => {
     if (!open || !source) return;
     setSelected({});
+    touched.current = false;
     setDoneIntent("choose");
     recommendMutation.reset();
     repurposeMutation.reset();
@@ -286,9 +287,31 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
   // Which blog new articles go to (L-6): only that one is pre-ticked. Read only when a blog is on offer, so nothing changes for anyone else.
   const offeredChannels = useMemo(() => recommendations.map((r) => r.channel), [recommendations]);
   const offersBlog = offeredChannels.some(isBlogChannel);
-  const mainBlog = useMainBlog({ enabled: open && offersBlog });
-  const mainBlogPending = offersBlog && mainBlog.isFetching && mainBlog.data === undefined;
-  const mainBlogLost = offersBlog && mainBlog.data?.mainBlog?.connected === false;
+  const mainBlog = useMainBlog({ enabled: open && offersBlog, lite: true });
+  // ★Waited for while it is being read AGAIN too: a tick seeded from an old copy would charge for the wrong blog's article.
+  const mainBlogPending = offersBlog && mainBlog.isFetching;
+  const mainBlogLost = offersBlog && !mainBlog.isError && mainBlog.data?.mainBlog?.connected === false;
+  // Said only where it could matter: with one blog on offer an unread choice changes nothing.
+  const mainBlogUnread = offeredChannels.filter(isBlogChannel).length >= 2 && mainBlog.isError;
+  // Whether the merchant has changed a tick: a retried read never overrides them.
+  const touched = useRef(false);
+
+  const seedTicks = (overview: typeof mainBlog.data, failed: boolean) => {
+    const seeded: Record<string, boolean> = {};
+    for (const r of recommendations) {
+      const isHardBlocked = (r.hardBlocks?.length ?? 0) > 0;
+      if (isHardBlocked) {
+        seeded[r.channel] = false; // disabled in UI
+      } else {
+        // green + amber pre-checked, grey unchecked (user opt-in); a caller's own list replaces that rule
+        const only = initialRef.current;
+        seeded[r.channel] = only
+          ? only.includes(r.channel)
+          : (r.band === "green" || r.band === "amber") && (!isBlogChannel(r.channel) || mayPreTickBlog(r.channel, offeredChannels, overview, failed));
+      }
+    }
+    return seeded;
+  };
 
   // Seed selection state once recommendations are available. Only
   // runs on the first mount where data is present — subsequent user
@@ -298,24 +321,16 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
     setSelected((prev) => {
       // Don't overwrite if user already toggled something.
       if (Object.keys(prev).length > 0) return prev;
-      const seeded: Record<string, boolean> = {};
-      for (const r of recommendations) {
-        const isHardBlocked = (r.hardBlocks?.length ?? 0) > 0;
-        if (isHardBlocked) {
-          seeded[r.channel] = false; // disabled in UI
-        } else {
-          // green + amber pre-checked, grey unchecked (user opt-in); a caller's own list replaces that rule
-          const only = initialRef.current;
-          seeded[r.channel] = only
-            ? only.includes(r.channel)
-            : (r.band === "green" || r.band === "amber") && (!isBlogChannel(r.channel) || mayPreTickBlog(r.channel, offeredChannels, mainBlog.data, mainBlog.isError));
-        }
-      }
-      return seeded;
+      return seedTicks(mainBlog.data, mainBlog.isError);
     });
     // Seeded once, when the recommendations and the main blog are both in; a later refetch of either never re-ticks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recommendations, mainBlogPending]);
+
+  const retryMainBlog = async () => {
+    const again = await mainBlog.refetch();
+    if (!again.isError && !touched.current) setSelected(seedTicks(again.data, false));
+  };
 
   const finalPlatforms = useMemo(
     () => Object.entries(selected).filter(([, v]) => v).map(([k]) => k),
@@ -475,13 +490,13 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
           )}
           {stage === "recommend" && mainBlogLost && (
             <p role="alert" className="text-sm text-destructive-on-tint">
-              Your main blog is disconnected, so no blog is ticked. Choose where this article goes, or change the main blog in Connected accounts.
+              Peakhour cannot publish to your main blog right now, so no blog is ticked. Choose where this article goes, or change the main blog in Connected accounts.
             </p>
           )}
-          {stage === "recommend" && offersBlog && mainBlog.isError && (
+          {stage === "recommend" && mainBlogUnread && (
             <p role="alert" className="text-sm text-muted-foreground">
               Your main blog could not be read.{" "}
-              <button type="button" className="underline" onClick={() => void mainBlog.refetch()}>Try again</button>
+              <button type="button" className="underline" onClick={() => void retryMainBlog()}>Try again</button>
             </p>
           )}
           {stage === "recommend" && (
@@ -490,9 +505,10 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
               selected={selected}
               priceByChannel={priceByChannel}
               free={price.quote?.free ?? false}
-              onToggle={(channel, value) =>
-                setSelected((prev) => ({ ...prev, [channel]: value }))
-              }
+              onToggle={(channel, value) => {
+                touched.current = true;
+                setSelected((prev) => ({ ...prev, [channel]: value }));
+              }}
             />
           )}
           {stage === "generating" && <GeneratingRows platforms={finalPlatforms} />}

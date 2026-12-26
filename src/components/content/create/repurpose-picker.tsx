@@ -27,7 +27,7 @@ interface Candidate {
 /** `onDone` gets the first channel written (to open its tab), or nothing when the merchant left without writing. */
 export function RepurposePicker({ s, preset, onDone }: { s: Session; preset: string[]; onDone: (firstWritten?: string) => void }) {
   const taken = useMemo(() => new Set(s.all.map((v) => v.platform)), [s.all]);
-  const main = useMainBlog({ enabled: s.blogConnected.length > 0 }).data?.mainBlog;
+  const main = useMainBlog({ enabled: s.blogConnected.length > 0, lite: true }).data?.mainBlog;
   const mainLost = main?.connected === false && s.blogConnected.some((c) => !taken.has(c));
   const candidates = useMemo<Candidate[]>(() => {
     const out: Candidate[] = s.fit.rows
@@ -55,7 +55,7 @@ export function RepurposePicker({ s, preset, onDone }: { s: Session; preset: str
         <h2 className="font-display text-lg font-semibold">Repurpose for other channels</h2>
         <p className="text-sm text-muted-foreground">Peakhour writes a version for each channel you tick. You see the price first and are charged only for the versions written.</p>
       </div>
-      {mainLost && <p role="alert" className="text-sm text-destructive-on-tint">Your main blog is disconnected. Choose where this article goes, or change the main blog in Connected accounts.</p>}
+      {mainLost && <p role="alert" className="text-sm text-destructive-on-tint">Peakhour cannot publish to your main blog right now. Choose where this article goes, or change the main blog in Connected accounts.</p>}
       {s.fit.failed && <p role="status" className="text-sm text-muted-foreground">The channel fit could not be read, so nothing is ticked for you. Choose the channels yourself.</p>}
       {s.fit.pending && candidates.length === 0 && <p role="status" className="text-sm text-muted-foreground">Reading which channels suit this post.</p>}
       {candidates.length === 0 && !s.fit.pending && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Every connected channel already has a version. Write again from its tab, or connect another channel in Settings.</p>}

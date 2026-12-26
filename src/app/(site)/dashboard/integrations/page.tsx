@@ -729,7 +729,7 @@ export default function IntegrationsPage() {
       {/* Which of two blogs new articles go to (L-6). Renders nothing for a business with one blog. */}
       <MainBlogCard
         key={businessId ?? "none"}
-        connections={integrations.filter((i) => i.connected).map((i) => i.provider).join(",")}
+        connections={integrations.filter((i) => i.connected && (i.provider === "shopify" || i.provider === "wordpress")).map((i) => i.provider).join(",")}
         expectTwo={["shopify", "wordpress"].every((p) => integrations.some((i) => i.provider === p && i.connected))}
       />
 

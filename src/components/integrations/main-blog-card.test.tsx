@@ -40,6 +40,7 @@ async function mount(expectTwo = true) {
   root = createRoot(host);
   await act(async () => root.render(<QueryClientProvider client={client}><MainBlogCard connections="shopify,wordpress" expectTwo={expectTwo} /></QueryClientProvider>));
   await settle();
+  return client;
 }
 const save = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Save") as HTMLButtonElement | undefined;
 const radios = () => [...host.querySelectorAll('[role="radio"]')] as HTMLButtonElement[];
@@ -77,7 +78,7 @@ describe("MainBlogCard", () => {
   it("stays, and says so, when the chosen blog is disconnected and one is left", async () => {
     h.get.mockResolvedValue(overview({ blogs: [shop], mainBlog: { connectionId: wp.connectionId, channel: "wordpress", name: wp.name, connected: false } }));
     await mount();
-    expect(host.querySelector('[role="alert"]')!.textContent).toContain("Your main blog, Marigold Journal, is disconnected.");
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain("cannot publish to your main blog, Marigold Journal, right now.");
     expect(save()!.disabled).toBe(true);
   });
 
@@ -98,9 +99,49 @@ describe("MainBlogCard", () => {
     expect(host.textContent).toContain("Marigold Home has two blogs.");
   });
 
-  it("an api without this feature shows nothing", async () => {
-    h.get.mockResolvedValue({});
+  it("an api without this feature (404) shows nothing", async () => {
+    h.get.mockRejectedValue(Object.assign(new Error("Not found"), { status: 404 }));
     await mount();
     expect(host.innerHTML).toBe("");
+  });
+
+  it("a failed read says nothing to a business not known to have two blogs", async () => {
+    h.get.mockRejectedValue(new Error("down"));
+    await mount(false);
+    expect(host.innerHTML).toBe("");
+  });
+
+  it("drops the pick after a save: another admin's later choice shows, and the saved answer is not read again", async () => {
+    const chosen = (b: typeof wp) => overview({ mainBlog: { connectionId: b.connectionId, channel: b.channel, name: b.name, connected: true } });
+    h.get.mockResolvedValue(overview());
+    h.put.mockResolvedValue(chosen(wp));
+    const client = await mount();
+    await act(async () => radios()[0].click());
+    h.get.mockRejectedValue(new Error("down"));
+    await act(async () => save()!.click());
+    await settle();
+    expect(radios()[0].getAttribute("aria-checked")).toBe("true");
+    expect(host.textContent).not.toContain("could not");
+    expect(h.get).toHaveBeenCalledTimes(1);
+    h.get.mockResolvedValue(chosen(shop));
+    await act(async () => { await client.invalidateQueries(); });
+    await settle();
+    expect(radios()[1].getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("with two sites of one kind, leaves out the sentences that say a site can be picked at publish", async () => {
+    h.get.mockResolvedValue(overview({ blogs: [wp, { ...wp, connectionId: "c".repeat(24), name: "Second" }] }));
+    await mount();
+    expect(host.textContent).toContain("Marigold Home has two blogs.");
+    expect(host.textContent).not.toContain("when you publish");
+    expect(host.textContent).not.toContain("Until you choose");
+  });
+
+  it("a lost main blog with no blog left has no empty list and no Save", async () => {
+    h.get.mockResolvedValue(overview({ blogs: [], mainBlog: { connectionId: wp.connectionId, channel: "wordpress", name: wp.name, connected: false } }));
+    await mount();
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain("Reconnect it.");
+    expect(host.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(save()).toBeUndefined();
   });
 });

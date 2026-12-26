@@ -17,10 +17,18 @@ export interface MainBlogOverview {
   canChoose: boolean;
 }
 
-/** An api from before this feature answers with no list: read as "nothing to show". */
-export const getMainBlog = async (): Promise<MainBlogOverview | null> => {
-  const data = await api.get<MainBlogOverview>("/v1/content/main-blog");
-  return Array.isArray(data?.blogs) ? data : null;
+/**
+ * An api from before this feature answers 404 (or with no list): read as "there is no such feature", never as a failed read.
+ * `lite` is for the publish screens, which need only which blog is the main one: the api then counts nothing.
+ */
+export const getMainBlog = async (lite = false): Promise<MainBlogOverview | null> => {
+  try {
+    const data = await api.get<MainBlogOverview>(`/v1/content/main-blog${lite ? "?articles=0" : ""}`);
+    return Array.isArray(data?.blogs) ? data : null;
+  } catch (err) {
+    if ((err as { status?: number } | null)?.status === 404) return null;
+    throw err;
+  }
 };
 
 export const saveMainBlog = (connectionId: string) => api.put<MainBlogOverview>("/v1/content/main-blog", { connectionId });

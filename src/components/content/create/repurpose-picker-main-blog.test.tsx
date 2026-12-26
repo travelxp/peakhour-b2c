@@ -50,6 +50,6 @@ describe("the Create picker and the main blog", () => {
 
   it("says when the main blog is disconnected", async () => {
     await mount({ channel: "wordpress", connected: false });
-    expect(host.querySelector('[role="alert"]')!.textContent).toContain("Your main blog is disconnected.");
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain("Peakhour cannot publish to your main blog right now.");
   });
 });

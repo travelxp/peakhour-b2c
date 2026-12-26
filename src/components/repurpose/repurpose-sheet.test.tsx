@@ -64,8 +64,7 @@ async function flush() {
     await new Promise((r) => setTimeout(r, 0));
   });
 }
-async function mount(initialChannels?: readonly string[]) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+async function mount(initialChannels?: readonly string[], client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
@@ -278,7 +277,7 @@ describe("the main blog decides which blog is ticked (L-6)", () => {
     main("wordpress", false);
     await mount();
     expect(ticked()).toEqual(["linkedin"]);
-    expect(host.textContent).toContain("Your main blog is disconnected");
+    expect(host.textContent).toContain("Peakhour cannot publish to your main blog right now");
   });
 
   it("unreadable with two blogs: none, with a retry", async () => {
@@ -286,6 +285,45 @@ describe("the main blog decides which blog is ticked (L-6)", () => {
     await mount();
     expect(ticked()).toEqual(["linkedin"]);
     expect(host.textContent).toContain("Your main blog could not be read");
+  });
+
+  it("waits for a stale copy to be read again before ticking", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["main-blog", "biz-1", "", "lite"], { blogs: [], mainBlog: { connectionId: "c", channel: "wordpress", name: "Journal", connected: true }, canChoose: true });
+    main("shopify");
+    await mount(undefined, client);
+    expect(ticked()).toEqual(["linkedin", "shopify"]);
+  });
+
+  it("says nothing about a failed read with one blog on offer", async () => {
+    api.recommendPlatforms.mockResolvedValue({ platformFitId: "f".repeat(24), recommendations: [rec("linkedin"), rec("shopify")], connectedChannelsCount: 2 });
+    blogs.getMainBlog.mockRejectedValue(new Error("down"));
+    await mount();
+    expect(ticked()).toEqual(["linkedin", "shopify"]);
+    expect(host.textContent).not.toContain("could not be read");
+  });
+
+  const tryAgain = async () => {
+    await act(async () => ([...host.querySelectorAll("button")].find((b) => b.textContent === "Try again") as HTMLButtonElement).click());
+    await flush();
+  };
+
+  it("Try again ticks the main blog once it reads", async () => {
+    blogs.getMainBlog.mockRejectedValue(new Error("down"));
+    await mount();
+    main("shopify");
+    await tryAgain();
+    expect(ticked()).toEqual(["linkedin", "shopify"]);
+  });
+
+  it("Try again leaves ticks the person has changed", async () => {
+    blogs.getMainBlog.mockRejectedValue(new Error("down"));
+    await mount();
+    await act(async () => (host.querySelector("#repurpose-wordpress") as HTMLElement).click());
+    await flush();
+    main("shopify");
+    await tryAgain();
+    expect(ticked()).toEqual(["linkedin", "wordpress"]);
   });
 
   it("a caller's own list still wins", async () => {
