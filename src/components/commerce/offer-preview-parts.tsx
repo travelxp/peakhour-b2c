@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { lazy, Suspense, useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,10 @@ import { offerSentences, tickWords, warningKinds, type ComposeGroup, type Compos
 
 export const BUDGET_PAGE_HREF = "/dashboard/commerce/offers#offer-budget";
 export const ASK_OWNER_APPROVE = "Only an owner or admin can approve offers. Ask an owner or admin to open this one.";
+// the Console's own store-product picker, loaded only when "Choose other products" is opened
+const ProductPicker = lazy(async () => ({ default: (await import("@/components/growth-campaign/setting-editors/products-editor")).ProductPicker }));
+/** A percent off the products: the only kind where "a full N%" is true of every order. */
+export const plainPercent = (p: ComposePreview): boolean => p.offerKind === undefined || p.offerKind === "percent_off";
 const DEPTH_PICKS = [5, 10, 20, 50];
 const DAY_PICKS = [2, 5, 7, 14];
 
@@ -78,18 +82,35 @@ export function GroupChips({ groups, maxProducts, failed, retrying, selected, di
   );
 }
 
+/** "Choose other products": the Console's product picker, then one free refine that adds what was picked. */
+function AddProducts({ max, disabled, onAdd }: { max: number; disabled: boolean; onAdd: (ids: string[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const [ids, setIds] = useState<string[]>([]);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <button type="button" className="w-fit text-micro underline underline-offset-2" aria-expanded={open} disabled={disabled} onClick={() => setOpen((v) => !v)}>Choose other products</button>
+      {open && (
+        <Suspense fallback={<p role="status" className="text-micro text-muted-foreground">Opening your products…</p>}>
+          <ProductPicker label="Products to add to this offer" removeName={(n) => `Remove ${n}`} value={ids} onChange={setIds} disabled={disabled} max={max} />
+          <Button type="button" size="sm" variant="outline" className="w-fit" disabled={disabled || ids.length === 0} onClick={() => { onAdd(ids); setIds([]); setOpen(false); }}>Add to this offer</Button>
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
 /**
  * "or pick it": the products, the discount and the length. With an open offer each press is a free refine; before one, the presses are only remembered for "Show me the offer" (`canDate` off: a group
  * compose takes a length, not dates).
  */
-export function OfferPicks({ depth, hours, refine, groups, canDate, busy, onRefine }: { depth: number | null; hours: number | null; refine: ComposeRefine | null; groups: ReactNode; canDate: boolean; busy: boolean; onRefine: (i: Omit<ComposeRefineInput, "sessionId">) => void }) {
+export function OfferPicks({ depth, hours, refine, groups, beforeOffer = false, canAdd = false, startsOn = null, busy, onRefine }: { depth: number | null; hours: number | null; refine: ComposeRefine | null; groups: ReactNode; /** No offer yet: a press is only remembered for "Show me the offer", and dates cannot be sent. */ beforeOffer?: boolean; /** A preview is on screen: other products can be added to it. */ canAdd?: boolean; /** The offer's own later start, already worded. */ startsOn?: string | null; busy: boolean; onRefine: (i: Omit<ComposeRefineInput, "sessionId">) => void }) {
   const left = refine?.editsLeft ?? null;
   const off = busy || (left !== null && left <= 0);
   const [own, setOwn] = useState("");
   const [dating, setDating] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const depths = depth !== null && !DEPTH_PICKS.includes(depth) && (refine !== null || own.trim() === "") ? [...DEPTH_PICKS, depth].sort((a, b) => a - b) : DEPTH_PICKS;
+  const depths = depth !== null && !DEPTH_PICKS.includes(depth) && (!beforeOffer || own.trim() === "") ? [...DEPTH_PICKS, depth].sort((a, b) => a - b) : DEPTH_PICKS;
   const days = DAY_PICKS;
   const ownValue = Number(own);
   const ownOk = /^\d{1,2}$/.test(own.trim()) && ownValue >= 1;
@@ -101,6 +122,7 @@ export function OfferPicks({ depth, hours, refine, groups, canDate, busy, onRefi
           <div className="flex min-w-0 flex-col gap-1.5">
             <span className="text-sm font-semibold">Products</span>
             {groups}
+            {canAdd && refine?.addProducts && <AddProducts max={refine.addProducts.max} disabled={off} onAdd={(ids) => onRefine({ addProductIds: ids })} />}
             {refine && refine.products.length > 0 && (
               <details className="text-sm">
                 <summary>{refine.products.filter((p) => p.included).length} of {refine.products.length} in this offer</summary>
@@ -125,14 +147,14 @@ export function OfferPicks({ depth, hours, refine, groups, canDate, busy, onRefi
             <label htmlFor="offer-own-depth">or type your own</label>
             <Input id="offer-own-depth" inputMode="numeric" className="h-7 w-16" value={own} disabled={off} onChange={(e) => {
               setOwn(e.target.value);
-              // ★with no offer yet there is nothing to "use" it on: it counts as typed, or "Show me the offer" would send the chip instead
+              // ★with no offer yet there is nothing to "use" it on: it counts as typed, or "Show me the offer" would send the chip instead. With an offer open a keystroke sends nothing: "15" would send 1%
               const v = Number(e.target.value);
-              if (!refine && /^\d{1,2}$/.test(e.target.value.trim()) && v >= 1) onRefine({ depthPercent: v });
+              if (beforeOffer && /^\d{1,2}$/.test(e.target.value.trim()) && v >= 1) onRefine({ depthPercent: v });
             }} />
             <span>%</span>
-            {refine && own.trim() !== "" && <Button type="submit" size="sm" variant="outline" disabled={off || !ownOk}>Use</Button>}
+            {!beforeOffer && own.trim() !== "" && <Button type="submit" size="sm" variant="outline" disabled={off || !ownOk}>Use</Button>}
           </form>
-          {!refine && own.trim() !== "" && !ownOk && <p role="alert" className="text-micro text-destructive-on-tint">Enter a whole number from 1 to 99.</p>}
+          {beforeOffer && own.trim() !== "" && !ownOk && <p role="alert" className="text-micro text-destructive-on-tint">Enter a whole number from 1 to 99.</p>}
         </div>
         <div className="flex min-w-0 flex-col gap-1.5">
           <span className="text-sm font-semibold">Runs for</span>
@@ -140,14 +162,14 @@ export function OfferPicks({ depth, hours, refine, groups, canDate, busy, onRefi
             {days.map((d) => <Chip key={d} on={hours === d * 24} disabled={off} onClick={() => onRefine({ durationHours: d * 24 })}>{d} days</Chip>)}
           </div>
           <p className="text-micro text-muted-foreground">
-            starts when you approve{canDate && (
+            {startsOn ? `starts ${startsOn}` : "starts when you approve"}{!beforeOffer && (
               <>
                 , or{" "}
                 <button type="button" className="underline underline-offset-2" aria-expanded={dating} disabled={off} onClick={() => setDating((v) => !v)}>pick a date</button>
               </>
             )}
           </p>
-          {dating && canDate && (
+          {dating && !beforeOffer && (
             <form className="flex flex-col gap-1.5 text-micro" onSubmit={(e) => { e.preventDefault(); if (from && to) onRefine({ windowWords: `${from} to ${to}` }); }}>
               <label className="flex items-center gap-1.5">From <Input type="date" className="h-7" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
               <label className="flex items-center gap-1.5">To <Input type="date" className="h-7" value={to} onChange={(e) => setTo(e.target.value)} /></label>
@@ -191,9 +213,9 @@ export function KeyFigures({ preview, overBudget }: { preview: ComposePreview; o
   const { from, to } = { from: s.saverRange.fromMinor, to: s.saverRange.toMinor };
   return (
     <div data-slot="composer-figures" className="grid overflow-hidden rounded-lg border sm:grid-cols-3">
-      <Tile label="Shoppers save" value={from === to ? m(from) : `${m(from)} to ${m(to)}`} sub={cap === null ? `a full ${preview.depthPercent}% on every order` : `${preview.depthPercent}%, at most ${m(cap)} off one order`} />
+      <Tile label="Shoppers save" value={from === to ? m(from) : `${m(from)} to ${m(to)}`} sub={cap !== null ? `${preview.depthPercent}%, at most ${m(cap)} off one order` : plainPercent(preview) ? `a full ${preview.depthPercent}% on every order` : `${preview.depthPercent}% off, when the offer's conditions are met`} />
       {hasKeep ? (
-        <Tile label="You keep at least" value={`${m(Math.min(...keeps))} an order`} sub={`lowest margin ${lowest}${fees ? ", before payment fees" : ""}${keepUnknown ? "; some costs are missing" : ""}`} {...tone} />
+        <Tile label="You keep at least" value={`${m(Math.min(...keeps))} on each`} sub={`lowest margin ${lowest}${fees ? ", before payment fees" : ""}${keepUnknown ? "; some costs are missing" : ""}`} {...tone} />
       ) : (
         <Tile label="Lowest margin" value={lowest} sub={[fees ? "before payment fees" : "across this offer", ...(someUnknown ? ["some costs are missing"] : [])].join("; ")} {...tone} />
       )}
@@ -270,12 +292,20 @@ export function OverBudgetPanel({ figures, message, currency, canRaise, busy, on
   const budget = useOwnOfferBudget();
   const cur = currency ?? budget.data?.storeCurrency ?? null;
   const m = useStoreMoney(cur);
+  // no currency anywhere: the figures and raise buttons cannot be shown, and that is said, never silent
+  const unread = !cur && (budget.isError || (!budget.isFetching && budget.data !== undefined));
   return (
     <div role="alert" data-slot="composer-over-budget" className="flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3.5 py-3 text-sm">
       {cur ? (
         <span><b>Your offer budget has {m(figures.freeMinor)} free, and one order of this offer takes {m(figures.oneOrderMinor)}.</b> Raise the budget here, or pick a smaller discount above.</span>
       ) : (
         <span>{message ?? "Your offer budget is too small for one order of this offer."}</span>
+      )}
+      {unread && (
+        <span className="flex flex-wrap items-center gap-2">
+          Your offer budget couldn&apos;t be read, so it can&apos;t be raised here just now.
+          <Button type="button" size="sm" variant="outline" disabled={budget.isFetching} onClick={() => void budget.refetch()}>Try again</Button>
+        </span>
       )}
       {canRaise && cur ? (
         <>
@@ -337,7 +367,7 @@ function capWords(preview: ComposePreview, cap: number | null, m: (minor: number
   const derived = preview.capSource === "derived";
   if (cap !== null) return `At most ${m(cap)} off one order.${derived ? " I set the cash limit from your offer budget." : ""}`;
   if (derived && preview.terms?.discount?.capSentence) return "I set the cash limit from your offer budget.";
-  return offerSentences(preview).cap ?? `No limit. Everyone gets the full ${preview.depthPercent}%.`;
+  return offerSentences(preview).cap ?? (plainPercent(preview) ? `No limit. Everyone gets the full ${preview.depthPercent}%.` : "No limit on how much one order can get off.");
 }
 
 /** "Limit for this offer" and "Most a shopper can save on one order". */
@@ -350,8 +380,15 @@ export function LimitRows({ preview, refine, canChange, busy, overBudget, onRefi
   const s = preview.spend;
   const cap = preview.terms?.capMinor ?? refine.current?.capMinor ?? null;
   const off = busy || refine.editsLeft <= 0;
+  const unread = decimals === null && (budget.isError || (!budget.isFetching && budget.data !== undefined));
   return (
     <>
+      {canChange && unread && (
+        <p role="alert" data-slot="composer-limits-unread" className="flex flex-wrap items-center gap-2 border-t pt-3 text-sm">
+          <span>Your offer budget couldn&apos;t be read, so these can&apos;t be changed just now.</span>
+          <Button type="button" size="sm" variant="outline" disabled={budget.isFetching} onClick={() => void budget.refetch()}>Try again</Button>
+        </p>
+      )}
       {s && (
         <EditRow
           title="Limit for this offer"

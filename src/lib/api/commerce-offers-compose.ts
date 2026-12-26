@@ -139,6 +139,8 @@ export interface ComposeRefine {
   products: Array<{ id: string; title: string; included: boolean; sourceProductId?: string }>;
   editsLeft: number;
   current?: { capMinor?: number | null; spendLimitMinor?: number | null };
+  /** How a product is added: store product ids as `addProductIds`, at most `max` a call. Absent on an older api. */
+  addProducts?: { accepts: "addProductIds"; max: number };
 }
 export type ComposeAnswer =
   | { kind: "ask"; sessionId: string; ask: string }
@@ -173,6 +175,8 @@ export interface ComposeRefineInput {
   durationHours?: number;
   excludeProductIds?: string[];
   restoreProductIds?: string[];
+  /** Store product ids to put into the offer. */
+  addProductIds?: string[];
   /** A date range in words ("2026-12-28 to 2027-01-02"), read in the store's time zone. */
   windowWords?: string;
   /** null = back to Peakhour's figure. */

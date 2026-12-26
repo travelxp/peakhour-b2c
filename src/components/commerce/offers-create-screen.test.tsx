@@ -28,6 +28,8 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id:
 vi.mock("next/link", () => ({ default: (p: { href: string; children: unknown; className?: string }) => <a href={p.href} className={p.className}>{p.children as never}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn() } }));
 
+vi.mock("@/components/growth-campaign/setting-editors/products-editor", () => ({ ProductPicker: (p: { max?: number; onChange: (v: string[]) => void }) => <button type="button" onClick={() => p.onChange(["111", "222"])}>pick two of {p.max}</button> }));
+
 const { OfferComposer } = await import("./offers-composer");
 
 const spend = { limitMinor: 250000, limitSource: "default", minMinor: 30000, maxMinor: 300000, fullDiscountPerOrderMinor: 30000, saverRange: { fromMinor: 12000, toMinor: 30000 }, expectedOrders: 10, basis: "products", expectedGiveAwayMinor: 200000, ordersCovered: 12, freeMinor: 300000, budgetTotalMinor: 1000000, sentence: "You usually sell about 10 in 5 days, going by these products' last 30 days." };
@@ -391,7 +393,7 @@ describe("what the merchant keeps", () => {
   it("the tile is the lowest of the api's figures, and a null row is Not known", async () => {
     await open(answer(preview({ products: [kept("p1", "Small spice hamper", 44, 48000), kept("p2", "Grand spice hamper", null, null)], beforePaymentFees: true })));
     expect(text()).toContain("You keep at least");
-    expect(text()).toContain("INR 480.00 an order");
+    expect(text()).toContain("INR 480.00 on each");
     expect(text()).toContain("lowest margin 44%, before payment fees; some costs are missing");
     const cells = [...container.querySelectorAll("tbody tr")].map((r) => r.querySelectorAll("td")[3]!.textContent);
     expect(cells).toEqual(["INR 480.00", "Not known"]);
@@ -406,7 +408,7 @@ describe("what the merchant keeps", () => {
 
   it("an older api: no keep column", async () => {
     await open(answer());
-    expect([...container.querySelectorAll("th")].map((t) => t.textContent)).not.toContain("You keep");
+    expect([...container.querySelectorAll("th")].map((t) => t.textContent)).not.toContain("You keep on each");
   });
 
   it("the loss says what it costs when the api gives it, else the api's sentence", async () => {
@@ -491,5 +493,120 @@ describe("review of the Shopify screens, where it applies here", () => {
     await open(answer(preview({ window: { startsAt: null, endsAt: null, durationHours: 60, read: null } })));
     expect(text()).toContain("or in 60 hours");
     expect(text()).not.toContain("or in 3 days");
+  });
+});
+
+describe("review round 1", () => {
+  const budget = { freeMinor: 300000, oneOrderMinor: 360000, totalMinor: 1000000, raiseToOneMinor: 1060000, raiseToThreeMinor: 1780000, canRaise: true };
+  const over = { kind: "refused", sessionId: "s1", code: "over_budget", message: "over", retryable: true, budget };
+  const belowFloor = { kind: "refused", sessionId: "s1", code: "below_floor", message: "That is too deep.", retryable: true };
+  const at = (depth: number, extra: Record<string, unknown> = {}) => answer(preview({ depthPercent: depth, title: `${depth}% off hampers`, ...extra }));
+  const own = () => container.querySelector("#offer-own-depth") as HTMLInputElement;
+
+  it("1: typing on an open offer that is over budget sends nothing until Use", async () => {
+    await open(over);
+    await setValue(own(), "1");
+    await setValue(own(), "15");
+    expect(h.refine.mutate).not.toHaveBeenCalled();
+    await click(btn("Use")!);
+    expect(h.refine.mutate).toHaveBeenLastCalledWith({ sessionId: "s1", depthPercent: 15 }, expect.anything());
+  });
+
+  it("2: after a saved change, a refused fresh price brings back that change, not an older one", async () => {
+    await open(at(10, { price: { peaks: 25, free: false, token: "a", expiresAt: Date.now() + 600_000 } }));
+    refineAnswers(belowFloor);
+    await click(btn("50%")!);
+    refineAnswers(at(20, { price: { peaks: 25, free: false, token: "b", expiresAt: Date.now() - 1000 } }));
+    await click(btn("20%")!);
+    h.requote.mutate = vi.fn((_i: unknown, o: { onSuccess: (x: unknown) => void }) => o.onSuccess(belowFloor));
+    await click(btn("Get a fresh price")!);
+    await click(btn("Keep the offer as it was")!);
+    expect(container.querySelector("h2")!.textContent).toBe("20% off hampers");
+  });
+
+  it("2: a change that may have been saved turns Approve off until the offer is read again", async () => {
+    await open(at(10));
+    h.refine.mutate = vi.fn((_i: unknown, o: { onError: (x: unknown) => void }) => o.onError(new ApiError("COPY_FAILED_CHECK", "Not shown.", 409)));
+    await click(btn("20%")!);
+    expect(approveBtn().disabled).toBe(true);
+    h.requote.mutate = vi.fn((_i: unknown, o: { onSuccess: (x: unknown) => void }) => o.onSuccess(at(20)));
+    await click(btn("Check the offer again")!);
+    expect(approveBtn().disabled).toBe(false);
+    // a plain refusal saved nothing: the offer on screen stays approvable
+    h.refine.mutate = vi.fn((_i: unknown, o: { onError: (x: unknown) => void }) => o.onError(new ApiError("BAD_DEPTH", "No.", 400)));
+    await click(btn("5%")!);
+    expect(approveBtn().disabled).toBe(false);
+  });
+
+  it("3: a change refused for another reason keeps the offer's own choices", async () => {
+    withGroups();
+    await open(answer());
+    await click(btn("Wedding hampers")!);
+    refineAnswers(belowFloor);
+    await click(btn("50%")!);
+    await click(btn("Gift hampers")!);
+    expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ group: "g-1", depthPercent: 10, durationHours: 120 });
+    expect(container.textContent).toContain("1 of 1 in this offer");
+  });
+
+  it("4: a later start is said, never 'when you approve'", async () => {
+    await open(answer(preview({ window: { startsAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), endsAt: null, durationHours: 120, read: null } })));
+    expect(container.querySelector("[data-slot=composer-starts]")!.textContent).toContain("Starts on d:");
+    expect(text()).not.toContain("starts when you approve");
+    expect(text()).not.toContain("It goes live in your store");
+  });
+
+  it("5: an unreadable budget with no currency says so and offers a retry", async () => {
+    h.budget = { ...h.budget, data: undefined, isError: true };
+    await open(over);
+    expect(text()).toContain("Your offer budget couldn't be read, so it can't be raised here just now.");
+    await click(btn("Try again")!);
+    expect(h.budget.refetch).toHaveBeenCalled();
+  });
+
+  it("6: found already approved while a refusal is shown, it says so and gives a way on", async () => {
+    await open(answer());
+    refineAnswers(belowFloor);
+    await click(btn("50%")!);
+    h.refine.mutate = vi.fn((_i: unknown, o: { onError: (x: unknown) => void }) => o.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed", recommendationId: "r1" })));
+    await click(btn("20%")!);
+    expect(container.querySelector("[data-slot=composer-already-saved]")).not.toBeNull();
+    await click(btn("Describe another offer")!);
+    expect(container.querySelector("[data-slot=composer-already-saved]")).toBeNull();
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+  });
+
+  it("7: 'a full N%' is said only of a plain percentage off", async () => {
+    await open(answer(preview({ offerKind: "bogo" })));
+    expect(text()).not.toContain("a full 10%");
+    expect(text()).not.toContain("Everyone gets the full");
+  });
+
+  it("8: with no group that can be sent there are no dead chips, only the notice", async () => {
+    h.groups = { ...h.groups, isError: true, error: new ApiError("UNREADABLE", "x", 503) };
+    await start();
+    expect(text()).toContain("Your product groups couldn't be read.");
+    expect(btn("20%")).toBeUndefined();
+    h.groups = { ...h.groups, isError: false, error: null, data: { maxProducts: 20, groups: [{ id: "g-big", kind: "collection", label: "All teas", productCount: 84, tooLarge: true }] } };
+    await start();
+    expect(btn("All teas")).toBeDefined();
+    expect(btn("20%")).toBeUndefined();
+  });
+
+  it("9: limits that cannot be changed because the budget read failed say so", async () => {
+    h.budget = { ...h.budget, data: undefined, isError: true };
+    await open(answer());
+    expect(container.querySelector("[data-slot=composer-limits-unread]")!.textContent).toContain("couldn't be read");
+    await click(btn("Try again")!);
+    expect(h.budget.refetch).toHaveBeenCalled();
+  });
+
+  it("other products are added from the Console's picker, once there is a preview", async () => {
+    await open({ ...answer(), refine: { ...refine, addProducts: { accepts: "addProductIds", max: 20 } } });
+    await click(btn("Choose other products")!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    await click(btn("pick two of 20")!);
+    await click(btn("Add to this offer")!);
+    expect(h.refine.mutate).toHaveBeenLastCalledWith({ sessionId: "s1", addProductIds: ["111", "222"] }, expect.anything());
   });
 });

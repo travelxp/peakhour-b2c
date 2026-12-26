@@ -39,7 +39,8 @@ export function ProductPicker({ label, removeName, value, onChange, disabled, ma
         </ComboboxChips>
       </Field>
       <ComboboxContent className={POPUP_CLS}>
-        <ComboboxEmpty>No product matches.</ComboboxEmpty>
+        {/* a failed read is never "no match" */}
+        <ComboboxEmpty>{found.isError ? "Your products couldn't be read. Try again in a moment." : "No product matches."}</ComboboxEmpty>
         <ComboboxList>
           {options.map((o) => (
             <ComboboxItem key={o.value} value={o.value} label={o.label} className={ITEM_CLS}>
