@@ -16,6 +16,7 @@ import { WhatsappRepliesControl } from "@/components/inbox/whatsapp-replies";
 import { WhatsAppEmbeddedSignup } from "@/components/integrations/whatsapp-embedded-signup";
 import { movedFromNotice, type MovedFields } from "@/components/integrations/whatsapp-connect-outcome";
 import { WhatsAppTabs } from "@/components/whatsapp/whatsapp-tabs";
+import { WA_KEY } from "@/lib/wa-marketing-key";
 import { useDeskSettings } from "@/hooks/use-inbox-desk";
 import { useOrgRole } from "@/hooks/use-autonomy-page";
 import { useMessageList, useNumberHealth, useWaConnection, useWaResults } from "@/hooks/use-wa-channel";
@@ -34,7 +35,11 @@ type Source = "peakhour" | "shopify" | "wordpress";
 export function WhatsAppOverview({ shop, source }: { shop?: string; source: Source }) {
   const conn = useWaConnection();
   const qc = useQueryClient();
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["wa-channel"] });
+  // ★ connecting or disconnecting WhatsApp decides the cart status' whatsappReady: it refetches too (review round 3, 2026-12-24)
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["wa-channel"] });
+    void qc.invalidateQueries({ queryKey: [WA_KEY] });
+  };
   // with ?shop= the page is for that store's business, which may not be the signed-in one: only its own signup card is shown, never this session's Connected view
   const connected = !shop && conn.data?.connected === true;
   // what the connect said (a number still to register, a number moved here) is kept past the card, which gives way to the Connected view

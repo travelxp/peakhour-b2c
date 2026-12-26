@@ -24,6 +24,7 @@ const h = vi.hoisted(() => {
     orders: {} as Record<string, unknown>,
     orderReads: [] as boolean[],
     zone: {} as Record<string, unknown>,
+    wa: null as null | Record<string, unknown>,
   };
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,7 +55,7 @@ vi.mock("@/hooks/use-commerce-stores", () => ({ useCommerceStores: () => h.store
 vi.mock("@/hooks/use-commerce-offers", () => ({ useOffers: () => ok({ waiting: [] }) }));
 vi.mock("@/hooks/use-commerce-recommendations", () => ({ useCommerceRecommendations: () => ok({ items: [], total: 0 }), useDecideRecommendation: () => idle }));
 vi.mock("@/hooks/use-commerce-reputation", () => ({ useReviewsList: () => ok({ items: [], total: 0 }) }));
-vi.mock("@/hooks/use-wa-marketing", () => ({ useWaOverview: () => ok({ supported: true, recovery: { recoveredRevenue: [], counts: { recovered: 0 }, windowDays: 30 } }) }));
+vi.mock("@/hooks/use-wa-marketing", () => ({ useWaOverview: () => h.wa ?? ok({ supported: true, recovery: { recoveredRevenue: [], counts: { recovered: 0 }, windowDays: 30 } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => h.active }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 
@@ -79,6 +80,7 @@ const synced = () => [...container.querySelectorAll('[data-slot="status-pill"]')
 beforeEach(() => {
   h.summary = summary();
   h.zone = { zone: "Asia/Kolkata", status: "ready", unset: false, retry: vi.fn() };
+  h.wa = null;
   h.orderReads = [];
   h.orders = { data: undefined, isError: false };
   h.summaryArgs = [];
@@ -97,6 +99,22 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+});
+
+describe("the recovered carts tile when the 5 s status poll fails", () => {
+  const waData = { supported: true, recovery: { recoveredRevenue: [{ minor: 125000, currency: "INR" }], counts: { recovered: 4 }, windowDays: 30 } };
+  it("a failed background refresh keeps the last figure (no 'Couldn't read')", async () => {
+    h.wa = { data: waData, isPending: false, isLoading: false, isError: true, refetch: vi.fn() };
+    await show();
+    const t = tile("Abandoned carts recovered");
+    expect(t?.textContent).toContain("4 carts");
+    expect(t?.textContent).not.toContain("Couldn't read recovered carts");
+  });
+  it("with no figure at all, a failed read says so", async () => {
+    h.wa = { data: undefined, isPending: false, isLoading: false, isError: true, refetch: vi.fn() };
+    await show();
+    expect(tile("Abandoned carts recovered")?.textContent).toContain("Couldn't read recovered carts");
+  });
 });
 
 describe("Commerce home tiles and Stores card", () => {

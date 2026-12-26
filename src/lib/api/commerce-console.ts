@@ -359,6 +359,18 @@ export function reviewSourcesLine(sources: Array<string | null | undefined>): st
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
+/**
+ * The source names for the two things the banner can say: where Publish reply posts, and where the merchant posts the reply themselves. A source counts as posting only when EVERY loaded review of it can be
+ * published, so the sentence is never claimed for a store that cannot.
+ */
+export function reviewSourceGroups(items: Array<{ source?: string | null; canPublish?: boolean }>): { posts: string | null; manual: string | null } {
+  const manual = new Set(items.filter((r) => r.canPublish !== true).map((r) => r.source));
+  return {
+    posts: reviewSourcesLine(items.map((r) => r.source).filter((s) => !manual.has(s))),
+    manual: reviewSourcesLine([...manual]),
+  };
+}
+
 /** The reason a typed refusal carries, for a toast or a line: the api's own sentence. */
 export function refusalSentence(err: unknown, fallback: string): string {
   const m = (err as { message?: unknown } | null)?.message;

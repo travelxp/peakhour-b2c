@@ -5,6 +5,7 @@
  * ★ THREE STATES FOR EVERY FIELD THAT COMES FROM AN API LANE THAT MAY NOT BE DEPLOYED: `undefined` = an older api that does not send it (the part is HIDDEN),
  * `null` = the api tried and could not read it (the part SAYS so, with Retry), a value = show it. A failed read is never shown as zero, never as "not seen", never as "no consent".
  */
+import { WHATSAPP_SETTINGS_HREF } from "@/lib/control-plane";
 
 export type FunnelReason = "no_phone" | "not_opted_in" | "opted_out" | "consent_read_failed" | "held_quiet_hours" | "over_cap" | "too_old" | "send_failed" | "covered_by_cart_button";
 
@@ -19,6 +20,8 @@ export interface Funnel {
   valueLeft: Array<{ currency: string; minor: number }>;
   /** The same-length window before (for the tiles' change). Absent or null: no change figure is drawn. */
   prior?: Omit<Funnel, "prior" | "windowDays"> | null;
+  /** Why counting has not started (api#2755): the zeros are then NOT "nobody abandoned a checkout". `"off"` = reminders are off for this store. Absent/null = counting. A code this screen does not know still reads as "not counting". */
+  notCounting?: "stopped" | "off" | DryRunBlocker | null;
 }
 
 /** "no_access": Shopify refuses Peakhour customer data at all (protected-customer-data approval or scope), a wider block than "refused" (coordinator 2026-12-23). */
@@ -30,19 +33,27 @@ export interface CartTestStatus {
   phoneMask: string;
 }
 
-export type DryVerdict = "remind_at" | "no_consent" | "no_phone" | "opted_out" | "quiet_hours" | "over_cap" | "too_old" | "ordered" | "not_due" | "consent_read_failed" | "off";
+export type DryVerdict = "remind_at" | "no_consent" | "no_phone" | "opted_out" | "quiet_hours" | "over_cap" | "too_old" | "ordered" | "not_due" | "consent_read_failed" | "send_failed" | "covered_by_cart_button" | "off";
 
 export interface DryRunCheckout {
-  leftAt: string;
+  /** null for a completed checkout (Shopify moves updated_at on completion, so there is no real leaving time): show no "left X ago". Contract round 7. */
+  leftAt: string | null;
   totalMinor: number;
   currency: string;
   phoneMask: string | null;
   verdict: DryVerdict;
   at: string | null;
+  /** `true` only when the order history is complete enough to say "no earlier order"; null = unknown: no first-time label (contract round 9). */
   firstTime: boolean | null;
+  /** A first reminder already went for this checkout (so a not_due row means the second is not due). Absent on an older api. */
+  reminded?: boolean;
 }
 
-export type DryRun = { checkouts: DryRunCheckout[] } | { checkouts: null; error: "STORE_READ_FAILED" };
+/** The api's top-level reason nothing would be sent: one code, or null/absent when nothing blocks. A code this screen does not know still shows a notice. */
+export type DryRunBlocker = "no_template" | "no_whatsapp" | "unknown" | "template_not_approved" | "no_store_name" | "no_store_connection" | "no_plan" | "plan_unknown" | (string & {});
+
+/** `remindersOn` / `stopped` / `blocker` are new fields (api#2755): ALL optional, so today's api (which sends none of them) reads as "sending, nothing blocks". */
+export type DryRun = { checkouts: DryRunCheckout[]; remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker | null } | { checkouts: null; error: "STORE_READ_FAILED" | "KEY_UNREADABLE" };
 
 export interface CartButtonStatus {
   /** null = the settings could not be read: never drawn as off (contract round 2, 2026-12-23). */
@@ -50,7 +61,9 @@ export interface CartButtonStatus {
   /** null = the WhatsApp connection could not be read: "Couldn't check WhatsApp" with Try again, never "not ready". */
   whatsappReady: boolean | null;
   /** "quiet_number": the number is set to inbox-only, so the api hides the button on the store. Absent = null. */
-  hiddenReason?: "quiet_number" | null;
+  hiddenReason?: "quiet_number" | "assistant_paused" | null;
+  /** api#2747: the api's own sentence for why the button is not offered (no trailing full stop), e.g. a number shared with another business. Absent on today's api. The Console words quiet_number and assistant_paused itself. */
+  notReadyReason?: string | null;
   /** The storefront embed called the proxy in the last 7 days; null = unknown. */
   embedSeen: boolean | null;
   counts: { saved: number; ordered: number; newContacts: number; windowDays: number; alreadyOptedIn?: number } | null;
@@ -63,10 +76,14 @@ export interface CartStatusExtras {
   shopifyConsentField?: ConsentField | null;
   test?: CartTestStatus | null;
   profilePhoneMask?: string | null;
+  /** api#2755: why there is no usable phone (NO_PROFILE_PHONE, PROFILE_PHONE_NO_COUNTRY, PHONE_OPTED_OUT); null when there is one or the read failed. Absent on today's api. */
+  profilePhoneReason?: string | null;
   shopHandle?: string | null;
   /** The connected WhatsApp number as it is shown, or null. */
   whatsappNumber?: string | null;
   cartButton?: CartButtonStatus;
+  /** ★ A part that could not be READ is named here (null AND named, never "none"). `test: null` without `failed.test` is "no test yet"; `profilePhoneMask: null` without `failed.profilePhoneMask` is "no phone on your profile". */
+  failed?: { test?: { reason: "unavailable" }; profilePhoneMask?: { reason: "unavailable" } };
 }
 
 // -- the funnel ("Where your N checkouts went") -------------------------------------------------------------------------------------
@@ -83,7 +100,7 @@ export const FUNNEL_ORDER: ReadonlyArray<{ key: "reminded" | "orderedWithoutRemi
   { key: "over_cap", label: "Over your message limit" },
   { key: "held_quiet_hours", label: "Waiting for quiet hours to end" },
   { key: "covered_by_cart_button", label: "Already sent the cart by the button" },
-  { key: "too_old", label: "Too late: reminders were off" },
+  { key: "too_old", label: "Too late to remind" },
 ];
 
 export type FunnelView =
@@ -111,7 +128,7 @@ export interface SetupStep {
   state: StepState;
 }
 
-type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"]; test?: CartStatusExtras["test"] };
+type StepInput = { ready: string; shopifyOptIn?: CartStatusExtras["shopifyOptIn"]; test?: CartStatusExtras["test"]; failed?: CartStatusExtras["failed"] };
 
 /** Step 3 is done when Shopify's consent has been seen; "Not seen yet" when false; "Could not check" when the read failed. ★ A null read is never "done" and never "not seen". */
 export function consentStepState(o: CartStatusExtras["shopifyOptIn"]): StepState | null {
@@ -130,7 +147,7 @@ export function setupSteps(r: StepInput): SetupStep[] {
   ];
   const consent = consentStepState(r.shopifyOptIn);
   if (consent) steps.push({ key: "consent", title: "Ask shoppers for WhatsApp consent at checkout", state: consent });
-  if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: r.test && r.test.status !== "failed" ? "done" : "todo" });
+  if (r.test !== undefined) steps.push({ key: "test", title: "Send yourself a test", state: r.failed?.test ? "unknown" : r.test && r.test.status !== "failed" ? "done" : "todo" });
   return steps;
 }
 
@@ -169,34 +186,144 @@ export function shopifyLinks(handle: string | null | undefined): { checkout: str
 
 // -- the test send -------------------------------------------------------------------------------------------------------------------
 
-export const TEST_PROFILE_HREF = "/dashboard/settings";
+/**
+ * ★ Review 2026-12-25: the bare route opens the Conversation tab (the first tab); the numbers are on `?tab=settings`, which is WHATSAPP_SETTINGS_HREF.
+ * ★ Round 6 (2026-12-25): /dashboard/settings is the business's settings, where a person's number cannot be verified. The number a test goes to is verified in Settings › WhatsApp (VerifiedNumbers: the "Peakhour on WhatsApp" handshake, a verified plt_merchant_contacts row),
+ * and the api (build/ac-test, resolveProfilePhone) takes that verified contact FIRST, over any refusal, so it also fixes "no country code" and "country not recognised".
+ */
+export const TEST_PROFILE_HREF = WHATSAPP_SETTINGS_HREF;
+export const TEST_PROFILE_LINK_TEXT = "Verify your number in Settings › WhatsApp";
 
-/** What a failed test says, from the api's code. NO_PROFILE_PHONE is the one with a link (to the profile settings page). */
-export function testErrorWords(code: string | undefined): { text: string; profileLink: boolean } {
-  switch (code) {
-    case "NO_PROFILE_PHONE":
-      return { text: "Your profile has no phone number, so there is nowhere to send the test. Add it in your profile settings.", profileLink: true };
-    case "NOT_READY":
-      return { text: "Reminders can't be sent yet: connect WhatsApp and wait for Meta to approve the reminder message.", profileLink: false };
-    case "STOPPED":
-      return { text: "Your emergency stop is on, so nothing is sent. Turn it off in Autopilot first.", profileLink: false };
-    case "SEND_FAILED":
-      return { text: "WhatsApp couldn't deliver the test. Nothing was charged. Try again.", profileLink: false };
-    default:
-      return { text: "We could not send the test. Nothing was charged. Try again.", profileLink: false };
-  }
+/** ★ The page says why there is no phone before anyone presses anything (coordinator 2026-12-25): the contract's words for the code, without "Nothing was sent." Absent or an unknown code: null, today's page. The Settings link is for the first two only (an opted-out number is not fixed there). */
+export function profilePhoneReasonWords(code: string | null | undefined, canVerify = true): { text: string; profileLink: boolean } | null {
+  if (code !== "NO_PROFILE_PHONE" && code !== "PROFILE_PHONE_NO_COUNTRY" && code !== "PHONE_OPTED_OUT") return null;
+  const w = testErrorWords(code, undefined, canVerify);
+  return { text: w.text.replace(/ Nothing was sent\.$/, ""), profileLink: w.profileLink };
 }
 
-export const TEST_STATUS_WORDS: Record<CartTestStatus["status"], string> = { sent: "Sent", delivered: "Delivered", read: "Delivered and read", failed: "WhatsApp couldn't deliver it" };
+/** What a failed test says, from the api's code. NO_PROFILE_PHONE is the one with a link (to the profile settings page). */
+// ★ Review round 4 (2026-12-25): only the number's holder can enter the code sent to it, whatever their role, so the link stays.
+export const ASK_ADMIN_LINE = "Ask an owner or admin to add your number in Settings › WhatsApp, then enter the code there yourself.";
+export function testErrorWords(code: string | undefined, status?: number, canVerify = true): { text: string; profileLink: boolean } {
+  switch (code) {
+    case "OWNER_ONLY":
+      return { text: "Only the store owner can send a test.", profileLink: false };
+    case "FORBIDDEN":
+      return { text: "Viewers can't send a test message.", profileLink: false };
+    // ★ Round 10 (CONTRACT, AC-TEST 2026-12-25): the test-send codes (twelve since 2026-12-25: NO_PLAN, STORE_DETAILS_MISSING, SEND_REJECTED, PHONE_OPTED_OUT; PROFILE_PHONE_COUNTRY_UNKNOWN is retired and never sent), the words as given. The 503 ones are a retry, never "not ready". SEND_FAILED is the api's own wording now.
+    case "RATE_LIMITED":
+      return { text: "You've sent 5 tests in the last day, which is the limit. Try again tomorrow. Nothing was sent.", profileLink: false };
+    // ★ Review 2026-12-25: only owners and admins can register a number (VerifiedNumbers), so anyone else is told to ask (and to enter the code themselves), with the link
+    case "NO_PROFILE_PHONE":
+      if (!canVerify) return { text: ASK_ADMIN_LINE, profileLink: true };
+      return { text: "There is no verified phone number for you, so there is nowhere to send the test. Add and verify your number in the Peakhour Console, under Settings › WhatsApp. Nothing was sent.", profileLink: true };
+    case "PROFILE_PHONE_NO_COUNTRY":
+      if (!canVerify) return { text: ASK_ADMIN_LINE, profileLink: true };
+      return { text: "Your number has no country code. Verify it with + and the country code in the Peakhour Console, under Settings › WhatsApp. Nothing was sent.", profileLink: true };
+    case "NOT_READY":
+      return { text: "The cart reminder can't be sent yet: WhatsApp isn't connected or the message isn't approved. Nothing was sent.", profileLink: false };
+    case "NO_PLAN":
+      return { text: "This store has no active plan, so the test can't be sent. Choose a plan to carry on. Nothing was sent.", profileLink: false };
+    case "STORE_DETAILS_MISSING":
+      return { text: "Your store's name or web address is missing, so the test can't be sent. Nothing was sent.", profileLink: false };
+    case "SEND_REJECTED":
+      return { text: "WhatsApp refused the test, so it was not sent. Check your WhatsApp account and the message template, then try again.", profileLink: false };
+    case "PHONE_OPTED_OUT":
+      return { text: "This number has asked Peakhour to stop sending messages, so the test can't go to it. Nothing was sent.", profileLink: false };
+    case "READINESS_UNKNOWN":
+      return { text: "We couldn't check WhatsApp just now, so the test was not sent. Try again.", profileLink: false };
+    case "LIMIT_UNKNOWN":
+      return { text: "We couldn't check how many tests you've sent today, so the test was not sent. Try again.", profileLink: false };
+    case "REFRESH_UNAVAILABLE":
+      return { text: "We couldn't reach Peakhour to renew your session, so the test was not sent. Try again.", profileLink: false };
+    case "CONFIG_ERROR":
+      return { text: "Peakhour could not reach its server from this page, so the test was not sent. Try again, and tell support if it keeps happening.", profileLink: false };
+    case "STOPPED":
+      return { text: "Sending is stopped for this business (the emergency stop is on), so no test can go out. Nothing was sent.", profileLink: false };
+    case "SEND_FAILED":
+      return { text: "We couldn't confirm that the test was sent. Check your phone before you try again.", profileLink: false };
+    default:
+      break;
+  }
+  // ★ by status: a 4xx means the api refused before sending; a 5xx or no status (a lost connection) may have sent it
+  if (typeof status === "number" && status >= 400 && status < 500) {
+    if (status === 401) return { text: "Your session has ended. Sign in again, then send the test. Nothing was sent.", profileLink: false };
+    if (status === 403) return { text: "You don't have permission to send a test. Nothing was sent.", profileLink: false };
+    if (status === 404) return { text: "We couldn't find the test service for this store. Nothing was sent.", profileLink: false };
+    return { text: "The test was not sent. Try again.", profileLink: false };
+  }
+  return { text: TEST_UNKNOWN_LINE, profileLink: false };
+}
+
+/** A part of the status the api could not read: said so, with a retry beside it. Never "no test" or "no number". */
+export const TEST_UNREAD_LINE = "We couldn't check just now.";
+export const TEST_UNKNOWN_LINE = "We could not confirm whether the test was sent. Check your phone before you try again.";
+// ★ Review 2026-12-25: a recorded `failed` is a definite refusal (SEND_REJECTED, a 4xx from Meta); an unknown outcome records nothing, and TEST_UNKNOWN_LINE covers it. So `failed` is worded as not delivered, in the Console's own failed-message words (the funnel's "WhatsApp couldn't deliver", a row's "Not delivered"), never "check your phone".
+// Today's api still records `failed` for an unknown outcome for a short while: "wasn't delivered" is acceptable for that gap.
+export const TEST_MAYBE_LINE = "WhatsApp couldn't deliver the last test.";
+export const TEST_FAILED_LINE = TEST_MAYBE_LINE;
+
+export const TEST_STATUS_WORDS: Record<CartTestStatus["status"], string> = { sent: "Sent", delivered: "Delivered", read: "Delivered and read", failed: "Not delivered" };
 
 /** ★ No ₹, £ or $ beside an action (owner rule; coordinator 2026-12-23 replaces the earlier "INR only" figure): the test line carries no amount. */
 export function testFeeLine(): string {
   return "A test is one marketing message, charged like any other.";
 }
 
+// -- polling a test send (round 6, 2026-12-25) ------------------------------------------------------------------------------------
+export const TEST_POLL_EVERY_MS = 5_000;
+export const TEST_POLL_FOR_MS = 120_000;
+/** ★ Is this status the NEW test? An older one (before this send) is never taken for it. */
+export function isThisTest(test: CartTestStatus | null | undefined, sentAt: string): boolean {
+  return !!test && Date.parse(test.lastAt) >= Date.parse(sentAt) - 1000;
+}
+/** What the poll does next after a send the POST confirmed: refetch the status every 5 s while the new test is still "sent" or not found yet, for at most 2 minutes, only while the page is visible. */
+export function testPollNext(a: { test: CartTestStatus | null | undefined; sentAt: string; startedAt: number; now: number; hidden: boolean }): "stop" | "wait" | "refetch" {
+  if (a.now - a.startedAt >= TEST_POLL_FOR_MS) return "stop";
+  if (isThisTest(a.test, a.sentAt) && a.test!.status !== "sent") return "stop";
+  return a.hidden ? "wait" : "refetch";
+}
+
 // -- the dry run ---------------------------------------------------------------------------------------------------------------------
 
-/** One row's verdict as "what Peakhour would do" and why, in the drawn words. `fmt` formats a moment in the business's zone. */
+/** The note above the dry run when nothing would really go: the emergency stop first (it wins over everything), then reminders off. "" when sending. */
+/** ★ The exact codes AC-TEST writes to CONTRACT.md (round 6/8, api build/ac-test), in the order the run asks them. "unknown" and "plan_unknown" are "could not check", never "fine". */
+export const BLOCKER_REASON: Record<string, string> = {
+  no_template: "the reminder message is not approved yet",
+  template_not_approved: "the reminder message is not approved yet",
+  no_whatsapp: "WhatsApp is not connected",
+  no_store_name: "your business has no name yet",
+  no_plan: "there is no active plan",
+};
+/** ★ CONTRACT round 9: the same sentence on every screen for a store Peakhour cannot read. */
+export const NO_STORE_CONNECTION_LINE = "Peakhour can't read this store's checkouts. Reconnect Shopify.";
+const BLOCKER_UNREAD = new Set(["unknown", "plan_unknown"]);
+export const COUNTS_START_LINE = "Counts start when reminders are on.";
+/** The funnel's `notCounting`: why counting has not started, so a funnel of zeros is not read as "nobody abandoned a checkout". "" when counting. */
+export function notCountingWords(n: Funnel["notCounting"]): string {
+  if (!n) return "";
+  if (n === "off") return COUNTS_START_LINE;
+  if (n === "stopped") return "Not counting: sending is stopped, so new checkouts are not being counted.";
+  if (n === "no_store_connection") return NO_STORE_CONNECTION_LINE;
+  // ★ a check that failed is not "Not counting": it is unknown whether counting is on (review 2026-12-25)
+  if (BLOCKER_UNREAD.has(n)) return "We could not check whether checkouts are being counted.";
+  const w: Record<string, string> = { no_template: "The reminder message is not approved yet.", template_not_approved: "The reminder message is not approved yet.", no_whatsapp: "WhatsApp is not connected.", no_store_name: "Add your business name.", no_plan: "There is no active plan." };
+  return `Not counting: ${w[n] ?? "something is stopping reminders."}`;
+}
+
+/** ★ A "could not check" code: its line has a Try again button beside it (round 6). */
+export const isUnreadCode = (c: string | null | undefined): boolean => !!c && BLOCKER_UNREAD.has(c);
+/** ★ Never breaks on a code it does not know: it gets the plain line, and the rows still read "Would". */
+export function dryRunBlockerWords(b: DryRunBlocker | undefined, empty = false): string {
+  if (!b) return "";
+  if (b === "no_store_connection") return NO_STORE_CONNECTION_LINE;
+  // ★ on an EMPTY list there are no rows, and the checkouts WERE read (review 2026-12-25)
+  if (BLOCKER_UNREAD.has(b)) return empty ? "We could not check whether reminders can go." : "We could not check whether reminders can go, so these rows are what would happen.";
+  const why = BLOCKER_REASON[b];
+  return why ? `Reminders can't go yet: ${why}, so nothing will be sent.` : "Something is stopping reminders, so nothing will be sent.";
+}
+
+
 /** "20 minutes later", "3 hours later", "2 days later": from the checkout being left to it being completed. */
 export function laterWords(fromIso: string, toIso: string): string {
   const m = Math.round((Date.parse(toIso) - Date.parse(fromIso)) / 60_000);
@@ -209,31 +336,50 @@ export function laterWords(fromIso: string, toIso: string): string {
 }
 
 /** `fmtDate` is the business-zone date ("2 Dec"); `leftAt` dates the "ordered N minutes later" line (coordinator 2026-12-23: `at` = completedAt for ordered, when the STOP was recorded for opted_out). */
-export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTime"> & { leftAt?: string }, fmt: (iso: string) => string, fmtDate: (iso: string) => string = fmt): { what: string; why: string } {
+const STOPPED_LINE = "Sending is stopped (the emergency stop is on), so nothing will be sent.";
+export function dryRunNotice(r: { remindersOn?: boolean; stopped?: boolean; blocker?: DryRunBlocker | null }, empty = false): string {
+  // ★ Review 2026-12-25: a stop AND a store that could not be read are two facts: the stop first, then why the list is missing (the Try again button follows the could-not-check sentence).
+  if (r.stopped) return r.blocker === "no_store_connection" || isUnreadCode(r.blocker) ? `${STOPPED_LINE} ${dryRunBlockerWords(r.blocker ?? undefined, empty)}` : STOPPED_LINE;
+  if (r.blocker) return dryRunBlockerWords(r.blocker, empty);
+  if (r.remindersOn === false) return "Reminders are off, so nothing will be sent.";
+  return "";
+}
+
+/** One row's verdict as "what Peakhour would do" and why, in the drawn words. `fmt` formats a moment in the business's zone; `fmtDate` is the business-zone date ("2 Dec"). `at` is the order time for ordered, when the STOP was recorded for opted_out (2026-12-23). `sending` false (reminders off or the emergency stop on): a "Remind at" is only what WOULD happen, so it never reads as a promise. */
+export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTime"> & { leftAt?: string | null; reminded?: boolean }, fmt: (iso: string) => string, fmtDate: (iso: string) => string = fmt, sending = true): { what: string; why: string } {
   const when = c.at ? fmt(c.at) : "";
   switch (c.verdict) {
     case "remind_at":
-      return { what: when ? `Remind at ${when}` : "Will be reminded", why: c.firstTime === false ? "agreed at an earlier checkout" : "" };
+      return { what: when ? `${sending ? "Remind at" : "Would remind at"} ${when}` : sending ? "Will be reminded" : "Would be reminded", why: c.firstTime === false ? "agreed at an earlier checkout" : "" };
     case "no_consent":
       return { what: "No reminder", why: c.firstTime ? "first-time shopper, no WhatsApp consent" : "no WhatsApp consent" };
     case "no_phone":
       return { what: "No reminder", why: "no phone number on the checkout" };
     case "quiet_hours":
-      return { what: when ? `Waits until ${when}` : "Waits", why: "quiet hours" };
+      return { what: when ? `${sending ? "Waits until" : "Would wait until"} ${when}` : sending ? "Waits" : "Would wait", why: "quiet hours" };
     case "opted_out":
       return { what: "Never", why: c.at ? `shopper sent STOP on ${fmtDate(c.at)}` : "shopper sent STOP" };
     case "ordered":
-      return { what: "Nothing to do", why: c.at && c.leftAt && laterWords(c.leftAt, c.at) ? `ordered ${laterWords(c.leftAt, c.at)}` : "ordered" };
+      // ★ no duration: `leftAt` of an ordered row is null (Shopify moved updated_at on completion), so "ordered N minutes later" would be invented (contract round 7, 2026-12-24)
+      return { what: "Nothing to do", why: c.at ? `ordered ${fmt(c.at)}` : "ordered" };
     case "over_cap":
       return { what: "No reminder", why: "over your message limit" };
     case "too_old":
       return { what: "No reminder", why: "left too long ago" };
     case "not_due":
-      return { what: "Not due yet", why: when ? `first reminder at ${when}` : "" };
+      return c.reminded ? { what: "Already reminded", why: "" } : { what: "Not due yet", why: when ? `first reminder ${sending ? "at" : "would be at"} ${when}` : "" };
     case "consent_read_failed":
       return { what: "Could not check", why: "couldn't check WhatsApp consent" };
+    // ★ api#2747: the shopper's own WhatsApp cart is being reminded, so the checkout reminder is held. The funnel's own words for that outcome (FUNNEL_ORDER), never "Not checked".
+    case "covered_by_cart_button":
+      return { what: "No reminder", why: "already sent the cart by the button" };
+    case "send_failed":
+      return { what: "Not delivered", why: "WhatsApp couldn't deliver it" };
     case "off":
       return { what: "Reminders are off", why: "switch them on to send" };
+    default:
+      // a verdict this screen does not know (a newer api): shown plainly, never a crash
+      return { what: "Not checked", why: "" };
   }
 }
 
@@ -281,7 +427,21 @@ export function setupRowWords(steps: SetupStep[]): string {
 export const QUIET_NUMBER_LINE = "Your WhatsApp number is set to inbox-only, so the button is hidden.";
 
 /** The line for a button the api hides on the store; "" otherwise (absent is null). */
-export const buttonHiddenWords = (b: Partial<CartButtonStatus>): string => (b.hiddenReason === "quiet_number" ? QUIET_NUMBER_LINE : "");
+export const ASSISTANT_PAUSED_LINE = "Your assistant is paused, so the button is hidden.";
+export const buttonHiddenWords = (b: Partial<CartButtonStatus>): string => (b.hiddenReason === "quiet_number" ? QUIET_NUMBER_LINE : b.hiddenReason === "assistant_paused" ? ASSISTANT_PAUSED_LINE : "");
+
+/** ★ A line may point a shopper-reach gap at the cart button only when the button can work: WhatsApp read as ready and the api is not hiding it (review 2026-12-24). Absent or unread = do not point. */
+export const buttonPointable = (b: Partial<CartButtonStatus> | undefined): boolean => !!b && b.whatsappReady === true && !b.hiddenReason;
+
+/**
+ * ★ A button that cannot show for a reason `hiddenReason` does not name (api#2747): WhatsApp is not connected (no reason), or the number is shared with another business (the api's own sentence in `notReadyReason`, long, no full stop).
+ * "" when WhatsApp is ready, could not be read (that has its own Try again line) or the Console already has words for the reason.
+ */
+export function buttonNotReadyWords(b: Partial<CartButtonStatus>): string {
+  if (b.whatsappReady !== false || buttonHiddenWords(b)) return "";
+  const why = typeof b.notReadyReason === "string" ? b.notReadyReason.trim().replace(/[.\s]+$/, "") : "";
+  return why ? `${why}. The button is hidden.` : "WhatsApp is not connected, so the button is hidden. Connect or reconnect WhatsApp.";
+}
 
 /** ★ three states: a failed read is "unread", never "not_ready". */
 export const buttonWhatsappState = (b: Pick<CartButtonStatus, "whatsappReady">): "ready" | "not_ready" | "unread" => (b.whatsappReady === null ? "unread" : b.whatsappReady ? "ready" : "not_ready");
@@ -290,6 +450,7 @@ export function buttonRowWords(b: CartButtonStatus): { text: string; action: str
   // the row names what stops the button first: a failed WhatsApp read, then a quiet number
   if (b.whatsappReady === null) return { text: "Couldn't check WhatsApp.", action: "Open" };
   if (buttonHiddenWords(b)) return { text: buttonHiddenWords(b), action: "Open" };
+  if (buttonNotReadyWords(b)) return { text: buttonNotReadyWords(b), action: "Open" };
   if (b.enabled === null) return { text: "Couldn't read the cart button setting.", action: "Open" };
   return b.enabled ? { text: "On, in the cart page and cart drawer.", action: "Change" } : { text: "Off until you turn it on.", action: "Set it up" };
 }

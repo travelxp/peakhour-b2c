@@ -108,6 +108,23 @@ const pickTemplate = async () => {
 };
 const draftRow = (id: string, name: string): PromoDraft => ({ id, name, templateName: "hampers", language: "en", bodyParams: ["a", "b"], audience: { kind: "all_opted_in" }, scheduledFor: null, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-02T00:00:00Z" });
 
+describe("the status poll fails while a promo is being written (review 2026-12-25)", () => {
+  it("keeps the composer and what was typed, and says it could not refresh", async () => {
+    h.go("?item=new");
+    await show();
+    await type("Typed promo");
+    (overview as { isError: boolean }).isError = true;
+    try {
+      await show();
+      expect(nameBox()?.value).toBe("Typed promo");
+      expect(document.querySelector("[data-stale-banner]")).not.toBeNull();
+      expect(text()).not.toContain("Nothing was sent.");
+    } finally {
+      (overview as { isError: boolean }).isError = false;
+    }
+  });
+});
+
 describe("a new promo after a first save", () => {
   it("is its own promo: saving A, then New promo, then saving B leaves both drafts", async () => {
     h.go("?item=new");

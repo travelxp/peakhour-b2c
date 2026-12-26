@@ -44,9 +44,12 @@ export async function claimWordpressSite(
   site: string,
   token: string,
   orgId: string,
+  confirmed = false,
 ): Promise<{ claimed: boolean; orgId: string }> {
+  // `confirmed`: the merchant said it is the same business, after a 409
+  // INTEGRATION_NEEDS_CONFIRMATION. It never overrides a brand mismatch.
   return api.request<{ claimed: boolean; orgId: string }>(
     "/v1/integrations/wordpress/claim",
-    { method: "POST", body: JSON.stringify({ site, token, orgId }) },
+    { method: "POST", body: JSON.stringify({ site, token, orgId, ...(confirmed ? { confirmed: true } : {}) }) },
   );
 }
