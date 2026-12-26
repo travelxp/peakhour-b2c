@@ -40,13 +40,19 @@ const REASONS: Partial<Record<NonNullable<ClaimBusiness["reasonCode"]>, string>>
   links_store_differs: "The site links to this store, but its name and address are different.",
 };
 
+/** "other" covers both a refusal and a doubt, so its words follow the answer (coordinator, 2026-12-27). */
+function reasonText(attach: ClaimBusiness["attach"], code: ClaimBusiness["reasonCode"]): string {
+  if (code === "other") return attach === "block" ? "This site can't join this business." : "We couldn't tell if this is the same business.";
+  return (code && REASONS[code]) || "";
+}
+
 function rowText(r: ClaimBusiness): string {
   if (r.attach === "allow") {
     return r.sameAddress && r.linksStore
       ? "Same main web address, and the site links to this store."
       : "Articles, search results and visitors from this site join this business.";
   }
-  return (r.reasonCode && REASONS[r.reasonCode]) || "";
+  return reasonText(r.attach, r.reasonCode);
 }
 
 const CHIP = {
@@ -163,7 +169,7 @@ export function BusinessChooser({
     setRow(refused.businessId, { attach: "block", reasonCode });
     setPicked("");
     if (rows.some((r) => r.businessId !== refused.businessId && r.attach !== "block") || accounts.length > 0) {
-      setNotice({ title: `${refused.name}: Can't join`, body: (reasonCode && REASONS[reasonCode]) || "" });
+      setNotice({ title: `${refused.name}: Can't join`, body: reasonText("block", reasonCode) });
     }
   }
 
@@ -341,7 +347,7 @@ export function BusinessChooser({
 
           {!isNew && !noneCanJoin && (
             <p className="text-sm text-muted-foreground">
-              Joining a business you already pay for adds no charge.{only ? "" : " You can move the site later."}
+              Joining a business you already pay for adds no charge.
             </p>
           )}
         </div>

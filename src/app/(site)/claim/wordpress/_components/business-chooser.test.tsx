@@ -102,7 +102,9 @@ describe("Which business is this site for?", () => {
     expect(button("Cedar and ClayCan't join")!.disabled).toBe(true);
     expect(text()).toContain("A different brand: name, address and products don't match this site.");
     expect(text()).not.toContain("could not identify");
-    expect(text()).toContain("Joining a business you already pay for adds no charge. You can move the site later.");
+    expect(text()).toContain("Joining a business you already pay for adds no charge.");
+    // No move control exists, so nothing promises one.
+    expect(text()).not.toContain("move the site");
     await press("Connect this site");
     expect(bodies[0]).toEqual({ site: "0123456789abcdef01234567", token: "claimtoken123", orgId: ORG_A, businessId: HOME.businessId });
     expect(text()).toContain("journal.marigold.com is now linked to Marigold Home.");
@@ -155,7 +157,6 @@ describe("Which business is this site for?", () => {
     expect(host.querySelector("h1")!.textContent).toBe("Connect this site?");
     expect(button("Marigold HomeSame web address")).toBeDefined();
     expect(text()).toContain("Choose this if it is a different brand.");
-    expect(text()).not.toContain("You can move the site later");
   });
 
   it("when none can take it, nothing is picked and a new business is the way on", async () => {
@@ -371,6 +372,23 @@ describe("Which business is this site for?", () => {
     given([CEDAR, { ...KIDS, attach: "block", reasonCode: "view_only" }], [account(ORG_A, "Priya's account")], null);
     await open();
     expect(text()).toContain("Its name, address and links are for a different brand.");
+  });
+
+  it("a reason the api has no code for still says where the person stands, blocked or unsure", async () => {
+    given([HOME, { ...KIDS, reasonCode: "other" }, { ...CEDAR, reasonCode: "other" }]);
+    await open();
+    expect(button("Marigold Kids")!.textContent).toContain("We couldn't tell if this is the same business.");
+    expect(button("Cedar and Clay")!.textContent).toContain("This site can't join this business.");
+    expect(text()).not.toContain("could not identify");
+  });
+
+  it("a refusal at connect with that code announces the blocked line", async () => {
+    claim = async () => {
+      throw refusal("INTEGRATION_MISMATCH", "m", { reason: "Model text.", reasonCode: "other" });
+    };
+    await open();
+    await press("Connect this site");
+    expect(host.querySelector('[role="alert"]')!.textContent).toBe("Marigold Home: Can't joinThis site can't join this business.");
   });
 
   it("a business that cannot join is muted, not faded, so its reason reads at full strength", async () => {
