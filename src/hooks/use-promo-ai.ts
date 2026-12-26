@@ -1,5 +1,6 @@
 "use client";
 
+import { CARTS_ALL_KEY } from "@/lib/carts-all";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
@@ -89,6 +90,8 @@ export function useSavePromoSettings() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: [PROMO_AI_KEY] });
       void qc.invalidateQueries({ queryKey: [WA_KEY] });
+      // quiet hours move the next cart reminder
+      void qc.invalidateQueries({ queryKey: [CARTS_ALL_KEY] });
     },
   });
 }

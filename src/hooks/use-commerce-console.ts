@@ -42,9 +42,10 @@ export function useReviewsWindow(w: Pick<ConsoleWindow, "from" | "to">) {
   return useQuery<ReviewsWindow>({ queryKey: [CONSOLE_KEY, "reviews", w.from, w.to, ...key], queryFn: () => api.get<ReviewsWindow>(store.path(consolePaths.reviewsWindow(w))), enabled, ...READ });
 }
 
-export function useCartsDetail(w: Pick<ConsoleWindow, "from" | "to">) {
+/** ★NOTHING IS READ UNTIL THE BUSINESS'S ZONE IS KNOWN: the days are cut in it. */
+export function useCartsDetail(w: Pick<ConsoleWindow, "from" | "to">, zone: string | null) {
   const { store, enabled, key } = useScope();
-  return useQuery<CartsDetail>({ queryKey: [CONSOLE_KEY, "carts", w.from, w.to, ...key], queryFn: () => api.get<CartsDetail>(store.path(consolePaths.cartsDetail(w))), enabled, ...READ });
+  return useQuery<CartsDetail>({ queryKey: [CONSOLE_KEY, "carts", w.from, w.to, zone, ...key], queryFn: () => api.get<CartsDetail>(store.path(consolePaths.cartsDetail(w, zone!))), enabled: enabled && !!zone, ...READ });
 }
 
 export function useAssistantOutcomes(days: 7 | 28 | 30) {
