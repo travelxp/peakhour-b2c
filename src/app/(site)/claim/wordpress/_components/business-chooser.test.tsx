@@ -366,4 +366,18 @@ describe("Which business is this site for?", () => {
     await open();
     expect(text()).not.toContain("links to this store");
   });
+
+  it("a viewer's business does not hide that the others refused for a different brand", async () => {
+    given([CEDAR, { ...KIDS, attach: "block", reasonCode: "view_only" }], [account(ORG_A, "Priya's account")], null);
+    await open();
+    expect(text()).toContain("Its name, address and links are for a different brand.");
+  });
+
+  it("a business that cannot join is muted, not faded, so its reason reads at full strength", async () => {
+    given([HOME, CEDAR]);
+    await open();
+    const classes = button("Cedar and Clay")!.className.split(" ");
+    expect(classes).toContain("bg-muted");
+    expect(classes).toContain("opacity-100");
+  });
 });

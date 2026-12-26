@@ -329,7 +329,7 @@ export function BusinessChooser({
             )}
           </div>
           <div className="flex flex-wrap gap-2">
-            <FlowButton onClick={() => void connect()} disabled={!busy && disabled} aria-disabled={busy || undefined} inline={noneCanJoin}>
+            <FlowButton onClick={() => void connect()} disabled={disabled} aria-disabled={busy || undefined} inline={noneCanJoin}>
               {label}
             </FlowButton>
             {noneCanJoin && (
