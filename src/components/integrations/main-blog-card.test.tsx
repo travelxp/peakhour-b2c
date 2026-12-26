@@ -112,7 +112,7 @@ describe("MainBlogCard", () => {
   });
 
   it("drops the pick after a save: another admin's later choice shows, and the saved answer is not read again", async () => {
-    const chosen = (b: typeof wp) => overview({ mainBlog: { connectionId: b.connectionId, channel: b.channel, name: b.name, connected: true } });
+    const chosen = (b: { connectionId: string; channel: string; name: string }) => overview({ mainBlog: { connectionId: b.connectionId, channel: b.channel, name: b.name, connected: true } });
     h.get.mockResolvedValue(overview());
     h.put.mockResolvedValue(chosen(wp));
     const client = await mount();
