@@ -12,7 +12,7 @@ import type { WaOverview } from "@/lib/wa-marketing";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const h = vi.hoisted(() => ({ fail: false, patchFails: false, hold: null as null | Promise<void> }));
+const h = vi.hoisted(() => ({ dryReads: 0, fail: false, patchFails: false, hold: null as null | Promise<void> }));
 const overview = () => ({
   supported: true,
   stopped: false,
@@ -24,7 +24,10 @@ const overview = () => ({
 vi.mock("@/lib/api", () => ({
   api: {
     get: vi.fn(async (path: string) => {
-      if (path.includes("/carts/dry-run")) return { checkouts: [] };
+      if (path.includes("/carts/dry-run")) {
+        h.dryReads++;
+        return { checkouts: [] };
+      }
       if (h.hold) await h.hold;
       if (h.fail) throw new Error("network down");
       return overview();
@@ -57,7 +60,7 @@ const show = async (page: React.ReactNode) => {
   await tick();
 };
 beforeEach(() => {
-  Object.assign(h, { fail: false, patchFails: false, hold: null });
+  Object.assign(h, { dryReads: 0, fail: false, patchFails: false, hold: null });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -129,6 +132,17 @@ describe("Check again on Set up", () => {
     release();
     await tick();
     expect(button().textContent).toBe("Check again");
+  });
+  it("its press reads the dry run on screen again too; a background read does not", async () => {
+    await show(<CartsSetupPage />);
+    const before = h.dryReads;
+    expect(before).toBeGreaterThan(0); // the card is on screen
+    await act(async () => { void client.refetchQueries({ queryKey: ["wa-marketing", "overview"] }); });
+    await tick();
+    expect(h.dryReads).toBe(before);
+    await act(async () => { button().click(); });
+    await tick();
+    expect(h.dryReads).toBe(before + 1);
   });
   it("a press whose read FAILS lets go of the button", async () => {
     await show(<CartsSetupPage />);

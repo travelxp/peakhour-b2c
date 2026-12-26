@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   CONSENT_STEP_WORDS,
@@ -298,8 +297,5 @@ describe("Check again on Set up also reads the dry run again (review 2026-12-25)
     expect(reads).toBe(2);
     unsub();
   });
-  it("the Set up page's Check again calls it", () => {
-    const src = readFileSync("src/components/commerce/carts-setup.tsx", "utf8");
-    expect(src).toMatch(/onRecheck=\{[^}]*recheckDryRun\(/);
-  });
+  // that the Set up page's button does it is asked of the page itself: components/commerce/carts-ac-refresh.test.tsx
 });
