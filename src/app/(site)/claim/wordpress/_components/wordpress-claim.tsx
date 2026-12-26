@@ -11,30 +11,12 @@ import {
   claimWordpressSite,
   type ClaimCandidates,
 } from "@/lib/api/wordpress-claim";
+import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, anchorOf, canConnect, confirmQuestion, errCopy } from "./claim-copy";
 
 /** Result of the post-auth flow (fetch candidates → choose → claim). The
  *  pre-auth phases (loading auth / missing link / need sign-in) are DERIVED at
  *  render time from props, so the effect never sets state synchronously. */
 type FetchState = "loading" | "choose" | "claiming" | "done" | "error";
-
-function errCopy(code: string, fallback: string): { title: string; body: string } {
-  switch (code) {
-    case "CLAIM_ALREADY_CLAIMED":
-      return { title: "Already connected", body: "This site is already linked to a Peakhour account." };
-    case "CLAIM_EXPIRED":
-      return { title: "This link has expired", body: "Open Peakhour in your WordPress admin and select the new “Claim” link." };
-    case "CLAIM_INVALID":
-      return { title: "This link is incomplete", body: "Open Peakhour in your WordPress admin and select “Claim”." };
-    case "CLAIM_FORBIDDEN_ORG":
-      return { title: "No permission", body: "You can only connect a site to an account you own or admin." };
-    case "CLAIM_NO_BUSINESS":
-      return { title: "Set up a business first", body: "Add a business to that account, then open the claim link again." };
-    case "CLAIM_SITE_NOT_FOUND":
-      return { title: "Site not found", body: "This site is no longer available to claim." };
-    default:
-      return { title: "Something went wrong", body: fallback };
-  }
-}
 
 export function WordpressClaim() {
   const params = useSearchParams();
@@ -48,6 +30,13 @@ export function WordpressClaim() {
   const [errCode, setErrCode] = useState<string>("");
   const [errMsg, setErrMsg] = useState<string>("");
   const [claimedName, setClaimedName] = useState<string>("");
+  const [errAnchor, setErrAnchor] = useState<string | undefined>(undefined);
+  // The api's 409 INTEGRATION_NEEDS_CONFIRMATION for the account picked.
+  const [confirmPrompt, setConfirmPrompt] = useState<string | null>(null);
+  const [errStatus, setErrStatus] = useState<number | undefined>(undefined);
+  // ★EVERY account that has refused this site, by orgId: it stays blocked with
+  //  its reason, and when none is left to try the page says so and stops.
+  const [refusals, setRefusals] = useState<Record<string, { title: string; body: string }>>({});
 
   const ready = !isLoading && isAuthenticated && !!site && !!token;
 
@@ -67,6 +56,7 @@ export function WordpressClaim() {
         if (cancelled) return;
         setErrCode((e as { code?: string })?.code ?? "");
         setErrMsg((e as { message?: string })?.message ?? "Something went wrong.");
+        setErrStatus((e as { status?: number })?.status);
         setFetchState("error");
       });
     return () => {
@@ -74,19 +64,49 @@ export function WordpressClaim() {
     };
   }, [ready, site, token]);
 
-  async function handleClaim() {
+  async function handleClaim(confirmed = false) {
     if (!selectedOrg || !data) return;
+    const orgName = data.orgs.find((o) => o.orgId === selectedOrg)?.name ?? "your account";
     setFetchState("claiming");
+    setConfirmPrompt(null);
     try {
-      await claimWordpressSite(site, token, selectedOrg);
-      setClaimedName(data.orgs.find((o) => o.orgId === selectedOrg)?.name ?? "your account");
+      await claimWordpressSite(site, token, selectedOrg, confirmed);
+      setClaimedName(orgName);
       setFetchState("done");
     } catch (e: unknown) {
-      setErrCode((e as { code?: string })?.code ?? "");
-      setErrMsg((e as { message?: string })?.message ?? "The site didn't connect. Try again.");
+      const code = (e as { code?: string })?.code ?? "";
+      const message = (e as { message?: string })?.message ?? "The site didn't connect.";
+      const anchor = anchorOf((e as { details?: unknown })?.details);
+      const status = (e as { status?: number })?.status;
+      const hasOtherAccounts = data.orgs.some(
+        (o) => o.orgId !== selectedOrg && canConnect(o.role) && !refusals[o.orgId],
+      );
+      if (code === NEEDS_CONFIRMATION && !confirmed) {
+        // Nothing moved. Back to the choice, with the question asked.
+        setConfirmPrompt(confirmQuestion({ host: data.site.host, orgName, anchor }));
+        setFetchState("choose");
+        return;
+      }
+      if (ACCOUNT_REFUSALS.includes(code) && hasOtherAccounts) {
+        const refusal = errCopy(code, message, { host: data.site.host, orgName, anchor, hasOtherAccounts });
+        setRefusals((r) => ({ ...r, [selectedOrg]: refusal }));
+        setFetchState("choose");
+        return;
+      }
+      setErrCode(code);
+      setErrMsg(message);
+      setErrAnchor(anchor);
+      setErrStatus(status);
       setFetchState("error");
     }
   }
+
+  // Sign-in returns straight to this claim link (owner yes 2026-12-26), as the
+  // Shopify page does. ★RETURNING ONLY: the sign-up gate is unchanged. auth-flow
+  // admits a new email for a Shopify claim link and for no other.
+  const signInHref = `/auth?next=${encodeURIComponent(
+    `/claim/wordpress?site=${encodeURIComponent(site)}&t=${encodeURIComponent(token)}`,
+  )}`;
 
   // Derived phase: pre-auth states from props, then the async fetchState.
   const showLoading = isLoading || (ready && fetchState === "loading");
@@ -119,11 +139,11 @@ export function WordpressClaim() {
           {showSignIn && (
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground">
-                Sign in to connect this WordPress site to your Peakhour account. Then open the
-                “Claim” link from your WordPress admin again.
+                Sign in to connect this WordPress site to your Peakhour account. You&apos;ll come
+                straight back here to finish.
               </p>
               <FlowButton asChild>
-                <Link href="/auth">Sign in</Link>
+                <Link href={signInHref}>Sign in</Link>
               </FlowButton>
             </div>
           )}
@@ -162,7 +182,11 @@ export function WordpressClaim() {
                       <li key={o.orgId}>
                         <button
                           type="button"
-                          onClick={() => setSelectedOrg(o.orgId)}
+                          onClick={() => {
+                            // Another account: its own answer.
+                            setSelectedOrg(o.orgId);
+                            setConfirmPrompt(null);
+                          }}
                           aria-pressed={selected}
                           className={flowOption(selected, false, true)}
                         >
@@ -175,9 +199,39 @@ export function WordpressClaim() {
                 </ul>
               )}
 
-              <FlowButton onClick={handleClaim} disabled={!selectedOrg || data.orgs.length === 0}>
-                Connect this site
-              </FlowButton>
+              {refusals[selectedOrg] && (
+                <FlowNotice tone="bad" role="alert">
+                  <p className="font-bold">{refusals[selectedOrg]!.title}</p>
+                  <p className="mt-1">{refusals[selectedOrg]!.body}</p>
+                </FlowNotice>
+              )}
+
+              {confirmPrompt ? (
+                <FlowNotice tone="warn" role="alert">
+                  <p>{confirmPrompt}</p>
+                  <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                    <FlowButton onClick={() => void handleClaim(true)} className="sm:flex-1">
+                      It&apos;s the same business, connect it
+                    </FlowButton>
+                    <FlowButton asChild variant="ghost" className="sm:flex-1">
+                      <Link href="/dashboard">Go to dashboard</Link>
+                    </FlowButton>
+                  </div>
+                </FlowNotice>
+              ) : (
+                <FlowButton
+                  onClick={() => void handleClaim()}
+                  disabled={!selectedOrg || data.orgs.length === 0 || !!refusals[selectedOrg]}
+                >
+                  Connect this site
+                </FlowButton>
+              )}
+
+              {refusals[selectedOrg] && (
+                <FlowButton asChild variant="ghost">
+                  <Link href="/dashboard">Go to dashboard</Link>
+                </FlowButton>
+              )}
             </div>
           )}
 
@@ -203,7 +257,13 @@ export function WordpressClaim() {
           )}
 
           {ready && fetchState === "error" && (() => {
-            const ec = errCopy(errCode, errMsg);
+            const ec = errCopy(errCode, errMsg, {
+              host: data?.site.host ?? "",
+              orgName: data?.orgs.find((o) => o.orgId === selectedOrg)?.name ?? "",
+              anchor: errAnchor,
+              hasOtherAccounts: false,
+              status: errStatus,
+            });
             return (
               <div className="space-y-3">
                 <FlowNotice tone="bad" role="alert">
