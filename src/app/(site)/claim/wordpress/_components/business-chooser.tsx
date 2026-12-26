@@ -24,7 +24,7 @@ import { errCopy } from "./claim-copy";
 /** The link itself is finished, or this session may not write at all: no other choice on this page would help. */
 const DEAD_LINK = ["CLAIM_ALREADY_CLAIMED", "CLAIM_EXPIRED", "CLAIM_INVALID", "CLAIM_SITE_NOT_FOUND", "FORBIDDEN"];
 /** The api's sentence says what to do; "open the link again" would not help. */
-const OWN_WORDS = ["CLAIM_NEW_BUSINESS_UNAVAILABLE", "CLAIM_STORE_HAS_ORDERS", "CLAIM_STORE_SYNCING"];
+const OWN_WORDS = ["CLAIM_NEW_BUSINESS_UNAVAILABLE", "CLAIM_STORE_HAS_ORDERS", "CLAIM_STORE_SYNCING", "CLAIM_BUSY", "CLAIM_SITE_UNPROVEN", "RATE_LIMITED"];
 
 const NEW = "new:";
 

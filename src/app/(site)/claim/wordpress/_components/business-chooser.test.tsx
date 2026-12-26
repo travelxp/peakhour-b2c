@@ -266,4 +266,15 @@ describe("Which business is this site for?", () => {
     expect(text()).not.toContain("Something went wrong");
     expect(button("Connect this site")!.disabled).toBe(false);
   });
+
+  it("a site that could not prove the link says what to do, and the button stays as the retry", async () => {
+    claim = async () => {
+      throw refusal("CLAIM_SITE_UNPROVEN", "We couldn't check with your site that this link is yours.");
+    };
+    await open();
+    await press("Connect this site");
+    expect(text()).toContain("We couldn't check with your site that this link is yours.");
+    expect(text()).not.toContain("Something went wrong");
+    expect(button("Connect this site")!.disabled).toBe(false);
+  });
 });
