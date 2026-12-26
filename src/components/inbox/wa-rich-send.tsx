@@ -17,6 +17,8 @@ import {
   checkoutItems,
   checkoutLineLabel,
   defaultVariant,
+  productUnavailableLabel,
+  unavailableWord,
   humanBytes,
   removeCheckoutLine,
   type CheckoutLine,
@@ -238,7 +240,7 @@ function ProductRow({ p, mode, disabled, cardLabel, onCard, onAdd }: { p: Produc
   const start = defaultVariant(p);
   const [variantId, setVariantId] = useState(start?.id ?? "");
   const [qty, setQty] = useState("1");
-  const soldOut = p.variants.length > 0 && !start;
+  const unavailable = productUnavailableLabel(p);
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-md bg-background p-1.5">
       {p.image ? (
@@ -249,7 +251,7 @@ function ProductRow({ p, mode, disabled, cardLabel, onCard, onAdd }: { p: Produc
       )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-xs font-medium">{p.title}</span>
-        <span className="block text-micro text-muted-foreground">{soldOut ? "Sold out" : (p.price ?? "No price")}</span>
+        <span className="block text-micro text-muted-foreground">{unavailable ?? p.price ?? "No price"}</span>
       </span>
       {mode === "product" ? (
         <Button size="xs" disabled={disabled} onClick={onCard}>
@@ -266,7 +268,7 @@ function ProductRow({ p, mode, disabled, cardLabel, onCard, onAdd }: { p: Produc
                 {p.variants.map((v) => (
                   <SelectItem key={v.id} value={v.id} disabled={!v.available}>
                     {v.title}
-                    {v.available ? "" : " (sold out)"}
+                    {v.available ? "" : ` (${unavailableWord(v)})`}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -279,7 +281,7 @@ function ProductRow({ p, mode, disabled, cardLabel, onCard, onAdd }: { p: Produc
             className="h-7 w-12 text-xs"
             aria-label={`Quantity of ${p.title}`}
           />
-          <Button size="xs" disabled={disabled || soldOut || !variantId} onClick={() => onAdd(variantId, Number(qty) || 0)}>
+          <Button size="xs" disabled={disabled || unavailable !== null || !variantId} onClick={() => onAdd(variantId, Number(qty) || 0)}>
             Add
           </Button>
         </span>
