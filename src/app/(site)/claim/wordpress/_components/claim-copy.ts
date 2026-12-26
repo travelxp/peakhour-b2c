@@ -29,8 +29,20 @@ export interface ClaimRefusalContext {
   orgName: string;
   /** The brand the api compared the site with (409 `details.anchor`), when it has one. */
   anchor?: string;
-  /** Whether there is another account to pick on this page. */
+  /** Whether another account on this page could still take the site. */
   hasOtherAccounts: boolean;
+  /** HTTP status of the refusal; absent or 0 when no answer came back. */
+  status?: number;
+}
+
+/** The claim endpoint takes owners and admins of the account, nobody else. */
+export function canConnect(role: string): boolean {
+  return role === "owner" || role === "admin";
+}
+
+/** Whether trying the same link again could end differently: no answer, throttled or a server fault. */
+function retryCanFix(code: string, status: number | undefined): boolean {
+  return !status || status === 408 || status === 429 || status >= 500 || code === "PARSE_ERROR";
 }
 
 /** `details.anchor` of a claim 409, when the api sent one. */
@@ -64,6 +76,13 @@ export function errCopy(
         title: "That's a different business",
         body: `${ctx.host || "This site"} looks like a different business from ${ctx.anchor ?? `the one in ${account}`}, so it can't be added to ${account}. ${sentence("Contact support and we'll set it up for you.")}`,
       };
+    case "FORBIDDEN":
+      // The api's "viewers can't make changes" rule: it is about the account the
+      // session is on, not the one picked here.
+      return {
+        title: "You can't make changes here",
+        body: "Switch to an account you own or administer, then open the claim link again.",
+      };
     case "CLAIM_FORBIDDEN_ORG":
       return {
         title: "No permission",
@@ -89,7 +108,10 @@ export function errCopy(
       return { title: "Site not found", body: "This site is no longer available to claim. Open Peakhour in your WordPress admin and select “Claim” again." };
     default: {
       const reason = fallback.trim().replace(/[.!?]?$/, (end) => end || ".");
-      return { title: "Something went wrong", body: `${reason} Reload this page to try again.` };
+      const next = retryCanFix(code, ctx.status)
+        ? "Reload this page to try again."
+        : "Open Peakhour in your WordPress admin and select “Claim” again.";
+      return { title: "Something went wrong", body: `${reason} ${next}` };
     }
   }
 }

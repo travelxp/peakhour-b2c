@@ -8,9 +8,11 @@ vi.mock("@/lib/api", () => ({ api: { request: (...a: unknown[]) => request(...a)
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 const params = new URLSearchParams("site=0123456789abcdef01234567&t=claimtoken123");
 vi.mock("next/navigation", () => ({ useSearchParams: () => params }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, isLoading: false }) }));
+let signedIn = true;
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: signedIn, isLoading: false }) }));
 
 const { WordpressClaim } = await import("./wordpress-claim");
+const { safeReturnTo } = await import("@/lib/safe-return-to");
 
 /**
  * The page against the api's own answers (wp-bridge claim/candidates + claim):
@@ -20,7 +22,10 @@ const { WordpressClaim } = await import("./wordpress-claim");
 const ORG_A = { orgId: "a".repeat(24), name: "Silk Co", role: "owner" };
 const ORG_B = { orgId: "b".repeat(24), name: "Quests", role: "owner" };
 
-const refusal = (code: string, message: string, details?: unknown) => Object.assign(new Error(message), { code, details });
+const ORG_C = { orgId: "c".repeat(24), name: "Looking On", role: "viewer" };
+
+const refusal = (code: string, message: string, details?: unknown, status = 409) =>
+  Object.assign(new Error(message), { code, details, status });
 
 let orgs = [ORG_A];
 let claim: (body: Record<string, unknown>) => Promise<unknown>;
@@ -31,6 +36,7 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   orgs = [ORG_A];
+  signedIn = true;
   bodies = [];
   request.mockReset();
   request.mockImplementation(async (path: string, opts: { body: string }) => {
@@ -116,10 +122,95 @@ describe("the WordPress claim page", () => {
     await press("Connect this site");
     expect(text()).toContain("Choose another account, or contact support");
     expect(button("Connect this site")!.disabled).toBe(true);
+    expect(host.querySelector('a[href="/dashboard"]')).not.toBeNull();
     await press("Quests");
     expect(text()).not.toContain("different business");
+    // Back to the one that said no: still blocked, still saying why.
+    await press("Silk Co");
+    expect(text()).toContain("different business");
+    expect(button("Connect this site")!.disabled).toBe(true);
+    await press("Quests");
     await press("Connect this site");
     expect(text()).toContain("Site connected");
+  });
+
+  it("ends when every account has refused, without sending the merchant round again", async () => {
+    orgs = [ORG_A, ORG_B];
+    claim = async () => {
+      throw refusal("INTEGRATION_MISMATCH", "no", { anchor: "quests.travel" });
+    };
+    await open();
+    await press("Silk Co");
+    await press("Connect this site");
+    await press("Quests");
+    await press("Connect this site");
+    expect(text()).toContain("so it can't be added to Quests. Contact support");
+    expect(text()).not.toContain("Choose another account");
+    expect(button("Connect this site")).toBeUndefined();
+    expect(button("Silk Co")).toBeUndefined();
+    expect(host.querySelector('a[href="/dashboard"]')).not.toBeNull();
+  });
+
+  it("remembers each account that refused, not only the last", async () => {
+    orgs = [ORG_A, ORG_B, { orgId: "d".repeat(24), name: "Third", role: "admin" }];
+    claim = async () => {
+      throw refusal("CLAIM_NO_BUSINESS", "no");
+    };
+    await open();
+    await press("Silk Co");
+    await press("Connect this site");
+    await press("Quests");
+    await press("Connect this site");
+    await press("Silk Co");
+    expect(text()).toContain("Silk Co has no business yet.");
+    expect(button("Connect this site")!.disabled).toBe(true);
+  });
+
+  it("does not offer an account the merchant only views", async () => {
+    orgs = [ORG_A, ORG_C];
+    claim = async () => {
+      throw refusal("INTEGRATION_MISMATCH", "no", { anchor: "quests.travel" });
+    };
+    await open();
+    await press("Silk Co");
+    await press("Connect this site");
+    expect(text()).not.toContain("Choose another account");
+    expect(button("Connect this site")).toBeUndefined();
+  });
+
+  it("the viewer rule's FORBIDDEN says to switch account, not to reload", async () => {
+    claim = async () => {
+      throw refusal("FORBIDDEN", "Viewers can't make changes.", undefined, 403);
+    };
+    await open();
+    await press("Connect this site");
+    expect(text()).toContain("Switch to an account you own or administer, then open the claim link again.");
+    expect(text()).not.toContain("Reload");
+  });
+
+  it.each([
+    ["no answer", undefined, true],
+    ["throttled", 429, true],
+    ["a server fault", 500, true],
+    ["a refused request", 400, false],
+  ])("%s: a reload is suggested only when it can help", async (_name, status, reload) => {
+    claim = async () => {
+      throw Object.assign(new Error("The server said no"), { code: "X", status });
+    };
+    await open();
+    await press("Connect this site");
+    expect(text().includes("Reload this page")).toBe(reload);
+    expect(text().includes("select “Claim” again")).toBe(!reload);
+  });
+
+  it("signed out: Sign in carries the claim link so the merchant comes back to it", async () => {
+    signedIn = false;
+    await open();
+    const href = [...host.querySelectorAll("a")].find((a) => a.textContent === "Sign in")!.getAttribute("href")!;
+    const next = new URL(href, "http://x").searchParams.get("next");
+    expect(next).toBe("/claim/wordpress?site=0123456789abcdef01234567&t=claimtoken123");
+    // The form and verify page forward only what passes this.
+    expect(safeReturnTo(next)).toBe(next);
   });
 
   it.each([
@@ -130,7 +221,7 @@ describe("the WordPress claim page", () => {
     ["CLAIM_EXPIRED", "select the new “Claim” link."],
     ["CLAIM_INVALID", "select “Claim”."],
     ["CLAIM_SITE_NOT_FOUND", "select “Claim” again."],
-    ["INTERNAL", "The server said no. Reload this page to try again."],
+    ["INTERNAL", "The server said no. Open Peakhour in your WordPress admin and select “Claim” again."],
   ])("%s says what to do next", async (code, next) => {
     claim = async () => {
       throw refusal(code, "The server said no");
