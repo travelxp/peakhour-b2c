@@ -4,13 +4,14 @@
  * The publish settings of a WordPress article, and what came of a publish (P-1). Design approved 2026-12-26 ("Publish settings": before publishing, published with a gap,
  * older plugin): its words and controls, nothing more.
  */
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { DrivePicker } from "@/components/composer";
 import { MediaImage } from "@/components/shared/media-image";
 import { scheduler } from "@/lib/scheduler/client";
-import { authorsFor, categoryLabel, notTakenLine, settingsChange, settingsFor } from "@/lib/wp-publish";
+import { ApiError } from "@/lib/api";
+import { contentCreate } from "@/lib/api/content-create";
+import { authorsFor, categoryLabel, notTakenLine, settingsChange, settingsFor, SITE_UNREAD } from "@/lib/wp-publish";
 import type { PageVersion } from "@/lib/content-create-versions";
 import { OneVersionConfirm } from "./confirm-box";
 import type { Session } from "./use-create-session";
@@ -18,7 +19,7 @@ import type { Session } from "./use-create-session";
 const field = "block h-9 w-full rounded-md border bg-background px-2 text-sm";
 
 export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: PageVersion; bestTime: string | null; problems: string[] }) {
-  const [when, setWhen] = useState<"now" | "at">(v.timeTouched ? "at" : "now");
+  const when = v.timeTouched ? "at" : "now";
   const q = s.wp;
   const o = q.data;
   const ready = o?.state === "ready" ? o : null;
@@ -27,25 +28,42 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
   const id = (name: string) => `wp-${name}`;
   const image = v.mediaUrls[0];
   const busy = s.busy !== "idle" || s.viewerNote !== null;
+  const code = q.error instanceof ApiError ? q.error.code : null;
+  const blocked = code === "MAIN_BLOG_DISCONNECTED" || code === "AMBIGUOUS_CONNECTION" ? (problems.at(-1) ?? null) : null;
   const host = o ? o.siteUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "") : "";
 
   return (
     <div className="space-y-4 border-t pt-3">
       <p className="text-sm text-muted-foreground">Goes to {ready?.siteName || "your site"} on WordPress</p>
       {q.isPending && <p role="status" className="text-sm text-muted-foreground">Reading your site&rsquo;s settings.</p>}
+      {/* a lost or unchosen main blog is not a failed read: trying again never helps, choosing in Connected accounts does */}
       {q.isError && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
-          <span>Your site&rsquo;s settings could not be read.</span>
-          <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>Try again</Button>
+          {blocked ? <span>{blocked}</span> : (
+            <>
+              <span>{SITE_UNREAD}</span>
+              <Button type="button" size="sm" variant="outline" onClick={() => void q.refetch()}>Try again</Button>
+            </>
+          )}
         </div>
       )}
       {o?.state === "old_plugin" && (
-        <p role="status" className="rounded-lg border bg-muted px-3.5 py-2.5 text-sm">
+        <p role="status" className="rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
           <strong className="block font-semibold">Update the Peakhour.ai plugin to use these settings</strong>
           This site has an older version. The article can still be published with its title and text.
         </p>
       )}
       {image && <MediaImage src={image} alt={`Main image: ${value?.imageAlt ?? v.blog?.title ?? ""}`} width={640} height={360} className="aspect-video w-full rounded-md border object-cover" />}
+      {value && ready && (
+        <div className="space-y-3">
+          {/* a main image is a picture: the rules of a page photo, not of a post (which takes video) */}
+          <DrivePicker destination={{ kind: "page", use: "photo" }} single attached={0} addLabel="Change the image" onSelect={(assets) => assets[0] && s.setVersionMedia(v.platform, [assets[0].url])} />
+          <label className="block space-y-1 text-sm font-medium">
+            Image description
+            <input className={field} value={value.imageAlt} maxLength={300} onChange={(e) => set({ imageAlt: e.target.value })} />
+          </label>
+        </div>
+      )}
       {o?.state !== "old_plugin" && !q.isPending && (
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -60,7 +78,7 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
             )}
             <label className="block space-y-1 text-sm font-medium">
               When
-              <select className={field} value={when} onChange={(e) => setWhen(e.target.value as "now" | "at")}>
+              <select className={field} value={when} onChange={(e) => s.setWhen(v.platform, e.target.value === "at")}>
                 <option value="now">Now</option>
                 <option value="at">Choose a date and time</option>
               </select>
@@ -99,6 +117,8 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
                 }}
               >
                 {value.authorId === undefined && <option value="">{value.authorName}</option>}
+                {/* someone the site no longer lists stays visible, like a missing category */}
+                {value.authorId !== undefined && !authorsFor(ready, value.postType).some((a) => a.id === value.authorId) && <option value={value.authorId}>{value.authorName}</option>}
                 {authorsFor(ready, value.postType).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </label>
@@ -117,11 +137,6 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
       )}
       {value && ready && (
         <div className="space-y-3">
-          <DrivePicker destination={{ kind: "post", channel: v.platform }} attached={0} addLabel="Change the image" onSelect={(assets) => assets[0] && s.setVersionMedia(v.platform, [assets[0].url])} />
-          <label className="block space-y-1 text-sm font-medium">
-            Image description
-            <input className={field} value={value.imageAlt} maxLength={300} onChange={(e) => set({ imageAlt: e.target.value })} />
-          </label>
           <label className="block space-y-1 text-sm font-medium">
             Address
             <span className="flex items-center gap-1">
@@ -141,7 +156,7 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <OneVersionConfirm s={s} v={v} kind={o?.state !== "old_plugin" && when === "at" ? "sch" : "pub"} label="Publish" disabled={q.isPending || problems.length > 0} />
+        <OneVersionConfirm s={s} v={v} primary kind={o?.state !== "old_plugin" && when === "at" ? "sch" : "pub"} label="Publish" disabled={q.isPending || problems.length > 0} />
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void s.saveDraft()}>Save for later</Button>
       </div>
     </div>
@@ -152,6 +167,12 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
 export function PublishedArticle({ s, v }: { s: Session; v: PageVersion }) {
   const itemId = v.scheduledItemId;
   const q = useQuery({ queryKey: ["wp-published-item", itemId], enabled: !!itemId, retry: false, queryFn: () => scheduler.getItem(itemId!) });
+  // the site of the item's OWN connection, which is not always the one an article would go to today
+  const of = q.data?.item.connectionId;
+  const current = s.wp.data?.connectionId === of ? s.wp.data : undefined;
+  const other = useQuery({ queryKey: ["wp-publish-options", "of", of], enabled: !!of && !current && !s.wp.isPending, retry: false, queryFn: () => contentCreate.wordpressOptions(of) });
+  const read = current ?? other.data;
+  const site = read?.state === "ready" ? read.siteName : "";
   if (!itemId) return null;
   if (q.isPending) return <p role="status" className="text-sm text-muted-foreground">Reading what was published.</p>;
   if (q.isError) {
@@ -165,14 +186,14 @@ export function PublishedArticle({ s, v }: { s: Session; v: PageVersion }) {
   const item = q.data.item;
   const gaps = item.notTaken ?? [];
   const at = item.publishedAt ? new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeStyle: "short", timeZone: s.zone.id }).format(new Date(item.publishedAt)) : null;
-  const site = s.wp.data?.state === "ready" ? s.wp.data.siteName : "";
+
   // the publisher's link is `/?p=ID` (`?page_id=ID` for a page), which names the post for the editor too
   const edit = item.externalUrl?.match(/^(.*?)\/?\?(?:p|page_id)=(\d+)$/);
   return (
     <div className="space-y-3">
       {at && <p className="text-sm text-muted-foreground">Published{site ? ` on ${site}` : ""}, {at}</p>}
       {gaps.length > 0 && (
-        <div role="status" className="rounded-lg border bg-muted px-3.5 py-2.5 text-sm">
+        <div role="status" className="rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
           <strong className="block font-semibold">Published, but {gaps.length === 1 ? "one thing was" : `${gaps.length === 2 ? "two" : gaps.length} things were`} not set</strong>
           {gaps.map((g, i) => <p key={i}>{notTakenLine(g)}</p>)}
         </div>

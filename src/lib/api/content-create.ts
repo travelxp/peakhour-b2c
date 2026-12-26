@@ -29,7 +29,7 @@ export interface CreateVersionDto {
   scheduledAt: string | null;
   failReason: string | null;
   /** An article's own fields (a blog channel's version): its title and the body markup the site will show. Null for every post. The body words are `text`. */
-  blog: { title: string; html: string; publish?: ArticleSettings } | null;
+  blog: { title: string; html: string; publish?: ArticleSettings; /** The date and time chosen for it, before it is scheduled. */ plannedAt?: string } | null;
 }
 
 /** What a blog article is published with besides its title and body; only what the merchant changed is kept. */
@@ -65,6 +65,8 @@ export interface VersionEditDto {
   title?: string;
   /** An article's publish settings (a blog version only). */
   publish?: ArticleSettings;
+  /** A blog article's chosen date and time; null = none ("Now"). */
+  plannedAt?: string | null;
   /** "Keep as it is": the version is judged against this original from now on. */
   writtenFromHash?: string;
 }
@@ -122,7 +124,7 @@ export const contentCreate = {
   record: (id: string, platform: string, body: { state: "scheduled" | "published" | "failed"; itemId?: string; reason?: string }) =>
     api.put<{ id: string; platform: string; state: CreateVersionState; updatedAt: string | null }>(`/v1/content/repurposed/${encodeURIComponent(id)}/versions/${encodeURIComponent(platform)}/state`, body),
   /** What the business's WordPress site offers to publish with. */
-  wordpressOptions: () => api.get<WpPublishOptions>("/v1/content/repurposed/publish-options/wordpress"),
+  wordpressOptions: (connectionId?: string) => api.get<WpPublishOptions>(`/v1/content/repurposed/publish-options/wordpress${connectionId ? `?connectionId=${encodeURIComponent(connectionId)}` : ""}`),
   /** The article of a blog channel leaves the draft and waits in Needs your OK (a site that is not connected cannot publish it). */
   sendForApproval: (id: string, platform: string) => api.post<{ id: string; platform: string; draftId: string; updatedAt: string | null }>(`/v1/content/repurposed/${encodeURIComponent(id)}/versions/${encodeURIComponent(platform)}/needs-ok`, {}),
 };

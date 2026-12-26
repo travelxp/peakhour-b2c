@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import type { WpPublishOptions } from "@/lib/wp-publish";
+import { hasSiteChoice, MAIN_BLOG_LOST, SITE_READING, SITE_UNREAD, twoBlogs, type WpPublishOptions } from "@/lib/wp-publish";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
+import { useOptionalAuth } from "@/providers/auth-provider";
 import { type ArticleSettings, contentCreate, type CreateBatchDto, type VersionEditDto } from "@/lib/api/content-create";
 import { recommendPlatforms, repurpose, type PlatformRecommendation, type RepurposeQuoteTokens } from "@/lib/api/repurpose";
 import { xApi } from "@/lib/api/x";
@@ -26,6 +27,7 @@ import {
   asComposeChannel,
   blogChannelEntry,
   blogProblems,
+  mergeArticle,
   CREATE_ORDER,
   defaultTime,
   nextSlotTime,
@@ -129,6 +131,8 @@ export interface Session {
   setVersionTitle: (platform: string, title: string) => void;
   /** A WordPress article's publish settings: what the merchant changed. */
   setVersionSettings: (platform: string, patch: ArticleSettings) => void;
+  /** "When" on an article: a chosen date and time, or now. */
+  setWhen: (platform: string, chosen: boolean) => void;
   /** The business's WordPress site: what its publish settings offer. */
   wp: UseQueryResult<WpPublishOptions>;
   setVersionMedia: (platform: string, urls: string[]) => void;
@@ -209,6 +213,7 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date, zon
 
 export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel, ideaId }: { seedText: string; /** The content idea this post is written for (`?idea=`, from the Strategist): the draft is tied to it, and an idea with a draft opens that draft. */ ideaId?: string | null; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; /** Rewrites the address in ONE step: `keepDrafts` leaves `?drafts=1` on it (a delete from the list leaves the batch but not the list). */ onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
+  const businessName = useOptionalAuth()?.business?.name;
   // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
   const clock = useTeamClock();
   const { zone, state: zoneStateRaw, retry: retryZone, businessKey: bizKey, source: zoneSource } = clock;
@@ -522,12 +527,27 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const setTime = (platform: string, local: string) => {
     // ★a time the person set is TOUCHED: the best times never move it
     if (orig && platform === orig.platform) patchOrig({ time: local, timeTouched: true });
-    else patchVersion(platform, { time: local, timeTouched: true });
+    else patchVersion(platform, { time: local, timeTouched: true, ...(live.current.versions.some((v) => v.platform === platform && v.blog) ? { dirty: true } : {}) });
   };
   const linkedinReady = !!author;
   const linkedinFailed = identity.isError && !identity.data;
+  /** "When" on an article: a chosen date and time, or now. */
+  const setWhen = (platform: string, chosen: boolean) => patchVersion(platform, { timeTouched: chosen, dirty: true });
+  /**
+   * ★Why a WordPress article cannot go out on ANY press: its site is not one that can be named (the main blog is lost, or there are two and none is chosen), or the
+   * merchant's category or author cannot be matched to a site that is not read.
+   */
+  const siteProblem = (v: PageVersion): string | null => {
+    if (v.platform !== "wordpress" || !v.blog) return null;
+    const code = wp.error instanceof ApiError ? wp.error.code : null;
+    if (code === "MAIN_BLOG_DISCONNECTED") return MAIN_BLOG_LOST;
+    if (code === "AMBIGUOUS_CONNECTION") return twoBlogs(businessName);
+    if (!hasSiteChoice(v.blog.publish)) return null;
+    if (wp.isError) return SITE_UNREAD;
+    return wp.data ? null : SITE_READING;
+  };
   const problems = (v: PageVersion): string[] => {
-    if (v.blog) return blogProblems(v);
+    if (v.blog) return [...blogProblems(v), ...[siteProblem(v)].filter((x): x is string => x !== null)];
     const ch = asComposeChannel(v.platform);
     if (ch === "linkedin" && linkedinFailed) return ["We could not read your LinkedIn account, so we cannot say who it posts as. Try again, or reconnect it on Connected accounts."];
     return ch ? versionProblems(ch, v, linkedinReady) : [];
@@ -584,6 +604,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setBatchId(id);
   };
 
+  /** An article's chosen date and time, as the draft keeps it; null = none chosen ("Now"). */
+  const plannedOf = (v: PageVersion): string | null => (v.timeTouched ? timeToUtc(v.time, zoneRef.current) : null);
+
   /** Save the original and every unlocked version. Returns false (and says why) when it did not save: nothing is sent after a failed save. Only what was saved is marked saved: a key typed meanwhile stays unsaved. */
   async function persist(extra: { keep?: Record<string, string> } = {}): Promise<boolean> {
     const id = batchRef.current;
@@ -611,7 +634,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         text: v.text,
         ...(v.thread && v.thread.some((t) => t.trim()) ? { thread: v.thread } : {}),
         mediaUrls: v.mediaUrls,
-        ...(v.blog ? { title: v.blog.title, ...(v.blog.publish ? { publish: v.blog.publish } : {}) } : {}),
+        ...(v.blog ? { title: v.blog.title, ...(v.blog.publish ? { publish: v.blog.publish } : {}), plannedAt: plannedOf(v) } : {}),
         ...(extra.keep?.[v.platform] ? { writtenFromHash: extra.keep[v.platform] } : {}),
       })),
     };
@@ -626,9 +649,13 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       setVersions((vs) =>
         vs.map((v) => {
           const sv = sentVersions.find((x) => x.platform === v.platform);
-          const unchanged = !!sv && sv.text === v.text && same(sv.thread, v.thread) && sv.mediaUrls.join() === v.mediaUrls.join() && JSON.stringify(sv.blog?.publish) === JSON.stringify(v.blog?.publish);
+          const unchanged = !!sv && sv.text === v.text && same(sv.thread, v.thread) && sv.mediaUrls.join() === v.mediaUrls.join() && JSON.stringify(sv.blog?.publish) === JSON.stringify(v.blog?.publish)
+            && sv.blog?.title === v.blog?.title && (!sv.blog || (sv.time === v.time && !!sv.timeTouched === !!v.timeTouched));
+          // what the draft holds now is what was sent, whatever has been typed since
+          const blog = v.blog && sv?.blog ? { ...v.blog, saved: { text: sv.text, title: sv.blog.title, publish: sv.blog.publish, mediaUrls: sv.mediaUrls, time: sv.timeTouched ? sv.time : null } } : v.blog;
           return {
             ...v,
+            blog,
             ...(unchanged ? { dirty: false, savedText: v.text } : {}),
             edited: v.edited || r.edited.includes(v.platform),
             writtenFromHash: extra.keep?.[v.platform] ?? v.writtenFromHash,
@@ -733,7 +760,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         .map((sv) => {
           const mine = cur.find((c) => c.platform === sv.platform);
           if (!mine || replace.has(sv.platform) || !mine.dirty) return sv;
-          return { ...sv, text: mine.text, thread: mine.thread, mediaUrls: mine.mediaUrls, ...(sv.blog && mine.blog ? { blog: { ...sv.blog, publish: mine.blog.publish } } : {}), dirty: true };
+          if (sv.blog && mine.blog) return mergeArticle(mine, sv);
+          return { ...sv, text: mine.text, thread: mine.thread, mediaUrls: mine.mediaUrls, dirty: true };
         }),
     );
     if (serverOrig) {
@@ -927,7 +955,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
           const ch = asComposeChannel(v.platform);
           const name = versionName(v.platform);
           const when = timeToUtc(v.time, zoneRef.current);
-          const wrong = v.blog ? (blogProblems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : ch ? (problems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : "That channel cannot be sent from here.";
+          const wrong = v.blog ? (problems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : ch ? (problems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : "That channel cannot be sent from here.";
           if ((!ch && !v.blog) || !when || wrong) return void failed.push({ name, why: wrong ?? "Pick a date and time." });
           // an article goes through the site's own publisher with its title and body; every post through its channel's entry
           const channels = v.blog ? blogChannelEntry(v, wp.data) : versionChannel(ch!, v, author);
@@ -999,7 +1027,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       for (const v of targets) {
         const ch = asComposeChannel(v.platform);
         if (v.blog) {
-          if (blogProblems(v).length > 0) continue;
+          if (problems(v).length > 0) continue;
           channels.push(...blogChannelEntry(v, wp.data));
           continue;
         }
@@ -1243,6 +1271,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setVersionThread,
     setVersionTitle,
     setVersionSettings,
+    setWhen,
     wp,
     setVersionMedia,
     setTime,

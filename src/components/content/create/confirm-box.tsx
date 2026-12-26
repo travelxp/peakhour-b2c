@@ -35,14 +35,14 @@ export function ConfirmBox({ kind, targets, problem, xPeaks, busy, onConfirm }: 
 /** Content > Create: write the post, repurpose it for other channels, and schedule or publish each version. See `use-create-session.ts` for what each press does. */
 
 /** "Schedule only this" and "Try X again" go through the same box as Schedule and Publish now: the same price line, and X stays off until its price is read. */
-export function OneVersionConfirm({ s, v, kind, label, disabled }: { s: Session; v: PageVersion; kind: "sch" | "pub"; label: string; disabled?: boolean }) {
+export function OneVersionConfirm({ s, v, kind, label, disabled, primary }: { s: Session; v: PageVersion; kind: "sch" | "pub"; label: string; disabled?: boolean; primary?: boolean }) {
   const [open, setOpen] = useState(false);
   const busy = s.busy !== "idle" || s.viewerNote !== null;
   const problem = (x: PageVersion) => (kind === "sch" ? (s.problems(x)[0] ?? timeProblem(x.time, new Date(), s.zone.id)) : (s.problems(x)[0] ?? null));
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="outline" disabled={busy || !!disabled}>{label}</Button>
+        <Button size="sm" variant={primary ? "default" : "outline"} disabled={busy || !!disabled}>{label}</Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80">
         <ConfirmBox

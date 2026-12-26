@@ -12,7 +12,7 @@ import { StatusPill } from "@/components/console/status-pill";
 import { PriceButton } from "@/components/console/price-button";
 import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
-import { hasOwnEdits, isLocked, isStale, type PageVersion, versionName, versionWords } from "@/lib/content-create-versions";
+import { blogProblems, hasOwnEdits, isLocked, isStale, type PageVersion, versionName, versionWords } from "@/lib/content-create-versions";
 import { OneVersionConfirm, RetryButton } from "./confirm-box";
 import { PhotosRow } from "./photos-row";
 import { PublishedArticle, PublishSettings } from "./publish-settings";
@@ -84,7 +84,8 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
           <Textarea aria-label={`${name} article body`} value={v.text} disabled={locked} onChange={(e) => s.setVersionText(v.platform, e.target.value)} className="min-h-72" />
         </div>
       )}
-      {!locked && problems.length > 0 && <p role="alert" className="text-sm text-destructive-on-tint">{problems.join(" ")}</p>}
+      {/* what is wrong with the article itself; why its site stops it is said by the publish settings below */}
+      {!locked && blogProblems(v).length > 0 && <p role="alert" className="text-sm text-destructive-on-tint">{blogProblems(v).join(" ")}</p>}
       {v.platform === "wordpress" && v.state === "published" && <PublishedArticle s={s} v={v} />}
       {!locked && connected && v.platform === "wordpress" && <PublishSettings s={s} v={v} bestTime={bestTime} problems={problems} />}
       {!locked && connected && v.platform !== "wordpress" && (

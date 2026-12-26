@@ -22,6 +22,12 @@ export type WpPublishOptions =
       defaultAuthorId: number;
     };
 
+export const SITE_READING = "Reading your site\u2019s settings.";
+export const SITE_UNREAD = "Your site\u2019s settings could not be read.";
+/** The main blog's words (L-6, approved for the Console's main blog screens). */
+export const MAIN_BLOG_LOST = "Peakhour cannot publish to your main blog right now. Reconnect it, or choose another.";
+export const twoBlogs = (business: string | null | undefined): string => `${business || "This business"} has two blogs. Change the main blog in Connected accounts.`;
+
 export function authorsFor(options: Extract<WpPublishOptions, { state: "ready" }>, postType: "post" | "page") {
   return postType === "page" ? options.authors.filter((a) => a.canPages) : options.authors;
 }
@@ -44,8 +50,18 @@ function forSite(mine: ArticleSettings, connectionId: string): ArticleSettings {
   return kept;
 }
 
-/** What one change on the screen saves: the change and the site it was made for. The other site's choices are cleared with it. */
+/** What belongs to one site. */
+const SITE_KEYS = ["category", "categoryId", "authorId", "authorName"] as const;
+
+/** Whether the merchant chose a category or an author: such an article waits for the site to be read before it can go out. */
+export const hasSiteChoice = (publish: ArticleSettings | undefined): boolean => !!publish && SITE_KEYS.some((k) => publish[k] !== undefined);
+
+/**
+ * What one change on the screen saves. ★A choice made on another site is never erased by editing something else: only a new category or author replaces it (and then the
+ * other one with it, because its id means nothing here).
+ */
 export function settingsChange(saved: ArticleSettings | undefined, patch: ArticleSettings, connectionId: string): ArticleSettings {
+  if (!SITE_KEYS.some((k) => k in patch)) return patch;
   const elsewhere = saved?.connectionId !== connectionId;
   return { ...(elsewhere ? { category: undefined, categoryId: undefined, authorId: undefined, authorName: undefined } : {}), ...patch, connectionId };
 }
@@ -71,7 +87,11 @@ export function settingsFor(v: { text: string; blog: { title: string; publish?: 
   const title = v.blog?.title.trim() ?? "";
   const mine = forSite(v.blog?.publish ?? {}, options.connectionId);
   // a page takes only someone who can write pages
-  const author = authorsFor(options, mine.postType ?? "post").find((a) => a.id === (mine.authorId ?? options.defaultAuthorId));
+  const can = authorsFor(options, mine.postType ?? "post");
+  const chosen = options.authors.find((a) => a.id === mine.authorId);
+  // ★someone the site no longer lists stays as chosen, on screen and in what is sent (the site says what it did with it); one who cannot write pages gives way to one who can, shown
+  const gone = mine.authorId !== undefined && !chosen;
+  const author = gone ? { id: mine.authorId!, name: mine.authorName ?? "" } : (can.find((a) => a.id === mine.authorId) ?? can.find((a) => a.id === options.defaultAuthorId) ?? can[0]);
   const wanted = mine.category ?? options.defaultCategory;
   // by id when one was chosen: two categories can share a name under different parents
   const category = options.categories.find((c) => (mine.categoryId ? c.id === mine.categoryId : c.name === wanted));
@@ -85,7 +105,6 @@ export function settingsFor(v: { text: string; blog: { title: string; publish?: 
     ...mine,
     ...(category ? { categoryId: category.id, category: category.name } : {}),
     authorId: author?.id,
-    // a saved author who cannot write what was chosen is dropped, not sent to be refused
     authorName: author?.name ?? "",
   };
 }

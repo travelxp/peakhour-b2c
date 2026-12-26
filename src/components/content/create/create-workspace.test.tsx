@@ -24,7 +24,7 @@ const h = vi.hoisted(() => ({
   toastError: vi.fn(), toastSuccess: vi.fn(), toastInfo: vi.fn(),
   approve: vi.fn(), xQuote: vi.fn(), identity: vi.fn(), integrations: vi.fn(), metaPublish: vi.fn(),
   checkPost: vi.fn(), rewrite: vi.fn(), list: vi.fn(), discard: vi.fn(),
-  wpOptions: vi.fn(), getItem: vi.fn(),
+  wpOptions: vi.fn(), getItem: vi.fn(), mainImagePicker: vi.fn(),
 }));
 
 vi.mock("@/providers/auth-provider", () => ({
@@ -98,7 +98,7 @@ vi.mock("@/lib/scheduler/publish-now", async (orig) => ({ ...(await orig<typeof 
 // the channels'' best times: a test sets `bestMock.v` (and re-renders by touching the clock) to say what the api answered
 const bestMock = vi.hoisted(() => ({ v: { views: {} as Record<string, unknown>, settled: true } }));
 vi.mock("@/components/scheduler/use-best-times", () => ({ useBestTimes: () => ({}), useBestTimesState: () => bestMock.v }));
-vi.mock("@/components/composer", () => ({ DrivePicker: () => null }));
+vi.mock("@/components/composer", () => ({ DrivePicker: (p: { addLabel?: string; destination: unknown; single?: boolean }) => { if (p.addLabel === "Change the image") h.mainImagePicker(p); return null; } }));
 vi.mock("@/app/(site)/dashboard/content/linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => h.identity() }));
 vi.mock("@/lib/nav-queries", () => ({
   contentHubIntegrationsQuery: () => ({
@@ -976,11 +976,140 @@ describe("round 2 review: an article is a tab of the draft", () => {
 
   it("publish settings: a published article says what the site did not take, with both ways to it", async () => {
     h.wpOptions.mockResolvedValue(site);
-    h.getItem.mockResolvedValue({ item: { publishedAt: "2026-12-26T10:00:00.000Z", externalUrl: "https://j.example.com/?p=42", notTaken: [{ part: "slug", reason: "slug_taken" }] } });
+    h.getItem.mockResolvedValue({ item: { connectionId: "a".repeat(24), publishedAt: "2026-12-26T10:00:00.000Z", externalUrl: "https://j.example.com/?p=42", notTaken: [{ part: "slug", reason: "slug_taken" }] } });
     await openArticle({ state: "published", scheduledItemId: "item-wp" });
     expect(document.body.textContent).toContain("Published on Journal");
     expect(document.body.textContent).toContain("Published, but one thing was not set");
     expect([...host.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(expect.arrayContaining(["https://j.example.com/?p=42", "https://j.example.com/wp-admin/post.php?post=42&action=edit"]));
+  });
+
+  it("publish settings: a published article names the site IT went to, not the one an article would go to now", async () => {
+    const there = "b".repeat(24);
+    h.wpOptions.mockImplementation(async (id?: string) => (id === there ? { ...site, connectionId: there, siteName: "Old Journal" } : site));
+    h.getItem.mockResolvedValue({ item: { connectionId: there, publishedAt: "2026-12-26T10:00:00.000Z" } });
+    await openArticle({ state: "published", scheduledItemId: "item-wp" });
+    expect(document.body.textContent).toContain("Published on Old Journal");
+  });
+
+  const rich = "<h2>Steep</h2><ul><li>Warm the pot</li></ul><p>See <a href=\"https://j.example.com/tea\">our teas</a>.</p>";
+  const richArticle = (over: Record<string, unknown> = {}) => ({ blog: { title: "Tea, properly", html: rich, ...over } });
+  const sentNow = (n = 0) => h.commitNow.mock.calls[n]![0];
+
+  it("publish settings: changing only a setting sends the writer's headings, lists and links", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
+    await openArticle(richArticle());
+    await choose(select("Category")!, "5");
+    await viaConfirm(/^Publish$/, "Publish now");
+    expect(sentNow().channels[0].payload.channelOptions).toMatchObject({ contentHtml: rich, categoryId: 5 });
+  });
+
+  it("publish settings: after a lost reply the second press sends the same body, so no second post", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.commitNow.mockRejectedValue(new Error("network"));
+    await openArticle(richArticle());
+    await choose(select("Category")!, "5");
+    await viaConfirm(/^Publish$/, "Publish now");
+    await viaConfirm(/^Publish$/, "Publish now");
+    expect(h.commitNow).toHaveBeenCalledTimes(2);
+    expect(sentNow(1).fingerprint).toBe(sentNow(0).fingerprint);
+    expect(sentNow(1).channels[0].payload.channelOptions.contentHtml).toBe(rich);
+  });
+
+  it("publish settings: a saved category waits for the site to be read, on the page's Publish now too", async () => {
+    await openArticle(richArticle({ publish: { connectionId: "a".repeat(24), categoryId: 5, category: "News" } }));
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
+    await click(button(/^Publish now$/));
+    expect((all("button").filter((b) => b.textContent === "Publish now").pop() as HTMLButtonElement).disabled).toBe(true);
+    expect(document.body.textContent).toContain("WordPress: Your site\u2019s settings could not be read.");
+  });
+
+  it("publish settings: a lost main blog, or two with none chosen, says so with no useless retry", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockRejectedValue(new ApiError("MAIN_BLOG_DISCONNECTED", "x", 409));
+    await openArticle();
+    expect(document.body.textContent).toContain("Peakhour cannot publish to your main blog right now.");
+    expect(button(/^Try again$/)).toBeFalsy();
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    h.wpOptions.mockRejectedValue(new ApiError("AMBIGUOUS_CONNECTION", "x", 400));
+    await openArticle();
+    expect(document.body.textContent).toContain("has two blogs. Change the main blog in Connected accounts.");
+    expect(button(/^Try again$/)).toBeFalsy();
+  });
+
+  it("publish settings: page-level Schedule takes the article only with a date chosen on its tab, and never with an older plugin", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    const count = () => button(/^Schedule( \d+)?$/)!.textContent;
+    const without = count();
+    await choose(select("When")!, "at");
+    expect(count()).not.toBe(without);
+    await click(tab(/original/));
+    await click(tab(/WordPress/));
+    expect(select("When")!.value).toBe("at");
+    await click(button(/^Save for later$/));
+    expect(h.save.mock.calls.at(-1)![1].versions[0].plannedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+    await choose(select("When")!, "now");
+    expect(count()).toBe(without);
+  });
+
+  it("publish settings: the main image can only be a picture", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    expect(h.mainImagePicker).toHaveBeenLastCalledWith(expect.objectContaining({ destination: { kind: "page", use: "photo" }, single: true }));
+  });
+
+  it("publish settings: an older plugin's article is never taken by page-level Schedule, even with a saved date", async () => {
+    h.wpOptions.mockResolvedValue({ state: "old_plugin", connectionId: "a".repeat(24), siteUrl: "https://j.example.com/" });
+    await openArticle(richArticle({ plannedAt: "2027-01-02T05:00:00.000Z" }));
+    const scheduled = button(/^Schedule( \d+)?$/)!.textContent;
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle(richArticle({ plannedAt: "2027-01-02T05:00:00.000Z" }));
+    expect(button(/^Schedule( \d+)?$/)!.textContent).not.toBe(scheduled);
+  });
+
+  it("publish settings: after another window saved, the title typed here stays and the other window's settings are kept", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle(richArticle({ publish: { slug: "first" } }));
+    h.get.mockResolvedValue(batch([article(richArticle({ publish: { slug: "theirs" } }))]));
+    h.save.mockRejectedValueOnce(new ApiError("CHANGED", "changed", 409));
+    const titleBox = host.querySelector<HTMLInputElement>("#title-wordpress")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(titleBox, "Typed here");
+      titleBox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button(/^Save for later$/));
+    await click(button(/^Save for later$/));
+    expect(h.save.mock.calls.at(-1)![1].versions[0]).toMatchObject({ title: "Typed here", publish: { slug: "theirs" } });
+  });
+
+  it("publish settings: a saved date is shown again", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle(richArticle({ plannedAt: "2027-01-02T05:00:00.000Z" }));
+    expect(select("When")!.value).toBe("at");
+    expect(host.querySelector<HTMLInputElement>("#wp-time")!.value).toMatch(/^2027-01-0/);
+  });
+
+  it("publish settings: a title typed while a save is in flight is not marked saved", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    let done!: (v: unknown) => void;
+    h.save.mockImplementationOnce(() => new Promise((r) => { done = r; }));
+    await openArticle();
+    await choose(select("Category")!, "5");
+    await click(button(/^Save for later$/));
+    const titleBox = host.querySelector<HTMLInputElement>("#title-wordpress")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(titleBox, "Typed meanwhile");
+      titleBox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => done({ id: "b1", edited: [], updatedAt: T1 }));
+    await click(button(/^Save for later$/));
+    expect(h.save.mock.calls.at(-1)![1].versions[0].title).toBe("Typed meanwhile");
   });
 
   it("publish settings: what was published could not be read is said, with a retry", async () => {

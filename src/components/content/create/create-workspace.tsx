@@ -114,6 +114,8 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
   // an article is sent only to a site that is connected (otherwise its way on is Needs your OK on its own tab)
   const targets = schedulable(s.all).filter((v) => (v.original ? s.text.trim() !== "" : true) && (!v.blog || s.blogConnected.includes(v.platform)));
   const now = new Date();
+  // ★A time nobody can see is never used: a WordPress article is scheduled from here only with a date chosen on its tab (an older plugin's tab has none)
+  const toSchedule = targets.filter((v) => v.platform !== "wordpress" || !v.blog || (!!v.timeTouched && s.wp.data?.state !== "old_plugin"));
   const schProblem = (v: PageVersion) => s.problems(v)[0] ?? timeProblem(v.time, now, s.zone.id);
   const pubProblem = (v: PageVersion) => s.problems(v)[0] ?? null;
   // a rewrite still running holds Schedule and Post: words that land after a send would be words that never went out
@@ -145,10 +147,10 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
         <div className="ml-auto flex flex-wrap gap-2">
           <Popover open={pop === "sch"} onOpenChange={(o) => setPop(o ? "sch" : null)}>
             <PopoverTrigger asChild>
-              <Button variant="outline" disabled={busy || targets.length === 0}>{s.busy === "scheduling" ? "Scheduling" : scheduleCount(targets.length)}</Button>
+              <Button variant="outline" disabled={busy || toSchedule.length === 0}>{s.busy === "scheduling" ? "Scheduling" : scheduleCount(toSchedule.length)}</Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80">
-              <ConfirmBox kind="sch" targets={targets} problem={schProblem} xPeaks={s.xPeaks} busy={busy} onConfirm={() => { setPop(null); void s.schedule(targets.map((v) => v.platform)); }} />
+              <ConfirmBox kind="sch" targets={toSchedule} problem={schProblem} xPeaks={s.xPeaks} busy={busy} onConfirm={() => { setPop(null); void s.schedule(toSchedule.map((v) => v.platform)); }} />
             </PopoverContent>
           </Popover>
           <Popover open={pop === "pub"} onOpenChange={(o) => setPop(o ? "pub" : null)}>
