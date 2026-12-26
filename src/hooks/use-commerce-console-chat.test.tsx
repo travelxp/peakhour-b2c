@@ -6,8 +6,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const h = vi.hoisted(() => ({ post: vi.fn(async () => ({ ok: true })), store: { store: { merchantId: "m1" } as { merchantId: string } | null, path: (p: string) => p } }));
-vi.mock("@/lib/api", () => ({ api: { post: h.post, get: vi.fn(async () => ({})) }, newActionKey: () => "k" }));
+const h = vi.hoisted(() => ({ post: vi.fn(async () => ({ ok: true })), get: vi.fn(async () => ({})), store: { store: { merchantId: "m1" } as { merchantId: string } | null, path: (p: string) => p } }));
+vi.mock("@/lib/api", () => ({ api: { post: h.post, get: h.get }, newActionKey: () => "k" }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, org: { _id: "o1" }, business: { _id: "b1" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => h.store }));
 
@@ -26,6 +26,7 @@ beforeEach(() => {
   calls = [];
   vi.spyOn(qc, "invalidateQueries").mockImplementation(((f?: { queryKey?: readonly unknown[] }) => (calls.push(f?.queryKey), Promise.resolve())) as never);
   h.post.mockClear();
+  h.get.mockClear();
   h.store.store = { merchantId: "m1" };
 });
 afterEach(() => {
@@ -85,6 +86,7 @@ describe("Where it's on is read only for a business with a connected store", () 
       );
     });
     expect(host.querySelector("#s")!.textContent).toBe("idle");
+    expect(h.get).not.toHaveBeenCalled();
   });
   it("a connected store: it reads", async () => {
     await act(async () => {
@@ -94,6 +96,7 @@ describe("Where it's on is read only for a business with a connected store", () 
         </QueryClientProvider>,
       );
     });
-    expect(host.querySelector("#s")!.textContent).not.toBe("idle");
+    // the call itself, not "fetching": the fake answers at once, so the read may already be over here
+    expect(h.get).toHaveBeenCalledTimes(1);
   });
 });
