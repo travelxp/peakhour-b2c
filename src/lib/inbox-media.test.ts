@@ -9,6 +9,8 @@ import {
   checkoutItems,
   checkoutLineLabel,
   defaultVariant,
+  productUnavailableLabel,
+  unavailableWord,
   humanBytes,
   mediaActionLabel,
   mediaOpenError,
@@ -195,5 +197,21 @@ describe("the composer's new payloads go through the same idempotency rules as a
     const c = replyErrorCopy(new ApiError("OUTSIDE_24H", "Use a template.", 409), "media");
     expect(c.closesWindow).toBe(true);
     expect(c.detail).toContain("Nothing was sent.");
+  });
+});
+
+describe("an option the store will not sell though stock is counted", () => {
+  const variant = (over: Partial<ProductHit["variants"][number]>) => ({ id: "1", title: "S", price: "10.00", available: false, ...over });
+  const product = (...variants: ProductHit["variants"]): ProductHit => ({ productId: "p", title: "Lamp", image: null, price: "10 INR", variants });
+
+  it("reads not available, never sold out", () => {
+    expect(unavailableWord(variant({ heldBack: true }))).toBe("not available");
+    expect(unavailableWord(variant({}))).toBe("sold out");
+    expect(productUnavailableLabel(product(variant({ heldBack: true })))).toBe("Not available");
+    expect(productUnavailableLabel(product(variant({})))).toBe("Sold out");
+    expect(productUnavailableLabel(product(variant({ available: true })))).toBeNull();
+    expect(productUnavailableLabel(product())).toBeNull();
+    const refused = addCheckoutLine([], product(variant({ heldBack: true })), "1", 1);
+    expect(refused).toEqual({ ok: false, reason: "Lamp (S) is not available, so it can't go on a checkout link." });
   });
 });
