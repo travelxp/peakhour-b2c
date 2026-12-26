@@ -11,9 +11,9 @@ import { priceLabel } from "@/components/console/price";
 import { LoadingState } from "@/components/console/page-states";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
-import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeRefine, useComposeRequote, useComposeTurn, useCurrentBusinessId, useDismissOfferIdea, useOffers, useOffersWhileSettingUp } from "@/hooks/use-commerce-offers";
+import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeGroups, useComposeRefine, useComposeRequote, useComposeTurn, useCurrentBusinessId, useDismissOfferIdea, useOffers, useOffersWhileSettingUp } from "@/hooks/use-commerce-offers";
 import { useOfferDate } from "@/components/commerce/offers-running";
-import { useOffersEngine } from "@/hooks/use-offers-engine";
+import { ASK_OWNER_APPROVE, BUDGET_PAGE_HREF, GroupChips, KeyFigures, LimitRows, MarginWarnings, OfferPicks, OverBudgetPanel, StartedCard, previewCurrency, type StartedOffer, unbroken } from "@/components/commerce/offer-preview-parts";
 import { ApiError, api, newActionKey, whileKeepalive } from "@/lib/api";
 import { offerPaths } from "@/lib/api/commerce-offers";
 import { useActiveStore } from "@/providers/active-store-provider";
@@ -21,12 +21,12 @@ import { useAuth } from "@/providers/auth-provider";
 import { cleanSay } from "@/lib/offer-say";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
 import { scopeEpoch } from "@/lib/plan-stash";
-import { NOT_SET_UP_HEAD, alreadyPaid, blockersFailure, consoleSentence, lostReply, possiblySaved, savedRow, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, startedPending, termsRows, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
+import { NOT_SET_UP_HEAD, alreadyPaid, blockersFailure, overBudgetFromError, consoleSentence, lostReply, possiblySaved, savedRow, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, startedPending, termsRows, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine, type ComposeRefineInput, type OverBudget } from "@/lib/api/commerce-offers-compose";
 
 export const COMPOSER_INTRO = "Say what to discount, by how much and for how long. For example: 20% off winter coats this weekend, keep a 25% margin.";
 export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only when you approve it, and the price is shown first.";
 
-/** Offers › Describe your own: type an offer, see it checked against your margin and your store's other discounts, then approve it. */
+/** Commerce › Offers › Create an offer: type an offer, see it checked against your margin and your store's other discounts, then approve it. */
 /**
  * SO1: what the toast says after the one press. ★"Offer approved" ONLY WHEN THE API SAYS THE OFFER STARTED (`start.approved === true`; an older api with no `start` reads top-level `approved`).
  * Otherwise the words follow where the offer stands, and the charge is said once: what was paid is not asked again.
@@ -70,6 +70,23 @@ function announceApproval(r: ComposeApproved, quotedPeaks: number | null, retryi
 const EARLIER_PRESS = "(free if your earlier press went through)";
 const PRICE_DOWN = "We can't price this offer right now. Nothing was charged. Try again in a few minutes.";
 
+/** Did a failed change perhaps reach the session? A lost reply or a server error may have; the copy check fails after the save. A plain 4xx refusal saved nothing. */
+function mayHaveSaved(e: unknown): boolean {
+  return !(e instanceof ApiError) || lostReply(e) || e.status >= 500 || e.code === "COPY_FAILED_CHECK";
+}
+
+/** A change made while an earlier one stands refused carries that one with it; a later choice of the same thing wins. */
+function withRefused(refused: Omit<ComposeRefineInput, "sessionId">, next: Omit<ComposeRefineInput, "sessionId">): Omit<ComposeRefineInput, "sessionId"> {
+  const out = { ...refused, ...next };
+  if (next.durationHours !== undefined) delete out.windowWords;
+  if (next.windowWords !== undefined) delete out.durationHours;
+  const excluded = [...(refused.excludeProductIds ?? []), ...(next.excludeProductIds ?? [])].filter((id) => !next.restoreProductIds?.includes(id));
+  const restored = [...(refused.restoreProductIds ?? []), ...(next.restoreProductIds ?? [])].filter((id) => !next.excludeProductIds?.includes(id));
+  delete out.excludeProductIds;
+  delete out.restoreProductIds;
+  return { ...out, ...(excluded.length > 0 ? { excludeProductIds: excluded } : {}), ...(restored.length > 0 ? { restoreProductIds: restored } : {}) };
+}
+
 export function OfferComposer({ initialText = "" }: { initialText?: string } = {}) {
   const blockers = useComposeBlockers();
   const store = useActiveStore();
@@ -105,6 +122,24 @@ export function OfferComposer({ initialText = "" }: { initialText?: string } = {
   return <ComposerBody key={`${business?._id ?? "none"}:${store.merchantId ?? "none"}`} business={business?._id ?? null} initialText={cleanSay(initialText)} />;
 }
 
+// a start further off than this, when its preview arrived, is one the merchant picked
+const LATER_MS = 5 * 60_000;
+const DAY_MS = 86_400_000;
+// read when an answer arrives (never in render)
+const arrivalTime = () => Date.now();
+/** The calendar day of an instant in the store's zone, as the api reads dates ("2027-01-05"); null without a zone. */
+function localDay(iso: string, zone: string | null): string | null {
+  if (!zone) return null;
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+  } catch {
+    return null;
+  }
+}
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+// rounded: five calendar days across a clock change are 119 or 121 hours
+const daysBetween = (from: string, to: string | null) => (to ? Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) : 0);
+
 function ComposerBody({ business, initialText }: { business: string | null; initialText: string }) {
   // the business the page is on now, read from the auth cache when asked (the layout may have unmounted this card on a loading screen, so no effect of a parent can be relied on)
   const currentBusiness = useCurrentBusinessId();
@@ -123,6 +158,26 @@ function ComposerBody({ business, initialText }: { business: string | null; init
   // a requote or a refine was answered SESSION_CLOSED: the lost press had approved the session, so the card moves to its saved state
   const [closed, setClosed] = useState<{ sid: string; n: number; rec: string | null; mode: "row" | "repair" | "unknown" | "terminal" }>({ sid: "", n: 0, rec: null, mode: "row" });
   const [cardPending, setCardPending] = useState(false);
+  // ★A RAISED BUDGET IS SENT AGAIN on every following refine, fresh price and approve (the api saves it only on approval); it belongs to the one session it was raised on
+  const [raised, setRaised] = useState<{ sid: string; minor: number } | null>(null);
+  // the change the api refused as over budget: a raise sends it again, or the raised budget would be shown against the old choices
+  const [refusedEdit, setRefusedEdit] = useState<Omit<ComposeRefineInput, "sessionId"> | null>(null);
+  // ★THE LAST PREVIEW THE MERCHANT SAW, and when it arrived: its choices stay on screen through any refusal, and "a later start" is judged from its arrival, not from when the page opened
+  const [seen, setSeen] = useState<{ a: Extract<ComposeAnswer, { kind: "preview" }>; at: number } | null>(null);
+  // the products being picked to add: kept, with the picker open, until the change succeeds
+  const [adding, setAdding] = useState<{ open: boolean; ids: string[] }>({ open: false, ids: [] });
+  // a new group could not carry the picked start date over: said until a date is on the offer again
+  const [dateNote, setDateNote] = useState(false);
+  // the offer a group press is replacing, held (not abandoned) until the new offer arrives
+  const [previous, setPrevious] = useState<{ a: Extract<ComposeAnswer, { kind: "preview" }>; raised: { sid: string; minor: number } | null; fromGroup: string | null } | null>(null);
+  const previousRef = useRef<string | null>(null);
+  // the session everything above belongs to (openId is emptied by a save, this is not)
+  const offerRef = useRef<string | null>(null);
+  const [started, setStarted] = useState<StartedOffer | null>(null);
+  // ★THE LAST PREVIEW THE api HOLDS for the open session: every preview answer replaces it, a refused change or price leaves it (the api saves nothing then), and anything that may have moved the session without showing us drops it
+  const [lastPreview, setLastPreview] = useState<Extract<ComposeAnswer, { kind: "preview" }> | null>(null);
+  // a change that failed in a way that may still have been saved: the preview on screen is not approvable until it is read again
+  const [unsure, setUnsure] = useState<string | null>(null);
 
   // the open session, for the best-effort close when the merchant leaves. Set where it changes (never read in render), so an answer that arrives for a session that is no longer the open one is told apart and dropped.
   const store = useActiveStore();
@@ -152,7 +207,36 @@ function ComposerBody({ business, initialText }: { business: string | null; init
     openId.current = null;
     setSessionSaved(true);
   };
+  const dropPrevious = (except?: string) => {
+    if (previousRef.current && previousRef.current !== except) abandon.mutate({ sessionId: previousRef.current });
+    previousRef.current = null;
+    setPrevious(null);
+  };
+  // ★THE ONE PLACE state that belongs to one offer is cleared: another session, or none. Add new per-offer state HERE.
+  const forgetOffer = () => {
+    setRaised(null);
+    setRefusedEdit(null);
+    setSeen(null);
+    setAdding({ open: false, ids: [] });
+    setDateNote(false);
+    setUnsure(null);
+    setLastPreview(null);
+    setClosed({ sid: "", n: 0, rec: null, mode: "row" });
+  };
   const open = (a: ComposeAnswer | null) => {
+    if (!a || offerRef.current !== a.sessionId) forgetOffer();
+    offerRef.current = a ? a.sessionId : null;
+    if (!a) {
+      setFromGroup(null);
+      setPicking(false);
+      setChosen({ group: null, depth: 10, hours: 120 });
+      setStartOwn("");
+      setError(null);
+    }
+    if (!a || a.kind === "preview") dropPrevious(a?.sessionId);
+    // ★every refusal replaces the refused change (the caller that knows it sets it again): an older one must never ride on a later change
+    setRefusedEdit(null);
+
     // a refine or a fresh price on the same session keeps the "possibly saved" mark; another session starts clean
     if (!a || openId.current !== a.sessionId) {
       maybeSavedRef.current = false;
@@ -163,6 +247,13 @@ function ComposerBody({ business, initialText }: { business: string | null; init
     setCardPending(false);
     setSessionSaved(false);
     setAnswer(a);
+    if (a?.kind === "preview") {
+      const at = arrivalTime();
+      setUnsure(null);
+      setLastPreview(a);
+      setSeen({ a, at });
+      if (a.preview.window.startsAt && Date.parse(a.preview.window.startsAt) > at + LATER_MS) setDateNote(false);
+    }
   };
   const sessionClosedFor = (sid: string, e: unknown): boolean => {
     // the api answers SESSION_CLOSED for an abandoned session too: only when an earlier press may have approved it is it a saved offer
@@ -182,6 +273,8 @@ function ComposerBody({ business, initialText }: { business: string | null; init
     // composed + recommendationId: the row exists (read or poll it). composed + repairable: no row, Approve finishes it at the confirmed price. composed + repairable:false: no row and it cannot be finished (terminal). Composed with neither: the row could not be read, so it is saved but unknown. No status at all (an older api): a lost press decided it, as a row.
     const rec = st === "composed" && typeof d?.recommendationId === "string" ? d.recommendationId : null;
     const mode = st === "composed" && !rec ? (d?.repairable === true ? "repair" : d?.repairable === false ? "terminal" : "unknown") : "row";
+    // finishing needs the preview's card (its tick, price and clashes): bring the last one back if a refusal replaced it
+    if (mode === "repair" && answer && answer.kind !== "preview" && seen?.a.sessionId === sid) setAnswer(seen.a);
     setClosed((c) => ({ sid, n: c.n + 1, rec, mode }));
     setError(null);
     return true;
@@ -191,23 +284,47 @@ function ComposerBody({ business, initialText }: { business: string | null; init
     const path = abandonPath;
     // leaving the page: the browser is asked to finish the close even as the tab goes (keepalive)
     const onHide = () => {
-      if (openId.current && !holdsSession() && currentBusiness() === business && scopeEpoch() === mountEpoch) void whileKeepalive(() => api.post(path, { sessionId: openId.current })).catch(() => undefined);
+      if (currentBusiness() !== business || scopeEpoch() !== mountEpoch) return;
+      for (const sessionId of [holdsSession() ? null : openId.current, previousRef.current]) if (sessionId) void whileKeepalive(() => api.post(path, { sessionId })).catch(() => undefined);
     };
     window.addEventListener("pagehide", onHide);
     return () => {
       window.removeEventListener("pagehide", onHide);
       mounted.current = false;
       // after a business switch the close would go to the other business: left to the stale sweep
-      if (openId.current && !holdsSession() && currentBusiness() === business && scopeEpoch() === mountEpoch) abandonRef.current({ sessionId: openId.current });
+      if (currentBusiness() !== business || scopeEpoch() !== mountEpoch) return;
+      for (const sessionId of [holdsSession() ? null : openId.current, previousRef.current]) if (sessionId) abandonRef.current({ sessionId });
     };
   }, [abandonPath, business, currentBusiness, mountEpoch]);
 
-  const engineCard = useOffersEngine().data !== undefined;
   const busyAny = turn.isPending || refine.isPending || requote.isPending || cardPending;
   const locked = !access.canAct;
-  const run = (input: { sessionId?: string; text?: string; pick?: string }) => {
+  // "or pick it" before there is an offer: the chips are remembered here and sent by "Show me the offer"
+  const groups = useComposeGroups(!locked);
+  const groupList = groups.data?.groups ?? [];
+  // an api without the route (404) shows no chips; any other failed read says so
+  const groupsFailed = groups.isError && !groups.data && !(groups.error instanceof ApiError && groups.error.status === 404);
+  const [chosen, setChosen] = useState<{ group: string | null; depth: number; hours: number }>({ group: null, depth: 10, hours: 120 });
+  // the chip the open offer came from, and whether the last thing touched was the chips (then they are sent, not the sentence)
+  const [fromGroup, setFromGroup] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  // "or type your own", before there is an offer: it overrides the chip only while it is a whole number from 1 to 99
+  const [startOwn, setStartOwn] = useState("");
+  const ownTyped = startOwn.trim();
+  const ownValid = /^\d{1,2}$/.test(ownTyped) && Number(ownTyped) >= 1;
+  const startDepth = ownValid ? Number(ownTyped) : chosen.depth;
+  const pickable = groupList.filter((g) => !g.tooLarge);
+  const selectedGroup = pickable.find((g) => g.id === chosen.group)?.id ?? pickable[0]?.id ?? null;
+  const offersZone = useOffers().data?.timezone ?? null;
+  const dayOf = useOfferDate(offersZone);
+  const run = (input: { sessionId?: string; text?: string; pick?: string; group?: string; depthPercent?: number; durationHours?: number }, arrive?: (a: ComposeAnswer) => void) => {
     setError(null);
+    setStarted(null);
+    setRefusedEdit(null);
     const sid = input.sessionId;
+    const from = offerRef.current;
+    // a follow-up turn can change the session even when it shows no preview
+    if (sid !== undefined) setLastPreview(null);
     turn.mutateAsync(input).then(
       (a) => {
         // the merchant left while it was being read: close the session it opened
@@ -218,7 +335,13 @@ function ComposerBody({ business, initialText }: { business: string | null; init
         }
         // the session it was for was closed meanwhile: its answer is dropped
         if (sid !== undefined && openId.current !== sid) return;
-        open(a);
+        // the offer a group was to replace has been closed or left meanwhile
+        if (input.group !== undefined && offerRef.current !== from) {
+          if (a.sessionId) abandon.mutate({ sessionId: a.sessionId });
+          return;
+        }
+        if (arrive) arrive(a);
+        else open(a);
         if (a.kind === "ask") setText("");
       },
       (e) => {
@@ -226,18 +349,26 @@ function ComposerBody({ business, initialText }: { business: string | null; init
         // a follow-up turn on a session that was closed: only an open preview card can show the saved states
         if (sid !== undefined && answer?.kind === "preview" && sessionClosedFor(sid, e)) return;
         setError(composeFailure(e));
+        // the group has gone, or grown past what one offer takes: read the chips again
+        if (e instanceof ApiError && (e.code === "BAD_GROUP" || e.code === "TOO_MANY_PRODUCTS")) void groups.refetch();
       },
     );
   };
   // every sentence (and answer to a question) that fed the offer on screen: closing clears the box only while it still holds one of them, never a new one typed since
   const fedTexts = useRef<Set<string>>(new Set());
+  // the sentence last sent: "Show me the offer" comes back over an open offer only once the box says something else
+  const [sent, setSent] = useState("");
   const clearIfSame = () => setText((t) => (fedTexts.current.has(t.trim()) ? "" : t));
   const start = () => {
     // a saved (approved) session is never abandoned: the merchant closes its card first
     if (text.trim() === "" || sessionSaved) return;
     // a fresh offer starts its own list; an answer to a question adds to the open one
-    if (!(answer && answer.kind === "ask")) fedTexts.current = new Set();
+    if (!(answer && answer.kind === "ask")) {
+      fedTexts.current = new Set();
+      setFromGroup(null);
+    }
     fedTexts.current.add(text.trim());
+    setSent(text.trim());
     // an answer to a question belongs to the open session; a fresh sentence starts a new offer, so the one still open is closed first and its card goes
     if (answer && answer.kind === "ask") {
       run({ sessionId: answer.sessionId, text: text.trim() });
@@ -249,33 +380,206 @@ function ComposerBody({ business, initialText }: { business: string | null; init
     }
     run({ text: text.trim() });
   };
+  // ★A GROUP CHIP IS A NEW OFFER, AND THE OPEN ONE STAYS UNTIL IT ARRIVES: a refused or failed press must not destroy what the merchant has
+  const composeGroup = (group: string, depth: number, hours: number) => {
+    if (sessionSaved) return;
+    setChosen({ group, depth, hours });
+    setStartOwn("");
+    setPicking(true);
+    const old = answer;
+    const held = holdsSession();
+    const dated = startDay !== null;
+    const oldOffer = old?.kind === "preview" ? { a: old, raised, fromGroup } : null;
+    if (!old) setFromGroup(group);
+    run({ group, depthPercent: depth, durationHours: hours }, (a) => {
+      // refused with nothing to raise: the offer on screen stays, with the api's words
+      if (oldOffer && a.kind === "refused" && !a.budget) {
+        setError(a.message);
+        if (a.sessionId) abandon.mutate({ sessionId: a.sessionId });
+        return;
+      }
+      fedTexts.current = new Set();
+      const hold = a.kind !== "preview" && !held ? oldOffer : null;
+      if (old && !held && !hold && old.sessionId !== a.sessionId) abandon.mutate({ sessionId: old.sessionId });
+      open(a);
+      setFromGroup(group);
+      setChosen({ group, depth, hours });
+      if (hold) {
+        previousRef.current = hold.a.sessionId;
+        setPrevious(hold);
+      }
+      setDateNote(dated);
+    });
+  };
+  const keepPrevious = () => {
+    if (!previous || !answer) return;
+    abandon.mutate({ sessionId: answer.sessionId });
+    previousRef.current = null;
+    setPrevious(null);
+    setError(null);
+    open(previous.a);
+    setRaised(previous.raised);
+    setFromGroup(previous.fromGroup);
+  };
   const reset = () => {
     if (answer && !holdsSession()) abandon.mutate({ sessionId: answer.sessionId });
     open(null);
     setText("");
     setError(null);
+    setStarted(null);
+  };
+  const raiseFor = (sid: string): number | undefined => (raised?.sid === sid ? raised.minor : undefined);
+  const doRefine = (change: Omit<ComposeRefineInput, "sessionId">, raiseTo?: number) => {
+    if (!answer) return;
+    setError(null);
+    let input = change;
+    // ★A LENGTH ALONE WOULD START THE OFFER TODAY: with a start date picked, the change is sent as dates that keep it, counted in calendar days
+    if (input.durationHours !== undefined && startDay !== null) {
+      if (startDay === "") {
+        setError("We couldn't read your store's time zone, so the start date can't be kept. Use pick a date instead.");
+        return;
+      }
+      input = { windowWords: `${startDay} to ${addDays(startDay, Math.max(1, Math.round(input.durationHours / 24)) - 1)}` };
+    }
+    const sid = answer.sessionId;
+    const raise = raiseTo ?? raiseFor(sid);
+    const edit = answer.kind === "refused" && refusedEdit ? withRefused(refusedEdit, input) : input;
+    refine.mutate({ sessionId: sid, ...edit, ...(raise !== undefined ? { raiseBudgetToMinor: raise } : {}) }, {
+      onSuccess: (a) => {
+        if (openId.current !== sid) return;
+        open(a);
+        if (a.kind === "preview") {
+          if (raiseTo !== undefined) setRaised({ sid, minor: raiseTo });
+          if (edit.addProductIds !== undefined) setAdding({ open: false, ids: [] });
+        } else if (a.kind === "refused" && a.budget) setRefusedEdit(edit);
+      },
+      onError: (e) => {
+        if (sessionClosedFor(sid, e)) return;
+        setError(composeFailure(e));
+        if (mayHaveSaved(e)) {
+          setUnsure(sid);
+          setLastPreview(null);
+        } else if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+          // a definite no: the change it was made of is finished with
+          setRefusedEdit(null);
+        }
+      },
+    });
   };
 
+  const over = answer?.kind === "refused" ? answer.budget : undefined;
+  // ★a refused (or unread) change on an open offer keeps that offer's choices: the start picks would show another group, and the next press would compose a different offer
+  const kept = answer && seen?.a.sessionId === answer.sessionId ? seen : null;
+  // the start the merchant picked, if any: on the offer last seen, or in the dates just refused for the budget
+  const zone = offersZone ?? null;
+  const keptStart = kept?.a.preview.window.startsAt ?? null;
+  const laterStart = keptStart !== null && Date.parse(keptStart) > kept!.at + LATER_MS ? keptStart : null;
+  const refusedStart = /^(\d{4}-\d{2}-\d{2}) to /.exec(refusedEdit?.windowWords ?? "")?.[1] ?? null;
+  // null: no start picked. "": one is, but its day can't be worked out without the store's time zone
+  const startDay = refusedStart ?? (laterStart === null ? null : (localDay(laterStart, zone) ?? ""));
+  const shownHours = kept ? (laterStart !== null ? daysBetween(laterStart, kept.a.preview.window.endsAt) * 24 || kept.a.preview.window.durationHours : kept.a.preview.window.durationHours) : null;
+  // ★OVER BUDGET: the chips show what was refused, the thing the raise would save. A first compose is known only when it was picked here (the refusal carries no depth, length or group)
+  const tried = over ? refusedEdit : null;
+  const triedDays = /^(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})$/.exec(tried?.windowWords ?? "");
+  const triedHours = tried?.durationHours ?? (triedDays ? (daysBetween(triedDays[1]!, triedDays[2]!) + 1) * 24 : null);
+  const shownPicks = kept
+    ? { depth: tried?.depthPercent ?? kept.a.preview.depthPercent, hours: triedHours ?? shownHours, refine: kept.a.refine }
+    : over ? { depth: fromGroup ? chosen.depth : null, hours: fromGroup ? chosen.hours : null, refine: null } : null;
+  // ★AI DOWN (or the sentence reader failed): said as a notice on the box, with the api's own words
+  const aiDown = answer?.kind === "refused" && answer.code === "ai_error";
+  const asked = text.trim() !== "" && text.trim() !== sent;
+
+  // the chips send themselves only when there is no offer on screen and no question waiting for an answer
+  const canPick = !shownPicks && answer?.kind !== "ask" && selectedGroup !== null;
+  // AI down: the notice says to pick below, so the sentence it could not read is not sent again until it is edited
+  const usePick = canPick && (text.trim() === "" || picking || (aiDown && !asked));
+  // ★THE LAST THING TOUCHED WINS, AND THE SCREEN SAYS SO: unsent words lead (no chip looks chosen) until a chip is pressed, and then the line by the button offers them back
+  const unsent = asked && answer?.kind !== "ask";
+  const sentenceLeads = unsent && !picking;
+  const picksOverSentence = unsent && picking && (shownPicks !== null || selectedGroup !== null);
+  // with an offer on screen the picks are already applied to it: the button comes back for words not yet sent
+  const showSend = turn.isPending || sessionSaved || (!(picksOverSentence && shownPicks) && (!shownPicks || asked || answer?.kind === "ask"));
+  // with an offer on screen a chip composes at once, at the discount and length shown (kept inside what a group compose takes)
+  const pressGroup = (id: string) => {
+    setPicking(true);
+    if (!shownPicks) {
+      setChosen((c) => ({ ...c, group: id }));
+      return;
+    }
+    const depth = shownPicks.depth ?? refusedEdit?.depthPercent ?? chosen.depth;
+    const hours = shownPicks.hours ?? chosen.hours;
+    composeGroup(id, Number.isInteger(depth) && depth >= 1 && depth <= 99 ? depth : chosen.depth, Number.isInteger(hours) && hours >= 1 && hours <= 720 ? hours : chosen.hours);
+  };
+  const groupChips = groupsFailed || groupList.length > 0
+    ? <GroupChips groups={groupList} maxProducts={groups.data?.maxProducts} failed={groupsFailed} retrying={groups.isFetching === true} selected={sentenceLeads ? null : shownPicks ? fromGroup : selectedGroup} disabled={busyAny || locked || sessionSaved} onPick={pressGroup} onRetry={() => void groups.refetch()} />
+    : null;
+  // before an offer the discount and length are picked only when there is a group to send them with
+  const startPicks = !shownPicks && answer?.kind !== "ask" && selectedGroup !== null && !locked;
+  // ★no group that can be sent: the chips would do nothing, so only what is known about the groups is shown
+  const groupsAlone = !shownPicks && answer?.kind !== "ask" && selectedGroup === null && !locked ? groupChips : null;
+  // the offer's own later start, in the store's time zone
+  const startsOn = laterStart ? (dayOf(laterStart) ? `on ${dayOf(laterStart)}` : "on the date you picked") : null;
+  const lost = sessionSaved && answer !== null && answer.kind !== "preview";
+
   return (
-    <section data-slot="composer" className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="offer-sentence" className="text-sm font-semibold">{answer?.kind === "ask" ? answer.ask : "Describe your own offer"}</label>
-        <Textarea id="offer-sentence" value={text} rows={3} maxLength={600} disabled={locked || turn.isPending} placeholder={COMPOSER_INTRO} onChange={(e) => setText(e.target.value)} />
-        <p className="text-micro text-muted-foreground">{locked ? "Only an editor, admin or owner can describe an offer." : COMPOSER_FREE_LINE}</p>
-        <div className="flex flex-wrap gap-1.5">
-          <PriceButton price={0} disabled={locked || text.trim() === "" || busyAny || sessionSaved} onClick={start}>{turn.isPending ? "Reading…" : answer?.kind === "ask" ? "Send" : "Show me the offer"}</PriceButton>
-          {answer && !sessionSaved && <Button variant="ghost" onClick={reset} disabled={busyAny}>Start again</Button>}
+    <section data-slot="composer" className="flex flex-col gap-4">
+      {/* always present, so a screen reader hears the change */}
+      <p role="status" aria-live="polite" className="sr-only" data-slot="composer-announce">{turn.isPending || refine.isPending || requote.isPending ? "Updating the offer…" : answer?.kind === "preview" && !error ? "The offer preview is ready." : ""}</p>
+      <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+        {aiDown && answer?.kind === "refused" && <div role="status" data-slot="composer-ai-down" className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm">{answer.message}</div>}
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="offer-sentence" className="text-sm font-semibold">{answer?.kind === "ask" ? answer.ask : "Describe it"}</label>
+          <Textarea id="offer-sentence" value={text} rows={2} maxLength={600} disabled={locked || turn.isPending} placeholder={COMPOSER_INTRO} onChange={(e) => { setText(e.target.value); setPicking(false); }} />
+          <p className="text-micro text-muted-foreground">{locked ? "Only an editor, admin or owner can describe an offer." : COMPOSER_FREE_LINE}</p>
         </div>
-        {sessionSaved && <p className="text-micro text-muted-foreground" data-slot="composer-close-hint">Close the offer card below to describe a new one.</p>}
+        {shownPicks && <OfferPicks key={answer!.sessionId} depth={sentenceLeads ? null : shownPicks.depth} hours={sentenceLeads ? null : shownPicks.hours} today={() => localDay(new Date(arrivalTime()).toISOString(), zone)} refine={shownPicks.refine} groups={groupChips} adding={adding} onAdding={setAdding} startsOn={startsOn} busy={busyAny || locked || sessionSaved} onRefine={(i) => { setPicking(true); doRefine(i); }} />}
+        {shownPicks && dateNote && <p role="status" data-slot="composer-date-removed" className="text-sm font-semibold">The start date you picked was removed. This offer starts when you approve; pick the date again if you want it.</p>}
+        {startPicks && (
+          <OfferPicks
+            key="start"
+            depth={sentenceLeads ? null : startDepth}
+            hours={sentenceLeads ? null : chosen.hours}
+            own={startOwn}
+            onOwn={(v) => {
+              setStartOwn(v);
+              setPicking(true);
+            }}
+            refine={null}
+            groups={groupChips}
+            beforeOffer
+            busy={busyAny || sessionSaved}
+            onRefine={(i) => {
+              setPicking(true);
+              setChosen((c) => ({ ...c, ...(i.depthPercent !== undefined ? { depth: i.depthPercent } : {}), ...(i.durationHours !== undefined ? { hours: i.durationHours } : {}) }));
+            }}
+          />
+        )}
+        {groupsAlone}
+        {(showSend || picksOverSentence || (answer && answer.kind !== "preview" && !sessionSaved)) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {/* while the budget is too small, "Raise" is the one dark button */}
+            {showSend && <PriceButton price={0} variant={over ? "outline" : "default"} disabled={locked || (!usePick && text.trim() === "") || (usePick && ownTyped !== "" && !ownValid) || busyAny || sessionSaved} onClick={() => (usePick ? composeGroup(selectedGroup!, startDepth, chosen.hours) : start())}>{turn.isPending ? "Reading…" : answer?.kind === "ask" ? "Send" : "Show me the offer"}</PriceButton>}
+            {picksOverSentence && (
+              <span className="flex flex-wrap items-center gap-2 text-sm">
+                <span role="status" data-slot="composer-picks-lead">Using your picks, not the sentence above.</span>
+                <Button type="button" size="sm" variant="outline" disabled={busyAny || locked} onClick={() => { setPicking(false); document.getElementById("offer-sentence")?.focus(); }}>Use the sentence</Button>
+              </span>
+            )}
+            {answer && answer.kind !== "preview" && !sessionSaved && <Button variant="ghost" onClick={reset} disabled={busyAny}>Start again</Button>}
+            {showSend && <span className="text-micro text-muted-foreground">Buy one get one, bundles and spend-over offers: describe them above.</span>}
+          </div>
+        )}
+        {sessionSaved && answer?.kind === "preview" && <p className="text-micro text-muted-foreground" data-slot="composer-close-hint">Close the offer card below to describe a new one.</p>}
       </div>
       {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
+      {started && !answer && <StartedCard offer={started} />}
       {answer?.kind === "choose" && (
-        <div role="group" aria-label={answer.message} className="flex flex-col gap-1.5 text-sm">
-          <b>{answer.message}</b>
-          <div className="flex flex-wrap gap-1.5">
+        <div role="group" aria-label={answer.message} className="flex flex-col gap-2 rounded-lg border bg-card p-4 text-sm">
+          <h2 className="font-display text-base font-semibold">{answer.message}</h2>
+          <div className="flex flex-col gap-1.5">
             {answer.choose.map((o) => (
               // ★THE DETAIL IS READ, NOT HOVERED (owner 2026-12-24): two choices with one name were told apart only by a tooltip, which a phone never shows.
-              <Button key={o.id} variant="outline" className="h-auto max-w-full flex-col items-start gap-0.5 whitespace-normal py-1.5 text-left" disabled={turn.isPending} onClick={() => run({ sessionId: answer.sessionId, pick: o.id })}>
+              <Button key={o.id} variant="outline" className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal py-2 text-left" disabled={turn.isPending} onClick={() => run({ sessionId: answer.sessionId, pick: o.id })}>
                 <span>{o.label}</span>
                 {o.detail && <span className="text-micro font-normal text-muted-foreground">{o.detail}</span>}
               </Button>
@@ -283,12 +587,24 @@ function ComposerBody({ business, initialText }: { business: string | null; init
           </div>
         </div>
       )}
-      {answer?.kind === "refused" && (
+      {lost && (
+        <SavedElsewhere sessionId={answer!.sessionId} mode={closed.mode} canDecide={access.canDecide} onAnother={() => { open(null); clearIfSame(); setError(null); }} />
+      )}
+      {over && answer?.kind === "refused" && !sessionSaved && (
+        <OverBudgetPanel figures={over} message={answer.message} currency={answer.storeCurrency ?? (lastPreview?.sessionId === answer.sessionId ? previewCurrency(lastPreview.preview) : undefined)} canRaise={over.canRaise && access.canDecide} busy={busyAny} onRaise={(minor) => doRefine(refusedEdit ?? {}, minor)} />
+      )}
+      {previous && answer && answer.kind !== "preview" && !sessionSaved && (
+        <Button type="button" variant="outline" className="w-fit" disabled={busyAny} onClick={keepPrevious}>Keep the offer as it was</Button>
+      )}
+      {answer && answer.kind !== "preview" && !sessionSaved && lastPreview?.sessionId === answer.sessionId && (
+        <Button type="button" variant="outline" className="w-fit" disabled={busyAny} onClick={() => { setError(null); setRefusedEdit(null); open(lastPreview); }}>Keep the offer as it was</Button>
+      )}
+      {answer?.kind === "refused" && !over && !aiDown && (
         <div role="status" data-slot="composer-refused" className="flex flex-col gap-1 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
           <p>{answer.message}</p>
           {answer.canSetOwnBudget && (answer.canEditOwnBudget === false
             ? <p>Ask the store owner or an admin to set an offer budget.</p>
-            : engineCard ? <p><a href="#offers-engine" className="underline underline-offset-2">Set your own offer budget</a></p> : null)}
+            : <p><Link href={BUDGET_PAGE_HREF} target="_blank" className="underline underline-offset-2">Set your own offer budget</Link></p>)}
         </div>
       )}
       {answer?.kind === "preview" && (
@@ -299,10 +615,12 @@ function ComposerBody({ business, initialText }: { business: string | null; init
           notes={answer.notes}
           busy={busyAny}
           requoting={requote.isPending}
+          raiseTo={raiseFor(answer.sessionId)}
           onRequote={(done) => {
             setError(null);
             const sid = answer.sessionId;
-            requote.mutate({ sessionId: sid }, {
+            const raise = raiseFor(sid);
+            requote.mutate({ sessionId: sid, ...(raise !== undefined ? { raiseBudgetToMinor: raise } : {}) }, {
               onSuccess: (a) => {
                 if (openId.current !== sid) return;
                 open(a.kind === "preview" && answer.notes ? { ...a, notes: answer.notes } : a);
@@ -314,12 +632,13 @@ function ComposerBody({ business, initialText }: { business: string | null; init
               },
             });
           }}
-          onRefine={(input) => {
-            setError(null);
-            const sid = answer.sessionId;
-            refine.mutate({ sessionId: sid, ...input }, { onSuccess: (a) => { if (openId.current === sid) { open(a); } }, onError: (e) => { if (!sessionClosedFor(sid, e)) setError(composeFailure(e)); } });
-          }}
+          onRefine={(input, raiseTo) => doRefine(input, raiseTo)}
+          onStartAgain={reset}
+          onStarted={setStarted}
           onChanged={(p, r) => open({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r, ...(answer.notes ? { notes: answer.notes } : {}) })}
+          saved={sessionSaved}
+          unsure={unsure === answer.sessionId}
+          startsOn={startsOn}
           onPending={onPending}
           onMaybeSaved={onMaybeSaved}
           sessionClosed={closed.sid === answer.sessionId ? closed.n : 0}
@@ -341,11 +660,57 @@ function ComposerBody({ business, initialText }: { business: string | null; init
   );
 }
 
-function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone, onClosed, onSaved, onPending, onMaybeSaved, sessionClosed, closedRowId, closedMode }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void, reopen?: boolean) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void; onMaybeSaved: (m: boolean) => void; sessionClosed: number; closedRowId?: string | null; closedMode?: "row" | "repair" | "unknown" | "terminal" }) {
+/** A saved offer found while no preview is on screen: what can still be done depends on how the api left it. */
+function SavedElsewhere({ sessionId, mode, canDecide, onAnother }: { sessionId: string; mode: "row" | "repair" | "unknown" | "terminal"; canDecide: boolean; onAnother: () => void }) {
+  const approve = useComposeApprove();
+  const [done, setDone] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const key = useRef<Record<string, string> | null>(null);
+  const finish = () => {
+    setError(null);
+    if (!key.current) key.current = newActionKey();
+    // no price is sent: the api finishes it at the price already confirmed, or refuses
+    approve.mutate({ sessionId, quoteToken: null, quotedPeaks: undefined, seenConflictIds: [], actionKey: key.current }, {
+      onSuccess: (r) => setDone(consoleSentence(r.start?.message) ?? "Sent. Check Running to see where it stands."),
+      onError: (e) => {
+        if (!lostReply(e)) key.current = null;
+        setError(composeFailure(e));
+      },
+    });
+  };
+  const where = <>Check <Link href="/dashboard/commerce/offers?tab=running" className="underline underline-offset-2">Running</Link> or <Link href="/dashboard/commerce/offers?tab=waiting" className="underline underline-offset-2">Ideas waiting</Link> to see where it stands.</>;
+  return (
+    <div role="status" data-slot="composer-already-saved" className="flex flex-col items-start gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+      {mode === "terminal" && <p>This offer can&apos;t be finished. Describe it again to make a new one.</p>}
+      {mode === "repair" && <p>{done ?? "This offer was approved but not finished."}</p>}
+      {mode === "unknown" && <p>This offer was saved, but we couldn&apos;t check where it stands. {where}</p>}
+      {mode === "row" && <p>This offer was already approved and saved. {where}</p>}
+      {mode === "repair" && !done && (canDecide
+        ? <Button type="button" disabled={approve.isPending} onClick={finish}>{approve.isPending ? "Finishing…" : "Finish this offer"}</Button>
+        : <p>{ASK_OWNER_APPROVE}</p>)}
+      {error && <p role="alert" className="text-destructive-on-tint">{error}</p>}
+      <Button type="button" variant="outline" onClick={onAnother}>Describe another offer</Button>
+    </div>
+  );
+}
+
+/** A column's name beside its figure, shown only where the table is stacked (the header row is then for screen readers). */
+const stacked = (label: string) => <span aria-hidden className="hidden text-micro text-muted-foreground @max-xl:block">{label}</span>;
+
+function PreviewCard({ preview, refine, notes, busy, requoting, raiseTo, onRequote, onRefine, onStartAgain, onStarted, onChanged, onDone, onClosed, onSaved, onPending, onMaybeSaved, sessionClosed, closedRowId, closedMode, saved, unsure, startsOn }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; raiseTo: number | undefined; onRequote: (done?: (ok: boolean) => void, reopen?: boolean) => void; onRefine: (i: Omit<ComposeRefineInput, "sessionId">, raiseTo?: number) => void; onStartAgain: () => void; onStarted: (o: StartedOffer) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void; onClosed: () => void; onSaved: () => void; onPending: (b: boolean) => void; onMaybeSaved: (m: boolean) => void; sessionClosed: number; closedRowId?: string | null; closedMode?: "row" | "repair" | "unknown" | "terminal"; saved: boolean; unsure: boolean; startsOn: string | null }) {
   const money = useCommerceMoney();
   const access = useCommerceAccess();
   const approve = useComposeApprove();
   const [confirming, setConfirming] = useState(false);
+  // ★THE TICK BELONGS TO THE PREVIEW IT WAS MADE ON: any new preview (a change, a fresh price, PREVIEW_CHANGED) shows it unticked, so it is asked again
+  const [tickedOn, setTickedOn] = useState<ComposePreview | null>(null);
+  const ticked = tickedOn === preview;
+  const warned = preview.marginWarning !== undefined;
+  // an approval refused as over budget: its figures, for this preview only
+  const [over, setOver] = useState<{ on: ComposePreview; budget: OverBudget; message: string } | null>(null);
+  const overBudget = over?.on === preview ? over : null;
+  // a confirmation opened on an earlier preview does not carry over to a new one
+  useEffect(() => setConfirming(false), [preview]);
   const [error, setError] = useState<string | null>(null);
   // SO6: where the one press left the offer. `retry`: a saved row that did not start (a retry never charges). `setup`: started, Shopify still creating it. `failed`: Shopify could not set it up. `held`: nothing more to do here, the api's words and Close.
   const [phase, setPhase] = useState<null | "retry" | "setup" | "failed" | "held">(null);
@@ -428,6 +793,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     // one fresh read per started offer
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setupRun, phase, watching]);
+  const startedOf = (state: "live" | "scheduled", campaignId: string | null): StartedOffer => ({ title: preview.title, state, campaignId, currency: previewCurrency(preview), depthPercent: (preview.offerKind === undefined || preview.offerKind === "percent_off") && (preview.terms?.capMinor ?? null) === null ? preview.depthPercent : null });
   const price = preview.price;
   // the api marks an unpriceable preview `available: false`; a 503 PRICE_UNAVAILABLE on approve marks the card the same way until the offer changes
   const [priceDown, setPriceDown] = useState<string | null>(null);
@@ -435,9 +801,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     setPriceDown(null);
   }, [preview]);
   const priced = price.available !== false && priceDown === null && typeof price.peaks === "number";
-  const floor = preview.limits?.lowestMarginPct;
   const conflicts = preview.shopifyConflicts;
   const said = offerSentences(preview);
+  // an api without E3 sends no keep at all: no column
+  const keepColumn = preview.products.some((p) => p.keepMinor !== undefined);
   const timezone = useOffers().data?.timezone ?? null;
   const endsOn = useOfferDate(timezone);
 
@@ -504,6 +871,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     // live or scheduled is good news; an offer that was stopped or has ended is not, and points to where it now is
     if (settledState === "live") toast.success("Your offer is live in Shopify.");
     else if (settledState === "scheduled") toast.success("Your offer is set up in Shopify and starts at its time.");
+    if (settledState === "live" || settledState === "scheduled") onStarted(startedOf(settledState, matchId));
     else toast.warning(settledState === "stopped" ? "This offer was stopped. Check Offers › Ended to see it." : "This offer has ended. Check Offers › Ended to see it.");
     onDone();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -580,6 +948,17 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
   useEffect(() => {
     onPending(approve.isPending);
   }, [approve.isPending, onPending]);
+  // ★FOCUS comes back to the Approve button when the dialog closes, or to the card once that button is gone: never to the top of the page
+  const approveRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const focusBack = () => {
+    const b = approveRef.current;
+    (b && !b.disabled ? b : cardRef.current)?.focus();
+  };
+  useEffect(() => {
+    const at = document.activeElement;
+    if (phase !== null && (!at || at === document.body)) cardRef.current?.focus();
+  }, [phase, pending]);
   // a press in flight: a second click in the same tick must not send a second request
   const inFlight = useRef(false);
   const go = () => {
@@ -592,7 +971,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
     if (!pressKey.current) pressKey.current = newActionKey();
     const key = pressKey.current;
     approve.mutate(
-      { sessionId: preview.sessionId, quoteToken: retrying && (repair || !(rowId || paid)) ? null : price.token, quotedPeaks: retrying ? undefined : (price.peaks ?? undefined), seenConflictIds: seenConflictIds(conflicts), actionKey: key },
+      { sessionId: preview.sessionId, quoteToken: retrying && (repair || !(rowId || paid)) ? null : price.token, quotedPeaks: retrying ? undefined : (price.peaks ?? undefined), seenConflictIds: seenConflictIds(conflicts), actionKey: key, ...(warned && ticked ? { approveLowMargin: true as const } : {}), ...(raiseTo !== undefined ? { raiseBudgetToMinor: raiseTo } : {}) },
       {
         onSuccess: (r) => {
           inFlight.current = false;
@@ -613,6 +992,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           // a retry that stays on retry shows its message inline only, with no second toast
           if (!(retrying && placed === "retry")) announceApproval(r, retrying ? null : price.peaks, retrying, !((placed === "retry" || placed === "held") && !!consoleSentence(r.start?.message)));
           if (placed !== null) return;
+          if (ls0 === "live" || ls0 === "scheduled") onStarted(startedOf(ls0, r.start?.campaignId ?? null));
           onDone();
         },
         onError: (e) => {
@@ -646,6 +1026,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
               }
               if (ls === "live" || ls === "scheduled") {
                 toast.success(ls === "live" ? "Your offer is live in Shopify." : "Your offer is set up in Shopify and starts at its time.");
+                onStarted(startedOf(ls, start.campaignId ?? null));
                 onDone();
                 return;
               }
@@ -748,84 +1129,135 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
             onRequote((ok) => setError(ok ? said : null));
             return;
           }
+          // over budget at approval: the raise buttons, from the api's figures. Nothing was saved or charged.
+          const short = overBudgetFromError(e);
+          if (short) setOver({ on: preview, budget: short, message: composeFailure(e) });
+          // a warning the preview did not carry is shown on it, so it can be ticked
+          const unshown = e instanceof ApiError ? (e.details as { marginWarning?: ComposePreview["marginWarning"] } | undefined)?.marginWarning : undefined;
+          if (unshown && !warned) onChanged({ ...preview, marginWarning: unshown }, refine);
           // the numbers or the clashes changed: show the new preview, nothing was saved or charged
           const changed = previewFromError(e);
           if (changed) onChanged(changed.preview, changed.refine);
-          setError(composeFailure(e));
+          // over budget is said by the panel alone
+          if (!short) setError(composeFailure(e));
         },
       },
     );
   };
 
+  // ★OWNER OR ADMIN only ticks, raises, changes a limit or approves (the api checks again)
+  const needsTick = warned && !ticked && (phase === null || repair);
+  const stale = unsure && phase === null;
+  const locked = busy || pending || phase !== null;
+  const why = !access.canDecide ? ASK_OWNER_APPROVE : overBudget ? "Raise the budget first." : stale ? "Check the offer again first." : needsTick ? "Tick the box above to go on." : startsOn ? `It starts ${startsOn}. You can stop it any time.` : "It goes live in your store. You can stop it any time.";
+  const more = (preview.conditions?.length ?? 0) > 0 || (notes?.length ?? 0) > 0 || termsRows(preview) !== null || said.where.length > 0;
+
   return (
-    <article data-slot="composer-preview" className="flex flex-col gap-3 rounded-lg border px-4 py-3">
-      <header>
-        <h3 className="font-display text-[0.9375rem] font-semibold">{preview.title}</h3>
-        <p className="text-sm text-muted-foreground">{preview.subtitle}</p>
-        <p className="text-sm" data-slot="composer-what">{said.what}</p>
-        {/* the window and the cap are said once: in the terms block when there is one */}
-        {!preview.terms?.whenSentence && said.window && <p className="text-sm text-muted-foreground">{said.window}</p>}
-        {/* the cap is said once: by the terms block when it has a sentence for it. The header adds only what that sentence lacks: where a derived cap came from (never the amount again), and "no cash limit" */}
-        {termsRows(preview) && preview.terms?.discount?.capSentence && preview.capSource === "derived" && <p className="text-sm text-muted-foreground">I set the cash limit from your offer budget.</p>}
-        {(!termsRows(preview) || !preview.terms?.discount?.capSentence || preview.capSource === "none") && said.cap && <p className="text-sm text-muted-foreground">{said.cap}</p>}
+    <article ref={cardRef} tabIndex={-1} data-slot="composer-preview" className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 className="font-display text-lg font-semibold wrap-break-word">{preview.title}</h2>
+        <span className="text-micro text-muted-foreground">preview · nothing is live</span>
+        <p className="w-full text-sm text-muted-foreground" data-slot="composer-what">{said.what}</p>
+        {startsOn && <p className="w-full text-sm font-semibold" data-slot="composer-starts">Starts {startsOn}.</p>}
+        {!preview.terms?.whenSentence && said.window && <p className="w-full text-sm text-muted-foreground">{said.window}</p>}
       </header>
 
-      <OfferCovers preview={preview} />
+      <KeyFigures preview={preview} overBudget={overBudget !== null} later={startsOn !== null} />
+      <MarginWarnings preview={preview} canApprove={access.canDecide} ticked={ticked} disabled={pending || (phase !== null && !repair)} onTick={(v) => setTickedOn(v ? preview : null)} />
+      {overBudget && <OverBudgetPanel figures={overBudget.budget} message={overBudget.message} currency={previewCurrency(preview)} canRaise={overBudget.budget.canRaise && access.canDecide} busy={locked} onRaise={(minor) => { setError(null); onRefine({}, minor); }} />}
+      {raiseTo !== undefined && !overBudget && (
+        <p role="status" data-slot="composer-raised" className="rounded-md bg-success/12 px-3 py-2 text-sm"><b>Your offer budget will be {money(preview.spend?.budgetTotalMinor ?? raiseTo, previewCurrency(preview), { decimals: true })}</b> once you approve this offer.</p>
+      )}
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm" data-slot="composer-margins">
-          <caption className="sr-only">Margin after the discount, for each product</caption>
-          <thead>
-            <tr className="text-left text-micro text-muted-foreground">
-              <th className="py-1 pr-3 font-normal">Product</th>
-              <th className="py-1 pr-3 font-normal">Price</th>
-              <th className="py-1 pr-3 font-normal">You give away</th>
-              <th className="py-1 font-normal">Margin after</th>
+      {/* on a narrow card each product is stacked (name and margin, then the three amounts): no column is ever off the side. The roles keep it a table to a screen reader */}
+      <div className="@container overflow-x-auto">
+        <table role="table" className="w-full text-sm @max-xl:block" data-slot="composer-margins">
+          <caption className="sr-only">Price and margin with the offer, for each product</caption>
+          <thead role="rowgroup" className="@max-xl:sr-only">
+            <tr role="row" className="text-left text-micro text-muted-foreground">
+              <th role="columnheader" className="py-1 pr-3 font-normal">Product</th>
+              <th role="columnheader" className="py-1 pr-3 text-right font-normal">Price</th>
+              <th role="columnheader" className="py-1 pr-3 text-right font-normal">With the offer</th>
+              {keepColumn && <th role="columnheader" className="py-1 pr-3 text-right font-normal">You keep on each</th>}
+              <th role="columnheader" className="py-1 text-right font-normal">Margin</th>
             </tr>
           </thead>
-          <tbody>
-            {preview.products.map((p) => (
-              <tr key={p.id} className="border-t">
-                <td className="py-1 pr-3">{p.title}</td>
-                <td className="py-1 pr-3 tabular-nums">{money(p.priceMinor, p.currency, { decimals: true })}</td>
-                <td className="py-1 pr-3 tabular-nums">{money(p.perUnitGivenAwayMinor, p.currency, { decimals: true })} each</td>
-                <td className="py-1 tabular-nums">{p.marginAfterPct}%{typeof floor === "number" ? <span className="text-micro text-muted-foreground"> (your minimum {floor}%)</span> : null}</td>
-              </tr>
-            ))}
+          <tbody role="rowgroup" className="@max-xl:block">
+            {preview.products.map((p) => {
+              const line = preview.marginWarning?.products.find((w) => w.productId === p.id);
+              // a warning line's figure is shown when the table has none: it is the worst over the costs that are known
+              const margin = p.marginAfterPct ?? line?.marginPct ?? null;
+              const loss = (margin !== null && margin < 0) || (p.keepMinor ?? line?.keepMinor ?? 0) < 0;
+              return (
+                <tr key={p.id} role="row" className="border-t @max-xl:grid @max-xl:grid-cols-3 @max-xl:gap-x-2 @max-xl:py-1.5">
+                  <td role="cell" className="py-1 pr-3 @max-xl:col-span-2 @max-xl:font-semibold">{p.title}</td>
+                  <td role="cell" className="py-1 pr-3 text-right tabular-nums @max-xl:row-start-2 @max-xl:text-left">{stacked("Price")}<span className="whitespace-nowrap">{unbroken(money(p.priceMinor, p.currency, { decimals: true }))}</span></td>
+                  <td role="cell" className="py-1 pr-3 text-right tabular-nums @max-xl:row-start-2 @max-xl:text-left">{stacked("With the offer")}{p.finalPriceMinor === null ? "Depends on the basket" : <span className="whitespace-nowrap">{unbroken(money(p.finalPriceMinor, p.currency, { decimals: true }))}</span>}</td>
+                  {keepColumn && (
+                    <td role="cell" className="py-1 pr-3 text-right tabular-nums @max-xl:row-start-2 @max-xl:text-left">
+                      {stacked("You keep on each")}{typeof p.keepMinor === "number" ? <span className="whitespace-nowrap">{unbroken(money(p.keepMinor, p.currency, { decimals: true }))}</span> : "Not known"}
+                      {/* ★the keep and the margin are this option's, not the one whose price the row shows */}
+                      {p.keepOption && <span className="block text-micro text-muted-foreground">{p.keepOption.title ?? "Another option"}: sells for {money(p.keepOption.finalPriceMinor, p.currency, { decimals: true })} with the offer</span>}
+                    </td>
+                  )}
+                  <td role="cell" className="py-1 text-right tabular-nums @max-xl:col-start-3 @max-xl:row-start-1">
+                    {margin === null ? <span className="rounded-full bg-muted px-2 py-0.5 text-micro">{line ? "No cost" : "Not known"}</span> : <span className={`rounded-full px-2 py-0.5 text-micro ${loss ? "bg-destructive/12 text-destructive-on-tint" : line ? "bg-warning/15 text-warning-on-tint" : "bg-success/15 text-success-on-tint"}`}>{margin}%</span>}
+                    {line?.costMissing && <span className="block text-micro text-warning-on-tint">a cost is missing</span>}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
       {preview.dropped.length > 0 && (
         <details className="text-sm">
-          <summary>{preview.dropped.length} {preview.dropped.length === 1 ? "product was" : "products were"} left out</summary>
+          <summary>{preview.dropped.length} {preview.dropped.length === 1 ? "product" : "products"} left out</summary>
           <ul className="list-disc pl-5">{preview.dropped.map((d) => <li key={d.id}><b>{d.title}</b>: {d.detail}</li>)}</ul>
         </details>
       )}
-      {preview.conditions && preview.conditions.length > 0 && <ul className="list-disc pl-5 text-sm">{preview.conditions.map((c) => <li key={c}>{c}</li>)}</ul>}
-      {notes && notes.length > 0 && <ul className="list-disc pl-5 text-sm">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
 
-      <div data-slot="composer-clashes" className="text-sm">
-        <b>Your other discounts</b>
-        {conflicts?.state === "checked" && conflicts.items.length === 0 && <p className="text-muted-foreground">None of your store&apos;s discounts overlap this offer.</p>}
-        {conflicts?.state === "checked" && conflicts.items.length > 0 && (
-          <ul className="list-disc pl-5">
-            {conflicts.items.map((i) => <li key={i.id}>{conflictLine(i, endsOn)}</li>)}
-            {conflicts.more ? <li>And {conflicts.more} more.</li> : null}
-          </ul>
-        )}
-        {(!conflicts || conflicts.state === "not_checked") && <p className="text-muted-foreground">We could not read your store&apos;s discounts just now, so overlaps are not checked.</p>}
+      <LimitRows preview={preview} refine={refine} canChange={access.canDecide} busy={locked} overBudget={overBudget !== null} onRefine={(i) => { setError(null); onRefine(i); }} />
+
+      <div data-slot="composer-clashes" className="flex flex-wrap items-start gap-2 border-t pt-3 text-sm">
+        <div className="min-w-0 flex-1">
+          <b>Your other discounts</b>
+          {conflicts?.state === "checked" && conflicts.items.length === 0 && <p className="text-micro text-muted-foreground">None of them overlap this offer.</p>}
+          {conflicts?.state === "checked" && conflicts.items.length > 0 && (
+            <ul className="list-disc pl-5">
+              {conflicts.items.map((i) => <li key={i.id}>{conflictLine(i, endsOn)}</li>)}
+              {conflicts.more ? <li>And {conflicts.more} more.</li> : null}
+            </ul>
+          )}
+          {(!conflicts || conflicts.state === "not_checked") && <p className="text-micro text-muted-foreground">We could not read your store&apos;s discounts just now, so overlaps are not checked.</p>}
+        </div>
+        {conflicts?.state === "checked" && conflicts.items.length === 0 && <span className="rounded-full bg-success/15 px-2 py-0.5 text-micro text-success-on-tint">No clash</span>}
       </div>
 
-      {said.where.length > 0 && (
-        <details className="text-sm" data-slot="composer-where">
-          <summary>Where shoppers see it</summary>
-          <ul className="list-disc pl-5">{said.where.map((w) => <li key={w}>{w}</li>)}</ul>
+      {more && (
+        <details className="text-sm" data-slot="composer-more">
+          <summary>What this offer covers</summary>
+          <div className="mt-2 flex flex-col gap-2">
+            <OfferCovers preview={preview} />
+            {preview.conditions && preview.conditions.length > 0 && <ul className="list-disc pl-5">{preview.conditions.map((c) => <li key={c}>{c}</li>)}</ul>}
+            {notes && notes.length > 0 && <ul className="list-disc pl-5">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+            {said.where.length > 0 && (
+              <div data-slot="composer-where">
+                <b>Where shoppers see it</b>
+                <ul className="list-disc pl-5">{said.where.map((w) => <li key={w}>{w}</li>)}</ul>
+              </div>
+            )}
+          </div>
         </details>
       )}
 
-      <RefineControls refine={refine} preview={preview} busy={busy || pending || phase !== null} onRefine={(i) => { setError(null); onRefine(i); }} />
-
       {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
+      {stale && (
+        <p role="status" data-slot="composer-unsure" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>Your last change may have been saved, so this may not be the offer as it stands.</span>
+          <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || pending}>{requoting ? "Checking…" : "Check the offer again"}</Button>
+        </p>
+      )}
       {lapsed && !maybeSaved && phase === null && (
         <p role="status" data-slot="composer-lapsed" className="flex flex-wrap items-center gap-2 text-sm">
           <span>The price shown has lapsed. Get a fresh one before you approve. It is free and does not use up a change.</span>
@@ -851,6 +1283,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           {retryingByApi && <span>We try again every hour by ourselves.</span>}
           {unknown && <Button size="sm" variant="outline" disabled={requoting || busy || pending} onClick={() => { setError(null); onRequote(); }}>{requoting ? "Checking…" : "Check again"}</Button>}
           <Button size="sm" variant="outline" onClick={onClosed}>{describeAgain ? "Describe another offer" : "Close"}</Button>
+          {/* a session that is still open (nothing saved) can also be thrown away */}
+          {!saved && <Button size="sm" variant="ghost" onClick={onStartAgain}>Start again</Button>}
         </p>
       )}
       {shownPhase !== "setup" && shownPhase !== "failed" && shownPhase !== "held" && shownPhase !== "retry" && (price.available === false || priceDown !== null) && <p role="status" data-slot="composer-unpriced" className="flex flex-wrap items-center gap-2 text-sm"><span>{priceDown ?? PRICE_DOWN}</span><Button size="sm" variant="outline" disabled={requoting || busy || pending} onClick={() => { setError(null); onRequote((ok) => { if (ok) setPriceDown(null); }); }}>{requoting ? "Updating…" : "Get a fresh price"}</Button></p>}
@@ -858,24 +1292,25 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         <div className="flex flex-wrap items-center gap-2">
           {shownPhase === "retry" ? (
             <>
-              <Button disabled={!access.canDecide || pending || busy || cool || dismiss.isPending} onClick={go}>{pending ? (repair ? "Approving…" : "Trying…") : repair ? "Approve to finish" : "Try again"}</Button>
+              <Button disabled={!access.canDecide || needsTick || pending || busy || cool || dismiss.isPending} onClick={go}>{pending ? (repair ? "Approving…" : "Trying…") : repair ? "Approve to finish" : "Try again"}</Button>
               <Button variant="outline" onClick={onClosed} disabled={pending || dismiss.isPending}>Close</Button>
               <Link href="/dashboard/commerce/offers?tab=waiting" className="text-sm underline underline-offset-2">Ideas waiting</Link>
               <span data-slot="composer-paid" className="text-sm text-muted-foreground">{repair ? `Your earlier press didn't finish. Approve to finish it at the price you confirmed. ${paid || maybeSaved ? "It costs no extra Peaks." : "The confirmed price is charged once."}` : paid ? "No extra Peaks — you already paid for this offer." : "Trying again costs no Peaks."}</span>
             </>
           ) : (
             maybeSaved && priced ? (
-              <Button disabled={!access.canDecide || pending || busy || cool} onClick={() => setConfirming(true)}>
-                {pending ? "Approving…" : "Approve offer"}
+              <Button ref={approveRef} disabled={!access.canDecide || needsTick || stale || overBudget !== null || cool} aria-disabled={pending || busy || undefined} className="aria-disabled:opacity-50" onClick={() => { if (!pending && !busy) setConfirming(true); }}>
+                {pending ? "Approving…" : "Approve and start"}
                 {!pending && <span className="font-normal opacity-75" data-slot="price">{priceLabel(price.peaks!)}{price.peaks! > 0 && ` ${EARLIER_PRESS}`}</span>}
               </Button>
             ) : (
-                        <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || (lapsed && !maybeSaved) || pending || busy || cool} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
-                {pending ? "Approving…" : "Approve offer"}
+                        <PriceButton ref={approveRef} price={priced ? price.peaks! : undefined} disabled={!access.canDecide || needsTick || stale || overBudget !== null || !priced || (lapsed && !maybeSaved) || cool} aria-disabled={pending || busy || undefined} className="aria-disabled:opacity-50" title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => { if (!pending && !busy) setConfirming(true); }}>
+                {pending ? "Approving…" : "Approve and start"}
               </PriceButton>
             )
           )}
-          {!access.canDecide && <span className="text-micro text-muted-foreground">{DECIDER_REASON}</span>}
+          {shownPhase === null && <Button variant="outline" onClick={onStartAgain} disabled={busy || pending}>Start again</Button>}
+          {shownPhase === null && <span className="text-micro text-muted-foreground" data-slot="composer-why">{why}</span>}
         </div>
       )}
       <ConfirmAction
@@ -896,9 +1331,10 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         where="On your Shopify store"
         stops={preview.window.read ?? "It ends on its own date, or when you stop it in Running."}
         cost={priced ? (maybeSaved && price.peaks! > 0 ? `${priceLabel(price.peaks!).replace("· ", "")} ${EARLIER_PRESS}` : price.peaks!) : undefined}
-        confirmLabel="Approve offer"
+        confirmLabel="Approve and start"
         onConfirm={go}
         pending={pending}
+        onCloseFocus={focusBack}
       />
     </article>
   );
@@ -910,7 +1346,6 @@ function OfferCovers({ preview }: { preview: ComposePreview }) {
   if (!rows) return null;
   return (
     <section data-slot="composer-covers" aria-label="What this offer covers" className="rounded-md bg-muted/40 px-3 py-2 text-sm">
-      <b>What this offer covers</b>
       <dl className="mt-1 grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
         {rows.map((r) => (
           <div key={r.key} className="contents">
@@ -920,37 +1355,5 @@ function OfferCovers({ preview }: { preview: ComposePreview }) {
         ))}
       </dl>
     </section>
-  );
-}
-
-/** Free edits: the discount, the length, and which products are in. Each is a fresh check, never a charge. */
-function RefineControls({ refine, preview, busy, onRefine }: { refine: ComposeRefine; preview: ComposePreview; busy: boolean; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void }) {
-  const left = refine.editsLeft;
-  return (
-    <details data-slot="composer-refine" className="text-sm">
-      <summary>Change this offer (free){left <= 3 ? ` · ${left} ${left === 1 ? "change" : "changes"} left` : ""}</summary>
-      <div className="mt-2 flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Discount">
-          <span>Discount</span>
-          {refine.depth.options.map((d) => (
-            <Button key={d} size="sm" variant={d === refine.depth.current ? "default" : "outline"} aria-pressed={d === refine.depth.current} disabled={busy || left <= 0} onClick={() => onRefine({ depthPercent: d })}>{d}%</Button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Length">
-          <span>Length</span>
-          {refine.window.options.map((w) => (
-            <Button key={w.hours} size="sm" variant={w.hours === preview.window.durationHours ? "default" : "outline"} aria-pressed={w.hours === preview.window.durationHours} disabled={busy || left <= 0} onClick={() => onRefine({ durationHours: w.hours })}>{w.label}</Button>
-          ))}
-        </div>
-        <ul aria-label="Products" className="flex flex-col gap-1">
-          {refine.products.map((p) => (
-            <li key={p.id} className="flex items-center gap-2">
-              <span className={p.included ? "" : "text-muted-foreground line-through"}>{p.title}</span>
-              <Button size="sm" variant="ghost" disabled={busy || left <= 0} onClick={() => onRefine(p.included ? { excludeProductIds: [p.id] } : { restoreProductIds: [p.id] })}>{p.included ? "Take out" : "Put back"}</Button>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </details>
   );
 }
