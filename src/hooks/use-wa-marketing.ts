@@ -7,6 +7,7 @@ import { useActiveStore } from "@/providers/active-store-provider";
 import { TEST_POLL_EVERY_MS, testPollNext, type DryRun } from "@/lib/carts-ac";
 import { WA_KEY } from "@/lib/wa-marketing-key";
 import type { Audience, Broadcast, CartOptions, CartPage, CartPreview, Preview, WaOverview, WaSettings, WaTemplate } from "@/lib/wa-marketing";
+import { CARTS_ALL_KEY } from "@/lib/carts-all";
 
 /**
  * WhatsApp cart recovery and broadcasts (`/v1/commerce/wa-marketing/*`, lane I3d). Every figure comes from the api; the same
@@ -121,6 +122,8 @@ export type WaSettingsPatch = { cartRecovery?: Partial<WaSettings["cartRecovery"
 /** ★ Everything under the wa-marketing key except the dry run: it reads Shopify, so a save refetches it only when the change can alter what its card shows (`invalidateAfterSave`, review 2026-12-25). */
 export const isDryRunKey = (queryKey: readonly unknown[]): boolean => queryKey[0] === WA_KEY && queryKey[1] === "cart-dry-run";
 export function invalidateWa(qc: QueryClient) {
+  // the Abandoned carts list says when the next reminder goes, so it is read again too
+  void qc.invalidateQueries({ queryKey: [CARTS_ALL_KEY] });
   return qc.invalidateQueries({ queryKey: [WA_KEY], predicate: (q) => !isDryRunKey(q.queryKey) });
 }
 
