@@ -43,6 +43,8 @@ import { SchedulerComposer } from "@/components/scheduler/scheduler-composer";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
 import { useMainBlog } from "@/hooks/use-main-blog";
+import { mainBlogKey, type MainBlogOverview } from "@/lib/api/main-blog";
+import { useOptionalAuth } from "@/providers/auth-provider";
 import { isBlogChannel } from "@/lib/content-create-versions";
 import { mayPreTickBlog } from "@/lib/main-blog-ticks";
 import { channelPriceText, nothingToWrite, repurposeFooterText } from "@/lib/repurpose-price";
@@ -290,6 +292,10 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
   const mainBlog = useMainBlog({ enabled: open && offersBlog, lite: true });
   // ★Waited for while it is being read AGAIN too: a tick seeded from an old copy would charge for the wrong blog's article.
   const mainBlogPending = offersBlog && mainBlog.isFetching;
+  // One blog connection in all, as the main-blog reads already made this session say it: then no read can change a tick, and nothing waits.
+  const businessId = useOptionalAuth()?.business?._id ?? null;
+  const knownReads = queryClient.getQueriesData<MainBlogOverview | null>({ queryKey: mainBlogKey(businessId) }).flatMap(([, d]) => (d ? [d] : []));
+  const oneBlogOnly = knownReads.length > 0 && knownReads.every((d) => d.blogs.length === 1 && (!d.mainBlog || d.mainBlog.connected));
   const mainBlogLost = offersBlog && !mainBlog.isError && mainBlog.data?.mainBlog?.connected === false;
   // Said only where it could matter: with one blog on offer an unread choice changes nothing.
   const mainBlogUnread = offeredChannels.filter(isBlogChannel).length >= 2 && mainBlog.isError;
@@ -336,6 +342,10 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
     if (!touchedBlog.current) setSelected((prev) => followMainBlog(prev, mainBlog.data, mainBlog.isError));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recommendations, mainBlogPending]);
+
+  // An offered blog whose tick the read may still take away: the merchant has not ticked it, a caller's list did not, and there may be a second blog.
+  const blogUnsettled = mainBlogPending && !touchedBlog.current && !initialRef.current && !oneBlogOnly && recommendations.some((r) => isBlogChannel(r.channel) && fitTick(r));
+  const blogTicked = offeredChannels.some((c) => isBlogChannel(c) && selected[c]);
 
   const retryMainBlog = async () => {
     const again = await mainBlog.refetch();
@@ -498,7 +508,7 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
               onRetry={() => source && recommendMutation.mutate(source)}
             />
           )}
-          {stage === "recommend" && mainBlogLost && (
+          {stage === "recommend" && mainBlogLost && !blogTicked && (
             <p role="alert" className="text-sm text-destructive-on-tint">
               Peakhour cannot publish to your main blog right now, so no blog is ticked. Choose where this article goes, or change the main blog in Connected accounts.
             </p>
@@ -590,8 +600,8 @@ export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: 
                 type="button"
                 size="sm"
                 onClick={handleConfirm}
-                // Not before the blog ticks are in: the press would leave out an article that is about to be ticked.
-                disabled={finalPlatforms.length === 0 || !platformFitId || !price.quote || nothingToWrite(price) || (blogsWait && mainBlogPending)}
+                // Not while a blog tick may still change: the press would leave out an article about to be ticked, or charge for one about to be unticked.
+                disabled={finalPlatforms.length === 0 || !platformFitId || !price.quote || nothingToWrite(price) || (blogsWait && mainBlogPending) || blogUnsettled}
               >
                 {writableCount > 0
                   ? `Generate ${writableCount} variant${writableCount === 1 ? "" : "s"}`

@@ -11,3 +11,9 @@ export function mayPreTickBlog(channel: string, offered: readonly string[], over
   if (!main) return true;
   return main.connected && main.channel === channel;
 }
+
+/**
+ * Whether there may be two or more blogs although the integrations list cannot show it: it has one row per app, and only WordPress can be two sites. Any
+ * status counts, a site that needs reconnecting included.
+ */
+export const mayHaveTwoBlogs = (rows: ReadonlyArray<{ provider: string; status?: string }>): boolean => rows.some((r) => r.provider === "wordpress" && !!r.status);

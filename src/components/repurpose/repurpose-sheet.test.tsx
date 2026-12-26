@@ -374,6 +374,59 @@ describe("the main blog decides which blog is ticked (L-6)", () => {
     expect(ticked()).toEqual(["linkedin", "shopify"]);
   });
 
+  const generate = () => [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Generate")) as HTMLButtonElement;
+  const onlyShopify = () => api.recommendPlatforms.mockResolvedValue({ platformFitId: "f".repeat(24), recommendations: [rec("linkedin"), rec("shopify")], connectedChannelsCount: 2 });
+  const cached = (blogCount: number) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["main-blog", "biz-1", "shopify", "full"], { blogs: Array.from({ length: blogCount }, (_, i) => ({ connectionId: `c${i}` })), mainBlog: null, canChoose: true });
+    return client;
+  };
+
+  it("one blog offered and maybe another connected: Generate waits for the main blog", async () => {
+    onlyShopify();
+    const answer = held();
+    await mount();
+    await flush();
+    expect(generate().disabled).toBe(true);
+    await answer("wordpress");
+    await flush();
+    await flush();
+    expect(ticked()).toEqual(["linkedin"]);
+    expect(generate().disabled).toBe(false);
+  });
+
+  it("a known second blog connection keeps Generate waiting too", async () => {
+    onlyShopify();
+    held();
+    await mount(undefined, cached(2));
+    await flush();
+    expect(generate().disabled).toBe(true);
+  });
+
+  it("a single blog connection in all waits for nothing", async () => {
+    onlyShopify();
+    held();
+    await mount(undefined, cached(1));
+    await flush();
+    expect(ticked()).toEqual(["linkedin", "shopify"]);
+    expect(generate().disabled).toBe(false);
+  });
+
+  it("stops saying no blog is ticked once one is", async () => {
+    main("wordpress", false);
+    await mount();
+    expect(host.textContent).toContain("so no blog is ticked");
+    await press("shopify");
+    expect(host.textContent).not.toContain("so no blog is ticked");
+  });
+
+  it("does not say it over a caller's own ticked blog", async () => {
+    main("wordpress", false);
+    await mount(["shopify"]);
+    expect(ticked()).toEqual(["shopify"]);
+    expect(host.textContent).not.toContain("so no blog is ticked");
+  });
+
   it("a caller's own list still wins", async () => {
     main("shopify");
     await mount(["wordpress"]);

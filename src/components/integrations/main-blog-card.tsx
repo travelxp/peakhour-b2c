@@ -17,9 +17,10 @@ const detail = (b: BlogDestination) => [b.address === b.name ? "" : b.address, b
 /**
  * "Main blog" in Connected accounts (approved drawing, 2026-12-26). Shown only when the business has two or more blogs, or when the chosen one is
  * disconnected (the choice must then be remade). `connections` is the page's list of connected providers: a connect or disconnect reads again.
- * `expectTwo` decides whether a read that is loading or failed is shown at all.
+ * `expectTwo` (two blog apps connected) shows the loading placeholder. A failed read is said wherever there MAY be two blogs (`mayBeTwo`): the integrations list
+ * has one row per app, so two WordPress sites, or a second blog that needs reconnecting, cannot be told from it.
  */
-export function MainBlogCard({ connections, expectTwo }: { connections: string; expectTwo: boolean }) {
+export function MainBlogCard({ connections, expectTwo, mayBeTwo = expectTwo }: { connections: string; expectTwo: boolean; mayBeTwo?: boolean }) {
   const { business } = useAuth();
   const businessId = business?._id ?? null;
   const qc = useQueryClient();
@@ -39,10 +40,10 @@ export function MainBlogCard({ connections, expectTwo }: { connections: string; 
     },
   });
 
-  // A failed or pending read says nothing about how many blogs there are, so it shows only where two are known to be connected. With earlier data, that is shown.
+  // A failed or pending read says nothing about how many blogs there are. With earlier data, that is shown.
   const data = read.data;
   if (data === undefined && read.isError) {
-    if (!expectTwo) return null;
+    if (!mayBeTwo) return null;
     return (
       <Card data-testid="main-blog-error">
         <CardContent className="flex flex-wrap items-center gap-3">

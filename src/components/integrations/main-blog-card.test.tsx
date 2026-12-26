@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { MainBlogOverview } from "@/lib/api/main-blog";
+import { mayHaveTwoBlogs } from "@/lib/main-blog-ticks";
 
 const h = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }));
 vi.mock("@/lib/api", () => ({ api: { get: h.get, put: h.put }, API_BASE_URL: "https://api.example" }));
@@ -33,12 +34,12 @@ afterEach(() => {
 const settle = async () => {
   for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 };
-async function mount(expectTwo = true) {
+async function mount(expectTwo = true, mayBeTwo?: boolean) {
   const client = new QueryClient();
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => root.render(<QueryClientProvider client={client}><MainBlogCard connections="shopify,wordpress" expectTwo={expectTwo} /></QueryClientProvider>));
+  await act(async () => root.render(<QueryClientProvider client={client}><MainBlogCard connections="shopify,wordpress" expectTwo={expectTwo} mayBeTwo={mayBeTwo} /></QueryClientProvider>));
   await settle();
   return client;
 }
@@ -103,6 +104,16 @@ describe("MainBlogCard", () => {
     h.get.mockRejectedValue(Object.assign(new Error("Not found"), { status: 404 }));
     await mount();
     expect(host.innerHTML).toBe("");
+  });
+
+  it("a failed read is said where there may be two blogs, although only one app is connected (two WordPress sites, or one to reconnect)", async () => {
+    h.get.mockRejectedValue(new Error("down"));
+    await mount(false, true);
+    expect(host.textContent).toContain("Your main blog could not be read.");
+    expect(host.textContent).toContain("Try again");
+    expect(mayHaveTwoBlogs([{ provider: "wordpress", status: "active" }])).toBe(true);
+    expect(mayHaveTwoBlogs([{ provider: "shopify", status: "active" }, { provider: "wordpress", status: "needs_reauth" }])).toBe(true);
+    expect(mayHaveTwoBlogs([{ provider: "shopify", status: "active" }, { provider: "wordpress" }])).toBe(false);
   });
 
   it("a failed read says nothing to a business not known to have two blogs", async () => {
