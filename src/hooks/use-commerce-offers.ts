@@ -8,9 +8,10 @@ import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { ME_KEY } from "@/lib/auth-session";
 import { scopeEpoch } from "@/lib/plan-stash";
+import { OWN_OFFER_BUDGET_KEY, type OwnOfferBudgetView } from "@/hooks/use-own-offer-budget";
 import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
 import { NOT_SET_UP_HEAD, composeFailure, consoleSentence, possiblySaved, savedRow } from "@/lib/api/commerce-offers-compose";
-import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
+import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeGroup, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
 import { offerResultsPath, type OfferResults } from "@/lib/api/offer-results";
 import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type IdeaCheck, type OfferReach, type OffersData, type WaitingOfferIdea } from "@/lib/api/commerce-offers";
 
@@ -100,6 +101,8 @@ function useRefreshAfterWrite() {
   return () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: [OFFERS_KEY, orgId, businessId] }),
+      // an approval, a stop or a new limit moves what the offer budget has given, kept and free
+      qc.invalidateQueries({ queryKey: [OWN_OFFER_BUDGET_KEY, orgId] }),
       qc.invalidateQueries({ queryKey: [RECS_KEY, orgId] }),
       qc.invalidateQueries({ queryKey: [SUMMARY_KEY, orgId] }),
       qc.invalidateQueries({ queryKey: [ACTIONS_KEY, orgId] }),
@@ -173,11 +176,25 @@ export function useComposeBlockers() {
   });
 }
 
-/** One turn: the merchant's sentence, an answer to a question, or a pick. */
+/** E3: the store's product groups for the "or pick it" chips. A free read; an api without E3 answers 404 and the screen shows no chips. */
+export function useComposeGroups(enabled: boolean) {
+  const store = useActiveStore();
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<{ groups: ComposeGroup[]; maxProducts?: number }>({
+    queryKey: [OFFERS_KEY, "compose-groups", org?._id ?? null, business?._id ?? null, store.merchantId ?? null],
+    queryFn: () => api.get<{ groups: ComposeGroup[]; maxProducts?: number }>(store.path(offerPaths.composeGroups)),
+    enabled: enabled && isAuthenticated && !!org?._id && !!business?._id,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** One turn: the merchant's sentence, an answer to a question, a pick, or a product group chip with its discount and length. */
 export function useComposeTurn() {
   const store = useActiveStore();
-  return useMutation<ComposeAnswer, Error, { sessionId?: string; text?: string; pick?: string }>({
-    mutationFn: (input) => api.post<ComposeAnswer>(store.path(offerPaths.compose), input),
+  return useMutation<ComposeAnswer, Error, { sessionId?: string; text?: string; pick?: string; group?: string; depthPercent?: number; durationHours?: number }>({
+    // ★`marginWarnings: true` GOES ON EVERY compose, refine and requote (the api does not remember it on the session). Without it the api leaves a low-margin product out, or refuses the offer.
+    mutationFn: (input) => api.post<ComposeAnswer>(store.path(offerPaths.compose), { ...input, marginWarnings: true }),
   });
 }
 
@@ -185,7 +202,7 @@ export function useComposeTurn() {
 export function useComposeRefine() {
   const store = useActiveStore();
   return useMutation<ComposeAnswer, Error, ComposeRefineInput>({
-    mutationFn: (input) => api.post<ComposeAnswer>(store.path(offerPaths.composeRefine), input),
+    mutationFn: (input) => api.post<ComposeAnswer>(store.path(offerPaths.composeRefine), { ...input, marginWarnings: true }),
   });
 }
 
@@ -268,7 +285,7 @@ export function goneApproveError(e: unknown, sessionId: string, abandon: (sessio
 }
 
 /** Approve: the only charge, under the signed quote the preview carried (`x-peaks-quote`), once per press (`Idempotency-Key`). Refreshes the lists when it has answered. */
-type ApproveVars = { sessionId: string; quoteToken: string | null; seenConflictIds: string[]; /** SO6: a retry reuses its own key so the press is one press */ actionKey?: Record<string, string>; /** The Peaks the card showed, for a toast when the answer carries no figure. */ quotedPeaks?: number; /** Set by the hook itself: this press's own number. */ pressNo?: number };
+type ApproveVars = { sessionId: string; quoteToken: string | null; seenConflictIds: string[]; /** SO6: a retry reuses its own key so the press is one press */ actionKey?: Record<string, string>; /** The Peaks the card showed, for a toast when the answer carries no figure. */ quotedPeaks?: number; /** The tick on a warned preview. */ approveLowMargin?: true; /** A budget raised for this offer (owner or admin); saved only if the offer is written. */ raiseBudgetToMinor?: number; /** Set by the hook itself: this press's own number. */ pressNo?: number };
 export function useComposeApprove() {
   const store = useActiveStore();
   const refresh = useRefreshAfterWrite();
@@ -292,8 +309,8 @@ export function useComposeApprove() {
     };
   }, []);
   const mutation = useMutation<ComposeApproved, Error, ApproveVars>({
-    mutationFn: ({ sessionId, quoteToken, seenConflictIds, actionKey }) =>
-      api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...(actionKey ?? newActionKey()), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
+    mutationFn: ({ sessionId, quoteToken, seenConflictIds, actionKey, approveLowMargin, raiseBudgetToMinor }) =>
+      api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds, ...(approveLowMargin ? { approveLowMargin } : {}), ...(raiseBudgetToMinor !== undefined ? { raiseBudgetToMinor } : {}) }, { ...(actionKey ?? newActionKey()), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
     // decided AFTER the lists are refreshed: a card that unmounts during the refresh is gone too
     onSettled: async (r, e, v) => {
       const mine = (v.pressNo !== undefined ? presses.current.get(v.pressNo) : undefined) ?? { handled: false, done: false };
@@ -344,8 +361,27 @@ export function useComposeApprove() {
 /** A fresh preview, and so a fresh signed price, for the open offer. Free, and it uses none of the offer's changes. */
 export function useComposeRequote() {
   const store = useActiveStore();
-  return useMutation<ComposeAnswer, Error, { sessionId: string }>({
-    mutationFn: (input) => api.post<ComposeAnswer>(store.path(offerPaths.composeRequote), input),
+  return useMutation<ComposeAnswer, Error, { sessionId: string; raiseBudgetToMinor?: number }>({
+    mutationFn: (input) => api.post<ComposeAnswer>(store.path(offerPaths.composeRequote), { ...input, marginWarnings: true }),
+  });
+}
+
+/** Change a live offer's total limit (owner or admin). Not optimistic: the figure moves only when the api has saved it. */
+export function useChangeOfferLimit() {
+  const store = useActiveStore();
+  const qc = useQueryClient();
+  const refresh = useRefreshAfterWrite();
+  return useMutation<{ spendLimitMinor: number; givenMinor: number | null; budgetFreeMinor: number | null }, Error, { campaignId: string; spendLimitMinor: number }>({
+    mutationFn: ({ campaignId, spendLimitMinor }) => api.post(store.path(offerPaths.limit(campaignId)), { spendLimitMinor }),
+    // ★the api's own answer goes on the card at once: if the re-read then fails, the old limit must not stay on screen
+    onSuccess: (r, { campaignId }) => {
+      qc.setQueriesData<OwnOfferBudgetView>({ queryKey: [OWN_OFFER_BUDGET_KEY] }, (view) => {
+        const card = view?.budget;
+        if (!view || !card?.offers.some((o) => o.campaignId === campaignId)) return view;
+        return { ...view, budget: { ...card, freeMinor: r.budgetFreeMinor ?? card.freeMinor, offers: card.offers.map((o) => (o.campaignId === campaignId ? { ...o, limitMinor: r.spendLimitMinor, givenMinor: r.givenMinor ?? o.givenMinor } : o)) } };
+      });
+    },
+    onSettled: refresh,
   });
 }
 

@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({ add: { mutate: vi.fn(), isPending: false }, stop: 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-commerce-offers", () => ({ useAddOfferCode: () => h.add, useStopOffer: () => h.stop }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${m / 100}` }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDate: () => "14 Dec" }) }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDate: () => "14 Dec", formatDateOrNull: () => "14 Dec" }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: { shopDomain: "shop.example" }, path: (p: string) => p }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
