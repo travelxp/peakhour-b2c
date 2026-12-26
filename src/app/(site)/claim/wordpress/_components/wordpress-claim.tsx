@@ -11,7 +11,8 @@ import {
   claimWordpressSite,
   type ClaimCandidates,
 } from "@/lib/api/wordpress-claim";
-import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, anchorOf, canConnect, confirmQuestion, errCopy } from "./claim-copy";
+import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, anchorOf, canConnect, confirmQuestion, errCopy, retryCanFix } from "./claim-copy";
+import { BusinessChooser } from "./business-chooser";
 
 /** Result of the post-auth flow (fetch candidates → choose → claim). The
  *  pre-auth phases (loading auth / missing link / need sign-in) are DERIVED at
@@ -38,6 +39,9 @@ export function WordpressClaim() {
   //  its reason, and when none is left to try the page says so and stops.
   const [refusals, setRefusals] = useState<Record<string, { title: string; body: string }>>({});
 
+  // Bumped to read the choices again: after a failed read, or when the api says they have changed.
+  const [readAgain, setReadAgain] = useState(0);
+
   const ready = !isLoading && isAuthenticated && !!site && !!token;
 
   useEffect(() => {
@@ -62,7 +66,20 @@ export function WordpressClaim() {
     return () => {
       cancelled = true;
     };
-  }, [ready, site, token]);
+  }, [ready, site, token, readAgain]);
+
+  function reread() {
+    setFetchState("loading");
+    setReadAgain((n) => n + 1);
+  }
+
+  function fail(code: string, message: string, status?: number) {
+    setErrCode(code);
+    setErrMsg(message);
+    setErrAnchor(undefined);
+    setErrStatus(status);
+    setFetchState("error");
+  }
 
   async function handleClaim(confirmed = false) {
     if (!selectedOrg || !data) return;
@@ -112,6 +129,24 @@ export function WordpressClaim() {
   const showLoading = isLoading || (ready && fetchState === "loading");
   const showMissing = !isLoading && (!site || !token);
   const showSignIn = !isLoading && !!site && !!token && !isAuthenticated;
+
+  // An api that lists businesses: the approved "Which business is this site for?" screen. An older one: as before.
+  if (ready && fetchState === "choose" && data?.businesses) {
+    return (
+      <BusinessChooser
+        site={site}
+        token={token}
+        data={data}
+        intoBusinessId={params.get("into") ?? ""}
+        onDone={(name) => {
+          setClaimedName(name);
+          setFetchState("done");
+        }}
+        onDeadLink={fail}
+        onStale={reread}
+      />
+    );
+  }
 
   return (
     <FlowPage>
@@ -270,6 +305,8 @@ export function WordpressClaim() {
                   <p className="font-bold">{ec.title}</p>
                   <p className="mt-1">{ec.body}</p>
                 </FlowNotice>
+                {/* The choices could not be read: nothing was sent, so reading again is safe. */}
+                {!data && retryCanFix(errCode, errStatus) && <FlowButton onClick={reread}>Try again</FlowButton>}
                 <FlowButton asChild variant="ghost">
                   <Link href="/dashboard">Go to dashboard</Link>
                 </FlowButton>

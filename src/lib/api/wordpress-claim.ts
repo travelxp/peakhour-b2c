@@ -19,6 +19,22 @@ export interface ClaimOrg {
   orgId: string;
   name: string;
   role: string;
+  /** Owner and admin accounts only, from an api that lists businesses: may the site be kept as a new business here? */
+  canAddBusiness?: boolean;
+  addBusinessReason?: string | null;
+  /** Why not. Only "plan" is fixed by buying one. */
+  addBusinessCode?: "unavailable" | "store_orders" | "plan" | null;
+}
+
+/** One business the site could join, as the api judges it: the same answer the claim enforces. */
+export interface ClaimBusiness {
+  orgId: string;
+  orgName: string;
+  businessId: string;
+  name: string;
+  attach: "allow" | "confirm" | "block";
+  attachReason: string | null;
+  match: "same" | "unsure" | "different";
 }
 
 export interface ClaimCandidates {
@@ -28,6 +44,11 @@ export interface ClaimCandidates {
   signedInEmail: string | null;
   /** Orgs the signed-in user can attach the site to. UI auto-selects when 1. */
   orgs: ClaimOrg[];
+  /** Best home first. ★ABSENT from an older api: the page then asks for the account only, as before. */
+  businesses?: ClaimBusiness[];
+  suggestedBusinessId?: string | null;
+  /** What a claim would do with the site's WooCommerce store. */
+  store?: "none" | "moved" | "kept";
 }
 
 export async function fetchClaimCandidates(
@@ -52,4 +73,17 @@ export async function claimWordpressSite(
     "/v1/integrations/wordpress/claim",
     { method: "POST", body: JSON.stringify({ site, token, orgId, ...(confirmed ? { confirmed: true } : {}) }) },
   );
+}
+
+/** The claim for one business, or for the site as a new business of its own in that account. */
+export async function claimWordpressBusiness(
+  site: string,
+  token: string,
+  orgId: string,
+  choice: { businessId: string; confirmed?: boolean } | { newBusiness: true },
+): Promise<{ claimed: boolean; orgId: string; businessId: string; newBusiness: boolean }> {
+  return api.request("/v1/integrations/wordpress/claim", {
+    method: "POST",
+    body: JSON.stringify({ site, token, orgId, ...choice }),
+  });
 }

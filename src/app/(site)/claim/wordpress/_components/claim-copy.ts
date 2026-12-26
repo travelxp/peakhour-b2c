@@ -41,7 +41,7 @@ export function canConnect(role: string): boolean {
 }
 
 /** Whether trying the same link again could end differently: no answer, throttled or a server fault. */
-function retryCanFix(code: string, status: number | undefined): boolean {
+export function retryCanFix(code: string, status: number | undefined): boolean {
   return !status || status === 408 || status === 429 || status >= 500 || code === "PARSE_ERROR";
 }
 
