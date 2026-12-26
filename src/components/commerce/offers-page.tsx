@@ -13,7 +13,7 @@ import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/com
 import { StoreRequired } from "@/components/commerce/store-required";
 import { CampaignIdeas } from "@/components/commerce/offers-campaign-ideas";
 import { OffersEngineCard } from "@/components/commerce/offers-engine-card";
-import { OfferComposer } from "@/components/commerce/offers-composer";
+import { OfferBudgetCard } from "@/components/commerce/own-offer-budget-row";
 import { cleanSay } from "@/lib/offer-say";
 import { WaitingIdeas } from "@/components/commerce/offers-ideas";
 import { OfferList } from "@/components/commerce/offers-running";
@@ -28,7 +28,9 @@ import { ApiError } from "@/lib/api";
 import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 import { CAMPAIGN_IDEA_TYPES, IDEAS_NOT_AVAILABLE, endedWithin, ideasAnswerNotice, ideasFailureNotice, isEndedOffer, parseTab, skipHeadline, skipNotice, type IdeasNotice, type OffersData } from "@/lib/api/commerce-offers";
 
-/** The header: "Describe your own offer" (opens the composer) and "Get campaign ideas", priced on the button. The Offers Engine switch is its own card on the page. */
+export const CREATE_OFFER_HREF = "/dashboard/commerce/offers/new";
+
+/** The header: "Create an offer" (its own page) and "Get campaign ideas", priced on the button. The Offers Engine switch is its own card on the page. */
 export function OffersHeaderActions() {
   const { business } = useAuth();
   const store = useActiveStore();
@@ -41,7 +43,7 @@ function HeaderInner() {
     <div className="flex flex-col items-end gap-1.5 max-sm:items-start">
       <div className="flex flex-wrap items-center gap-2">
         <Button asChild variant="outline">
-          <Link href="?tab=describe" scroll={false}>Describe your own offer</Link>
+          <Link href={CREATE_OFFER_HREF}>Create an offer</Link>
         </Button>
         <GetCampaignIdeas />
       </div>
@@ -131,10 +133,18 @@ export function OffersPage() {
         <div id="offers-engine" className="scroll-mt-24">
           <OffersEngineCard />
         </div>
+        <BudgetForStore />
         <OffersBody />
       </StoreRequired>
     </CommerceGate>
   );
+}
+
+function BudgetForStore() {
+  const { org, business } = useAuth();
+  const store = useActiveStore();
+  // ★keyed by org, business and store: a switch remounts it, so typed text and a stale save error never carry to another store
+  return <OfferBudgetCard key={`${org?._id ?? ""}:${business?._id ?? ""}:${store.merchantId ?? ""}`} />;
 }
 
 function OffersBody() {
@@ -157,26 +167,13 @@ function OffersContent() {
 function Loaded({ data }: { data: OffersData }) {
   const params = useSearchParams();
   const tab = parseTab(params?.get("tab"));
-  const pathname = usePathname();
   const router = useRouter();
-  // ★A STARTING SENTENCE (`?say=`, from Home's offer ideas, 2026-12-23): kept here, then taken out of the address, so a reload does not refill a box the merchant emptied and the sentence is not left in history.
-  // It fills the box and sends nothing. A newer `say` replaces the kept one (the composer is keyed by it, so it starts from the new sentence).
-  const sayParam = params?.get("say") ?? null;
-  const [say, setSay] = useState(() => cleanSay(sayParam));
-  // a newer `say` is taken while rendering (React's "adjust state when a prop changes"), not in the effect: setState in an effect re-renders twice
-  const [seenSay, setSeenSay] = useState(sayParam);
-  if (sayParam !== null && sayParam !== seenSay) {
-    setSeenSay(sayParam);
-    setSay(cleanSay(sayParam));
-  }
-  const query = params?.toString() ?? "";
+  // the composer has its own page (approved 2026-12-24): an old `?tab=describe` link, with its `?say=` sentence, goes there
+  const describing = params?.get("tab") === "describe";
+  const say = cleanSay(params?.get("say"));
   useEffect(() => {
-    if (sayParam === null) return;
-    const next = new URLSearchParams(query);
-    next.delete("say");
-    const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [sayParam, query, pathname, router]);
+    if (describing) router.replace(say ? `${CREATE_OFFER_HREF}?say=${encodeURIComponent(say)}` : CREATE_OFFER_HREF, { scroll: false });
+  }, [describing, say, router]);
   const [showAllEnded, setShowAllEnded] = useState(false);
   const recs = useCommerceRecommendations();
   const access = useCommerceAccess();
@@ -214,7 +211,6 @@ function Loaded({ data }: { data: OffersData }) {
     // a failed read of the ideas is "?", never 0
     { key: "campaign", label: "Campaign ideas", count: recs.isError ? "?" : recs.isPending ? "…" : campaignIdeas.length },
     { key: "ended", label: showAllEnded ? "Ended" : `Ended, last ${COMMERCE_WINDOW_DAYS} days`, count: ended.length },
-    { key: "describe", label: "Describe your own" },
   ];
 
   return (
@@ -247,7 +243,6 @@ function Loaded({ data }: { data: OffersData }) {
           <OfferList offers={ended} ended canDecide={canDecide} codeWriting={data.codeWriting} timezone={data.timezone} />
         </>
       )}
-      {tab === "describe" && <OfferComposer key={say} initialText={say} />}
       {tab === "campaign" &&
         (recs.isError ? (
           <ErrorState what="campaign ideas" reason="This is a problem reading them, not an empty list." onRetry={() => void recs.refetch()} />

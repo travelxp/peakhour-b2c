@@ -1,0 +1,357 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { parseBudgetInput } from "@/components/commerce/own-offer-budget-row";
+import { useCommerceMoney } from "@/hooks/use-commerce-money";
+import { useOwnOfferBudget } from "@/hooks/use-own-offer-budget";
+import { offerSentences, tickWords, warningKinds, type ComposePreview, type ComposeRefine, type ComposeRefineInput, type OverBudget } from "@/lib/api/commerce-offers-compose";
+
+/**
+ * The parts of "Create an offer" (approved page `commerce-offer-new`, owner 2026-12-24), used by the one composer in offers-composer.tsx. ★EVERY FIGURE HERE IS THE api's: no margin, limit, budget or order
+ * count is worked out on the client. A null figure reads "Not known" or "couldn't be read", never 0.
+ */
+
+export const BUDGET_PAGE_HREF = "/dashboard/commerce/offers#offer-budget";
+export const ASK_OWNER_APPROVE = "Only an owner or admin can approve offers. Ask an owner or admin to open this one.";
+const DEPTH_PICKS = [5, 10, 20, 50];
+const DAY_PICKS = [2, 5, 7, 14];
+
+/** The run length as the screen says it: hours under two days, else days. */
+export function lengthWords(hours: number): string {
+  if (hours < 48) return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  const d = Math.round(hours / 24);
+  return `${d} days`;
+}
+
+function useStoreMoney(currency: string | null | undefined) {
+  const money = useCommerceMoney();
+  return (minor: number | null | undefined) => (minor === null || minor === undefined || !currency ? "Not known" : money(minor, currency, { decimals: true }));
+}
+
+export const previewCurrency = (p: ComposePreview): string | undefined => p.terms?.currency ?? p.products[0]?.currency;
+
+function Chip({ on, disabled, onClick, children }: { on: boolean; disabled: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <Button type="button" size="sm" variant={on ? "default" : "outline"} className="rounded-full" aria-pressed={on} disabled={disabled} onClick={onClick}>{children}</Button>
+  );
+}
+
+/** "or pick it": the discount, the length and the products of the open offer. Each press is a free refine. */
+export function OfferPicks({ depth, hours, refine, busy, onRefine }: { depth: number | null; hours: number | null; refine: ComposeRefine | null; busy: boolean; onRefine: (i: Omit<ComposeRefineInput, "sessionId">) => void }) {
+  const left = refine?.editsLeft ?? null;
+  const off = busy || (left !== null && left <= 0);
+  const [own, setOwn] = useState("");
+  const [dating, setDating] = useState(false);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const depths = depth !== null && !DEPTH_PICKS.includes(depth) ? [...DEPTH_PICKS, depth].sort((a, b) => a - b) : DEPTH_PICKS;
+  const days = DAY_PICKS;
+  const ownValue = Number(own);
+  const ownOk = /^\d{1,2}$/.test(own.trim()) && ownValue >= 1;
+  return (
+    <div data-slot="composer-picks" className="flex flex-col gap-3">
+      <div className="flex items-center gap-2 text-micro text-muted-foreground before:flex-1 before:border-t after:flex-1 after:border-t">or pick it</div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {refine && refine.products.length > 0 && (
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-sm font-semibold">Products</span>
+            <details className="text-sm">
+              <summary>{refine.products.filter((p) => p.included).length} of {refine.products.length} in this offer</summary>
+              <ul aria-label="Products" className="mt-1 flex flex-col gap-1">
+                {refine.products.map((p) => (
+                  <li key={p.id} className="flex items-center gap-2">
+                    <span className={p.included ? "min-w-0 wrap-break-word" : "min-w-0 wrap-break-word text-muted-foreground line-through"}>{p.title}</span>
+                    <Button type="button" size="sm" variant="ghost" disabled={off} onClick={() => onRefine(p.included ? { excludeProductIds: [p.id] } : { restoreProductIds: [p.id] })}>{p.included ? "Take out" : "Put back"}</Button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+        )}
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <span className="text-sm font-semibold">Discount</span>
+          <div role="group" aria-label="Discount" className="flex flex-wrap gap-1.5">
+            {depths.map((d) => <Chip key={d} on={d === depth} disabled={off} onClick={() => onRefine({ depthPercent: d })}>{d}%</Chip>)}
+          </div>
+          <form className="flex items-center gap-1.5 text-micro text-muted-foreground" onSubmit={(e) => { e.preventDefault(); if (ownOk) onRefine({ depthPercent: ownValue }); }}>
+            <label htmlFor="offer-own-depth">or type your own</label>
+            <Input id="offer-own-depth" inputMode="numeric" className="h-7 w-16" value={own} disabled={off} onChange={(e) => setOwn(e.target.value)} />
+            <span>%</span>
+            {own.trim() !== "" && <Button type="submit" size="sm" variant="outline" disabled={off || !ownOk}>Use</Button>}
+          </form>
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <span className="text-sm font-semibold">Runs for</span>
+          <div role="group" aria-label="Runs for" className="flex flex-wrap gap-1.5">
+            {days.map((d) => <Chip key={d} on={hours === d * 24} disabled={off} onClick={() => onRefine({ durationHours: d * 24 })}>{d} days</Chip>)}
+          </div>
+          <p className="text-micro text-muted-foreground">
+            starts when you approve, or{" "}
+            <button type="button" className="underline underline-offset-2" aria-expanded={dating} disabled={off} onClick={() => setDating((v) => !v)}>pick a date</button>
+          </p>
+          {dating && (
+            <form className="flex flex-col gap-1.5 text-micro" onSubmit={(e) => { e.preventDefault(); if (from && to) onRefine({ windowWords: `${from} to ${to}` }); }}>
+              <label className="flex items-center gap-1.5">From <Input type="date" className="h-7" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+              <label className="flex items-center gap-1.5">To <Input type="date" className="h-7" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+              <Button type="submit" size="sm" variant="outline" className="w-fit" disabled={off || !from || !to}>Use these dates</Button>
+            </form>
+          )}
+        </div>
+      </div>
+      {left !== null && left <= 3 && <p className="text-micro text-muted-foreground">{left} {left === 1 ? "change" : "changes"} left</p>}
+    </div>
+  );
+}
+
+function Tile({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: "bad" | "warn" }) {
+  return (
+    <div className="flex min-w-0 flex-col border-t px-3.5 py-3 first:border-t-0 sm:border-t-0 sm:border-l sm:first:border-l-0">
+      <span className="text-micro text-muted-foreground">{label}</span>
+      <b className={`font-display text-xl wrap-break-word ${tone === "bad" ? "text-destructive-on-tint" : tone === "warn" ? "text-warning-on-tint" : ""}`}>{value}</b>
+      <span className="text-micro text-muted-foreground">{sub}</span>
+    </div>
+  );
+}
+
+/** The key figures. Absent when the api sent no `spend` (a spend goal, or an older api). */
+export function KeyFigures({ preview, overBudget }: { preview: ComposePreview; overBudget: boolean }) {
+  const s = preview.spend;
+  const m = useStoreMoney(previewCurrency(preview));
+  if (!s) return null;
+  const cap = preview.terms?.capMinor ?? null;
+  const kinds = preview.marginWarning ? warningKinds(preview.marginWarning) : null;
+  // the lowest of the api's margins (the warning's lines included: a whole-basket warning can name a product the table has not); a product with none is said, not counted as 0
+  const known = [...preview.products.map((p) => p.marginAfterPct), ...(preview.marginWarning?.products.map((p) => p.marginPct) ?? [])].filter((x): x is number => x !== null);
+  const someUnknown = preview.products.some((p) => p.marginAfterPct === null) || (preview.marginWarning?.products.some((p) => p.marginPct === null || p.costMissing) ?? false);
+  const { from, to } = { from: s.saverRange.fromMinor, to: s.saverRange.toMinor };
+  return (
+    <div data-slot="composer-figures" className="grid overflow-hidden rounded-lg border sm:grid-cols-3">
+      <Tile label="Shoppers save" value={from === to ? m(from) : `${m(from)} to ${m(to)}`} sub={cap === null ? `a full ${preview.depthPercent}% on every order` : `${preview.depthPercent}%, at most ${m(cap)} off one order`} />
+      <Tile
+        label="Lowest margin"
+        value={known.length === 0 ? "Not known" : `${Math.min(...known)}%`}
+        sub={someUnknown ? "before payment fees; some costs are missing" : "before payment fees"}
+        {...(kinds?.loss.length ? { tone: "bad" as const } : preview.marginWarning ? { tone: "warn" as const } : {})}
+      />
+      <Tile
+        label="Stops by itself"
+        value={overBudget ? "not set yet" : `after about ${s.ordersCovered} ${s.ordersCovered === 1 ? "order" : "orders"}`}
+        sub={overBudget ? "the budget is too small, see below" : `or in ${lengthWords(preview.window.durationHours)} · gives away up to about ${m(s.limitMinor)}`}
+      />
+    </div>
+  );
+}
+
+/** Low margin, below cost, cost missing: warnings with ONE tick over everything warned. */
+export function MarginWarnings({ preview, canApprove, ticked, disabled, onTick }: { preview: ComposePreview; canApprove: boolean; ticked: boolean; disabled: boolean; onTick: (v: boolean) => void }) {
+  const w = preview.marginWarning;
+  const m = useStoreMoney(previewCurrency(preview));
+  if (!w || w.products.length === 0) return null;
+  const k = warningKinds(w);
+  const total = preview.products.length;
+  const ids = new Set(preview.products.map((p) => p.id));
+  // ★a warned product can be one the table has not (a spend goal, a gift): then no "of N" is claimed
+  const ofAll = (list: typeof k.loss) => (total > 1 && list.every((p) => ids.has(p.productId)) ? (list.length === total ? "every product" : `${list.length} of ${total} products`) : `${list.length} ${list.length === 1 ? "product" : "products"}`);
+  const worstLoss = [...k.loss].sort((a, b) => a.keepMinor! - b.keepMinor!)[0];
+  const worstLow = [...k.low].sort((a, b) => a.marginPct! - b.marginPct!)[0];
+  const missing = (p: { costMissing?: true }) => (p.costMissing ? " A cost is also missing, so the real figure may be lower." : "");
+  const box = "flex flex-col gap-1.5 rounded-lg border px-3.5 py-3 text-sm";
+  return (
+    <div role="alert" data-slot="composer-warnings" className="flex flex-col gap-2">
+      {worstLoss && (
+        <div data-kind="loss" className={`${box} border-destructive bg-destructive/5`}>
+          <span>
+            <b>You would lose money on {ofAll(k.loss)}.</b> The worst is {worstLoss.title}: {worstLoss.offerPriceMinor !== undefined ? `it sells for ${m(worstLoss.offerPriceMinor)} and ` : ""}each one loses {m(-worstLoss.keepMinor!)}.{missing(worstLoss)}
+          </span>
+        </div>
+      )}
+      {worstLow && (
+        <div data-kind="low" className={`${box} border-warning/50 bg-warning/10`}>
+          <span>
+            <b>This leaves less than your usual {w.floorPct}% margin{total > 1 ? ` on ${ofAll(k.low)}` : ""}.</b> {k.low.length > 1 ? "The lowest is " : ""}{worstLow.title}{k.low.length > 1 ? " at " : " is at "}{worstLow.marginPct}%{worstLow.keepMinor !== undefined ? `: you keep ${m(worstLow.keepMinor)} on each` : ""}.{missing(worstLow)}
+          </span>
+        </div>
+      )}
+      {k.unknown.length > 0 && (
+        <div data-kind="unknown" className={`${box} border-warning/50 bg-warning/10`}>
+          <span>
+            <b>Profit isn&apos;t known for {k.unknown.map((p) => p.title).join(", ")}.</b> {k.unknown.length === 1 ? "It has" : "They have"} no cost saved, so we can&apos;t tell you what you keep. You can{" "}
+            <Link href="/dashboard/commerce/products" className="underline underline-offset-2">add {k.unknown.length === 1 ? "its" : "their"} cost</Link> or leave {k.unknown.length === 1 ? "it" : "them"} out.
+          </span>
+        </div>
+      )}
+      {canApprove ? (
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm font-semibold">
+          <input type="checkbox" className="mt-0.5 size-4.5 shrink-0 accent-foreground" checked={ticked} disabled={disabled} onChange={(e) => onTick(e.target.checked)} />
+          <span>
+            {tickWords(w)}
+            <span className="block text-micro font-normal text-muted-foreground">For this offer only. Your cost prices and usual minimum stay as they are.</span>
+          </span>
+        </label>
+      ) : (
+        <p className="text-micro text-muted-foreground">An owner or admin has to approve this.</p>
+      )}
+    </div>
+  );
+}
+
+/** One order does not fit what is free. The raise figures are the api's new totals; `canRaise` is the api's and the screen's role check together. */
+export function OverBudgetPanel({ figures, message, currency, canRaise, busy, onRaise }: { figures: OverBudget; message: string | null; currency: string | null | undefined; canRaise: boolean; busy: boolean; onRaise: (totalMinor: number) => void }) {
+  const budget = useOwnOfferBudget();
+  const cur = currency ?? budget.data?.storeCurrency ?? null;
+  const m = useStoreMoney(cur);
+  return (
+    <div role="alert" data-slot="composer-over-budget" className="flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3.5 py-3 text-sm">
+      {cur ? (
+        <span><b>Your offer budget has {m(figures.freeMinor)} free, and one order of this offer takes {m(figures.oneOrderMinor)}.</b> Raise the budget here, or pick a smaller discount above.</span>
+      ) : (
+        <span>{message ?? "Your offer budget is too small for one order of this offer."}</span>
+      )}
+      {canRaise && cur ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" disabled={busy} onClick={() => onRaise(figures.raiseToThreeMinor)}>Raise to {m(figures.raiseToThreeMinor)} · about 3 orders</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => onRaise(figures.raiseToOneMinor)}>Raise to {m(figures.raiseToOneMinor)} · 1 order</Button>
+            <Button asChild variant="ghost"><Link href={BUDGET_PAGE_HREF}>Set my own amount</Link></Button>
+          </div>
+          <span className="text-micro text-muted-foreground">This changes your 30-day offer budget from {m(figures.totalMinor)}. It is saved only when you approve the offer. No Peaks are used.</span>
+        </>
+      ) : !canRaise ? (
+        <span className="text-micro text-muted-foreground">Ask an owner or admin to raise the budget.</span>
+      ) : null}
+    </div>
+  );
+}
+
+/** One editable row: the line and its button, which opens a money field. */
+function EditRow({ title, line, button, fieldLabel, decimals, disabled, locked, reset, onSave }: { title: string; line: ReactNode; button: string; fieldLabel: string; decimals: number | null; disabled: boolean; locked: boolean; reset?: { label: string; run: () => void } | undefined; onSave: (minor: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [bad, setBad] = useState(false);
+  const id = `offer-edit-${title.replace(/\W+/g, "-").toLowerCase()}`;
+  return (
+    <div className="flex flex-col gap-2 border-t pt-3 text-sm">
+      <div className="flex flex-wrap items-start gap-2">
+        <span className="flex min-w-0 flex-1 flex-col">
+          <b>{title}</b>
+          <span className="text-micro text-muted-foreground">{line}</span>
+        </span>
+        {!locked && <Button type="button" size="sm" variant="outline" disabled={disabled || decimals === null} aria-expanded={open} onClick={() => setOpen((v) => !v)}>{button}</Button>}
+      </div>
+      {locked && <p className="text-micro text-muted-foreground">Ask an owner or admin to change this.</p>}
+      {open && !locked && (
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const v = parseBudgetInput(text, decimals ?? 2);
+            if (typeof v !== "number") { setBad(true); return; }
+            setBad(false);
+            setOpen(false);
+            onSave(v);
+          }}
+        >
+          <label htmlFor={id} className="text-muted-foreground">{fieldLabel}</label>
+          <Input id={id} inputMode="decimal" className="w-36" value={text} aria-invalid={bad || undefined} disabled={disabled} onChange={(e) => { setText(e.target.value); setBad(false); }} />
+          <Button type="submit" size="sm" disabled={disabled}>Save</Button>
+          {reset && <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => { setOpen(false); reset.run(); }}>{reset.label}</Button>}
+          {bad && <span role="alert" className="text-destructive-on-tint">Enter an amount of at least 1.</span>}
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** What the per-order cash limit is. A limit Peakhour set from the budget says so, without repeating an amount the api's own sentence already gives. */
+function capWords(preview: ComposePreview, cap: number | null, m: (minor: number) => string): string {
+  const derived = preview.capSource === "derived";
+  if (cap !== null) return `At most ${m(cap)} off one order.${derived ? " I set the cash limit from your offer budget." : ""}`;
+  if (derived && preview.terms?.discount?.capSentence) return "I set the cash limit from your offer budget.";
+  return offerSentences(preview).cap ?? `No limit. Everyone gets the full ${preview.depthPercent}%.`;
+}
+
+/** "Limit for this offer" and "Most a shopper can save on one order". */
+export function LimitRows({ preview, refine, canChange, busy, overBudget, onRefine }: { preview: ComposePreview; refine: ComposeRefine; canChange: boolean; busy: boolean; overBudget: boolean; onRefine: (i: Omit<ComposeRefineInput, "sessionId">) => void }) {
+  const budget = useOwnOfferBudget();
+  const cur = previewCurrency(preview);
+  const m = useStoreMoney(cur);
+  // the decimals the api rounds with (never the browser's)
+  const decimals = budget.data?.storeDecimals ?? null;
+  const s = preview.spend;
+  const cap = preview.terms?.capMinor ?? refine.current?.capMinor ?? null;
+  const off = busy || refine.editsLeft <= 0;
+  return (
+    <>
+      {s && (
+        <EditRow
+          title="Limit for this offer"
+          line={overBudget ? "Set once the budget covers it." : <>{m(s.limitMinor)}, from the {m(s.freeMinor)} free in your budget.{s.limitSource === "merchant" ? " You set this." : ""} {s.sentence}</>}
+          button="Change"
+          fieldLabel={`${cur ?? ""} (${m(s.minMinor)} to ${m(s.maxMinor)})`}
+          decimals={decimals}
+          disabled={off || overBudget}
+          locked={!canChange}
+          {...(s.limitSource === "merchant" ? { reset: { label: "Use Peakhour's figure", run: () => onRefine({ spendLimitMinor: null }) } } : {})}
+          onSave={(v) => onRefine({ spendLimitMinor: v })}
+        />
+      )}
+      <EditRow
+        title="Most a shopper can save on one order"
+        line={capWords(preview, cap, m)}
+        button={cap !== null ? "Change" : "Add a limit"}
+        fieldLabel={cur ?? ""}
+        decimals={decimals}
+        disabled={off}
+        locked={!canChange}
+        {...(cap !== null ? { reset: { label: "Remove the limit", run: () => onRefine({ capMinor: null }) } } : {})}
+        onSave={(v) => onRefine({ capMinor: v })}
+      />
+    </>
+  );
+}
+
+/** Where a started offer stands, as the drawn "Started" state. The given figure is read from the budget card: never a made-up 0. */
+export interface StartedOffer {
+  title: string;
+  state: "live" | "scheduled";
+  campaignId: string | null;
+  depthPercent: number | null;
+  currency: string | undefined;
+}
+
+export function StartedCard({ offer }: { offer: StartedOffer }) {
+  const q = useOwnOfferBudget();
+  const m = useStoreMoney(offer.currency ?? q.data?.storeCurrency);
+  const card = q.data?.budget;
+  const row = offer.campaignId ? card?.offers.find((o) => o.campaignId === offer.campaignId) : undefined;
+  const unread = q.isError || (card !== undefined && card.unreadable !== null) || (row !== undefined && row.givenMinor === null);
+  return (
+    <article data-slot="composer-started" className="flex flex-col gap-3 rounded-lg border px-4 py-3 text-sm">
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <h2 className="font-display text-lg font-semibold">{offer.title}</h2>
+        <span className="rounded-full bg-success/15 px-2 py-0.5 text-micro text-success-on-tint">{offer.state === "live" ? "Live" : "Scheduled"}</span>
+      </header>
+      <p role="status">
+        Shopify has confirmed it.{" "}
+        {offer.state === "scheduled" ? "It starts at its time." : offer.depthPercent !== null ? `Shoppers get the full ${offer.depthPercent}% at checkout.` : "Shoppers get it at checkout."}
+      </p>
+      <div className="flex flex-col border-t pt-3">
+        {row && row.givenMinor !== null && (
+          <b>Given so far {m(row.givenMinor)}{row.limitMinor !== null ? ` of ${m(row.limitMinor)}` : ""}</b>
+        )}
+        {unread ? (
+          <span>What this offer has given couldn&apos;t be read. <Button type="button" size="sm" variant="outline" disabled={q.isFetching} onClick={() => void q.refetch()}>Try again</Button></span>
+        ) : card && card.freeMinor !== null ? (
+          <span className="text-micro text-muted-foreground">Your offer budget has {m(card.freeMinor)} free.</span>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild><Link href="/dashboard/commerce/offers?tab=running">See it in Running</Link></Button>
+        <Button asChild variant="outline"><Link href="/dashboard/commerce/promos">Tell customers about it</Link></Button>
+      </div>
+    </article>
+  );
+}

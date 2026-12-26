@@ -35,6 +35,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.f
 vi.mock("@/components/commerce/commerce-states", () => ({ CommerceGate: ({ children }: { children: React.ReactNode }) => <>{children}</>, ConnectStore: () => null, isNoStore: () => false }));
 vi.mock("@/components/commerce/store-required", () => ({ StoreRequired: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("@/components/commerce/offers-engine-card", () => ({ OffersEngineCard: () => null }));
+vi.mock("@/components/commerce/own-offer-budget-row", () => ({ OfferBudgetCard: () => null }));
 vi.mock("@/components/commerce/offers-composer", () => ({ OfferComposer: () => null }));
 vi.mock("@/components/commerce/offers-running", () => ({ OfferList: () => null }));
 vi.mock("@/components/commerce/offers-ideas", () => ({ WaitingIdeas: ({ ideas }: { ideas: { id: string }[] }) => <p data-testid="waiting">{ideas.map((i) => i.id).join(",")}</p> }));

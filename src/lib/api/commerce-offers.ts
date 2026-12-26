@@ -24,6 +24,7 @@ export const offerPaths = {
   composeApprove: `${COMMERCE}/offers/compose/approve`,
   composeRequote: `${COMMERCE}/offers/compose/requote`,
   composeAbandon: `${COMMERCE}/offers/compose/abandon`,
+  limit: (campaignId: string) => `${COMMERCE}/offers/${encodeURIComponent(campaignId)}/limit`,
   /** What the money does at a depth, and which store discounts reach the same products. A read; `depth` is the one being tried (absent: the idea's own). */
   check: (id: string, depth?: number, reach?: OfferReach, codeChannels?: string[]) => {
     const q = new URLSearchParams();

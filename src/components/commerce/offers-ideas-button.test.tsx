@@ -42,10 +42,10 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); container.remove(); document.body.innerHTML = ""; });
 
 describe("the Offers header", () => {
-  it("has Describe your own offer (opens the composer) beside Get campaign ideas, and no engine button", () => {
+  it("has Create an offer (its own page) beside Get campaign ideas, and no engine button", () => {
     show();
-    const link = [...container.querySelectorAll("a")].find((a) => a.textContent === "Describe your own offer")!;
-    expect(link.getAttribute("href")).toBe("?tab=describe");
+    const link = [...container.querySelectorAll("a")].find((a) => a.textContent === "Create an offer")!;
+    expect(link.getAttribute("href")).toBe("/dashboard/commerce/offers/new");
     expect(btn("Get campaign ideas")!.textContent).toContain("· 5 Peaks");
     expect(container.textContent).not.toContain("Offers Engine");
   });
