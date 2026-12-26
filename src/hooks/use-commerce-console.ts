@@ -244,10 +244,17 @@ export function useSetStockNotNow() {
 
 export function usePublishReply() {
   const { store } = useScope();
+  const qc = useQueryClient();
   // `reply` is the text as edited on the page, so the api reads what would go out; `confirmPromises` is the merchant's "I allow this".
   return useMutation({
     mutationFn: (args: { reviewId: string; reply?: string; confirmPromises?: boolean }) =>
       api.post<unknown>(store.path(consolePaths.reviewPublish(args.reviewId)), { ...(args.reply ? { reply: args.reply } : {}), ...(args.confirmPromises ? { confirmPromises: true } : {}) }),
+    // Read again after every answer, a refusal too: a posted reply must show as published, and "already replied" means the page was out of date.
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["commerce-reputation-summary"] });
+      void qc.invalidateQueries({ queryKey: ["commerce-reputation-list"] });
+      void qc.invalidateQueries({ queryKey: [CONSOLE_KEY, "reviews"] });
+    },
   });
 }
 
