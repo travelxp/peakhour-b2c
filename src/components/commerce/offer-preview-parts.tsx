@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { parseBudgetInput } from "@/components/commerce/own-offer-budget-row";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useOwnOfferBudget } from "@/hooks/use-own-offer-budget";
-import { offerSentences, tickWords, warningKinds, type ComposePreview, type ComposeRefine, type ComposeRefineInput, type OverBudget } from "@/lib/api/commerce-offers-compose";
+import { offerSentences, tickWords, warningKinds, type ComposeGroup, type ComposePreview, type ComposeRefine, type ComposeRefineInput, type OverBudget } from "@/lib/api/commerce-offers-compose";
 
 /**
  * The parts of "Create an offer" (approved page `commerce-offer-new`, owner 2026-12-24), used by the one composer in offers-composer.tsx. ★EVERY FIGURE HERE IS THE api's: no margin, limit, budget or order
@@ -21,9 +21,8 @@ const DAY_PICKS = [2, 5, 7, 14];
 
 /** The run length as the screen says it: hours under two days, else days. */
 export function lengthWords(hours: number): string {
-  if (hours < 48) return `${hours} ${hours === 1 ? "hour" : "hours"}`;
-  const d = Math.round(hours / 24);
-  return `${d} days`;
+  if (hours < 48 || hours % 24 !== 0) return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  return `${hours / 24} days`;
 }
 
 function useStoreMoney(currency: string | null | undefined) {
@@ -39,15 +38,58 @@ function Chip({ on, disabled, onClick, children }: { on: boolean; disabled: bool
   );
 }
 
-/** "or pick it": the discount, the length and the products of the open offer. Each press is a free refine. */
-export function OfferPicks({ depth, hours, refine, busy, onRefine }: { depth: number | null; hours: number | null; refine: ComposeRefine | null; busy: boolean; onRefine: (i: Omit<ComposeRefineInput, "sessionId">) => void }) {
+/** The product group chips. A read that failed says so and offers a retry, never "none"; a store with no group (or an api without the route) shows nothing. */
+export function GroupChips({ groups, maxProducts, failed, retrying, selected, disabled, onPick, onRetry }: { groups: ComposeGroup[]; maxProducts: number | undefined; failed: boolean; retrying: boolean; selected: string | null; disabled: boolean; onPick: (id: string) => void; onRetry: () => void }) {
+  const reasonId = useId();
+  if (failed) {
+    return (
+      <p role="status" data-slot="composer-groups-unread" className="flex flex-wrap items-center gap-2 text-sm">
+        <span>Your product groups couldn&apos;t be read.</span>
+        <Button type="button" size="sm" variant="outline" disabled={retrying} onClick={onRetry}>{retrying ? "Checking…" : "Try again"}</Button>
+      </p>
+    );
+  }
+  if (groups.length === 0) return null;
+  // two groups can share a name (a type and a collection): only then is the kind said
+  const shared = new Set(groups.filter((g, i) => groups.findIndex((o) => o.label === g.label) !== i).map((g) => g.label));
+  const words = (g: ComposeGroup) => (
+    <>
+      <span className="max-w-48 truncate">{g.label}</span>
+      {shared.has(g.label) && <span className="text-micro opacity-75">{g.kind === "collection" ? "collection" : "type"}</span>}
+      <span className="text-micro opacity-75">{g.productCount}</span>
+    </>
+  );
+  return (
+    <div className="flex flex-col gap-1">
+      <div role="group" aria-label="Product groups" className="flex flex-wrap gap-1.5">
+        {groups.map((g) =>
+          g.tooLarge ? (
+            // ★not the `disabled` attribute: the chip stays reachable by keyboard, so its count and reason can be read
+            <Button key={g.id} type="button" size="sm" variant="outline" className="cursor-not-allowed rounded-full border-dashed text-muted-foreground" aria-disabled="true" aria-describedby={reasonId}>{words(g)}</Button>
+          ) : (
+            <Chip key={g.id} on={g.id === selected} disabled={disabled} onClick={() => onPick(g.id)}>{words(g)}</Chip>
+          ),
+        )}
+      </div>
+      {groups.some((g) => g.tooLarge) && (
+        <p id={reasonId} className="text-micro text-muted-foreground">Too large to pick: {maxProducts === undefined ? "one offer can't take that many products" : `one offer takes up to ${maxProducts} products`}.</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * "or pick it": the products, the discount and the length. With an open offer each press is a free refine; before one, the presses are only remembered for "Show me the offer" (`canDate` off: a group
+ * compose takes a length, not dates).
+ */
+export function OfferPicks({ depth, hours, refine, groups, canDate, busy, onRefine }: { depth: number | null; hours: number | null; refine: ComposeRefine | null; groups: ReactNode; canDate: boolean; busy: boolean; onRefine: (i: Omit<ComposeRefineInput, "sessionId">) => void }) {
   const left = refine?.editsLeft ?? null;
   const off = busy || (left !== null && left <= 0);
   const [own, setOwn] = useState("");
   const [dating, setDating] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const depths = depth !== null && !DEPTH_PICKS.includes(depth) ? [...DEPTH_PICKS, depth].sort((a, b) => a - b) : DEPTH_PICKS;
+  const depths = depth !== null && !DEPTH_PICKS.includes(depth) && (refine !== null || own.trim() === "") ? [...DEPTH_PICKS, depth].sort((a, b) => a - b) : DEPTH_PICKS;
   const days = DAY_PICKS;
   const ownValue = Number(own);
   const ownOk = /^\d{1,2}$/.test(own.trim()) && ownValue >= 1;
@@ -55,20 +97,23 @@ export function OfferPicks({ depth, hours, refine, busy, onRefine }: { depth: nu
     <div data-slot="composer-picks" className="flex flex-col gap-3">
       <div className="flex items-center gap-2 text-micro text-muted-foreground before:flex-1 before:border-t after:flex-1 after:border-t">or pick it</div>
       <div className="grid gap-3 sm:grid-cols-3">
-        {refine && refine.products.length > 0 && (
+        {(groups || (refine && refine.products.length > 0)) && (
           <div className="flex min-w-0 flex-col gap-1.5">
             <span className="text-sm font-semibold">Products</span>
-            <details className="text-sm">
-              <summary>{refine.products.filter((p) => p.included).length} of {refine.products.length} in this offer</summary>
-              <ul aria-label="Products" className="mt-1 flex flex-col gap-1">
-                {refine.products.map((p) => (
-                  <li key={p.id} className="flex items-center gap-2">
-                    <span className={p.included ? "min-w-0 wrap-break-word" : "min-w-0 wrap-break-word text-muted-foreground line-through"}>{p.title}</span>
-                    <Button type="button" size="sm" variant="ghost" disabled={off} onClick={() => onRefine(p.included ? { excludeProductIds: [p.id] } : { restoreProductIds: [p.id] })}>{p.included ? "Take out" : "Put back"}</Button>
-                  </li>
-                ))}
-              </ul>
-            </details>
+            {groups}
+            {refine && refine.products.length > 0 && (
+              <details className="text-sm">
+                <summary>{refine.products.filter((p) => p.included).length} of {refine.products.length} in this offer</summary>
+                <ul aria-label="Products" className="mt-1 flex flex-col gap-1">
+                  {refine.products.map((p) => (
+                    <li key={p.id} className="flex items-center gap-2">
+                      <span className={p.included ? "min-w-0 wrap-break-word" : "min-w-0 wrap-break-word text-muted-foreground line-through"}>{p.title}</span>
+                      <Button type="button" size="sm" variant="ghost" disabled={off} onClick={() => onRefine(p.included ? { excludeProductIds: [p.id] } : { restoreProductIds: [p.id] })}>{p.included ? "Take out" : "Put back"}</Button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
         )}
         <div className="flex min-w-0 flex-col gap-1.5">
@@ -76,12 +121,18 @@ export function OfferPicks({ depth, hours, refine, busy, onRefine }: { depth: nu
           <div role="group" aria-label="Discount" className="flex flex-wrap gap-1.5">
             {depths.map((d) => <Chip key={d} on={d === depth} disabled={off} onClick={() => onRefine({ depthPercent: d })}>{d}%</Chip>)}
           </div>
-          <form className="flex items-center gap-1.5 text-micro text-muted-foreground" onSubmit={(e) => { e.preventDefault(); if (ownOk) onRefine({ depthPercent: ownValue }); }}>
+          <form className="flex items-center gap-1.5 text-micro text-muted-foreground" onSubmit={(e) => { e.preventDefault(); if (ownOk) onRefine({ depthPercent: ownValue }); }} noValidate>
             <label htmlFor="offer-own-depth">or type your own</label>
-            <Input id="offer-own-depth" inputMode="numeric" className="h-7 w-16" value={own} disabled={off} onChange={(e) => setOwn(e.target.value)} />
+            <Input id="offer-own-depth" inputMode="numeric" className="h-7 w-16" value={own} disabled={off} onChange={(e) => {
+              setOwn(e.target.value);
+              // ★with no offer yet there is nothing to "use" it on: it counts as typed, or "Show me the offer" would send the chip instead
+              const v = Number(e.target.value);
+              if (!refine && /^\d{1,2}$/.test(e.target.value.trim()) && v >= 1) onRefine({ depthPercent: v });
+            }} />
             <span>%</span>
-            {own.trim() !== "" && <Button type="submit" size="sm" variant="outline" disabled={off || !ownOk}>Use</Button>}
+            {refine && own.trim() !== "" && <Button type="submit" size="sm" variant="outline" disabled={off || !ownOk}>Use</Button>}
           </form>
+          {!refine && own.trim() !== "" && !ownOk && <p role="alert" className="text-micro text-destructive-on-tint">Enter a whole number from 1 to 99.</p>}
         </div>
         <div className="flex min-w-0 flex-col gap-1.5">
           <span className="text-sm font-semibold">Runs for</span>
@@ -89,10 +140,14 @@ export function OfferPicks({ depth, hours, refine, busy, onRefine }: { depth: nu
             {days.map((d) => <Chip key={d} on={hours === d * 24} disabled={off} onClick={() => onRefine({ durationHours: d * 24 })}>{d} days</Chip>)}
           </div>
           <p className="text-micro text-muted-foreground">
-            starts when you approve, or{" "}
-            <button type="button" className="underline underline-offset-2" aria-expanded={dating} disabled={off} onClick={() => setDating((v) => !v)}>pick a date</button>
+            starts when you approve{canDate && (
+              <>
+                , or{" "}
+                <button type="button" className="underline underline-offset-2" aria-expanded={dating} disabled={off} onClick={() => setDating((v) => !v)}>pick a date</button>
+              </>
+            )}
           </p>
-          {dating && (
+          {dating && canDate && (
             <form className="flex flex-col gap-1.5 text-micro" onSubmit={(e) => { e.preventDefault(); if (from && to) onRefine({ windowWords: `${from} to ${to}` }); }}>
               <label className="flex items-center gap-1.5">From <Input type="date" className="h-7" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
               <label className="flex items-center gap-1.5">To <Input type="date" className="h-7" value={to} onChange={(e) => setTo(e.target.value)} /></label>
@@ -126,16 +181,22 @@ export function KeyFigures({ preview, overBudget }: { preview: ComposePreview; o
   // the lowest of the api's margins (the warning's lines included: a whole-basket warning can name a product the table has not); a product with none is said, not counted as 0
   const known = [...preview.products.map((p) => p.marginAfterPct), ...(preview.marginWarning?.products.map((p) => p.marginPct) ?? [])].filter((x): x is number => x !== null);
   const someUnknown = preview.products.some((p) => p.marginAfterPct === null) || (preview.marginWarning?.products.some((p) => p.marginPct === null || p.costMissing) ?? false);
+  // ★the lowest keep is a plain minimum of the api's figures. With every product's keep null (spend goal, buy one get one, an older api) the margin tile stands.
+  const hasKeep = preview.products.some((p) => typeof p.keepMinor === "number");
+  const keeps = [...preview.products.map((p) => p.keepMinor), ...(preview.marginWarning?.products.map((p) => p.keepMinor) ?? [])].filter((x): x is number => typeof x === "number");
+  const lowest = known.length === 0 ? "Not known" : `${Math.min(...known)}%`;
+  const fees = preview.beforePaymentFees === true;
+  const keepUnknown = someUnknown || preview.products.some((p) => typeof p.keepMinor !== "number");
+  const tone = kinds?.loss.length ? { tone: "bad" as const } : preview.marginWarning ? { tone: "warn" as const } : {};
   const { from, to } = { from: s.saverRange.fromMinor, to: s.saverRange.toMinor };
   return (
     <div data-slot="composer-figures" className="grid overflow-hidden rounded-lg border sm:grid-cols-3">
       <Tile label="Shoppers save" value={from === to ? m(from) : `${m(from)} to ${m(to)}`} sub={cap === null ? `a full ${preview.depthPercent}% on every order` : `${preview.depthPercent}%, at most ${m(cap)} off one order`} />
-      <Tile
-        label="Lowest margin"
-        value={known.length === 0 ? "Not known" : `${Math.min(...known)}%`}
-        sub={someUnknown ? "before payment fees; some costs are missing" : "before payment fees"}
-        {...(kinds?.loss.length ? { tone: "bad" as const } : preview.marginWarning ? { tone: "warn" as const } : {})}
-      />
+      {hasKeep ? (
+        <Tile label="You keep at least" value={`${m(Math.min(...keeps))} an order`} sub={`lowest margin ${lowest}${fees ? ", before payment fees" : ""}${keepUnknown ? "; some costs are missing" : ""}`} {...tone} />
+      ) : (
+        <Tile label="Lowest margin" value={lowest} sub={[fees ? "before payment fees" : "across this offer", ...(someUnknown ? ["some costs are missing"] : [])].join("; ")} {...tone} />
+      )}
       <Tile
         label="Stops by itself"
         value={overBudget ? "not set yet" : `after about ${s.ordersCovered} ${s.ordersCovered === 1 ? "order" : "orders"}`}
@@ -164,7 +225,13 @@ export function MarginWarnings({ preview, canApprove, ticked, disabled, onTick }
       {worstLoss && (
         <div data-kind="loss" className={`${box} border-destructive bg-destructive/5`}>
           <span>
-            <b>You would lose money on {ofAll(k.loss)}.</b> The worst is {worstLoss.title}: {worstLoss.offerPriceMinor !== undefined ? `it sells for ${m(worstLoss.offerPriceMinor)} and ` : ""}each one loses {m(-worstLoss.keepMinor!)}.{missing(worstLoss)}
+            <b>You would lose money on {ofAll(k.loss)}.</b>{" "}
+            {typeof worstLoss.costMinor === "number" && worstLoss.offerPriceMinor !== undefined ? (
+              <>The worst is {worstLoss.title}: it sells for {m(worstLoss.offerPriceMinor)} and costs you {m(worstLoss.costMinor)}, so each one loses {m(-worstLoss.keepMinor!)}.{missing(worstLoss)}</>
+            ) : (
+              // the api's own sentence already says what is missing
+              worstLoss.detail
+            )}
           </span>
         </div>
       )}

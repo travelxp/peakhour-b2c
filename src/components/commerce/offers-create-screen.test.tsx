@@ -15,11 +15,12 @@ const h = vi.hoisted(() => ({
   requote: { mutate: vi.fn(), isPending: false },
   budget: { data: undefined as unknown, isError: false, isFetching: false, refetch: vi.fn() },
   curBiz: () => "b1",
+  groups: { data: undefined as unknown, isError: false, error: null as unknown, isFetching: false, refetch: vi.fn() },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
-vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => ({ data: { canDescribe: true, blockers: [] }, isPending: false }), useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useCurrentBusinessId: () => h.curBiz, useOffersWhileSettingUp: () => ({ data: undefined, refetch: undefined, dataUpdatedAt: 0 }), useDismissOfferIdea: () => ({ mutate: vi.fn(), isPending: false }), useChangeOfferLimit: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false }) }));
+vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => ({ data: { canDescribe: true, blockers: [] }, isPending: false }), useComposeGroups: () => h.groups, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useCurrentBusinessId: () => h.curBiz, useOffersWhileSettingUp: () => ({ data: undefined, refetch: undefined, dataUpdatedAt: 0 }), useDismissOfferIdea: () => ({ mutate: vi.fn(), isPending: false }), useChangeOfferLimit: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false }) }));
 vi.mock("@/hooks/use-own-offer-budget", () => ({ useOwnOfferBudget: () => h.budget, useSetOwnOfferBudget: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false }) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p, merchantId: "m1" }) }));
@@ -45,7 +46,7 @@ const preview = (over: Record<string, unknown> = {}) => ({
 const refine = { depth: { current: 10, cap: 90, options: [5, 10, 20] }, window: { options: [] }, products: [{ id: "p1", title: "Small spice hamper", included: true }], editsLeft: 10 };
 const warn = (products: unknown[]) => ({ floorPct: 35, products });
 const low = { productId: "p2", title: "Grand spice hamper", marginPct: 29, priceMinor: 300000, offerPriceMinor: 240000, keepMinor: 70000, detail: "x" };
-const loss = { productId: "p1", title: "Small spice hamper", marginPct: -13, priceMinor: 300000, offerPriceMinor: 150000, keepMinor: -20000, detail: "x" };
+const loss = { productId: "p1", title: "Small spice hamper", marginPct: -13, priceMinor: 300000, offerPriceMinor: 150000, keepMinor: -20000, detail: "Small spice hamper would sell below cost." };
 const noCost = { productId: "p3", title: "Gift wrap", marginPct: null, detail: "x" };
 const partial = { productId: "p2", title: "Grand spice hamper", marginPct: 20, costMissing: true, keepMinor: 1000, offerPriceMinor: 100000, detail: "x" };
 const answer = (p = preview()) => ({ kind: "preview", sessionId: "s1", preview: p, refine });
@@ -83,6 +84,7 @@ beforeEach(() => {
   h.refine = { mutate: vi.fn(), isPending: false };
   h.approve = { mutate: vi.fn(), isPending: false };
   h.abandon = { mutate: vi.fn() };
+  h.groups = { data: undefined, isError: false, error: null, isFetching: false, refetch: vi.fn() };
   h.requote = { mutate: vi.fn(), isPending: false };
   h.budget = { data: { storeCurrency: "INR", storeDecimals: 2 }, isError: false, isFetching: false, refetch: vi.fn() };
   container = document.createElement("div");
@@ -139,7 +141,7 @@ describe("the drawn states", () => {
   it("below cost: the loss in the api's figures", async () => {
     await open(answer(preview({ marginWarning: warn([loss]) })));
     expect(text()).toContain("You would lose money on 1 of 2 products.");
-    expect(text()).toContain("it sells for INR 1500.00 and each one loses INR 200.00.");
+    expect(text()).toContain("Small spice hamper would sell below cost.");
     expect(tick()!.closest("label")!.textContent).toContain("Sell below cost anyway");
   });
 
@@ -318,5 +320,176 @@ describe("over budget", () => {
   it("the api saying canRaise false hides the buttons too", async () => {
     await open({ ...refused, budget: { ...budget, canRaise: false } });
     expect(btn("Raise to")).toBeUndefined();
+  });
+});
+
+// E3 (api#2833): shapes are the api's `groups` route and preview fields.
+const groups = [{ id: "g-1", kind: "product_type", label: "Gift hampers", productCount: 4 }, { id: "g-2", kind: "collection", label: "Wedding hampers", productCount: 1 }];
+const withGroups = () => { h.groups = { ...h.groups, data: { groups } }; };
+const start = () => act(() => root.render(<OfferComposer />));
+const kept = (id: string, title: string, margin: number | null, keepMinor: number | null) => ({ ...product(id, title, margin), keepMinor, costMinor: keepMinor === null ? null : 60000 });
+
+describe("product group chips", () => {
+  it("sends the chip with the discount and length shown, with nothing typed", async () => {
+    withGroups();
+    h.turn.mutateAsync = vi.fn(async () => answer());
+    await start();
+    expect(btn("Gift hampers")!.textContent).toBe("Gift hampers4");
+    expect(text()).not.toContain("pick a date");
+    await click(btn("Wedding hampers")!);
+    await click(btn("20%")!);
+    await click(btn("7 days")!);
+    expect(h.turn.mutateAsync).not.toHaveBeenCalled();
+    await click(btn("Show me the offer")!);
+    expect(h.turn.mutateAsync).toHaveBeenCalledWith({ group: "g-2", depthPercent: 20, durationHours: 168 });
+  });
+
+  it("a typed sentence is sent as a sentence, until a chip is pressed again", async () => {
+    withGroups();
+    h.turn.mutateAsync = vi.fn(async () => ({ kind: "choose", sessionId: "s1", message: "Which?", choose: [] }));
+    await start();
+    // a chip pressed first: typing afterwards still wins
+    await click(btn("Gift hampers")!);
+    await setValue(container.querySelector("textarea")!, "10% off tea");
+    await click(btn("Show me the offer")!);
+    expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ text: "10% off tea" });
+    // which products: the chips are still there, and a press sends them as a new offer
+    await click(btn("Gift hampers")!);
+    await click(btn("Show me the offer")!);
+    expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ group: "g-1", depthPercent: 10, durationHours: 120 });
+    expect(h.abandon.mutate).toHaveBeenCalledWith({ sessionId: "s1" });
+  });
+
+  it("with an offer open, another chip starts a new offer at the discount and length shown", async () => {
+    withGroups();
+    await open(answer());
+    await click(btn("Wedding hampers")!);
+    expect(h.abandon.mutate).toHaveBeenCalledWith({ sessionId: "s1" });
+    expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ group: "g-2", depthPercent: 10, durationHours: 120 });
+  });
+
+  it("AI not working: the chips are there to pick from", async () => {
+    withGroups();
+    await open({ kind: "refused", sessionId: "s1", code: "ai_error", message: "Can't read that.", retryable: true });
+    expect(btn("Gift hampers")).toBeDefined();
+  });
+
+  it("a failed read says so with a retry; an api without the route shows nothing", async () => {
+    h.groups = { ...h.groups, isError: true, error: new ApiError("UNREADABLE", "x", 503) };
+    await start();
+    expect(text()).toContain("Your product groups couldn't be read.");
+    await click(btn("Try again")!);
+    expect(h.groups.refetch).toHaveBeenCalled();
+    h.groups = { ...h.groups, error: new ApiError("NOT_FOUND", "x", 404) };
+    await start();
+    expect(container.querySelector("[data-slot=composer-picks]")).toBeNull();
+    expect(text()).not.toContain("couldn't be read");
+  });
+});
+
+describe("what the merchant keeps", () => {
+  it("the tile is the lowest of the api's figures, and a null row is Not known", async () => {
+    await open(answer(preview({ products: [kept("p1", "Small spice hamper", 44, 48000), kept("p2", "Grand spice hamper", null, null)], beforePaymentFees: true })));
+    expect(text()).toContain("You keep at least");
+    expect(text()).toContain("INR 480.00 an order");
+    expect(text()).toContain("lowest margin 44%, before payment fees; some costs are missing");
+    const cells = [...container.querySelectorAll("tbody tr")].map((r) => r.querySelectorAll("td")[3]!.textContent);
+    expect(cells).toEqual(["INR 480.00", "Not known"]);
+  });
+
+  it("says nothing about fees unless the api does, and keeps the margin tile when every keep is null", async () => {
+    await open(answer(preview({ products: [kept("p1", "Small spice hamper", 44, null)], beforePaymentFees: false })));
+    expect(text()).toContain("Lowest margin");
+    expect(text()).not.toContain("You keep at least");
+    expect(text()).not.toContain("before payment fees");
+  });
+
+  it("an older api: no keep column", async () => {
+    await open(answer());
+    expect([...container.querySelectorAll("th")].map((t) => t.textContent)).not.toContain("You keep");
+  });
+
+  it("the loss says what it costs when the api gives it, else the api's sentence", async () => {
+    await open(answer(preview({ marginWarning: warn([{ ...loss, costMinor: 170000 }]) })));
+    expect(text()).toContain("it sells for INR 1500.00 and costs you INR 1700.00, so each one loses INR 200.00.");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await open(answer(preview({ marginWarning: warn([{ ...loss, costMinor: null, detail: "The api says why." }]) })));
+    expect(text()).toContain("The api says why.");
+    expect(text()).not.toContain("costs you");
+  });
+});
+
+describe("too large a group, and another option's keep", () => {
+  it("a too-large group is focusable, says its count and why, and is never picked", async () => {
+    h.groups = { ...h.groups, data: { maxProducts: 20, groups: [{ id: "g-big", kind: "collection", label: "All teas", productCount: 84, tooLarge: true }, ...groups] } };
+    h.turn.mutateAsync = vi.fn(async () => answer());
+    await start();
+    const big = btn("All teas")!;
+    expect(big.textContent).toBe("All teas84");
+    expect(big.disabled).toBe(false);
+    expect(big.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(big.getAttribute("aria-describedby")!)!.textContent).toContain("one offer takes up to 20 products");
+    await click(big);
+    await click(btn("Show me the offer")!);
+    expect(h.turn.mutateAsync).toHaveBeenCalledWith({ group: "g-1", depthPercent: 10, durationHours: 120 });
+  });
+
+  it("says which option the keep and margin belong to, only when the api names one", async () => {
+    await open(answer(preview({ products: [{ ...kept("p1", "Small spice hamper", 44, 48000), keepOption: { title: "Large", priceMinor: 200000, finalPriceMinor: 180000 } }, kept("p2", "Grand spice hamper", 37, 30000)] })));
+    const rows = [...container.querySelectorAll("tbody tr")];
+    expect(rows[0]!.textContent).toContain("Large: sells for INR 1800.00 with the offer");
+    expect(rows[1]!.textContent).not.toContain("sells for");
+  });
+});
+
+describe("review of the Shopify screens, where it applies here", () => {
+  const budget = { freeMinor: 300000, oneOrderMinor: 360000, totalMinor: 1000000, raiseToOneMinor: 1060000, raiseToThreeMinor: 1780000, canRaise: true };
+  const refused = { kind: "refused", sessionId: "s1", code: "over_budget", message: "over", retryable: true, budget };
+
+  it("a refused change can be put aside and the offer approved as it was", async () => {
+    await open(answer());
+    refineAnswers(refused);
+    await click(btn("50%")!);
+    expect(container.querySelector("[data-slot=composer-preview]")).toBeNull();
+    await click(btn("Keep the offer as it was")!);
+    expect(approveBtn().disabled).toBe(false);
+    await confirmApprove();
+    expect(h.approve.mutate.mock.calls[0]![0]).not.toHaveProperty("raiseBudgetToMinor");
+  });
+
+  it("a second change while the first stands refused keeps both, and the raise sends both", async () => {
+    await open(answer());
+    refineAnswers(refused);
+    await click(btn("50%")!);
+    await click(btn("14 days")!);
+    expect(h.refine.mutate).toHaveBeenLastCalledWith({ sessionId: "s1", depthPercent: 50, durationHours: 336 }, expect.anything());
+    await click(btn("about 3 orders")!);
+    expect(h.refine.mutate).toHaveBeenLastCalledWith({ sessionId: "s1", depthPercent: 50, durationHours: 336, raiseBudgetToMinor: 1780000 }, expect.anything());
+  });
+
+  it("a discount typed before there is an offer is the one sent", async () => {
+    withGroups();
+    h.turn.mutateAsync = vi.fn(async () => answer());
+    await start();
+    await setValue(container.querySelector("#offer-own-depth") as HTMLInputElement, "35");
+    await click(btn("Show me the offer")!);
+    expect(h.turn.mutateAsync).toHaveBeenCalledWith({ group: "g-1", depthPercent: 35, durationHours: 120 });
+  });
+
+  it("a chip whose offer failed is what the next press sends", async () => {
+    withGroups();
+    await open(answer());
+    h.turn.mutateAsync = vi.fn(async () => { throw new ApiError("INTERNAL", "We could not do that.", 500); });
+    await click(btn("Wedding hampers")!);
+    await click(btn("Show me the offer")!);
+    expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ group: "g-2", depthPercent: 10, durationHours: 120 });
+    expect(h.turn.mutateAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it("a length that is not whole days is said in hours", async () => {
+    await open(answer(preview({ window: { startsAt: null, endsAt: null, durationHours: 60, read: null } })));
+    expect(text()).toContain("or in 60 hours");
+    expect(text()).not.toContain("or in 3 days");
   });
 });

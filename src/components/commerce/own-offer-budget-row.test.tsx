@@ -144,6 +144,44 @@ describe("Offer budget card", () => {
     expect(text()).toContain(OWN_BUDGET_BAD_AMOUNT);
   });
 
+  it("my own amount states the least it can be when the api gives it, and only then", () => {
+    h.q = { ...h.q, data: { ...base, budget: { ...card, minimumOwnMinor: 700000 } } };
+    show();
+    expect(text()).toContain("It can't be less than the INR 7000.00 already given or kept.");
+    h.q = { ...h.q, data: { ...base, budget: { ...card, minimumOwnMinor: null } } };
+    show();
+    expect(text()).toContain("It can't be less than what is already given or kept.");
+  });
+
+  it("with no source from the api the suggestion is not preselected: the own amount is, or nothing and Save is off", () => {
+    h.q = { ...h.q, data: { ...base, budget: { ...card, totalMinor: null, source: null, suggestedMinor: null } } };
+    show();
+    expect(radios().some((r) => r.checked)).toBe(false);
+    expect(btn("Save budget")!.disabled).toBe(true);
+    h.q = { ...h.q, data: { ...base, ownOfferBudget: { amountMinor: 800000, currency: "INR" }, budget: { ...card, totalMinor: null, source: null, suggestedMinor: null } } };
+    show();
+    expect(radios()[1]!.checked).toBe(true);
+    act(() => btn("Save budget")!.click());
+    expect(h.save.mutate).toHaveBeenCalledWith(800000);
+  });
+
+  it("an amount in another currency is said outside the folded part and never saved in the new one", () => {
+    h.q = { ...h.q, data: { ...base, storeCurrency: "USD", ownOfferBudget: { amountMinor: 800000, currency: "INR", always: true } } };
+    show();
+    const warning = [...container.querySelectorAll('[role="status"]')].find((p) => p.textContent!.includes("is in INR"))!;
+    expect(warning.closest("details")).toBeNull();
+    act(() => radios()[1]!.click());
+    act(() => btn("Save budget")!.click());
+    expect(h.save.mutate).not.toHaveBeenCalled();
+    expect(text()).toContain(OWN_BUDGET_BAD_AMOUNT);
+  });
+
+  it("a card that could not be read again says its figures may be old", () => {
+    h.q = { ...h.q, isError: true };
+    show();
+    expect(container.querySelector("[data-slot=offer-budget-stale]")!.textContent).toContain("couldn't be refreshed");
+  });
+
   it("starts on the merchant's own amount when it is the one in use", () => {
     h.q = { ...h.q, data: { ...base, ownOfferBudget: { amountMinor: 1200000, currency: "INR", always: true }, budget: { ...card, source: "own" } } };
     show();

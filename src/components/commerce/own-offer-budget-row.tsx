@@ -66,6 +66,12 @@ export function OfferBudgetCard() {
   }
   return (
     <Frame>
+      {q.isError && (
+        <p role="alert" data-slot="offer-budget-stale" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>This card couldn&apos;t be refreshed, so some figures may be old.</span>
+          <Button type="button" size="sm" variant="outline" disabled={q.isFetching} onClick={() => void q.refetch()}>Try again</Button>
+        </p>
+      )}
       <Body view={view} onRetry={() => void q.refetch()} busy={q.isFetching} />
     </Frame>
   );
@@ -179,7 +185,8 @@ function ChangeBudget({ view, money, canEdit }: { view: OwnOfferBudgetView; mone
   const saved = view.ownOfferBudget;
   const mismatch = saved !== null && saved.currency !== code;
   // which choice the store is on now
-  const current: "own" | "suggested" = !mismatch && saved && (saved.always === true || card.source === "own") ? "own" : "suggested";
+  // ★with no source from the api the suggestion is never preselected: saving it would delete the merchant's own amount
+  const current: "own" | "suggested" | null = !mismatch && saved && (saved.always === true || card.source === "own" || card.source === null) ? "own" : card.source === null ? null : "suggested";
   const savedText = saved && !mismatch && decimals !== null ? toInput(saved.amountMinor, decimals) : "";
   const [choice, setChoice] = useState(current);
   const [text, setText] = useState(savedText);
@@ -196,7 +203,7 @@ function ChangeBudget({ view, money, canEdit }: { view: OwnOfferBudgetView; mone
 
   const onSave = () => {
     if (choice === "suggested") { setBad(false); save.mutate(null); return; }
-    if (decimals === null) return;
+    if (choice === null || decimals === null) return;
     const v = parseBudgetInput(text, decimals);
     if (typeof v !== "number") { setBad(true); return; }
     setBad(false);
@@ -206,10 +213,11 @@ function ChangeBudget({ view, money, canEdit }: { view: OwnOfferBudgetView; mone
   const suggestedLine = card.marginMinor === null || card.pct === null ? "Your margin for the last 30 days can't be worked out." : `${card.pct}% of the ${money(card.marginMinor)} margin you made in the last 30 days. It moves with your sales.`;
   const option = "flex cursor-pointer items-start gap-2.5 rounded-md border p-3 has-checked:border-foreground";
   return (
+    <>
+    {mismatch && <p role="status" className="text-sm text-warning-on-tint">{`Your own offer budget is in ${saved!.currency}, but your store sells in ${code}. Set it again in ${code}.`}</p>}
     <details className="rounded-lg border px-3 py-2 text-sm">
       <summary className="font-semibold">Change the budget</summary>
       <div className="mt-2 flex flex-col gap-2.5">
-        {mismatch && <p className="text-muted-foreground">{`Your own offer budget is in ${saved!.currency}, but your store sells in ${code}. Set it again in ${code}.`}</p>}
         <fieldset className="flex flex-col gap-2" disabled={!canEdit || save.isPending}>
           <legend className="sr-only">Offer budget</legend>
           <label className={option}>
@@ -223,7 +231,7 @@ function ChangeBudget({ view, money, canEdit }: { view: OwnOfferBudgetView; mone
             <input type="radio" name="offer-budget-choice" className="mt-1 accent-foreground" checked={choice === "own"} onChange={() => { setChoice("own"); clear(); }} />
             <span>
               <b>My own amount</b>
-              <span className="block text-muted-foreground">Any amount, and it stays until you change it. It can&apos;t be less than what is already given or kept.</span>
+              <span className="block text-muted-foreground">Any amount, and it stays until you change it. It can&apos;t be less than {typeof card.minimumOwnMinor === "number" ? `the ${money(card.minimumOwnMinor)}` : "what is"} already given or kept.</span>
             </span>
           </label>
         </fieldset>
@@ -235,7 +243,7 @@ function ChangeBudget({ view, money, canEdit }: { view: OwnOfferBudgetView; mone
         )}
         {canEdit ? (
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" disabled={save.isPending} onClick={onSave}>Save budget</Button>
+            <Button type="button" disabled={save.isPending || choice === null} onClick={onSave}>Save budget</Button>
             <span className="text-micro text-muted-foreground">Free. Only an owner or admin can change it.</span>
           </div>
         ) : (
@@ -245,5 +253,6 @@ function ChangeBudget({ view, money, canEdit }: { view: OwnOfferBudgetView; mone
         {save.isError && <p role="alert" className="text-destructive-on-tint">{saveFailure(save.error)}</p>}
       </div>
     </details>
+    </>
   );
 }

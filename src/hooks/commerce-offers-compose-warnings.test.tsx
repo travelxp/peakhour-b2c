@@ -19,7 +19,7 @@ const { useComposeTurn, useComposeRefine, useComposeRequote, useComposeApprove, 
 
 type All = { turn: ReturnType<typeof useComposeTurn>; refine: ReturnType<typeof useComposeRefine>; requote: ReturnType<typeof useComposeRequote>; approve: ReturnType<typeof useComposeApprove>; limit: ReturnType<typeof useChangeOfferLimit> };
 
-async function hooks(): Promise<All> {
+async function hooks(client = new QueryClient()): Promise<All> {
   const probe: { all?: All } = {};
   function Probe() {
     const all: All = { turn: useComposeTurn(), refine: useComposeRefine(), requote: useComposeRequote(), approve: useComposeApprove(), limit: useChangeOfferLimit() };
@@ -27,7 +27,7 @@ async function hooks(): Promise<All> {
     return null;
   }
   const root = createRoot(document.createElement("div"));
-  await act(async () => { root.render(<QueryClientProvider client={new QueryClient()}><Probe /></QueryClientProvider>); });
+  await act(async () => { root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>); });
   return probe.all!;
 }
 
@@ -54,5 +54,17 @@ describe("the composer's request bodies", () => {
     expect(calls[0]![1]).toEqual({ sessionId: "s1", seenConflictIds: ["d1"] });
     expect(calls[1]![1]).toEqual({ sessionId: "s1", seenConflictIds: [], approveLowMargin: true, raiseBudgetToMinor: 900 });
     expect(calls[2]).toEqual(["/v1/commerce/offers/c1/limit", { spendLimitMinor: 400 }]);
+  });
+});
+
+describe("a saved limit", () => {
+  it("is on the card at once, from the api's answer, even if the re-read never lands", async () => {
+    const client = new QueryClient();
+    const key = ["commerce-own-offer-budget", "o1", "m1", "b1"];
+    client.setQueryData(key, { budget: { freeMinor: 100, offers: [{ campaignId: "c1", limitMinor: 900, givenMinor: 5 }] } });
+    const x = await hooks(client);
+    h.post.mockResolvedValueOnce({ spendLimitMinor: 400, givenMinor: 7, budgetFreeMinor: 600 });
+    await act(async () => { await x.limit.mutateAsync({ campaignId: "c1", spendLimitMinor: 400 }); });
+    expect(client.getQueryData(key)).toEqual({ budget: { freeMinor: 600, offers: [{ campaignId: "c1", limitMinor: 400, givenMinor: 7 }] } });
   });
 });

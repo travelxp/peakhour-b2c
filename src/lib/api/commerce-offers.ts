@@ -20,6 +20,7 @@ export const offerPaths = {
   composeBlockers: `${COMMERCE}/offers/compose/blockers`,
   composeIdeas: `${COMMERCE}/offers/compose/ideas`,
   compose: `${COMMERCE}/offers/compose`,
+  composeGroups: `${COMMERCE}/offers/compose/groups`,
   composeRefine: `${COMMERCE}/offers/compose/refine`,
   composeApprove: `${COMMERCE}/offers/compose/approve`,
   composeRequote: `${COMMERCE}/offers/compose/requote`,

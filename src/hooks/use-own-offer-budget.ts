@@ -33,6 +33,8 @@ export interface OfferBudgetCardData {
   pct: number | null;
   offers: OfferBudgetShare[];
   unreadable: "read_failed" | "no_currency" | null;
+  /** E3: already given plus kept, the least an own amount can be. Null = unreadable; absent on an older api. */
+  minimumOwnMinor?: number | null;
 }
 
 /**

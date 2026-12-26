@@ -6,6 +6,12 @@ import { ApiError } from "@/lib/api";
  */
 
 export interface ComposePreviewProduct {
+  /** E3: the cost of the unit `keepMinor` is said about; null or absent when not wholly known. */
+  costMinor?: number | null;
+  /** E3: kept on ONE unit at the offer price; negative = a loss. Null = not known (never 0); absent on an older api. Never derived from price minus cost. */
+  keepMinor?: number | null;
+  /** E3: present when `keepMinor` and the margin belong to another option than the one whose price the row shows. */
+  keepOption?: { title: string | null; priceMinor: number; finalPriceMinor: number } | null;
   id: string;
   title: string;
   priceMinor: number;
@@ -67,6 +73,8 @@ export interface ComposeSpend {
 }
 /** One product that needs approving. `marginPct: null` = cost missing; `keepMinor < 0` = a loss; else under `floorPct`. `costMissing` with a figure: the figure is the worst over the costs that are known. */
 export interface MarginWarningProduct {
+  /** E3: the cost of the unit `keepMinor` is said about; null or absent when not wholly known. */
+  costMinor?: number | null;
   productId: string;
   title: string;
   marginPct: number | null;
@@ -92,6 +100,8 @@ export interface OverBudget {
 
 export interface ComposePreview {
   type: "offer_preview";
+  /** E3: true = no payment or channel fee is in any profit figure, so it is said. Absent on an older api: not said. */
+  beforePaymentFees?: boolean;
   spend?: ComposeSpend;
   marginWarning?: MarginWarning;
   sessionId: string;
@@ -113,6 +123,15 @@ export interface ComposePreview {
   limits?: { deepestDiscountPct: number; lowestMarginPct: number };
   price: ComposePrice;
   shopifyConflicts?: ComposeConflicts;
+}
+/** E3: a product group chip (GET offers/compose/groups). `id` is opaque: sent back unchanged. */
+export interface ComposeGroup {
+  id: string;
+  kind: "product_type" | "collection";
+  label: string;
+  productCount: number;
+  /** More products than one offer takes (the response's `maxProducts`): shown, not selectable. */
+  tooLarge?: boolean;
 }
 export interface ComposeRefine {
   depth: { current: number; cap: number; options: number[] };
