@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   requote: { mutate: vi.fn(), isPending: false },
   budget: { data: undefined as unknown, isError: false, isFetching: false, refetch: vi.fn() },
   curBiz: () => "b1",
+  active: { data: { ids: ["111", "222"], complete: true } as unknown, isError: false, isFetching: false, refetch: vi.fn() },
   groups: { data: undefined as unknown, isError: false, error: null as unknown, isFetching: false, refetch: vi.fn() },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -28,6 +29,7 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id:
 vi.mock("next/link", () => ({ default: (p: { href: string; children: unknown; className?: string }) => <a href={p.href} className={p.className}>{p.children as never}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn() } }));
 
+vi.mock("@/hooks/use-commerce-catalog", () => ({ useActiveProductIds: () => h.active }));
 vi.mock("@/components/growth-campaign/setting-editors/products-editor", () => ({ ProductPicker: (p: { max?: number; onChange: (v: string[]) => void }) => <button type="button" onClick={() => p.onChange(["111", "222"])}>pick two of {p.max}</button> }));
 
 const { OfferComposer } = await import("./offers-composer");
@@ -355,6 +357,7 @@ describe("product group chips", () => {
     await setValue(container.querySelector("textarea")!, "10% off tea");
     await click(btn("Show me the offer")!);
     expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ text: "10% off tea" });
+    h.turn.mutateAsync = vi.fn(async () => ({ kind: "choose", sessionId: "s2", message: "Which?", choose: [] }));
     // which products: the chips are still there, and a press sends them as a new offer
     await click(btn("Gift hampers")!);
     await click(btn("Show me the offer")!);
@@ -365,6 +368,7 @@ describe("product group chips", () => {
   it("with an offer open, another chip starts a new offer at the discount and length shown", async () => {
     withGroups();
     await open(answer());
+    h.turn.mutateAsync = vi.fn(async () => ({ ...answer(preview({ sessionId: "s2" })), sessionId: "s2" }));
     await click(btn("Wedding hampers")!);
     expect(h.abandon.mutate).toHaveBeenCalledWith({ sessionId: "s1" });
     expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ group: "g-2", depthPercent: 10, durationHours: 120 });
@@ -484,7 +488,11 @@ describe("review of the Shopify screens, where it applies here", () => {
     await open(answer());
     h.turn.mutateAsync = vi.fn(async () => { throw new ApiError("INTERNAL", "We could not do that.", 500); });
     await click(btn("Wedding hampers")!);
-    await click(btn("Show me the offer")!);
+    // the offer on screen stays as it was, with the chips unchanged; the same chip sends the same thing again
+    expect(approveBtn()).toBeDefined();
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+    expect(btn("Wedding hampers")!.getAttribute("aria-pressed")).toBe("false");
+    await click(btn("Wedding hampers")!);
     expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ group: "g-2", depthPercent: 10, durationHours: 120 });
     expect(h.turn.mutateAsync).toHaveBeenCalledTimes(2);
   });
@@ -608,5 +616,221 @@ describe("review round 1", () => {
     await click(btn("pick two of 20")!);
     await click(btn("Add to this offer")!);
     expect(h.refine.mutate).toHaveBeenLastCalledWith({ sessionId: "s1", addProductIds: ["111", "222"] }, expect.anything());
+  });
+});
+
+describe("review round 2", () => {
+  const withGroups2 = () => { h.groups = { ...h.groups, data: { maxProducts: 20, groups: [{ id: "g-1", kind: "collection", label: "Gift hampers", productCount: 4 }, { id: "g-2", kind: "collection", label: "Wedding hampers", productCount: 3 }] } }; };
+  const start = () => act(() => root.render(<OfferComposer />));
+  const box = () => container.querySelector("textarea")!;
+  const own = () => container.querySelector("#offer-own-depth") as HTMLInputElement;
+  const pressed = (label: string) => btn(label)!.getAttribute("aria-pressed");
+  const second = (over: Record<string, unknown> = {}) => ({ kind: "preview", sessionId: "s2", preview: preview({ sessionId: "s2", title: "Second offer", ...over }), refine });
+  const DAY = 86_400_000;
+  const later = (from: string, days: number, hours = days * 24) => ({ window: { startsAt: from, endsAt: new Date(Date.parse(from) + hours * 3_600_000).toISOString(), durationHours: hours, read: null } });
+  // midnight in the store's zone (Asia/Kolkata) on 2027-01-05
+  const JAN5 = "2027-01-04T18:30:00.000Z";
+  const overBudget = { kind: "refused", sessionId: "s1", code: "over_budget", message: "That needs a bigger budget.", retryable: false, storeCurrency: "INR", budget: { canRaise: true, freeMinor: 100000, oneOrderMinor: 300000, totalMinor: 200000, raiseToOneMinor: 600000, raiseToThreeMinor: 900000 } };
+  const belowFloor2 = { kind: "refused", sessionId: "s1", code: "below_floor", message: "Too deep.", retryable: false };
+
+  it("1: a start of now, on a page opened ten minutes earlier, starts when you approve", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-27T10:00:00Z"));
+    try {
+      await start();
+      clock.mockReturnValue(Date.parse("2026-12-27T10:10:00Z"));
+      h.turn.mutateAsync = vi.fn(async () => answer(preview(later("2026-12-27T10:10:00.000Z", 5))));
+      await setValue(box(), "10% off");
+      await click(btn("Show me the offer")!);
+      expect(text()).toContain("starts when you approve");
+      expect(text()).not.toContain("Starts on");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("2: a refused fresh price keeps the last preview's choices and group", async () => {
+    withGroups2();
+    await start();
+    h.turn.mutateAsync = vi.fn(async () => answer(preview({ depthPercent: 20, price: { peaks: 25, free: false, token: "tok", expiresAt: Date.now() - 1000 } })));
+    await click(btn("Wedding hampers")!);
+    await click(btn("Show me the offer")!);
+    h.requote.mutate = vi.fn((_i: unknown, o: { onSuccess: (x: unknown) => void }) => o.onSuccess(belowFloor2));
+    await click(btn("Get a fresh price")!);
+    expect(text()).toContain("Too deep.");
+    expect(pressed("Wedding hampers")).toBe("true");
+    expect(pressed("Gift hampers")).toBe("false");
+    expect(pressed("20%")).toBe("true");
+    expect(pressed("5 days")).toBe("true");
+  });
+
+  it("3: a cleared own discount falls back to the chip, an invalid one blocks, and a chip clears the box", async () => {
+    withGroups2();
+    await start();
+    h.turn.mutateAsync = vi.fn(async () => answer());
+    await click(btn("20%")!);
+    await setValue(own(), "15");
+    await setValue(own(), "1");
+    await setValue(own(), "");
+    await setValue(own(), "150");
+    expect(btn("Show me the offer")!.disabled).toBe(true);
+    expect(text()).toContain("Enter a whole number from 1 to 99.");
+    await click(btn("10%")!);
+    expect(own().value).toBe("");
+    expect(btn("Show me the offer")!.disabled).toBe(false);
+    await click(btn("20%")!);
+    await setValue(own(), "15");
+    await setValue(own(), "");
+    await click(btn("Show me the offer")!);
+    expect(h.turn.mutateAsync).toHaveBeenCalledWith({ group: "g-1", depthPercent: 20, durationHours: 120 });
+  });
+
+  it("4: another length keeps the picked start date, counted in calendar days", async () => {
+    await open(answer(preview(later(JAN5, 5))));
+    await click(btn("7 days")!);
+    expect(h.refine.mutate.mock.calls[0]![0]).toEqual({ sessionId: "s1", windowWords: "2027-01-05 to 2027-01-11" });
+  });
+
+  it("4: with no picked date a length is sent as a length", async () => {
+    await open(answer());
+    await click(btn("7 days")!);
+    expect(h.refine.mutate.mock.calls[0]![0]).toEqual({ sessionId: "s1", durationHours: 168 });
+  });
+
+  it("4: another group says the picked date was removed", async () => {
+    withGroups2();
+    await open(answer(preview(later(JAN5, 5))));
+    h.turn.mutateAsync = vi.fn(async () => second());
+    await click(btn("Wedding hampers")!);
+    expect(container.querySelector("[data-slot=composer-date-removed]")!.textContent).toContain("The start date you picked was removed.");
+  });
+
+  it("five days across a clock change are still 5 days, counted from the later start", async () => {
+    await open(answer(preview(later(JAN5, 5, 119))));
+    expect(pressed("5 days")).toBe("true");
+    expect(text()).toContain("or 5 days after it starts");
+    expect(text()).not.toContain("119");
+  });
+
+  it("5: a refused add keeps the picks and the picker, a successful one closes it", async () => {
+    await open({ ...answer(), refine: { ...refine, addProducts: { max: 20 } } });
+    await click(btn("Choose other products")!);
+    await act(async () => {});
+    await click(btn("pick two of 20")!);
+    h.refine.mutate = vi.fn((_i: unknown, o: { onError: (x: unknown) => void }) => o.onError(new ApiError("PRODUCTS_NOT_FOUND", "1 could not be added.", 422)));
+    await click(btn("Add to this offer")!);
+    expect(btn("Add to this offer")!.disabled).toBe(false);
+    refineAnswers({ ...answer(), refine: { ...refine, addProducts: { max: 20 } } });
+    await click(btn("Add to this offer")!);
+    expect(btn("Add to this offer")).toBeUndefined();
+  });
+
+  it("6: a typed sentence can still be sent after a group chip", async () => {
+    withGroups2();
+    await open(answer());
+    await setValue(box(), "buy one get one on tea");
+    h.turn.mutateAsync = vi.fn(async () => second());
+    await click(btn("Wedding hampers")!);
+    await click(btn("Show me the offer")!);
+    expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ text: "buy one get one on tea" });
+  });
+
+  it("6: nor is it marked sent when the group fails", async () => {
+    withGroups2();
+    await open(answer());
+    await setValue(box(), "buy one get one on tea");
+    h.turn.mutateAsync = vi.fn(async () => { throw new ApiError("INTERNAL", "No.", 500); });
+    await click(btn("Wedding hampers")!);
+    await click(btn("Show me the offer")!);
+    expect(h.turn.mutateAsync).toHaveBeenLastCalledWith({ text: "buy one get one on tea" });
+  });
+
+  it("7: a refused over-budget change is not carried past a later refusal", async () => {
+    await open(answer());
+    refineAnswers(overBudget);
+    await click(btn("50%")!);
+    refineAnswers(belowFloor2);
+    await click(btn("14 days")!);
+    refineAnswers(answer());
+    await click(btn("7 days")!);
+    expect(h.refine.mutate.mock.calls[0]![0]).toEqual({ sessionId: "s1", durationHours: 168 });
+  });
+
+  it("7: nor past a definite error", async () => {
+    await open(answer());
+    refineAnswers(overBudget);
+    await click(btn("50%")!);
+    h.refine.mutate = vi.fn((_i: unknown, o: { onError: (x: unknown) => void }) => o.onError(new ApiError("BAD_WINDOW", "No.", 400)));
+    await click(btn("14 days")!);
+    refineAnswers(answer());
+    await click(btn("7 days")!);
+    expect(h.refine.mutate.mock.calls[0]![0]).toEqual({ sessionId: "s1", durationHours: 168 });
+  });
+
+  const closedAs = async (details: Record<string, unknown>) => {
+    // no preview was ever on screen: refused at once, then found closed on the raise
+    await open(overBudget);
+    h.refine.mutate = vi.fn((_i: unknown, o: { onError: (x: unknown) => void }) => o.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, details)));
+    await click(btn("Raise to")!);
+  };
+
+  it("8: a repair offers the finish step", async () => {
+    await closedAs({ status: "composed", repairable: true });
+    approveAnswers({ approved: true });
+    await click(btn("Finish this offer")!);
+    expect(h.approve.mutate.mock.calls[0]![0]).toMatchObject({ sessionId: "s1", quoteToken: null });
+  });
+
+  it("8: a terminal one says it can't be finished", async () => {
+    await closedAs({ status: "composed", repairable: false });
+    expect(text()).toContain("This offer can't be finished.");
+    expect(text()).not.toContain("already approved and saved");
+    expect(btn("Finish this offer")).toBeUndefined();
+  });
+
+  it("9: the open offer stays until the new one arrives, then is closed", async () => {
+    withGroups2();
+    await open(answer());
+    let arrive!: (a: unknown) => void;
+    h.turn.mutateAsync = vi.fn(() => new Promise((r) => { arrive = r; }));
+    await click(btn("Wedding hampers")!);
+    expect(container.querySelector("[data-slot=composer-preview]")).not.toBeNull();
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+    await act(async () => arrive(second()));
+    expect(text()).toContain("Second offer");
+    expect(h.abandon.mutate).toHaveBeenCalledWith({ sessionId: "s1" });
+    expect(h.abandon.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("9: a group that is refused or fails leaves the open offer", async () => {
+    withGroups2();
+    await open(answer());
+    h.turn.mutateAsync = vi.fn(async () => ({ ...belowFloor2, sessionId: "s2" }));
+    await click(btn("Wedding hampers")!);
+    expect(text()).toContain("Too deep.");
+    expect(approveBtn()).toBeDefined();
+    expect(h.abandon.mutate).toHaveBeenCalledWith({ sessionId: "s2" });
+    expect(h.abandon.mutate).not.toHaveBeenCalledWith({ sessionId: "s1" });
+  });
+
+  it("9: a group that needs a bigger budget holds the old offer, which can be kept", async () => {
+    withGroups2();
+    await open(answer());
+    h.turn.mutateAsync = vi.fn(async () => ({ ...overBudget, sessionId: "s2" }));
+    await click(btn("Wedding hampers")!);
+    expect(h.abandon.mutate).not.toHaveBeenCalled();
+    await click(btn("Keep the offer as it was")!);
+    expect(h.abandon.mutate).toHaveBeenCalledWith({ sessionId: "s2" });
+    expect(approveBtn()).toBeDefined();
+  });
+
+  it("9: leaving while the old offer is held closes both", async () => {
+    withGroups2();
+    await open(answer());
+    h.turn.mutateAsync = vi.fn(async () => ({ ...overBudget, sessionId: "s2" }));
+    await click(btn("Wedding hampers")!);
+    act(() => root.unmount());
+    expect(h.abandon.mutate).toHaveBeenCalledWith({ sessionId: "s1" });
+    expect(h.abandon.mutate).toHaveBeenCalledWith({ sessionId: "s2" });
+    root = createRoot(container);
   });
 });

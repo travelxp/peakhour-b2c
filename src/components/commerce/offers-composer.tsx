@@ -84,8 +84,6 @@ function withRefused(refused: Omit<ComposeRefineInput, "sessionId">, next: Omit<
   const restored = [...(refused.restoreProductIds ?? []), ...(next.restoreProductIds ?? [])].filter((id) => !next.excludeProductIds?.includes(id));
   delete out.excludeProductIds;
   delete out.restoreProductIds;
-  const added = [...new Set([...(refused.addProductIds ?? []), ...(next.addProductIds ?? [])])];
-  if (added.length > 0) out.addProductIds = added;
   return { ...out, ...(excluded.length > 0 ? { excludeProductIds: excluded } : {}), ...(restored.length > 0 ? { restoreProductIds: restored } : {}) };
 }
 
@@ -124,6 +122,24 @@ export function OfferComposer({ initialText = "" }: { initialText?: string } = {
   return <ComposerBody key={`${business?._id ?? "none"}:${store.merchantId ?? "none"}`} business={business?._id ?? null} initialText={cleanSay(initialText)} />;
 }
 
+// a start further off than this, when its preview arrived, is one the merchant picked
+const LATER_MS = 5 * 60_000;
+const DAY_MS = 86_400_000;
+// read when an answer arrives (never in render)
+const arrivalTime = () => Date.now();
+/** The calendar day of an instant in the store's zone, as the api reads dates ("2027-01-05"); null without a zone. */
+function localDay(iso: string, zone: string | null): string | null {
+  if (!zone) return null;
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+  } catch {
+    return null;
+  }
+}
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+// rounded: five calendar days across a clock change are 119 or 121 hours
+const daysBetween = (from: string, to: string | null) => (to ? Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) : 0);
+
 function ComposerBody({ business, initialText }: { business: string | null; initialText: string }) {
   // the business the page is on now, read from the auth cache when asked (the layout may have unmounted this card on a loading screen, so no effect of a parent can be relied on)
   const currentBusiness = useCurrentBusinessId();
@@ -146,8 +162,17 @@ function ComposerBody({ business, initialText }: { business: string | null; init
   const [raised, setRaised] = useState<{ sid: string; minor: number } | null>(null);
   // the change the api refused as over budget: a raise sends it again, or the raised budget would be shown against the old choices
   const [refusedEdit, setRefusedEdit] = useState<Omit<ComposeRefineInput, "sessionId"> | null>(null);
-  // the last refine card and length, so the choices stay on screen when a change is refused
-  const [picks, setPicks] = useState<{ sid: string; refine: ComposeRefine; hours: number } | null>(null);
+  // ★THE LAST PREVIEW THE MERCHANT SAW, and when it arrived: its choices stay on screen through any refusal, and "a later start" is judged from its arrival, not from when the page opened
+  const [seen, setSeen] = useState<{ a: Extract<ComposeAnswer, { kind: "preview" }>; at: number } | null>(null);
+  // the products being picked to add: kept, with the picker open, until the change succeeds
+  const [adding, setAdding] = useState<{ open: boolean; ids: string[] }>({ open: false, ids: [] });
+  // a new group could not carry the picked start date over: said until a date is on the offer again
+  const [dateNote, setDateNote] = useState(false);
+  // the offer a group press is replacing, held (not abandoned) until the new offer arrives
+  const [previous, setPrevious] = useState<{ a: Extract<ComposeAnswer, { kind: "preview" }>; raised: { sid: string; minor: number } | null; fromGroup: string | null } | null>(null);
+  const previousRef = useRef<string | null>(null);
+  // the session everything above belongs to (openId is emptied by a save, this is not)
+  const offerRef = useRef<string | null>(null);
   const [started, setStarted] = useState<StartedOffer | null>(null);
   // ★THE LAST PREVIEW THE api HOLDS for the open session: every preview answer replaces it, a refused change or price leaves it (the api saves nothing then), and anything that may have moved the session without showing us drops it
   const [lastPreview, setLastPreview] = useState<Extract<ComposeAnswer, { kind: "preview" }> | null>(null);
@@ -182,7 +207,36 @@ function ComposerBody({ business, initialText }: { business: string | null; init
     openId.current = null;
     setSessionSaved(true);
   };
+  const dropPrevious = (except?: string) => {
+    if (previousRef.current && previousRef.current !== except) abandon.mutate({ sessionId: previousRef.current });
+    previousRef.current = null;
+    setPrevious(null);
+  };
+  // ★THE ONE PLACE state that belongs to one offer is cleared: another session, or none. Add new per-offer state HERE.
+  const forgetOffer = () => {
+    setRaised(null);
+    setRefusedEdit(null);
+    setSeen(null);
+    setAdding({ open: false, ids: [] });
+    setDateNote(false);
+    setUnsure(null);
+    setLastPreview(null);
+    setClosed({ sid: "", n: 0, rec: null, mode: "row" });
+  };
   const open = (a: ComposeAnswer | null) => {
+    if (!a || offerRef.current !== a.sessionId) forgetOffer();
+    offerRef.current = a ? a.sessionId : null;
+    if (!a) {
+      setFromGroup(null);
+      setPicking(false);
+      setChosen({ group: null, depth: 10, hours: 120 });
+      setStartOwn("");
+      setError(null);
+    }
+    if (!a || a.kind === "preview") dropPrevious(a?.sessionId);
+    // ★every refusal replaces the refused change (the caller that knows it sets it again): an older one must never ride on a later change
+    setRefusedEdit(null);
+
     // a refine or a fresh price on the same session keeps the "possibly saved" mark; another session starts clean
     if (!a || openId.current !== a.sessionId) {
       maybeSavedRef.current = false;
@@ -193,10 +247,12 @@ function ComposerBody({ business, initialText }: { business: string | null; init
     setCardPending(false);
     setSessionSaved(false);
     setAnswer(a);
-    if (!a) setLastPreview(null);
-    if (!a || a.kind === "preview") {
+    if (a?.kind === "preview") {
+      const at = arrivalTime();
       setUnsure(null);
-      if (a) setLastPreview(a);
+      setLastPreview(a);
+      setSeen({ a, at });
+      if (a.preview.window.startsAt && Date.parse(a.preview.window.startsAt) > at + LATER_MS) setDateNote(false);
     }
   };
   const sessionClosedFor = (sid: string, e: unknown): boolean => {
@@ -217,6 +273,8 @@ function ComposerBody({ business, initialText }: { business: string | null; init
     // composed + recommendationId: the row exists (read or poll it). composed + repairable: no row, Approve finishes it at the confirmed price. composed + repairable:false: no row and it cannot be finished (terminal). Composed with neither: the row could not be read, so it is saved but unknown. No status at all (an older api): a lost press decided it, as a row.
     const rec = st === "composed" && typeof d?.recommendationId === "string" ? d.recommendationId : null;
     const mode = st === "composed" && !rec ? (d?.repairable === true ? "repair" : d?.repairable === false ? "terminal" : "unknown") : "row";
+    // finishing needs the preview's card (its tick, price and clashes): bring the last one back if a refusal replaced it
+    if (mode === "repair" && answer && answer.kind !== "preview" && seen?.a.sessionId === sid) setAnswer(seen.a);
     setClosed((c) => ({ sid, n: c.n + 1, rec, mode }));
     setError(null);
     return true;
@@ -226,14 +284,16 @@ function ComposerBody({ business, initialText }: { business: string | null; init
     const path = abandonPath;
     // leaving the page: the browser is asked to finish the close even as the tab goes (keepalive)
     const onHide = () => {
-      if (openId.current && !holdsSession() && currentBusiness() === business && scopeEpoch() === mountEpoch) void whileKeepalive(() => api.post(path, { sessionId: openId.current })).catch(() => undefined);
+      if (currentBusiness() !== business || scopeEpoch() !== mountEpoch) return;
+      for (const sessionId of [holdsSession() ? null : openId.current, previousRef.current]) if (sessionId) void whileKeepalive(() => api.post(path, { sessionId })).catch(() => undefined);
     };
     window.addEventListener("pagehide", onHide);
     return () => {
       window.removeEventListener("pagehide", onHide);
       mounted.current = false;
       // after a business switch the close would go to the other business: left to the stale sweep
-      if (openId.current && !holdsSession() && currentBusiness() === business && scopeEpoch() === mountEpoch) abandonRef.current({ sessionId: openId.current });
+      if (currentBusiness() !== business || scopeEpoch() !== mountEpoch) return;
+      for (const sessionId of [holdsSession() ? null : openId.current, previousRef.current]) if (sessionId) abandonRef.current({ sessionId });
     };
   }, [abandonPath, business, currentBusiness, mountEpoch]);
 
@@ -248,15 +308,21 @@ function ComposerBody({ business, initialText }: { business: string | null; init
   // the chip the open offer came from, and whether the last thing touched was the chips (then they are sent, not the sentence)
   const [fromGroup, setFromGroup] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  // "or type your own", before there is an offer: it overrides the chip only while it is a whole number from 1 to 99
+  const [startOwn, setStartOwn] = useState("");
+  const ownTyped = startOwn.trim();
+  const ownValid = /^\d{1,2}$/.test(ownTyped) && Number(ownTyped) >= 1;
+  const startDepth = ownValid ? Number(ownTyped) : chosen.depth;
   const pickable = groupList.filter((g) => !g.tooLarge);
   const selectedGroup = pickable.find((g) => g.id === chosen.group)?.id ?? pickable[0]?.id ?? null;
-  const dayOf = useOfferDate(useOffers().data?.timezone ?? null);
-  const [openedAt] = useState(() => Date.now());
-  const run = (input: { sessionId?: string; text?: string; pick?: string; group?: string; depthPercent?: number; durationHours?: number }) => {
+  const offersZone = useOffers().data?.timezone ?? null;
+  const dayOf = useOfferDate(offersZone);
+  const run = (input: { sessionId?: string; text?: string; pick?: string; group?: string; depthPercent?: number; durationHours?: number }, arrive?: (a: ComposeAnswer) => void) => {
     setError(null);
     setStarted(null);
     setRefusedEdit(null);
     const sid = input.sessionId;
+    const from = offerRef.current;
     // a follow-up turn can change the session even when it shows no preview
     if (sid !== undefined) setLastPreview(null);
     turn.mutateAsync(input).then(
@@ -269,7 +335,13 @@ function ComposerBody({ business, initialText }: { business: string | null; init
         }
         // the session it was for was closed meanwhile: its answer is dropped
         if (sid !== undefined && openId.current !== sid) return;
-        open(a);
+        // the offer a group was to replace has been closed or left meanwhile
+        if (input.group !== undefined && offerRef.current !== from) {
+          if (a.sessionId) abandon.mutate({ sessionId: a.sessionId });
+          return;
+        }
+        if (arrive) arrive(a);
+        else open(a);
         if (a.kind === "ask") setText("");
       },
       (e) => {
@@ -308,25 +380,50 @@ function ComposerBody({ business, initialText }: { business: string | null; init
     }
     run({ text: text.trim() });
   };
-  // a group chip is a new offer of its own: the one still open is closed first, as a new sentence does
+  // ★A GROUP CHIP IS A NEW OFFER, AND THE OPEN ONE STAYS UNTIL IT ARRIVES: a refused or failed press must not destroy what the merchant has
   const composeGroup = (group: string, depth: number, hours: number) => {
     if (sessionSaved) return;
-    fedTexts.current = new Set();
-    if (answer) {
-      if (!holdsSession()) abandon.mutate({ sessionId: answer.sessionId });
-      open(null);
-    }
     setChosen({ group, depth, hours });
-    setFromGroup(group);
+    setStartOwn("");
     setPicking(true);
-    setPicks(null);
-    setSent(text.trim());
-    run({ group, depthPercent: depth, durationHours: hours });
+    const old = answer;
+    const held = holdsSession();
+    const dated = startDay !== null;
+    const oldOffer = old?.kind === "preview" ? { a: old, raised, fromGroup } : null;
+    if (!old) setFromGroup(group);
+    run({ group, depthPercent: depth, durationHours: hours }, (a) => {
+      // refused with nothing to raise: the offer on screen stays, with the api's words
+      if (oldOffer && a.kind === "refused" && !a.budget) {
+        setError(a.message);
+        if (a.sessionId) abandon.mutate({ sessionId: a.sessionId });
+        return;
+      }
+      fedTexts.current = new Set();
+      const hold = a.kind !== "preview" && !held ? oldOffer : null;
+      if (old && !held && !hold && old.sessionId !== a.sessionId) abandon.mutate({ sessionId: old.sessionId });
+      open(a);
+      // the sentence's offer is gone (or it was never sent): what is in the box can be sent
+      setSent("");
+      setFromGroup(group);
+      setChosen({ group, depth, hours });
+      if (hold) {
+        previousRef.current = hold.a.sessionId;
+        setPrevious(hold);
+      }
+      setDateNote(dated);
+    });
+  };
+  const keepPrevious = () => {
+    if (!previous || !answer) return;
+    abandon.mutate({ sessionId: answer.sessionId });
+    previousRef.current = null;
+    setPrevious(null);
+    setError(null);
+    open(previous.a);
+    setRaised(previous.raised);
+    setFromGroup(previous.fromGroup);
   };
   const reset = () => {
-    setFromGroup(null);
-    setPicking(false);
-    setChosen({ group: null, depth: 10, hours: 120 });
     if (answer && !holdsSession()) abandon.mutate({ sessionId: answer.sessionId });
     open(null);
     setText("");
@@ -334,21 +431,29 @@ function ComposerBody({ business, initialText }: { business: string | null; init
     setStarted(null);
   };
   const raiseFor = (sid: string): number | undefined => (raised?.sid === sid ? raised.minor : undefined);
-  const doRefine = (input: Omit<ComposeRefineInput, "sessionId">, raiseTo?: number) => {
+  const doRefine = (change: Omit<ComposeRefineInput, "sessionId">, raiseTo?: number) => {
     if (!answer) return;
     setError(null);
+    let input = change;
+    // ★A LENGTH ALONE WOULD START THE OFFER TODAY: with a start date picked, the change is sent as dates that keep it, counted in calendar days
+    if (input.durationHours !== undefined && startDay !== null) {
+      if (startDay === "") {
+        setError("We couldn't read your store's time zone, so the start date can't be kept. Use pick a date instead.");
+        return;
+      }
+      input = { windowWords: `${startDay} to ${addDays(startDay, Math.max(1, Math.round(input.durationHours / 24)) - 1)}` };
+    }
     const sid = answer.sessionId;
     const raise = raiseTo ?? raiseFor(sid);
     const edit = answer.kind === "refused" && refusedEdit ? withRefused(refusedEdit, input) : input;
-    if (answer.kind === "preview") setPicks({ sid, refine: answer.refine, hours: answer.preview.window.durationHours });
     refine.mutate({ sessionId: sid, ...edit, ...(raise !== undefined ? { raiseBudgetToMinor: raise } : {}) }, {
       onSuccess: (a) => {
         if (openId.current !== sid) return;
+        open(a);
         if (a.kind === "preview") {
           if (raiseTo !== undefined) setRaised({ sid, minor: raiseTo });
-          setRefusedEdit(null);
+          if (edit.addProductIds !== undefined) setAdding({ open: false, ids: [] });
         } else if (a.kind === "refused" && a.budget) setRefusedEdit(edit);
-        open(a);
       },
       onError: (e) => {
         if (sessionClosedFor(sid, e)) return;
@@ -356,6 +461,9 @@ function ComposerBody({ business, initialText }: { business: string | null; init
         if (mayHaveSaved(e)) {
           setUnsure(sid);
           setLastPreview(null);
+        } else if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+          // a definite no: the change it was made of is finished with
+          setRefusedEdit(null);
         }
       },
     });
@@ -363,10 +471,18 @@ function ComposerBody({ business, initialText }: { business: string | null; init
 
   const over = answer?.kind === "refused" ? answer.budget : undefined;
   // ★a refused (or unread) change on an open offer keeps that offer's choices: the start picks would show another group, and the next press would compose a different offer
-  const kept = answer && picks?.sid === answer.sessionId ? picks : null;
-  const shownPicks = answer?.kind === "preview"
-    ? { depth: answer.preview.depthPercent, hours: answer.preview.window.durationHours, refine: answer.refine }
-    : over || kept ? { depth: null, hours: kept?.hours ?? null, refine: kept?.refine ?? null } : null;
+  const kept = answer && seen?.a.sessionId === answer.sessionId ? seen : null;
+  // the start the merchant picked, if any: on the offer last seen, or in the dates just refused for the budget
+  const zone = offersZone ?? null;
+  const keptStart = kept?.a.preview.window.startsAt ?? null;
+  const laterStart = keptStart !== null && Date.parse(keptStart) > kept!.at + LATER_MS ? keptStart : null;
+  const refusedStart = /^(\d{4}-\d{2}-\d{2}) to /.exec(refusedEdit?.windowWords ?? "")?.[1] ?? null;
+  // null: no start picked. "": one is, but its day can't be worked out without the store's time zone
+  const startDay = refusedStart ?? (laterStart === null ? null : (localDay(laterStart, zone) ?? ""));
+  const shownHours = kept ? (laterStart !== null ? daysBetween(laterStart, kept.a.preview.window.endsAt) * 24 || kept.a.preview.window.durationHours : kept.a.preview.window.durationHours) : null;
+  const shownPicks = kept
+    ? { depth: kept.a.preview.depthPercent, hours: shownHours, refine: kept.a.refine }
+    : over ? { depth: null, hours: null, refine: null } : null;
   // ★AI DOWN (or the sentence reader failed): said as a notice on the box, with the api's own words
   const aiDown = answer?.kind === "refused" && answer.code === "ai_error";
   const asked = text.trim() !== "" && text.trim() !== sent;
@@ -381,7 +497,7 @@ function ComposerBody({ business, initialText }: { business: string | null; init
       setPicking(true);
       return;
     }
-    const depth = shownPicks.depth ?? refusedEdit?.depthPercent ?? shownPicks.refine?.depth.current ?? chosen.depth;
+    const depth = shownPicks.depth ?? refusedEdit?.depthPercent ?? chosen.depth;
     const hours = shownPicks.hours ?? chosen.hours;
     composeGroup(id, Number.isInteger(depth) && depth >= 1 && depth <= 99 ? depth : chosen.depth, Number.isInteger(hours) && hours >= 1 && hours <= 720 ? hours : chosen.hours);
   };
@@ -393,8 +509,7 @@ function ComposerBody({ business, initialText }: { business: string | null; init
   // ★no group that can be sent: the chips would do nothing, so only what is known about the groups is shown
   const groupsAlone = !shownPicks && answer?.kind !== "ask" && selectedGroup === null && !locked ? groupChips : null;
   // the offer's own later start, in the store's time zone
-  const startsAt = answer?.kind === "preview" ? answer.preview.window.startsAt : null;
-  const startsOn = startsAt && Date.parse(startsAt) > openedAt + 5 * 60_000 ? (dayOf(startsAt) ? `on ${dayOf(startsAt)}` : "on the date you picked") : null;
+  const startsOn = laterStart ? (dayOf(laterStart) ? `on ${dayOf(laterStart)}` : "on the date you picked") : null;
   const lost = sessionSaved && answer !== null && answer.kind !== "preview";
 
   return (
@@ -406,12 +521,18 @@ function ComposerBody({ business, initialText }: { business: string | null; init
           <Textarea id="offer-sentence" value={text} rows={2} maxLength={600} disabled={locked || turn.isPending} placeholder={COMPOSER_INTRO} onChange={(e) => { setText(e.target.value); setPicking(false); }} />
           <p className="text-micro text-muted-foreground">{locked ? "Only an editor, admin or owner can describe an offer." : COMPOSER_FREE_LINE}</p>
         </div>
-        {shownPicks && <OfferPicks key={answer!.sessionId} depth={shownPicks.depth} hours={shownPicks.hours} refine={shownPicks.refine} groups={groupChips} canAdd={answer!.kind === "preview"} startsOn={startsOn} busy={busyAny || locked || sessionSaved} onRefine={(i) => doRefine(i)} />}
+        {shownPicks && <OfferPicks key={answer!.sessionId} depth={shownPicks.depth} hours={shownPicks.hours} refine={shownPicks.refine} groups={groupChips} adding={adding} onAdding={setAdding} startsOn={startsOn} busy={busyAny || locked || sessionSaved} onRefine={(i) => doRefine(i)} />}
+        {shownPicks && dateNote && <p role="status" data-slot="composer-date-removed" className="text-sm font-semibold">The start date you picked was removed. This offer starts when you approve; pick the date again if you want it.</p>}
         {startPicks && (
           <OfferPicks
             key="start"
-            depth={chosen.depth}
+            depth={startDepth}
             hours={chosen.hours}
+            own={startOwn}
+            onOwn={(v) => {
+              setStartOwn(v);
+              setPicking(true);
+            }}
             refine={null}
             groups={groupChips}
             beforeOffer
@@ -425,7 +546,7 @@ function ComposerBody({ business, initialText }: { business: string | null; init
         {groupsAlone}
         {(!shownPicks || answer?.kind !== "preview" || asked || turn.isPending || sessionSaved) && (
           <div className="flex flex-wrap items-center gap-2">
-            <PriceButton price={0} disabled={locked || (!usePick && text.trim() === "") || busyAny || sessionSaved} onClick={() => (usePick ? composeGroup(selectedGroup!, chosen.depth, chosen.hours) : start())}>{turn.isPending ? "Reading…" : answer?.kind === "ask" ? "Send" : "Show me the offer"}</PriceButton>
+            <PriceButton price={0} disabled={locked || (!usePick && text.trim() === "") || (usePick && ownTyped !== "" && !ownValid) || busyAny || sessionSaved} onClick={() => (usePick ? composeGroup(selectedGroup!, startDepth, chosen.hours) : start())}>{turn.isPending ? "Reading…" : answer?.kind === "ask" ? "Send" : "Show me the offer"}</PriceButton>
             {answer && answer.kind !== "preview" && !sessionSaved && <Button variant="ghost" onClick={reset} disabled={busyAny}>Start again</Button>}
             <span className="text-micro text-muted-foreground">Buy one get one, bundles and spend-over offers: describe them above.</span>
           </div>
@@ -449,10 +570,10 @@ function ComposerBody({ business, initialText }: { business: string | null; init
         </div>
       )}
       {lost && (
-        <div role="status" data-slot="composer-already-saved" className="flex flex-col items-start gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
-          <p>This offer was already approved and saved. Check <Link href="/dashboard/commerce/offers?tab=running" className="underline underline-offset-2">Running</Link> or <Link href="/dashboard/commerce/offers?tab=waiting" className="underline underline-offset-2">Ideas waiting</Link> to see where it stands.</p>
-          <Button type="button" variant="outline" onClick={() => { open(null); clearIfSame(); setError(null); }}>Describe another offer</Button>
-        </div>
+        <SavedElsewhere sessionId={answer!.sessionId} mode={closed.mode} canDecide={access.canDecide} onAnother={() => { open(null); clearIfSame(); setError(null); }} />
+      )}
+      {previous && answer && answer.kind !== "preview" && !sessionSaved && (
+        <Button type="button" variant="outline" className="w-fit" disabled={busyAny} onClick={keepPrevious}>Keep the offer as it was</Button>
       )}
       {answer && answer.kind !== "preview" && !sessionSaved && lastPreview?.sessionId === answer.sessionId && (
         <Button type="button" variant="outline" className="w-fit" disabled={busyAny} onClick={() => { setError(null); setRefusedEdit(null); open(lastPreview); }}>Keep the offer as it was</Button>
@@ -518,6 +639,40 @@ function ComposerBody({ business, initialText }: { business: string | null; init
         />
       )}
     </section>
+  );
+}
+
+/** A saved offer found while no preview is on screen: what can still be done depends on how the api left it. */
+function SavedElsewhere({ sessionId, mode, canDecide, onAnother }: { sessionId: string; mode: "row" | "repair" | "unknown" | "terminal"; canDecide: boolean; onAnother: () => void }) {
+  const approve = useComposeApprove();
+  const [done, setDone] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const key = useRef<Record<string, string> | null>(null);
+  const finish = () => {
+    setError(null);
+    if (!key.current) key.current = newActionKey();
+    // no price is sent: the api finishes it at the price already confirmed, or refuses
+    approve.mutate({ sessionId, quoteToken: null, quotedPeaks: undefined, seenConflictIds: [], actionKey: key.current }, {
+      onSuccess: (r) => setDone(consoleSentence(r.start?.message) ?? "Sent. Check Running to see where it stands."),
+      onError: (e) => {
+        if (!lostReply(e)) key.current = null;
+        setError(composeFailure(e));
+      },
+    });
+  };
+  const where = <>Check <Link href="/dashboard/commerce/offers?tab=running" className="underline underline-offset-2">Running</Link> or <Link href="/dashboard/commerce/offers?tab=waiting" className="underline underline-offset-2">Ideas waiting</Link> to see where it stands.</>;
+  return (
+    <div role="status" data-slot="composer-already-saved" className="flex flex-col items-start gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+      {mode === "terminal" && <p>This offer can&apos;t be finished. Describe it again to make a new one.</p>}
+      {mode === "repair" && <p>{done ?? "This offer was approved but not finished."}</p>}
+      {mode === "unknown" && <p>This offer was saved, but we couldn&apos;t check where it stands. {where}</p>}
+      {mode === "row" && <p>This offer was already approved and saved. {where}</p>}
+      {mode === "repair" && !done && (canDecide
+        ? <Button type="button" disabled={approve.isPending} onClick={finish}>{approve.isPending ? "Finishing…" : "Finish this offer"}</Button>
+        : <p>{ASK_OWNER_APPROVE}</p>)}
+      {error && <p role="alert" className="text-destructive-on-tint">{error}</p>}
+      <Button type="button" variant="outline" onClick={onAnother}>Describe another offer</Button>
+    </div>
   );
 }
 
@@ -974,7 +1129,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, raiseTo, onRequo
         {!preview.terms?.whenSentence && said.window && <p className="w-full text-sm text-muted-foreground">{said.window}</p>}
       </header>
 
-      <KeyFigures preview={preview} overBudget={overBudget !== null} />
+      <KeyFigures preview={preview} overBudget={overBudget !== null} later={startsOn !== null} />
       <MarginWarnings preview={preview} canApprove={access.canDecide} ticked={ticked} disabled={pending || (phase !== null && !repair)} onTick={(v) => setTickedOn(v ? preview : null)} />
       {overBudget && <OverBudgetPanel figures={overBudget.budget} message={overBudget.message} currency={previewCurrency(preview)} canRaise={overBudget.budget.canRaise && access.canDecide} busy={locked} onRaise={(minor) => { setError(null); onRefine({}, minor); }} />}
       {raiseTo !== undefined && !overBudget && (

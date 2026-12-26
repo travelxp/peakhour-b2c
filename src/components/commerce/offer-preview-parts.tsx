@@ -1,5 +1,6 @@
 "use client";
 
+import { useActiveProductIds } from "@/hooks/use-commerce-catalog";
 import { lazy, Suspense, useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -82,17 +83,30 @@ export function GroupChips({ groups, maxProducts, failed, retrying, selected, di
   );
 }
 
+type Adding = { open: boolean; ids: string[] };
+// five calendar days across a clock change are 119 or 121 hours: still 5 days
+const wholeDays = (w: ComposePreview["window"]) => {
+  const d = w.startsAt && w.endsAt ? Math.round((Date.parse(w.endsAt) - Date.parse(w.startsAt)) / 86_400_000) : 0;
+  return d > 0 ? d * 24 : w.durationHours;
+};
+
 /** "Choose other products": the Console's product picker, then one free refine that adds what was picked. */
-function AddProducts({ max, disabled, onAdd }: { max: number; disabled: boolean; onAdd: (ids: string[]) => void }) {
-  const [open, setOpen] = useState(false);
-  const [ids, setIds] = useState<string[]>([]);
+function AddProducts({ max, disabled, state, onState, onAdd }: { max: number; disabled: boolean; state: Adding; onState: (s: Adding) => void; onAdd: (ids: string[]) => void }) {
+  const { open, ids } = state;
+  // only products an offer can take are listed: one draft or archived product refuses the whole add
+  const active = useActiveProductIds(open);
+  const allowed = active.data?.complete ? new Set(active.data.ids) : null;
   return (
     <div className="flex flex-col gap-1.5">
-      <button type="button" className="w-fit text-micro underline underline-offset-2" aria-expanded={open} disabled={disabled} onClick={() => setOpen((v) => !v)}>Choose other products</button>
-      {open && (
+      <button type="button" className="w-fit text-micro underline underline-offset-2" aria-expanded={open} disabled={disabled} onClick={() => onState({ open: !open, ids })}>Choose other products</button>
+      {open && active.isError && !active.data && (
+        <p role="status" className="flex flex-wrap items-center gap-2 text-micro">Your products couldn&apos;t be read. <Button type="button" size="sm" variant="outline" disabled={active.isFetching} onClick={() => void active.refetch()}>Try again</Button></p>
+      )}
+      {open && !active.data && !active.isError && <p role="status" className="text-micro text-muted-foreground">Reading your products…</p>}
+      {open && active.data && (
         <Suspense fallback={<p role="status" className="text-micro text-muted-foreground">Opening your products…</p>}>
-          <ProductPicker label="Products to add to this offer" removeName={(n) => `Remove ${n}`} value={ids} onChange={setIds} disabled={disabled} max={max} />
-          <Button type="button" size="sm" variant="outline" className="w-fit" disabled={disabled || ids.length === 0} onClick={() => { onAdd(ids); setIds([]); setOpen(false); }}>Add to this offer</Button>
+          <ProductPicker label="Products to add to this offer" removeName={(n) => `Remove ${n}`} value={ids} onChange={(v) => onState({ open, ids: v })} disabled={disabled} max={max} {...(allowed ? { allow: (id: string) => allowed.has(id) } : {})} />
+          <Button type="button" size="sm" variant="outline" className="w-fit" disabled={disabled || ids.length === 0} onClick={() => onAdd(ids)}>Add to this offer</Button>
         </Suspense>
       )}
     </div>
@@ -103,10 +117,12 @@ function AddProducts({ max, disabled, onAdd }: { max: number; disabled: boolean;
  * "or pick it": the products, the discount and the length. With an open offer each press is a free refine; before one, the presses are only remembered for "Show me the offer" (`canDate` off: a group
  * compose takes a length, not dates).
  */
-export function OfferPicks({ depth, hours, refine, groups, beforeOffer = false, canAdd = false, startsOn = null, busy, onRefine }: { depth: number | null; hours: number | null; refine: ComposeRefine | null; groups: ReactNode; /** No offer yet: a press is only remembered for "Show me the offer", and dates cannot be sent. */ beforeOffer?: boolean; /** A preview is on screen: other products can be added to it. */ canAdd?: boolean; /** The offer's own later start, already worded. */ startsOn?: string | null; busy: boolean; onRefine: (i: Omit<ComposeRefineInput, "sessionId">) => void }) {
+export function OfferPicks({ depth, hours, refine, groups, beforeOffer = false, adding, onAdding, own: heldOwn, onOwn, startsOn = null, busy, onRefine }: { depth: number | null; hours: number | null; refine: ComposeRefine | null; groups: ReactNode; /** No offer yet: a press is only remembered for "Show me the offer", and dates cannot be sent. */ beforeOffer?: boolean; /** The product picker's state, held by the composer so a refusal does not lose the picks. */ adding?: Adding; onAdding?: (s: Adding) => void; /** Before an offer the typed discount is the composer's. */ own?: string; onOwn?: (v: string) => void; /** The offer's own later start, already worded. */ startsOn?: string | null; busy: boolean; onRefine: (i: Omit<ComposeRefineInput, "sessionId">) => void }) {
   const left = refine?.editsLeft ?? null;
   const off = busy || (left !== null && left <= 0);
-  const [own, setOwn] = useState("");
+  const [localOwn, setLocalOwn] = useState("");
+  const own = heldOwn ?? localOwn;
+  const setOwn = onOwn ?? setLocalOwn;
   const [dating, setDating] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -122,7 +138,7 @@ export function OfferPicks({ depth, hours, refine, groups, beforeOffer = false, 
           <div className="flex min-w-0 flex-col gap-1.5">
             <span className="text-sm font-semibold">Products</span>
             {groups}
-            {canAdd && refine?.addProducts && <AddProducts max={refine.addProducts.max} disabled={off} onAdd={(ids) => onRefine({ addProductIds: ids })} />}
+            {adding && onAdding && refine?.addProducts && <AddProducts max={refine.addProducts.max} disabled={off} state={adding} onState={onAdding} onAdd={(ids) => onRefine({ addProductIds: ids })} />}
             {refine && refine.products.length > 0 && (
               <details className="text-sm">
                 <summary>{refine.products.filter((p) => p.included).length} of {refine.products.length} in this offer</summary>
@@ -141,16 +157,11 @@ export function OfferPicks({ depth, hours, refine, groups, beforeOffer = false, 
         <div className="flex min-w-0 flex-col gap-1.5">
           <span className="text-sm font-semibold">Discount</span>
           <div role="group" aria-label="Discount" className="flex flex-wrap gap-1.5">
-            {depths.map((d) => <Chip key={d} on={d === depth} disabled={off} onClick={() => onRefine({ depthPercent: d })}>{d}%</Chip>)}
+            {depths.map((d) => <Chip key={d} on={d === depth} disabled={off} onClick={() => { setOwn(""); onRefine({ depthPercent: d }); }}>{d}%</Chip>)}
           </div>
           <form className="flex items-center gap-1.5 text-micro text-muted-foreground" onSubmit={(e) => { e.preventDefault(); if (ownOk) onRefine({ depthPercent: ownValue }); }} noValidate>
             <label htmlFor="offer-own-depth">or type your own</label>
-            <Input id="offer-own-depth" inputMode="numeric" className="h-7 w-16" value={own} disabled={off} onChange={(e) => {
-              setOwn(e.target.value);
-              // ★with no offer yet there is nothing to "use" it on: it counts as typed, or "Show me the offer" would send the chip instead. With an offer open a keystroke sends nothing: "15" would send 1%
-              const v = Number(e.target.value);
-              if (beforeOffer && /^\d{1,2}$/.test(e.target.value.trim()) && v >= 1) onRefine({ depthPercent: v });
-            }} />
+            <Input id="offer-own-depth" inputMode="numeric" className="h-7 w-16" value={own} disabled={off} onChange={(e) => setOwn(e.target.value)} />
             <span>%</span>
             {!beforeOffer && own.trim() !== "" && <Button type="submit" size="sm" variant="outline" disabled={off || !ownOk}>Use</Button>}
           </form>
@@ -194,7 +205,7 @@ function Tile({ label, value, sub, tone }: { label: string; value: string; sub: 
 }
 
 /** The key figures. Absent when the api sent no `spend` (a spend goal, or an older api). */
-export function KeyFigures({ preview, overBudget }: { preview: ComposePreview; overBudget: boolean }) {
+export function KeyFigures({ preview, overBudget, later = false }: { preview: ComposePreview; overBudget: boolean; /** It starts on a picked date, so its length is counted from then. */ later?: boolean }) {
   const s = preview.spend;
   const m = useStoreMoney(previewCurrency(preview));
   if (!s) return null;
@@ -222,7 +233,7 @@ export function KeyFigures({ preview, overBudget }: { preview: ComposePreview; o
       <Tile
         label="Stops by itself"
         value={overBudget ? "not set yet" : `after about ${s.ordersCovered} ${s.ordersCovered === 1 ? "order" : "orders"}`}
-        sub={overBudget ? "the budget is too small, see below" : `or in ${lengthWords(preview.window.durationHours)} · gives away up to about ${m(s.limitMinor)}`}
+        sub={overBudget ? "the budget is too small, see below" : `${later ? `or ${lengthWords(wholeDays(preview.window))} after it starts` : `or in ${lengthWords(preview.window.durationHours)}`} · gives away up to about ${m(s.limitMinor)}`}
       />
     </div>
   );
