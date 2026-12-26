@@ -258,3 +258,35 @@ describe("/auth/accept-invite", () => {
     expectNoUtilitiesOnKitElements();
   });
 });
+
+/** The claim in `?next=` goes with the sign-in request, so the api can admit a new merchant (WordPress: owner, 2026-12-26). */
+describe("/auth, arriving from a claim link", () => {
+  const send = async (next: string) => {
+    query.value = `next=${encodeURIComponent(next)}`;
+    vi.mocked(sendMagicLink).mockResolvedValue({ outcome: "sent" } as never);
+    await render(flow());
+    const email = byLabel("Work email");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(email, "a@b.co");
+      email.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      button(/Email me a sign-in link/).form!.requestSubmit();
+    });
+    return vi.mocked(sendMagicLink).mock.calls[0]![1];
+  };
+
+  it("a WordPress claim link sends the site and token, and returns to the claim page", async () => {
+    const next = "/claim/wordpress?site=0123456789abcdef01234567&t=tok";
+    expect(await send(next)).toEqual({ returnTo: next, wordpressClaim: { site: "0123456789abcdef01234567", token: "tok" } });
+  });
+
+  it("a Shopify claim link sends what it always did", async () => {
+    const next = "/claim/shopify?store=abc&t=tok";
+    expect(await send(next)).toEqual({ returnTo: next, shopifyClaim: { store: "abc", token: "tok" } });
+  });
+
+  it.each(["/claim/wordpress?site=abc", "/dashboard?site=abc&t=tok"])("%s sends no claim", async (next) => {
+    expect(await send(next)).toEqual({ returnTo: next });
+  });
+});

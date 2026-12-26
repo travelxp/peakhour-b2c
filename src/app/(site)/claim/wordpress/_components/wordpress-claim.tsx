@@ -102,8 +102,8 @@ export function WordpressClaim() {
   }
 
   // Sign-in returns straight to this claim link (owner yes 2026-12-26), as the
-  // Shopify page does. ★RETURNING ONLY: the sign-up gate is unchanged. auth-flow
-  // admits a new email for a Shopify claim link and for no other.
+  // Shopify page does. auth-flow passes this link to the sign-in request, and the api
+  // admits a new email for it once the site has proven it runs the plugin.
   const signInHref = `/auth?next=${encodeURIComponent(
     `/claim/wordpress?site=${encodeURIComponent(site)}&t=${encodeURIComponent(token)}`,
   )}`;
