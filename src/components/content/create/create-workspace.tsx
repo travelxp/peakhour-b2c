@@ -21,6 +21,7 @@ import { useLocale } from "@/hooks/use-locale";
 import { WhereCard } from "./where-card";
 import { useCreateSession } from "./use-create-session";
 import { CHANNEL_KEYS, type ConnectionState } from "@/lib/channel-connection";
+import { siteNameOf } from "@/lib/wp-publish";
 
 type Pop = "sch" | "pub" | null;
 
@@ -116,6 +117,8 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
   const now = new Date();
   // ★A time nobody can see is never used: a WordPress article is scheduled from here only with a date chosen on its tab (an older plugin's tab has none)
   const toSchedule = targets.filter((v) => v.platform !== "wordpress" || !v.blog || (!!v.timeTouched && s.wp.data?.state !== "old_plugin"));
+  const undated = targets.filter((v) => !toSchedule.includes(v)).map((v) => ({ v, why: s.wp.data?.state === "old_plugin" ? "Update the Peakhour.ai plugin to use these settings." : "Choose a date for it in its settings first." }));
+  const siteOf = (v: PageVersion) => (v.platform === "wordpress" && s.wp.data ? siteNameOf(s.wp.data) || versionName(v.platform) : versionName(v.platform));
   const schProblem = (v: PageVersion) => s.problems(v)[0] ?? timeProblem(v.time, now, s.zone.id);
   const pubProblem = (v: PageVersion) => s.problems(v)[0] ?? null;
   // a rewrite still running holds Schedule and Post: words that land after a send would be words that never went out
@@ -147,10 +150,10 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
         <div className="ml-auto flex flex-wrap gap-2">
           <Popover open={pop === "sch"} onOpenChange={(o) => setPop(o ? "sch" : null)}>
             <PopoverTrigger asChild>
-              <Button variant="outline" disabled={busy || toSchedule.length === 0}>{s.busy === "scheduling" ? "Scheduling" : scheduleCount(toSchedule.length)}</Button>
+              <Button variant="outline" disabled={busy || targets.length === 0}>{s.busy === "scheduling" ? "Scheduling" : scheduleCount(toSchedule.length)}</Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80">
-              <ConfirmBox kind="sch" targets={toSchedule} problem={schProblem} xPeaks={s.xPeaks} busy={busy} onConfirm={() => { setPop(null); void s.schedule(toSchedule.map((v) => v.platform)); }} />
+              <ConfirmBox kind="sch" targets={toSchedule} problem={schProblem} leftOut={undated} siteOf={siteOf} xPeaks={s.xPeaks} busy={busy} onConfirm={(sending) => { setPop(null); void s.schedule(sending.map((v) => v.platform)); }} />
             </PopoverContent>
           </Popover>
           <Popover open={pop === "pub"} onOpenChange={(o) => setPop(o ? "pub" : null)}>
@@ -158,7 +161,7 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
               <Button disabled={busy || targets.length === 0}>{s.busy === "publishing" ? "Publishing" : "Publish now"}</Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80">
-              <ConfirmBox kind="pub" targets={targets} problem={pubProblem} xPeaks={s.xPeaks} busy={busy} onConfirm={() => { setPop(null); void s.publish(targets.map((v) => v.platform)); }} />
+              <ConfirmBox kind="pub" targets={targets} problem={pubProblem} siteOf={siteOf} xPeaks={s.xPeaks} busy={busy} onConfirm={(sending) => { setPop(null); void s.publish(sending.map((v) => v.platform)); }} />
             </PopoverContent>
           </Popover>
         </div>

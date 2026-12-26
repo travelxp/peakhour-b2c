@@ -12,7 +12,7 @@ import { MediaImage } from "@/components/shared/media-image";
 import { scheduler } from "@/lib/scheduler/client";
 import { ApiError } from "@/lib/api";
 import { contentCreate } from "@/lib/api/content-create";
-import { authorsFor, categoryLabel, MOVED_TEXT, movedHeading, notTakenLine, settingsChange, settingsFor, siteMoved, SITE_UNREAD } from "@/lib/wp-publish";
+import { authorsFor, categoryLabel, MOVED_TEXT, movedHeading, notTakenLine, settingsChange, settingsFor, siteMoved, siteNameOf, SITE_UNREAD } from "@/lib/wp-publish";
 import type { PageVersion } from "@/lib/content-create-versions";
 import { OneVersionConfirm } from "./confirm-box";
 import type { Session } from "./use-create-session";
@@ -32,7 +32,7 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
   const code = q.error instanceof ApiError ? q.error.code : null;
   const blocked = code === "MAIN_BLOG_DISCONNECTED" || code === "AMBIGUOUS_CONNECTION" ? (problems.at(-1) ?? null) : null;
   // the saved category or author was chosen on another site: said above the fields, and seeing it here is what lets the page's Schedule and Publish now go
-  const moved = !!ready && siteMoved(v.blog?.publish, ready.connectionId);
+  const moved = !!o && siteMoved(v.blog?.publish, o.connectionId);
   const { seeSite } = s;
   useEffect(() => {
     if (moved) seeSite(v.platform);
@@ -56,7 +56,7 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
       )}
       {moved && (
         <p role="status" className="rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
-          <strong className="block font-semibold">{movedHeading(ready.siteName)}</strong>
+          <strong className="block font-semibold">{movedHeading(siteNameOf(o))}</strong>
           {MOVED_TEXT}
         </p>
       )}
@@ -152,9 +152,9 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
         <div className="space-y-3">
           <label className="block space-y-1 text-sm font-medium">
             Address
-            <span className="flex items-center gap-1">
-              <span className="max-w-[45%] truncate font-normal text-muted-foreground">{host}/</span>
-              <input className={field} value={value.slug} maxLength={200} onChange={(e) => set({ slug: e.target.value })} />
+            <span className="flex flex-wrap items-center gap-1">
+              <span className="min-w-0 break-all font-normal text-muted-foreground">{host}/</span>
+              <input className="h-9 min-w-48 flex-1 rounded-md border bg-background px-2 text-sm" value={value.slug} maxLength={200} onChange={(e) => set({ slug: e.target.value })} />
             </span>
           </label>
           <label className="block space-y-1 text-sm font-medium">

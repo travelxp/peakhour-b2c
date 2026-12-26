@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { adoptSite, hasSiteChoice, MAIN_BLOG_LOST, MOVED_TEXT, movedHeading, siteMoved, SITE_READING, SITE_UNREAD, twoBlogs, type WpPublishOptions } from "@/lib/wp-publish";
+import { adoptSite, hasSiteChoice, MAIN_BLOG_LOST, MOVED_TEXT, movedHeading, siteMoved, siteNameOf, SITE_READING, SITE_UNREAD, twoBlogs, type WpPublishOptions } from "@/lib/wp-publish";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { useOptionalAuth } from "@/providers/auth-provider";
@@ -294,6 +294,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     staleTime: 60_000,
     // read again on every visit: the main blog may have changed since, and the article goes to the site named here
     refetchOnMount: "always",
+    // and on coming back to the tab, however recent the last read: it may have been changed in another one
+    refetchOnWindowFocus: "always",
     retry: false,
     queryFn: () => contentCreate.wordpressOptions(),
   });
@@ -537,7 +539,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const [seenSites, setSeenSites] = useState<ReadonlySet<string>>(new Set<string>());
   const siteKey = (platform: string, connectionId: string) => `${batchRef.current}:${platform}:${connectionId}`;
   const seeSite = (platform: string) => {
-    if (wp.data?.state !== "ready") return;
+    if (!wp.data) return;
     const key = siteKey(platform, wp.data.connectionId);
     setSeenSites((cur) => (cur.has(key) ? cur : new Set([...cur, key])));
   };
@@ -554,17 +556,32 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
    * merchant's category or author cannot be matched to a site that is not read.
    */
   const siteProblem = (v: PageVersion): string | null => {
-    if (v.platform !== "wordpress" || !v.blog) return null;
+    // a site that is not connected publishes nothing from here; the article can still be sent to Needs your OK
+    if (v.platform !== "wordpress" || !v.blog || !blogConnected.includes("wordpress")) return null;
     const code = wp.error instanceof ApiError ? wp.error.code : null;
     if (code === "MAIN_BLOG_DISCONNECTED") return MAIN_BLOG_LOST;
     if (code === "AMBIGUOUS_CONNECTION") return twoBlogs(businessName);
-    // ★no press gets past the changed-site message unseen: opening the article's tab shows it
+    // ★the site named on screen is only as good as the last read: held while it is read again (the main blog may now be another) and after a re-read that failed
+    if (wp.isFetching) return SITE_READING;
     const o = wp.data;
-    if (o?.state === "ready" && siteMoved(v.blog.publish, o.connectionId) && !seenSites.has(siteKey(v.platform, o.connectionId))) return `${movedHeading(o.siteName)}. ${MOVED_TEXT}`;
-    if (!hasSiteChoice(v.blog.publish)) return null;
-    if (wp.isError) return SITE_UNREAD;
-    return wp.data ? null : SITE_READING;
+    if (wp.isError) return o || hasSiteChoice(v.blog.publish) ? SITE_UNREAD : null;
+    // ★no press gets past the changed-site message unseen: opening the article's tab shows it
+    if (o && siteMoved(v.blog.publish, o.connectionId) && !seenSites.has(siteKey(v.platform, o.connectionId))) return `${movedHeading(siteNameOf(o))}. ${MOVED_TEXT}`;
+    return o || !hasSiteChoice(v.blog.publish) ? null : SITE_READING;
   };
+  /**
+   * ★A send that is still open goes out through ITS OWN calendar entry, to the site that entry names. When that is no longer the site on screen, it is not sent from here.
+   * Says why, or null when it may go.
+   */
+  async function heldElsewhere(v: PageVersion, itemId: string): Promise<string | null> {
+    if (v.platform !== "wordpress" || !v.blog || !wp.data) return null;
+    try {
+      const at = (await scheduler.getItem(itemId)).item.connectionId;
+      return at && at !== wp.data.connectionId ? "Its calendar entry is still for your other site. Change or cancel it in Calendar. Nothing was posted." : null;
+    } catch {
+      return "We could not read its calendar entry. Nothing was posted there.";
+    }
+  }
   const problems = (v: PageVersion): string[] => {
     if (v.blog) return [...blogProblems(v), ...[siteProblem(v)].filter((x): x is string => x !== null)];
     const ch = asComposeChannel(v.platform);
@@ -1036,6 +1053,13 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       const open = all.filter((v) => ["unsent", "waiting"].includes(sent.current.get(v.platform)?.entry.state ?? ""));
       for (const v of open) {
         const held = sent.current.get(v.platform)!;
+        // the same holds as a first send
+        if (problems(v).length > 0) continue;
+        const elsewhere = await heldElsewhere(v, held.entry.itemId);
+        if (elsewhere) {
+          if (epoch.current === ep) setNotice({ tone: "warn", bold: `${versionName(v.platform)} did not go out.`, rest: elsewhere });
+          continue;
+        }
         try {
           const next = await sendNow(held.planId, held.entry);
           pressKeys.current.add(v.platform);
@@ -1190,6 +1214,13 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     if (held && (held.entry.state === "unsent" || held.entry.state === "queued" || held.entry.state === "waiting")) {
       busyRef.current = true;
       setBusy("publishing");
+      const elsewhere = await heldElsewhere(v, held.entry.itemId);
+      if (elsewhere) {
+        setNotice({ tone: "warn", bold: `${versionName(platform)} did not go out.`, rest: elsewhere });
+        busyRef.current = false;
+        setBusy("idle");
+        return;
+      }
       try {
         const next = await sendNow(held.planId, held.entry);
         pressKeys.current.add(platform);

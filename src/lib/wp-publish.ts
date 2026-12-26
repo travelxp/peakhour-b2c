@@ -59,6 +59,9 @@ export const hasSiteChoice = (publish: ArticleSettings | undefined): boolean => 
 /** The saved category or author belongs to another site than the one the article would go to (approved message "This article now goes to ..."). */
 export const siteMoved = (publish: ArticleSettings | undefined, connectionId: string): boolean => hasSiteChoice(publish) && publish!.connectionId !== connectionId;
 
+/** The site's name as the options say it; an older plugin's answer has only its address. */
+export const siteNameOf = (o: WpPublishOptions): string => (o.state === "ready" ? o.siteName : o.siteUrl.replace(/^https?:\/\//, "").replace(/\/+$/, ""));
+
 export const movedHeading = (siteName: string): string => `This article now goes to ${siteName || "your site"}`;
 export const MOVED_TEXT = "Check the author and category, because your earlier choices were for another site.";
 

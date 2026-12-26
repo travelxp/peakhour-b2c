@@ -103,8 +103,12 @@ export function isStale(v: Pick<PageVersion, "state" | "writtenFromHash">, curre
   return !isLocked(v.state) && v.writtenFromHash !== null && v.writtenFromHash !== currentHash;
 }
 
-/** The merchant's own words are in this version: the warning before "Update from original" replaces them. */
-export const hasOwnEdits = (v: Pick<PageVersion, "edited" | "dirty">): boolean => v.edited || v.dirty;
+/**
+ * The merchant's own words are in this version: the warning before "Update from original" replaces them. An article is also "dirty" after a setting or a date, which are
+ * not words and are kept when it is written again.
+ */
+export const hasOwnEdits = (v: Pick<PageVersion, "edited" | "dirty"> & Partial<Pick<PageVersion, "text" | "savedText" | "blog">>): boolean =>
+  v.edited || (v.dirty && (!v.blog || v.text !== v.savedText || (!!v.blog.saved && v.blog.title !== v.blog.saved.title)));
 
 /** What stops this version from going out, in plain words. Empty means it can go. */
 export function versionProblems(channel: ComposeChannel, v: Pick<PageVersion, "text" | "mediaUrls"> & { thread?: string[] | null; hashtags?: readonly string[] }, linkedinReady: boolean): string[] {

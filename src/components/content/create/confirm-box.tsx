@@ -8,14 +8,30 @@ import type { Session } from "./use-create-session";
 import { popFootnote, popTitle, scheduleCount, timeProblem, xPriceKnown, type PageVersion, versionName } from "@/lib/content-create-versions";
 
 /** The small box under Schedule or Publish now: only when pressed, only the versions not yet scheduled, each with its time, and what it costs. */
-export function ConfirmBox({ kind, targets, problem, xPeaks, busy, onConfirm }: { kind: "sch" | "pub"; targets: PageVersion[]; problem: (v: PageVersion) => string | null; xPeaks: number | null | undefined; busy: boolean; onConfirm: () => void }) {
+export function ConfirmBox({ kind, targets, problem, leftOut = [], siteOf = (v) => versionName(v.platform), xPeaks, busy, onConfirm }: {
+  kind: "sch" | "pub";
+  targets: PageVersion[];
+  problem: (v: PageVersion) => string | null;
+  /** Articles this press does not take at all, with why. */
+  leftOut?: Array<{ v: PageVersion; why: string }>;
+  siteOf?: (v: PageVersion) => string;
+  xPeaks: number | null | undefined;
+  busy: boolean;
+  onConfirm: (sending: PageVersion[]) => void;
+}) {
   const bad = targets.map((v) => ({ v, why: problem(v) })).filter((x) => x.why);
-  const hasX = targets.some((v) => v.platform === "x");
+  // ★a held article does not hold the other channels: they go, and the box says which one stays. Alone, it holds the button.
+  const othersGo = targets.some((v) => !v.blog || !bad.some((x) => x.v === v));
+  const held = othersGo ? bad.filter((x) => x.v.blog) : [];
+  const sending = targets.filter((v) => !held.some((x) => x.v === v));
+  const blocking = bad.filter((x) => !held.includes(x));
+  const stays = [...leftOut, ...held.map((x) => ({ v: x.v, why: x.why! }))];
+  const hasX = sending.some((v) => v.platform === "x");
   return (
     <div className="space-y-3">
-      <h3 className="text-sm font-semibold">{popTitle(kind, targets.length)}</h3>
+      <h3 className="text-sm font-semibold">{popTitle(kind, sending.length)}</h3>
       <ul className="space-y-1.5 text-sm">
-        {targets.map((v) => (
+        {sending.map((v) => (
           <li key={v.platform} className="flex items-center gap-2">
             <ChannelLogo channel={v.platform} size={14} />
             <span className="flex-1">{versionName(v.platform)}</span>
@@ -23,10 +39,11 @@ export function ConfirmBox({ kind, targets, problem, xPeaks, busy, onConfirm }: 
           </li>
         ))}
       </ul>
-      {bad.map(({ v, why }) => <p key={v.platform} role="alert" className="text-xs text-destructive-on-tint">{versionName(v.platform)}: {why}</p>)}
+      {stays.map(({ v, why }) => <p key={v.platform} role="status" className="text-xs text-destructive-on-tint">The article for {siteOf(v)} is left out. {why}</p>)}
+      {blocking.map(({ v, why }) => <p key={v.platform} role="alert" className="text-xs text-destructive-on-tint">{versionName(v.platform)}: {why}</p>)}
       <p className="text-xs text-muted-foreground">{popFootnote(kind, xPeaks, hasX)}</p>
-      <Button size="sm" disabled={busy || bad.length > 0 || targets.length === 0 || !xPriceKnown(xPeaks, hasX)} onClick={onConfirm}>
-        {kind === "sch" ? scheduleCount(targets.length) : "Publish now"}
+      <Button size="sm" disabled={busy || blocking.length > 0 || sending.length === 0 || !xPriceKnown(xPeaks, hasX)} onClick={() => onConfirm(sending)}>
+        {kind === "sch" ? scheduleCount(sending.length) : "Publish now"}
       </Button>
     </div>
   );

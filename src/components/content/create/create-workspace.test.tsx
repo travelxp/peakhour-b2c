@@ -1020,8 +1020,9 @@ describe("round 2 review: an article is a tab of the draft", () => {
     await openArticle(richArticle({ publish: { connectionId: "a".repeat(24), categoryId: 5, category: "News" } }));
     expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
     await click(button(/^Publish now$/));
-    expect((all("button").filter((b) => b.textContent === "Publish now").pop() as HTMLButtonElement).disabled).toBe(true);
-    expect(document.body.textContent).toContain("WordPress: Your site\u2019s settings could not be read.");
+    // the other channels go; the box says which one stays and why
+    expect((all("button").filter((b) => b.textContent === "Publish now").pop() as HTMLButtonElement).disabled).toBe(false);
+    expect(document.body.textContent).toContain("The article for WordPress is left out. Your site\u2019s settings could not be read.");
   });
 
   it("publish settings: a lost main blog, or two with none chosen, says so with no useless retry", async () => {
@@ -1108,11 +1109,12 @@ describe("round 2 review: an article is a tab of the draft", () => {
     await mount("b1");
     const confirm = () => all("button").filter((b) => b.textContent === "Publish now").pop() as HTMLButtonElement;
     await click(button(/^Publish now$/));
-    expect(document.body.textContent).toContain(`WordPress: ${moved}. Check the author and category`);
-    expect(confirm().disabled).toBe(true);
+    expect(document.body.textContent).toContain(`The article for Journal is left out. ${moved}. Check the author and category`);
+    expect(document.body.textContent).toContain("Publish 1 version now?");
     await click(button(/^Publish now$/));
     await click(tab(/WordPress/));
     await click(button(/^Publish now$/));
+    expect(document.body.textContent).not.toContain("is left out");
     expect(confirm().disabled).toBe(false);
   });
 
@@ -1122,6 +1124,88 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(document.body.textContent).not.toContain(moved);
     await click(button(/^Save for later$/));
     expect(h.save.mock.calls.at(-1)![1].versions[0].publish).toEqual(elsewhere);
+  });
+
+  const lastConfirm = (label: string) => all("button").filter((b) => b.textContent === label).pop() as HTMLButtonElement;
+
+  it("publish settings: with WordPress disconnected, a saved category does not stop the article going to Needs your OK", async () => {
+    h.integrations.mockReturnValue([]);
+    h.get.mockResolvedValue(batch([article(richArticle({ publish: elsewhere }))]));
+    await mount("b1");
+    await click(tab(/WordPress/));
+    expect((button(/^Send to Needs your OK$/) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("publish settings: nothing goes while the site is read again, or after that read failed", async () => {
+    const { focusManager } = await import("@tanstack/react-query");
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    const publish = () => button(/^Publish$/) as HTMLButtonElement;
+    expect(publish().disabled).toBe(false);
+    const again = async () => {
+      await act(async () => focusManager.setFocused(false));
+      await act(async () => focusManager.setFocused(true));
+      await settle();
+    };
+    h.wpOptions.mockReturnValue(new Promise(() => {}));
+    await again();
+    expect(publish().disabled).toBe(true);
+    await act(async () => qcCurrent.cancelQueries({ queryKey: ["wp-publish-options"] }));
+    h.wpOptions.mockRejectedValue(new Error("down"));
+    await again();
+    expect(publish().disabled).toBe(true);
+    expect(document.body.textContent).toContain("could not be read");
+    focusManager.setFocused(undefined);
+  });
+
+  it("publish settings: an article with no title is left out of the page's Publish now, and the rest go", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    h.get.mockResolvedValue(batch([article({ blog: { title: "", html: "<p>x</p>" } })]));
+    h.commitNow.mockResolvedValue({ planId: "pl", scheduledItemIds: ["i-fb"] });
+    h.sendAllNow.mockResolvedValue({ planId: "pl", entries: [] });
+    await mount("b1");
+    await click(button(/^Publish now$/));
+    expect(document.body.textContent).toContain("The article for Journal is left out. Give the article a title.");
+    await click(lastConfirm("Publish now"));
+    expect(h.commitNow.mock.calls[0]![0].channels.map((c: { channel: string }) => c.channel)).toEqual(["facebook"]);
+  });
+
+  it("publish settings: page-level Schedule says why an article with no date stays", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    await click(button(/^Schedule( \d+)?$/));
+    expect(document.body.textContent).toContain("The article for Journal is left out. Choose a date for it in its settings first.");
+  });
+
+  it("publish settings: a changed site is said on an older plugin too, when a category or author had been chosen", async () => {
+    h.wpOptions.mockResolvedValue({ state: "old_plugin", connectionId: "a".repeat(24), siteUrl: "https://j.example.com/" });
+    await openArticle(richArticle({ publish: elsewhere }));
+    expect(document.body.textContent).toContain("This article now goes to j.example.com");
+  });
+
+  it("publish settings: a setting or a date is not 'your words'", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    await choose(select("Publish as")!, "page");
+    await choose(select("When")!, "at");
+    expect(document.body.textContent).not.toContain("You edited this version");
+    typeInto(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="WordPress article body"]')!, "My own words.");
+    await settle();
+    expect(document.body.textContent).toContain("You edited this version");
+  });
+
+  it("publish settings: an unsent send is not repeated to the site it was made for, once the article goes elsewhere", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    window.sessionStorage.setItem("create-sent:b1", JSON.stringify([["wordpress", { planId: "pl", entry: { channel: "wordpress", itemId: "i-wp", state: "unsent", message: "It did not reach the calendar." } }]]));
+    h.getItem.mockResolvedValue({ item: { connectionId: "b".repeat(24) } });
+    h.get.mockResolvedValue(batch([article()]));
+    await mount("b1");
+    await click(button(/Try WordPress again/));
+    await click(lastConfirm("Publish now"));
+    expect(h.sendNow).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Its calendar entry is still for your other site.");
   });
 
   it("publish settings: a saved date is shown again", async () => {
