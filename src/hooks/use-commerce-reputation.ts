@@ -56,6 +56,8 @@ export interface ReviewListItem {
   responseDraft: string | null;
   /** The review app or store the review was read from ("woocommerce", ...). */
   source?: string | null;
+  /** Pressing Publish reply would post it (the api asks the source). Absent from an older api, or when it could not be checked. */
+  canPublish?: boolean;
   /** What the shown draft promises ("a refund", ...). Empty when nothing. Absent from an api that predates the guard. */
   promises?: string[];
 }
