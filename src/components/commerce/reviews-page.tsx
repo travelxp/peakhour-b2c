@@ -16,7 +16,7 @@ import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/com
 import { JudgeMeCard } from "@/components/commerce/judgeme-card";
 import { useWindow } from "@/components/console/window-picker";
 import { usePublishReply, useReviewDone, useReviewsWindow } from "@/hooks/use-commerce-console";
-import { promiseList, promisesOfRefusal, publishStance, refusalSentence, reviewSourcesLine, sharePct, tileDeltaOf, windowWords, type ReviewsWindow } from "@/lib/api/commerce-console";
+import { promiseList, promisesOfRefusal, publishStance, refusalCode, refusalSentence, reviewSourceGroups, sharePct, tileDeltaOf, windowWords, type ReviewsWindow } from "@/lib/api/commerce-console";
 import { useCommercePrice } from "@/hooks/use-commerce-price";
 import { useOrgRole } from "@/hooks/use-autonomy-page";
 import { ROLE_REASON } from "@/lib/autonomy";
@@ -54,7 +54,7 @@ function ReviewsBody() {
   const items = list.data?.items;
   const counts = useMemo(() => reviewCounts(items ?? []), [items]);
   const rows = useMemo(() => filterReviews(items ?? [], filter, q), [items, filter, q]);
-  const sources = useMemo(() => reviewSourcesLine((items ?? []).map((r) => r.source)), [items]);
+  const sources = useMemo(() => reviewSourceGroups(items ?? []), [items]);
 
   if (summary.isPending) return <LoadingState shape="tiles" label="Loading your product reviews" />;
   if (!summary.data) {
@@ -79,10 +79,19 @@ function ReviewsBody() {
         <TopIssues s={s} />
         <WhatShoppersSay s={s} />
       </div>
-      {sources && (
-        <p className="rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground" data-testid="review-source-banner">
-          These reviews are read from <b className="font-semibold text-foreground">{sources}</b>. Peakhour drafts the reply; you post it there, then press I posted it myself.
-        </p>
+      {(sources.posts || sources.manual) && (
+        <div className="flex flex-col gap-1 rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground" data-testid="review-source-banner">
+          {sources.posts && (
+            <p>
+              These reviews are read from <b className="font-semibold text-foreground">{sources.posts}</b>. Peakhour drafts the reply. Press Publish reply to post it on your product.
+            </p>
+          )}
+          {sources.manual && (
+            <p>
+              These reviews are read from <b className="font-semibold text-foreground">{sources.manual}</b>. Peakhour drafts the reply; you post it there, then press I posted it myself.
+            </p>
+          )}
+        </div>
       )}
       <Toolbar
         chips={[
@@ -95,9 +104,10 @@ function ReviewsBody() {
         onChange={(k) => setFilter(k as ReviewFilter)}
         search={{ value: q, onChange: setQ, placeholder: "Search reviews…" }}
       />
+      {list.isError && items && <ErrorState what="the latest reviews" reason="Showing the ones loaded before." onRetry={() => void list.refetch()} />}
       {list.isPending ? (
         <LoadingState shape="split" label="Loading reviews" />
-      ) : list.isError || !items ? (
+      ) : !items ? (
         <ErrorState what="the review queue" reason="This is a problem reading it, not an empty queue." onRetry={() => void list.refetch()} />
       ) : rows.length === 0 ? (
         <EmptyState title={filter === "needs_reply" ? "No reviews need a reply" : "No reviews in this view"} text="Change the filter or the search to see more." />
@@ -244,7 +254,8 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
   const draft = useDraftResponse();
   const price = useCommercePrice("reviewReply");
   const fresh = draft.data?.reviewId === review.id ? draft.data.draft : null;
-  const stored = fresh ?? review.responseDraft;
+  // Once published, only the server's words: they are what is on the product, which a draft made in this session may not be.
+  const stored = review.responseStatus === "published" ? review.responseDraft : (fresh ?? review.responseDraft);
   const [text, setText] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   // "I allow this": the merchant has read what the reply promises and will keep it. Any change to the words takes it back.
@@ -275,6 +286,19 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
     change(r.text);
     setEditing(true);
     return true;
+  };
+
+  // ★`mutateAsync`, not the callbacks of `mutate`: the list is read again after the answer, so this review may already be gone from the view, and the merchant must still be told.
+  const publishReply = () => {
+    publish.mutateAsync({ reviewId: review.id, ...(text !== null ? { reply } : {}), confirmPromises: allowed }).then(
+      (r) => toast.success("Reply posted", r?.note ? { description: r.note, duration: 15000 } : undefined),
+      (e) => {
+        // a promise refusal is shown on the card, which stays
+        if (promisesOfRefusal(e).length > 0) return;
+        const unsure = ["REPLY_UNCONFIRMED", "REPLY_NOT_RECORDED"].includes(refusalCode(e) ?? "");
+        toast.error(unsure ? "Couldn't confirm the reply" : "Couldn't publish the reply", { description: refusalSentence(e, "Nothing was changed."), duration: 15000 });
+      },
+    );
   };
 
   const copy = async () => {
@@ -347,7 +371,7 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
             {cannotPost ? (
               <Button size="sm" disabled={held} title={held ? "Edit the promise out, or press I allow this first." : undefined} onClick={() => void copy()}>Copy the reply</Button>
             ) : (
-              <Button size="sm" disabled={!mayPublish || publish.isPending || held} title={mayPublish ? (held ? "Edit the promise out, or press I allow this first." : undefined) : ROLE_REASON.editor} onClick={() => publish.mutate({ reviewId: review.id, ...(text !== null ? { reply } : {}), confirmPromises: allowed })}>{publish.isPending ? "Publishing…" : "Publish reply"}</Button>
+              <Button size="sm" disabled={!mayPublish || publish.isPending || held} title={mayPublish ? (held ? "Edit the promise out, or press I allow this first." : undefined) : ROLE_REASON.editor} onClick={publishReply}>{publish.isPending ? "Publishing…" : "Publish reply"}</Button>
             )}
             <Button
               size="sm"
