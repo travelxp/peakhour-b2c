@@ -9,6 +9,7 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { useLocale } from "@/hooks/use-locale";
+import { StaleBanner } from "@/components/commerce/carts-ac-parts";
 import { buttonHiddenWords, buttonNotReadyWords, buttonWhatsappState, buttonHintWords, sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
 import { BRAND_COLORS } from "@/components/brand/brand-colors";
 import { moneyMinor, type WaOverview } from "@/lib/wa-marketing";
@@ -25,12 +26,18 @@ export function CartsButtonPage() {
   );
 }
 
-function ButtonBody() {
+export function ButtonBody() {
   const q = useWaOverview();
   if (q.isPending) return <LoadingState shape="list" label="Loading the cart button" />;
-  if (q.isError || !q.data) return <ErrorState what="the cart button" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  // ★ error only when there is nothing to show (review 2026-12-25): the 5 s test-status poll shares this read, and a failed refresh keeps the page
+  if (!q.data) return <ErrorState what="the cart button" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   if (!q.data.supported) return <p className="text-sm text-muted-foreground">The cart button works with Shopify stores. Connect a Shopify store to use it.</p>;
-  return <ButtonView data={q.data} onRetry={() => void q.refetch()} />;
+  return (
+    <>
+      {q.isError && <StaleBanner onRetry={() => void q.refetch()} />}
+      <ButtonView data={q.data} onRetry={() => void q.refetch()} />
+    </>
+  );
 }
 
 export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () => void }) {

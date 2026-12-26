@@ -12,6 +12,8 @@ import {
   buttonNotReadyWords,
   buttonPointable,
   buttonRowWords,
+  dryRunWords,
+  type DryVerdict,
   isThisTest,
   testPollNext as pollNext,
   type CartButtonStatus,
@@ -68,6 +70,18 @@ describe("every value the api's cartButton status holds", () => {
   });
   it("too_old is labelled Too late to remind, never about reminders being off", () => {
     expect(FUNNEL_ORDER.find((r) => r.key === "too_old")?.label).toBe("Too late to remind");
+  });
+});
+
+describe("the dry run verdict covered_by_cart_button (api#2747)", () => {
+  const fmt = (iso: string) => `T(${iso})`;
+  it("says it in the funnel's own words, as a held reminder, never 'Not checked'", () => {
+    const w = dryRunWords({ verdict: "covered_by_cart_button" as DryVerdict, at: null, firstTime: null }, fmt);
+    const label = FUNNEL_ORDER.find((r) => r.key === "covered_by_cart_button")!.label;
+    expect(w.what).toBe("No reminder");
+    expect(w.why).toBe(label.charAt(0).toLowerCase() + label.slice(1));
+    expect(w.why).toBe("already sent the cart by the button");
+    expect(w.what).not.toBe("Not checked");
   });
 });
 

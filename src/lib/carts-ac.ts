@@ -33,7 +33,7 @@ export interface CartTestStatus {
   phoneMask: string;
 }
 
-export type DryVerdict = "remind_at" | "no_consent" | "no_phone" | "opted_out" | "quiet_hours" | "over_cap" | "too_old" | "ordered" | "not_due" | "consent_read_failed" | "send_failed" | "off";
+export type DryVerdict = "remind_at" | "no_consent" | "no_phone" | "opted_out" | "quiet_hours" | "over_cap" | "too_old" | "ordered" | "not_due" | "consent_read_failed" | "send_failed" | "covered_by_cart_button" | "off";
 
 export interface DryRunCheckout {
   /** null for a completed checkout (Shopify moves updated_at on completion, so there is no real leaving time): show no "left X ago". Contract round 7. */
@@ -370,6 +370,9 @@ export function dryRunWords(c: Pick<DryRunCheckout, "verdict" | "at" | "firstTim
       return c.reminded ? { what: "Already reminded", why: "" } : { what: "Not due yet", why: when ? `first reminder ${sending ? "at" : "would be at"} ${when}` : "" };
     case "consent_read_failed":
       return { what: "Could not check", why: "couldn't check WhatsApp consent" };
+    // ★ api#2747: the shopper's own WhatsApp cart is being reminded, so the checkout reminder is held. The funnel's own words for that outcome (FUNNEL_ORDER), never "Not checked".
+    case "covered_by_cart_button":
+      return { what: "No reminder", why: "already sent the cart by the button" };
     case "send_failed":
       return { what: "Not delivered", why: "WhatsApp couldn't deliver it" };
     case "off":
