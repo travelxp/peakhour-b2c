@@ -41,10 +41,10 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
 
   return (
     <div className="space-y-4 border-t pt-3">
-      <p className="text-sm text-muted-foreground">Goes to {ready?.siteName || "your site"} on WordPress</p>
-      {q.isPending && <p role="status" className="text-sm text-muted-foreground">Reading your site&rsquo;s settings.</p>}
+      <p className="text-sm text-muted-foreground">Goes to {(o && siteNameOf(o)) || "your site"} on WordPress</p>
+      {q.isFetching && <p role="status" className="text-sm text-muted-foreground">Reading your site&rsquo;s settings.</p>}
       {/* a lost or unchosen main blog is not a failed read: trying again never helps, choosing in Connected accounts does */}
-      {q.isError && (
+      {q.isError && !q.isFetching && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
           {blocked ? <span>{blocked}</span> : (
             <>
@@ -57,7 +57,8 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
       {moved && (
         <p role="status" className="rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
           <strong className="block font-semibold">{movedHeading(siteNameOf(o))}</strong>
-          {MOVED_TEXT}
+          {/* an older plugin's screen has no author or category to check */}
+          {ready && MOVED_TEXT}
         </p>
       )}
       {o?.state === "old_plugin" && (
@@ -198,7 +199,8 @@ export function PublishedArticle({ s, v }: { s: Session; v: PageVersion }) {
   }
   const item = q.data.item;
   const gaps = item.notTaken ?? [];
-  const at = item.publishedAt ? new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeStyle: "short", timeZone: s.zone.id }).format(new Date(item.publishedAt)) : null;
+  const said = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { ...o, timeZone: s.zone.id }).format(new Date(item.publishedAt!));
+  const at = item.publishedAt ? `${said({ dateStyle: "long" })}, ${said({ timeStyle: "short" })}` : null;
 
   // the publisher's link is `/?p=ID` (`?page_id=ID` for a page), which names the post for the editor too
   const edit = item.externalUrl?.match(/^(.*?)\/?\?(?:p|page_id)=(\d+)$/);

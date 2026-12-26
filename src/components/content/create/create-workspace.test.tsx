@@ -1196,16 +1196,17 @@ describe("round 2 review: an article is a tab of the draft", () => {
   });
 
   it("publish settings: an unsent send is not repeated to the site it was made for, once the article goes elsewhere", async () => {
-    h.wpOptions.mockResolvedValue(site);
+    // the send's own entry names the old site, the draft goes to the new one
+    h.wpOptions.mockImplementation(async (id?: string) => (id === "b".repeat(24) ? { ...site, connectionId: id, siteUrl: "https://old.example.com/" } : site));
     h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
     window.sessionStorage.setItem("create-sent:b1", JSON.stringify([["wordpress", { planId: "pl", entry: { channel: "wordpress", itemId: "i-wp", state: "unsent", message: "It did not reach the calendar." } }]]));
-    h.getItem.mockResolvedValue({ item: { connectionId: "b".repeat(24) } });
+    h.getItem.mockResolvedValue({ item: { connectionId: "b".repeat(24), status: "queued", attemptsCount: 0 } });
     h.get.mockResolvedValue(batch([article()]));
     await mount("b1");
     await click(button(/Try WordPress again/));
     await click(lastConfirm("Publish now"));
     expect(h.sendNow).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("Its calendar entry is still for your other site.");
+    expect(document.body.textContent).toContain("This article is still scheduled for old.example.com. Cancel it in Calendar to publish it on j.example.com. Nothing was posted on WordPress.");
   });
 
   it("publish settings: a saved date is shown again", async () => {

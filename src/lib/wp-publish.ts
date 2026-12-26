@@ -59,8 +59,25 @@ export const hasSiteChoice = (publish: ArticleSettings | undefined): boolean => 
 /** The saved category or author belongs to another site than the one the article would go to (approved message "This article now goes to ..."). */
 export const siteMoved = (publish: ArticleSettings | undefined, connectionId: string): boolean => hasSiteChoice(publish) && publish!.connectionId !== connectionId;
 
+/** A site's address as a merchant reads it. */
+export const hostOf = (siteUrl: string): string => siteUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "");
 /** The site's name as the options say it; an older plugin's answer has only its address. */
-export const siteNameOf = (o: WpPublishOptions): string => (o.state === "ready" ? o.siteName : o.siteUrl.replace(/^https?:\/\//, "").replace(/\/+$/, ""));
+export const siteNameOf = (o: WpPublishOptions): string => (o.state === "ready" ? o.siteName : hostOf(o.siteUrl));
+
+/** A send that may already be on the other site, in each state its calendar entry can be read in. */
+export const publishedElsewhere = (old: string): string => `This article was already published on ${old}. Nothing new was posted on WordPress.`;
+export const mayBeGoing = (old: string): string => `This article may still be going out to ${old}. Check it in Calendar before you publish it again.`;
+export const stillScheduled = (old: string, now: string): string => `This article is still scheduled for ${old}. Cancel it in Calendar to publish it on ${now}. Nothing was posted on WordPress.`;
+export const ENTRY_UNREAD = "We couldn\u2019t check whether this article already went out. Check it in Calendar, then try again.";
+
+/** How long the site's settings are waited for before it is called a failed read (with its retry). */
+export const SITE_READ_LIMIT_MS = 20_000;
+export function within<T>(read: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("The site took too long to answer.")), ms);
+    read.then(resolve, reject).finally(() => clearTimeout(t));
+  });
+}
 
 export const movedHeading = (siteName: string): string => `This article now goes to ${siteName || "your site"}`;
 export const MOVED_TEXT = "Check the author and category, because your earlier choices were for another site.";

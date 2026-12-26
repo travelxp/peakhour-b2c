@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { adoptSite, hasSiteChoice, MAIN_BLOG_LOST, MOVED_TEXT, movedHeading, siteMoved, siteNameOf, SITE_READING, SITE_UNREAD, twoBlogs, type WpPublishOptions } from "@/lib/wp-publish";
+import { adoptSite, hasSiteChoice, MAIN_BLOG_LOST, MOVED_TEXT, movedHeading, siteMoved, siteNameOf, SITE_READ_LIMIT_MS, SITE_READING, SITE_UNREAD, ENTRY_UNREAD, hostOf, mayBeGoing, publishedElsewhere, stillScheduled, within, twoBlogs, type WpPublishOptions } from "@/lib/wp-publish";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { useOptionalAuth } from "@/providers/auth-provider";
@@ -297,7 +297,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     // and on coming back to the tab, however recent the last read: it may have been changed in another one
     refetchOnWindowFocus: "always",
     retry: false,
-    queryFn: () => contentCreate.wordpressOptions(),
+    queryFn: () => within(contentCreate.wordpressOptions(), SITE_READ_LIMIT_MS),
   });
   const liIdentity = identity.data;
   const authorOptions = useMemo(() => (liIdentity ? buildAuthorOptions(liIdentity) : []), [liIdentity]);
@@ -362,6 +362,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       scheduleKeys.current.clear();
       nowKeys.current.clear();
       unconfirmed.current.clear();
+      lostSites.current.clear();
       pendingWritten.current = [];
       loadedAt.current = null;
       epoch.current += 1;
@@ -566,22 +567,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     const o = wp.data;
     if (wp.isError) return o || hasSiteChoice(v.blog.publish) ? SITE_UNREAD : null;
     // ★no press gets past the changed-site message unseen: opening the article's tab shows it
-    if (o && siteMoved(v.blog.publish, o.connectionId) && !seenSites.has(siteKey(v.platform, o.connectionId))) return `${movedHeading(siteNameOf(o))}. ${MOVED_TEXT}`;
+    if (o && siteMoved(v.blog.publish, o.connectionId) && !seenSites.has(siteKey(v.platform, o.connectionId))) return o.state === "ready" ? `${movedHeading(siteNameOf(o))}. ${MOVED_TEXT}` : `${movedHeading(siteNameOf(o))}.`;
     return o || !hasSiteChoice(v.blog.publish) ? null : SITE_READING;
   };
-  /**
-   * ★A send that is still open goes out through ITS OWN calendar entry, to the site that entry names. When that is no longer the site on screen, it is not sent from here.
-   * Says why, or null when it may go.
-   */
-  async function heldElsewhere(v: PageVersion, itemId: string): Promise<string | null> {
-    if (v.platform !== "wordpress" || !v.blog || !wp.data) return null;
-    try {
-      const at = (await scheduler.getItem(itemId)).item.connectionId;
-      return at && at !== wp.data.connectionId ? "Its calendar entry is still for your other site. Change or cancel it in Calendar. Nothing was posted." : null;
-    } catch {
-      return "We could not read its calendar entry. Nothing was posted there.";
-    }
-  }
   const problems = (v: PageVersion): string[] => {
     if (v.blog) return [...blogProblems(v), ...[siteProblem(v)].filter((x): x is string => x !== null)];
     const ch = asComposeChannel(v.platform);
@@ -617,6 +605,10 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   /** The time the draft was last written, as the api last said: every save is made against it. */
   const loadedAt = useRef<string | null>(null);
   const unconfirmed = useRef(new Map<string, string[]>());
+  /** The site an unconfirmed commit named for its article, by the same key: that commit may have been made there. */
+  const lostSites = useRef(new Map<string, string>());
+  /** What this press held back, to be said beside what it did. */
+  const pressNotes = useRef<Array<{ platform: string; why: string }>>([]);
   const pendingWritten = useRef<string[]>([]);
   const loadingRef = useRef(false);
   const loadErrorRef = useRef(false);
@@ -959,6 +951,54 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   /** The scheduler's own record of where a post came from: this draft. Recording a version's state later needs the item's plan to name it. */
   const sourceFor = (v: PageVersion, id: string): CommitPlanRequest["source"] => ({ sourceType: "social_post", sourceRef: id, sourceTextHash: sourceTextHash(`${v.platform}|${v.text}|${(v.thread ?? []).join("|")}|${v.mediaUrls.join(",")}`) });
 
+  /**
+   * ★A send that is still open goes out through ITS OWN calendar entry, to the site that entry names, and may already have gone. The entry is read first and decides:
+   * send it as it is, drop it (cancelled, skipped or failed: what follows is a new post), say it was published, or hold it with why.
+   */
+  async function openArticleSend(v: PageVersion, itemId: string): Promise<{ then: "send" } | { then: "drop" } | { then: "hold"; why: string } | { then: "published"; why: string }> {
+    if (v.platform !== "wordpress" || !v.blog) return { then: "send" };
+    // the site it would go to now is not known: nothing is sent to the old one meanwhile
+    if (!wp.data) return { then: "hold", why: wp.isError ? SITE_UNREAD : SITE_READING };
+    let item;
+    try {
+      item = (await scheduler.getItem(itemId)).item;
+    } catch {
+      return { then: "hold", why: ENTRY_UNREAD };
+    }
+    if (item.status === "cancelled" || item.status === "skipped" || item.status === "failed") return { then: "drop" };
+    if (!item.connectionId || item.connectionId === wp.data.connectionId) return { then: "send" };
+    const old = await addressOf(item.connectionId);
+    if (item.status === "published") return { then: "published", why: publishedElsewhere(old) };
+    const going = item.status === "in_flight" || item.status === "ready" || item.status === "awaiting_retry" || item.attemptsCount > 0;
+    return { then: "hold", why: going ? mayBeGoing(old) : stillScheduled(old, hostOf(wp.data.siteUrl)) };
+  }
+  const addressOf = async (connectionId: string): Promise<string> => {
+    try {
+      return hostOf((await contentCreate.wordpressOptions(connectionId)).siteUrl) || "your other site";
+    } catch {
+      return "your other site";
+    }
+  };
+  /** The open send of one article, settled before anything is sent: true = send it, "new" = it is gone and the article is a new post, false = nothing more to do. */
+  async function settleOpenArticle(v: PageVersion, ep: number): Promise<boolean | "new"> {
+    const held = sent.current.get(v.platform)!;
+    const found = await openArticleSend(v, held.entry.itemId);
+    if (epoch.current !== ep) return false;
+    if (found.then === "send") return true;
+    pressKeys.current.delete(v.platform);
+    if (found.then === "hold") {
+      pressNotes.current.push({ platform: v.platform, why: found.why });
+      return false;
+    }
+    sent.current.delete(v.platform);
+    if (batchRef.current) writeSent(batchRef.current, sent.current);
+    if (found.then === "drop") return "new";
+    pressNotes.current.push({ platform: v.platform, why: found.why });
+    await recordFor(v, "published", held.entry.itemId, undefined, undefined, ep);
+    await syncRecorded();
+    return false;
+  }
+
   /** Record what the scheduler item says about a version, on the batch and on the page. */
   async function recordFor(v: PageVersion, state: "scheduled" | "published" | "failed", itemId: string, reason?: string, when?: string, ep = epoch.current) {
     // the draft this press belonged to was left: its mark is not put on the page that replaced it
@@ -1044,6 +1084,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setBusy("publishing");
     if (!again) setNotice(null);
     pollTries.current = 0;
+    pressNotes.current = [];
     const ep = epoch.current;
     try {
       const id = await ensureBatch();
@@ -1051,25 +1092,47 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       const all = targetsOf(only);
       // ★A VERSION WITH AN OPEN SENT ENTRY (never confirmed sent, or waiting) is sent again through ITS OWN plan, never committed as a new post beside it
       const open = all.filter((v) => ["unsent", "waiting"].includes(sent.current.get(v.platform)?.entry.state ?? ""));
+      const gone: PageVersion[] = [];
       for (const v of open) {
-        const held = sent.current.get(v.platform)!;
         // the same holds as a first send
-        if (problems(v).length > 0) continue;
-        const elsewhere = await heldElsewhere(v, held.entry.itemId);
-        if (elsewhere) {
-          if (epoch.current === ep) setNotice({ tone: "warn", bold: `${versionName(v.platform)} did not go out.`, rest: elsewhere });
+        const why = problems(v)[0];
+        if (why) {
+          pressKeys.current.delete(v.platform);
+          pressNotes.current.push({ platform: v.platform, why });
           continue;
         }
+        const next = await settleOpenArticle(v, ep);
+        if (next === "new") gone.push(v);
+        if (next !== true) continue;
+        const held = sent.current.get(v.platform)!;
         try {
-          const next = await sendNow(held.planId, held.entry);
+          const entry = await sendNow(held.planId, held.entry);
           pressKeys.current.add(v.platform);
-          await settleEntries([v], held.planId, [next], ep);
+          await settleEntries([v], held.planId, [entry], ep);
         } catch (e) {
           if (epoch.current === ep) setNotice({ tone: "warn", bold: `${versionName(v.platform)} did not go out.`, rest: `${say(e, "The calendar did not accept it")}. Nothing was posted there.`, retry: [v.platform] });
         }
       }
-      const targets = all.filter((v) => !open.includes(v));
-      if (targets.length === 0) return open.length > 0;
+      if (epoch.current !== ep) return false;
+      const targets = all.filter((v) => !open.includes(v) || gone.includes(v));
+      if (targets.length === 0) {
+        if (pressNotes.current.length > 0) describeNow();
+        return open.length > 0;
+      }
+      // ★an unconfirmed commit that named another site may have been made there: the whole of that press is held once, so no channel in it is posted twice unseen
+      const site = wp.data?.connectionId;
+      const lost = [...unconfirmed.current].find(([k, platforms]) => lostSites.current.has(k) && lostSites.current.get(k) !== site && targets.some((v) => platforms.includes(v.platform)));
+      if (lost) {
+        const [k, platforms] = lost;
+        const old = await addressOf(lostSites.current.get(k)!);
+        if (epoch.current !== ep) return false;
+        for (const p of platforms) pressNotes.current.push({ platform: p, why: p === "wordpress" ? mayBeGoing(old) : "We could not confirm whether it was made. Check it in Calendar before you publish it again." });
+        unconfirmed.current.delete(k);
+        lostSites.current.delete(k);
+        pressKeys.current = new Set();
+        describeNow();
+        return false;
+      }
       const channels: CommitPlanRequest["channels"] = [];
       for (const v of targets) {
         const ch = asComposeChannel(v.platform);
@@ -1081,7 +1144,10 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         if (!ch || problems(v).length > 0) continue;
         channels.push(...versionChannel(ch, v, author));
       }
-      if (channels.length === 0) return false;
+      if (channels.length === 0) {
+        if (pressNotes.current.length > 0) describeNow();
+        return false;
+      }
       const key = targets.map((v) => v.platform).join("+");
       let plan;
       try {
@@ -1089,21 +1155,30 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       } catch (e) {
         // ★A commit whose reply was lost may have been made: its key is KEPT (here and for any retry of one of these channels), so the same press again replays that commit and never makes a second post
         if (epoch.current !== ep) return false;
-        if (isRefusal(e)) unconfirmed.current.delete(key);
-        else unconfirmed.current.set(key, targets.map((v) => v.platform));
+        const named = channels.find((c) => c.channel === "wordpress")?.connectionId;
+        if (isRefusal(e)) {
+          unconfirmed.current.delete(key);
+          lostSites.current.delete(key);
+        } else {
+          unconfirmed.current.set(key, targets.map((v) => v.platform));
+          if (named) lostSites.current.set(key, named);
+        }
         setNotice({
           tone: "warn",
           bold: "Nothing was published.",
-          rest: isRefusal(e) ? `${say(e, "The post was not accepted")}. Your text is still here.` : "We could not confirm whether it was made. Press Publish now again: it will not make a second post. Your text is still here.",
+          rest: withNotes(isRefusal(e) ? `${say(e, "The post was not accepted")}. Your text is still here.` : "We could not confirm whether it was made. Press Publish now again: it will not make a second post. Your text is still here."),
           ...(again ? { retry: only } : {}),
         });
         return false;
       }
       unconfirmed.current.delete(key);
+      lostSites.current.delete(key);
       if (!again) pressKeys.current = new Set(targets.map((v) => v.platform));
       else for (const v of targets) pressKeys.current.add(v.platform);
       const result = await sendAllNow(plan);
       await settleEntries(targets, result.planId, result.entries, ep);
+      // said again after the last send, so nothing held before it is lost from the line
+      if (pressNotes.current.length > 0 && epoch.current === ep) describeNow();
       return true;
     } finally {
       busyRef.current = false;
@@ -1141,6 +1216,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setPollTick((n) => n + 1);
   }
 
+  const notesLine = () => pressNotes.current.map((n) => `${versionName(n.platform)}: ${n.why}`).join(" ");
+  const withNotes = (rest: string) => [rest, notesLine()].filter(Boolean).join(" ");
+
   /** The one line above the tabs, from what the channels of this press last said. */
   function describeNow() {
     const entries = [...sent.current.entries()].filter(([k]) => pressKeys.current.has(k)).map(([, v]) => v.entry);
@@ -1150,12 +1228,17 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     const later = entries.filter((e) => e.state === "queued" || e.state === "waiting");
     const line = resultLine(published, bad.map(nameOf));
     const notes = [...bad, ...later].map((e) => e.message).filter(Boolean).join(" ");
-    if (!line && later.length > 0) return setNotice({ tone: "info", bold: "It is on its way.", rest: notes, ...(entries.some((e) => e.reconnect) ? { reconnect: true } : {}) });
-    if (!line) return;
+    if (!line && later.length > 0) return setNotice({ tone: "info", bold: "It is on its way.", rest: withNotes(notes), ...(entries.some((e) => e.reconnect) ? { reconnect: true } : {}) });
+    if (!line) {
+      // only what was held: named by its channel
+      const [first, ...more] = pressNotes.current;
+      if (first) setNotice({ tone: "warn", bold: `${versionName(first.platform)}:`, rest: [first.why, ...more.map((n) => `${versionName(n.platform)}: ${n.why}`)].join(" ") });
+      return;
+    }
     setNotice({
-      tone: line.tone === "good" && later.length === 0 ? "good" : "info",
+      tone: line.tone === "good" && later.length === 0 && pressNotes.current.length === 0 ? "good" : "info",
       bold: line.bold,
-      rest: `${line.rest}${later.length > 0 ? ` ${later.map(nameOf).join(" and ")} ${later.length === 1 ? "is" : "are"} still going out; the calendar follows it.` : ""}${bad.length > 0 && notes ? ` ${notes}` : ""}`.trim(),
+      rest: withNotes(`${line.rest}${later.length > 0 ? ` ${later.map(nameOf).join(" and ")} ${later.length === 1 ? "is" : "are"} still going out; the calendar follows it.` : ""}${bad.length > 0 && notes ? ` ${notes}` : ""}`.trim()),
       ...(bad.length > 0 ? { retry: bad.map((e) => versionKeyOfChannel(e.channel)) } : {}),
       // ★the fix is on Connected accounts: the link stays for every channel that needs a reconnect
       ...(entries.some((e) => e.reconnect) ? { reconnect: true } : {}),
@@ -1214,11 +1297,13 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     if (held && (held.entry.state === "unsent" || held.entry.state === "queued" || held.entry.state === "waiting")) {
       busyRef.current = true;
       setBusy("publishing");
-      const elsewhere = await heldElsewhere(v, held.entry.itemId);
-      if (elsewhere) {
-        setNotice({ tone: "warn", bold: `${versionName(platform)} did not go out.`, rest: elsewhere });
+      pressNotes.current = [];
+      const open = await settleOpenArticle(v, epoch.current);
+      if (open !== true) {
         busyRef.current = false;
         setBusy("idle");
+        if (open === "new") await publish([platform], true);
+        else describeNow();
         return;
       }
       try {
