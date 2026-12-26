@@ -11,6 +11,8 @@ import { api } from "@/lib/api";
 
 export interface ClaimSite {
   host: string;
+  /** The site's own title, when the plugin has sent it. */
+  name?: string | null;
   siteUrl: string;
   adminEmail: string | null;
 }
@@ -35,6 +37,10 @@ export interface ClaimBusiness {
   attach: "allow" | "confirm" | "block";
   attachReason: string | null;
   match: "same" | "unsure" | "different";
+  /** Why, as a code this page has words for. `attachReason` is the api's working text and is never shown. */
+  reasonCode?: "address_taken" | "view_only" | "different_brand" | "similar_name" | "links_store_differs" | "other" | null;
+  sameAddress?: boolean;
+  linksStore?: boolean;
 }
 
 export interface ClaimCandidates {

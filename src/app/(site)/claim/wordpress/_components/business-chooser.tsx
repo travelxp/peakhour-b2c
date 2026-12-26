@@ -28,6 +28,27 @@ const OWN_WORDS = ["CLAIM_NEW_BUSINESS_UNAVAILABLE", "CLAIM_STORE_HAS_ORDERS", "
 
 const NEW = "new:";
 
+/**
+ * The approved drawing's words, by the api's reason. ★A REASON WITH NO APPROVED WORDS SHOWS NONE: the api's own text comes
+ * from a guard and a model ("could not identify this integration's brand") and is never put in front of a merchant.
+ */
+const REASONS: Partial<Record<NonNullable<ClaimBusiness["reasonCode"]>, string>> = {
+  address_taken: "This business already has this address linked from another site.",
+  view_only: "You can view this account but not change it. Ask its owner.",
+  different_brand: "A different brand: name, address and products don't match this site.",
+  similar_name: "Similar name, different web address.",
+  links_store_differs: "The site links to this store, but its name and address are different.",
+};
+
+function rowText(r: ClaimBusiness): string {
+  if (r.attach === "allow") {
+    return r.sameAddress && r.linksStore
+      ? "Same main web address, and the site links to this store."
+      : "Articles, search results and visitors from this site join this business.";
+  }
+  return (r.reasonCode && REASONS[r.reasonCode]) || "";
+}
+
 const CHIP = {
   ok: "bg-[var(--daylight-ok-soft)] text-[var(--daylight-ok-ink)]",
   warn: "bg-[var(--daylight-warn-soft)] text-[var(--daylight-warn-ink)]",
@@ -58,13 +79,15 @@ function Option({
 }) {
   return (
     <li>
-      <button type="button" aria-pressed={selected} disabled={disabled} onClick={onPick} className={flowOption(selected, disabled)}>
+      <button type="button" aria-pressed={selected} disabled={disabled} onClick={onPick} // ★A blocked row's reason is what the merchant needs to read: muted background as drawn, text at full strength.
+        className={cn(flowOption(selected, disabled), disabled && "bg-muted opacity-100 hover:bg-muted")}
+      >
         <span className="flex flex-wrap items-center gap-2 font-semibold break-words">
           {name}
           {chip}
         </span>
         {account ? <span className="text-sm text-muted-foreground break-words">{account}</span> : null}
-        <span className="text-sm text-muted-foreground">{text}</span>
+        {text ? <span className="text-sm text-muted-foreground">{text}</span> : null}
       </button>
     </li>
   );
@@ -75,6 +98,7 @@ export function BusinessChooser({
   token,
   data,
   intoBusinessId,
+  gone,
   onDone,
   onDeadLink,
   onStale,
@@ -83,9 +107,12 @@ export function BusinessChooser({
   token: string;
   data: ClaimCandidates;
   intoBusinessId: string;
+  /** The api's sentence for a choice that no longer exists: said, and nothing is picked for the person. */
+  gone?: string;
+  /** Empty when the answer does not name the business that was asked for: the page then names none. */
   onDone: (businessName: string) => void;
   onDeadLink: (code: string, message: string, status?: number) => void;
-  onStale: () => void;
+  onStale: (message: string) => void;
 }) {
   const { org, switchOrg } = useAuth();
   // Refusals the claim answers with change a row's answer; the choices themselves come from the read.
@@ -93,17 +120,19 @@ export function BusinessChooser({
   // The accounts that can take the site as a new business: the owner and admin ones.
   const [accounts, setAccounts] = useState(() => data.orgs.filter((o) => o.canAddBusiness !== undefined));
   const [picked, setPicked] = useState(() => {
+    if (gone) return "";
     const bought = boughtForStore(sessionStore(), intoBusinessId, site, Date.now());
     // The api suggests nothing when nothing ties; a person with one business has nothing to compare it with.
     const first = bought ? intoBusinessId : (data.suggestedBusinessId ?? (rows.length === 1 ? rows[0]!.businessId : null));
     return rows.some((r) => r.businessId === first && r.attach !== "block") ? first! : "";
   });
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ title?: string; body: string } | null>(null);
+  const [notice, setNotice] = useState<{ title?: string; body: string } | null>(gone ? { body: gone } : null);
   const [buying, setBuying] = useState(false);
   const [opening, setOpening] = useState(false);
 
   const host = data.site.host || "This site";
+  const siteName = data.site.name || host;
   const row = rows.find((r) => r.businessId === picked);
   const account = accounts.find((o) => `${NEW}${o.orgId}` === picked);
   const isNew = !!account;
@@ -115,7 +144,12 @@ export function BusinessChooser({
   const noneCanJoin = rows.length > 0 && rows.every((r) => r.attach === "block");
   const only = rows.length === 1 && accounts.length <= 1 && !noneCanJoin;
 
+  // Every account's rows but a viewer's: the note names a different brand only when that is why each of them refused.
+  const judged = rows.filter((r) => r.attach === "block" && r.reasonCode !== "view_only");
+  const differentBrand = judged.length > 0 && judged.every((r) => r.reasonCode === "different_brand");
+
   function pick(id: string) {
+    if (busy) return;
     setPicked(id);
     setNotice(null);
   }
@@ -124,30 +158,38 @@ export function BusinessChooser({
     setRows((all) => all.map((r) => (r.businessId === businessId ? { ...r, ...patch } : r)));
   }
 
+  /** A choice the claim refused stays listed with its reason, and is said aloud. */
+  function block(refused: ClaimBusiness, reasonCode: ClaimBusiness["reasonCode"]) {
+    setRow(refused.businessId, { attach: "block", reasonCode });
+    setPicked("");
+    if (rows.some((r) => r.businessId !== refused.businessId && r.attach !== "block") || accounts.length > 0) {
+      setNotice({ title: `${refused.name}: Can't join`, body: (reasonCode && REASONS[reasonCode]) || "" });
+    }
+  }
+
   async function connect() {
     if (busy || (!row && !account) || cantAdd || row?.attach === "block") return;
     setBusy(true);
     setNotice(null);
     try {
-      if (account) await claimWordpressBusiness(site, token, account.orgId, { newBusiness: true });
-      else await claimWordpressBusiness(site, token, row!.orgId, { businessId: row!.businessId, ...(needsYes ? { confirmed: true } : {}) });
-      onDone(account ? host : row!.name);
+      const done = account
+        ? await claimWordpressBusiness(site, token, account.orgId, { newBusiness: true })
+        : await claimWordpressBusiness(site, token, row!.orgId, { businessId: row!.businessId, ...(needsYes ? { confirmed: true } : {}) });
+      // An api that ignores the choice joins whatever it likes: only what it confirms is named.
+      onDone(account ? (done.businessId ? siteName : "") : done.businessId === row!.businessId ? row!.name : "");
     } catch (e: unknown) {
       const { code = "", message = "The site didn't connect.", status, details } = e as {
         code?: string;
         message?: string;
         status?: number;
-        details?: { reason?: unknown };
+        details?: { reasonCode?: ClaimBusiness["reasonCode"] };
       };
-      const reason = typeof details?.reason === "string" && details.reason ? details.reason : message;
       setBusy(false);
       if (DEAD_LINK.includes(code)) return onDeadLink(code, message, status);
-      if (code === "CLAIM_BUSINESS_NOT_FOUND" || code === "CLAIM_CHOOSE_BUSINESS") return onStale();
-      if (row && code === "INTEGRATION_NEEDS_CONFIRMATION") return setRow(row.businessId, { attach: "confirm", attachReason: reason });
-      if (row && (code === "INTEGRATION_MISMATCH" || code === "CLAIM_ORG_HAS_SITE")) {
-        setRow(row.businessId, { attach: "block", attachReason: reason });
-        return setPicked("");
-      }
+      if (code === "CLAIM_BUSINESS_NOT_FOUND" || code === "CLAIM_CHOOSE_BUSINESS") return onStale(message);
+      if (row && code === "INTEGRATION_NEEDS_CONFIRMATION") return setRow(row.businessId, { attach: "confirm", reasonCode: details?.reasonCode });
+      if (row && code === "CLAIM_ORG_HAS_SITE") return block(row, "address_taken");
+      if (row && code === "INTEGRATION_MISMATCH") return block(row, details?.reasonCode);
       if (account && code === "CLAIM_BUSINESS_LIMIT") {
         return setAccounts((all) => all.map((o) => (o.orgId === account.orgId ? { ...o, canAddBusiness: false, addBusinessCode: "plan" } : o)));
       }
@@ -172,7 +214,7 @@ export function BusinessChooser({
 
   const claimPath = `/claim/wordpress?site=${encodeURIComponent(site)}&t=${encodeURIComponent(token)}`;
   const label = isNew ? "Create the business and connect" : needsYes ? "It's the same business, connect it" : "Connect this site";
-  const disabled = busy || (!row && !account) || cantAdd || row?.attach === "block";
+  const disabled = (!row && !account) || cantAdd || row?.attach === "block";
 
   return (
     <FlowPage>
@@ -186,14 +228,20 @@ export function BusinessChooser({
               Signed in as <span className="font-medium text-foreground">{data.signedInEmail ?? "your account"}</span>
             </div>
             <div>
-              Site: <span className="font-medium text-foreground">{host}</span>
+              Site: <span className="font-medium text-foreground">{siteName}</span>
             </div>
           </div>
 
           {noneCanJoin && (
             <FlowNotice tone="bad" role="alert">
               <p className="font-bold">This site can&apos;t join your businesses</p>
-              <p className="mt-1">Create a business for it, or sign in with the account that runs it.</p>
+              {/* A person who can only view has no way to create one, so is not told to. */}
+              {(differentBrand || accounts.length > 0) && (
+                <p className="mt-1">
+                  {differentBrand ? "Its name, address and links are for a different brand. " : ""}
+                  {accounts.length > 0 ? "Create a business for it, or sign in with the account that runs it." : ""}
+                </p>
+              )}
             </FlowNotice>
           )}
 
@@ -217,7 +265,7 @@ export function BusinessChooser({
                     <Chip tone="ok">Best match</Chip>
                   ) : null
                 }
-                text={r.attachReason ?? "Articles, search results and visitors from this site join this business."}
+                text={rowText(r)}
               />
             ))}
             {accounts.map((o) => (
@@ -251,7 +299,7 @@ export function BusinessChooser({
             <FlowNotice tone="warn" role="status">
               {/* "one business" is only true of an account that has one. */}
               {rows.filter((r) => r.orgId === account.orgId).length === 1 && <p className="font-bold">Your plan covers one business</p>}
-              <p className="mt-1 break-words">{host} needs its own Peakhour Suite plan as a new business.</p>
+              <p className="mt-1 break-words">{siteName} needs its own Peakhour Suite plan as a new business.</p>
               <FlowButton variant="ghost" inline className="mt-3" onClick={() => void seePlan()} disabled={opening}>
                 See the plan
               </FlowButton>
@@ -267,27 +315,29 @@ export function BusinessChooser({
           {notice && (
             <FlowNotice tone="bad" role="alert">
               {notice.title ? <p className="font-bold">{notice.title}</p> : null}
-              <p className={notice.title ? "mt-1" : undefined}>{notice.body}</p>
+              {notice.body ? <p className={notice.title ? "mt-1" : undefined}>{notice.body}</p> : null}
             </FlowNotice>
           )}
 
-          {busy ? (
-            <div role="status" className="flex min-h-11 items-center gap-2.5 text-sm text-muted-foreground">
-              <FlowSpinner />
-              Connecting…
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              <FlowButton onClick={() => void connect()} disabled={disabled} inline={noneCanJoin}>
-                {label}
+          {/* ★THE BUTTON STAYS while it works, so focus is not thrown to the top of the page; `connect` ignores a second press. */}
+          <div role="status" className={cn("flex items-center gap-2.5 text-sm text-muted-foreground", busy && "min-h-11")}>
+            {busy && (
+              <>
+                <FlowSpinner />
+                Connecting…
+              </>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <FlowButton onClick={() => void connect()} disabled={!busy && disabled} aria-disabled={busy || undefined} inline={noneCanJoin}>
+              {label}
+            </FlowButton>
+            {noneCanJoin && (
+              <FlowButton asChild variant="ghost" inline>
+                <Link href="/dashboard">Go to dashboard</Link>
               </FlowButton>
-              {noneCanJoin && (
-                <FlowButton asChild variant="ghost" inline>
-                  <Link href="/dashboard">Go to dashboard</Link>
-                </FlowButton>
-              )}
-            </div>
-          )}
+            )}
+          </div>
 
           {!isNew && !noneCanJoin && (
             <p className="text-sm text-muted-foreground">

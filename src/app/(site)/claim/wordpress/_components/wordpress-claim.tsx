@@ -41,6 +41,11 @@ export function WordpressClaim() {
 
   // Bumped to read the choices again: after a failed read, or when the api says they have changed.
   const [readAgain, setReadAgain] = useState(0);
+  // Which read is on screen: the chooser is built afresh for each, so it lists and picks from that answer.
+  const [readNo, setReadNo] = useState(0);
+  const [gone, setGone] = useState("");
+  // Set by the return from buying a business, on this same page: the choices are read again.
+  const into = params.get("into") ?? "";
 
   const ready = !isLoading && isAuthenticated && !!site && !!token;
 
@@ -53,6 +58,7 @@ export function WordpressClaim() {
       .then((d) => {
         if (cancelled) return;
         setData(d);
+        setReadNo((n) => n + 1);
         if (d.orgs.length === 1) setSelectedOrg(d.orgs[0]!.orgId);
         setFetchState("choose");
       })
@@ -66,7 +72,7 @@ export function WordpressClaim() {
     return () => {
       cancelled = true;
     };
-  }, [ready, site, token, readAgain]);
+  }, [ready, site, token, readAgain, into]);
 
   function reread() {
     setFetchState("loading");
@@ -135,16 +141,21 @@ export function WordpressClaim() {
   if (ready && fetchState === "choose" && data?.businesses && data.orgs.length > 0) {
     return (
       <BusinessChooser
+        key={readNo}
         site={site}
         token={token}
         data={data}
-        intoBusinessId={params.get("into") ?? ""}
+        intoBusinessId={into}
+        gone={gone}
         onDone={(name) => {
           setClaimedName(name);
           setFetchState("done");
         }}
         onDeadLink={fail}
-        onStale={reread}
+        onStale={(message) => {
+          setGone(message);
+          reread();
+        }}
       />
     );
   }
@@ -282,9 +293,11 @@ export function WordpressClaim() {
             <div className="space-y-3">
               <FlowNotice tone="ok" role="status">
                 <p className="font-bold">Site connected</p>
-                <p className="mt-1">
-                  {data?.site?.host ?? "Your site"} is now linked to <span className="font-bold">{claimedName}</span>.
-                </p>
+                {claimedName ? (
+                  <p className="mt-1">
+                    {data?.site?.host ?? "Your site"} is now linked to <span className="font-bold">{claimedName}</span>.
+                  </p>
+                ) : null}
               </FlowNotice>
               <FlowButton asChild>
                 <Link href="/dashboard">Go to dashboard</Link>

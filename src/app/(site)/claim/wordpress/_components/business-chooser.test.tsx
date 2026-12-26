@@ -35,7 +35,10 @@ const business = (id: string, name: string, attach: "allow" | "confirm" | "block
   businessId: id,
   name,
   attach,
-  attachReason: attach === "allow" ? null : `${name}: why not`,
+  attachReason: attach === "allow" ? null : "could not identify this integration's brand",
+  reasonCode: attach === "allow" ? null : attach === "confirm" ? "similar_name" : "different_brand",
+  sameAddress: attach === "allow",
+  linksStore: false,
   match: attach === "allow" ? "same" : "unsure",
   ...more,
 });
@@ -62,7 +65,7 @@ beforeEach(() => {
   sessionStorage.clear();
   bodies = [];
   switchOrg.mockClear();
-  claim = async () => ({ claimed: true });
+  claim = async (b) => ({ claimed: true, businessId: (b.businessId as string) ?? "f".repeat(24) });
   read = async () => choices;
   given([HOME, KIDS, CEDAR]);
   request.mockReset();
@@ -97,7 +100,8 @@ describe("Which business is this site for?", () => {
     expect(host.querySelector("h1")!.textContent).toBe("Which business is this site for?");
     expect(button("Marigold HomeBest match")!.getAttribute("aria-pressed")).toBe("true");
     expect(button("Cedar and ClayCan't join")!.disabled).toBe(true);
-    expect(text()).toContain("Cedar and Clay: why not");
+    expect(text()).toContain("A different brand: name, address and products don't match this site.");
+    expect(text()).not.toContain("could not identify");
     expect(text()).toContain("Joining a business you already pay for adds no charge. You can move the site later.");
     await press("Connect this site");
     expect(bodies[0]).toEqual({ site: "0123456789abcdef01234567", token: "claimtoken123", orgId: ORG_A, businessId: HOME.businessId });
@@ -178,24 +182,26 @@ describe("Which business is this site for?", () => {
 
   it("the api's yes-needed answer turns into the question, and the yes is then sent", async () => {
     claim = async (b) => {
-      if (!b.confirmed) throw refusal("INTEGRATION_NEEDS_CONFIRMATION", "m", { reason: "Now unsure." });
-      return { claimed: true };
+      if (!b.confirmed) throw refusal("INTEGRATION_NEEDS_CONFIRMATION", "m", { reason: "Now unsure.", reasonCode: "similar_name" });
+      return { claimed: true, businessId: b.businessId };
     };
     await open();
     await press("Connect this site");
-    expect(text()).toContain("Now unsure.");
+    expect(text()).toContain("Similar name, different web address.");
+    expect(text()).not.toContain("Now unsure.");
     await press("It's the same business, connect it");
     expect(bodies[1]).toMatchObject({ confirmed: true });
   });
 
   it("a refused business stays listed with its reason and cannot be sent again", async () => {
     claim = async () => {
-      throw refusal("INTEGRATION_MISMATCH", "m", { reason: "Different things sold." });
+      throw refusal("INTEGRATION_MISMATCH", "m", { reason: "Different things sold.", reasonCode: "different_brand" });
     };
     await open();
     await press("Connect this site");
     expect(button("Marigold HomeCan't join")!.disabled).toBe(true);
-    expect(text()).toContain("Different things sold.");
+    expect(host.querySelector('[role="alert"]')!.textContent).toBe("Marigold Home: Can't joinA different brand: name, address and products don't match this site.");
+    expect(text()).not.toContain("Different things sold.");
     expect(button("Connect this site")!.disabled).toBe(true);
   });
 
@@ -276,5 +282,88 @@ describe("Which business is this site for?", () => {
     expect(text()).toContain("We couldn't check with your site that this link is yours.");
     expect(text()).not.toContain("Something went wrong");
     expect(button("Connect this site")!.disabled).toBe(false);
+  });
+
+  it("after buying, the same page reads again and picks the bought business", async () => {
+    given([HOME], [account(ORG_A, "Priya's account", false)]);
+    await open();
+    await press("A new business for this site");
+    await press("See the plan");
+    const bought = business("9".repeat(24), "Marigold Journal", "allow");
+    sessionStorage.setItem("addBusiness:boughtForStore", JSON.stringify({ businessId: bought.businessId, store: "0123456789abcdef01234567", at: Date.now() }));
+    given([HOME, bought], [account(ORG_A, "Priya's account", false)]);
+    query += `&into=${bought.businessId}`;
+    await open(); // the same mounted page, as a client-side return leaves it
+    expect(button("Marigold Journal")!.getAttribute("aria-pressed")).toBe("true");
+    expect(text()).not.toContain("needs its own Peakhour Suite plan");
+    expect(dialog.open).toBe(false);
+  });
+
+  it.each([
+    ["no business", {}],
+    ["another business", { businessId: "8".repeat(24) }],
+  ])("an answer that names %s: the site is connected, and no business is named", async (_n, answer) => {
+    claim = async () => ({ claimed: true, ...answer });
+    await open();
+    await press("Connect this site");
+    expect(text()).toContain("Site connected");
+    expect(text()).not.toContain("is now linked to");
+  });
+
+  it("a choice that is gone is said, and nothing is picked", async () => {
+    claim = async () => {
+      given([KIDS, CEDAR]);
+      throw refusal("CLAIM_BUSINESS_NOT_FOUND", "That business isn't in this account.", undefined, 404);
+    };
+    await open();
+    await press("Connect this site");
+    expect(text()).toContain("That business isn't in this account.");
+    expect(host.querySelector('[aria-pressed="true"]')).toBeNull();
+    expect(button("Connect this site")!.disabled).toBe(true);
+  });
+
+  it("the button stays while connecting, and a second press sends nothing", async () => {
+    let finish!: (v: unknown) => void;
+    claim = () => new Promise((r) => (finish = r));
+    await open();
+    await press("Connect this site");
+    const b = button("Connect this site")!;
+    expect([b.disabled, b.getAttribute("aria-disabled")]).toEqual([false, "true"]);
+    expect(text()).toContain("Connecting…");
+    await press("Connect this site");
+    expect(bodies).toHaveLength(1);
+    await act(async () => finish({ claimed: true, businessId: HOME.businessId }));
+  });
+
+  it("a person who can only view is not told to create a business", async () => {
+    given([{ ...CEDAR, reasonCode: "view_only" }], [{ orgId: ORG_A, name: "Priya's account", role: "viewer" } as ReturnType<typeof account>], null);
+    await open();
+    expect(text()).toContain("This site can't join your businesses");
+    expect(text()).not.toContain("Create a business for it");
+    expect(text()).not.toContain("different brand");
+  });
+
+  it("says a different brand only when that is why every business refused", async () => {
+    given([CEDAR], [account(ORG_A, "Priya's account")], null);
+    await open();
+    expect(text()).toContain("Its name, address and links are for a different brand.");
+    act(() => root.unmount());
+    given([CEDAR, { ...KIDS, attach: "block", reasonCode: "address_taken" }], [account(ORG_A, "Priya's account")], null);
+    root = createRoot(host);
+    await open();
+    expect(text()).not.toContain("Its name, address and links are for a different brand.");
+  });
+
+  it("the site's own name, and the drawn line only when the address matches and the site links to the store", async () => {
+    given([{ ...HOME, linksStore: true }]);
+    (choices.site as { name?: string }).name = "Marigold Journal";
+    await open();
+    expect(text()).toContain("Site: Marigold Journal");
+    expect(text()).toContain("Same main web address, and the site links to this store.");
+    act(() => root.unmount());
+    given([HOME]);
+    root = createRoot(host);
+    await open();
+    expect(text()).not.toContain("links to this store");
   });
 });
