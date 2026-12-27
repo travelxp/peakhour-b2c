@@ -286,14 +286,11 @@ describe("Order value on Commerce home (the Orders page's own read)", () => {
     expect(tile("Average order")!.textContent).not.toContain("₹");
   });
 
-  it("the owner split says it can differ from Orders for WooCommerce cash on delivery, only with such a store", () => {
-    show();
-    expect(container.textContent).not.toContain("WooCommerce cash-on-delivery order counts here");
-    act(() => root.unmount());
-    root = createRoot(container);
+  it("the owner split has no WooCommerce exception: its cash counts once it is paid, as on the Orders page", () => {
     h.stores = ok([store("m1"), { ...store("w1"), platform: "woocommerce" }]);
     show();
-    expect(container.textContent).toContain("WooCommerce cash-on-delivery order counts here");
+    expect(container.textContent).toContain("Sales by owner (paid orders)");
+    expect(container.textContent).not.toContain("the two can differ");
   });
 
   it("the tile links open Orders on the days the tile counted", () => {
