@@ -11,7 +11,8 @@ import {
   claimWordpressSite,
   type ClaimCandidates,
 } from "@/lib/api/wordpress-claim";
-import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, anchorOf, canConnect, confirmQuestion, errCopy, retryCanFix } from "./claim-copy";
+import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, anchorOf, canConnect, confirmQuestion, errCopy, retryCanFix, type ClaimCopy } from "./claim-copy";
+import { ClaimBody } from "./claim-body";
 import { BusinessChooser } from "./business-chooser";
 
 /** Result of the post-auth flow (fetch candidates → choose → claim). The
@@ -37,7 +38,7 @@ export function WordpressClaim() {
   const [errStatus, setErrStatus] = useState<number | undefined>(undefined);
   // ★EVERY account that has refused this site, by orgId: it stays blocked with
   //  its reason, and when none is left to try the page says so and stops.
-  const [refusals, setRefusals] = useState<Record<string, { title: string; body: string }>>({});
+  const [refusals, setRefusals] = useState<Record<string, ClaimCopy>>({});
 
   // Bumped to read the choices again: after a failed read, or when the api says they have changed.
   const [readAgain, setReadAgain] = useState(0);
@@ -249,7 +250,7 @@ export function WordpressClaim() {
               {refusals[selectedOrg] && (
                 <FlowNotice tone="bad" role="alert">
                   <p className="font-bold">{refusals[selectedOrg]!.title}</p>
-                  <p className="mt-1">{refusals[selectedOrg]!.body}</p>
+                  <ClaimBody copy={refusals[selectedOrg]!} />
                 </FlowNotice>
               )}
 
@@ -317,7 +318,7 @@ export function WordpressClaim() {
               <div className="space-y-3">
                 <FlowNotice tone="bad" role="alert">
                   <p className="font-bold">{ec.title}</p>
-                  <p className="mt-1">{ec.body}</p>
+                  <ClaimBody copy={ec} />
                 </FlowNotice>
                 {/* The choices could not be read: nothing was sent, so reading again is safe. */}
                 {!data && retryCanFix(errCode, errStatus) && <FlowButton onClick={reread}>Try again</FlowButton>}
