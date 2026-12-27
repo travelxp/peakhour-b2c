@@ -229,17 +229,21 @@ export function shortenedLines(shortened: ReadonlyArray<ShortenedFor>): string[]
 
 /**
  * Content › Create with a finished picture attached (Make's "A new post"). Create holds ONE picture, so the first chosen size that has a public link goes, with its channel and that channel's caption.
- * TikTok has its own step in Create that takes a video, so it is never the channel that opens. Null while no size can go.
+ * TikTok has its own step in Create that takes a video, so it is never the channel that opens. A Story or Reel size never goes either: Create writes a feed post, and a 9:16 picture in one is refused.
+ * ★The caption travels in the address, and an Indic letter is 9 characters there: one too long for a request is left out and `textLeftOut` says so, never a page that fails to open. Null while no size can go.
  */
-export function createDraftLink(versions: Array<{ id: string; channel: string; label: string }>, media: Array<{ versionId: string; url: string }>, captions: Record<string, string>, label: string): { href: string; size: string } | null {
+export const CREATE_TEXT_MAX = 8_000;
+const NOT_A_FEED_SIZE = /_(stories|story|reels?)$/;
+export function createDraftLink(versions: Array<{ id: string; key: string; channel: string; label: string }>, media: Array<{ versionId: string; url: string }>, captions: Record<string, string>, label: string): { href: string; size: string; textLeftOut?: true } | null {
   for (const v of versions) {
-    if (v.channel === "tiktok") continue;
+    if (v.channel === "tiktok" || NOT_A_FEED_SIZE.test(v.key)) continue;
     const url = media.find((m) => m.versionId === v.id)?.url;
     if (!url || !/^https:\/\//i.test(url)) continue;
     const q = new URLSearchParams({ photo: url, channel: v.channel, label });
     const text = (captions[v.channel] ?? "").trim();
-    if (text) q.set("text", text);
-    return { href: `/dashboard/content/create?${q.toString()}`, size: `${channelLabel(v.channel)} ${v.label}` };
+    const fits = new URLSearchParams({ text }).toString().length <= CREATE_TEXT_MAX;
+    if (text && fits) q.set("text", text);
+    return { href: `/dashboard/content/create?${q.toString()}`, size: `${channelLabel(v.channel)} ${v.label}`, ...(fits ? {} : { textLeftOut: true as const }) };
   }
   return null;
 }

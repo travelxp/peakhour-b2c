@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createDraftLink } from "./studio-publish";
+import { CREATE_TEXT_MAX, createDraftLink } from "./studio-publish";
 
-const v = (id: string, channel: string) => ({ id, channel, label: "Feed post" });
+const v = (id: string, channel: string, key = `${channel}_feed`, label = "Feed post") => ({ id, key, channel, label });
 const m = (versionId: string, url: string) => ({ versionId, url });
 const read = (href: string) => new URL(href, "https://x.test");
 
@@ -17,5 +17,22 @@ describe("createDraftLink", () => {
     expect(createDraftLink([v("t", "tiktok"), v("a", "facebook")], [m("t", "https://m/t.png"), m("a", "https://m/a.png")], {}, "l")!.size).toBe("Facebook Feed post");
     expect(createDraftLink([v("a", "facebook")], [m("a", "http://m/a.png")], {}, "l")).toBeNull();
     expect(createDraftLink([v("a", "facebook")], [], {}, "l")).toBeNull();
+  });
+  it("★a Story or Reel size never goes (Create writes a feed post): the next feed size does, and none left is null", () => {
+    const media = [m("s", "https://m/s.png"), m("f", "https://m/f.png")];
+    for (const key of ["ig_stories", "ig_story", "ig_reels", "fb_reel"]) {
+      expect(createDraftLink([v("s", "instagram", key, "Story"), v("f", "facebook")], media, {}, "l")!.size).toBe("Facebook Feed post");
+      expect(createDraftLink([v("s", "instagram", key, "Story")], media, {}, "l")).toBeNull();
+    }
+  });
+  it("★a caption too long for an address is left out and says so; one that fits is carried whole", () => {
+    const go = (text: string) => createDraftLink([v("a", "instagram")], [m("a", "https://m/a.png")], { instagram: text }, "l")!;
+    const long = go("क".repeat(2_000));
+    expect(read(long.href).searchParams.has("text")).toBe(false);
+    expect(long.textLeftOut).toBe(true);
+    expect(long.href.length).toBeLessThan(CREATE_TEXT_MAX);
+    const fits = go("क".repeat(500));
+    expect(read(fits.href).searchParams.get("text")).toHaveLength(500);
+    expect(fits.textLeftOut).toBeUndefined();
   });
 });

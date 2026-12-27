@@ -856,6 +856,7 @@ export const STUDIO_COPY = {
     writeInCreate: "Write it in Create",
     /** Create takes one picture: with several sizes chosen, which one goes. */
     createTakes: (size: string) => `Create opens with the ${size} picture attached.`,
+    createNoText: "This caption is too long to carry over. Copy it, then paste it into Create.",
     /** The banner Create shows: where the words and the picture came from. */
     createLabel: "your Studio picture",
     chose: { post: "You made this for a new post.", ad: "You made this for an ad." },

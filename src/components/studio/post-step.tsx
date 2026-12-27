@@ -26,6 +26,8 @@ const P = STUDIO_COPY.post;
 
 export interface PostVersion {
   id: string;
+  /** The api's size key (`ig_stories`): says whether it is a feed, Story or Reel shape. */
+  key: string;
   channel: string;
   label: string;
   width: number;
@@ -55,7 +57,7 @@ export interface PostStepViewProps {
   onUseInAd: () => void;
   adPending: boolean;
   /** Content › Create with the picture attached; absent for words and while no size can go. */
-  create?: { href: string; size: string };
+  create?: { href: string; size: string; textLeftOut?: true };
   /** What Make's "Where will you use it?" said: that way on comes first, above the captions. */
   chosenUse?: "post" | "ad";
   adNote?: { text: string; growthHref: string; shortened?: string[] };
@@ -121,7 +123,8 @@ export function PostStepView(p: PostStepViewProps) {
   const first = p.chosenUse === "ad" || (p.chosenUse === "post" && p.create) ? p.chosenUse : undefined;
   const createButton = p.create && (
     <Button asChild variant={first === "post" ? "default" : "outline"} className="h-11">
-      <Link href={p.create.href}>{P.writeInCreate}</Link>
+      {/* no prefetch: the address holds the caption, so each letter typed would be a new page to fetch */}
+      <Link prefetch={false} href={p.create.href}>{P.writeInCreate}</Link>
     </Button>
   );
   const adButton = (
@@ -158,7 +161,7 @@ export function PostStepView(p: PostStepViewProps) {
         <section className="space-y-2 rounded-lg border bg-muted/40 p-3" data-slot="studio-chosen-use">
           <p className="text-sm font-medium">{P.chose[first]}</p>
           {first === "post" ? createButton : adButton}
-          {first === "post" && p.create && <p className="text-xs text-muted-foreground">{P.createTakes(p.create.size)}</p>}
+          {first === "post" && p.create && <p className="text-xs text-muted-foreground">{createNote(p.create)}</p>}
           {first === "ad" && adResult}
         </section>
       )}
@@ -264,12 +267,14 @@ export function PostStepView(p: PostStepViewProps) {
             {P.back}
           </Button>
         </div>
-        {first !== "post" && p.create && <p className="text-xs text-muted-foreground">{P.createTakes(p.create.size)}</p>}
+        {first !== "post" && p.create && <p className="text-xs text-muted-foreground">{createNote(p.create)}</p>}
         {first !== "ad" && adResult}
       </div>
     </div>
   );
 }
+
+const createNote = (c: { size: string; textLeftOut?: true }): string => (c.textLeftOut ? `${P.createTakes(c.size)} ${P.createNoText}` : P.createTakes(c.size));
 
 const apiMessage = (e: unknown, fallback: string): string => (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.message ? e.message : fallback);
 
@@ -319,6 +324,9 @@ export function PostStep({
   // Channels that already took the post: a retry after a partial failure sends only the ones that did not, and a plan committed
   // again after an edit leaves them out (the scheduler sends a due item on its own, so a skipped item would still post twice).
   const postedRef = useRef<Set<string>>(new Set());
+
+  // ★From the press of Post it, Create is not offered: a channel that went out, and one that failed (the scheduler sends a due item on its own), would both post twice. Only a refusal that left no plan brings it back.
+  const [sent, setSent] = useState(false);
 
   const captions = useMemo(() => {
     const base = handoff.data?.caption.text || headlineFallback;
@@ -401,7 +409,10 @@ export function PostStep({
         setFailure(failed.length > 0 ? failed.map((n) => P.notPosted(n)).join(" ") : P.schedulerRefused);
       }
     },
-    onError: (e) => setFailure(apiMessage(e, P.schedulerRefused)),
+    onError: (e) => {
+      if (!planRef.current && e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408) setSent(false);
+      setFailure(apiMessage(e, P.schedulerRefused));
+    },
   });
 
   const useInAd = useMutation({
@@ -469,13 +480,14 @@ export function PostStep({
       failure={failure}
       onPostNow={() => {
         setFailure(undefined);
+        setSent(true);
         postNow.mutate();
       }}
       onRetry={() => void handoff.refetch()}
       onBack={onBack}
       onUseInAd={() => useInAd.mutate()}
       adPending={useInAd.isPending}
-      create={words ? undefined : (createDraftLink(versions, media, captions, P.createLabel) ?? undefined)}
+      create={words || sent ? undefined : (createDraftLink(versions, media, captions, P.createLabel) ?? undefined)}
       chosenUse={chosenUse}
       adNote={adNote}
       adError={adError}
