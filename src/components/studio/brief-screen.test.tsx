@@ -150,6 +150,33 @@ describe("a plan with no product saves on its own", () => {
   });
 });
 
+describe("a Content Plan idea fills in the description", () => {
+  const planIdea = (over: Props = {}) => ({ id: "x1", title: "Christmas hamper teaser", summary: "A first look at this year's hamper", channels: ["instagram"], targetDate: null, made: { plans: 0, keptPreviews: 0, hasFinal: false }, ...over });
+  it("★the plan can be made as picked: the description holds the idea's words, nothing blocks it, and it saves with the idea", async () => {
+    await render({ free: false, planIdea: planIdea() });
+    expect(last.scene).toBe("A first look at this year's hamper");
+    expect(last.block).toBeNull();
+    await settle();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0]![0]).toMatchObject({ ideaId: "x1", ideaKind: "plan", productIds: [], scene: "A first look at this year's hamper" });
+  });
+  it("an idea with no summary starts with its title; a long one is cut to what the api takes", async () => {
+    await render({ free: false, planIdea: planIdea({ summary: " " }) });
+    expect(last.scene).toBe("Christmas hamper teaser");
+    await act(async () => root.unmount());
+    host.remove();
+    await render({ free: false, planIdea: planIdea({ summary: "a".repeat(300) }) });
+    expect(last.scene).toHaveLength(280);
+    expect(last.line).toHaveLength(140);
+  });
+  it("what the merchant types replaces it", async () => {
+    await render({ free: false, planIdea: planIdea() });
+    await type("Jars on a banana leaf");
+    await settle();
+    expect(create.mock.calls[0]![0]).toMatchObject({ scene: "Jars on a banana leaf" });
+  });
+});
+
 describe("a no-product press the api will not take yet", () => {
   it("a refused save shows the whole-picture card, once, and adding a product clears it", async () => {
     create.mockRejectedValue(new ApiError("CREATIVE_NOT_RELEASED", "off", 409));

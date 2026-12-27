@@ -129,7 +129,16 @@ describe("the plan (S3): the rows", () => {
     expect(/aria-checked="true"[^>]*>Story</.test(html)).toBe(true);
   });
 
-  it("language and the number of previews sit under Options for a novice, on the main screen with Pro tools", () => {
+  it("the number of previews is on the main screen for everyone, with a hint for pictures only", () => {
+    for (const html of [render(), render({ proTools: true }), render({ kind: "words" })]) {
+      expect(html.split('-count-label"').length).toBeGreaterThan(1);
+      expect(html.indexOf("-count-label")).toBeLessThan(html.indexOf("<details"));
+    }
+    expect(render()).toContain("Not sure? Four is a good start.");
+    expect(render({ kind: "words" })).not.toContain("Four is a good start");
+  });
+
+  it("the language sits under Options for a novice, on the main screen with Pro tools", () => {
     const novice = render();
     const pro = render({ proTools: true });
     const optionsAt = (h: string) => h.indexOf("<details");

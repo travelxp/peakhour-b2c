@@ -312,6 +312,7 @@ export const STUDIO_COPY = {
       noAiPeople: "No AI people",
       noAiPeopleHint: "Pictures won't show generated people.",
       count: "How many previews",
+      countHint: "Not sure? Four is a good start.",
       countOption: (k: number) => `${k} previews`,
     },
     brandNudge: "Add your logo and colours for better previews.",

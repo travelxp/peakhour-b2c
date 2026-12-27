@@ -39,6 +39,7 @@ import {
   PLAN_IDEA_KIND,
   planBlock,
   planIdeaLine,
+  planIdeaScene,
   receiptsOf,
   STUDIO_PATHS,
   studioRefusal,
@@ -229,8 +230,9 @@ export function BriefScreen({
       return;
     }
     if (planIdea) {
-      // A Content Plan idea: its words start the plan (the merchant can change them), and the product is theirs to pick.
-      setForm({ ...emptyForm(), line: planIdeaLine(planIdea) });
+      // A Content Plan idea: its words start the plan (the merchant can change them), and the product is theirs to pick. They fill in the description too, as the
+      // approved Make page draws it: without one a plan with no product says nothing, so there was no price and nothing to press.
+      setForm({ ...emptyForm(), line: planIdeaLine(planIdea), scene: planIdeaScene(planIdea) });
       setInitialised(true);
       return;
     }

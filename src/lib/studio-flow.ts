@@ -163,8 +163,17 @@ export const PLAN_IDEA_KIND = "plan";
 
 /** What a plan starts with from a Content Plan idea: its summary, or its title, cut to what a plan's line holds. */
 export function planIdeaLine(idea: { title: string; summary: string }): string {
-  const text = (idea.summary || idea.title).replace(/\s+/g, " ").trim();
-  return text.length <= LINE_MAX ? text : `${text.slice(0, LINE_MAX - 1).trimEnd()}…`;
+  return planIdeaWords(idea, LINE_MAX);
+}
+
+/** What "What should the picture show?" starts with from a Content Plan idea: the same words, cut to what a description holds. The approved Make page fills it in from the idea. */
+export function planIdeaScene(idea: { title: string; summary: string }): string {
+  return planIdeaWords(idea, SCENE_MAX);
+}
+
+function planIdeaWords(idea: { title: string; summary: string }, max: number): string {
+  const text = (idea.summary.trim() || idea.title).replace(/\s+/g, " ").trim();
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 }
 
 /**
