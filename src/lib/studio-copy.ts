@@ -291,8 +291,8 @@ export const STUDIO_COPY = {
       use: { drive: "Just save to Drive", post: "A new post", ad: "An ad" },
       useHint: {
         drive: "Makes only the picture. The final is saved in Drive under Made in Studio.",
-        post: "The final is saved in Drive and kept for a new post. Its previews wait in your Shortlist under that post.",
-        ad: "The final is saved in Drive, ready to use in an ad.",
+        post: "The final is saved in Drive, and you open a new post in Content › Create with the picture attached.",
+        ad: "The final is saved in Drive, and you add it to Growth › Campaigns, where you approve the ad. No ad money is spent.",
       },
       referenceLabel: "Add a reference",
       referenceOptional: "Optional",
@@ -853,6 +853,12 @@ export const STUDIO_COPY = {
     posting: "Posting…",
     scheduleIt: "Schedule it",
     useInAd: "Use in an ad",
+    writeInCreate: "Write it in Create",
+    /** Create takes one picture: with several sizes chosen, which one goes. */
+    createTakes: (size: string) => `Create opens with the ${size} picture attached.`,
+    /** The banner Create shows: where the words and the picture came from. */
+    createLabel: "your Studio picture",
+    chose: { post: "You made this for a new post.", ad: "You made this for an ad." },
     saveForLater: "Save for later",
     disclosure: "Made with AI. Some channels ask you to say so.",
     preparing: "Getting your pictures ready…",

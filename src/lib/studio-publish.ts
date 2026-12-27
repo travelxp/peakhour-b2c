@@ -226,3 +226,20 @@ export function shortenedLines(shortened: ReadonlyArray<ShortenedFor>): string[]
     return [parts.length > 0 ? STUDIO_COPY.post.adShortened(STUDIO_COPY.post.partsList(...parts), adPlatformLabel(s.platform)) : STUDIO_COPY.post.adShortenedSome(adPlatformLabel(s.platform))];
   });
 }
+
+/**
+ * Content › Create with a finished picture attached (Make's "A new post"). Create holds ONE picture, so the first chosen size that has a public link goes, with its channel and that channel's caption.
+ * TikTok has its own step in Create that takes a video, so it is never the channel that opens. Null while no size can go.
+ */
+export function createDraftLink(versions: Array<{ id: string; channel: string; label: string }>, media: Array<{ versionId: string; url: string }>, captions: Record<string, string>, label: string): { href: string; size: string } | null {
+  for (const v of versions) {
+    if (v.channel === "tiktok") continue;
+    const url = media.find((m) => m.versionId === v.id)?.url;
+    if (!url || !/^https:\/\//i.test(url)) continue;
+    const q = new URLSearchParams({ photo: url, channel: v.channel, label });
+    const text = (captions[v.channel] ?? "").trim();
+    if (text) q.set("text", text);
+    return { href: `/dashboard/content/create?${q.toString()}`, size: `${channelLabel(v.channel)} ${v.label}` };
+  }
+  return null;
+}

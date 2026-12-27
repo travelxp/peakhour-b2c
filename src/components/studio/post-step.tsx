@@ -18,7 +18,7 @@ import { scheduler } from "@/lib/scheduler/client";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
-import { adPlatformLabel, adPlatformOf, captionLength, captionProblem, channelByKey, channelLabel, mediaFor, shortenedLines } from "@/lib/studio-publish";
+import { adPlatformLabel, adPlatformOf, captionLength, captionProblem, channelByKey, channelLabel, createDraftLink, mediaFor, shortenedLines } from "@/lib/studio-publish";
 import { cn } from "@/lib/utils";
 
 import { formatInBusinessZone, DATETIME_MEDIUM } from "@/lib/zoned-format";
@@ -54,6 +54,10 @@ export interface PostStepViewProps {
   onBack: () => void;
   onUseInAd: () => void;
   adPending: boolean;
+  /** Content › Create with the picture attached; absent for words and while no size can go. */
+  create?: { href: string; size: string };
+  /** What Make's "Where will you use it?" said: that way on comes first, above the captions. */
+  chosenUse?: "post" | "ad";
   adNote?: { text: string; growthHref: string; shortened?: string[] };
   adError?: string;
   onSaveForLater: () => void;
@@ -114,8 +118,50 @@ export function PostStepView(p: PostStepViewProps) {
   // A post that was approved as a picture post never goes out as words alone: a channel with no picture holds the whole step.
   const noPicture = p.wordsOnly ? [] : p.channels.filter((c) => mediaFor(c, p.versions, p.media).length === 0);
   const anyProblem = problems.some(Boolean) || noPicture.length > 0;
+  const first = p.chosenUse === "ad" || (p.chosenUse === "post" && p.create) ? p.chosenUse : undefined;
+  const createButton = p.create && (
+    <Button asChild variant={first === "post" ? "default" : "outline"} className="h-11">
+      <Link href={p.create.href}>{P.writeInCreate}</Link>
+    </Button>
+  );
+  const adButton = (
+    <Button type="button" variant={first === "ad" ? "default" : "outline"} className="h-11" disabled={p.adPending} onClick={p.onUseInAd}>
+      {P.useInAd}
+    </Button>
+  );
+  const adResult = (
+    <>
+      {p.adNote && (
+        <div role="status" className="space-y-2 text-sm">
+          <p>{p.adNote.text}</p>
+          {p.adNote.shortened?.map((line) => (
+            <p key={line} data-slot="studio-post-shortened">
+              {line}
+            </p>
+          ))}
+          <Button asChild size="sm" variant="outline" className="h-11">
+            <Link href={p.adNote.growthHref}>{P.openGrowth}</Link>
+          </Button>
+        </div>
+      )}
+      {p.adError && (
+        <p role="alert" className="text-sm text-destructive">
+          {p.adError}
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">{P.adBudget}</p>
+    </>
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto" data-slot="studio-post-step">
+      {first && (
+        <section className="space-y-2 rounded-lg border bg-muted/40 p-3" data-slot="studio-chosen-use">
+          <p className="text-sm font-medium">{P.chose[first]}</p>
+          {first === "post" ? createButton : adButton}
+          {first === "post" && p.create && <p className="text-xs text-muted-foreground">{P.createTakes(p.create.size)}</p>}
+          {first === "ad" && adResult}
+        </section>
+      )}
       {p.channels.map((c, i) => {
         const label = channelLabel(c);
         const text = p.captions[c] ?? "";
@@ -209,9 +255,8 @@ export function PostStepView(p: PostStepViewProps) {
 
       <div className="space-y-2 border-t pt-3">
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" className="h-11" disabled={p.adPending} onClick={p.onUseInAd}>
-            {P.useInAd}
-          </Button>
+          {first !== "post" && createButton}
+          {first !== "ad" && adButton}
           <Button type="button" variant="ghost" className="h-11" onClick={p.onSaveForLater}>
             {P.saveForLater}
           </Button>
@@ -219,25 +264,8 @@ export function PostStepView(p: PostStepViewProps) {
             {P.back}
           </Button>
         </div>
-        {p.adNote && (
-          <div role="status" className="space-y-2 text-sm">
-            <p>{p.adNote.text}</p>
-            {p.adNote.shortened?.map((line) => (
-              <p key={line} data-slot="studio-post-shortened">
-                {line}
-              </p>
-            ))}
-            <Button asChild size="sm" variant="outline" className="h-11">
-              <Link href={p.adNote.growthHref}>{P.openGrowth}</Link>
-            </Button>
-          </div>
-        )}
-        {p.adError && (
-          <p role="alert" className="text-sm text-destructive">
-            {p.adError}
-          </p>
-        )}
-        <p className="text-xs text-muted-foreground">{P.adBudget}</p>
+        {first !== "post" && p.create && <p className="text-xs text-muted-foreground">{P.createTakes(p.create.size)}</p>}
+        {first !== "ad" && adResult}
       </div>
     </div>
   );
@@ -255,6 +283,7 @@ export function PostStep({
   versions,
   headlineFallback,
   words,
+  chosenUse,
   onBack,
   onClose,
 }: {
@@ -263,6 +292,8 @@ export function PostStep({
   headlineFallback: string;
   /** Words only: the one option card going out and the channels chosen for it. There are no sizes, so `versions` is empty. */
   words?: { previewId: string; channels: string[] };
+  /** Make's "Where will you use it?", when the merchant answered it with a post or an ad. */
+  chosenUse?: "post" | "ad";
   onBack: () => void;
   onClose: () => void;
 }) {
@@ -397,7 +428,7 @@ export function PostStep({
       setAdError(missing.length > 0 ? P.adNotFor(missing.map(channelLabel).join(", ")) : undefined);
       const names = r.adCreatives.length > 1 ? r.adCreatives.map((a) => adPlatformLabel(a.platform)).join(", ") : "";
       const shortened = shortenedLines(r.shortenedFor ?? []);
-      setAdNote({ text: r.adCreatives.length > 1 ? P.adAddedFor(names) : P.adAdded, growthHref: "/dashboard/growth/campaigns", ...(shortened.length > 0 ? { shortened } : {}) });
+      setAdNote({ text: r.adCreatives.length > 1 ? P.adAddedFor(names) : P.adAdded, growthHref: "/dashboard/growth/campaigns/creatives", ...(shortened.length > 0 ? { shortened } : {}) });
     },
     onError: (e) => setAdError(apiMessage(e, STUDIO_COPY.refusal.wentWrong)),
   });
@@ -444,6 +475,8 @@ export function PostStep({
       onBack={onBack}
       onUseInAd={() => useInAd.mutate()}
       adPending={useInAd.isPending}
+      create={words ? undefined : (createDraftLink(versions, media, captions, P.createLabel) ?? undefined)}
+      chosenUse={chosenUse}
       adNote={adNote}
       adError={adError}
       onSaveForLater={() => {

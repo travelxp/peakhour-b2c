@@ -195,6 +195,7 @@ function PlatformBody({
         creativeId={view.id}
         versions={postVersions}
         headlineFallback={headline}
+        chosenUse={view.brief.use === "post" || view.brief.use === "ad" ? view.brief.use : undefined}
         onBack={() => setStep("sizes")}
         onClose={onClose}
       />
