@@ -42,6 +42,14 @@ export interface ClaimRefusalContext {
   status?: number;
 }
 
+/**
+ * The api's 409 before a NEW account is made from a site: a Shopify store may already be theirs (owner, 2026-12-27).
+ * ★It names no store and no email, and neither may this page: the reader may not be the store's owner.
+ */
+export const STORE_FIRST = "CLAIM_STORE_FIRST";
+export const STORE_FIRST_WORDS =
+  "This website may belong to a Shopify store that already uses Peakhour. To keep both in one account, open Peakhour in your Shopify admin first, or sign in with the email you use there.";
+
 /** The claim endpoint takes owners and admins of the account, nobody else. */
 export function canConnect(role: string): boolean {
   return role === "owner" || role === "admin";

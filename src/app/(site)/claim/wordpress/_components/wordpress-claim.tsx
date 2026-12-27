@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Globe } from "lucide-react";
 import { useAuth } from "@/providers/auth-provider";
@@ -11,20 +11,21 @@ import {
   claimWordpressSite,
   type ClaimCandidates,
 } from "@/lib/api/wordpress-claim";
-import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, anchorOf, canConnect, confirmQuestion, errCopy, retryCanFix, type ClaimCopy } from "./claim-copy";
+import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, STORE_FIRST, STORE_FIRST_WORDS, anchorOf, canConnect, confirmQuestion, errCopy, retryCanFix, type ClaimCopy } from "./claim-copy";
 import { ClaimBody } from "./claim-body";
 import { BusinessChooser } from "./business-chooser";
 
 /** Result of the post-auth flow (fetch candidates → choose → claim). The
  *  pre-auth phases (loading auth / missing link / need sign-in) are DERIVED at
  *  render time from props, so the effect never sets state synchronously. */
-type FetchState = "loading" | "choose" | "claiming" | "done" | "error";
+type FetchState = "loading" | "choose" | "claiming" | "storeFirst" | "done" | "error";
 
 export function WordpressClaim() {
   const params = useSearchParams();
   const site = params.get("site") ?? "";
   const token = params.get("t") ?? "";
-  const { isAuthenticated, isLoading, switchOrg, switchBusiness } = useAuth();
+  const { isAuthenticated, isLoading, switchOrg, switchBusiness, logout } = useAuth();
+  const router = useRouter();
 
   const [fetchState, setFetchState] = useState<FetchState>("loading");
   const [data, setData] = useState<ClaimCandidates | null>(null);
@@ -127,10 +128,11 @@ export function WordpressClaim() {
 
   // A person with no account: the site's own becomes their first, as the
   // Shopify page does with a store's (owner, 2026-12-26).
-  async function handleAdopt() {
+  async function handleAdopt(separate = false) {
     setFetchState("claiming");
     try {
-      const res = await claimWordpressSite(site, token, undefined);
+      // `separate`: they read that a Shopify store may be theirs and want an account of its own all the same.
+      const res = await claimWordpressSite(site, token, undefined, separate);
       // Best-effort: the claim has committed, so a failed switch is not an error.
       try {
         await switchOrg(res.orgId);
@@ -141,11 +143,21 @@ export function WordpressClaim() {
       setClaimedName("your account");
       setFetchState("done");
     } catch (e: unknown) {
+      if ((e as { code?: string })?.code === STORE_FIRST) {
+        setFetchState("storeFirst");
+        return;
+      }
       setErrCode((e as { code?: string })?.code ?? "");
       setErrMsg((e as { message?: string })?.message ?? "The site didn't connect.");
       setErrStatus((e as { status?: number })?.status);
       setFetchState("error");
     }
+  }
+
+  // Signed out first, or the sign-in page would send them straight back as the same person.
+  async function handleOtherEmail() {
+    await logout();
+    router.push(signInHref);
   }
 
   // Sign-in returns straight to this claim link (owner yes 2026-12-26), as the
@@ -313,6 +325,18 @@ export function WordpressClaim() {
             <div role="status" className="flex items-center gap-2.5 text-sm text-muted-foreground">
               <FlowSpinner />
               Connecting…
+            </div>
+          )}
+
+          {ready && fetchState === "storeFirst" && (
+            <div className="space-y-3">
+              <FlowNotice tone="warn" role="alert">
+                <p>{STORE_FIRST_WORDS}</p>
+              </FlowNotice>
+              <FlowButton onClick={() => void handleOtherEmail()}>Sign in with another email</FlowButton>
+              <FlowButton variant="ghost" onClick={() => void handleAdopt(true)}>
+                Create a separate account
+              </FlowButton>
             </div>
           )}
 

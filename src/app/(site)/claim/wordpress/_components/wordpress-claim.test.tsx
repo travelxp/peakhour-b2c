@@ -7,11 +7,13 @@ const request = vi.fn();
 vi.mock("@/lib/api", () => ({ api: { request: (...a: unknown[]) => request(...a) } }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 const params = new URLSearchParams("site=0123456789abcdef01234567&t=claimtoken123");
-vi.mock("next/navigation", () => ({ useSearchParams: () => params }));
+const push = vi.fn();
+const logout = vi.fn(async () => {});
+vi.mock("next/navigation", () => ({ useSearchParams: () => params, useRouter: () => ({ push }) }));
 let signedIn = true;
 const switchOrg = vi.fn(async () => {});
 const switchBusiness = vi.fn(async () => {});
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: signedIn, isLoading: false, switchOrg, switchBusiness }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: signedIn, isLoading: false, switchOrg, switchBusiness, logout }) }));
 
 const { WordpressClaim } = await import("./wordpress-claim");
 const { safeReturnTo } = await import("@/lib/safe-return-to");
@@ -46,6 +48,8 @@ beforeEach(() => {
   request.mockReset();
   switchOrg.mockClear();
   switchBusiness.mockClear();
+  push.mockClear();
+  logout.mockClear();
   request.mockImplementation(async (path: string, opts: { body: string }) => {
     if (path === "/v1/integrations/wordpress/claim/candidates") {
       return { site: { host: "silk.shop", siteUrl: "https://silk.shop", adminEmail: null }, signedInEmail: null, orgs, ...listed };
@@ -90,6 +94,56 @@ describe("the WordPress claim page", () => {
     expect(switchOrg).toHaveBeenCalledWith(ORG_A.orgId);
     expect(switchBusiness).toHaveBeenCalledWith("d".repeat(24));
     expect(text()).toContain("Site connected");
+  });
+
+  const storeFirst = () => refusal("CLAIM_STORE_FIRST", "words from the api");
+  const WORDS =
+    "This website may belong to a Shopify store that already uses Peakhour. To keep both in one account, open Peakhour in your Shopify admin first, or sign in with the email you use there.";
+
+  it("a Shopify store may be theirs: the approved words, two ways on, and nothing sent by itself", async () => {
+    orgs = [];
+    claim = async () => {
+      throw storeFirst();
+    };
+    await open();
+    await press("Create my account with this site");
+    expect(text()).toContain(WORDS);
+    expect(text()).not.toContain("words from the api");
+    expect(button("Sign in with another email")).toBeDefined();
+    expect(button("Create a separate account")).toBeDefined();
+    expect(button("Create my account with this site")).toBeUndefined();
+    expect(bodies).toEqual([{ site: "0123456789abcdef01234567", token: "claimtoken123" }]);
+  });
+
+  it("Create a separate account sends confirmed and lands them in it", async () => {
+    orgs = [];
+    claim = async (body) => {
+      if (!body.confirmed) throw storeFirst();
+      return { claimed: true, orgId: ORG_A.orgId, businessId: "d".repeat(24) };
+    };
+    await open();
+    await press("Create my account with this site");
+    await press("Create a separate account");
+    expect(bodies.at(-1)).toEqual({ site: "0123456789abcdef01234567", token: "claimtoken123", confirmed: true });
+    expect(switchOrg).toHaveBeenCalledWith(ORG_A.orgId);
+    expect(text()).toContain("Site connected");
+  });
+
+  it("Sign in with another email signs out first, then goes to sign-in carrying the claim link", async () => {
+    orgs = [];
+    claim = async () => {
+      throw storeFirst();
+    };
+    await open();
+    await press("Create my account with this site");
+    await press("Sign in with another email");
+    expect(logout).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(logout.mock.invocationCallOrder[0]!).toBeLessThan(push.mock.invocationCallOrder[0]!);
+    const to = new URL(push.mock.calls[0]![0] as string, "https://peakhour.ai");
+    expect(to.pathname).toBe("/auth");
+    expect(safeReturnTo(to.searchParams.get("next"))).toBe("/claim/wordpress?site=0123456789abcdef01234567&t=claimtoken123");
+    expect(bodies).toHaveLength(1);
   });
 
   it("a site that could not be checked says what to do, once", async () => {

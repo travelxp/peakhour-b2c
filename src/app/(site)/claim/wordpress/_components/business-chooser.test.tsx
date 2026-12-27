@@ -7,7 +7,7 @@ const request = vi.fn();
 vi.mock("@/lib/api", () => ({ api: { request: (...a: unknown[]) => request(...a) } }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 let query = "site=0123456789abcdef01234567&t=claimtoken123";
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(query) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(query), useRouter: () => ({ push: () => {} }) }));
 const switchOrg = vi.fn(async () => {});
 vi.mock("@/providers/auth-provider", () => ({
   useAuth: () => ({ isAuthenticated: true, isLoading: false, org: { _id: "a".repeat(24) }, switchOrg }),
