@@ -209,6 +209,23 @@ describe("Site moved", () => {
   });
 
   it.each([
+    ["MOVE_STORE_TAKEN", "This address already has a store", `Peakhour already has a store at ${NEW}.`],
+    ["MOVE_STORE_THERE", "Your store is already connected there", `${NEW} already has its own connection for this store.`],
+    ["MOVE_TWO_STORES", "This site has two stores linked", "We can't tell which one should move."],
+  ])("★%s shows its drawn screen", async (code, title, sentence) => {
+    answers.lookup = () => {
+      throw refusal(code, named);
+    };
+    await enter();
+    expect(text()).toContain(title);
+    expect(text()).toContain(sentence);
+    expect(text()).toContain("Raise a ticket and we'll help you.");
+    expect(text()).toContain("Nothing was changed.");
+    expect(button("Move to")).toBeUndefined();
+    expect(button("Try again")).toBeUndefined();
+  });
+
+  it.each([
     ["MOVE_CODE_WRONG", { triesLeft: 3 }, 404, "You have 3 tries left."],
     ["MOVE_CODE_TOO_MANY", undefined, 429, "Too many wrong codes"],
     ["MOVE_CODE_EXPIRED", undefined, 409, "This code has expired or was used"],

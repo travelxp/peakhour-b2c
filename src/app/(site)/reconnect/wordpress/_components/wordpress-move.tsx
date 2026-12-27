@@ -432,6 +432,12 @@ export function WordpressMove() {
         return ticket("This address can't be used here", `${r?.to ?? "The new address"} is already connected to Peakhour in another account.`);
       case "MOVE_ADDRESS_OWN_RECORD":
         return ticket("Your account already has this address", `${r?.to ?? "The new address"} is already saved as a separate site.`);
+      case "MOVE_STORE_TAKEN":
+        return ticket("This address already has a store", `Peakhour already has a store at ${to}.`);
+      case "MOVE_STORE_THERE":
+        return ticket("Your store is already connected there", `${r?.to ?? "The new address"} already has its own connection for this store.`);
+      case "MOVE_TWO_STORES":
+        return ticket("This site has two stores linked", "We can't tell which one should move.");
       default:
         // No drawn screen for this answer: the api's own words, and the way to a person.
         return stop("bad", "Your site can't move yet", <>{said} <Ticket />.</>, r ? addresses(r) : null, stopButton);
