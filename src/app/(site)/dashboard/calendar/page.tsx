@@ -29,9 +29,13 @@
  *   - Esc: close drawer
  */
 
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { teamTimeZone } from "@/lib/team-time-zone";
+import { ZoneGateNote } from "@/components/shared/zone-gate-note";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -39,12 +43,10 @@ import {
   CalendarDays,
   CalendarRange,
   RefreshCw,
-  Plus,
-  Repeat,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CalendarView, TimezoneBanner } from "@/components/scheduler";
+import { CalendarView } from "@/components/scheduler";
 import type { ScheduledItemDto } from "@/lib/scheduler/types";
 import { ChannelIconCompact } from "@/components/brand/channel-icon";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -52,18 +54,29 @@ import { cn } from "@/lib/utils";
 import { scheduler } from "@/lib/scheduler/client";
 import {
   channelDisplayName,
-  detectTimezone,
   formatScheduleLabel,
 } from "@/lib/scheduler/format";
 import type {
   ListItemsResponse,
   ScheduledItemStatus,
 } from "@/lib/scheduler/types";
-import { PageShell } from "@/components/dashboard/page-shell";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { TabsStrip } from "@/components/console/tabs-strip";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { parseComposeParam } from "@/lib/compose-channel";
+import { ComposeSheetProvider, useComposeSheet } from "@/components/compose/compose-sheet-provider";
+import { NewPostButton } from "@/components/compose/new-post-button";
+import { WeekCards } from "./_components/week-cards";
+import { localDay } from "@/lib/calendar-cards";
+import { anchorFromAtParam } from "@/lib/calendar-link";
+import { ItemGone } from "@/components/console/item-gone";
+import { ErrorState } from "@/components/console/page-states";
+import { CALENDAR_IDEAS_MOVED_TO, CALENDAR_TAB_LABELS, CALENDAR_TABS, parseCalendarTab } from "@/lib/calendar-tabs";
 
 // Opened on demand (item click / compose button), so neither ships in the first load.
 const CalendarItemDrawer = dynamic(() => import("./_components/calendar-item-drawer").then((mod) => mod.CalendarItemDrawer));
-const ComposeNewSheet = dynamic(() => import("./_components/compose-new-sheet").then((mod) => mod.ComposeNewSheet));
+// The two tabs that are not shown first load on demand too.
+const RecurringPanel = dynamic(() => import("./_components/recurring-panel").then((mod) => mod.RecurringPanel));
 
 type Mode = "week" | "month";
 
@@ -145,22 +158,60 @@ function startOfMonth(date: Date, tz: string): Date {
   return localMidnightUtc(p.y, p.mo, 1, tz);
 }
 
+/**
+ * useSearchParams() needs a Suspense boundary, and the one sheet every New post button on the page opens lives in the provider.
+ */
 export default function CalendarPage() {
+  return (
+    <Suspense fallback={null}>
+      <ComposeSheetProvider>
+        <CalendarPageBody />
+      </ComposeSheetProvider>
+    </Suspense>
+  );
+}
+
+/** The items read's page size: a full page that lacks a linked post proves nothing about it. */
+const ITEMS_LIMIT = 500;
+
+function CalendarPageBody() {
+  const composeSheet = useComposeSheet();
+  // The tab lives in the URL (?tab=): read synchronously, so a deep link never flashes the calendar first, and a link to this same
+  // route with another ?tab= changes the tab. Pressing a tab writes it back with router.replace, so it costs no history entry.
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const tab = parseCalendarTab(searchParams.get("tab"));
+  // the Planned ideas tab moved to Content, Plan: an old link follows it
+  const ideasMoved = searchParams.get("tab") === "ideas";
+  useEffect(() => {
+    if (ideasMoved) router.replace(CALENDAR_IDEAS_MOVED_TO);
+  }, [ideasMoved, router]);
+  const setTab = (next: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    const value = parseCalendarTab(next);
+    if (value === "calendar") params.delete("tab");
+    else params.set("tab", value);
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
   const queryClient = useQueryClient();
-  // SSR-safe init: both `tz` and `anchor` are hydrated on mount.
+  // SSR-safe init: `anchor` is set on mount (the calendar's zone is the business's, below, never the browser's).
   // Initialising `new Date()` directly in useState runs on the
   // server too, causing hydration mismatch when the server's "now"
   // differs from the client's "now" by even a second — and the
   // resulting queryKey would differ across the boundary, firing
   // two queries.
-  const [tz, setTz] = useState("UTC");
+  // TZONE (A1-6): the calendar days, drags and labels are on the BUSINESS zone, the same clock Create schedules on, never the browser's
+  // ★THE GRID IS DRAWN ONLY ON THE BUSINESS ZONE (owner 2026-12-23): until it is known (reading, unreadable, or the business holds none) the page draws ZoneGateNote (reading / Retry / pick a zone) in its place, never a UTC grid. `tz` below is then only a placeholder no day is drawn from (ZoneGateNote says why) and never reschedules under a guess.
+  const zoneState = useBusinessZoneState();
+  const tz = zoneState.zone ?? teamTimeZone();
   const [anchor, setAnchor] = useState<Date | null>(null);
-  const [composeOpen, setComposeOpen] = useState(false);
   useEffect(() => {
-    setTz(detectTimezone());
+    // (a link's `?at=` re-anchors in the link effect below, which runs after this one)
     setAnchor(new Date());
     /**
-     * ?compose=1 opens the composer on arrival.
+     * ?compose=1 opens the composer on arrival; ?compose=<channel> opens it on that channel (parseComposeParam).
      *
      * ★THE COMPOSER HAD NO ADDRESS, WHICH IS WHY THIS EXISTS. It was local
      * state only, so "Create a post" from anywhere else in the product could do
@@ -180,12 +231,16 @@ export default function CalendarPage() {
      */
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
-      if (url.searchParams.get("compose") === "1") {
-        setComposeOpen(true);
+      const request = parseComposeParam(url.searchParams.get("compose"));
+      if (request.open) {
+        composeSheet.open(request.channel);
+      }
+      if (url.searchParams.has("compose")) {
         url.searchParams.delete("compose");
         window.history.replaceState(null, "", url.pathname + url.search + url.hash);
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival; the provider's open() is stable
   }, []);
 
   const [mode, setMode] = useState<Mode>("week");
@@ -222,6 +277,33 @@ export default function CalendarPage() {
    * and without touching all eleven window/filter mutators.
    */
   const [drawerWindow, setDrawerWindow] = useState<string | null>(null);
+  /**
+   * ★A LINK TO ONE POST (`?post=<item id>&at=<ISO instant>`), armed ONLY with a valid `at` (a post named with no instant cannot be anchored, so it is not looked for). It is read from the router's params, so a link
+   * clicked while the page is mounted (a second link on the same route) arms again: the page re-anchors on the instant and the address is cleaned. `window` is the window it was armed for, set once the zone is
+   * settled (the window moves when the zone arrives); the decision is taken ONLY in that window, so a window the person moved to never decides it, and a zone-only change never clears it.
+   */
+  const [armed, setArmed] = useState<{ post: string; at: Date; window: string | null } | null>(null);
+  /** The notice's window and why: "gone" (the window was read and does not hold it) or "unchecked" (a full page lacking it proves nothing). It shows only there, and clears on any window change, Today, a shift, Escape or Dismiss. */
+  const [linkedGone, setLinkedGone] = useState<{ window: string; kind: "gone" | "unchecked" } | null>(null);
+  /** The window a LINK opened the drawer in: leaving that window closes the drawer for good (it is not pinned to come back with the window). */
+  const [linkOpened, setLinkOpened] = useState<string | null>(null);
+  const postParam = (searchParams.get("post") ?? "").trim() || null;
+  const atParam = searchParams.get("at");
+  useEffect(() => {
+    if (!postParam && !atParam) return;
+    const at = anchorFromAtParam(atParam);
+    if (postParam && at) {
+      setArmed({ post: postParam, at, window: null });
+      setAnchor(at);
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("post") || url.searchParams.has("at")) {
+      url.searchParams.delete("post");
+      url.searchParams.delete("at");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  }, [postParam, atParam]);
+  const zoneSettled = zoneState.ready || zoneState.failed || zoneState.unset;
 
   const { rangeStart, rangeEnd } = useMemo(() => {
     if (!anchor) {
@@ -262,16 +344,17 @@ export default function CalendarPage() {
     [rangeStart, rangeEnd, channelFilter, statusFilter],
   );
 
-  const { data, isLoading, refetch, isFetching } = useQuery<ListItemsResponse>({
+  const { data, isLoading, isError, refetch, isFetching } = useQuery<ListItemsResponse>({
     queryKey,
-    enabled: anchor !== null,
+    // The other tabs have no use for the week: nothing is fetched while they are shown.
+    enabled: anchor !== null && tab === "calendar",
     queryFn: () =>
       scheduler.listItems({
         from: rangeStart,
         to: rangeEnd,
         ...(channelFilter ? { channel: channelFilter } : {}),
         ...(statusFilter ? { status: statusFilter } : {}),
-        limit: 500,
+        limit: ITEMS_LIMIT,
       }),
   });
 
@@ -283,12 +366,62 @@ export default function CalendarPage() {
    */
   const windowKey = queryKey.join("|");
   const drawerItem = useMemo(
-    () =>
-      drawerWindow === windowKey
-        ? ((data?.items ?? []).find((i) => i._id === drawerItemId) ?? null)
-        : null,
+    () => (drawerWindow === windowKey ? ((data?.items ?? []).find((i) => i._id === drawerItemId) ?? null) : null),
     [data, drawerItemId, drawerWindow, windowKey],
   );
+  // ★A LINKED POST IS DECIDED ONCE, in the window it was armed for, on its first SETTLED load there (zone settled; not loading, not fetching, not an error: a failed read shows neither the drawer nor "gone").
+  // Found: the ordinary drawer opens on it (pinned to this window, as a click does). Not found: the notice, and NO other post is opened in its place. A full page (the read's limit) that lacks the id proves nothing.
+  useEffect(() => {
+    if (!armed || armed.window !== null || !zoneSettled) return;
+    setArmed({ ...armed, window: windowKey });
+  }, [armed, zoneSettled, windowKey]);
+  useEffect(() => {
+    if (!armed || armed.window !== windowKey || !zoneSettled || !data || isFetching || isError) return;
+    if (data.items.some((i) => i._id === armed.post)) {
+      setDrawerItemId(armed.post);
+      setDrawerWindow(windowKey);
+      setLinkOpened(windowKey);
+    } else {
+      setLinkedGone({ window: windowKey, kind: data.items.length >= ITEMS_LIMIT ? "unchecked" : "gone" });
+    }
+    setArmed(null);
+  }, [armed, zoneSettled, data, isFetching, isError, windowKey]);
+  // the notice leaves with the window, and with Today or a shift (each sets a new anchor); a link not yet decided is dropped when the person moves to another window
+  useEffect(() => {
+    setLinkedGone((g) => (g !== null && g.window !== windowKey ? null : g));
+    setArmed((a) => (a !== null && a.window !== null && a.window !== windowKey ? null : a));
+    if (linkOpened !== null && linkOpened !== windowKey) {
+      setDrawerItemId(null);
+      setDrawerWindow(null);
+      setLinkOpened(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on a window change only
+  }, [windowKey]);
+  useEffect(() => {
+    setLinkedGone(null);
+  }, [anchor]);
+  // a failed read with the last answer still on screen: keep the grid, say so inline, offer the retry (a retry for a link re-anchors on its instant first)
+  const retry = () => {
+    if (armed) setAnchor(armed.at);
+    void refetch();
+  };
+  const staleNote = isError && data ? <ErrorState what="the latest posts" reason="The calendar shows what was last read." onRetry={retry} /> : null;
+  const goneNote =
+    linkedGone && linkedGone.window === windowKey ? (
+      linkedGone.kind === "gone" ? (
+        <ItemGone
+          title="This post is gone or not yours"
+          text="It may have been cancelled, moved to another time, or it belongs to another business. Nothing else was opened in its place."
+          back={{ label: "Dismiss", onClick: () => setLinkedGone(null) }}
+        />
+      ) : (
+        <ItemGone
+          title="Couldn't check for that post"
+          text={`This ${mode} holds more than ${ITEMS_LIMIT} posts, so the one you followed may be further down. Nothing was opened in its place. Narrow it with a channel or status filter.`}
+          back={{ label: "Dismiss", onClick: () => setLinkedGone(null) }}
+        />
+      )
+    ) : null;
 
   // Channel chip palette — derived from items so we don't show chips
   // for channels the business has never scheduled to. Stable order:
@@ -319,9 +452,10 @@ export default function CalendarPage() {
     return [...set];
   }, [data]);
 
-  // Keyboard shortcuts.
+  // Keyboard shortcuts (the calendar tab only: the other tabs have no week to move).
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (tab !== "calendar") return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -346,12 +480,13 @@ export default function CalendarPage() {
       } else if (e.key === "Escape") {
         setDrawerItemId(null);
         setDrawerWindow(null);
+        setLinkedGone(null);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode]);
+  }, [mode, tab]);
 
   const shiftAnchor = (dir: -1 | 1) => {
     setAnchor((prev) => {
@@ -403,6 +538,10 @@ export default function CalendarPage() {
       toDayLocal: Date;
       mode: "bundle" | "item";
     }) => {
+      if (!zoneState.ready) {
+        toast.error("Your business time zone is not known yet, so nothing can be rescheduled.");
+        return;
+      }
       // Preserve the item's original local time-of-day on the new day —
       // dragging Mon 09:00 → Wed should land on Wed 09:00, not Wed
       // midnight.
@@ -443,7 +582,7 @@ export default function CalendarPage() {
         );
       }
     },
-    [queryClient, tz],
+    [queryClient, tz, zoneState.ready],
   );
 
   const headlineLabel = useMemo(() => {
@@ -482,15 +621,12 @@ export default function CalendarPage() {
 
   return (
     <PageShell width="full">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Publishing calendar</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Every scheduled publish across all your channels.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+      <PageHeader
+        title="Calendar"
+        description="Every scheduled post across all your channels."
+        actions={
+        <>
+          {tab === "calendar" ? (<>
           <div className="inline-flex items-center rounded-full border bg-background p-0.5">
             <Button
               size="sm"
@@ -522,22 +658,19 @@ export default function CalendarPage() {
               className={cn("h-3.5 w-3.5", isFetching && "animate-spin")}
             />
           </Button>
-          <Button asChild size="sm" variant="outline" className="h-8 gap-1.5">
-            <Link href="/dashboard/calendar/recurring">
-              <Repeat className="h-3.5 w-3.5" /> Recurring
-            </Link>
-          </Button>
-          <Button
-            size="sm"
-            className="h-8 gap-1.5"
-            onClick={() => setComposeOpen(true)}
-          >
-            <Plus className="h-3.5 w-3.5" /> Compose
-          </Button>
-        </div>
-      </div>
+          </>) : null}
+          <NewPostButton className="h-8 gap-1.5" />
+        </>
+        }
+      />
 
-      <ComposeNewSheet open={composeOpen} onOpenChange={setComposeOpen} />
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsStrip pinnedTitle="Calendar" tabs={CALENDAR_TABS.map((t) => ({ key: t, label: CALENDAR_TAB_LABELS[t] }))} />
+        <TabsContent value="recurring" className="mt-4">
+          <RecurringPanel />
+        </TabsContent>
+
+        <TabsContent value="calendar" className="mt-4 space-y-4">
 
       {/* Date navigation */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -583,7 +716,6 @@ export default function CalendarPage() {
         )}
       </div>
 
-      <TimezoneBanner timezone={tz} storageKey="calendar-tz-banner" />
 
       {/* Filter chips */}
       {(channelChips.length > 1 || statusChips.length > 1) && (
@@ -669,31 +801,33 @@ export default function CalendarPage() {
         <div className="grid h-100 place-items-center rounded-lg border bg-background text-sm text-muted-foreground">
           Loading your calendar…
         </div>
+      ) : isError && !data ? (
+        <ErrorState what="your calendar" reason="It could not be read just now. Nothing was changed." onRetry={retry} />
       ) : data && data.items.length === 0 ? (
+        <div className="flex flex-col gap-3">
+        {staleNote}
+        {goneNote}
         <div className="grid h-75 place-items-center rounded-lg border border-dashed bg-background p-6 text-center">
           <div>
             <div className="text-sm font-medium">Nothing scheduled yet</div>
             <p className="mt-1 max-w-md text-xs text-muted-foreground">
-              Schedule your first post from the{" "}
-              <Link
-                href="/dashboard/content"
-                className="text-primary underline-offset-2 hover:underline"
-              >
-                Content composer
-              </Link>{" "}
-              or the{" "}
-              <Link
-                href="/dashboard/integrations"
-                className="text-primary underline-offset-2 hover:underline"
-              >
-                Beehiiv newsletter editor
-              </Link>
-              . It will appear here on the day it publishes.
+              Write a post and schedule it. It will appear here on the day it publishes.
             </p>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <NewPostButton />
+              <Button asChild size="sm" variant="outline">
+                <Link href="/dashboard/integrations">Connect a channel</Link>
+              </Button>
+            </div>
           </div>
         </div>
+        </div>
       ) : (
-        <CalendarView
+        <>
+        <ZoneGateNote zone={zoneState} />
+        {staleNote}
+        {goneNote}
+        {zoneState.ready ? <CalendarView
           items={data?.items ?? []}
           rangeStart={rangeStart}
           rangeEnd={rangeEnd}
@@ -704,8 +838,12 @@ export default function CalendarPage() {
             setDrawerWindow(windowKey);
           }}
           onItemMove={onItemMove}
-        />
+        /> : null}
+        </>
       )}
+
+      {/* This week and Gaps: read from the week on screen, so they are shown only for an unfiltered week */}
+      {zoneState.ready && mode === "week" && data && !channelFilter && !statusFilter ? <WeekCards items={data.items} weekStartLocal={localDay(rangeStart, tz)} tz={tz} /> : null}
 
       {/* Keyboard hint */}
       <div className="text-micro text-muted-foreground">
@@ -715,6 +853,9 @@ export default function CalendarPage() {
         <kbd className="rounded border bg-muted px-1">W</kbd> /{" "}
         <kbd className="rounded border bg-muted px-1">M</kbd> week/month
       </div>
+
+        </TabsContent>
+      </Tabs>
 
       {/* Per-item drawer */}
       <Sheet

@@ -152,3 +152,14 @@ describe("DL-3: the trial wording follows the signup door, per mode (owner 2026-
     expect(announcementBar(DAYS, "closed")).toBeNull();
   });
 });
+
+describe("trialStartSentence", () => {
+  it("is the approval sentence for a gated door, the start sentence for an open one, and null otherwise", async () => {
+    const { trialStartSentence, approvedTrialSentence } = await import("./trial-copy");
+    expect(trialStartSentence("waitlist_only", 14)).toBe(approvedTrialSentence(14));
+    expect(trialStartSentence("open", 7)).toBe("Your first business starts with a 7-day free trial.");
+    expect(trialStartSentence("open", null)).toBeNull();
+    expect(trialStartSentence(null, 14)).toBeNull();
+    expect(trialStartSentence(undefined, 14)).toBeNull();
+  });
+});

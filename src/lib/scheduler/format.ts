@@ -73,15 +73,6 @@ export function formatRelative(iso: string | Date): string {
   return rtf.format(Math.round(diffMs / (30 * day)), "month");
 }
 
-/** Detect the user's IANA timezone (`Asia/Kolkata`, `America/New_York`, etc.). */
-export function detectTimezone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone;
-  } catch {
-    return "UTC";
-  }
-}
-
 /** Pretty channel name — UI-only; falls back to the raw key. */
 /**
  * ★A MAP, NOT AN OBJECT LITERAL. `channel` arrives on API data, and a plain

@@ -16,6 +16,7 @@ import {
   metaKpiState,
   metaKpiText,
   metaFigureText,
+  metaResultsText,
   metaInsightsIds,
   metaCoverageLine,
   META_INSIGHTS_MAX_CAMPAIGNS,
@@ -58,7 +59,7 @@ describe("★★M-16 money — Meta's minor units are not always cents", () => {
   });
 
   it("★M-16 money is grouped in the PINNED locale, whatever the host's", () => {
-    expect(formatMetaMoney(250000, "INR")).toBe("₹250,000.00");
+    expect(formatMetaMoney(250000, "INR")).toBe("₹2,50,000.00"); // no person format, no country: the rupee reads Indian (review round 2), never the host's
     expect(formatMetaMoney(5000, "JPY")).toBe("¥5,000");
   });
 
@@ -272,21 +273,6 @@ describe("★★M-16 R2.1 a table cell obeys the cards' rule", () => {
     expect(metaFigureText("ready", 12, money)).toBe("$12");
   });
 
-  it("★★M-16 R2.1 the panel spells 'Not reported' nowhere itself — every figure goes through the helper", () => {
-    // ⚠️R1.3 fixed the cards and left the rows with their own ternary: the
-    // one-place-of-two shape. A quoted copy in the panel is the next place.
-    const panel = readFileSync(
-      fileURLToPath(new URL("../app/(site)/dashboard/ads/_components/meta-ads-panel.tsx", import.meta.url)),
-      "utf8",
-    );
-    expect(panel).toContain("metaFigureText(");
-    // ⚠️ANYWHERE IN THE FILE, COMMENTS INCLUDED — M-13's policy for Meta paths,
-    //  for its reason. Two narrower versions were tried and both failed their
-    //  own paired cases: "in expression position" cannot tell a comment's
-    //  `ABSENT IS NOT ZERO: "…"` from a ternary's `: "…"`. The panel's comments
-    //  were rephrased instead, which is the safe direction.
-    expect(panel).not.toMatch(/Not reported|No figures/);
-  });
 
   it("★M-16 R2.1 and that check SAYS SO for a real copy", () => {
     expect(/Not reported/.test('spend={v !== undefined ? fmt(v) : "Not reported"}')).toBe(true);
@@ -328,27 +314,7 @@ describe("★★#571 R1.2 the insights read is capped at the old cost, and says 
     expect(metaFigureText("ready", undefined, String, true)).toBe("No figures");
   });
 
-  it("★★R1.2 the panel requests, totals and labels by the capped list", () => {
-    const src = readFileSync(
-      fileURLToPath(new URL("../app/(site)/dashboard/ads/_components/meta-ads-panel.tsx", import.meta.url)),
-      "utf8",
-    );
-    expect(src).toContain("metaAdsApi.insights(insightIds,");
-    expect(src).not.toContain("metaAdsApi.insights(campaignIds,");
-    expect(src).toContain("insightSet.has(c.id)");
-  });
 
-  it("★★R2.1 no notice claims the totals cover the LISTED campaigns — only the coverage line speaks for them", () => {
-    // The truncation notice said "the totals above cover only these" N while
-    // the cards summed the first 50: two notices on one screen disagreeing.
-    const src = readFileSync(
-      fileURLToPath(new URL("../app/(site)/dashboard/ads/_components/meta-ads-panel.tsx", import.meta.url)),
-      "utf8",
-    );
-    expect(src).not.toMatch(/totals above cover only these/);
-    // The coverage sentence is built in ONE place, from the list's own flag.
-    expect(src).toContain("metaCoverageLine(insightIds.length, campaignIds.length, campaigns.data?.truncated === true)");
-  });
 
   it("★★#571 R3 the coverage line says '500+' when the list itself stopped early", () => {
     // "first 50 of 500" under a notice saying the account has more is the
@@ -363,26 +329,6 @@ describe("★★#571 R1.2 the insights read is capped at the old cost, and says 
   });
 });
 
-describe("★★the panel reads the api's truncated flag, never a count (api#1409)", () => {
-  const panel = () =>
-    readFileSync(
-      fileURLToPath(new URL("../app/(site)/dashboard/ads/_components/meta-ads-panel.tsx", import.meta.url)),
-      "utf8",
-    );
-
-  it("★★each of the three lists shows its notice from `.truncated`", () => {
-    const src = panel();
-    for (const q of ["campaigns", "adSets", "ads"]) {
-      expect(src, q).toContain(`${q}.data?.truncated === true`);
-    }
-  });
-
-  it("★★and no notice is decided by comparing a length to a page size", () => {
-    // ⚠️The rule this replaced: a list of exactly 50 read as "maybe more",
-    //  which is the alarm direction once the route follows the cursor.
-    expect(panel()).not.toMatch(/length\s*>=\s*\d+|PAGE_SIZE/);
-  });
-});
 
 // ══════════════════════════════════════════════════════════════════════════
 describe("★★M-16 — the copies are peakhour-api's, checked against its source", () => {
@@ -525,5 +471,20 @@ describe("classifyMetaAccounts (MR-G4): one place that sorts a login's accounts,
     expect(lost.allChosenMissing).toBe(true);
     expect(lost.missingCount).toBe(1);
     expect(classifyMetaAccounts(undefined).list).toEqual([]);
+  });
+});
+
+describe("MR-H2 Results cell", () => {
+  const n = (v: number) => String(v);
+  it("a completed read with no result is an em dash, never 0", () => {
+    expect(metaResultsText("ready", undefined, n)).toBe("—");
+  });
+  it("a measured zero stays 0", () => {
+    expect(metaResultsText("ready", 0, n)).toBe("0");
+  });
+  it("follows the cards' loading, error and not-asked rules", () => {
+    expect(metaResultsText("loading", undefined, n)).toBe("");
+    expect(metaResultsText("error", undefined, n)).toBe("Unavailable");
+    expect(metaResultsText("ready", 5, n, false)).toBe("Not loaded");
   });
 });

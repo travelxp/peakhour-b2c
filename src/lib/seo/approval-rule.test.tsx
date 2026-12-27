@@ -22,10 +22,10 @@ const approve = (pageId: string, over: Partial<PageApproval> = {}): PageApproval
 const STALE = `sha256:${"0".repeat(64)}`;
 
 describe("the publish rule with approvals", () => {
-  it("keeps today's published pages published: the count is 53 before the rule and 53 after", () => {
+  it("keeps today's published pages published: the count is 54 before the rule and 54 after", () => {
     const before = PAGES.filter((p) => p.editorialStatus === "published" && p.indexable && capabilitiesSatisfied(p));
     const after = PAGES.filter((p) => isPublishable(p));
-    expect(before).toHaveLength(53);
+    expect(before).toHaveLength(54);
     expect(after.map((p) => p.pageId)).toEqual(before.map((p) => p.pageId));
   });
 
@@ -210,10 +210,13 @@ describe("AR-5: on production only a CMS approval publishes a page that makes cl
     expect(renderToStaticMarkup(<DraftRibbon page={getPage("home")} />)).toBe("");
   });
 
-  it("pins today's numbers: 53 published on dev, 16 on production", () => {
-    expect(PAGES.filter((p) => isPublishable(p, "en", undefined, {}))).toHaveLength(53);
+  // The pins grow with CMS approvals: the api's approval PR edits only approvals.ts, so a CMS approval must pass this as it is.
+  it("pins today's numbers: 54+ published on dev, 16 on production plus one per CMS approval of a page that needs one", () => {
+    const onDev = PAGES.filter((p) => isPublishable(p, "en", undefined, {}));
+    expect(onDev.length).toBeGreaterThanOrEqual(54);
+    const cmsApproved = PAGES.filter((p) => needsApproval(p) && approvalFor(p.pageId)?.source === "cms" && isPublishable(p, "en", undefined, {}));
     const onProd = PAGES.filter((p) => isPublishable(p, "en", undefined, PROD));
-    expect(onProd).toHaveLength(16);
+    expect(onProd).toHaveLength(16 + cmsApproved.length);
     // every production page either needs no approval or carries a cms one
     for (const p of onProd) expect(!needsApproval(p) || approvalFor(p.pageId)?.source === "cms", p.pageId).toBe(true);
   });

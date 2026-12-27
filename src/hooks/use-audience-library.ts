@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth-provider";
 import {
   audienceLibraryApi,
@@ -34,5 +34,20 @@ export function useAudienceSets(query: AudienceSetsQuery = {}) {
     // skeletons, because a new key is `isPending` — so a customer refining a
     // search watches their library disappear and come back on each character.
     placeholderData: keepPreviousData,
+  });
+}
+
+/** The audiences Peakhour already worked out for this business and it has not added yet. */
+export function useSuggestedAudiences() {
+  const { business } = useAuth();
+  return useQuery({ queryKey: ["audience-sets", business?._id ?? "none", "suggested"], queryFn: () => audienceLibraryApi.listSuggested(), staleTime: 60_000, enabled: !!business?._id });
+}
+
+/** Add a suggestion to the library: a copy in the library and nothing on any channel. Refreshes the library and the suggestions. */
+export function useAddSuggestedAudience() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => audienceLibraryApi.addSuggested(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["audience-sets"] }),
   });
 }

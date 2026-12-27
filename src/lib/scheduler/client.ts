@@ -8,6 +8,7 @@
  */
 
 import { api } from "../api";
+import type { buildFreshRuleBody } from "../fresh-recurring";
 import type {
   CommitPlanRequest,
   CommitPlanResponse,
@@ -60,8 +61,9 @@ function buildQuery(record: Record<string, unknown>): Record<string, string> {
 }
 
 export const scheduler = {
-  commitPlan(body: CommitPlanRequest) {
-    return api.post<CommitPlanResponse>("/v1/scheduler/plans", body);
+  /** `idempotencyKey`: a repeat with the same key and body returns the first commit instead of making a second post (an api that ignores it behaves as before). */
+  commitPlan(body: CommitPlanRequest, opts?: { idempotencyKey?: string }) {
+    return api.post<CommitPlanResponse>("/v1/scheduler/plans", body, opts?.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : undefined);
   },
 
   cancelPlan(planId: string, reason?: string) {
@@ -109,13 +111,10 @@ export const scheduler = {
    * re-authored the content, which is what the hold was waiting for. (A patch
    * of `paidPartnership` alone does not: it re-authors nothing.)
    *
-   * `channelOptions` is deliberately NOT editable, with ONE exception: X's
-   * `paidPartnership` flag, which the server merges into it. The rest of it
-   * carries the author URN + visibility the plan was committed with, and
-   * changing who publishes means
-   * cancelling and recomposing so the author policy runs again. The server
-   * REJECTS an unknown field rather than dropping it, so a client that tries
-   * gets a 400 instead of a false success.
+   * `channelOptions` is NOT editable, with TWO exceptions: X's `paidPartnership` flag (the server merges it in), and a TikTok item's post-sheet
+   * choices (privacyLevel, allowComment, allowDuet, allowStitch, brandOrganic, brandedContent). The rest of it carries the author URN +
+   * visibility the plan was committed with, and changing who publishes means cancelling and recomposing so the author policy runs again.
+   * The server REJECTS an unknown field rather than dropping it, so a client that tries gets a 400 instead of a false success.
    *
    * 400 TEXT_TOO_LONG / TEXT_REQUIRED / TOO_MANY_MEDIA on invalid content
    * (over-length text is rejected, never silently truncated). 409 when the
@@ -131,6 +130,8 @@ export const scheduler = {
       threadParts?: string[];
       /** X only: the paid promotion label, the one channelOptions key an edit may set. */
       paidPartnership?: boolean;
+      /** TikTok only (CO-1): the post choices (privacyLevel, allowComment, allowDuet, allowStitch, brandOrganic, brandedContent). */
+      channelOptions?: Record<string, unknown>;
     },
   ) {
     return api.patch<{
@@ -206,6 +207,11 @@ export const scheduler = {
     );
   },
 
+  /** One item of this business by id (a link may name one the date window of the list does not reach). A 404 when it is not this business's, or not on `channel` when one is named. */
+  getItem(itemId: string, channel?: string) {
+    return api.get<{ item: ScheduledItemDto }>(`/v1/scheduler/items/${encodeURIComponent(itemId)}`, channel ? { channel } : undefined);
+  },
+
   getPlan(planId: string) {
     return api.get<PlanDetailResponse>(`/v1/scheduler/plans/${planId}`);
   },
@@ -243,6 +249,11 @@ export const scheduler = {
       `/v1/scheduler/recurring-rules/${ruleId}/resume`,
       {},
     );
+  },
+
+  /** Create a recurring rule that writes a NEW post each time (`planTemplate.sourceType: "ai_generated"`, with the topic). The post is written ahead of time into Needs your OK. */
+  createRecurringRule(body: ReturnType<typeof buildFreshRuleBody>) {
+    return api.post<RecurringRuleDto>("/v1/scheduler/recurring-rules", body);
   },
 
   getRecurringRule(ruleId: string) {

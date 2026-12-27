@@ -10,6 +10,7 @@ import {
   type DraftKeyword,
   type TargetingDraft,
 } from "@/lib/google-targeting-view";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * ★★G-14g — what the Google Keyword Ideas section SAYS and DECIDES, kept pure
@@ -117,7 +118,7 @@ export function keywordIdeasRequest(
 export function googleIdeaSearchesSentence(idea: Pick<GoogleKeywordIdea, "avgMonthlySearches">): string | null {
   if (idea.avgMonthlySearches === undefined) return null;
   const n = idea.avgMonthlySearches;
-  return `Google: about ${n.toLocaleString("en-US")} search${n === 1 ? "" : "es"} a month (12-month average)`;
+  return `Google: about ${fmtNum(n)} search${n === 1 ? "" : "es"} a month (12-month average)`;
 }
 
 const COMPETITION_WORDS: Record<GoogleKeywordIdeaCompetition, string> = { LOW: "low", MEDIUM: "medium", HIGH: "high" };
@@ -152,7 +153,7 @@ export function sameIdeasRequest(a: GoogleKeywordIdeasInput | undefined, b: Goog
 /** "Google has 2,400 ideas for these; here are its first 100." Null when all are shown. */
 export function googleIdeasMoreSentence(shown: number, totalSize: number | undefined): string | null {
   if (totalSize === undefined || totalSize <= shown) return null;
-  return `Google has ${totalSize.toLocaleString("en-US")} ideas for these; here are its first ${shown}. Narrow the words or the page for others.`;
+  return `Google has ${fmtNum(totalSize)} ideas for these; here are its first ${shown}. Narrow the words or the page for others.`;
 }
 
 /** The keyword an idea becomes when the merchant adds it: the text folded, the match type theirs. */

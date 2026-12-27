@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { presenceChangesApi } from "@/lib/api/presence-changes";
 import { presenceEditApi } from "@/lib/api/presence-edit";
+import { useEditCapabilities } from "@/hooks/use-presence-edit";
 import { presenceExtrasApi, type ExtraProposal } from "@/lib/api/presence-extras";
 import { presenceEditKeys, type ChangeCardData } from "@/lib/presence-edit";
 import { inFlightChanges, liveDraft, nextDraft, settledSince, type BasedDraft, type AttributesResponse, type ExtraField, type LinksResponse, type PostsResponse, type ServicesResponse } from "@/lib/presence-extras";
@@ -44,6 +45,8 @@ export interface ExtraTarget {
  */
 export function useExtraMutations(field: ExtraField, target: ExtraTarget | null) {
   const qc = useQueryClient();
+  // An owner or admin's Save is the approval: the same call proposes and sends. An editor's stays a proposal.
+  const canApprove = useEditCapabilities().data?.can?.approve === true;
   const refresh = async (t: ExtraTarget) => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: presenceExtrasKey(field, t.listingId, t.network) }),
@@ -60,7 +63,7 @@ export function useExtraMutations(field: ExtraField, target: ExtraTarget | null)
   return {
     refresh,
     refreshChanges,
-    propose: useMutation({ mutationFn: (v: ExtraTarget & { proposal: ExtraProposal }) => presenceExtrasApi.propose(v.listingId, v.network, v.proposal) }),
+    propose: useMutation({ mutationFn: (v: ExtraTarget & { proposal: ExtraProposal }) => presenceExtrasApi.propose(v.listingId, v.network, v.proposal, canApprove) }),
     approve: useMutation({ mutationFn: (id: string) => presenceChangesApi.approve(id), onSettled: settled }),
     reject: useMutation({ mutationFn: (id: string) => presenceChangesApi.reject(id), onSettled: settled }),
     undo: useMutation({ mutationFn: (id: string) => presenceEditApi.undo(id), onSettled: settled }),

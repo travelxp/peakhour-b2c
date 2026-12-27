@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, newActionKey } from "@/lib/api";
 import type { PageBlock, MarketingPageSeo } from "@/lib/marketing-pages";
 
@@ -43,16 +43,40 @@ export interface WebPageDraft {
   sourceMetadata?: {
     groundingUnsupportedClaims?: string[];
     lastPublishError?: WebPageLastPublishError;
+    /** The reason a person gave when they sent the page back. */
+    rejectedReason?: string;
+    /** The free rewrite after a send back: where it stands and, when it failed, why. */
+    freeRewrite?: { status?: "queued" | "done" | "failed"; reason?: string };
   };
   createdAt?: string;
   updatedAt?: string;
 }
 
-export interface PendingWebPages {
-  rows: WebPageDraft[];
+/** The tabs on Web pages. */
+export type WebPageTab = "needs-you" | "published" | "sent-back" | "all";
+export type WebPageCheck = "passed" | "needs_look";
+
+export interface WebPageCounts {
+  needsYou: number;
+  published: number;
+  sentBack: number;
+  all: number;
+}
+
+/** A row of the tabbed list. `state` is on the "all" answer; the single-state answers leave it out (the tab says it). `expectedClicks` is null while no source for it exists. */
+export interface WebPageListRow extends WebPageDraft {
+  state?: "needs-you" | "published" | "sent-back" | null;
+  publishedAt?: string;
+  visits?: number | null;
+  expectedClicks?: number | null;
+}
+
+export interface WebPageList {
+  rows: WebPageListRow[];
   total: number;
   skip: number;
   limit: number;
+  expectedClicksUnavailable?: "not_enough_data";
 }
 
 export interface GenerateOutcome {
@@ -108,19 +132,41 @@ export interface PublishResult {
 
 export const webPagesKeys = {
   all: ["web-pages"] as const,
-  pending: () => ["web-pages", "pending"] as const,
+  counts: (q: string, check: WebPageCheck | "") => ["web-pages", "counts", q, check] as const,
+  list: (tab: WebPageTab, q: string, check: WebPageCheck | "") => ["web-pages", "list", tab, q, check] as const,
   detail: (id: string) => ["web-pages", "detail", id] as const,
 };
 
 // ── Hooks ──────────────────────────────────────────────────────────────────
 
-/** The caller's own review queue — pages waiting to be approved or sent back.
- *  Fetches the API's max page (50); the UI shows a "showing first N" note if the
- *  business somehow has more pending than that (they clear as they're actioned). */
-export function usePendingWebPages(limit = 50) {
+/** The numbers on the tabs, for the same search and filter as the list so a tab's number is its list's total (`GET /v1/content/web-pages/counts`). */
+export function useWebPageCounts(q = "", check: WebPageCheck | "" = "") {
   return useQuery({
-    queryKey: webPagesKeys.pending(),
-    queryFn: () => api.get<PendingWebPages>("/v1/content/web-pages/pending", { limit: String(limit) }),
+    queryKey: webPagesKeys.counts(q, check),
+    queryFn: () => api.get<WebPageCounts>("/v1/content/web-pages/counts", { ...(q ? { q } : {}), ...(check ? { check } : {}) }),
+    placeholderData: (prev) => prev,
+  });
+}
+
+/** Kept rows are for the same tab only. Exported for its test. */
+export function keepForSameTab<T>(tab: WebPageTab, prevKey: readonly unknown[] | undefined, prev: T | undefined): T | undefined {
+  return prevKey?.[2] === tab ? prev : undefined;
+}
+
+const TAB_PATH: Record<WebPageTab, string> = { "needs-you": "pending", published: "published", "sent-back": "sent-back", all: "all" };
+
+/** One tab's pages, filtered by the search box and the check filter, on the server. Loads a page at a time (`fetchNextPage` is Load more). */
+export function useWebPageList(tab: WebPageTab, q: string, check: WebPageCheck | "", limit = 20) {
+  return useInfiniteQuery({
+    queryKey: webPagesKeys.list(tab, q, check),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => api.get<WebPageList>(`/v1/content/web-pages/${TAB_PATH[tab]}`, { limit: String(limit), skip: String(pageParam), ...(q ? { q } : {}), ...(check ? { check } : {}) }),
+    getNextPageParam: (last, all) => {
+      const loaded = all.reduce((n, p) => n + p.rows.length, 0);
+      return last.rows.length > 0 && loaded < last.total ? loaded : undefined;
+    },
+    // old rows stay while a search or filter refetches on the SAME tab; a tab switch shows loading, never the old tab's rows under the new label
+    placeholderData: (prev, prevQuery) => keepForSameTab(tab, prevQuery?.queryKey, prev),
   });
 }
 
@@ -158,7 +204,7 @@ export function useRejectWebPage() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
-      api.post(`/v1/content/web-pages/${id}/reject`, reason ? { reason } : {}),
+      api.post<{ draftId: string; rewrite?: string }>(`/v1/content/web-pages/${id}/reject`, reason ? { reason } : {}),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: webPagesKeys.all }),
   });
 }

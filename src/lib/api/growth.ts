@@ -1,4 +1,4 @@
-import { api } from "@/lib/api";
+import { api, newActionKey } from "@/lib/api";
 import type { AdvertisingDeclaration } from "@/lib/ads-copy";
 import type { PageScopeMeta } from "@/lib/api/linkedin-ads";
 
@@ -109,6 +109,12 @@ export interface GrowthSettings {
 export interface GrowthSettingsResponse {
   settings: GrowthSettings;
   currentNoticeVersion?: string;
+  /**
+   * DC-1: the api's own verdict on whether a campaign create would be refused for want of a declaration. ★READ, NEVER RECOMPUTED:
+   * the version comparison lives in the api, so this app cannot disagree with the refusal it is trying to forestall.
+   * Optional because an api without DC-1 omits it, and absent means "unknown", which gates nothing (the refusal stays the net).
+   */
+  declarationStatus?: { state: "ok" | "missing" | "superseded" | "incomplete"; reason?: string };
   /**
    * ★★THE WORDING THE VERSION MEANS, SERVED RATHER THAN LOOKED UP.
    *
@@ -664,12 +670,13 @@ export const growthApi = {
 
   // ── Creative review (D-05c) ────────────────────────────────────────────
 
-  /** One page of the business's ad creatives, newest first, with a summary
-   *  of the whole business (whatever the filter). */
-  listCreatives: (q: { status?: readonly CreativeStatus[]; platform?: string; before?: string; limit?: number } = {}) => {
+  /** One page of the business's ad creatives, newest first. The first page also carries a summary: its gate figures are for the whole business whatever the filter, and its
+   *  chip counts (`viewTotal`, running, retired, approved) are for the channel and source asked for. */
+  listCreatives: (q: { status?: readonly CreativeStatus[]; platform?: string; source?: CreativeSource; before?: string; limit?: number } = {}) => {
     const p = new URLSearchParams();
     if (q.status?.length) p.set("status", q.status.join(","));
     if (q.platform) p.set("platform", q.platform);
+    if (q.source) p.set("source", q.source);
     if (q.before) p.set("before", q.before);
     if (q.limit) p.set("limit", String(q.limit));
     const qs = p.toString();
@@ -684,7 +691,126 @@ export const growthApi = {
   /** Take an approval back; the creative returns to review (or draft if its check warned). */
   withdrawCreativeApproval: (id: string) =>
     api.delete<{ status: "review" | "draft" }>(`/v1/growth/creatives/${id}/approval`),
+
+  // ── Tracking and creative insights (Console phase 3, lane a8) ──────────
+
+  /** Order attribution, Shopify click capture and each channel's tag, for the session's business. Free. */
+  trackingSummary: (window: TrackingWindow = "30d") => api.get<TrackingSummary>(`/v1/growth/tracking?window=${window}`),
+
+  /** "Send a test order": a free rehearsal that creates no order, event or conversion and charges nothing; says where a real order would be stopped. */
+  testOrder: () => api.post<TestOrderCheck>("/v1/growth/tracking/test-order"),
+
+  /** Per creative: how its copy shows in each place it can run, and whether it is getting tired. Free. At most 50 ids. */
+  creativeInsights: (ids: readonly string[]) => api.get<CreativeInsights>(`/v1/growth/creatives/insights?ids=${ids.join(",")}`),
+
+  /** What the best ads have in common. A CHARGED TASK: send the receipt of the price shown. Owner or admin. */
+  creativeTraits: (quoteToken?: string) => api.post<CreativeTraitsResult>("/v1/growth/creatives/traits", undefined, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
+
+  /**
+   * "Review LinkedIn ads now": the weekly ads review, run at once for the session's business. A CHARGED TASK that the api gates itself (no receipt is sent):
+   * a balance that does not cover it refuses with 402, and a review that finds nothing to do is not charged. One review per business per week.
+   */
+  runAdsReview: () => api.post<AdsReviewResult>("/v1/growth/adjustments/run"),
 };
+
+/** What `POST /v1/growth/adjustments/run` answers when it was not refused. `created: false` is a typed "nothing to do", never an error, and nothing was charged. */
+export type AdsReviewResult =
+  | { created: false; reason: "already_ran" | "already_running" | "optimizer_disabled" | "no_data" }
+  | { created: true; runId: string; proposalCount: number; deferredCount: number; councilUnavailable: number };
+
+export interface TestOrderCheck {
+  test: true;
+  createdAnything: false;
+  ok: boolean;
+  steps: Array<{ key: string; label: string; ok: boolean; /** Could not be judged yet (a new store with no orders): not ready, but it does not stop the check. */ unsure?: true; detail: string }>;
+  message: string;
+}
+
+export type TrackingWindow = "7d" | "28d" | "30d" | "90d";
+export type Unavailable = { available: false; reason: string };
+export interface AttributionSummary {
+  available: true;
+  windowDays: number;
+  total: number;
+  decided: number;
+  credited: number;
+  notPlaced: number;
+  waiting: number;
+  creditedByChannel: Array<{ channel: string; count: number }>;
+  /** GH-attribution: of `credited`, orders from people who clicked ads on two channels (credited to the latest click). Optional so a page still reads an older api. */
+  multiChannel?: number;
+  /** Of `credited`, orders credited on a paid utm tag with no click id. */
+  byUtm?: number;
+  /** Per channel: does its reader supply a click time, so "latest click wins" can decide? */
+  latestWins?: Array<{ channel: string; latestWinsReady: boolean }>;
+  reasons: Array<{ reason: string; count: number }>;
+}
+export type ClickCaptureState = "not_applicable" | "no_orders" | "too_early" | "capturing" | "none_seen";
+export interface ClickCapture {
+  available: true;
+  platform: "shopify";
+  state: ClickCaptureState;
+  windowDays: number;
+  ordersChecked: number;
+  ordersWithClickId: number;
+  adsRunning: boolean;
+}
+export type TagStatus = "working" | "not_seen_recently" | "never_seen" | "not_connected" | "cannot_measure";
+export interface ChannelTag {
+  channel: string;
+  status: TagStatus;
+  lastSentAt: string | null;
+}
+export interface TrackingSummary {
+  window: TrackingWindow;
+  attribution: AttributionSummary | Unavailable;
+  eventsLast24h: { available: true; count: number } | Unavailable;
+  clickCapture: ClickCapture | Unavailable;
+  tags: { available: true; channels: ChannelTag[] } | Unavailable;
+}
+
+export interface PlacementPreview {
+  placement: string;
+  label: string;
+  format: string;
+  shape: string | null;
+  headline: string | null;
+  body: string | null;
+  description: string | null;
+  fits: boolean;
+  /** ★The plan apps this place belongs to, from the api's own table: a place with none is not shown on a plan. */
+  /** Absent from an older api: such a place is kept, never dropped. */
+  apps?: string[];
+  issues: string[];
+}
+export interface TiredSignal {
+  state: "tired" | "fine" | "unknown";
+  ctrDropPct: number | null;
+  frequency: null;
+  frequencyReason: string;
+  reason: string | null;
+}
+export interface CreativeInsight {
+  placements: PlacementPreview[];
+  tired: TiredSignal;
+}
+export interface CreativeInsights {
+  items: Record<string, CreativeInsight>;
+  traits: { ready: boolean; reason: string | null; ads: number };
+}
+export interface CreativeTrait {
+  title: string;
+  detail: string;
+  ads: number;
+  costPerOutcome: number;
+}
+export interface CreativeTraitsResult {
+  windowDays: number;
+  currency: string;
+  basedOnAds: number;
+  overallCostPerOutcome: number;
+  traits: CreativeTrait[];
+}
 
 /** `ad_creatives.status` (peakhour-mongodb `zCreativeStatus`). */
 export type CreativeStatus = "generating" | "draft" | "review" | "approved" | "deployed" | "paused" | "retired";
@@ -697,8 +823,12 @@ export type CreativeStatus = "generating" | "draft" | "review" | "approved" | "d
  */
 export type CreativeApprovalState = "approved" | "changed_since_approved" | "not_approved";
 
+/** Where a creative came from: Studio, one of the business's own posts, or written by Peakhour. */
+export type CreativeSource = "studio" | "post" | "peakhour";
+
 export interface CreativeReviewItem {
   id: string;
+  source: CreativeSource;
   platform: string;
   format: string | null;
   status: CreativeStatus;
@@ -711,6 +841,8 @@ export interface CreativeReviewItem {
   imageBriefs: Array<{ prompt: string | null; imageUrl: string | null }>;
   videoUrl: string | null;
   preflight: { decision: "allow" | "warn" | "block"; summary: string | null } | null;
+  /** What the one copy-policy check changed in this ad, before -> after, each with the sentence to say. Absent or empty when it changed nothing. */
+  policyChanges?: Array<{ field: string; before: string; after: string; sentence: string }>;
   rationale: string | null;
   retiredReason: string | null;
   approvalState: CreativeApprovalState;
@@ -725,10 +857,18 @@ export interface CreativeReviewItem {
   createdAt: string | null;
 }
 
-/** The whole business's creatives, whatever the page's filter. */
+/**
+ * The first page's summary. ★Two kinds of figure (api#2693): the business-wide ones, whatever channel or source the page is filtered to (`total`, `inForce`, `inForceByPlatform`,
+ * `approvedUnusable`, `approvable`, `awaitingReview`, `changedSinceApproved`), and the chip counts, which follow the view (`viewTotal`, `running`, `retired`, `approved`). `bySource`
+ * follows the channel only, so choosing one source leaves the other source chips' counts in place.
+ */
 export interface CreativesSummary {
-  /** 0 = Peakhour has never generated a creative for this business. */
+  /** Every creative the business has, whatever the view: 0 = Peakhour has never generated a creative for this business (the empty states read this). */
   total: number;
+  /** The creatives in the asked-for view (channel and/or source): the All chip. Absent from an older api, which sent `total` for the view. */
+  viewTotal?: number;
+  /** `awaitingReview` over the view only: the "To approve" chip. Absent from an older api, and then that chip shows no number while a filter is on. */
+  viewAwaitingReview?: number;
   /** Approved as they read now, and usable in an ad — what the engine may use. */
   inForce: number;
   /** `inForce` by platform: an approved creative covers ads on its own platform only. */
@@ -740,6 +880,14 @@ export interface CreativesSummary {
   /** Every never-approved creative (draft or review), usable or not: the "To review" tab. */
   awaitingReview: number;
   changedSinceApproved: number;
+  /** Deployed or paused: the Running chip. */
+  running: number;
+  /** Retired: the Retired chip. */
+  retired: number;
+  /** Status "approved" only: the Approved chip (an older api does not send it, and the chip then shows no number). */
+  approved?: number;
+  /** Every creative by where it came from. */
+  bySource: Record<CreativeSource, number>;
 }
 
 export interface CreativesPage {

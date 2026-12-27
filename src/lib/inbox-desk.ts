@@ -86,10 +86,41 @@ export interface AiPauseCopy {
   notEmergencyStop: string;
 }
 
+/** "Order messages only" on WhatsApp: the two switches, as stored (keepOtherChatsOut is the value in effect). */
+export interface WhatsappOrderOnly {
+  on: boolean;
+  keepOtherChatsOut: boolean;
+  /** OR: change a shopper's delivery address without asking, on orders that have not shipped. Absent = an older api: no switch is drawn. */
+  autoAddressChanges?: boolean;
+}
+
+export interface WhatsappOrderOnlyCopy {
+  title: string;
+  on: string;
+  off: string;
+  keepOutTitle: string;
+  keepOut: string;
+  note: string;
+}
+
+/** `GET /v1/inbox-desk/team-zone`: only the team's clock, read apart from the WhatsApp switches so the Inbox half failing never blocks Create. */
+export interface TeamZoneResponse {
+  /** The same value as `businessTimeZone` (the team hours are hours on the business zone; kept for an older client). */
+  hoursTimeZone: string | null;
+  businessTimeZone: string | null;
+  /** Where the zone came from: "chosen" (Settings > General, the Shopify app), "store", "owner" or "country" (derived), null when none is known. Absent on an older api. */
+  zoneSource?: "chosen" | "store" | "owner" | "country" | null;
+}
+
 export interface DeskSettingsResponse {
   settings: DeskSettings;
+  /** The business's own saved zone (its setting, its stores', the owner's): used for times when the team has set no team hours. Absent on an older api. */
+  businessTimeZone?: string | null;
   defaults: { awayMessage: string; opensToken: string };
   aiPauseCopy: AiPauseCopy;
+  /** Absent on an older api: nothing is drawn and nothing is reworded. */
+  whatsappOrderOnly?: WhatsappOrderOnly;
+  whatsappOrderOnlyCopy?: WhatsappOrderOnlyCopy;
 }
 
 // ── who may do what (the api's requireRole is the real gate; this decides what to show) ────────────────────────────
@@ -308,8 +339,8 @@ export interface DeskForm {
   availableUserIds: string[];
 }
 
-/** The form a saved setting opens as. `fallbackZone` is Settings > Preferences' timezone when the person has one. */
-export function formFromSettings(s: DeskSettings, fallbackZone: string): DeskForm {
+/** The form a saved setting opens as. The zone is the business's, else the one stored with the hours, else `fallbackZone` (the team desk passes ""): never a guess, so with none the zone is empty and must be picked. */
+export function formFromSettings(s: DeskSettings, fallbackZone: string, businessZone?: string | null): DeskForm {
   const byDay = new Map((s.hours?.days ?? []).map((d) => [d.day, d] as const));
   const hasHours = Boolean(s.hours && s.hours.days.length > 0);
   return {
@@ -322,7 +353,9 @@ export function formFromSettings(s: DeskSettings, fallbackZone: string): DeskFor
     routingRules: (s.channelRouting?.rules ?? []).map((r) => ({ channel: r.channel, userIds: [...r.userIds] })),
     firstResponseMinutes: String(s.firstResponseMinutes || DEFAULT_FIRST_REPLY_MINUTES),
     hoursEnabled: s.hours?.enabled === true,
-    timezone: s.hours?.timezone || fallbackZone || "UTC",
+    // TZONE: the hours are on the business zone when it has one (the stored hours zone is only ever the same value)
+    // ★NO GUESS: with no business zone and none stored, the zone is EMPTY and the person must pick one (validateForm asks), never the browser's or UTC
+    timezone: businessZone || s.hours?.timezone || fallbackZone || "",
     days: WEEK.map(({ day }) => {
       const d = byDay.get(day);
       // a business with no hours saved starts from a weekday 9-6 rather than seven closed days
@@ -394,12 +427,17 @@ export function patchFromForm(f: DeskForm) {
   return {
     firstResponseMinutes: Number(f.firstResponseMinutes),
     autoAssign: { enabled: f.autoAssign, availableUserIds: f.availableUserIds },
-    hours: {
-      enabled: f.hoursEnabled,
-      timezone: f.timezone,
-      // ★ONLY DAYS THE API WOULD ACCEPT: with hours switched off nothing checked the times, and a half-edited day must not make the save fail
-      days: f.days.filter((d) => !d.closed && TIME_RE.test(d.open) && TIME_RE.test(d.close) && d.close > d.open).map((d) => ({ day: d.day, open: d.open, close: d.close })),
-    },
+    // ★NO ZONE, HOURS OFF: only `{ enabled: false }` is sent (never an empty or guessed zone), so switching hours off is always saved and the saved zone and days are not overwritten by a form that never knew its zone.
+    //  With hours ON a zone is required (validateForm refuses the save before it gets here).
+    hours:
+      f.hoursEnabled || f.timezone
+        ? {
+            enabled: f.hoursEnabled,
+            timezone: f.timezone,
+            // ★ONLY DAYS THE API WOULD ACCEPT: with hours switched off nothing checked the times, and a half-edited day must not make the save fail
+            days: f.days.filter((d) => !d.closed && TIME_RE.test(d.open) && TIME_RE.test(d.close) && d.close > d.open).map((d) => ({ day: d.day, open: d.open, close: d.close })),
+          }
+        : { enabled: false as const },
     awayMessage: f.awayMessage.trim(),
     autoClose: { enabled: f.autoClose, days: Number.isInteger(Number(f.autoCloseDays)) && Number(f.autoCloseDays) >= 1 && Number(f.autoCloseDays) <= AUTO_CLOSE_MAX_DAYS ? Number(f.autoCloseDays) : AUTO_CLOSE_DEFAULT_DAYS },
     // ★ONLY COMPLETE RULES, so a half-edited row with the feature off cannot make the save fail

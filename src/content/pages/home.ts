@@ -21,32 +21,40 @@ export const HOME_MODULES: HomeModule[] = [
   { ...liveItem("presence.gbp_management.prepare_and_approve", "web", "Presence"), href: pathFor("presence") },
 ];
 
+/**
+ * The home FAQ, in the concept artifact's words (the artifact wins on copy, owner 2026-12-15). Two answers name Support
+ * on WhatsApp and Google presence, which the capability records do not yet mark live, so each carries its status.
+ * The trial and Peaks answers come from the catalog and are added by the page, in the artifact's order.
+ */
+export const HOME_FAQ = {
+  what: {
+    q: "What is Peakhour?",
+    a: "A team of five specialists, Commerce, Content, Growth, Support and Presence, that runs the daily work of your business. You approve what goes out.",
+  },
+  who: {
+    q: "Which businesses does it work for?",
+    a: "Online brands on Shopify get every feature that is live. Any business can use Content, Growth and Google presence (in beta). The shared inbox and AI replies in Support are coming soon.",
+  },
+  shopify: { q: "Do I need Shopify?", a: "No. Shopify unlocks the store features. Everything else works without it." },
+  goesOut: {
+    q: "Does anything go out without me?",
+    a: "Only what you set to automatic, like order messages. Anything that spends money always waits for your CONFIRM.",
+  },
+  notLive: {
+    q: "What is not live yet?",
+    a: "Coming soon: the shared inbox and AI replies in Support, Google Ads, LinkedIn Ads, WordPress and WooCommerce. Peakhour Summit and Google Business Profile support are in beta.",
+  },
+} as const;
+
 /** Everything on the home page except the closing sentence, which depends on the live signup mode. */
 export function homeContent(closingBody: string): BaseContent {
   return {
     crumbs: [],
     eyebrow: "The AI business platform for growing brands",
     directAnswer:
-      "Peakhour answers shoppers on Shopify and WhatsApp, drafts and posts content in your brand voice, plans your ads, and prepares your Google listing changes. You approve what goes out.",
+      "Peakhour runs your sales, content, marketing, customer support and online presence, together. You approve what goes out.",
     secondaryCta: { label: "See how Peakhour works", href: pathFor("how.it.works") },
-    faqs: [
-      {
-        q: "Who is Peakhour for?",
-        a: "Growing brands that sell online and run their own marketing: ecommerce stores, small and local businesses, agencies and growing teams.",
-      },
-      {
-        q: "What does it connect to today?",
-        a: "Shopify, WhatsApp, LinkedIn, X, Facebook, Instagram and Beehiiv, plus Google Business Profile in beta. WordPress and WooCommerce are coming soon.",
-      },
-      {
-        q: "Does it act without asking me?",
-        a: "Only inside limits you set. Autopilot acts within them and can reverse what it did, and new channels and changes to your subscription always need your approval.",
-      },
-      {
-        q: "What is not live yet?",
-        a: "Coming soon: the shared inbox and AI replies in Support, Google Ads, LinkedIn Ads, WordPress and WooCommerce. Peakhour Summit and Google Business Profile support are in beta.",
-      },
-    ],
+    faqs: [HOME_FAQ.what, HOME_FAQ.who, HOME_FAQ.shopify, HOME_FAQ.goesOut, HOME_FAQ.notLive],
     related: [
       { label: "How Peakhour works", href: pathFor("how.it.works"), note: "Connect, approve, then let it run." },
       { label: "Peakhour for Shopify", href: pathFor("shopify"), note: "Every Shopify feature, install and billing." },

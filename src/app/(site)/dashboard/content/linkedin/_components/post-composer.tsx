@@ -1,6 +1,8 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -11,7 +13,7 @@ import { linkedInContentApi, type HookVariant, type LinkedInAuthor, type LinkedI
 import { emptyPoll, isPollValid, type PollState } from "./poll-editor";
 import { buildCommentarySegments, type ResolvedMention } from "./commentary-segments";
 import { ApiError } from "@/lib/api";
-import { chargedTaskRefusal } from "@/hooks/use-audience-plan";
+import { chargedTaskRefusal, toastChargedRefusal } from "@/hooks/use-audience-plan";
 import { rewriteContent, createDraft, updateDraft, type ComposerDraftRef } from "@/lib/api/content";
 import { insertAtCaret } from "@/lib/composer/caret";
 import {
@@ -21,6 +23,7 @@ import {
   buildPublishBody,
   buildScheduleChannels,
   composerGates,
+  hasHeavyMedia,
   effectiveVisibilityFor,
   isOrgAuthorKey,
   postAttachments,
@@ -39,6 +42,7 @@ import { buildComposerCommands } from "./composer-commands";
 import { ComposerHeader } from "./composer-header";
 import { OffBrandVoiceNotice, VoiceCardPanel } from "./composer-voice-card";
 import { CarouselPriceDialog } from "./carousel-price-dialog";
+import { useBriefDraft } from "@/components/composer/use-brief-draft";
 
 // Interaction-gated pieces: each mounts only after the user opens it.
 const CarouselPreviewDialog = dynamic(() => import("./carousel-preview-dialog").then((m) => m.CarouselPreviewDialog), { ssr: false });
@@ -56,6 +60,8 @@ interface Props {
    *  string don't blow away user edits. Empty/undefined values are
    *  ignored entirely. */
   seedText?: string;
+  /** A brief to write the first draft from when the composer opens (see `useBriefDraft`). */
+  brief?: string;
 }
 
 /** Compose vs. schedule view of the same composer. "schedule" mounts
@@ -63,8 +69,9 @@ interface Props {
  *  is the default editing surface. */
 type ComposerMode = "compose" | "schedule";
 
-export function PostComposer({ identity, seedText }: Props) {
+export function PostComposer({ identity, seedText, brief }: Props) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [mode, setMode] = useState<ComposerMode>("compose");
@@ -292,6 +299,8 @@ export function PostComposer({ identity, seedText }: Props) {
       const refusal = err instanceof ApiError ? chargedTaskRefusal(err.code, err.message) : undefined;
       const message = refusal ? `${refusal.title} ${refusal.description}` : err instanceof ApiError ? err.message : "Couldn't build the carousel preview.";
       setFeedback({ kind: "error", message });
+      // No active plan: the inline line has no button, so the plan action rides on a toast.
+      if (refusal?.action) toastChargedRefusal(refusal, (href) => router.push(href));
     },
   });
 
@@ -329,6 +338,7 @@ export function PostComposer({ identity, seedText }: Props) {
   const anyPending = publish.isPending || carousel.isPending;
   const pollActive = poll !== null;
   const attachments = postAttachments({ showLink, pollActive, pictureCount: postMedia.media.length });
+  const viewerNote = useRoleNote("edit", "publish, schedule or reply");
   const {
     empty,
     linkInvalid,
@@ -344,6 +354,7 @@ export function PostComposer({ identity, seedText }: Props) {
     pollValid: poll !== null && isPollValid(poll),
     anyPending,
     linkLooksLikeUrl: isProbablyUrl(linkUrl),
+    heavyMedia: hasHeavyMedia(postMedia.media.map((m) => m.mime)),
   });
 
   function onSubmit() {
@@ -470,6 +481,8 @@ export function PostComposer({ identity, seedText }: Props) {
     [insertSnippet, pruneMentions],
   );
 
+  useBriefDraft(brief, "linkedin", handleAiAction);
+
   // No-op hashtag search — LinkedIn has no hashtag-history endpoint yet,
   // so the typeahead surfaces only the inline "Create #tag" affordance.
   // We rely on the primitive's generic default validator (letters/
@@ -540,8 +553,9 @@ export function PostComposer({ identity, seedText }: Props) {
         linkTitle,
         text,
         mediaUrls: postMedia.urls,
+        mediaMimes: postMedia.media.map((m) => m.mime),
       }),
-    [authorKey, identity.person.urn, visibility, showLink, linkUrl, linkTitle, text, postMedia.urls],
+    [authorKey, identity.person.urn, visibility, showLink, linkUrl, linkTitle, text, postMedia.urls, postMedia.media],
   );
 
   function handleScheduled() {
@@ -643,7 +657,7 @@ export function PostComposer({ identity, seedText }: Props) {
           carouselTooShort={carouselTooShort}
           carouselPending={carousel.isPending}
           onCarousel={onCarousel}
-          publishDisabled={publishDisabled}
+          publishDisabled={publishDisabled || viewerNote !== null}
           publishPending={publish.isPending}
           onPublish={onSubmit}
         />
@@ -749,6 +763,11 @@ export function PostComposer({ identity, seedText }: Props) {
       )}
 
       <PostMedia state={postMedia} locked={publish.isPending || !attachments.canAddPictures} />
+      {hasHeavyMedia(postMedia.media.map((m) => m.mime)) ? (
+        <p role="status" data-testid="linkedin-heavy-media-note" className="text-xs text-muted-foreground">
+          A video or a document takes LinkedIn a little while to process, so it goes out through Schedule: pick a time a few minutes from now.
+        </p>
+      ) : null}
 
       {poll && (
         <PollEditor value={poll} onChange={setPoll} onRemove={() => setPoll(null)} />

@@ -16,11 +16,12 @@ import { studioRefusal } from "@/lib/studio-flow";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { cn } from "@/lib/utils";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 const A = STUDIO_COPY.approvalSend;
 
 const dayLabel = (iso: string) => {
   const t = Date.parse(iso);
-  return Number.isNaN(t) ? "" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(t));
+  return Number.isNaN(t) ? "" : formatInBusinessZone(new Date(t), undefined, { dateStyle: "medium" });
 };
 
 export interface SendablePreview {

@@ -12,10 +12,11 @@ export const presenceMediaApi = {
   get: (listingId: string, network: string) =>
     api.get<PhotosResponse>(`/v1/presence/media?listingId=${encodeURIComponent(listingId)}&network=${encodeURIComponent(network)}`),
 
-  propose: (listingId: string, network: string, value: PhotoChange) =>
+  propose: (listingId: string, network: string, value: PhotoChange, send = false) =>
     api.post<{ items: ChangeCardData[]; notChecked: Array<{ id: string; code: string; message: string }> }>("/v1/presence/changes", {
       listingId,
       network,
       changes: [{ field: "media", value }],
+      ...(send ? { send: true } : {}),
     }),
 };

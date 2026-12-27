@@ -13,11 +13,12 @@ const flat = (p: string) => readFileSync(join(SRC, p), "utf8").replace(/\s+/g, "
 
 describe("how the panels are wired", () => {
   it("the page draws the four cards for an editable network, each KEYED by place and network", () => {
-    const home = flat("components/presence/presence-home.tsx");
+    const home = flat("components/presence/listing-page.tsx");
     for (const [card, key] of [["PostsCard", "posts"], ["ServicesCard", "services"], ["DetailsCard", "details"], ["LinksCard", "links"]]) {
-      expect(home).toContain(`<${card} key={\`${key}|\${panelLocation ?? ""}|\${panelNetwork ?? ""}\`}`);
+      expect(home).toContain(`<${card} key={\`${key}|\${key}\`}`);
     }
-    expect(home).toMatch(/\{editOn \? \( <> <PostsCard/);
+    expect(home).toContain("const key = `${location ?? \"\"}|${network ?? \"\"}`;");
+    expect(home).toMatch(/\{scope\.editOn \? \( <> <PostsCard/);
   });
   it("the shell draws nothing unless the network's declaration offers the panel", () => {
     const shell = flat("components/presence/edit/extra-panel.tsx");

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { INSIGHTS_KEY, insightsQuery } from "@/lib/nav-queries";
+import { INSIGHTS_KEY, asksQuery, insightsQuery } from "@/lib/nav-queries";
 export { INSIGHTS_KEY };
 import { useAuth } from "@/providers/auth-provider";
 
@@ -15,6 +15,15 @@ export function useInsights(days = 30) {
   return useQuery({
     ...insightsQuery(org?._id ?? null, business?._id ?? null, days),
     // the api scope is org AND business: until both are pinned a read could only answer for nothing
+    enabled: isAuthenticated && !!org?._id && !!business?._id,
+  });
+}
+
+/** The Inbox asks page's read: the topics, store-information ones included, each with the open Knowledge request it is answered on. */
+export function useAsks(days = 30) {
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery({
+    ...asksQuery(org?._id ?? null, business?._id ?? null, days),
     enabled: isAuthenticated && !!org?._id && !!business?._id,
   });
 }

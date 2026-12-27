@@ -15,13 +15,13 @@ export function ShopifyCompareSection() {
   const directory = getPage("shopify.compare");
   const showDirectory = canOpen(directory);
   return (
-    <section id="compare" aria-labelledby="compare-h" className="scroll-mt-20 border-t py-14 sm:py-20">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+    <section id="compare" aria-labelledby="compare-h" className="scroll-mt-20 border-t py-[clamp(56px,8vw,112px)]">
+      <div className="mx-auto max-w-[1200px] px-[max(5vw,20px)]">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">Compare Peakhour</p>
-        <h2 id="compare-h" className="mt-3 text-[2rem] font-extrabold leading-[1.05] tracking-[-0.035em] text-balance sm:text-5xl">
+        <h2 id="compare-h" className="mt-[18px] text-[clamp(34px,4.6vw,66px)] font-extrabold leading-[1.02] tracking-[-0.045em] text-balance">
           Weighing it against another app?
         </h2>
-        <p className="mt-3 max-w-2xl text-lg text-muted-foreground">
+        <p className="mt-5 max-w-2xl text-lg text-muted-foreground">
           Side-by-side comparisons, each with its sources and the date it was checked.
           {showDirectory && (
             <>

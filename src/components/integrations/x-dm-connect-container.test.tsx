@@ -11,6 +11,8 @@ import type { XDmStatus } from "@/lib/x-dm";
 
 const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
 vi.mock("@/lib/api", () => ({ api: { get: h.get, post: h.post, put: h.put }, API_BASE_URL: "https://api.example" }));
+// The connect confirm reads the active workspace; importing the real provider would run its module-eval /me prime through the mocked api (CX-1).
+vi.mock("@/providers/auth-provider", () => ({ useOptionalAuth: () => null }));
 
 const { XDmConnect } = await import("./x-dm-connect");
 const { LOAD_FAILED, REFRESH_FAILED } = await import("@/lib/x-dm");

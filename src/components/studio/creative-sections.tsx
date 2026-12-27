@@ -14,7 +14,7 @@ import { FailedTile, HeartButton, PreviewCard, PreviewImage, PreviewSkeletonTile
 import { QuoteBlock, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import type { FinalRow, PreviewView } from "@/lib/api/creative-studio";
-import { cropScroll, finalPhase, isActionable, isShownTile, type StudioRefusal } from "@/lib/studio-flow";
+import { cropScroll, finalPhase, isActionable, isLandedTile, isShownTile, type StudioRefusal } from "@/lib/studio-flow";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { cn } from "@/lib/utils";
 
@@ -167,7 +167,7 @@ export function PreviewGrid({
   const ratio = tiles.find((p) => p.width && p.height);
   const aspect = ratio ? `${ratio.width} / ${ratio.height}` : "4 / 5";
   // Numbered among the previews that came through, the same list the viewer and the tweak sheet number.
-  const landed = tiles.filter((p) => p.state !== "rendering" && p.state !== "failed");
+  const landed = tiles.filter(isLandedTile);
   return (
     <ul aria-label={C.caption} className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-slot="studio-preview-grid">
       {tiles.map((p, i) => (

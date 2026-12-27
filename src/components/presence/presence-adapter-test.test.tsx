@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -27,6 +27,9 @@ import { presenceScoreQueryKey, scoreEmptyState } from "@/lib/presence-score";
 import { REVIEW_SUMMARY_QUERY_KEY } from "@/lib/review-summary";
 import { REVIEW_KIT_QUERY_KEY, posterHref } from "@/lib/review-kit";
 import { presenceEditKeys } from "@/lib/presence-edit";
+import { overviewQueryKey, type PresenceOverviewResponse } from "@/lib/presence-overview";
+import { resolveWindow } from "@/components/console/window";
+import { presenceSetupKey } from "@/hooks/use-presence-setup";
 import { networkCardState } from "@/components/presence/network-card-state";
 
 /**
@@ -53,9 +56,14 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id:
 vi.mock("sonner", () => ({ toast: { success: () => undefined, error: () => undefined } }));
 vi.mock("@/lib/api", () => ({ api: { get: async () => { throw new Error("no network in this test"); }, put: async () => undefined, post: async () => undefined } }));
 
-const { PresenceHome, UnreadableNote } = await import("@/components/presence/presence-home");
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace: () => undefined }), usePathname: () => "/dashboard/presence" }));
+const { UnreadableNote } = await import("@/components/presence/presence-frame");
+const { PresenceOverview } = await import("@/components/presence/presence-overview");
+const { ListingPage } = await import("@/components/presence/listing-page");
+const { ReviewsPage } = await import("@/components/presence/reviews-page");
+/** The four Presence pages share one scope; the three that draw the panels this test guards are rendered together. */
+const PresenceHome = () => createElement(Fragment, null, createElement(PresenceOverview), createElement(ListingPage), createElement(ReviewsPage));
 const { EditListingCard } = await import("@/components/presence/edit/edit-listing-card");
-const { InsightsPanel } = await import("@/components/presence/insights-panel");
 
 // ── The api answers (shapes of peakhour-api's presence routes) ─────────────────────────────
 
@@ -89,6 +97,17 @@ const scoreAnswer = (n: ConnectableNetwork) => n.capabilities.listing
   ? { state: "ready", listingId: "l1", network: { key: n.network, label: n.label }, score: { score: 70, seen: { scored: 5, unknown: 0, notApplicable: 0, total: 5, pointsEarned: 10, pointsCounted: 14, sentence: "We checked 5 things." }, market: { code: "IN", name: "India" }, business: { group: "shop", noun: "shop" }, checks: [], fixes: [], ordering: { by: "kind_of_business", reason: "figures_not_read", callShare: 0.5, group: "shop" } }, health: [] }
   : { state: "no_listing" };
 
+/** `GET /v1/presence/overview`: one request for the page, answered for one place. */
+const total = (v: number | null) => ({ change: { current: v, notCompared: [] }, through: null, current: v, prior: v === null ? null : 1, days: { window: 28, current: v === null ? 0 : 28, prior: 28 }, byShop: [], left: [], missingDays: [] });
+const overviewAnswer = (n: ConnectableNetwork, calls: number | null): PresenceOverviewResponse => ({
+  state: "ready", network: { key: n.network, label: n.label }, window: { from: "x", to: "y", days: 28, prior: { from: "p", to: "q" } }, scope: "place",
+  places: [], allPlaces: [{ locationName: `${n.network}-place`, title: null }],
+  totals: { calls: total(calls), directions: total(null), websiteClicks: total(calls === null ? null : 1), views: total(null) },
+  rating: { value: null, reviews: 0 }, listingScore: { average: null, shops: 0, read: 0, of: 0 }, reviewsWaiting: null,
+  reputation: { newReviews: 0, replies: 0, medianReplyMs: null, repliedWithinDay: null }, did: null,
+  foundBy: n.capabilities.searchTerms ? { state: "no_answer", reason: "no_terms" } as never : null, failed: [],
+});
+
 /** Render the page with the cache filled as the api would fill it, the api's default connection being `defaultNet`. */
 function render(defaultNet: ConnectableNetwork, nets: ConnectableNetwork[] = NETS, statusOf: (n: ConnectableNetwork) => string = () => "active", primeDefault = true, kitFor?: (n: ConnectableNetwork) => unknown) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -101,10 +120,14 @@ function render(defaultNet: ConnectableNetwork, nets: ConnectableNetwork[] = NET
   if (primeDefault) qc.setQueryData(presenceListingQueryKey(undefined, undefined), listingAnswer(defaultNet));
   for (const n of nets) {
     qc.setQueryData(presenceListingQueryKey(undefined, n.network), listingAnswer(n));
-    qc.setQueryData(presenceInsightsQueryKey(DEFAULT_INSIGHT_DAYS, undefined, n.network), insightsAnswer(n === GOOGLE_NET ? 9 : n === LOCAL_NET ? 4 : null));
+    qc.setQueryData(presenceInsightsQueryKey(2 * DEFAULT_INSIGHT_DAYS, undefined, n.network), insightsAnswer(n === GOOGLE_NET ? 9 : n === LOCAL_NET ? 4 : null));
     qc.setQueryData([...REVIEW_SUMMARY_QUERY_KEY, "all", n.network], summaryAnswer(n, n === GOOGLE_NET ? 5 : n === LOCAL_NET ? 3 : 1.5, n === GOOGLE_NET ? 2 : n === LOCAL_NET ? 1 : 2));
     qc.setQueryData([...REVIEW_KIT_QUERY_KEY, null, n.network], (kitFor ? kitFor(n) : n.capabilities.listing ? kitAnswer(n) : { state: "no_listing" }));
     qc.setQueryData(presenceScoreQueryKey(undefined, n.network), scoreAnswer(n));
+    const win = resolveWindow(new URLSearchParams());
+    qc.setQueryData(overviewQueryKey("b1", win.from, win.to, `${n.network}-place`, n.network), overviewAnswer(n, n === GOOGLE_NET ? 9 : n === LOCAL_NET ? 4 : null));
+    // a network that offers no setup step: the Overview gate draws the Overview (the setup path has its own tests)
+    qc.setQueryData(presenceSetupKey(n.network), { network: n.network, label: n.label, steps: { find: false, draft: false, create: false, verification: false }, connection: { state: "connected", managedCount: 1, managesPlace: false, managesChosen: false, manageUrl: null, connectHref: null, pickerPath: null }, place: null });
   }
   primeEdit(qc);
   return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(PresenceHome)));
@@ -121,10 +144,13 @@ function primeEdit(qc: QueryClient) {
 
 /** The words a merchant reads under another network's label: the page minus the connect cards and the switcher, which name every network on purpose. */
 function panelsOf(html: string): string {
-  const afterCards = html.slice(html.indexOf('id="presence-network"'));
-  const select = afterCards.slice(0, afterCards.indexOf("</select>"));
-  return afterCards.slice(select.length);
+  const afterCards = html.slice(html.indexOf("</select>", html.indexOf('id="presence-network"')));
+  // each page of the composite repeats the frame, so every switcher (which names every network on purpose) is dropped
+  return afterCards.replace(/<select[\s\S]*?<\/select>/g, "");
 }
+
+// the kit card's own heading: the page header has a button with the same words, drawn for every network
+const KIT_HEADING = "Get more reviews</h2>";
 
 describe("the pure helpers, over the three networks' answers", () => {
   it("connectedNetworks lists every connected network; the switcher offers each by its own label and defaults to the api's", () => {
@@ -199,7 +225,7 @@ describe("the page, rendered, with Google as the default network", () => {
     expect(html).toContain("Your listing");
     expect(html).toContain("How customers found you");
     expect(html).toContain("Reviews");
-    expect(html).toContain("Get more reviews");
+    expect(html).toContain(KIT_HEADING);
     expect(html).toContain("Change your listing");
     expect(html).toContain("70 out of 100");
   });
@@ -231,7 +257,7 @@ describe("the page, rendered, with the read-only listing network as the default"
     expect(panels).not.toContain("cannot be made from Peakhour");
   });
   it("the poster link carries the network the kit was drawn for", () => {
-    const href = /href="(\/dashboard\/presence\/review-poster[^"]*)"/.exec(panels)![1]!.replaceAll("&amp;", "&");
+    const href = /href="(\/dashboard\/presence\/reviews\?[^"]*poster=1[^"]*)"/.exec(panels)![1]!.replaceAll("&amp;", "&");
     expect(new URL(href, "https://x.example").searchParams.get("network")).toBe(LOCAL_NET.network);
   });
 });
@@ -245,7 +271,7 @@ describe("the page, rendered, with the reviews-only network as the default", () 
     expect(panels).not.toContain("Change your listing");
     expect(panels).not.toContain("How customers found you");
     // and no review kit: a link is kept on a listing, and this network has none
-    expect(panels).not.toContain("Get more reviews");
+    expect(panels).not.toContain(KIT_HEADING);
     expect(panels).not.toContain("Connect your listing");
     expect(panels).not.toMatch(/bringing in your listing/);
   });
@@ -255,7 +281,7 @@ describe("the page, rendered, with the reviews-only network as the default", () 
         n.capabilities.listing ? kitAnswer(n) : { state: "ready", listingId: null, businessName: "Shop Co", link: "https://reviewly.example/r/shop", network: n.network, networkLabel: n.label, qrSvg: "<svg xmlns='http://www.w3.org/2000/svg'></svg>" },
       ),
     );
-    expect(withLink).toContain("Get more reviews");
+    expect(withLink).toContain(KIT_HEADING);
     expect(withLink).toContain("Review us on Reviewly");
     expect(withLink).toContain("https://reviewly.example/r/shop");
     expect(withLink).not.toMatch(/google/i);
@@ -265,7 +291,7 @@ describe("the page, rendered, with the reviews-only network as the default", () 
   it("★PE-R: with no link on the connection the kit stays hidden, and does not offer to 'connect your listing' to a network with none", () => {
     for (const state of ["no_listing", "no_link"]) {
       const hidden = panelsOf(render(REVIEWS_NET, NETS, () => "active", true, (n) => (n.capabilities.listing ? kitAnswer(n) : { state })));
-      expect(hidden).not.toContain("Get more reviews");
+      expect(hidden).not.toContain(KIT_HEADING);
       expect(hidden).not.toContain("Connect your listing");
     }
   });
@@ -323,33 +349,6 @@ describe("the real edit card, for a network that is not writable", () => {
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(EditListingCard, { network: LOCAL_NET.network })));
     expect(html).toContain("Changes to this listing cannot be made from Peakhour yet.");
     expect(html).not.toContain("<form");
-  });
-});
-
-describe("the insights panel with no listing entry uses the network's own declaration", () => {
-  const draw = (capabilities: ConnectableNetwork["capabilities"] | undefined) => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-    qc.setQueryData(presenceListingQueryKey(undefined, REVIEWS_NET.network), listingAnswer(REVIEWS_NET));
-    qc.setQueryData(presenceInsightsQueryKey(DEFAULT_INSIGHT_DAYS, undefined, REVIEWS_NET.network), insightsAnswer(3));
-    return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(InsightsPanel, { network: REVIEWS_NET.network, capabilities })));
-  };
-  it("draws only the declared tiles, never all six", () => {
-    const html = draw({ ...REVIEWS_NET.capabilities, metricKeys: ["calls"] });
-    expect(html).toContain("Calls");
-    for (const other of ["Directions", "Website clicks", "Bookings", "Profile views", "Messages"]) expect(html).not.toContain(other);
-  });
-  it("draws nothing for a declaration of no figures", () => {
-    expect(draw(REVIEWS_NET.capabilities)).toBe("");
-  });
-});
-
-describe("the poster link", () => {
-  it("round-trips location and network through its query string", () => {
-    const u = new URL(posterHref("a b&c", "pe16_x"), "https://x.example");
-    expect(u.pathname).toBe("/dashboard/presence/review-poster");
-    expect(u.searchParams.get("location")).toBe("a b&c");
-    expect(u.searchParams.get("network")).toBe("pe16_x");
-    expect(posterHref()).toBe("/dashboard/presence/review-poster");
   });
 });
 

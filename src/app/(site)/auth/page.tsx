@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { Loader2 } from "lucide-react";
 import { getPublicCatalog } from "@/lib/catalog";
 import { getPricing, suiteTrialDays } from "@/lib/pricing";
 import { isPasswordSignInAvailable } from "@/lib/password-signin-availability";
@@ -49,11 +50,8 @@ export default async function AuthPage() {
     // on this entry flow before the client fills in the heading.
     <Suspense
       fallback={
-        <div className="flex flex-1 items-center justify-center">
-          <div
-            className="size-6 animate-spin rounded-full border-2 border-muted border-t-brand"
-            aria-hidden
-          />
+        <div className="kit-auth-main">
+          <Loader2 className="kit-spin" aria-hidden width={24} height={24} />
           <span className="sr-only">Loading</span>
         </div>
       }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { UsersRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { useDeskSettings, useDeskTags, useDeskTeam, useSaveDeskSettings, useTagAdmin } from "@/hooks/use-inbox-desk";
 import { useInsights } from "@/hooks/use-insights";
 import { actionError } from "@/lib/inbox-customer";
-import { useAuth } from "@/providers/auth-provider";
+import { zoneLabel } from "@/lib/team-time-zone";
 import {
   AWAY_MAX,
   AUTO_CLOSE_MAX_DAYS,
@@ -55,6 +56,7 @@ export function TeamDeskFormView({
   onSave,
   tags,
   topics,
+  businessZone,
 }: {
   form: DeskForm;
   onChange: (next: DeskForm) => void;
@@ -68,6 +70,11 @@ export function TeamDeskFormView({
   /** SA-10: the business's tags and the Insights topics a rule can name. Optional, so a caller that predates them still renders. */
   tags?: readonly DeskTag[];
   topics?: ReadonlyArray<{ key: string; title: string }>;
+  /**
+   * TZONE: the business's own time zone. The team's hours are hours ON it, never a second clock, so with one the form says so and links to Settings > General; with `null` (the business has no zone yet) the
+   * picker stays, and the zone picked becomes the business zone. Undefined = a caller that predates this, which keeps the picker.
+   */
+  businessZone?: string | null;
 }) {
   const set = (patch: Partial<DeskForm>) => onChange({ ...form, ...patch });
   const tagList = tags ?? [];
@@ -106,10 +113,17 @@ export function TeamDeskFormView({
         </div>
         {form.hoursEnabled && (
           <div className="space-y-2">
-            <div className="space-y-1">
-              <Label htmlFor="desk-zone">Timezone</Label>
-              <TimeZoneCombobox id="desk-zone" value={form.timezone} disabled={disabled} onChange={(z) => set({ timezone: z })} />
-            </div>
+            {businessZone ? (
+              <p className="text-xs text-muted-foreground" data-testid="desk-zone-line">
+                Hours are in {zoneLabel(businessZone)}, your business time zone. <Link href="/dashboard/settings" className="underline underline-offset-2">Change it in Settings</Link>
+              </p>
+            ) : (
+              <div className="space-y-1">
+                <Label htmlFor="desk-zone">Time zone</Label>
+                <TimeZoneCombobox id="desk-zone" value={form.timezone} disabled={disabled} onChange={(z) => set({ timezone: z })} />
+                {businessZone === null && <p className="text-xs text-muted-foreground" data-testid="desk-zone-choose">{form.timezone ? "Your business has no time zone yet, so this one becomes it for posts, reports and these hours." : "Choose your business time zone. It becomes the zone for posts, reports and these hours."}</p>}
+              </div>
+            )}
             <ul className="space-y-1.5">
               {form.days.map((d, i) => {
                 const label = WEEK.find((w) => w.day === d.day)?.label ?? "";
@@ -457,7 +471,6 @@ export function TagManagerView({
 }
 
 export function TeamDeskCard({ role }: { role: string | null }) {
-  const { user } = useAuth();
   const settings = useDeskSettings();
   const team = useDeskTeam();
   const tags = useDeskTags();
@@ -467,8 +480,7 @@ export function TeamDeskCard({ role }: { role: string | null }) {
   const insights = useInsights();
   const topics = useMemo(() => (insights.data?.items ?? []).map((i) => ({ key: i.key, title: i.title })), [insights.data]);
   const canEdit = canManageDesk(role);
-  // ★DEFAULTS TO THE PERSON'S OWN Settings > Preferences TIMEZONE, then the browser's, for a business that has set none
-  const fallbackZone = user?.preferences?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  // ★NO GUESSED ZONE (TZONE review): a business with no zone of its own is asked to choose one in the shared picker; the person's own preference and the browser's are not hers to assume for the business
   const [edited, setEdited] = useState<DeskForm | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tagError, setTagError] = useState<string | null>(null);
@@ -479,7 +491,8 @@ export function TeamDeskCard({ role }: { role: string | null }) {
   if (settings.isError) return <p className="text-sm text-muted-foreground">Couldn&apos;t load the team desk settings. Reload the page to try again.</p>;
   if (!data) return <p className="text-sm text-muted-foreground">Loading…</p>;
   // once the teammates are known, a saved name that is no longer one of them is not shown or sent
-  const base = formFromSettings(data.settings, fallbackZone);
+  const businessZone = data.businessTimeZone ?? null;
+  const base = formFromSettings(data.settings, "", businessZone);
   const form = team.data ? pruneAvailable(edited ?? base, team.data.team) : (edited ?? base);
 
   async function onSave() {
@@ -528,6 +541,7 @@ export function TeamDeskCard({ role }: { role: string | null }) {
         onSave={() => void onSave()}
         tags={tags.data?.tags ?? []}
         topics={topics}
+        businessZone={businessZone}
       />
       <TagManagerView
         tags={tags.data?.tags ?? []}

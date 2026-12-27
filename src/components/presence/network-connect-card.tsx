@@ -31,7 +31,7 @@ import {
   OPEN_PICKER_EVENT,
   type ListingFacts,
 } from "@/components/presence/network-card-state";
-import type { ConnectableNetwork } from "@/lib/presence-panels";
+import { presenceConnectionWords, type ConnectableNetwork } from "@/lib/presence-panels";
 
 /**
  * One network's connect + location card on the Presence home, drawn from the adapter's declaration (`GET /v1/presence/capabilities`):
@@ -254,7 +254,7 @@ export function NetworkConnectCard({ network }: { network: ConnectableNetwork })
               ) : card.kind === "sync_failing" ? (
                 <Badge variant="destructive">Not syncing</Badge>
               ) : card.kind === "needs_reconnect" ? (
-                <Badge variant="destructive">Reconnect</Badge>
+                <Badge variant="destructive">{presenceConnectionWords("needs_reconnect")}</Badge>
               ) : null}
             </div>
 
@@ -291,7 +291,7 @@ export function NetworkConnectCard({ network }: { network: ConnectableNetwork })
                   ) : null}
                 </>
               ) : card.kind === "needs_reconnect" ? (
-                `${label} stopped accepting our access. Reconnect to resume.`
+                `${label}: ${presenceConnectionWords("needs_reconnect")}. Reconnect to resume.`
               ) : network.capabilities.listing === false ? (
                 // a network with no listing has none to connect: it is connected for what it does give
                 network.capabilities.reviews ? `Connect ${label} to get your reviews in one inbox.` : `Connect ${label}.`

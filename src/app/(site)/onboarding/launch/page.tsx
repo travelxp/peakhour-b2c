@@ -137,7 +137,7 @@ export default function LaunchPage() {
 
   // ★NOTHING IS GENERATED HERE (owner, 2026-11-04: no charge without the merchant's say-so). This page used to start the
   //  LinkedIn suggested-drafts generation itself when discovery finished, which spent the merchant's Peaks on an action they
-  //  never asked for. The drafts are now an explicit button on the LinkedIn dashboard (SuggestedDraftsPanel).
+  //  never asked for. The LinkedIn dashboard's suggested-drafts panel was removed with the channel pages rebuild; any future generation stays behind an explicit button.
 
   const completedSet = useMemo(
     () => new Set(status?.phasesCompleted ?? []),

@@ -1,12 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ExternalLink, HelpCircle } from "lucide-react";
 
 import { Card, CardContent } from "@/components/ui/card";
-import { useAuth } from "@/providers/auth-provider";
-import { growthApi, type HealthCheck } from "@/lib/api/growth";
+import { useMeasurementHealthQuery } from "@/components/growth/use-measurement-health-query";
+import type { HealthCheck } from "@/lib/api/growth";
 import {
   fixFor,
   hasSomethingToSay,
@@ -127,35 +126,13 @@ function CheckRow({ check, manageHref }: { check: HealthCheck; manageHref: strin
 }
 
 /**
+ * @param compact The Connected accounts page: only the checks that need a look, in a slim warning card, and nothing at all when
+ *   every check passed (the rows below already say what is connected).
  * @param manageHref Where the connections live, when this panel is NOT standing
  *   on that page. Omitted on the integrations page, whose cards are the answer.
  */
-export function MeasurementHealthPanel({ manageHref = null }: { manageHref?: string | null } = {}) {
-  const { business } = useAuth();
-
-  const health = useQuery({
-    // Business in the key for the same reason every other business-scoped hook
-    // pins it: the route is business-scoped server-side, and a key that does not
-    // say which business is one cache clear away from showing another's.
-    queryKey: ["measurement-health", business?._id ?? "none"],
-    queryFn: () => growthApi.measurementHealth(),
-    // ⚠️🚫★★NOT UNTIL THERE IS A BUSINESS TO ASK ABOUT. The dashboard shell
-    // renders its children while the active business is still resolving, so
-    // without this the query fires under the key `"none"`, 403s, and retries —
-    // twice per page, on both pages, and a second time when the business
-    // arrives. The route makes three live Google calls; it is the last one in
-    // the product to enter speculatively.
-    enabled: Boolean(business?._id),
-    // ⏸LONGER THAN THE OTHER GROWTH QUERIES. Three live Google calls sit behind
-    // this, and a measurement fault is a thing that takes days to appear and
-    // days to fix — not a figure worth refetching on every navigation.
-    staleTime: 30 * 60_000,
-    // ⚠️AND `gcTime` HAS TO SAY SO TOO. It defaults to five minutes, so a
-    // half-hour `staleTime` on its own buys nothing: leave the page for six
-    // minutes, come back, and the entry has been collected — the three Google
-    // calls run again on a cache that was documented as still warm.
-    gcTime: 60 * 60_000,
-  });
+export function MeasurementHealthPanel({ manageHref = null, compact = false }: { manageHref?: string | null; compact?: boolean } = {}) {
+  const health = useMeasurementHealthQuery();
 
   // ⚠️🚫★★NO SKELETON, AND A FIRST VERSION HAD ONE. It sat ABOVE the two gates
   // below, so the panel that promises to render nothing for a business with
@@ -177,6 +154,22 @@ export function MeasurementHealthPanel({ manageHref = null }: { manageHref?: str
   if (!hasSomethingToSay(data)) return null;
 
   const checks = orderedChecks(data.checks);
+  if (compact) {
+    const toFix = checks.filter((c) => c.state !== "ok");
+    if (toFix.length === 0) return null;
+    return (
+      <Card className="border-warning" data-testid="measurement-health-compact">
+        <CardContent className="pt-6">
+          <h2 className="text-sm font-semibold">{data.summary.headline}</h2>
+          <div className="mt-1 divide-y">
+            {toFix.map((c) => (
+              <CheckRow key={c.id} check={c} manageHref={manageHref} />
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
   const passed = passedLine(data);
 
   return (

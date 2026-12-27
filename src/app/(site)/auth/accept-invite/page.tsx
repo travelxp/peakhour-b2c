@@ -4,16 +4,16 @@ import { useEffect, useState, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { acceptInvite, sendMagicLink } from "@/lib/auth";
 import { useAuth } from "@/providers/auth-provider";
-import { CheckCircle2, XCircle, Mail } from "lucide-react";
-import { FlowButton, FlowCard, FlowHead, FlowNotice, FlowSpinner, flowStage } from "@/components/marketing/flow/flow-kit";
+import { CheckCircle2, XCircle, Mail, Loader2 } from "lucide-react";
+import { KitAuthCard, KitAuthHead, KitNotice } from "@/components/concept/kit/kit-auth";
 import { Suspense } from "react";
 import { HOME_ROUTE } from "@/lib/nav-home";
 
 export default function AcceptInvitePage() {
   return (
     <Suspense fallback={
-      <div className={flowStage} role="status">
-        <FlowSpinner className="size-8" />
+      <div className="kit-auth-main" role="status">
+        <Loader2 className="kit-spin" aria-hidden width={32} height={32} />
         <span className="sr-only">Loading</span>
       </div>
     }>
@@ -94,59 +94,63 @@ function AcceptInviteContent() {
   };
 
   return (
-    <div className={flowStage}>
-      <FlowCard className="max-w-md">
+    <div className="kit-auth-main">
+      <KitAuthCard>
         {status === "loading" && (
-          <div role="status" className="flex flex-col items-center gap-4 py-6 text-center">
-            <FlowSpinner className="size-9" />
-            <h1 className="text-lg font-bold">Opening your invitation…</h1>
+          <div role="status" className="kit-auth-wait">
+            <Loader2 className="kit-spin" aria-hidden width={36} height={36} />
+            <h1>Opening your invitation…</h1>
           </div>
         )}
 
         {status === "joined" && (
           <>
-            <FlowHead icon={CheckCircle2} tone="ok" title="You’ve joined the team">
+            <KitAuthHead icon={CheckCircle2} tone="ok" title="You’ve joined the team">
               <span role="status">{message}</span>
-            </FlowHead>
-            <p className="mt-4 text-sm text-muted-foreground">Taking you to your dashboard…</p>
+            </KitAuthHead>
+            <p className="kit-auth-lede">Taking you to your dashboard…</p>
           </>
         )}
 
         {status === "signup" && !magicLinkSent && (
           <>
-            <FlowHead icon={Mail} title={<>You&apos;re invited to {orgName}</>}>
+            <KitAuthHead icon={Mail} title={<>You&apos;re invited to {orgName}</>}>
               Create your account to join. We&apos;ll email a sign-in link to{" "}
-              <strong className="text-foreground">{email}</strong>.
-            </FlowHead>
+              <strong>{email}</strong>.
+            </KitAuthHead>
             {sendError && (
-              <FlowNotice tone="bad" role="alert" className="mt-5">
+              <KitNotice tone="bad" role="alert">
                 {sendError}
-              </FlowNotice>
+              </KitNotice>
             )}
-            <FlowButton onClick={handleSignup} className="mt-5">
-              Send sign-in link
-            </FlowButton>
+            <div className="kit-auth-actions">
+              <button type="button" className="btn dk" onClick={handleSignup}>
+                Send sign-in link
+              </button>
+            </div>
           </>
         )}
 
         {status === "signup" && magicLinkSent && (
-          <FlowHead icon={CheckCircle2} tone="ok" title="Check your email">
-            We sent a sign-in link to <strong className="text-foreground">{email}</strong>. Open it
+          <KitAuthHead icon={CheckCircle2} tone="ok" title="Check your email">
+            We sent a sign-in link to <strong>{email}</strong>. Open it
             to create your account and join {orgName}.
-          </FlowHead>
+          </KitAuthHead>
         )}
 
         {status === "error" && (
           <>
-            <FlowHead icon={XCircle} tone="bad" title="This invitation can’t be used">
+            <KitAuthHead icon={XCircle} tone="bad" title="This invitation can’t be used">
               <span role="alert">{message}</span>
-            </FlowHead>
-            <FlowButton variant="ghost" onClick={() => router.push("/auth")} className="mt-5">
-              Go to sign in
-            </FlowButton>
+            </KitAuthHead>
+            <div className="kit-auth-actions">
+              <button type="button" className="btn ln" onClick={() => router.push("/auth")}>
+                Go to sign in
+              </button>
+            </div>
           </>
         )}
-      </FlowCard>
+      </KitAuthCard>
     </div>
   );
 }

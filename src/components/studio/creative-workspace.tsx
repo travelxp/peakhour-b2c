@@ -1,7 +1,9 @@
 "use client";
 
+import { StudioSteps } from "@/components/studio/studio-steps";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { planEditorHref, validPlanId } from "@/lib/plan-link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Image as NoPostIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -19,20 +21,22 @@ import {
   latestFinals,
   MakingCard,
   NotForMeDialog,
-  PreviewGrid,
   PreviewViewer,
 } from "@/components/studio/creative-sections";
 import { ComingSoon } from "@/components/studio/coming-soon";
+import { WordsWorkspace } from "@/components/studio/words-view";
 import { FinalReview } from "@/components/studio/final-review";
 import { PlatformSheet } from "@/components/studio/platform-sheet";
 import { OneMore } from "@/components/studio/one-more";
 import { usePeaksLeft } from "@/components/studio/studio-quote";
-import { TweakPanelView, TweakSheet } from "@/components/studio/tweak-panel";
-import { ProExtras } from "@/components/studio/pro-extras";
+import { TweakPanelView } from "@/components/studio/tweak-panel";
+import { MakeFinalSheet } from "@/components/studio/make-final";
+import { BriefSummary, CreativeList, CreativeMore, PreviewDetail, stepLabels } from "@/components/studio/creative-split";
 import { VersionHistorySheet } from "@/components/studio/version-history";
 import { useCancelJob } from "@/hooks/use-jobs";
 import {
   useCreative,
+  useFinalQuote,
   useHeart,
   usePress,
   usePressQuote,
@@ -42,13 +46,15 @@ import {
   useTweak,
 } from "@/hooks/use-studio-flow";
 import { useStudioAvailability, useStudioPrefs } from "@/hooks/use-studio";
-import type { CreativeView, PreviewView, Swatch, TweakOp } from "@/lib/api/creative-studio";
+import type { CreativeView, PreviewView, ShortlistItem, Swatch, TweakOp } from "@/lib/api/creative-studio";
 import { ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
+import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
 import {
   creativePhase,
   finalsSummary,
   isActionable,
+  isLandedTile,
   isShownTile,
   makingProgress,
   receiptsOf,
@@ -59,6 +65,7 @@ import {
 
 const C = STUDIO_COPY.creative;
 const F = STUDIO_COPY.final;
+const P = CREATIVE_PAGE_COPY;
 
 const planHref = (id: string) => `${STUDIO_ROUTES.new}?c=${encodeURIComponent(id)}`;
 
@@ -68,12 +75,14 @@ function TweakContainer({
   preview,
   alt,
   canMake,
+  hidePicture,
   onHistory,
 }: {
   view: CreativeView;
   preview: PreviewView;
   alt: string;
   canMake: boolean;
+  hidePicture?: boolean;
   onHistory: () => void;
 }) {
   const creativeId = view.id;
@@ -185,6 +194,7 @@ function TweakContainer({
       error={error}
       chosenColour={colour}
       proTools={proTools}
+      hidePicture={hidePicture}
       onHistory={onHistory}
       background={quoted("new_background")}
       wording={quoted("wording")}
@@ -193,6 +203,23 @@ function TweakContainer({
       announcement={announcement}
     />
   );
+}
+
+/** The four steps are all done only when a final is READY: one still waiting, failed or blocked is not a final yet. */
+export function finalIsReady(view: { status: string; finals: Array<{ state: string }> }): boolean {
+  return view.status === "has_final" || view.finals.some((f) => f.state === "ready");
+}
+
+/** A words post is done once an option is approved or has gone out (the api's WORDS_SETTLED rule: approved look, or posted, scheduled or sent as an ad). */
+export function wordsSettled(view: { approval: { lookApproved: boolean }; previews: Array<{ sent?: { posted: string[]; scheduled: string[]; inAd: boolean } | null }> }): boolean {
+  return view.approval.lookApproved || view.previews.some((p) => !!p.sent && (p.sent.posted.length > 0 || p.sent.scheduled.length > 0 || p.sent.inAd));
+}
+
+/** The way back to the Growth plan this was made for, from the brief the api returns (`brief.planId`): it survives the push from the plan screen to this page. Nothing when it was not made for a plan. */
+export function BackToPlan({ planId }: { planId: string | undefined }) {
+  const id = validPlanId(planId);
+  if (!id) return null;
+  return <Link className="text-sm underline underline-offset-2" href={planEditorHref(id)}>Back to the plan</Link>;
 }
 
 /**
@@ -205,7 +232,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams();
-  const { proTools } = useStudioPrefs();
+  const availability = useStudioAvailability();
   const q = useCreative(id);
   const { canMake } = useStudioAbilities();
   const left = usePeaksLeft();
@@ -215,15 +242,19 @@ export function CreativeWorkspace({ id }: { id: string }) {
   const cancel = useCancelJob();
   const [announcement, setAnnouncement] = useState("");
   const [viewerId, setViewerId] = useState<string | null>(null);
-  const [tweakId, setTweakId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [changeNote, setChangeNote] = useState<string | null>(null);
+  const [focusTick, setFocusTick] = useState(0);
+  const [finalOpen, setFinalOpen] = useState(false);
+  const [finalOff, setFinalOff] = useState(false);
   const [skipId, setSkipId] = useState<string | null>(null);
   const [retryRefusal, setRetryRefusal] = useState<StudioRefusal | undefined>();
   const [releasedOff, setReleasedOff] = useState(false);
   const [postFinalId, setPostFinalId] = useState<string | null>(null);
   const view = q.data;
   const phase = view ? creativePhase(view) : undefined;
-  // S17: the history is a panel of this page, kept in the address (?panel=versions) so it can be linked. Pro tools only.
-  const historyOpen = proTools && search.get("panel") === "versions";
+  // S17: the history is a panel of this page, kept in the address (?panel=versions) so it can be linked. Open to everyone who can open the post (the design moved it into More).
+  const historyOpen = search.get("panel") === "versions";
   const setHistoryOpen = (open: boolean) => {
     const next = new URLSearchParams(search.toString());
     if (open) next.set("panel", "versions");
@@ -235,7 +266,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
   // Announce each preview as it lands: "Preview 2 ready."
   const landedBefore = useRef<Set<string> | null>(null);
   useEffect(() => {
-    if (!view) return;
+    if (!view || view.kind === "words") return;
     const landed = view.previews.filter((p) => p.state !== "rendering" && p.state !== "failed").map((p) => p.id);
     const before = landedBefore.current;
     landedBefore.current = new Set(landed);
@@ -244,16 +275,37 @@ export function CreativeWorkspace({ id }: { id: string }) {
     if (fresh.length > 0) setAnnouncement(C.previewReady(landed.indexOf(fresh[fresh.length - 1]!) + 1));
   }, [view]);
 
+  useEffect(() => {
+    if (focusTick === 0) return;
+    const el = document.getElementById("studio-change-preview");
+    el?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    el?.querySelector<HTMLElement>("summary")?.focus();
+  }, [focusTick]);
+
   // A plan with no previews yet belongs on the plan screen.
   useEffect(() => {
     if (phase === "brief") router.replace(planHref(id));
   }, [phase, id, router]);
 
-  const failedQuote = usePressQuote(id, "previews", view?.brief.count, phase === "failed" && canMake);
+  const failedQuote = usePressQuote(id, "previews", view?.brief.count, phase === "failed" && canMake && view?.kind !== "words");
   const status = ideasFeedStatus(q);
   const shown = useMemo(() => (view ? view.previews.filter(isShownTile) : []), [view]);
-  const landed = shown.filter((p) => p.state !== "rendering" && p.state !== "failed");
+  const landed = shown.filter(isLandedTile);
   const byId = (pid: string | null) => (pid ? view?.previews.find((p) => p.id === pid) : undefined);
+  // The open picture: the one chosen in the list, else the first that has come through. Its Make final price is the api's quote for one final.
+  const selectedPreview = landed.find((p) => p.id === selectedId) ?? landed[0];
+  // "Change this preview": pick that exact preview (any of the post's, not just the open list), then bring its change panel into view. If it cannot be opened, say so; never open another.
+  const openChange = (pid: string) => {
+    const target = view?.previews.find((p) => p.id === pid);
+    if (!target || !landed.some((p) => p.id === pid)) {
+      setChangeNote(P.change.missing);
+      return;
+    }
+    setChangeNote(null);
+    setSelectedId(pid);
+    setFocusTick((n) => n + 1);
+  };
+  const finalQuote = useFinalQuote(1, !!selectedPreview && isActionable(selectedPreview) && canMake && availability.capabilities.final === "on" && !finalOff);
 
   if (status === "loading" || phase === "brief") {
     return <Skeleton aria-busy="true" aria-label={C.loading} className="h-80 rounded-lg" />;
@@ -280,7 +332,6 @@ export function CreativeWorkspace({ id }: { id: string }) {
   const progress = makingProgress(view);
   const tiles = shown.length;
   const pendingTiles = phase === "making" ? Math.max(0, progress.total - tiles) : 0;
-  const tweakPreview = byId(tweakId);
   const viewerIndex = Math.max(0, landed.findIndex((p) => p.id === viewerId));
   const finals = latestFinals(view.finals);
   const summary = finalsSummary(finals);
@@ -310,25 +361,86 @@ export function CreativeWorkspace({ id }: { id: string }) {
     );
   };
 
-  if (view.kind === "words") {
+  // Words only (S20): option cards instead of previews, with the same heart, Shortlist and hand-off. Its own switch, never the picture maker's.
+  const words = view.kind === "words";
+  const finalsReady = finals.filter((f) => f.state === "ready").length;
+  const toLookAt = landed.filter((p) => isActionable(p) && !p.liked).length;
+  const allDone = words ? wordsSettled(view) : finalIsReady(view);
+  const steps = words ? (
+    <StudioSteps current={3} words allDone={allDone} />
+  ) : (
+    <StudioSteps current={allDone ? 4 : 2} labels={stepLabels({ toLookAt, finalsReady })} />
+  );
+  if (words) {
     return (
-      <ComingSoon
-        title={STUDIO_COPY.wordsOnly.title}
-        description={STUDIO_COPY.wordsOnly.description}
-        actions={
-          <Button asChild variant="outline" className="h-11">
-            <Link href={STUDIO_ROUTES.home}>{STUDIO_COPY.wordsOnly.back}</Link>
-          </Button>
-        }
-      />
+      <div className="space-y-4">
+        <BackToPlan planId={view.brief.planId} />
+        {steps}
+        <WordsWorkspace view={view} />
+      </div>
     );
   }
 
+  const selected = selectedPreview;
+  const selectedIndex = selected ? landed.indexOf(selected) : -1;
+  const productNames = view.brief.productIds.map((pid) => view.previews.find((p) => p.productId === pid)?.productTitle ?? "").filter(Boolean);
+  const finalOn = availability.loading ? "unknown" : availability.capabilities.final === "on" && !finalOff ? "on" : "coming_soon";
+
+  const makeSelectedFinal = () => {
+    if (!selected) return;
+    // The heart is the approval: making a final from this page is saying yes to this preview, so it is hearted first, then priced and confirmed in the sheet.
+    if (selected.liked) {
+      setFinalOpen(true);
+      return;
+    }
+    heart.mutate(
+      { previewId: selected.id, on: true },
+      {
+        onSuccess: () => setFinalOpen(true),
+        onError: (e) => toast.error(studioRefusal(e).text),
+      },
+    );
+  };
+  const finalItems: ShortlistItem[] = selected
+    ? [{ creativeId: id, previewId: selected.id, state: "shortlisted", headline: selected.headline ?? "", productTitle: selected.productTitle, thumbUrl: selected.thumbUrl, likedAt: null, lapsed: false, waitingLong: false }]
+    : [];
+
   return (
     <div className="space-y-4" data-slot="studio-creative" data-phase={phase}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Link href={STUDIO_ROUTES.home} className="text-sm underline underline-offset-2">
+            ‹ {P.header.back}
+          </Link>
+          <BackToPlan planId={view.brief.planId} />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {canMake && (
+            <Button asChild variant="outline" className="h-11">
+              <Link href={planHref(id)}>{P.header.editBrief}</Link>
+            </Button>
+          )}
+          <Button asChild variant="outline" className="h-11">
+            <Link href={STUDIO_PATHS.shortlist}>{P.header.shortlist}</Link>
+          </Button>
+        </div>
+      </div>
+      <p className="text-sm text-muted-foreground">{P.header.line(shown.length, landed.length)}</p>
+      {steps}
       <p role="status" aria-live="polite" className="sr-only">
         {announcement}
       </p>
+
+      {finalsReady > 0 && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-3 text-sm" data-slot="studio-final-banner">
+          <span className="min-w-0 flex-1">
+            <b>{P.banner.text}</b> {P.banner.rest}
+          </span>
+          <Button asChild size="sm" className="h-11 sm:h-8">
+            <Link href="/dashboard/content/needs-ok">{P.banner.action}</Link>
+          </Button>
+        </div>
+      )}
 
       {phase === "making" && (
         <MakingCard
@@ -367,32 +479,75 @@ export function CreativeWorkspace({ id }: { id: string }) {
       {phase === "all_dropped" && <AllDroppedCard notes={view.safetySummary.notes} planHref={planHref(id)} />}
 
       {(phase === "making" || phase === "ready") && (
-        <>
-          <div className="space-y-1">
-            <h2 className="text-lg font-semibold">{C.caption}</h2>
-            <p className="text-sm text-muted-foreground">{C.hint}</p>
+        <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
+          <CreativeList previews={shown} waiting={pendingTiles} total={Math.max(progress.total, shown.length)} finals={finals} earlier={view.earlier} selectedId={selected?.id ?? null} onSelect={setSelectedId} />
+          <div className="min-w-0 space-y-4">
+            {selected ? (
+              <>
+                <PreviewDetail
+                  preview={selected}
+                  number={selectedIndex + 1}
+                  alt={C.previewAlt(selectedIndex + 1, landed.length, selected.headline ?? "", selected.productTitle ?? "")}
+                  canMake={canMake}
+                  final={finalOn}
+                  finalQuote={{ state: finalQuote.quote ? "quote" : finalQuote.unavailable ? "unavailable" : "loading", peaks: finalQuote.quote?.peaks, free: finalQuote.quote?.free }}
+                  pending={heart.isPending || skip.isPending}
+                  onPrev={selectedIndex > 0 ? () => setSelectedId(landed[selectedIndex - 1]!.id) : undefined}
+                  onNext={selectedIndex < landed.length - 1 ? () => setSelectedId(landed[selectedIndex + 1]!.id) : undefined}
+                  onMakeFinal={makeSelectedFinal}
+                  onHeart={(on) => onHeart(selected, on)}
+                  onSkip={() => setSkipId(selected.id)}
+                  onLook={() => setViewerId(selected.id)}
+                />
+                {isActionable(selected) && canMake && (
+                  <details open id="studio-change-preview" className="scroll-mt-20 rounded-lg border px-3" data-slot="studio-change-preview">
+                    <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{P.change.summary}</summary>
+                    <div className="pb-3">
+                      <TweakContainer
+                        key={selected.id}
+                        view={view}
+                        preview={selected}
+                        canMake={canMake}
+                        hidePicture
+                        onHistory={() => setHistoryOpen(true)}
+                        alt={C.previewAlt(selectedIndex + 1, landed.length, selected.headline ?? "", selected.productTitle ?? "")}
+                      />
+                    </div>
+                  </details>
+                )}
+              </>
+            ) : (
+              <p role="status" className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+                {P.list.making}
+              </p>
+            )}
+            {phase === "ready" && <p className="text-sm text-muted-foreground">{C.disclosure}</p>}
+            <DroppedLine
+              count={view.safetySummary.dropped}
+              notes={view.safetySummary.notes}
+              onChangeWording={firstActionable && canMake ? () => openChange(firstActionable.id) : undefined}
+            />
+            {phase === "ready" && landed.some(isActionable) && canMake && (
+              <section className="space-y-2 rounded-lg border bg-card p-3 sm:p-4" aria-labelledby="studio-more-choices">
+                <h2 id="studio-more-choices" className="text-base font-semibold">
+                  {P.moreChoices.title}
+                </h2>
+                <div className="flex flex-wrap gap-4">
+                  <OneMore id={id} canMake={canMake} count={1} />
+                  <OneMore id={id} canMake={canMake} count={2} />
+                </div>
+                <p className="text-sm text-muted-foreground">{P.moreChoices.help}</p>
+              </section>
+            )}
+            <div id="studio-earlier">
+              <EarlierPreviews previews={view.earlier} />
+            </div>
           </div>
-          <PreviewGrid
-            previews={shown}
-            pending={pendingTiles}
-            canMake={canMake}
-            onHeart={onHeart}
-            onOpen={(p) => setViewerId(p.id)}
-            onTweak={(p) => setTweakId(p.id)}
-            onSkip={(p) => setSkipId(p.id)}
-          />
-          {phase === "ready" && <p className="text-sm text-muted-foreground">{STUDIO_COPY.creative.disclosure}</p>}
-          <DroppedLine
-            count={view.safetySummary.dropped}
-            notes={view.safetySummary.notes}
-            onChangeWording={firstActionable && canMake ? () => setTweakId(firstActionable.id) : undefined}
-          />
-          <EarlierPreviews previews={view.earlier} />
-        </>
+        </div>
       )}
 
       {finals.length > 0 && (
-        <section aria-labelledby="studio-finals-title" className="space-y-3">
+        <section aria-labelledby="studio-finals-title" className="space-y-3 rounded-lg border bg-card p-3 sm:p-4">
           <h2 id="studio-finals-title" className="text-lg font-semibold">
             {F.title}
           </h2>
@@ -420,7 +575,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
                     if (p) onHeart(p, true);
                     router.push(STUDIO_PATHS.shortlist);
                   }}
-                  onTweakPreview={() => setTweakId(f.previewId)}
+                  onTweakPreview={() => openChange(f.previewId)}
                 />
               </li>
             ))}
@@ -429,7 +584,14 @@ export function CreativeWorkspace({ id }: { id: string }) {
         </section>
       )}
 
-      {phase === "ready" && landed.some(isActionable) && <OneMore id={id} canMake={canMake} />}
+      {changeNote && (
+        <p role="alert" className="rounded-lg border p-3 text-sm">
+          {changeNote}
+        </p>
+      )}
+
+      <BriefSummary view={view} productNames={productNames} editHref={planHref(id)} />
+      <CreativeMore view={view} previews={landed} canMake={canMake} onHistory={() => setHistoryOpen(true)} />
 
       <PlatformSheet
         open={postFinal !== undefined}
@@ -439,6 +601,8 @@ export function CreativeWorkspace({ id }: { id: string }) {
         headline={view.previews.find((x) => x.id === postFinal?.previewId)?.headline ?? ""}
         canPost={canMake}
       />
+
+      <MakeFinalSheet open={finalOpen && !!selected} onOpenChange={setFinalOpen} items={finalItems} onNotReleased={() => setFinalOff(true)} />
 
       <PreviewViewer
         previews={landed}
@@ -450,7 +614,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
         onHeart={onHeart}
         onTweak={(p) => {
           setViewerId(null);
-          setTweakId(p.id);
+          setSelectedId(p.id);
         }}
         onSkip={(p) => {
           setViewerId(null);
@@ -458,25 +622,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
         }}
       />
 
-      <TweakSheet open={!!tweakPreview} onOpenChange={(o) => !o && setTweakId(null)}>
-        {tweakPreview && (
-          <TweakContainer
-            view={view}
-            preview={tweakPreview}
-            canMake={canMake}
-            onHistory={() => {
-              setTweakId(null);
-              setHistoryOpen(true);
-            }}
-            alt={C.previewAlt(landed.indexOf(tweakPreview) + 1, landed.length, tweakPreview.headline ?? "", tweakPreview.productTitle ?? "")}
-          />
-        )}
-      </TweakSheet>
-
-      {proTools && (phase === "making" || phase === "ready") && (
-        <ProExtras creativeId={id} previews={landed} canMake={canMake} onHistory={() => setHistoryOpen(true)} />
-      )}
-      {proTools && <VersionHistorySheet creativeId={id} open={historyOpen} onOpenChange={setHistoryOpen} previews={landed} canMake={canMake} />}
+      <VersionHistorySheet creativeId={id} open={historyOpen} onOpenChange={setHistoryOpen} previews={landed} canMake={canMake} />
 
       <NotForMeDialog
         open={skipId !== null}
@@ -496,12 +642,6 @@ export function CreativeWorkspace({ id }: { id: string }) {
           );
         }}
       />
-      <p className="text-xs text-muted-foreground">
-        <Link href={STUDIO_PATHS.shortlist} className="underline underline-offset-2">
-          {STUDIO_COPY.shortlist.list}
-        </Link>
-      </p>
     </div>
   );
 }
-

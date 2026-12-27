@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 /**
  * AI featured images for WordPress, in Peaks (CS-5b): the card's data and wording.
  *
@@ -26,7 +27,7 @@ export interface AiFeaturedImagesInput {
   acceptedPricePeaks?: number;
 }
 
-export const peaksWord = (n: number): string => `${n.toLocaleString("en-US")} Peak${n === 1 ? "" : "s"}`;
+export const peaksWord = (n: number): string => `${fmtNum(n)} Peak${n === 1 ? "" : "s"}`;
 
 /** How many images a limit covers at a price, whole images only. */
 export function imagesCovered(capPeaks: number, pricePeaks: number): number {
@@ -73,7 +74,7 @@ export function priceLine(price: number | null): string | null {
 
 /** "Used this month: 500 of 1,250 Peaks." */
 export function usageLine(s: Pick<AiFeaturedImagesStatus, "usedPeaks" | "monthlyCapPeaks">): string | null {
-  return s.monthlyCapPeaks === null ? null : `Used this month: ${s.usedPeaks.toLocaleString("en-US")} of ${peaksWord(s.monthlyCapPeaks)}.`;
+  return s.monthlyCapPeaks === null ? null : `Used this month: ${fmtNum(s.usedPeaks)} of ${peaksWord(s.monthlyCapPeaks)}.`;
 }
 
 /** The one plain sentence in the confirmation, with the price and the limit. */

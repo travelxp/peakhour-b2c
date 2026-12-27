@@ -1,5 +1,7 @@
 "use client";
 
+import { GoogleStatusNotice, GOOGLE_STATUS_PROVIDERS } from "./_components/google-status-notice";
+import { useMeasurementHealthQuery } from "@/components/growth/use-measurement-health-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -7,7 +9,8 @@ import { useAuth } from "@/providers/auth-provider";
 import { invalidateLinkedInContentQueries } from "@/lib/linkedin-cache";
 import { integrationsListQuery } from "@/lib/nav-queries";
 import { api, ApiError, API_BASE_URL } from "@/lib/api";
-import { Badge } from "@/components/ui/badge";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { groupAccounts } from "@/lib/integrations-groups";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
 import { DM_STATUS_KEY } from "@/lib/meta-dm";
@@ -16,34 +19,27 @@ import { XPostingCard } from "@/components/integrations/x-posting-card";
 import dynamic from "next/dynamic";
 import { tiktokAdvertisers, tiktokAdvertisersTruncated, tiktokConnectionPresent } from "@/lib/tiktok-tracking";
 import { WordPressImagesCard } from "@/components/integrations/wordpress-images-card";
+import { WordPressBusinessCard } from "@/components/integrations/wordpress-business-card";
 import { WordPressConnectModal } from "@/components/integrations/wordpress-connect-modal";
 import { MeasurementHealthPanel } from "@/components/growth/measurement-health-panel";
 import { affectsMeasurementHealth } from "@/lib/measurement-health";
+import { Card } from "@/components/ui/card";
 import { DataToolbar, DataToolbarSearch } from "@/components/molecules/data-table/data-toolbar";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AlertCircle, Search } from "lucide-react";
-import { flattenMetaIntegration as flattenMetaIntegrationBase, resolveProvider, isMetaVirtual, metaActionPurpose, metaCardsDisconnectedBy, metaGrantNote, metaLoginPurposeFor, withMetaLoginPurpose, type MetaLoginInfo } from "@/lib/integrations-meta";
+import { AlertCircle } from "lucide-react";
+import { flattenMetaIntegration as flattenMetaIntegrationBase, metaSharedAccountNote, resolveProvider, isMetaVirtual, metaActionPurpose, metaCardsDisconnectedBy, metaGrantNote, metaLoginPurposeFor, withMetaLoginPurpose, type MetaLoginInfo } from "@/lib/integrations-meta";
 import { Integration } from "./_components/shared";
 import { AppStoreConnectConnectModal, AppsFlyerConnectModal, BeehiivConnectModal, PlayConsoleConnectModal, WhatsAppConnectModal } from "./_components/connect-modals";
 import { stripReturnParams } from "@/lib/strip-return-params";
 import { OverseasAckDialog } from "@/components/integrations/overseas-ack-dialog";
 import { ACK_UNAVAILABLE_MESSAGE, ACK_REDIRECT_PARAMS, ackPromptFor, ackPromptForRedirect, isAckRequiredRedirect, withOverseasAck } from "@/lib/overseas-ack";
-import { IntegrationCard } from "./_components/integration-card";
+import { IntegrationRow } from "./_components/integration-row";
+import { groupCount } from "@/lib/integrations-row";
+import type { MetaPublishAnswer } from "@/lib/channel-connection";
+import { ConnectTargetDialog } from "@/components/integrations/connect-target-dialog";
+import { formatProviderName } from "@/lib/provider-names";
 
 // Lazy: the integrations page is near its bundle budget, and the card only draws for a connected TikTok Ads row.
 const TikTokTrackingCard = dynamic(() => import("@/components/integrations/tiktok-tracking-card").then((m) => m.TikTokTrackingCard), { ssr: false });
-
-const CATEGORY_LABELS: Record<string, string> = {
-  social: "Social Media",
-  newsletter: "Newsletters & Email",
-  advertising: "Advertising",
-  ecommerce: "E-Commerce",
-  cms: "Content Management",
-  analytics: "Analytics",
-  messaging: "Messaging & Chat",
-};
-
-const CATEGORY_ORDER = ["social", "advertising", "newsletter", "cms", "ecommerce", "analytics", "messaging"];
 
 // Meta capability flattening lives in src/lib/integrations-meta.ts so the
 // channels hub at /dashboard/content shares the same logic.
@@ -73,8 +69,6 @@ function flattenMetaIntegration(integrations: Integration[]): Integration[] {
   const connectedMeta = flat.filter((i) => isMetaVirtual(i.provider) && i.connected).map((i) => i.provider);
   return flat.map((i) => (isMetaVirtual(i.provider) ? { ...i, metaConnectedCards: connectedMeta } : i));
 }
-
-type ConnectionTab = "all" | "connected" | "disconnected";
 
 /**
  * Translate a structured ApiError from /v1/integrations/:provider/repair-webhook
@@ -173,8 +167,12 @@ export default function IntegrationsPage() {
   const returnFor = searchParams?.get("returnFor") ?? null;
   const queryClient = useQueryClient();
   const [integrations, setIntegrations] = useState<Integration[]>([]);
+  // The api's "can a post be sent" answer for Facebook and Instagram, read with the list: the rows' pills say why a working login cannot post.
+  const [metaPublish, setMetaPublish] = useState<MetaPublishAnswer | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // The list itself could not be read: that is an error with Try again, never an empty list (rule E1).
+  const [loadFailed, setLoadFailed] = useState(false);
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState<string | null>(null);
   const [syncing, setSyncing] = useState<string | null>(null);
@@ -185,8 +183,21 @@ export default function IntegrationsPage() {
   // A connect waiting on the overseas acknowledgement (TikTok for an Indian
   // business). `ackOpen` closes the dialog while `ackPending` keeps its
   // version, so Radix runs its close and returns focus to the Connect button.
-  const [ackPending, setAckPending] = useState<{ provider: string; version: string } | null>(null);
+  const [ackPending, setAckPending] = useState<{ provider: string; version: string; targetConfirmed: boolean } | null>(null);
   const [ackOpen, setAckOpen] = useState(false);
+  // An OAuth connect waiting for the "Connect X to <business> in <org>?" confirm (CX-1).
+  const [targetPending, setTargetPending] = useState<{ provider: string; authType: string; ackVersion?: string } | null>(null);
+  // No connect continues across a business switch: the rows, the overseas
+  // acknowledgement and the Meta purpose here belong to the OLD business (CX-1).
+  const businessId = business?._id ?? null;
+  const lastBusinessId = useRef(businessId);
+  useEffect(() => {
+    if (lastBusinessId.current === businessId) return;
+    lastBusinessId.current = businessId;
+    setTargetPending(null);
+    setAckPending(null);
+    setAckOpen(false);
+  }, [businessId]);
   const ackRedirect = isAckRequiredRedirect(searchParams);
   const ackAsked = useRef(false);
   // The mount effect's fetch, shared with the ack redirect handler.
@@ -196,8 +207,6 @@ export default function IntegrationsPage() {
 
   // Filter state
   const [search, setSearch] = useState("");
-  const [connectionTab, setConnectionTab] = useState<ConnectionTab>("all");
-  const [activeCategory, setActiveCategory] = useState<string>("all");
 
   // ★KEYED ON THE BUSINESS TOO, NOT JUST THE ORG. This list is per-business in
   // two ways now: connections have always been scoped (orgId, businessId), and
@@ -216,6 +225,16 @@ export default function IntegrationsPage() {
     initialRows.current = loadIntegrations({ allowCached: true });
   }, [org?._id, business?._id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ★THE GOOGLE ROWS' "Last checked" IS STAMPED BY THE HEALTH READ, which finishes AFTER this list was read. When a read lands that began after this page opened
+  // (first visit, or Try again on the Google notice), read the list again so the rows show it. The same query the health panel and the notice share, so no extra Google call.
+  const health = useMeasurementHealthQuery();
+  const openedAt = useRef(Date.now());
+  const healthReadAt = health.dataUpdatedAt;
+  useEffect(() => {
+    if (!org || !healthReadAt || healthReadAt < openedAt.current) return;
+    void loadIntegrations();
+  }, [healthReadAt]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // The api sent the merchant back without the acknowledgement: ask again,
   // rather than showing a generic error. The provider comes from the
   // redirect and the version from the FRESH rows the mount effect above is
@@ -229,7 +248,7 @@ export default function IntegrationsPage() {
       const rows = await initialRows.current;
       const prompt = ackPromptForRedirect(searchParams, rows);
       if (prompt.kind === "ask") {
-        setAckPending({ provider: prompt.provider!, version: prompt.version });
+        setAckPending({ provider: prompt.provider!, version: prompt.version, targetConfirmed: false });
         setAckOpen(true);
       } else if (prompt.kind === "unavailable") {
         setError(ACK_UNAVAILABLE_MESSAGE);
@@ -259,6 +278,8 @@ export default function IntegrationsPage() {
     // Messenger and Instagram messages follow the Meta connection and its Pages: re-read them with the list (connect, reconnect,
     // refresh and disconnect all land here).
     void queryClient.invalidateQueries({ queryKey: DM_STATUS_KEY });
+    // ★ the WhatsApp connection decides the cart status' whatsappReady and the dry run's blocker: the Carts pages refetch when next opened (review 2026-12-24)
+    void queryClient.invalidateQueries({ queryKey: ["wa-marketing"] });
     try {
       const listQuery = integrationsListQuery(org?._id, business?._id);
       // Stale-while-revalidate, never stale-only: a list a nav-link prefetch
@@ -268,14 +289,18 @@ export default function IntegrationsPage() {
         const warm = queryClient.getQueryData(listQuery.queryKey);
         if (warm) {
           setIntegrations(flattenMetaIntegration(warm.integrations));
+          setMetaPublish(warm.metaPublish);
           setLoading(false);
         }
       }
       const data = await queryClient.fetchQuery({ ...listQuery, staleTime: 0 });
       const fresh = flattenMetaIntegration(data.integrations);
       setIntegrations(fresh);
+      setMetaPublish(data.metaPublish);
+      setLoadFailed(false);
       return fresh;
     } catch (err) {
+      setLoadFailed(true);
       if (err instanceof ApiError) setError(err.message);
       else setError("Failed to load integrations");
       return null;
@@ -290,7 +315,7 @@ export default function IntegrationsPage() {
     return { metaLogin: row?.metaLogin, metaConnections: row?.metaConnections };
   }
 
-  async function handleConnect(provider: string, authType: string, ackVersion?: string) {
+  async function handleConnect(provider: string, authType: string, ackVersion?: string, targetConfirmed = false) {
     // The api flags a provider that needs an acknowledgement first. Ask,
     // and come back here with the accepted version.
     const ackPrompt = ackPromptFor(integrations, provider);
@@ -300,7 +325,8 @@ export default function IntegrationsPage() {
       return;
     }
     if (ackPrompt.kind === "ask" && !ackVersion) {
-      setAckPending({ provider, version: ackPrompt.version });
+      // Carry whether the target was already confirmed, so it is not asked twice.
+      setAckPending({ provider, version: ackPrompt.version, targetConfirmed });
       setAckOpen(true);
       return;
     }
@@ -330,6 +356,12 @@ export default function IntegrationsPage() {
       return;
     }
     if (authType === "oauth2") {
+      // Say which business and organization this connect lands in BEFORE
+      // leaving: the api attaches it to whatever the session is pinned to (CX-1).
+      if (!targetConfirmed) {
+        setTargetPending({ provider, authType, ackVersion });
+        return;
+      }
       // Compare against BOTH the card's own key and the resolved OAuth
       // provider. The Meta cards are virtual — `facebook_pages`,
       // `instagram`, `meta_ads` and `whatsapp` all resolve to `facebook` —
@@ -549,57 +581,56 @@ export default function IntegrationsPage() {
     }
   }
 
-  // ── Filtering logic ──────────────────────────────────────────
+  // ── Filtering and grouping ───────────────────────────────────
   const filtered = useMemo(() => {
-    let items = integrations;
+    if (!search.trim()) return integrations;
+    const q = search.toLowerCase();
+    return integrations.filter((i) => i.name.toLowerCase().includes(q) || i.provider.toLowerCase().includes(q) || (i.description || "").toLowerCase().includes(q));
+  }, [integrations, search]);
+  const groups = useMemo(() => groupAccounts(filtered), [filtered]);
 
-    // Connection tab filter
-    if (connectionTab === "connected") items = items.filter((i) => i.connected);
-    if (connectionTab === "disconnected") items = items.filter((i) => !i.connected);
-
-    // Category filter
-    if (activeCategory !== "all") items = items.filter((i) => i.category === activeCategory);
-
-    // Search filter (fuzzy on name, description, category, provider)
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      items = items.filter(
-        (i) =>
-          i.name.toLowerCase().includes(q) ||
-          i.provider.toLowerCase().includes(q) ||
-          (i.description || "").toLowerCase().includes(q) ||
-          (CATEGORY_LABELS[i.category] || i.category).toLowerCase().includes(q)
+  /**
+   * The cards that belong to one provider, drawn under its Manage (they used to sit loose above and below the grid):
+   * X posting price and switch and X messages under X, WordPress images and business under WordPress, and the TikTok pixel and
+   * catalog feed under TikTok Ads (a connected TikTok Ads row only).
+   */
+  function manageExtrasFor(item: Integration): React.ReactNode {
+    if (item.provider === "tiktok_ads" && tiktokConnectionPresent(item.status)) {
+      // Which TikTok pixel receives orders, and the catalog feed URL (TT-PX). It needs this page's reconnect (acknowledgement and
+      // target confirm), which the Tracking screen cannot run, so the card stays here under the row rather than losing its Reconnect.
+      // It shows for a broken connection too, paused, as before.
+      return (
+        <TikTokTrackingCard
+          advertisers={tiktokAdvertisers(item.account?.extra)}
+          advertisersTruncated={tiktokAdvertisersTruncated(item.account?.extra)}
+          connectionStatus={item.status}
+          onReconnect={() => void handleConnect("tiktok_ads", item.authType)}
+        />
       );
     }
-
-    return items;
-  }, [integrations, connectionTab, activeCategory, search]);
-
-  // Get categories present in current integrations (for chips)
-  const availableCategories = useMemo(() => {
-    const cats = new Set(integrations.map((i) => i.category));
-    return CATEGORY_ORDER.filter((c) => cats.has(c));
-  }, [integrations]);
-
-  // Group filtered results by category
-  const grouped = useMemo(() => {
-    const groups: Record<string, Integration[]> = {};
-    for (const cat of CATEGORY_ORDER) {
-      const items = filtered.filter((i) => i.category === cat);
-      if (items.length > 0) groups[cat] = items;
+    if (!item.connected) return null;
+    if (item.provider === "x") {
+      return (
+        <>
+          {/* Posting to X in Peaks, and the switch for posts with links (MR-X1). */}
+          <XPostingCard />
+          {/* X messages (Inbox lane I3g): renders nothing until the api says they are released. */}
+          <XDmConnect />
+        </>
+      );
     }
-    // Any categories not in CATEGORY_ORDER
-    for (const item of filtered) {
-      if (!CATEGORY_ORDER.includes(item.category)) {
-        if (!groups[item.category]) groups[item.category] = [];
-        groups[item.category].push(item);
-      }
+    if (item.provider === "wordpress") {
+      return (
+        <>
+          {/* AI featured images for WordPress: off until turned on here, with a monthly limit in Peaks (CS-5b). */}
+          <WordPressImagesCard />
+          {/* A WordPress site with no business, in an account with several: the owner or admin picks one. */}
+          <WordPressBusinessCard />
+        </>
+      );
     }
-    return groups;
-  }, [filtered]);
-
-  const connectedCount = integrations.filter((i) => i.connected).length;
-  const disconnectedCount = integrations.filter((i) => !i.connected).length;
+    return null;
+  }
 
   return (
     <PageShell width="standard">
@@ -609,7 +640,7 @@ export default function IntegrationsPage() {
       <OAuthConnectResult />
       <PageHeader
         title="Connected accounts"
-        description="Connect your platforms to power AI-driven content and ads"
+        description="The platforms Peakhour posts to, reads from and runs ads on. Broken ones are listed first."
       />
 
       {/* ★★CAN THE NUMBERS BE BELIEVED — HERE, BECAUSE THIS IS WHERE A MERCHANT
@@ -620,78 +651,19 @@ export default function IntegrationsPage() {
 
           It renders nothing for a business with nothing connected, and nothing
           when it cannot load. */}
-      <MeasurementHealthPanel />
+      <MeasurementHealthPanel compact />
 
-      {/* Search + Tabs bar */}
+      {/* One filter row: search. The groups below replace the old tabs and category chips. */}
       <DataToolbar
         search={
           <DataToolbarSearch
-            placeholder="Search integrations..."
-            aria-label="Search integrations"
+            placeholder="Search platforms…"
+            aria-label="Search accounts"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         }
-        tabs={
-            <Tabs
-              value={connectionTab}
-              onValueChange={(v) => setConnectionTab(v as ConnectionTab)}
-            >
-              <TabsList>
-                <TabsTrigger value="all">
-                  All
-                  <Badge variant="secondary" className="ml-1.5 text-micro px-1.5 py-0">
-                    {integrations.length}
-                  </Badge>
-                </TabsTrigger>
-                <TabsTrigger value="connected">
-                  Connected
-                  <Badge variant="secondary" className="ml-1.5 text-micro px-1.5 py-0 bg-success/15 text-success-on-tint">
-                    {connectedCount}
-                  </Badge>
-                </TabsTrigger>
-                <TabsTrigger value="disconnected">
-                  Available
-                  <Badge variant="secondary" className="ml-1.5 text-micro px-1.5 py-0">
-                    {disconnectedCount}
-                  </Badge>
-                </TabsTrigger>
-              </TabsList>
-              {/* Filter tabs: the list below is the shared panel. Empty, force-mounted
-                  panels keep each trigger's aria-controls pointing at a real id. */}
-              {(["all", "connected", "disconnected"] as const).map((v) => (
-                <TabsContent key={v} value={v} forceMount hidden />
-              ))}
-            </Tabs>
-        }
       />
-
-      {/* Category chips */}
-      <div className="flex flex-wrap gap-2">
-        <button
-          onClick={() => setActiveCategory("all")}
-          className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-            activeCategory === "all"
-              ? "border-primary bg-primary text-primary-foreground"
-              : "border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground"
-          }`}
-        >
-          All Categories
-        </button>
-        {availableCategories.map((cat) => (
-          <button
-            key={cat}
-            onClick={() => setActiveCategory(activeCategory === cat ? "all" : cat)}
-            className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-              activeCategory === cat
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground"
-            }`}
-          >
-            {CATEGORY_LABELS[cat] || cat}
-          </button>
-        ))}
-      </div>
 
       {/* Error banner */}
       {error && (
@@ -704,93 +676,65 @@ export default function IntegrationsPage() {
         </div>
       )}
 
-      {/* Loading skeleton */}
       {loading ? (
-        // Rhythm must match PageShell's, because the loaded branch below
-        // spreads its category groups as DIRECT PageShell children while this
-        // one nests them under a single wrapper. With a flat `space-y-6` here
-        // the group-to-group gap jumped 24px -> 16px on mobile the moment
-        // data landed.
-        <div className="space-y-4 sm:space-y-6">
-          {Array.from({ length: 2 }).map((_, gi) => (
-            <div key={gi} className="space-y-3">
-              <div className="h-4 w-32 animate-pulse rounded bg-muted" />
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <div key={i} className="h-28 animate-pulse rounded-xl border bg-muted/30" />
+        <LoadingState shape="list" label="Loading connected accounts" />
+      ) : loadFailed && integrations.length === 0 ? (
+        <ErrorState what="your connected accounts" reason="Status unknown." onRetry={() => { setError(""); setLoading(true); void loadIntegrations(); }} />
+      ) : filtered.length === 0 ? (
+        <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No account matches &ldquo;{search}&rdquo;. Clear the search to see them all.</p>
+      ) : (
+        groups.map((group) => {
+          // The shared Facebook account note, once per group (not per row).
+          const sharedNote = group.rows.map((r) => metaSharedAccountNote(r.provider)).find((n) => n !== null) ?? null;
+          return (
+            <Card key={group.key} className={group.key === "fix" ? "gap-0 border-warning p-0" : "gap-0 p-0"} data-testid={`account-group-${group.key}`}>
+              <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-1">
+                {/* h2, not h3: PageHeader emits the page's <h1> (axe `heading-order`). */}
+                <h2 className="text-sm font-semibold text-foreground">{group.label}</h2>
+                <span className="text-micro text-muted-foreground">{groupCount(group.key, group.rows)}</span>
+              </div>
+              {sharedNote ? <p className="px-4 pb-1 text-xs text-muted-foreground">{sharedNote}</p> : null}
+              {group.key === "web" && group.rows.some((r) => GOOGLE_STATUS_PROVIDERS.has(r.provider)) ? <GoogleStatusNotice /> : null}
+              <div className="divide-y">
+                {group.rows.map((item) => (
+                  <IntegrationRow
+                    // Keyed on the business too: an open Manage, a pending Reconnect or a picker's state never carries over a business switch.
+                    key={`${businessId ?? "none"}:${item.provider}`}
+                    integration={item}
+                    metaPublish={metaPublish}
+                    onConnect={() => handleConnect(item.provider, item.authType)}
+                    onConnectConfirmed={() => handleConnect(item.provider, item.authType, undefined, true)}
+                    onDisconnect={() => handleDisconnect(item.provider)}
+                    onRefresh={() => handleRefresh(item.provider)}
+                    onSync={() => handleSync(item.provider)}
+                    onBackfillSync={item.provider === "beehiiv" ? handleBackfillSync : undefined}
+                    onRepairWebhook={() => handleRepairWebhook(item.provider)}
+                    onChanged={loadIntegrations}
+                    backfillResult={item.provider === "beehiiv" ? backfillResult : null}
+                    disconnecting={disconnecting === item.provider}
+                    refreshing={refreshing === item.provider}
+                    syncing={syncing === item.provider}
+                    backfilling={item.provider === "beehiiv" ? backfilling : false}
+                    repairingWebhook={repairingWebhook === item.provider}
+                    manageExtras={manageExtrasFor(item)}
+                  />
                 ))}
               </div>
-            </div>
-          ))}
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed py-16 text-center">
-          <Search className="mb-3 h-10 w-10 text-muted-foreground/40" />
-          <p className="text-sm font-medium text-muted-foreground">No integrations found</p>
-          <p className="mt-1 text-xs text-muted-foreground/70">
-            Try adjusting your search or filters
-          </p>
-        </div>
-      ) : (
-        Object.entries(grouped).map(([category, items]) => (
-          <div key={category} className="space-y-3">
-            <div className="flex items-center gap-3">
-              {/* h2, not h3: PageHeader emits the page's <h1>, so a category
-                  heading at h3 would skip a level (axe `heading-order`). */}
-              <h2 className="text-sm font-semibold text-foreground">
-                {CATEGORY_LABELS[category] || category}
-              </h2>
-              <div className="h-px flex-1 bg-border" />
-              <span className="text-xs text-muted-foreground">
-                {items.filter((i) => i.connected).length}/{items.length} connected
-              </span>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {items.map((item) => (
-                <IntegrationCard
-                  key={item.provider}
-                  integration={item}
-                  onConnect={() => handleConnect(item.provider, item.authType)}
-                  onDisconnect={() => handleDisconnect(item.provider)}
-                  onRefresh={() => handleRefresh(item.provider)}
-                  onSync={() => handleSync(item.provider)}
-                  onBackfillSync={item.provider === "beehiiv" ? handleBackfillSync : undefined}
-                  onRepairWebhook={() => handleRepairWebhook(item.provider)}
-                  onChanged={loadIntegrations}
-                  backfillResult={item.provider === "beehiiv" ? backfillResult : null}
-                  disconnecting={disconnecting === item.provider}
-                  refreshing={refreshing === item.provider}
-                  syncing={syncing === item.provider}
-                  backfilling={item.provider === "beehiiv" ? backfilling : false}
-                  repairingWebhook={repairingWebhook === item.provider}
-                />
-              ))}
-            </div>
-          </div>
-        ))
+            </Card>
+          );
+        })
       )}
 
-      {/* Posting to X in Peaks, and the switch for posts with links (MR-X1). */}
-      <XPostingCard />
-
-      {/* AI featured images for WordPress: off until turned on here, with a monthly limit in Peaks (CS-5b). Shown once a site is connected. */}
-      {integrations.some((i) => i.provider === "wordpress" && i.connected) ? <WordPressImagesCard /> : null}
-
-      {/* Which TikTok pixel receives orders, and the catalog feed URL (TT-PX). Connected TikTok Ads only; the ads panel (T-11) can host the same card later. */}
-      {(() => {
-        const tiktok = integrations.find((i) => i.provider === "tiktok_ads" && tiktokConnectionPresent(i.status));
-        return tiktok ? (
-          <TikTokTrackingCard
-            advertisers={tiktokAdvertisers(tiktok.account?.extra)}
-            advertisersTruncated={tiktokAdvertisersTruncated(tiktok.account?.extra)}
-            connectionStatus={tiktok.status}
-            onReconnect={() => void handleConnect("tiktok_ads", tiktok.authType)}
-          />
-        ) : null;
-      })()}
-
-      {/* X messages (Inbox lane I3g): renders nothing until the api says they are released. */}
-      <XDmConnect />
+      <ConnectTargetDialog
+        open={targetPending !== null}
+        providerName={targetPending ? (integrations.find((i) => i.provider === targetPending.provider)?.name ?? formatProviderName(resolveProvider(targetPending.provider))) : ""}
+        onCancel={() => setTargetPending(null)}
+        onConfirm={() => {
+          const pending = targetPending;
+          setTargetPending(null);
+          if (pending) void handleConnect(pending.provider, pending.authType, pending.ackVersion, true);
+        }}
+      />
 
       {/* Beehiiv connect modal */}
       <BeehiivConnectModal
@@ -837,7 +781,7 @@ export default function IntegrationsPage() {
           setAckOpen(false);
           // The row's own authType: confirm continues down its normal path.
           const row = pending && integrations.find((i) => i.provider === pending.provider);
-          if (pending && row) void handleConnect(pending.provider, row.authType, version);
+          if (pending && row) void handleConnect(pending.provider, row.authType, version, pending.targetConfirmed);
         }}
       />
 

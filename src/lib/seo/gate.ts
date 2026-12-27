@@ -113,6 +113,7 @@ export const MARKETING_PATHS: readonly MarketingPath[] = [
   { path: "/" },
   { path: "/pricing" },
   { path: "/shopify" },
+  { path: "/help" },
   // SEO-8: the wave-1 Shopify feature pages (/shopify/* already passes the coming-soon gate).
   { path: "/shopify/features" },
   { path: "/shopify/features/ai-shopping-assistant" },

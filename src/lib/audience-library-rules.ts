@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import type {
   AudienceChannel,
   AudienceChannelGap,
@@ -5,6 +6,7 @@ import type {
   AudienceHypothesisAttribute,
   AudienceSet,
   AudienceSource,
+  AudienceKind,
 } from "@/lib/api/audiences";
 
 /**
@@ -232,7 +234,7 @@ export function audienceShape(
  * has, so the same number renders differently on the server and in the browser
  * and React reports a hydration mismatch.
  */
-export const REACH_FORMAT = new Intl.NumberFormat("en-US");
+export const REACH_FORMAT = { format: (n: number) => fmtNum(n) };
 
 /** How big this audience is on a channel — or WHY there is no number. */
 export type ReachReading =
@@ -549,4 +551,22 @@ export function refreshability(
     };
   }
   return { canRefresh: true };
+}
+
+/** The chips of the library, as drawn: each kind with the words the merchant uses. */
+export const KIND_CHIPS: ReadonlyArray<{ key: AudienceKind | "all"; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "customers", label: "Your customers" },
+  { key: "visitors", label: "Site visitors" },
+  { key: "roles", label: "Roles and searches" },
+  { key: "interests", label: "Interests" },
+];
+
+/** `kind` as the api reads it: a known kind, else none. */
+export function kindParam(raw: string): AudienceKind | undefined {
+  return KIND_CHIPS.find((c) => c.key === raw && raw !== "all")?.key as AudienceKind | undefined;
+}
+
+export function kindLabel(kind: AudienceKind | null | undefined): string {
+  return KIND_CHIPS.find((c) => c.key === kind)?.label ?? "Place, age or other";
 }

@@ -11,6 +11,9 @@ import {
 } from "./brand-icons";
 import { BRAND_COLORS } from "./brand-colors";
 
+/** Black brand marks (X, Threads, TikTok) follow the text colour so they show on a dark background. */
+const ink = (hex: string) => (hex === BRAND_COLORS.x ? "var(--foreground)" : hex);
+
 type IconComponent = LucideIcon | ((props: { className?: string }) => React.JSX.Element);
 
 /** ★A MAP, for the reason spelled out in `lib/scheduler/format.ts`: these
@@ -42,7 +45,7 @@ export function ChannelIcon({ channel, size = 16 }: { channel: string; size?: nu
 
   return (
     <span className="inline-flex items-center gap-1" title={ch.label}>
-      <Icon style={{ color: ch.color, width: size, height: size }} className="shrink-0" />
+      <Icon style={{ color: ink(ch.color), width: size, height: size }} className="shrink-0" />
       <span className="text-xs text-muted-foreground">{ch.label}</span>
     </span>
   );
@@ -55,7 +58,7 @@ export function ChannelIconCompact({ channel, size = 14 }: { channel: string; si
 
   return (
     <span title={ch.label}>
-      <Icon style={{ color: ch.color, width: size, height: size }} className="shrink-0" />
+      <Icon style={{ color: ink(ch.color), width: size, height: size }} className="shrink-0" />
     </span>
   );
 }

@@ -39,6 +39,89 @@ export function tabCounts(decisions: DecisionView[]): Record<QueueTab, number> {
   return counts;
 }
 
+// -- The four tabs (GROWTHW) ---------------------------------------------------------
+
+/** The Decisions screen's tabs as drawn: Waiting on you, Approved, Not now, Done by Peakhour; Blocked (the guardrail stops) stays beside them. */
+export type DecisionsTab = "waiting" | "approved" | "not_now" | "by_peakhour" | "blocked";
+
+export const DECISIONS_TABS: Array<{ id: DecisionsTab; label: string }> = [
+  { id: "waiting", label: "Waiting on you" },
+  { id: "approved", label: "Approved" },
+  { id: "not_now", label: "Not now" },
+  { id: "by_peakhour", label: "Done by Peakhour" },
+  { id: "blocked", label: "Blocked" },
+];
+
+/** The api queue behind each tab (the same names). */
+export const DECISIONS_TAB_QUEUE: Record<DecisionsTab, DecisionQueue> = { waiting: "waiting", approved: "approved", not_now: "not_now", by_peakhour: "by_peakhour", blocked: "blocked" };
+
+/**
+ * The tab a decision sits in, the api's split (`tabFilter`): proposed is Waiting on you; approved, applied, failed or reverted after a person answered (`decidedBy`) is
+ * Approved; held and rejected is Not now; what Peakhour did or closed alone (anything with nobody's answer, expired, superseded) is Done by Peakhour.
+ * Every decision is in exactly one tab.
+ */
+export function decisionTab(d: Pick<DecisionView, "status" | "decidedBy">): Exclude<DecisionsTab, "blocked"> {
+  switch (d.status) {
+    case "proposed":
+      return "waiting";
+    case "approved":
+    case "applied":
+    case "failed":
+    case "reverted":
+      // approved with no person's answer on it (claimed by the engine, a tripwire reversal) is Peakhour's own
+      return d.decidedBy ? "approved" : "by_peakhour";
+    case "held":
+    case "rejected":
+      return "not_now";
+    case "expired":
+    case "superseded":
+      return "by_peakhour";
+    default:
+      // A status the api adds later is nobody's to answer here: it sits with what Peakhour handled, never offered as something waiting on the person.
+      return "by_peakhour";
+  }
+}
+
+/**
+ * The second line of a row for the tab it is in, as the design says it: "Approved by Tara", "Not now", "Done by Peakhour". Waiting rows say nothing extra.
+ * The person's name comes from the api; with none on record it is plain "Approved" (never a made-up name).
+ */
+export function decisionStatusLine(d: Pick<DecisionView, "status" | "decidedBy" | "sentBack">): string | undefined {
+  const tab = decisionTab(d);
+  if (tab === "waiting") return undefined;
+  if (tab === "approved") {
+    const by = d.decidedBy?.name ? ` by ${d.decidedBy.name}` : "";
+    return d.status === "failed" ? `Approved${by}, but it did not go through` : d.status === "reverted" ? `Approved${by}, then undone` : `Approved${by}`;
+  }
+  // A held decision is "Not now" only when a person parked it; one the engine sent back (it could not be applied) says so.
+  if (tab === "not_now") return d.status === "rejected" ? "Not now, rejected" : d.sentBack === true ? "Sent back: it did not go through" : "Not now";
+  switch (d.status) {
+    case "applied":
+      return "Done by Peakhour";
+    case "failed":
+      return "Peakhour could not do it";
+    case "reverted":
+      return "Peakhour undid it";
+    case "superseded":
+      return "Replaced by a newer one";
+    case "expired":
+      return "Ran out of time";
+    case "approved":
+      // claimed by the engine itself and not settled yet: it is under way, not "out of time"
+      return "Peakhour is doing it";
+    default:
+      return "Handled by Peakhour";
+  }
+}
+
+/**
+ * The decisions that pass the "More filters" choices: the channel its operations touch, and the kind of change by the word the person sees
+ * (several kinds share "Budget"). `null` means any.
+ */
+export function moreFiltered<T extends Pick<DecisionView, "ops" | "kind">>(items: T[], f: { platform: string | null; kind: string | null }): T[] {
+  return items.filter((d) => (f.platform === null || d.ops.some((o) => o.platform === f.platform)) && (f.kind === null || KIND_LABEL[d.kind] === f.kind));
+}
+
 // -- Labels ------------------------------------------------------------------------
 
 export const KIND_LABEL: Record<DecisionKind, string> = {
@@ -53,6 +136,7 @@ export const KIND_LABEL: Record<DecisionKind, string> = {
   mandate_change: "Plan change",
   channel_add: "New channel",
   content_adjustment: "Content",
+  experiment_winner: "Test result",
 };
 
 export const STATUS_LABEL: Record<DecisionStatus, string> = {
@@ -182,7 +266,7 @@ export interface DecisionNotice {
 }
 
 const INTEGRATIONS = "/dashboard/integrations";
-const RULES = "/dashboard/growth/rules";
+const RULES = "/dashboard/settings/autonomy";
 type NoticeRoute = typeof INTEGRATIONS | typeof RULES;
 const NOTHING_CHANGED = "That didn't go through. Nothing changed.";
 
@@ -223,13 +307,13 @@ export function decisionNotice(err: unknown, action: DecisionAction): DecisionNo
     case "AD_ACCOUNT_FORBIDDEN":
       return { tone: "warn", text: "The ad account didn't allow this change. Check the access you gave Peakhour, then approve again.", link: { label: "Check the connection", href: INTEGRATIONS } };
     case "ADS_HALTED":
-      return { tone: "warn", text: "Ads are paused for this business.", link: { label: "Review your rules", href: RULES } };
+      return { tone: "warn", text: "Ads are paused for this business.", link: { label: "Change in Settings › Autonomy", href: RULES } };
     case "QUIET_HOURS":
       return { tone: "warn", text: "Will apply after quiet hours. Approve it again once they end." };
     case "BLACKOUT":
-      return { tone: "warn", text: "A blackout date you set is in effect. Approve it again after it ends.", link: { label: "Review your rules", href: RULES } };
+      return { tone: "warn", text: "A blackout date you set is in effect. Approve it again after it ends.", link: { label: "Change in Settings › Autonomy", href: RULES } };
     case "CHANNEL_DENIED":
-      return { tone: "warn", text: "Your guardrails keep this channel off.", link: { label: "Review your rules", href: RULES } };
+      return { tone: "warn", text: "Your guardrails keep this channel off.", link: { label: "Change in Settings › Autonomy", href: RULES } };
     case "GOVERNOR_HOLD":
       return { tone: "warn", text: "Waiting for the platform to finish learning. Approve it again in a few days." };
     case "EXPIRED":
@@ -286,6 +370,7 @@ export function whatsappPreview(d: DecisionView, businessName: string): WhatsApp
  */
 export function suggestionNote(kind: DecisionKind): string | undefined {
   if (kind === "channel_add") return "Approving this changes nothing on your ad accounts. Connect the channel from Needs you when you are ready, and Peakhour will start with a small test.";
+  if (kind === "experiment_winner") return "Approving keeps the winning version running and ends the other one. Nothing else changes.";
   if (kind === "bid_strategy") return "The platform learns again for a few days after a change like this, so Peakhour makes at most one a month for each campaign.";
   if (kind === "campaign_launch") return "Peakhour makes the campaign from an ad you have already approved. It starts paused and is switched on only once your goal owns it, and Undo pauses it: it is never deleted.";
   return undefined;

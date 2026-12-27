@@ -52,6 +52,10 @@ export interface Integration {
   }>;
   connectedAt?: string;
   lastSyncAt?: string;
+  /** Google accounts: when the live status read last looked, and whether it answered (api; absent = never checked). */
+  lastCheckedAt?: string;
+  lastCheckOk?: boolean;
+  syncState?: { lastOkAt?: string; lastFailedAt?: string; lastError?: string; ordersOkAt?: string; ordersFailedAt?: string; ordersError?: string };
   lastError?: string;
   /** Per-connection webhook health (cron-written; beehiiv-only today).
    *  Absent when integration doesn't use webhooks OR cron hasn't run

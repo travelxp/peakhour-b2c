@@ -115,7 +115,11 @@ export function PhotosCard({ location, network: chosenNetwork }: { location?: st
       const name = a.name ?? "A photo";
       try {
         const out = outcomeOf(await m.propose.mutateAsync({ ...target!, value: { op: "add", mediaId: a.id, category } }));
-        if (out.kind === "prepared") next.prepared.push(out.id);
+        if (out.kind === "prepared" && out.sent) {
+          // Saved by an owner or admin in one call: it is already approved, so it is never listed as waiting for approval (approving it again would be refused).
+          next.sent = (next.sent ?? 0) + 1;
+          if (out.held) next.held = (next.held ?? 0) + 1;
+        } else if (out.kind === "prepared") next.prepared.push(out.id);
         else if (out.kind === "not_checked") next.notChecked.push({ name, message: out.message });
         else next.failed.push({ name, message: out.message });
       } catch (err) {
@@ -168,7 +172,7 @@ export function PhotosCard({ location, network: chosenNetwork }: { location?: st
           <h3 className="text-sm font-medium">Add photos</h3>
           {(() => {
             const add = canAddPhoto(access, data, waitingAdds);
-            const text = batchSummary(batch, openIds, caps.data?.can);
+            const text = batchSummary(batch, openIds, caps.data?.can, label);
             return (
               <>
                 <div className="flex flex-wrap items-center gap-2">

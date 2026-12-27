@@ -1,15 +1,7 @@
-import type { Metadata } from "next";
-import { CommerceAutopilot } from "@/components/commerce/autopilot";
-import { PageIntro } from "@/components/dashboard/page-intro";
+import { redirect } from "next/navigation";
+import { redirectTarget } from "@/lib/commerce-redirect";
 
-export const metadata: Metadata = {
-  title: "Auto-merchandising · Commerce",
-};
-
-/**
- * Commerce → Autopilot. The engine's cockpit — approvals queue + (P0.8b) the
- * autonomy consent dial. Gated on `commerce.autopilot` inside the component.
- */
-export default function CommerceAutopilotPage() {
-  return <CommerceAutopilot intro={<PageIntro id="commerce-autopilot" />} />;
+/** Renamed in the Console redesign: this address now opens /dashboard/settings/autonomy. */
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  redirect(redirectTarget("/dashboard/settings/autonomy", await searchParams));
 }

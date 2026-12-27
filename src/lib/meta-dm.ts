@@ -22,6 +22,8 @@ export interface DmStatusChannel {
   enabled: boolean;
   /** Another Peakhour account already uses this Page (or Instagram account) for messages. */
   otherBusiness?: boolean;
+  /** That business's name: the api sends it only for a business of the same organisation. */
+  otherBusinessName?: string;
 }
 
 export interface DmStatus {
@@ -47,7 +49,13 @@ export const DM_COPY = {
   messenger: "Messenger messages",
   instagram: (username: string | null) => (username ? `Instagram messages (@${username})` : "Instagram messages"),
   noInstagram: "No Instagram account is linked to this Page.",
-  otherBusiness: "Another Peakhour business already uses this Page for messages, so it cannot be turned on here.",
+  /** Who gets the messages now, and the next step. No name = a business of another organisation, which is never named. */
+  otherBusiness: (channel: DmChannel, name?: string) => {
+    const whose = channel === "messenger" ? "This Page's" : "This Instagram account's";
+    return name
+      ? `${whose} messages go to ${name}. To get them here, turn them off there first.`
+      : `${whose} messages go to another Peakhour business. To get them here, turn them off there first, or contact support.`;
+  },
   noAccess: "Meta did not give Peakhour messaging access.",
   reconnect: "Reconnect Meta",
   window: "You can reply to a customer for 24 hours after their last message. Meta sets that rule for these channels.",
@@ -69,7 +77,7 @@ export const metaMessagingAuthorizeUrl = (): string =>
 export function dmWhyNot(status: DmStatus, page: DmStatusPage, channel: DmChannel): { text: string; reconnect: boolean } | null {
   const state = page[channel];
   if (state.enabled) return null;
-  if (state.otherBusiness) return { text: DM_COPY.otherBusiness, reconnect: false };
+  if (state.otherBusiness) return { text: DM_COPY.otherBusiness(channel, state.otherBusinessName), reconnect: false };
   const gap = (status.missingPermissions?.[channel]?.length ?? 0) > 0;
   if (status.needsReauth || gap) return { text: DM_COPY.noAccess, reconnect: true };
   if (state.available) return null;

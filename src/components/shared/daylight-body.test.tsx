@@ -19,7 +19,7 @@ describe("DaylightBody", () => {
     expect(classOf(null)).toContain("theme-daylight");
   });
   it("leaves the signed-in app on the device theme", () => {
-    for (const p of ["/dashboard", "/dashboard/growth", "/onboarding", "/onboarding/x", "/cms", "/cms/pages"]) {
+    for (const p of ["/dashboard", "/dashboard/growth", "/onboarding", "/onboarding/x"]) {
       expect(classOf(p)).toBe("font-sans");
     }
   });

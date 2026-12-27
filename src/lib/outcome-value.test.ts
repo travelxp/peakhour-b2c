@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
+import { setNumberLocale } from "./number-format";
 import {
   formatMoney,
   orderCountLine,
@@ -106,6 +107,7 @@ describe("shortDate", () => {
 });
 
 describe("the locale every number on the card is grouped by", () => {
+  afterEach(() => setNumberLocale(undefined));
   it("★is the page's, and the currency is still the merchant's", () => {
     // ★★ASSERTED ON THE CALL, not on the output. Which separators a locale
     // produces is ICU's business and varies by platform — on Windows it ignores
@@ -114,6 +116,8 @@ describe("the locale every number on the card is grouped by", () => {
     // every figure on this card (the page hard-codes en-US for the rest, and
     // "1,234 wins" above "from 1.234 orders" reads as a bug whichever is
     // right), and the currency taken from the response.
+    // the provider sets the business currency as the locale hint (review round 2): an INR business with no person format and no country reads en-IN on EVERY figure
+    setNumberLocale(undefined, "INR");
     const seen: Array<[unknown, unknown]> = [];
     const real = Intl.NumberFormat;
     const spy = function (this: unknown, locale?: unknown, options?: unknown) {
@@ -131,7 +135,7 @@ describe("the locale every number on the card is grouped by", () => {
       (Intl as { NumberFormat: typeof Intl.NumberFormat }).NumberFormat = real;
     }
     expect(seen.length).toBeGreaterThanOrEqual(2);
-    for (const [locale] of seen) expect(locale).toBe("en-US");
+    for (const [locale] of seen) expect(locale).toBe("en-IN");
     expect(seen[0][1]).toMatchObject({ style: "currency", currency: "INR" });
   });
 });

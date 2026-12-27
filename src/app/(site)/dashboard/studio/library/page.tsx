@@ -1,14 +1,6 @@
-import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { Library } from "@/components/studio/library";
-import { STUDIO_COPY } from "@/lib/studio-copy";
+import { redirect } from "next/navigation";
 
-/** Library (UX spec S14): what Studio made, the product photos it uses and the plans saved for later. Free reads only. */
+/** Studio Library is retired: what Studio made is Drive's "Made in Studio" filter, so files live in one place. */
 export default function StudioLibraryPage() {
-  const copy = STUDIO_COPY.shells.library;
-  return (
-    <PageShell>
-      <PageHeader title={copy.title} description={copy.description} />
-      <Library />
-    </PageShell>
-  );
+  redirect("/dashboard/drive?filter=studio");
 }

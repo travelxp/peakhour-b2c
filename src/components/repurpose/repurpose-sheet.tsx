@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -36,10 +36,14 @@ import {
   type RepurposeResponse,
   type RepurposedAdaptation,
   type BlogDraftResult,
+  type RepurposeChannelPrice,
+  type RepurposeQuoteTokens,
 } from "@/lib/api/repurpose";
 import { SchedulerComposer } from "@/components/scheduler/scheduler-composer";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
-import { ActionCost } from "@/components/dashboard/action-cost";
+import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
+import { channelPriceText, nothingToWrite, repurposeFooterText } from "@/lib/repurpose-price";
+import { ApiError } from "@/lib/api";
 import type {
   CommitPlanRequest,
   ScheduleSourceType,
@@ -58,6 +62,11 @@ interface Props {
    *  recommend on every parent re-render (re-fetch storm). Memoise
    *  with useMemo or hoist to a stable ref. */
   source: RepurposeSource | null;
+  /**
+   * The channels to tick when the pick step opens (a page that already priced a set of channels passes them, so the sheet's total equals that price).
+   * When given, ONLY these are ticked: nothing else is pre-checked, a channel already used stays off. Omitted: the usual green and amber ticks.
+   */
+  initialChannels?: readonly string[];
 }
 
 /** Local state machine for the post-generation "what next?" step.
@@ -78,6 +87,9 @@ function toScheduleSourceType(s: RepurposeSource): ScheduleSourceType {
       return "idea";
     case "published_post":
       return "social_post";
+    // A live Facebook or Instagram post has no row to point at: it schedules like pasted text.
+    case "facebook_post":
+    case "instagram_media":
     case "ad_hoc":
       return "ad_hoc";
   }
@@ -93,6 +105,8 @@ function toScheduleSourceRef(s: RepurposeSource): string | undefined {
       return s.ideaId;
     case "published_post":
       return s.socialPostId;
+    case "facebook_post":
+    case "instagram_media":
     case "ad_hoc":
       return undefined;
   }
@@ -182,7 +196,9 @@ function sourceTextHashFor(response: RepurposeResponse): string {
  * re-firing the recommend, so no stale data leaks into the next
  * session.
  */
-export function RepurposeSheet({ open, onOpenChange, source }: Props) {
+export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: Props) {
+  const initialRef = useRef(initialChannels);
+  initialRef.current = initialChannels;
   const recommendMutation = useMutation({
     mutationFn: (s: RepurposeSource) => recommendPlatforms(s),
     onError: (err: Error) => {
@@ -191,8 +207,8 @@ export function RepurposeSheet({ open, onOpenChange, source }: Props) {
   });
 
   const repurposeMutation = useMutation({
-    mutationFn: (args: { source: RepurposeSource; platforms: string[]; platformFitId: string }) =>
-      repurpose(args),
+    mutationFn: (args: { source: RepurposeSource; platforms: string[]; platformFitId: string; tokens: RepurposeQuoteTokens }) =>
+      repurpose({ source: args.source, platforms: args.platforms, platformFitId: args.platformFitId }, args.tokens),
     onSuccess: (data: RepurposeResponse) => {
       // Count BOTH social variants (soc_social_posts) and blog drafts
       // (cnt_drafts) so a blog-only repurpose isn't mis-reported as "nothing
@@ -216,6 +232,12 @@ export function RepurposeSheet({ open, onOpenChange, source }: Props) {
     },
     onError: (err: Error) => {
       toast.error(err.message || "Failed to generate variants");
+      // A price the api refused (lapsed, or for other channels) is asked for again, so the merchant sees the price that will be charged. Any other
+      // failure leaves the price on screen: it was not the price's fault.
+      // (Reset, not just invalidated: the refused receipt must go, or it stays on screen and Generate sends it again while the new one loads.)
+      if (err instanceof ApiError && err.code === "QUOTE_NOT_HONOURED") {
+        void queryClient.resetQueries({ queryKey: ["repurpose-quote"] });
+      }
     },
   });
 
@@ -272,8 +294,9 @@ export function RepurposeSheet({ open, onOpenChange, source }: Props) {
         if (isHardBlocked) {
           seeded[r.channel] = false; // disabled in UI
         } else {
-          // green + amber pre-checked, grey unchecked (user opt-in)
-          seeded[r.channel] = r.band === "green" || r.band === "amber";
+          // green + amber pre-checked, grey unchecked (user opt-in); a caller's own list replaces that rule
+          const only = initialRef.current;
+          seeded[r.channel] = only ? only.includes(r.channel) : r.band === "green" || r.band === "amber";
         }
       }
       return seeded;
@@ -312,9 +335,22 @@ export function RepurposeSheet({ open, onOpenChange, source }: Props) {
                 ? "empty"
                 : "recommend";
 
+  // The price of what is ticked, asked for while the pick step is on screen and before anything is written. Generate stays off until
+  // one is in hand: nothing is run that the merchant was not shown a price for.
+  const price = useRepurposeQuote(finalPlatforms, open && stage === "recommend");
+  // Channels the api writes nothing for (a web page) are sent with the rest but are not variants: the button counts what will be written.
+  const writableCount = price.quote
+    ? finalPlatforms.filter((p) => (price.quote!.channels.find((c) => c.channel === p)?.kind ?? "none") !== "none").length
+    : finalPlatforms.length;
+  const priceByChannel = useMemo(
+    () => new Map((price.quote?.channels ?? []).map((c) => [c.channel, c])),
+    [price.quote],
+  );
+
+  // (The button is off until a price is in hand, so a press never reaches here without one.)
   function handleConfirm() {
     if (!source || !platformFitId || finalPlatforms.length === 0) return;
-    repurposeMutation.mutate({ source, platforms: finalPlatforms, platformFitId });
+    repurposeMutation.mutate({ source, platforms: finalPlatforms, platformFitId, tokens: price.tokens });
   }
 
   function handleClose() {
@@ -324,13 +360,12 @@ export function RepurposeSheet({ open, onOpenChange, source }: Props) {
   function handleSaveAsDraft() {
     // The variants are ALREADY persisted to soc_social_posts by the
     // /v1/content/repurpose call — "Save as draft" is the no-op
-    // confirmation that nothing further is auto-scheduled. The
-    // soc_social_posts surface on each channel's dashboard tab
-    // (e.g. /dashboard/content/linkedin → SuggestedDraftsPanel)
-    // shows the draft awaiting publish.
+    // confirmation that nothing further is auto-scheduled. The drafts
+    // wait in Content > Needs your OK, where they are approved or
+    // scheduled; a channel's page lists published posts only.
     toast.success("Saved as drafts.", {
       description:
-        "Your variants are saved in Peakhour. Open each channel's dashboard tab to publish or schedule them anytime.",
+        "Your variants are saved in Peakhour. Find them in Needs your OK to publish or schedule them anytime.",
     });
     onOpenChange(false);
   }
@@ -428,6 +463,8 @@ export function RepurposeSheet({ open, onOpenChange, source }: Props) {
             <RecommendationList
               recommendations={recommendations}
               selected={selected}
+              priceByChannel={priceByChannel}
+              free={price.quote?.free ?? false}
               onToggle={(channel, value) =>
                 setSelected((prev) => ({ ...prev, [channel]: value }))
               }
@@ -485,15 +522,27 @@ export function RepurposeSheet({ open, onOpenChange, source }: Props) {
               >
                 Cancel
               </Button>
-              <ActionCost action="repurpose" className="mr-auto self-center text-xs" />
+              <span
+                className="mr-auto self-center text-xs text-muted-foreground"
+                data-testid="repurpose-price"
+                data-price-state={price.quote ? "priced" : price.loading ? "loading" : "unavailable"}
+                aria-live="polite"
+              >
+                {repurposeFooterText(price, finalPlatforms.length)}
+                {price.unavailable && finalPlatforms.length > 0 && (
+                  <Button type="button" variant="link" size="sm" className="h-auto px-1 py-0 text-xs" onClick={price.retry}>
+                    Try again
+                  </Button>
+                )}
+              </span>
               <Button
                 type="button"
                 size="sm"
                 onClick={handleConfirm}
-                disabled={finalPlatforms.length === 0 || !platformFitId}
+                disabled={finalPlatforms.length === 0 || !platformFitId || !price.quote || nothingToWrite(price)}
               >
-                {finalPlatforms.length > 0
-                  ? `Generate ${finalPlatforms.length} variant${finalPlatforms.length === 1 ? "" : "s"}`
+                {writableCount > 0
+                  ? `Generate ${writableCount} variant${writableCount === 1 ? "" : "s"}`
                   : "Generate variants"}
               </Button>
             </>
@@ -626,10 +675,15 @@ function EmptyState({ count }: { count: number }) {
 function RecommendationList({
   recommendations,
   selected,
+  priceByChannel,
+  free,
   onToggle,
 }: {
   recommendations: PlatformRecommendation[];
   selected: Record<string, boolean>;
+  /** The api's price for each ticked channel (a channel that is not ticked has none). */
+  priceByChannel: Map<string, RepurposeChannelPrice>;
+  free: boolean;
   onToggle: (channel: string, value: boolean) => void;
 }) {
   return (
@@ -639,6 +693,7 @@ function RecommendationList({
         const isHardBlocked = (r.hardBlocks?.length ?? 0) > 0;
         const band = BAND_STYLES[r.band];
         const checked = selected[r.channel] ?? false;
+        const priceText = checked ? channelPriceText(priceByChannel.get(r.channel), free) : null;
         return (
           <li
             key={r.channel}
@@ -668,6 +723,11 @@ function RecommendationList({
                 <Badge variant="outline" className={`text-micro ${band.chip}`}>
                   {band.label}
                 </Badge>
+                {priceText && (
+                  <span className="ml-auto text-xs font-medium tabular-nums" data-testid={`repurpose-price-${r.channel}`}>
+                    {priceText}
+                  </span>
+                )}
                 {/* No raw fitScore/% — plan §4.5 keeps the score internal
                     (false precision); the band + rationale carry the signal. */}
               </div>

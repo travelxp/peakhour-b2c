@@ -14,6 +14,8 @@
  *     lower is better, such as search position, a fall is good.
  */
 
+import { fmtNum } from "@/lib/number-format";
+
 /** Below this previous value a percent is not shown, the absolute change is. */
 export const SMALL_BASE = 20;
 
@@ -88,7 +90,7 @@ export function periodDelta(
 
 function sizeText(d: PeriodDelta): string {
   if (d.basis === "percent") return `${d.amount}%`;
-  return `${d.amount.toLocaleString("en-US")}${d.unit ? ` ${d.unit}` : ""}`;
+  return `${fmtNum(d.amount)}${d.unit ? ` ${d.unit}` : ""}`;
 }
 
 /** Short visible text: "+12%", "-3", "+2.5 pts", "no change". */

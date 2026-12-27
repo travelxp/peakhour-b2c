@@ -30,9 +30,10 @@ import type { TeamMember } from "@/lib/auth";
  * somebody may already have written down, so it is a constant rather than a
  * string typed in three files.
  *
- * ★THE SETTINGS TAB IS THE ABSENCE OF THE PARAMETER, not a second value. The
- * page had no tabs until 2.5d, so every existing link to it must go on landing
- * where it did — and `?tab=settings` is then a synonym nobody needs.
+ * ★THE CONVERSATION TAB IS THE ABSENCE OF THE PARAMETER (owner, 2026-12-15:
+ * Conversation, Activity, Numbers, in that order): it is the first tab, so it is
+ * what the page opens on. A link meant for the numbers must say `?tab=settings`
+ * (`WHATSAPP_SETTINGS_HREF`).
  */
 export const WHATSAPP_TAB_PARAM = "tab";
 export const WHATSAPP_ACTIVITY_TAB = "activity";
@@ -42,8 +43,7 @@ export const WHATSAPP_CONVERSATION_TAB = "conversation";
 
 /**
  * The tab a `?tab=` value opens. Only a known value switches the tab; anything
- * else, absent included, is the settings tab, so every older link still lands
- * where it did and a typo is not a new tab.
+ * else, absent included, is the conversation tab, so a typo is not a new tab.
  */
 export type WhatsAppTab =
   | typeof WHATSAPP_SETTINGS_TAB
@@ -51,19 +51,19 @@ export type WhatsAppTab =
   | typeof WHATSAPP_CONVERSATION_TAB;
 
 export function whatsappTabFromParam(value: string | null): WhatsAppTab {
-  return value === WHATSAPP_ACTIVITY_TAB || value === WHATSAPP_CONVERSATION_TAB
+  return value === WHATSAPP_ACTIVITY_TAB || value === WHATSAPP_SETTINGS_TAB
     ? value
-    : WHATSAPP_SETTINGS_TAB;
+    : WHATSAPP_CONVERSATION_TAB;
 }
 
 /**
  * The query string after selecting `next`, keeping every other parameter. The
- * settings tab drops `?tab=` rather than writing `?tab=settings`. Typed to the
+ * conversation tab drops `?tab=` rather than writing it. Typed to the
  * known tabs, so no caller can write a `?tab=` the page would not read back.
  */
 export function whatsappTabQuery(current: string, next: WhatsAppTab): string {
   const q = new URLSearchParams(current);
-  if (next === WHATSAPP_SETTINGS_TAB) q.delete(WHATSAPP_TAB_PARAM);
+  if (next === WHATSAPP_CONVERSATION_TAB) q.delete(WHATSAPP_TAB_PARAM);
   else q.set(WHATSAPP_TAB_PARAM, next);
   return q.toString();
 }
@@ -74,7 +74,7 @@ export function whatsappTabHref(pathname: string, current: string, next: WhatsAp
   return qs ? `${pathname}?${qs}` : pathname;
 }
 /** Where the ledger's footnote sends a merchant to fix a pending number. */
-export const WHATSAPP_SETTINGS_HREF = "/dashboard/settings/whatsapp";
+export const WHATSAPP_SETTINGS_HREF = `/dashboard/settings/whatsapp?${WHATSAPP_TAB_PARAM}=${WHATSAPP_SETTINGS_TAB}`;
 
 // ── The channel axis ──────────────────────────────────────────────────────
 
@@ -354,29 +354,30 @@ export function codeCountdown(
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
+/**
+ * "code sent 10:02 am" for a number waiting for its code: the time the code went out, in the BUSINESS time zone (never the browser's), in the person's own locale
+ * (`locale` from the shared locale helper; undefined = the browser's). When that moment is not today in the business zone the date goes first ("code sent 1 Dec, 10:02 am"), so an
+ * old code is not read as one sent just now. Null when the api sent no time or the zone is not known yet, so the row says nothing rather than a time in the wrong zone.
+ */
+export function codeSentLine(codeSentAt: string | null, zone: string | null | undefined, locale?: string, now: Date = new Date()): string | null {
+  if (!codeSentAt || !zone) return null;
+  const at = new Date(codeSentAt);
+  if (Number.isNaN(at.getTime())) return null;
+  try {
+    const day = (d: Date) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: zone }).format(d);
+    const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: zone }).format(at).replace(/\s?(AM|PM)$/, (_, m: string) => ` ${m.toLowerCase()}`);
+    const date = day(at) === day(now) ? null : new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: zone }).format(at);
+    return `code sent ${date ? `${date}, ` : ""}${time}`;
+  } catch {
+    return null;
+  }
+}
+
 // ── Quiet hours ───────────────────────────────────────────────────────────
 
 /** 24-hour `HH:MM`, matching migration 275's own pattern exactly. */
 export function isClock(v: string): boolean {
   return /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v);
-}
-
-/**
- * The browser's IANA zone, for the quiet-hours default.
- *
- * ⚠️★★A DEFAULT THE PERSON CAN SEE AND CHANGE, NOT ONE THE API SUPPLIES. The
- * api requires `tz` and deliberately does NOT default it to the business's
- * zone: a merchant setting quiet hours for a teammate abroad would then set
- * them in the wrong day. **Pre-filling the BROWSER's zone has the same failure
- * mode** — an Owner in Mumbai editing a teammate in London — so the control has
- * to show the value it is about to send, which is what this is for.
- */
-export function browserTimeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
 }
 
 /**

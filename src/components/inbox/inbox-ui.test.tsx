@@ -10,7 +10,19 @@ vi.mock("@/providers/auth-provider", () => ({
   useAuth: () => ({ user: { _id: "u1", name: "Ada", preferences: { inboxAlerts: { newLead: false } } }, refreshUser: async () => {}, org: { _id: "o1" }, orgs: [{ _id: "o1", role: "owner" }], business: { _id: "b1" } }),
 }));
 vi.mock("@/hooks/use-wa-conversations", () => ({}));
-vi.mock("@/hooks/use-control-plane", () => ({ useOrgMembers: () => ({}) }));
+const membersRead = vi.hoisted(() => ({ value: {} as { data?: unknown; isLoading?: boolean; isError?: boolean } }));
+vi.mock("@/hooks/use-control-plane", () => ({ useOrgMembers: () => membersRead.value }));
+const buttons = vi.hoisted(() => ({ clicks: [] as Array<(() => void) | undefined> }));
+vi.mock("@/components/ui/button", async (orig) => {
+  const real = await orig<typeof import("@/components/ui/button")>();
+  return {
+    ...real,
+    Button: (p: React.ComponentProps<typeof real.Button>) => {
+      buttons.clicks.push(p.onClick as (() => void) | undefined);
+      return real.Button(p as never);
+    },
+  };
+});
 
 const { Bubble, DaySeparator } = await import("./message-bubble");
 const { ThreadHeader } = await import("./thread-header");
@@ -65,7 +77,7 @@ describe("badges", () => {
     expect(renderToStaticMarkup(<StatusPill status="active" />)).toContain("Active");
   });
   it("the channel chip names the channel, and the unread dot is announced", () => {
-    expect(renderToStaticMarkup(<ChannelChip channel="storefront" />)).toContain("Storefront");
+    expect(renderToStaticMarkup(<ChannelChip channel="storefront" />)).toContain("Website chat");
     expect(renderToStaticMarkup(<ChannelChip channel="whatsapp" />)).toContain("WhatsApp");
     expect(renderToStaticMarkup(<UnreadDot />)).toContain('aria-label="Unread"');
   });
@@ -97,24 +109,18 @@ describe("honest states: the card says what to do", () => {
 
 describe("the thread header on a phone", () => {
   type Props = ComponentProps<typeof ThreadHeader>;
+  const menu: Props["menu"] = { hold: { available: true, label: "Put on legal hold", start: () => {} }, canExport: true, exporting: false, onExport: () => {} };
   const base: Props = {
     title: "Asha with a very long contact name that would push the actions off a 375 pixel screen",
     channel: "whatsapp",
-    status: "active",
-    needsYou: false,
-    held: null,
+    sub: <span>WhatsApp</span>,
     onBack: () => {},
-    hold: { available: true, label: "Keep (legal hold)", start: () => {} },
-    canExport: true,
-    exporting: false,
-    onExport: () => {},
-    handover: null,
-    done: { label: "Mark done", pending: false, disabled: false, onClick: () => {} },
+    done: { kind: "done" as const, pending: false, disabled: false, onClick: () => {} },
+    menu,
   };
   const html = (over: Partial<Props> = {}) => renderToStaticMarkup(<ThreadHeader {...base} {...over} />);
 
   it("has a back button that only shows below lg", () => {
-    expect(html()).toMatch(/aria-label="Back to conversations"[^>]*/);
     const back = /<button[^>]*aria-label="Back to conversations"[^>]*>/.exec(html())![0];
     expect(back).toContain("lg:hidden");
   });
@@ -124,64 +130,38 @@ describe("the thread header on a phone", () => {
     expect(h).toContain("truncate");
     expect(h).toContain('class="flex shrink-0 items-center gap-2"');
   });
-  it("Keep and Export are in the overflow menu below lg and inline buttons from lg, never both visible", () => {
+  it("everything beyond Assign and Done is behind ONE ⋯ menu, on every width", () => {
     const h = html();
-    const wide = /<div[^>]*data-testid="header-actions-wide"[^>]*>/.exec(h)![0];
-    expect(wide).toContain("hidden");
-    expect(wide).toContain("lg:flex");
-    const more = /<button[^>]*data-testid="header-more"[^>]*>/.exec(h)![0];
-    expect(more).toContain("lg:hidden");
-    expect(more).toContain('aria-label="More actions"');
-  });
-  it("★there is no 'Take over' button anywhere; 'Return to AI' shows on a held thread and 'Mark done' is the main action otherwise", () => {
-    expect(html()).not.toContain("Take over");
-    expect(html()).toContain("Mark done");
-    const back = html({ handover: { label: "Return to AI", variant: "outline", pending: false, disabled: false, onClick: () => {} } });
-    expect(back).toContain("Return to AI");
-    expect(back).toContain("Mark done");
-    expect(back).not.toContain("Take over");
-  });
-  it("a Done conversation offers Reopen, and says Done", () => {
-    const h = html({ done: { label: "Reopen", pending: false, disabled: false, onClick: () => {} }, state: "done" });
-    expect(h).toContain("Reopen");
-    expect(h).toContain(">Done<");
-    expect(h).not.toContain("Mark done");
-  });
-  it("a viewer is offered no Mark done and no Return to AI", () => {
-    const h = html({ done: null, handover: null });
-    expect(h).not.toContain("Mark done");
-    expect(h).not.toContain("Return to AI");
-  });
-  it("the merchant's own test chat is labelled Test, and an ordinary one is not", () => {
-    expect(html({ channel: "storefront", test: true })).toContain('data-testid="test-chip"');
-    expect(html({ channel: "storefront", test: true })).toContain(">Test<");
-    expect(html()).not.toContain("test-chip");
-  });
-  it("Delete this customer's data is offered only when the caller passes it (owner and admin); the menu is closed in static markup, so the wide button shows", () => {
-    expect(html()).not.toMatch(/Delete this customer|Delete customer data/);
-    const h = html({ onDeleteContact: () => {} });
-    expect(h).toContain("Delete customer data");
-    // with only that action, the overflow menu exists for it
-    expect(html({ hold: { available: false, label: "", start: () => {} }, canExport: false, onDeleteContact: () => {} })).toContain("header-more");
-  });
-  it("the Customer toggle shows below xl only", () => {
-    const h = html({ customer: { shown: false, onToggle: () => {} } });
-    expect(h).toContain("Customer");
-    expect(/<button[^>]*xl:hidden[^>]*>[^<]*Customer/.exec(h)).not.toBeNull();
-  });
-  it("a storefront chat has no hand-over button at all", () => {
-    const h = html({ channel: "storefront", handover: null });
-    expect(h).not.toContain("Take over");
-    expect(h).not.toContain("Return to AI");
-    expect(h).toContain("Storefront");
-  });
-  it("someone who may neither hold nor export gets no menu and no wide actions", () => {
-    const h = html({ hold: { available: false, label: "", start: () => {} }, canExport: false });
-    expect(h).not.toContain("header-more");
     expect(h).not.toContain("header-actions-wide");
+    const more = /<button[^>]*data-testid="header-more"[^>]*>/.exec(h)![0];
+    expect(more).toContain('aria-label="More actions"');
+    expect(more).not.toContain("lg:hidden");
   });
-  it("a conversation that needs you says so in the header", () => {
-    expect(html({ needsYou: true, status: "escalated" })).toContain("Needs you");
+  it("★the status menu is gone: Done is ONE button, Reopen on a Done conversation, and there is no Take over or Hand back up here", () => {
+    const h = html();
+    expect(h).not.toContain("Conversation status");
+    expect(h).not.toContain("combobox");
+    expect(h).toMatch(/data-shortcut="done"[^>]*>Done</);
+    expect(h).not.toContain("Take over");
+    expect(h).not.toContain("Hand back");
+    const reopen = html({ done: { kind: "reopen" as const, pending: false, disabled: false, onClick: () => {} } });
+    expect(reopen).toMatch(/data-shortcut="done"[^>]*>Reopen</);
+    expect(reopen).not.toContain("Mark done");
+  });
+  it("a viewer is offered no Done", () => {
+    expect(html({ done: null })).not.toContain("data-shortcut");
+  });
+  it("the line under the name is the caller's, so the channel is words there and a logo on the avatar", () => {
+    expect(html({ sub: <span>Website chat · waiting 3h 10m</span>, channel: "storefront" })).toContain("Website chat · waiting 3h 10m");
+  });
+  it("someone who may do none of the menu's things gets no menu", () => {
+    const h = html({ menu: { hold: { available: false, label: "", start: () => {} }, canExport: false, exporting: false, onExport: () => {} } });
+    expect(h).not.toContain("header-more");
+  });
+  it("a conversation with a menu action shows the menu (delete, tags, priority, customer)", () => {
+    const only = { hold: { available: false, label: "", start: () => {} }, canExport: false, exporting: false, onExport: () => {} };
+    for (const extra of [{ onDeleteContact: () => {} }, { onTags: () => {} }, { priority: { high: false, disabled: false, onToggle: () => {} } }, { customer: { shown: false, onToggle: () => {}, onNote: () => {} } }])
+      expect(html({ menu: { ...only, ...extra } })).toContain("header-more");
   });
 });
 
@@ -206,6 +186,84 @@ describe("Settings: inbox emails", () => {
     expect(h).toContain('id="alert-assigned"');
     for (const other of ["A shopper is waiting for a reply", "A new lead arrives", "A review of two stars or fewer"]) expect(h).not.toContain(other);
     expect(h).not.toContain("These emails go to owners and admins");
+  });
+  it("★ONCE AREAS ARE IN USE AN ADMIN'S NOTE SAYS SETTINGS > TEAM DECIDES and which switches reach them; with no area in use it is the old note", () => {
+    try {
+      membersRead.value = { data: [{ userId: "u1", areas: ["sales"] }, { userId: "u2", areas: ["support"] }] };
+      const html = renderToStaticMarkup(<InboxAlertsCard role="admin" />);
+      expect(html).toContain("Settings › Team decides who is told about each kind");
+      expect(html).toContain("a new lead arrives");
+      expect(html).toContain("The others do nothing until you hold that area");
+      membersRead.value = { data: [{ userId: "u1", areas: [] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="admin" />)).toContain("These emails go to owners and admins");
+      membersRead.value = { data: [{ userId: "u1", areas: [] }, { userId: "u2", areas: ["support"] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="owner" />)).toContain("All of these switches reach you");
+    } finally {
+      membersRead.value = {};
+    }
+  });
+  it("★AREAS ARE IN USE THE WAY THE API ROUTES THEM (review round 13): Content alone, or a viewer's stale area, is not in use; a non-viewer with Support, Sales or Owner is", () => {
+    try {
+      for (const data of [[{ userId: "u1", role: "admin", areas: [] }, { userId: "u2", role: "editor", areas: ["content"] }], [{ userId: "u1", role: "admin", areas: [] }, { userId: "u2", role: "viewer", areas: ["support"] }]]) {
+        membersRead.value = { data };
+        expect(renderToStaticMarkup(<InboxAlertsCard role="admin" />)).toContain("These emails go to owners and admins");
+      }
+      membersRead.value = { data: [{ userId: "u1", role: "admin", areas: ["sales"] }, { userId: "u2", role: "editor", areas: ["support"] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="admin" />)).toContain("Settings › Team decides who is told about each kind");
+    } finally {
+      membersRead.value = {};
+    }
+  });
+  it("★A CO-OWNER FOLLOWS THEIR AREAS, THE ORG OWNER HEARS EVERYTHING (as the api's pickPeople): the same role \"owner\", told apart by isOwner", () => {
+    try {
+      membersRead.value = { data: [{ userId: "u1", areas: ["sales"], isOwner: false }, { userId: "u2", areas: ["support"] }] };
+      const co = renderToStaticMarkup(<InboxAlertsCard role="owner" />);
+      expect(co).toContain("These switches reach you");
+      expect(co).toContain("a new lead arrives");
+      membersRead.value = { data: [{ userId: "u1", areas: ["sales"], isOwner: true }, { userId: "u2", areas: ["support"] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="owner" />)).toContain("All of these switches reach you");
+    } finally {
+      membersRead.value = {};
+    }
+  });
+  it("★AN OWNER OR ADMIN WHOSE MEMBER READ FAILED IS TOLD SO WITH A RETRY, not shown the plain note", () => {
+    membersRead.value = { isError: true };
+    try {
+      for (const role of ["owner", "admin"]) {
+        const html = renderToStaticMarkup(<InboxAlertsCard role={role} />);
+        expect(html).toContain("Couldn&#x27;t read who is told about each queue");
+        expect(html).toContain("Retry");
+        expect(html).not.toContain("These emails go to owners and admins");
+      }
+      membersRead.value = { isError: true, data: [{ userId: "u1", areas: [] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="admin" />)).not.toContain("Couldn&#x27;t read who is told");
+    } finally {
+      membersRead.value = {};
+    }
+  });
+  it("★A MEMBER LIST THAT COULD NOT BE READ SAYS SO, but a refetch that fails while a list is already held does not hide the switches behind a warning", () => {
+    membersRead.value = { isError: true };
+    try {
+      expect(renderToStaticMarkup(<InboxAlertsCard role="editor" />)).toContain("Could not read which areas you look after");
+      expect(renderToStaticMarkup(<InboxAlertsCard role="editor" />)).toContain("Try again");
+      membersRead.value = { isError: true, data: [{ userId: "u1", areas: ["support"] }] };
+      expect(renderToStaticMarkup(<InboxAlertsCard role="editor" />)).not.toContain("Could not read which areas you look after");
+    } finally {
+      membersRead.value = {};
+    }
+  });
+  it("★A MEMBER LIST THAT COULD NOT BE READ OFFERS A TRY AGAIN that reads it again (refetch), not a reload", () => {
+    const refetch = vi.fn();
+    membersRead.value = { isError: true, refetch } as never;
+    buttons.clicks.length = 0;
+    try {
+      renderToStaticMarkup(<InboxAlertsCard role="editor" />);
+      expect(buttons.clicks.at(-1)).toBeTypeOf("function");
+      buttons.clicks.at(-1)!();
+      expect(refetch).toHaveBeenCalledTimes(1);
+    } finally {
+      membersRead.value = {};
+    }
   });
   it("a viewer and nobody see nothing: they get no emails", () => {
     for (const role of ["viewer", null]) expect(renderToStaticMarkup(<InboxAlertsCard role={role} />), String(role)).toBe("");

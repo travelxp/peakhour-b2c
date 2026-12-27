@@ -1,5 +1,6 @@
 import type { RateCardUseCase } from "@/hooks/use-credits";
 import { formatPeaks } from "@/lib/pricing";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * The charge-by-charge record on the Peaks page: the words and shapes, kept out
@@ -63,8 +64,8 @@ export function chargeAmount(credits: number): string {
 
 /** "1 charge" / "25 charges", and "and 2 refunds" when there are any, for the count under the table. */
 export function chargeCount(charges: number, refunds = 0): string {
-  const c = `${charges.toLocaleString("en-GB")} ${charges === 1 ? "charge" : "charges"}`;
-  return refunds > 0 ? `${c} and ${refunds.toLocaleString("en-GB")} ${refunds === 1 ? "refund" : "refunds"}` : c;
+  const c = `${fmtNum(charges)} ${charges === 1 ? "charge" : "charges"}`;
+  return refunds > 0 ? `${c} and ${fmtNum(refunds)} ${refunds === 1 ? "refund" : "refunds"}` : c;
 }
 
 /** The file the browser saves. */

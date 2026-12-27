@@ -19,7 +19,7 @@ export const CREATIVES_SUMMARY_KEY = ["growth-creatives", "summary"] as const;
 export function useCreativesSummary() {
   return useQuery({
     queryKey: CREATIVES_SUMMARY_KEY,
-    // The summary covers the whole business whatever the page; one row is the smallest page.
+    // Asked with no channel or source, so every figure is the whole business's (the gate figures are business-wide whatever is asked); one row is the smallest page.
     queryFn: async () => {
       // A first page (no `before`) always carries it.
       const s = (await growthApi.listCreatives({ limit: 1 })).summary;

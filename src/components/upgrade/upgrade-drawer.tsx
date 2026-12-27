@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Sparkles, Mail, Loader2, Check, Share2 } from "lucide-react";
@@ -20,6 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { CheckoutResult } from "@/components/upgrade/payment-modal";
 import { PaymentModal } from "@/components/upgrade/payment-modal-lazy";
+import { fmtNum } from "@/lib/number-format";
 
 /**
  * UpgradeDrawer — reusable Sheet that opens on any plan-gated
@@ -108,6 +110,7 @@ export function UpgradeDrawer(props: UpgradeDrawerProps) {
     integrationKey,
   } = props;
   const { user } = useAuth();
+  const roleNote = useRoleNote("manage", "buy a plan");
 
   // Local form state — kept inside the drawer so closing-and-reopening
   // resets the form. Authenticated callers see their email auto-filled.
@@ -342,7 +345,7 @@ export function UpgradeDrawer(props: UpgradeDrawerProps) {
                   <p className="text-sm font-medium">You&apos;re in line</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     {success.position
-                      ? `Position #${success.position.toLocaleString()}`
+                      ? `Position #${fmtNum(success.position)}`
                       : "Position will update on your next visit"}
                   </p>
                   {success.foundingMember ? (
@@ -382,7 +385,8 @@ export function UpgradeDrawer(props: UpgradeDrawerProps) {
               </Button>
               <Button
                 onClick={mode === "checkout" ? submitCheckout : submitWaitlist}
-                disabled={submitting || !!checkoutResult || (mode === "checkout" && !tier)}
+                disabled={submitting || !!checkoutResult || (mode === "checkout" && !tier) || (mode === "checkout" && roleNote !== null)}
+                title={mode === "checkout" ? (roleNote ?? undefined) : undefined}
               >
                 {submitting ? (
                   <>

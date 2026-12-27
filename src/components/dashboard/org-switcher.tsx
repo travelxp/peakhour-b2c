@@ -33,7 +33,7 @@ export function OrgSwitcher() {
     if (orgId === org?._id || switching) return;
     setSwitching(true);
     try {
-      await switchOrg(orgId);
+      await switchOrg(orgId, { announce: true });
     } finally {
       setSwitching(false);
       setOpen(false);

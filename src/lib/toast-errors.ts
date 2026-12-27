@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
+import { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION, PLAN_INACTIVE_CODE } from "@/lib/no-plan";
 
 /**
  * Friendly last-resort toast for an API failure a mutation's own `code`
@@ -116,6 +117,8 @@ const USER_FIXABLE_COPY: Record<string, string> = {
 /** What an out-of-Peaks refusal says. Nothing was charged: the refusal happens before the AI runs. */
 export const CREDITS_EXHAUSTED_COPY = "You've used all your Peaks for this billing period, so this didn't run and nothing was charged. Buy Peaks to continue now, or they renew on your billing date.";
 
+export const AI_UNAVAILABLE_COPY = "Peakhour's AI is not available right now. This is a problem on our side. Please try again later.";
+
 function dispositionOf(code: string, status: number): Disposition {
   if (USER_FIXABLE.has(code) || AD_ACCOUNT_REFUSAL_CODES.has(code)) return "user_fixable";
 
@@ -195,9 +198,20 @@ export function toastUnhandledApiError(
     return;
   }
 
+  // No active plan (402 PLAN_INACTIVE): nothing ran and nothing was charged. The way forward is a plan, not a retry and not Peaks.
+  if (apiError.code === PLAN_INACTIVE_CODE) {
+    toast.error(`Couldn't ${whatFailed}.`, {
+      id: "plan-inactive",
+      description: NO_PLAN_COPY,
+      action: { label: NO_PLAN_ACTION, onClick: () => window.location.assign(NO_PLAN_HREF) },
+      duration: Infinity,
+    });
+    return;
+  }
+
   // Out of Peaks: the api refuses an AI action with CREDITS_EXHAUSTED before the model runs, so nothing was charged. The way forward is a
   // purchase, not a retry and not a support ticket.
-  if (apiError.code === "CREDITS_EXHAUSTED" || apiError.code === "AI_CREDITS_EXHAUSTED") {
+  if (apiError.code === "CREDITS_EXHAUSTED") {
     toast.error(`Couldn't ${whatFailed}.`, {
       // one toast, however many AI calls were refused
       id: "credits-exhausted",
@@ -206,6 +220,12 @@ export function toastUnhandledApiError(
       // the only actionable button: it stays until dismissed
       duration: Infinity,
     });
+    return;
+  }
+
+  // ★OUR AI account is out, not the merchant's Peaks: buying Peaks would not help, so it is never offered here. It is said to be on our side.
+  if (apiError.code === "AI_CREDITS_EXHAUSTED" || apiError.code === "AI_UNAVAILABLE") {
+    toast.error(`Couldn't ${whatFailed}.`, { id: "ai-unavailable", description: AI_UNAVAILABLE_COPY });
     return;
   }
 

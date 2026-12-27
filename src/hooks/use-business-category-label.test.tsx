@@ -79,10 +79,15 @@ describe("the Settings category label", () => {
 });
 
 describe("the Settings page", () => {
-  it("draws the Category row from that hook, not from its own once-loaded copy of the org", () => {
-    const src = readFileSync("src/app/(site)/dashboard/settings/page.tsx", "utf8");
-    expect(src).toContain("useBusinessCategoryLabel()");
-    expect(src).not.toMatch(/categoryLabel\(/);
-    expect(src).not.toMatch(/orgDetails\??\.businessCategory/);
+  it("draws the Category row from that hook (page.tsx reads it, general-form.tsx draws it), not from its own once-loaded copy of the org", () => {
+    const page = readFileSync("src/app/(site)/dashboard/settings/page.tsx", "utf8");
+    const form = readFileSync("src/app/(site)/dashboard/settings/_components/general-form.tsx", "utf8");
+    expect(page).toContain("useBusinessCategoryLabel()");
+    expect(page).toContain("categoryLabel={categoryLabel}");
+    expect(form).toContain("{categoryLabel ??");
+    for (const src of [page, form]) {
+      expect(src).not.toMatch(/categoryLabel\(/);
+      expect(src).not.toMatch(/orgDetails\??\.businessCategory/);
+    }
   });
 });

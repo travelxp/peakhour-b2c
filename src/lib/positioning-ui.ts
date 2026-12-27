@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import type { CorrectableFieldSpec, EvidenceTier, Positioning, PositioningOptions } from "@/lib/api/audiences";
 
 /**
@@ -164,7 +165,7 @@ export function basisLine(field: string, basis: { customers?: number; repeatCust
     return `${repeat} of ${basis.customers} customers bought more than once in ${span}.`;
   }
   if (field === "classification.priceTier" && basis.ownMedianPrice !== undefined && basis.sampleSize) {
-    const money = basis.currency ? new Intl.NumberFormat("en", { maximumFractionDigits: 2 }).format(basis.ownMedianPrice) + ` ${basis.currency}` : String(basis.ownMedianPrice);
+    const money = basis.currency ? fmtNum(basis.ownMedianPrice, { maximumFractionDigits: 2 }) + ` ${basis.currency}` : String(basis.ownMedianPrice);
     return basis.sampleSize === 1 ? `Your one active product is priced at ${money}.` : `Your ${basis.sampleSize} active products have a median price of ${money}.`;
   }
   return undefined;

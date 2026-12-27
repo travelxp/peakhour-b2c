@@ -1,44 +1,56 @@
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { LEARNING_TABS, RULES_TABS, activeSubHref, growthNav, mandateStateOf, showFirstRun, type MandateState } from "./growth-v2-nav";
+import { activeSubHref, growthNav, isNotSetUp, mandateStateOf, type MandateState } from "./growth-v2-nav";
 
 const labels = (s: MandateState) => growthNav(s).map((i) => i.label);
 
 describe("Growth nav", () => {
-  it("is the six screens in order, in the words the merchant sees (PL-3 added Goals)", () => {
-    expect(labels("present")).toEqual(["Growth home", "Suggested actions", "Ad channels & budget", "What's working", "Goals", "Guardrails"]);
+  it("is the screens in order, in the words the merchant sees (Console redesign + GH-home: Home, Get started, Decisions, Campaigns, What's working, Goals)", () => {
+    expect(labels("present")).toEqual(["Home", "Get started", "Decisions", "Campaigns", "What's working", "Goals"]);
   });
 
   it("points each screen at its route", () => {
     expect(growthNav("present").map((i) => i.href)).toEqual([
       "/dashboard/growth",
+      "/dashboard/growth/get-started",
       "/dashboard/growth/decisions",
-      "/dashboard/growth/channels",
-      "/dashboard/growth/learning",
+      "/dashboard/growth/campaigns",
+      "/dashboard/growth/working",
       "/dashboard/growth/goals",
-      "/dashboard/growth/rules",
     ]);
   });
 
-  it.each<[MandateState, boolean]>([
-    ["absent", true],
-    ["not_built", true],
-    ["present", false],
-    ["unknown", false],
-  ])("First run with the mandate %s: shown = %s", (state, shown) => {
-    expect(showFirstRun(state)).toBe(shown);
-    expect(labels(state).includes("First run")).toBe(shown);
+  it.each<MandateState>(["absent", "not_built", "unknown"])("with the plan %s: only Get started and Campaigns (GM-2)", (state) => {
+    expect(growthNav(state).map((i) => [i.href, i.label])).toEqual([
+      ["/dashboard/growth", "Get started"],
+      ["/dashboard/growth/campaigns", "Campaigns"],
+    ]);
   });
 
-  it("puts First run last and at /start", () => {
-    const nav = growthNav("absent");
-    expect(nav[nav.length - 1]).toMatchObject({ label: "First run", href: "/dashboard/growth/start" });
+  it("never shows First run, in any state: Get started starts it", () => {
+    for (const s of ["present", "absent", "not_built", "unknown"] as const) {
+      expect(labels(s)).not.toContain("First run");
+      expect(growthNav(s).map((i) => i.href)).not.toContain("/dashboard/growth/start");
+    }
   });
 
-  it("carries none of the pre-v2 entries", () => {
-    const all = growthNav("absent").map((i) => i.label);
-    for (const gone of ["Outcomes", "Optimizer", "Ads", "Audiences", "Your Business", "Ad creatives", "Signals"]) expect(all).not.toContain(gone);
+  it("hides every page that needs a plan until there is one", () => {
+    for (const s of ["absent", "not_built", "unknown"] as const) {
+      for (const gone of ["Decisions", "What's working", "Goals", "Home"]) expect(labels(s)).not.toContain(gone);
+    }
+  });
+
+  it("only an answer of 'no plan' is not-set-up; loading and errors are not", () => {
+    expect(isNotSetUp("absent")).toBe(true);
+    expect(isNotSetUp("not_built")).toBe(true);
+    expect(isNotSetUp("unknown")).toBe(false);
+    expect(isNotSetUp("present")).toBe(false);
+  });
+
+  it("carries none of the pre-v2 or pre-redesign names", () => {
+    const all = growthNav("present").map((i) => i.label);
+    for (const gone of ["Outcomes", "Optimizer", "Ads", "Audiences", "Your Business", "Ad creatives", "Signals", "Guardrails", "Suggested actions", "Ad campaigns"]) expect(all).not.toContain(gone);
   });
 });
 
@@ -58,45 +70,24 @@ describe("mandateStateOf", () => {
 });
 
 describe("activeSubHref", () => {
-  const nav = growthNav("absent");
+  const nav = growthNav("present");
   const at = (p: string) => activeSubHref(p, nav);
 
   it("lights the screen itself", () => {
     expect(at("/dashboard/growth")).toBe("/dashboard/growth");
     expect(at("/dashboard/growth/decisions")).toBe("/dashboard/growth/decisions");
+    expect(at("/dashboard/growth/working")).toBe("/dashboard/growth/working");
   });
 
-  it("lights Rules, not Growth home, on the pages that became its tabs", () => {
-    expect(at("/dashboard/growth/rules/audiences")).toBe("/dashboard/growth/rules");
-    expect(at("/dashboard/growth/rules/audiences/abc123")).toBe("/dashboard/growth/rules");
-    expect(at("/dashboard/growth/rules/business")).toBe("/dashboard/growth/rules");
-  });
-
-  it("lights Learning on Ad creatives and Signals", () => {
-    expect(at("/dashboard/growth/learning/creatives")).toBe("/dashboard/growth/learning");
-    expect(at("/dashboard/growth/learning/signals")).toBe("/dashboard/growth/learning");
-  });
-
-  it("lights Channels & money on campaign management", () => {
-    expect(at("/dashboard/ads")).toBe("/dashboard/growth/channels");
+  it("lights Campaigns on the pages that became its tabs", () => {
+    for (const p of ["/dashboard/growth/campaigns/tracking", "/dashboard/growth/campaigns/audiences/abc123", "/dashboard/growth/campaigns/creatives"]) {
+      expect(at(p), p).toBe("/dashboard/growth/campaigns");
+    }
   });
 
   it("does not light a sibling whose name merely starts the same", () => {
     expect(at("/dashboard/growthx")).toBeUndefined();
     expect(at("/dashboard/settings")).toBeUndefined();
-  });
-});
-
-describe("the sub-tabs", () => {
-  it("put the screen first and the moved pages after it", () => {
-    expect(RULES_TABS.map((t) => t.label)).toEqual(["Guardrails", "Audiences", "Your Business"]);
-    expect(LEARNING_TABS.map((t) => t.label)).toEqual(["What's working", "Ad creatives", "Signals"]);
-  });
-
-  it("light exactly one tab on each of their pages", () => {
-    expect(activeSubHref("/dashboard/growth/rules", RULES_TABS)).toBe("/dashboard/growth/rules");
-    expect(activeSubHref("/dashboard/growth/rules/audiences/x", RULES_TABS)).toBe("/dashboard/growth/rules/audiences");
-    expect(activeSubHref("/dashboard/growth/learning/signals", LEARNING_TABS)).toBe("/dashboard/growth/learning/signals");
   });
 });
 
@@ -151,5 +142,16 @@ describe("the retired Outcomes and Optimizer routes", () => {
       expect(existsSync(path.join(g, rel, "page.tsx")), rel).toBe(true);
     }
     for (const rel of ["audiences", "business", "creatives", "signals"]) expect(existsSync(path.join(g, rel)), `growth/${rel}`).toBe(false);
+  });
+});
+
+describe("activeSubHref, before setup (GM-2)", () => {
+  const nav = growthNav("absent");
+  it("lights Get started on Growth home and the wizard", () => {
+    expect(activeSubHref("/dashboard/growth", nav)).toBe("/dashboard/growth");
+    expect(activeSubHref("/dashboard/growth/start", nav)).toBe("/dashboard/growth");
+  });
+  it("lights Campaigns on the campaigns page", () => {
+    expect(activeSubHref("/dashboard/growth/campaigns", nav)).toBe("/dashboard/growth/campaigns");
   });
 });

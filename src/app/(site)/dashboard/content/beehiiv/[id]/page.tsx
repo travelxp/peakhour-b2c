@@ -1,35 +1,34 @@
 "use client";
 
+import Link from "next/link";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useParams, useRouter } from "next/navigation";
-import { api } from "@/lib/api";
+import { useParams } from "next/navigation";
+import { toast } from "sonner";
+import { api, ApiError } from "@/lib/api";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { useLocale } from "@/hooks/use-locale";
-import {
-  SENTIMENT_CONFIG,
-  SHELF_LIFE_LABELS,
-  label,
-} from "@/lib/content-labels";
-import { Badge } from "@/components/ui/badge";
+import { SENTIMENT_CONFIG, label } from "@/lib/content-labels";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryError } from "@/components/dashboard/query-error";
+import { Tile, TileGrid } from "@/components/console/tile";
+import { EmptyState } from "@/components/console/page-states";
+import dynamic from "next/dynamic";
 import { queryViewState } from "@/lib/query-view-state";
+import { channelName } from "@/lib/channel-catalogue";
+import { countText, openRateText, percent, STAYS_USEFUL, cannotReadReason } from "@/lib/newsletter-view";
+import { useIssueResults } from "@/lib/api/newsletter-page";
+import { ReuseNext } from "./_components/reuse-next";
+
+// the writing sheet is heavy and only opens on a press: its own chunk keeps this page light
+const KindSelect = dynamic(() => import("../_components/kind-select").then((m) => m.KindSelect), { ssr: false, loading: () => <Skeleton className="h-7 w-36" /> });
+const ReadAgain = dynamic(() => import("../_components/read-again").then((m) => m.ReadAgain), { ssr: false, loading: () => <Skeleton className="h-8 w-28" /> });
+const RepurposeSheet = dynamic(() => import("@/components/repurpose/repurpose-sheet").then((m) => m.RepurposeSheet), {
+  ssr: false,
+  loading: () => <div role="status" className="fixed bottom-4 right-4 z-50 rounded-md border bg-card px-3 py-2 text-sm shadow-md">Opening the writing sheet…</div>,
+});
 
 interface FullArticle {
   _id: string;
@@ -41,6 +40,7 @@ interface FullArticle {
   webUrl?: string;
   thumbnailUrl?: string;
   readingTimeMin?: number;
+  unprocessable?: { code: string; message: string };
   tags: {
     taggedAt: string;
     confidence: number;
@@ -51,13 +51,16 @@ interface FullArticle {
     policyTags: { body: string; type?: string; impact?: string }[];
     geographies: { name: string; level?: string; role?: string }[];
     metrics: { name: string; value: string; direction?: string; timeframe?: string }[];
+    contentFormat?: string;
+    userOverriddenFormat?: boolean;
     contentType: string;
+    contentTypeRationale?: string;
     sentiment: string;
     urgency?: number;
     shelfLife: string;
     audienceRelevance: { segment: string; relevance: number; whyRelevant?: string }[];
     adPotential: {
-      score: number;
+      score?: number;
       bestAngle?: string;
       bestHook?: string;
       bestStat?: string;
@@ -75,539 +78,280 @@ interface FullArticle {
   } | null;
 }
 
-export default function ArticleDetailPage() {
+
+const list = (v: string[] | undefined): string[] => (Array.isArray(v) ? v.filter(Boolean) : []);
+
+function Card({ id, title, note, children }: { id: string; title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" aria-labelledby={id}>
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 id={id} className="font-display text-[0.9375rem] font-semibold">{title}</h2>
+        {note ? <span className="text-micro text-muted-foreground">{note}</span> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Bars({ rows }: { rows: Array<{ name: string; note?: string; value: number }> }) {
+  return (
+    <ul className="flex flex-col gap-2">
+      {rows.map((r) => (
+        <li key={r.name} className="flex flex-col gap-0.5">
+          <div className="flex items-baseline justify-between gap-3 text-sm">
+            <span className="min-w-0">{r.name}</span>
+            <span className="shrink-0 tabular-nums text-muted-foreground">{percent(r.value)}</span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${r.name} ${percent(r.value)}`}>
+            <div className="h-full rounded-full bg-primary" style={{ width: percent(r.value) }} />
+          </div>
+          {r.note ? <p className="text-micro text-muted-foreground">{r.note}</p> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const POST_WORD = { posted: "posted", scheduled: "scheduled", waiting: "waiting for your OK" } as const;
+
+export default function IssuePage() {
   const params = useParams();
-  const router = useRouter();
-  const { formatDate, formatDateTime } = useLocale();
+  const { formatDate } = useLocale();
   const id = params.id as string;
+  const [sheetOpen, setSheetOpen] = useState(false);
+  // the sheet is only built once it has been opened (its chunk loads then, with a visible "opening" note); the channels the page priced are what it ticks
+  const [sheetEver, setSheetEver] = useState(false);
+  const [sheetChannels, setSheetChannels] = useState<string[]>([]);
+  const sheetSource = useMemo(() => ({ type: "draft" as const, draftId: id }), [id]);
 
   const articleQuery = useQuery({
-    queryKey: ["content-article", id],
+    queryKey: ["newsletter-issue", id],
     queryFn: () => api.get<FullArticle>(`/v1/content/library/${id}`),
     enabled: !!id,
+    // a missing issue is an answer, not a fault to retry
+    retry: (n, err) => !(err instanceof ApiError && (err.status === 404 || err.status === 400)) && n < 2,
   });
-  const { data: article } = articleQuery;
+  const results = useIssueResults(id);
+  const article = articleQuery.data;
   const view = queryViewState(articleQuery);
 
   if (view === "loading") {
     return (
-      <PageShell width="wide">
+      <PageShell width="wide" aria-busy="true" aria-label="Opening the issue…">
         <Skeleton className="h-8 w-96" />
         <div className="grid gap-4 lg:grid-cols-3">
-          <div className="lg:col-span-2 space-y-4">
-            <Skeleton className="h-48" />
-            <Skeleton className="h-48" />
-          </div>
+          <div className="space-y-4 lg:col-span-2"><Skeleton className="h-48" /><Skeleton className="h-48" /></div>
           <Skeleton className="h-64" />
         </div>
       </PageShell>
     );
   }
-
-  if (view === "offline" || view === "error") {
+  if (view === "offline") {
     return (
-      <QueryError
-        what="this article"
-        kind={view}
-        onRetry={() => void articleQuery.refetch()}
-        className="my-16"
-      />
+      <PageShell width="wide">
+        <Link href="/dashboard/content/beehiiv" className="text-sm text-muted-foreground hover:underline">← Newsletter</Link>
+        <QueryError what="this issue" kind="offline" onRetry={() => void articleQuery.refetch()} className="my-16" />
+      </PageShell>
     );
   }
-
-  if (!article) {
+  const notFound = articleQuery.error instanceof ApiError && (articleQuery.error.status === 404 || articleQuery.error.status === 400);
+  if (view === "error" && notFound) {
     return (
-      <PageShell width="wide" className="py-16 text-center">
-        <p className="text-lg font-medium">Article not found</p>
-        <Button variant="outline" className="mt-4" onClick={() => router.back()}>
-          Go back
-        </Button>
+      <PageShell width="wide">
+        <Link href="/dashboard/content/beehiiv" className="text-sm text-muted-foreground hover:underline">← Newsletter</Link>
+        <EmptyState title="We couldn't find this issue" text="It may have been removed from Beehiiv." action={<Button asChild variant="outline"><Link href="/dashboard/content/beehiiv">Back to Newsletter</Link></Button>} />
+      </PageShell>
+    );
+  }
+  if (view === "error" || !article) {
+    return (
+      <PageShell width="wide">
+        <Link href="/dashboard/content/beehiiv" className="text-sm text-muted-foreground hover:underline">← Newsletter</Link>
+        <QueryError what="this issue" onRetry={() => void articleQuery.refetch()} className="my-16" requestId={articleQuery.error instanceof ApiError ? articleQuery.error.requestId : undefined} />
       </PageShell>
     );
   }
 
-  const t = article.tags;
+  // an issue still "ingested" has not been read: a placeholder tag row (made when Kind was chosen first) is not a reading, so no rating and no paid reuse
+  const t = article.status === "ingested" ? null : article.tags;
+  const r = results.data;
+  const rate = r ? openRateText(r.openRate) : null;
+  const ad = t?.adPotential ?? null;
+  const sectors = (t?.sectors ?? []).slice().sort((a, b) => b.weight - a.weight);
+  const audience = (t?.audienceRelevance ?? []).slice().sort((a, b) => b.relevance - a.relevance);
+  const kw = t?.keywords;
+  const meta = [
+    `Sent ${formatDate(article.publishedAt)}`,
+    article.readingTimeMin ? `${article.readingTimeMin} minute read` : null,
+    "from Beehiiv",
+    t?.seriesName ? `part of “${t.seriesName}”` : null,
+  ].filter(Boolean).join(" · ");
+  const copyLine = async () => {
+    const text = ad?.bestHook;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Copied the line.");
+    } catch {
+      toast.error("Couldn't copy it. Select the line and copy it by hand.");
+    }
+  };
 
   return (
     <TooltipProvider>
       <PageShell width="wide">
-        {/* Back + Title */}
-        <div className="space-y-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="mb-2 -ml-2"
-            onClick={() => router.push("/dashboard/content/beehiiv")}
-          >
-            &larr; Back to Beehiiv library
-          </Button>
-          <PageHeader title={article.title} description={article.subtitle} />
-          <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-            {article.publishedAt && (
-              <span>
-                {formatDate(article.publishedAt, { year: "numeric", month: "long", day: "numeric" })}
-              </span>
-            )}
-            {article.readingTimeMin && (
-              <span>{article.readingTimeMin} min read</span>
-            )}
-            <Badge variant="outline">{article.source}</Badge>
-            {article.webUrl && (
-              <a
-                href={article.webUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary hover:underline"
-              >
-                View original &rarr;
-              </a>
-            )}
-          </div>
-        </div>
+        <Link href="/dashboard/content/beehiiv" className="text-sm text-muted-foreground hover:underline">← Newsletter</Link>
+        <PageHeader
+          title={article.title}
+          description={article.subtitle}
+          actions={article.webUrl ? <Button asChild variant="outline"><a href={article.webUrl} target="_blank" rel="noopener noreferrer">Read it on the web<span className="sr-only"> (opens in a new tab)</span></a></Button> : undefined}
+        />
+        <p className="-mt-2 text-sm text-muted-foreground">{meta}</p>
 
-        {!t ? (
-          <Card>
-            <CardContent className="py-12 text-center">
-              <p className="text-muted-foreground">
-                This article hasn&apos;t been AI-tagged yet. It will be
-                processed automatically overnight.
-              </p>
-            </CardContent>
-          </Card>
+        {article.unprocessable ? (
+          <EmptyState
+            title="This issue can't be read"
+            text={`${cannotReadReason(article.unprocessable.code, article.unprocessable.message).replace(/^Can't be read: /, "")} You can still open it on the web.`}
+          />
+        ) : !t ? (
+          <EmptyState title="Peakhour has not read this issue yet" text="It is read overnight, or you can read it now." action={<ReadAgain draftId={article._id} title={article.title} label="Read it now" variant="default" />} />
+        ) : null}
+
+        {/* how it did */}
+        {results.isError ? (
+          <QueryError what="how this issue did" onRetry={() => void results.refetch()} />
         ) : (
-          <div className="grid gap-6 md:grid-cols-3">
-            {/* Left column — 12-dimension breakdown */}
-            <div className="md:col-span-2 space-y-4">
-              {/* Sectors */}
-              <DimensionCard title="Sectors" description="Industry sectors covered">
-                <div className="flex flex-wrap gap-2">
-                  {t.sectors.map((s) => (
-                    <Tooltip key={s.name}>
-                      <TooltipTrigger asChild>
-                        <Badge variant="secondary" className="text-sm">
-                          {label(undefined,s.name)}
-                          <span className="ml-1.5 text-muted-foreground">
-                            {Math.round(s.weight * 100)}%
-                          </span>
-                        </Badge>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        Weight: {(s.weight * 100).toFixed(0)}% relevance
-                      </TooltipContent>
-                    </Tooltip>
-                  ))}
-                  {t.subSectors?.length > 0 && (
-                    <div className="w-full mt-1">
-                      <span className="text-xs text-muted-foreground">
-                        Sub-sectors:{" "}
-                        {t.subSectors.join(", ")}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </DimensionCard>
-
-              {/* Audience Relevance */}
-              <DimensionCard
-                title="Audience Relevance"
-                description="How relevant this article is to each audience segment"
-              >
-                <div className="space-y-3">
-                  {t.audienceRelevance
-                    .sort((a, b) => b.relevance - a.relevance)
-                    .map((ar) => (
-                      <div key={ar.segment} className="space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-medium">
-                            {label(undefined,ar.segment)}
-                          </span>
-                          <span className="text-xs text-muted-foreground">
-                            {Math.round(ar.relevance * 100)}%
-                          </span>
-                        </div>
-                        <Progress
-                          value={ar.relevance * 100}
-                          aria-label="Relevance"
-                          className="h-2"
-                        />
-                        {ar.whyRelevant && (
-                          <p className="text-xs text-muted-foreground">
-                            {ar.whyRelevant}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                </div>
-              </DimensionCard>
-
-              {/* Companies */}
-              {t.companies && t.companies.length > 0 && (
-                <DimensionCard
-                  title="Companies Mentioned"
-                  description="Organizations referenced in this article"
-                >
-                  <div className="space-y-2">
-                    {t.companies.map((co, i) => (
-                      <div
-                        key={`${co.name}-${i}`}
-                        className="flex items-center gap-2"
-                      >
-                        <span className="text-sm font-medium">{co.name}</span>
-                        <Badge variant="outline" className="text-xs">
-                          {co.role}
-                        </Badge>
-                        {co.sentiment && (
-                          <SentimentDot value={co.sentiment} />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </DimensionCard>
-              )}
-
-              {/* People */}
-              {t.people && t.people.length > 0 && (
-                <DimensionCard title="People" description="Individuals mentioned">
-                  <div className="flex flex-wrap gap-2">
-                    {t.people.map((p, i) => (
-                      <Tooltip key={`${p.name}-${i}`}>
-                        <TooltipTrigger asChild>
-                          <Badge variant="secondary" className="text-xs">
-                            {p.name}
-                          </Badge>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {[p.title, p.company, p.role]
-                            .filter(Boolean)
-                            .join(" · ") || p.name}
-                        </TooltipContent>
-                      </Tooltip>
-                    ))}
-                  </div>
-                </DimensionCard>
-              )}
-
-              {/* Geographies */}
-              {t.geographies && t.geographies.length > 0 && (
-                <DimensionCard title="Geographies" description="Locations mentioned">
-                  <div className="flex flex-wrap gap-2">
-                    {t.geographies.map((g, i) => (
-                      <Badge key={`${g.name}-${i}`} variant="outline" className="text-xs">
-                        {g.name}
-                        {g.level && (
-                          <span className="ml-1 text-muted-foreground">
-                            ({g.level})
-                          </span>
-                        )}
-                      </Badge>
-                    ))}
-                  </div>
-                </DimensionCard>
-              )}
-
-              {/* Metrics */}
-              {t.metrics && t.metrics.length > 0 && (
-                <DimensionCard
-                  title="Key Metrics"
-                  description="Data points and statistics"
-                >
-                  <div className="space-y-2">
-                    {t.metrics.map((m, i) => (
-                      <div
-                        key={`${m.name}-${i}`}
-                        className="flex items-center justify-between text-sm"
-                      >
-                        <span>{m.name}</span>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-medium">
-                            {m.value}
-                          </span>
-                          {m.direction && m.direction !== "unknown" && (
-                            <span
-                              className={
-                                m.direction === "up"
-                                  ? "text-success-on-tint"
-                                  : m.direction === "down"
-                                    ? "text-destructive-on-tint"
-                                    : "text-muted-foreground"
-                              }
-                            >
-                              {m.direction === "up"
-                                ? "↑"
-                                : m.direction === "down"
-                                  ? "↓"
-                                  : "→"}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </DimensionCard>
-              )}
-
-              {/* Policy Tags */}
-              {t.policyTags && t.policyTags.length > 0 && (
-                <DimensionCard
-                  title="Policy & Regulation"
-                  description="Policy references"
-                >
-                  <div className="space-y-2">
-                    {t.policyTags.map((p, i) => (
-                      <div key={i} className="text-sm">
-                        <span className="font-medium">{p.body}</span>
-                        {p.impact && (
-                          <span className="text-muted-foreground ml-2">
-                            — {p.impact}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </DimensionCard>
-              )}
-
-              {/* Keywords */}
-              {t.keywords && (
-                <DimensionCard title="Keywords" description="SEO and content keywords">
-                  <div className="space-y-2">
-                    {t.keywords.primary && t.keywords.primary.length > 0 && (
-                      <div>
-                        <span className="text-xs font-medium text-muted-foreground">
-                          Primary:
-                        </span>
-                        <div className="flex flex-wrap gap-1 mt-1">
-                          {t.keywords.primary.map((kw) => (
-                            <Badge key={kw} className="text-xs">
-                              {kw}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {t.keywords.secondary && t.keywords.secondary.length > 0 && (
-                      <div>
-                        <span className="text-xs font-medium text-muted-foreground">
-                          Secondary:
-                        </span>
-                        <div className="flex flex-wrap gap-1 mt-1">
-                          {t.keywords.secondary.map((kw) => (
-                            <Badge key={kw} variant="secondary" className="text-xs">
-                              {kw}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {t.keywords.longTail && t.keywords.longTail.length > 0 && (
-                      <div>
-                        <span className="text-xs font-medium text-muted-foreground">
-                          Long-tail:
-                        </span>
-                        <div className="flex flex-wrap gap-1 mt-1">
-                          {t.keywords.longTail.map((kw) => (
-                            <Badge key={kw} variant="outline" className="text-xs">
-                              {kw}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </DimensionCard>
-              )}
-            </div>
-
-            {/* Right column — Ad Potential + Meta */}
-            <div className="space-y-4">
-              {/* Ad Potential Card */}
-              <Card className="border-2 border-primary/20">
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-lg">Ad Potential</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {/* Score */}
-                  <div className="text-center">
-                    <div className="text-4xl font-bold">
-                      {t.adPotential?.score ?? "—"}
-                      <span className="text-lg text-muted-foreground font-normal">
-                        /10
-                      </span>
-                    </div>
-                    <Progress
-                      value={(t.adPotential?.score ?? 0) * 10}
-                      aria-label="Ad potential"
-                      className="h-2 mt-2"
-                    />
-                  </div>
-
-                  <Separator />
-
-                  {/* Best angle */}
-                  {t.adPotential?.bestAngle && (
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground uppercase">
-                        Best Angle
-                      </p>
-                      <p className="text-sm font-medium mt-0.5">
-                        {label(undefined,t.adPotential.bestAngle)}
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Best hook */}
-                  {t.adPotential?.bestHook && (
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground uppercase">
-                        Best Hook
-                      </p>
-                      <p className="text-sm mt-0.5 italic">
-                        &ldquo;{t.adPotential.bestHook}&rdquo;
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Best stat */}
-                  {t.adPotential?.bestStat && (
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground uppercase">
-                        Key Stat
-                      </p>
-                      <p className="text-sm font-mono mt-0.5">
-                        {t.adPotential.bestStat}
-                      </p>
-                    </div>
-                  )}
-
-                  <Separator />
-
-                  {/* Why good/bad */}
-                  {t.adPotential?.whyGoodAd && (
-                    <div>
-                      <p className="text-xs font-medium text-success-on-tint uppercase">
-                        Why it works
-                      </p>
-                      <p className="text-sm mt-0.5">
-                        {t.adPotential.whyGoodAd}
-                      </p>
-                    </div>
-                  )}
-                  {t.adPotential?.whyBadAd && (
-                    <div>
-                      <p className="text-xs font-medium text-destructive-on-tint uppercase">
-                        Potential weakness
-                      </p>
-                      <p className="text-sm mt-0.5">
-                        {t.adPotential.whyBadAd}
-                      </p>
-                    </div>
-                  )}
-
-                  <Button className="w-full" disabled>
-                    Generate Ad Creative (Sprint 2)
-                  </Button>
-                </CardContent>
-              </Card>
-
-              {/* Meta info */}
-              <Card>
-                <CardContent className="p-4 space-y-3">
-                  <MetaRow label="Content Type" value={label(undefined,t.contentType)} />
-                  <MetaRow
-                    label="Sentiment"
-                    value={
-                      <SentimentBadgeInline value={t.sentiment} />
-                    }
-                  />
-                  <MetaRow label="Shelf Life" value={label(SHELF_LIFE_LABELS, t.shelfLife)} />
-                  {t.urgency != null && (
-                    <MetaRow label="Urgency" value={`${t.urgency}/10`} />
-                  )}
-                  <MetaRow
-                    label="AI Confidence"
-                    value={`${Math.round(t.confidence * 100)}%`}
-                  />
-                  <MetaRow
-                    label="Tagged At"
-                    value={formatDateTime(t.taggedAt)}
-                  />
-                  {t.seriesName && (
-                    <MetaRow label="Series" value={t.seriesName} />
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-          </div>
+          <TileGrid>
+            {results.isPending ? <Tile label="Opened" value="…" /> : rate !== null && r ? (
+              <Tile label="Opened" value={rate} source={r.opened !== null && r.readers !== null ? `${countText(r.opened)} of ${countText(r.readers)} readers` : undefined} />
+            ) : (
+              <Tile label="Opened" na="Not available yet: Beehiiv has not counted this issue" />
+            )}
+            <Tile label="Site visits" na={r?.notAvailable.visits ?? "…"} />
+            <Tile label="Leads" na={r?.notAvailable.leads ?? "…"} />
+            <Tile label="Already reused" {...(r && r.reused.length > 0 ? { value: `${r.reused.length} ${r.reused.length === 1 ? "post" : "posts"}`, source: r.reused.slice(0, 3).map((p) => `${channelName(p.channel)}${p.at ? `, ${formatDate(p.at)}` : ""} (${POST_WORD[p.state]})`).join(" · ") } : r ? { na: "Not reused yet" } : { value: "…" })} />
+          </TileGrid>
         )}
+
+        {t ? (
+          <>
+            <ReuseNext
+              draftId={article._id}
+              reused={r?.reused ?? []}
+              reuseState={results.isError ? "error" : results.isPending ? "loading" : "ready"}
+              onRetryReuse={() => void results.refetch()}
+              onWrite={(channels) => { setSheetChannels(channels); setSheetEver(true); setSheetOpen(true); }}
+            />
+
+            <div className="grid gap-3.5 md:grid-cols-2">
+              {audience.length > 0 ? (
+                <Card id="nl-for" title="Who it is for">
+                  <Bars rows={audience.slice(0, 4).map((a) => ({ name: label(undefined, a.segment), note: a.whyRelevant, value: a.relevance }))} />
+                </Card>
+              ) : null}
+              {sectors.length > 0 ? (
+                <Card id="nl-covers" title="What it covers" note="Topics">
+                  <Bars rows={sectors.slice(0, 5).map((s) => ({ name: label(undefined, s.name), value: s.weight }))} />
+                  {t.subSectors.length > 0 || list(kw?.primary).length > 0 ? (
+                    <p className="text-micro text-muted-foreground">Also: {[...t.subSectors, ...list(kw?.primary)].slice(0, 6).join(", ")}</p>
+                  ) : null}
+                </Card>
+              ) : null}
+            </div>
+
+            {t.metrics.length > 0 ? (
+              <Card id="nl-facts" title="Facts and numbers you can quote">
+                <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {t.metrics.map((m, i) => (
+                    <div key={`${m.name}-${i}`} className="text-sm">
+                      <dt className="text-muted-foreground">{m.name}{m.timeframe ? `, ${m.timeframe}` : ""}</dt>
+                      <dd className="font-semibold">{m.direction === "down" ? "▼ " : m.direction === "up" ? "▲ " : ""}{m.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </Card>
+            ) : null}
+
+            <details className="rounded-lg border bg-card px-4 py-3">
+              <summary className="cursor-pointer font-display text-[0.9375rem] font-semibold">Names, places, rules and search words in this issue</summary>
+              <div className="mt-3 grid gap-4 text-sm sm:grid-cols-2">
+                {t.people.length > 0 ? <Group title="People" items={t.people.map((p) => [p.name, [p.title, p.company].filter(Boolean).join(", ")])} /> : null}
+                {t.companies.length > 0 ? <Group title="Companies" items={t.companies.map((c) => [c.name, [c.role, c.sentiment].filter(Boolean).join(" · ")])} /> : null}
+                {t.geographies.length > 0 ? <Group title="Places" items={t.geographies.map((g) => [g.name, g.level ?? ""])} /> : null}
+                {t.policyTags.length > 0 ? <Group title="Rules and officials" items={t.policyTags.map((p) => [p.body, p.impact ?? ""])} /> : null}
+                {list(kw?.primary).length > 0 ? <Group title="Main search words" items={list(kw?.primary).map((k) => [k, ""])} /> : null}
+                {list(kw?.secondary).length > 0 ? <Group title="Other search words" items={list(kw?.secondary).map((k) => [k, ""])} /> : null}
+                {list(kw?.longTail).length > 0 ? <Group title="Longer searches" items={list(kw?.longTail).map((k) => [k, ""])} /> : null}
+              </div>
+              <p className="mt-3 text-micro text-muted-foreground">A part with nothing in it is left out.</p>
+            </details>
+
+            <Card id="nl-ad" title="As an ad" note="Peakhour's guess, not a result from real ads">
+              {typeof ad?.score === "number" ? (
+                <>
+                  <p className="font-display text-2xl font-semibold">{ad.score} of 10</p>
+                  <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                    {ad.bestHook ? <div><dt className="text-muted-foreground">Best opening line</dt><dd>“{ad.bestHook}”</dd></div> : null}
+                    {ad.bestAngle ? <div><dt className="text-muted-foreground">Best way to tell it</dt><dd>{ad.bestAngle}</dd></div> : null}
+                    {ad.bestStat ? <div><dt className="text-muted-foreground">Number to show</dt><dd>{ad.bestStat}</dd></div> : null}
+                    {ad.whyGoodAd ? <div><dt className="text-muted-foreground">Why it works</dt><dd>{ad.whyGoodAd}</dd></div> : null}
+                    {ad.whyBadAd ? <div><dt className="text-muted-foreground">Watch out for</dt><dd>{ad.whyBadAd}</dd></div> : null}
+                  </dl>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button asChild><Link href="/dashboard/studio/new">Make an ad in Studio</Link></Button>
+                    {ad.bestHook ? <Button variant="outline" onClick={() => void copyLine()}>Copy the line</Button> : null}
+                    <span className="text-micro text-muted-foreground">Opening Studio is free. It shows the price before it makes anything.</span>
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">Not available: Peakhour gave this issue no ad rating{article.unprocessable ? `, because ${cannotReadReason(article.unprocessable.code, article.unprocessable.message).replace(/^Can't be read: /, "").replace(/\.$/, "").toLowerCase()}` : ""}.</p>
+              )}
+            </Card>
+
+            <Card id="nl-read" title="How Peakhour read it">
+              <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                <div className="flex flex-col gap-1">
+                  <dt className="text-muted-foreground">Kind</dt>
+                  <dd><KindSelect draftId={article._id} title={article.title} current={t.contentFormat as never} pinned={t.userOverriddenFormat} /></dd>
+                </div>
+                <Fact label="About" value={t.contentType ? label(undefined, t.contentType) : "—"} />
+                <Fact label="Tone" value={SENTIMENT_CONFIG[t.sentiment]?.label ?? label(undefined, t.sentiment)} />
+                <Fact label="Stays useful" value={STAYS_USEFUL[t.shelfLife] ?? label(undefined, t.shelfLife)} />
+                {typeof t.urgency === "number" ? <Fact label="How urgent" value={`${t.urgency} of 10`} /> : null}
+                {typeof t.confidence === "number" ? <Fact label="How sure Peakhour is" value={percent(t.confidence)} /> : null}
+                <Fact label="Read on" value={formatDate(t.taggedAt, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} />
+              </dl>
+              <div className="flex flex-wrap items-center gap-2">
+                <ReadAgain draftId={article._id} title={article.title} variant="outline" />
+                <span className="text-micro text-muted-foreground">Reading it again keeps your choice of Kind.</span>
+              </div>
+            </Card>
+          </>
+        ) : null}
       </PageShell>
+      {sheetEver ? <RepurposeSheet open={sheetOpen} onOpenChange={setSheetOpen} source={sheetSource} initialChannels={sheetChannels} /> : null}
     </TooltipProvider>
   );
 }
 
-// ── Sub-Components ───────────────────────────────────────────────
-
-function DimensionCard({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
+function Fact({ label: l, value }: { label: string; value: string }) {
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">{title}</CardTitle>
-        {description && (
-          <CardDescription className="text-xs">{description}</CardDescription>
-        )}
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
-  );
-}
-
-function MetaRow({
-  label: l,
-  value,
-}: {
-  label: string;
-  value: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center justify-between text-sm">
-      <span className="text-muted-foreground">{l}</span>
-      <span className="font-medium">{value}</span>
+    <div className="flex flex-col gap-1">
+      <dt className="text-muted-foreground">{l}</dt>
+      <dd className="font-medium">{value}</dd>
     </div>
   );
 }
 
-function SentimentDot({ value }: { value: string }) {
-  const colors: Record<string, string> = {
-    positive: "bg-success",
-    negative: "bg-destructive",
-    neutral: "bg-muted-foreground",
-  };
+function Group({ title, items }: { title: string; items: Array<[string, string]> }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          className={`inline-block h-2 w-2 rounded-full ${colors[value] || "bg-muted-foreground"}`}
-        />
-      </TooltipTrigger>
-      <TooltipContent>{value}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-function SentimentBadgeInline({ value }: { value?: string }) {
-  if (!value) return <span>—</span>;
-  const config = SENTIMENT_CONFIG[value];
-  if (!config) return <span>{value}</span>;
-  return (
-    <Badge className={`text-xs ${config.bg} ${config.color} border-0`}>
-      {config.label}
-    </Badge>
+    <div>
+      <h3 className="mb-1 font-medium">{title}</h3>
+      <ul className="space-y-0.5">
+        {items.map(([name, extra], i) => (
+          <li key={`${name}-${i}`}>{name}{extra ? <span className="text-muted-foreground"> · {extra}</span> : null}</li>
+        ))}
+      </ul>
+    </div>
   );
 }

@@ -24,6 +24,7 @@ import type { DriveFile } from "@/lib/drive/files";
 import { assetOf } from "@/lib/drive/asset-of";
 import { probeDimensions, probeDuration, probeVideo } from "@/lib/drive/probe-file";
 import { uploadErrorMessage, uploadToDrive, UploadAborted, UploadFailed, type UploadedFile, type UploadOptions } from "@/lib/drive/upload-engine";
+import { OpenUploadsNotice, atLimit, useOpenUploads } from "@/components/drive/open-uploads-notice";
 import { acceptOf, aloneProblem, judgeFile, kindOfMime, roomLeft, takesLine, useMediaRule, verdictText, type FileFacts, type MediaDestination, type MediaRule } from "@/lib/media-rules";
 
 export type UploadSeam = Pick<UploadOptions, "deps"> & {
@@ -40,6 +41,11 @@ export async function measureFile(file: File, seam?: UploadSeam): Promise<FileFa
   if (file.type.startsWith("video/") && !seam?.deps?.probe && !seam?.duration) {
     const v = await probeVideo(file).catch(() => ({}) as Awaited<ReturnType<typeof probeVideo>>);
     return { ...facts, ...v };
+  }
+  if (file.type === "application/pdf") {
+    const pages = await (seam?.deps?.probe ?? probeDimensions)(file).catch(() => ({}) as { pageCount?: number });
+    if (pages.pageCount !== undefined) facts.pageCount = pages.pageCount;
+    return facts;
   }
   if (file.type.startsWith("image/") || file.type.startsWith("video/")) {
     const dims = await (seam?.deps?.probe ?? probeDimensions)(file).catch(() => ({}) as { width?: number; height?: number });
@@ -199,6 +205,7 @@ export function driveFileOf(u: UploadedWithFacts): DriveFile {
     ...(u.facts.width ? { width: u.facts.width } : {}),
     ...(u.facts.height ? { height: u.facts.height } : {}),
     ...(u.facts.durationSeconds !== undefined ? { durationSeconds: u.facts.durationSeconds } : {}),
+    ...(u.facts.pageCount !== undefined ? { pageCount: u.facts.pageCount } : {}),
     source: "uploaded",
     createdAt: new Date().toISOString(),
   };
@@ -228,6 +235,7 @@ export function UploadTab({
   seam?: UploadSeam;
 }) {
   const [rows, setRows] = useState<UploadRowState[]>([]);
+  const { data: open, refresh: refreshOpen } = useOpenUploads();
   const next = useRef(0);
   const controller = useRef(new AbortController());
   /** One controller per tile, so Cancel on a tile ends that file and nothing else. */
@@ -270,9 +278,11 @@ export function UploadTab({
         },
       );
       reserved.current = Math.max(0, reserved.current - reserve);
+      // What is running changed: the count shown (and whether another file may start) is read again.
+      refreshOpen();
       if (done.length > 0 && !controller.current.signal.aborted) onDoneRef.current(done);
     },
-    [rule, single, alongside, attached, visibility, requirePublicUrl, seam, patch],
+    [rule, single, alongside, attached, visibility, requirePublicUrl, seam, patch, refreshOpen],
   );
 
   // Sent to the primitive as a plain rejection so a file the type or size refuses still gets a tile that says why.
@@ -296,21 +306,25 @@ export function UploadTab({
   const accept = useMemo(() => acceptOf(rule), [rule]);
   const line = takesLine(rule);
   const full = room <= 0;
+  // Told before a file is chosen, not after the api has turned it away: at the most uploads running at once, nothing more can start.
+  const capped = atLimit(open);
+  const blocked = full || capped;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4" data-testid="upload-tab">
-      <FileUpload accept={accept} multiple={room > 1} disabled={full} onFileValidate={validate} onFileReject={reject} onAccept={(files) => void start(files)} className="w-full">
+      <OpenUploadsNotice data={open} onChanged={refreshOpen} />
+      <FileUpload accept={accept} multiple={room > 1} disabled={blocked} onFileValidate={validate} onFileReject={reject} onAccept={(files) => void start(files)} className="w-full">
         <FileUploadDropzone
           className={cn(
             "flex flex-col items-center justify-center gap-0 rounded-lg border-2 border-dashed bg-muted/30 px-6 py-12 text-center transition-colors motion-reduce:transition-none",
             "data-[dragging]:border-primary data-[dragging]:bg-primary/5",
-            full && "opacity-60",
+            blocked && "opacity-60",
           )}
         >
           <Upload className="size-6 text-muted-foreground" aria-hidden />
-          <p className="mt-3 text-sm font-medium">{full ? `${single || rule.maxCount === 1 ? "One file is" : `${rule.maxCount} files are`} already chosen for ${single ? "this" : rule.label}.` : "Drop files here, or choose them."}</p>
+          <p className="mt-3 text-sm font-medium">{full ? `${single || rule.maxCount === 1 ? "One file is" : `${rule.maxCount} files are`} already chosen for ${single ? "this" : rule.label}.` : capped ? "Uploading is paused until some uploads finish." : "Drop files here, or choose them."}</p>
           {line && <p className="mt-1 text-xs text-muted-foreground">{line}</p>}
           <p className="mt-1 text-xs text-muted-foreground">Large files are sent in pieces, and carry on if your connection drops.</p>
-          {!full && (
+          {!blocked && (
             <FileUploadTrigger render={<Button type="button" variant="outline" size="sm" className="mt-4 gap-1.5" />}>
               <Upload className="size-3.5" aria-hidden /> Choose {room > 1 ? "files" : "a file"}
             </FileUploadTrigger>
@@ -460,7 +474,7 @@ export function LinkTab({
     try {
       const saved = await save({ from: "draft_asset", url });
       const m = await readFile(saved.mediaId);
-      const facts: FileFacts = { mimeType: m.mimeType, sizeBytes: m.sizeBytes, ...(m.width ? { width: m.width } : {}), ...(m.height ? { height: m.height } : {}), ...(m.durationSeconds !== undefined ? { durationSeconds: m.durationSeconds } : {}) };
+      const facts: FileFacts = { mimeType: m.mimeType, sizeBytes: m.sizeBytes, ...(m.width ? { width: m.width } : {}), ...(m.height ? { height: m.height } : {}), ...(m.durationSeconds !== undefined ? { durationSeconds: m.durationSeconds } : {}), ...(m.pageCount !== undefined ? { pageCount: m.pageCount } : {}) };
       const v = judgeFile(rule, facts);
       if (v.state === "refused" || v.state === "fixable") {
         setProblem(`It is saved in Drive, but it was not added. ${verdictText(v)}`);
@@ -487,6 +501,7 @@ export function LinkTab({
         ...(m.width ? { width: m.width } : {}),
         ...(m.height ? { height: m.height } : {}),
         ...(m.durationSeconds !== undefined ? { durationSeconds: m.durationSeconds } : {}),
+        ...(m.pageCount !== undefined ? { pageCount: m.pageCount } : {}),
         source: "uploaded",
         createdAt: new Date().toISOString(),
       });

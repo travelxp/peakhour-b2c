@@ -1,33 +1,41 @@
 /**
- * Auth-cookie name namespacing; mirrors peakhour-api `jwt.ts` cookieNs().
+ * Auth-cookie name namespacing; mirrors peakhour-api `auth/site.ts` + `jwt.ts` (siteNamespace / nsCookie).
  *
- * dev and prod both store b2c session cookies on the shared `.peakhour.ai` parent domain, so without a
- * namespace they share one cookie slot and a browser signed in to both bounces between them.
+ * Every preview site stores b2c session cookies on the shared `.peakhour.ai` parent domain, so without a namespace they
+ * share one cookie slot and a browser signed in to two sites bounces between them.
  *
- * The rule, the same in peakhour-api, peakhour-cms and peakhour-b2c (they must agree, or one app writes a
- * cookie the others never read): every preview deployment (dev master, and the staging and feature-N branch
- * stacks) runs with VERCEL_ENV="preview" and gets a `dev_` prefix; production and local runs keep the bare
- * names. The preview stacks share the `dev_` slot with each other, as they shared the bare one before.
- * VERCEL_ENV is set by Vercel on every deployment, so there is no setting to forget.
+ * The rule, the same in peakhour-api, peakhour-cms and peakhour-b2c (they must agree, or one app writes a cookie the
+ * others never read): production and local runs (VERCEL_ENV !== "preview") keep the bare names. On preview the prefix is
+ * `feature-<n>_` when the site host is `feature-<n>.peakhour.ai`, and `dev_` for every other preview site (dev master,
+ * staging). The api resolves the same name from the request's allowlisted Origin, or from its own feature-<n> branch
+ * when no site is sent. VERCEL_ENV is set by Vercel on every deployment, so there is no setting to forget.
  *
- * Pure (process.env + string ops), so it is safe to import into the Edge middleware; Vercel exposes
- * VERCEL_ENV there too.
+ * Pure (process.env + string ops, the host passed in), so it is safe to import into the Edge middleware. The host is an
+ * argument, never module state: the middleware passes the request host, client code passes `window.location.hostname`.
+ *
+ * Every b2c call to the api is made by the browser (credentials included), so the api sees this site's own Origin and
+ * picks the same names; there is no server-to-server cookie forwarding to keep in step.
  */
-function cookieNs(): string {
-  return process.env.VERCEL_ENV === "preview" ? "dev" : "";
+const FEATURE_HOST = /^feature-(\d+)\.peakhour\.ai$/;
+
+/** The namespace for a site host: "" (production/local), "dev", or "feature-<n>". */
+export function cookieNamespace(host: string | null | undefined): string {
+  if (process.env.VERCEL_ENV !== "preview") return "";
+  const m = FEATURE_HOST.exec((host ?? "").trim().toLowerCase().split(":")[0] ?? "");
+  return m ? `feature-${m[1]}` : "dev";
 }
 
-function nsCookie(base: string): string {
-  const ns = cookieNs();
+function nsCookie(host: string | null | undefined, base: string): string {
+  const ns = cookieNamespace(host);
   return ns ? `${ns}_${base}` : base;
 }
 
-/** Resolved b2c access-token cookie name (ns-aware). */
-export function b2cAccessCookieName(): string {
-  return nsCookie("access_token");
+/** Resolved b2c access-token cookie name for the site `host` (ns-aware). */
+export function b2cAccessCookieName(host: string | null | undefined): string {
+  return nsCookie(host, "access_token");
 }
 
-/** Resolved b2c refresh-token cookie name (ns-aware). */
-export function b2cRefreshCookieName(): string {
-  return nsCookie("refresh_token");
+/** Resolved b2c refresh-token cookie name for the site `host` (ns-aware). */
+export function b2cRefreshCookieName(host: string | null | undefined): string {
+  return nsCookie(host, "refresh_token");
 }

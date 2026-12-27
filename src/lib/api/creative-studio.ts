@@ -11,33 +11,42 @@ import type { PostFormat, StudioSettings } from "@/lib/api/creative";
 
 export type CreativeStatus = "brief" | "making_previews" | "previews_ready" | "previews_failed" | "has_final" | "archived";
 
-export type PreviewState =
-  | "rendering"
-  | "ready"
-  | "dropped"
-  | "failed"
-  | "skipped"
-  | "shortlisted"
-  | "finalizing"
-  | "final_ready"
-  | "final_blocked"
-  | "final_failed";
+/** Every state a preview can be in, in one list (a test pins which of them the creative page numbers, so a new state fails it until it is placed). */
+export const PREVIEW_STATES = ["rendering", "ready", "dropped", "failed", "skipped", "shortlisted", "finalizing", "final_ready", "final_blocked", "final_failed"] as const;
+export type PreviewState = (typeof PREVIEW_STATES)[number];
 
 export type FinalState = "queued" | "making" | "checking" | "ready" | "blocked" | "failed";
 export type LapseReason = "text" | "colour" | "product" | "restored";
 
+/** How many previews one press makes: the Make page offers 2, 4 or 6 (the api takes 2 to 6). */
+export type PreviewCount = 2 | 3 | 4 | 5 | 6;
+export const PREVIEW_COUNTS: readonly PreviewCount[] = [2, 4, 6];
+
 /** The plan as the api keeps it. Photos pair to products by position. */
 export interface StudioBrief {
+  /** The Growth campaign plan it was made for (the api's `briefView`): the creative page's way back. Absent: not made for a plan. */
+  planId?: string;
   ideaId?: string;
   ideaKind?: string;
   productIds: string[];
   line: string;
+  /** What the picture should show (the setting around a product, or the whole picture when there is none). Absent when not set. */
+  scene?: string;
   language: string;
   format: PostFormat;
   noAiPeople: boolean;
   photoMediaIds: string[];
   count: number;
+  /** Words only: the channel the words are written for. Absent: no platform chosen (the writer's default, Facebook and Instagram). */
+  platform?: string;
+  /** Picture only: where it will be used (Make, start from scratch). Absent: not said. */
+  use?: BriefUse;
+  /** Picture with no product only: a Drive photo it takes its look from. Absent: none. */
+  referenceMediaId?: string;
 }
+
+/** "Just save to Drive", "A new post", "An ad". */
+export type BriefUse = "drive" | "post" | "ad";
 
 export interface BriefWarning {
   code: "NO_PHOTO" | "SMALL_PHOTO";
@@ -49,16 +58,28 @@ export interface BriefBody {
   kind?: "image" | "words";
   ideaId?: string;
   ideaKind?: string;
+  /** The Growth campaign plan this was made for (`?plan=`). Create only: a patch never sends it. */
+  planId?: string;
+  /** 0 to 3 products. The plan must still say something: a scene or a product (picture), a line or a product (words). */
   productIds: string[];
   line: string;
+  /** Picture only. Left off when empty on create; `""` on a patch clears it. */
+  scene?: string;
   language: string;
   format: PostFormat;
   noAiPeople?: boolean;
   photoMediaIds?: string[];
-  count?: 3 | 4;
+  count?: PreviewCount;
+  /** Words only. Left off when none is chosen. */
+  platform?: string;
+  /** Picture only. */
+  use?: BriefUse;
+  /** Picture with no product only. */
+  referenceMediaId?: string;
 }
 
-export type BriefPatch = Partial<Omit<BriefBody, "kind">>;
+/** `platform: null` puts the choice back to none chosen; `use: null` and `referenceMediaId: null` take theirs away. */
+export type BriefPatch = Partial<Omit<BriefBody, "kind" | "planId" | "platform" | "use" | "referenceMediaId">> & { platform?: string | null; use?: BriefUse | null; referenceMediaId?: string | null };
 
 export interface CreatedBrief {
   creativeId: string;
@@ -87,6 +108,13 @@ export interface HeadlineBackdrop {
   hardToRead: boolean;
 }
 
+/** One reason a preview looks the way it does: what Studio was told, and where that came from. */
+export interface WhyLine {
+  title: string;
+  because: string;
+  source: "brief" | "setting" | "brand_kit";
+}
+
 /** One preview as the polling read sends it. A `dropped` one never comes back as a tile. */
 export interface PreviewView {
   id: string;
@@ -105,13 +133,35 @@ export interface PreviewView {
   layoutVersion: number;
   liked: boolean;
   lapsedBecause: LapseReason | null;
+  /** Why Studio made it this way. Empty for a preview made before the api kept it; absent from an api that predates it. */
+  why?: WhyLine[];
   wordingOptions: string[];
   chosenOption: number;
   canUndo: boolean;
   /** Where the product sits in the picture, as fractions (0..1) of its width and height; null for a picture drawn before the crop was kept. */
   productCrop: { x: number; y: number; w: number; h: number } | null;
   headlineBackdrop: HeadlineBackdrop | null;
+  /** Words only: the option card (headline, main text, description, button, hashtags without the #). Null on a picture. */
+  words?: WordsCard | null;
+  /** Words only: where the card went once it was used (null while nowhere). Absent from an api that predates it. */
+  sent?: WordsSent | null;
   note?: string;
+}
+
+/** Where a words-only option went: the channels it was posted on, the channels it is scheduled on, and whether it was sent to Growth as an ad. */
+export interface WordsSent {
+  posted: string[];
+  scheduled: string[];
+  inAd: boolean;
+}
+
+/** One words-only option card, as the api sends it. */
+export interface WordsCard {
+  headline: string;
+  primaryText: string;
+  description: string | null;
+  cta: string | null;
+  hashtags: string[];
 }
 
 export interface FinalRow {
@@ -148,6 +198,8 @@ export interface CreativeView {
   kind: "image" | "words";
   status: CreativeStatus;
   brief: StudioBrief;
+  /** The reference photo a saved plan takes its look from: its name and a small picture, or `gone` when the file has left the Drive. Absent when the plan has none (or an api that predates it). */
+  reference?: { mediaId: string; name: string | null; thumbUrl: string | null; gone: boolean };
   /** The language(s) the wording is written in. */
   languages: string[];
   /** The colours the colour tweak accepts, by key. Absent only from an api that predates it: the page then falls back to the brand kit's. */
@@ -251,6 +303,33 @@ export interface ShortlistItem {
   lapsed: boolean;
   /** Waiting longer than three days: earns the reminder line. */
   waitingLong: boolean;
+  /** Why Studio made it this way. Empty for a preview made before the api kept it. */
+  why?: WhyLine[];
+  /** Words only has no final to make: its cards are not offered to Make final. Absent from an api that predates it (a picture). */
+  kind?: "image" | "words";
+  /** Words only: where the option went once it was used (null while nowhere). */
+  sent?: WordsSent | null;
+  /** The post this preview is for; null = for none yet ("Not for a post yet"). Absent from an api that predates it. */
+  post?: ShortlistPost | null;
+  /** Where the merchant said the picture will be used (Make, start from scratch). */
+  use?: BriefUse | null;
+  /** "Preview 2 of 4": its place among the previews of its plan that made a picture, and how many there are. Absent from an api that predates it. */
+  position?: number | null;
+  total?: number | null;
+  /** The shape the plan asked for. */
+  format?: PostFormat;
+  /** The line under the name (the preview's own offer line), or null. */
+  note?: string | null;
+}
+
+export interface ShortlistPost {
+  title: string;
+  /** Channel keys of the Content Plan idea (empty when no idea holds the post). */
+  channels: string[];
+  /** The idea's day (ISO), or null. */
+  day: string | null;
+  /** A Content Plan idea holds the post. */
+  planned: boolean;
 }
 
 export interface ShortlistResponse {
@@ -340,7 +419,20 @@ export interface AdHandoff {
   /** One ad row per ad platform: an Instagram size and a LinkedIn size are two ads. */
   adCreatives: Array<{ platform: string; adCreativeId: string }>;
   note: string;
+  /** Words only: the parts of the words the platform's limits made shorter. Empty or absent when they fit as written. */
+  shortened?: WordsPart[];
+  /** Words ad hand-offs, built by the app from one answer per platform it asked: what each platform's limits shortened. */
+  shortenedFor?: ShortenedFor[];
 }
+
+/** The parts of the words that one ad platform's limits made shorter. */
+export interface ShortenedFor {
+  platform: string;
+  parts: WordsPart[];
+}
+
+/** A part of a words option, as the api names it. */
+export type WordsPart = "headline" | "primaryText" | "description" | "cta" | "hashtags";
 
 export interface SettingsPatch {
   noAiPeople?: boolean;
@@ -373,16 +465,35 @@ export interface BatchView {
   products: number;
   done: number;
   failedProducts: number;
+  /** Absent from an api that predates it. */
+  createdAt?: string;
+  /** The products that did not work, each with the plan that can be tried again. Absent from an api that predates it. */
+  failed?: Array<{ creativeId: string; productTitle: string | null; canRetry: boolean; count?: number }>;
+  /** Previews put aside with "Not for me" (their ids), so the page can offer to put them back after a reload. */
+  skipped?: Array<{ id: string; creativeId: string }>;
   creatives: string[];
   previews: BatchPreview[];
 }
 
-export type BatchOp = "approve" | "reject" | "clear";
+/** One line of "Earlier batches". */
+export interface BatchListItem {
+  id: string;
+  status: BatchView["status"];
+  products: number;
+  createdAt: string;
+  /** How many of its posts are still in Studio (absent from an api that predates it). */
+  creatives?: number;
+}
+
+/** "restore" takes a "Not for me" back (the preview comes back unhearted). */
+export type BatchOp = "approve" | "reject" | "clear" | "restore";
 
 export interface BatchActionResult {
   updated: number;
   skipped: number;
-  shortlistCount: number;
+  /** The ids this press did not change, so Try again repeats only those. Absent from an api that predates it. */
+  unchanged?: string[];
+  shortlistCount?: number;
 }
 
 /** One line of a creative's look history (S17). Versions are per preview: `version` counts that preview's looks. */
@@ -438,7 +549,7 @@ export const studioApi = {
 
   /**
    * The first press makes the brief's count of previews (3 or 4, sent as `count`); once previews exist one press asks for ONE more and sends
-   * no count (the api refuses a count under 3).
+   * no count (the api refuses a count under 3). For "one more" the count is 1 or 2 ("Make 2 more like this").
    */
   makePreviews: (id: string, count: number | undefined, receipts: PressReceipts) =>
     api.post<PressStarted>(`/v1/creative/${id}/previews`, count === undefined ? undefined : { count }, pressHeaders(receipts)),
@@ -492,10 +603,19 @@ export const studioApi = {
   handoffOrganic: (creativeId: string, versionIds: string[]) =>
     api.post<OrganicHandoff>(`/v1/creative/${creativeId}/handoff`, { target: "organic", versionIds }),
   handoffAd: (creativeId: string, versionIds: string[]) => api.post<AdHandoff>(`/v1/creative/${creativeId}/handoff`, { target: "ad", versionIds }),
+  /** Words only: ONE shortlisted option goes on (free, repeatable). The caption carries the hashtags; there is no picture. An ad names the channel it will run on. */
+  handoffWordsOrganic: (creativeId: string, previewId: string) =>
+    api.post<OrganicHandoff>(`/v1/creative/${creativeId}/handoff`, { target: "organic", previewIds: [previewId] }),
+  handoffWordsAd: (creativeId: string, previewId: string, channel: string) =>
+    api.post<AdHandoff>(`/v1/creative/${creativeId}/handoff`, { target: "ad", previewIds: [previewId], channel }),
 
   /** After the person pressed Post it or Schedule it on the scheduler: records the sizes as scheduled or published. */
   confirmHandoff: (creativeId: string, versionIds: string[], state: "scheduled" | "published") =>
     api.post<{ versions: Array<{ id: string; state: string }> }>(`/v1/creative/${creativeId}/handoff/confirm`, { versionIds, state }),
+
+  /** Words only: after the scheduler took the option, records it as scheduled or posted on these channels (free). */
+  confirmWordsHandoff: (creativeId: string, previewId: string, channels: string[], state: "scheduled" | "published") =>
+    api.post<{ previews: Array<{ id: string; state: string; channels: string[] }> }>(`/v1/creative/${creativeId}/handoff/confirm`, { previewIds: [previewId], channels, state }),
 
   /** "Looks different? Tell us": free, counted for the team. */
   reportMismatch: (finalId: string, text: string | undefined) => api.post<{ ok: true }>(`/v1/creative/finals/${finalId}/report-mismatch`, text ? { text } : {}),
@@ -529,6 +649,9 @@ export const studioApi = {
   approvalLinks: (creativeId: string) => api.get<{ links: ApprovalLink[] }>(`/v1/creative/${creativeId}/approval-links`),
   revokeApprovalLink: (creativeId: string, linkId: string) =>
     api.delete<{ ok: true }>(`/v1/creative/${creativeId}/approval-links/${linkId}`),
+
+  /** How many products the store has (Make's first step). Free. */
+  storeProducts: () => api.get<{ count: number }>("/v1/creative/studio/store-products"),
 
   /** The business's product photos with the product each belongs to. Pages by `next`. */
   productImages: (q: { productId?: string; after?: string; limit?: number } = {}) => {

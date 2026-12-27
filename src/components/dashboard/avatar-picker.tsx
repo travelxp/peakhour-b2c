@@ -97,7 +97,7 @@ export function AvatarPicker() {
           <div>
             <CardTitle>Your avatar</CardTitle>
             <CardDescription>
-              Shown beside your name in the sidebar and anywhere your teammates see you.
+              Shown beside your name in the sidebar and anywhere your teammates see you. Saved when you pick.
             </CardDescription>
           </div>
         </div>

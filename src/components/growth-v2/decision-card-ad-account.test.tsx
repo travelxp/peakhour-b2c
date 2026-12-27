@@ -62,10 +62,10 @@ afterEach(() => {
   onAction.mockReset();
 });
 
-const button = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
-const click = async (label: string) => {
+const button = (label: string | RegExp) => [...document.body.querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent?.trim() ?? ""))) as HTMLButtonElement | undefined;
+const click = async (label: string | RegExp) => {
   const b = button(label);
-  expect(b, `a button "${label}"`).toBeDefined();
+  expect(b, `a button "${String(label)}"`).toBeDefined();
   await act(async () => {
     b!.click();
   });
@@ -83,9 +83,9 @@ describe("the ad account on a launch card", () => {
     expect(section()).toContain("Runs in India Store (act_…111) · Your default ad account");
   });
 
-  it("shows the currency warning as a line and does not block Approve", async () => {
-    render(launch({ required: false, accountId: "act_222", label: "UK Store (act_…222)", currencyWarning: "This ad account bills in USD; your plan's budget is in INR" }));
-    expect(section()).toContain("This ad account bills in USD; your plan's budget is in INR");
+  it("shows the currency note as a neutral line and does not block Approve", async () => {
+    render(launch({ required: false, accountId: "act_222", label: "UK Store (act_…222)", currencyNote: "Billed in USD; your plan's budget is in INR" }));
+    expect(section()).toContain("Billed in USD; your plan's budget is in INR");
     expect(button("Approve")!.disabled).toBe(false);
   });
 
@@ -114,7 +114,7 @@ describe("the ad account on a launch card", () => {
     });
     expect(button("Approve")!.disabled).toBe(false);
     await click("Approve");
-    await click("Confirm and approve");
+    await click(/^Yes, /);
     expect(onAction).toHaveBeenCalledWith("approve", "act_222");
   });
 
@@ -158,7 +158,7 @@ describe("the ad account on a launch card", () => {
   it("a launch with an account already chosen approves with no pick", async () => {
     render(launch({ required: false, accountId: "act_111", label: "India Store (act_…111)" }));
     await click("Approve");
-    await click("Confirm and approve");
+    await click(/^Yes, /);
     expect(onAction).toHaveBeenCalledWith("approve", undefined);
   });
 });

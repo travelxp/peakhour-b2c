@@ -10,6 +10,7 @@
  */
 
 import { unstable_cache as cache } from "next/cache";
+import { fmtNum } from "@/lib/number-format";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
@@ -63,7 +64,7 @@ export function formatPackPrice(p: PeakPack): string {
   const n = Number(p.amount);
   const num = Number.isNaN(n)
     ? p.amount
-    : n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    : fmtNum(n, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   return `${p.displayPrefix ?? ""}${num}`;
 }
 
@@ -74,6 +75,6 @@ export function formatPackPrice(p: PeakPack): string {
  * falls back to the currency code, never a bare number.
  */
 export function formatPackUnitPrice(p: Pick<PeakPack, "currency" | "displayPrefix">, unit: number): string {
-  const num = unit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const num = fmtNum(unit, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return p.displayPrefix ? `${p.displayPrefix}${num}` : `${p.currency} ${num}`;
 }

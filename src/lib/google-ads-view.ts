@@ -41,6 +41,9 @@ export const GOOGLE_LAUNCH_NOTE =
  */
 export const GOOGLE_MERCHANT_FACING_CODES: ReadonlySet<string> = new Set([
   "NO_BUSINESS",
+  // A pause that crossed a turn-on: the api's own words say who paused it and whether it is live (2026-12-23 round 16).
+  "PAUSED_MEANWHILE",
+  "PAUSED_MEANWHILE_REPAUSE_FAILED",
   // The api's own sentences (review round 1): a copy or end-date refusal, a
   //  row that could not be written, an account on hold.
   "VALIDATION_ERROR",

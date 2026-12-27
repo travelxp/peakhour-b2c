@@ -1,6 +1,8 @@
-import type { PlacementRow, VersionRow } from "@/lib/api/creative-studio";
+import type { PlacementRow, ShortenedFor, VersionRow } from "@/lib/api/creative-studio";
 import { PLATFORM_LIMITS } from "@/components/composer/types";
-import { flattenMetaIntegration } from "@/lib/integrations-meta";
+import { postableChannels, type MetaPublishAnswer } from "@/lib/channel-connection";
+import type { ContentHubIntegration } from "@/lib/nav-queries";
+import { STUDIO_COPY } from "@/lib/studio-copy";
 
 /**
  * Pure helpers for platform versions (UX spec S12) and the post step (S13). No React, no fetching: tested directly. Merchant words come from
@@ -43,7 +45,11 @@ type RawIntegration = { provider: string; connected?: boolean; account?: { extra
  * The connected channels from the raw integrations list. The api keeps ONE `facebook` row for Meta; Facebook Pages and Instagram are the
  * virtual rows the app expands it into (as the Content hub and Integrations do), so the list is flattened before it is read.
  */
-export const studioConnectedChannels = (raw: ReadonlyArray<RawIntegration>): string[] => connectedChannelKeys(flattenMetaIntegration([...raw]));
+export const studioConnectedChannels = (raw: ReadonlyArray<RawIntegration>, metaPublish?: MetaPublishAnswer): string[] => {
+  // The one shared answer (`lib/channel-connection.ts`): the same channels Connected accounts and Create call connected, minus any the api says cannot post.
+  const postable = new Set<string>(postableChannels({ integrations: [...raw] as ContentHubIntegration[], ...(metaPublish ? { metaPublish } : {}) }));
+  return STUDIO_CHANNELS.filter((c) => postable.has(c.key)).map((c) => c.key);
+};
 
 export interface ReadyVersion {
   id: string;
@@ -52,6 +58,10 @@ export interface ReadyVersion {
   label: string;
   width: number;
   height: number;
+  /** The shape the api says this size is. */
+  format: PlacementRow["format"];
+  /** Already scheduled or posted from Studio. */
+  sent?: true;
 }
 
 /** The ticked sizes that are made now, with what the post step shows of each (channel, name, pixels), from the free draw's answer and the rows. */
@@ -62,7 +72,7 @@ export function readyVersions(rows: SizeRowModel[], ticked: ReadonlySet<string>,
     if (!ticked.has(r.placement.key)) continue;
     const v = fresh.get(r.placement.key) ?? r.version;
     if (v && (v.state === "ready" || v.state === "scheduled" || v.state === "published")) {
-      out.push({ id: v.id, key: v.key, channel: r.placement.channel, label: r.placement.label, width: v.width, height: v.height });
+      out.push({ id: v.id, key: v.key, channel: r.placement.channel, label: r.placement.label, width: v.width, height: v.height, format: r.placement.format, ...(v.state === "ready" ? {} : { sent: true as const }) });
     }
   }
   return out;
@@ -76,6 +86,9 @@ const AD_PLATFORM_LABELS: Record<string, string> = {
   x: "X",
   tiktok: "TikTok",
 };
+/** The Ad Engine platform a Studio channel runs as (the api's own map): Facebook and Instagram are one, Threads has none. */
+const AD_PLATFORM_OF: Record<string, string> = { facebook: "meta", instagram: "meta", linkedin: "linkedin", google_ads: "google_ads", x: "x", tiktok: "tiktok" };
+export const adPlatformOf = (channel: string): string | undefined => AD_PLATFORM_OF[channel];
 export const adPlatformLabel = (platform: string): string => AD_PLATFORM_LABELS[platform] ?? platform;
 
 export type SizeState = "ready" | "needs_extend" | "extending" | "extend_failed" | "no_spec";
@@ -203,4 +216,37 @@ export async function makeSizes(a: {
     }
   }
   return { rendered, ready, extendStarted, requote: false, ...(extendError !== undefined ? { extendError } : {}) };
+}
+
+/**
+ * What an ad hand-off of words says when the platform's limits made some part shorter than it was written (never silent): one sentence per platform, naming the
+ * parts in plain words. Nothing for a platform the words fitted, and a part this app has no plain word for is left out rather than shown as the api's key.
+ */
+export function shortenedLines(shortened: ReadonlyArray<ShortenedFor>): string[] {
+  const names = STUDIO_COPY.post.shortenedParts;
+  return shortened.flatMap((s) => {
+    const parts = s.parts.map((p) => names[p]).filter((n): n is string => !!n);
+    if (s.parts.length === 0) return [];
+    return [parts.length > 0 ? STUDIO_COPY.post.adShortened(STUDIO_COPY.post.partsList(...parts), adPlatformLabel(s.platform)) : STUDIO_COPY.post.adShortenedSome(adPlatformLabel(s.platform))];
+  });
+}
+
+/**
+ * Content › Create with a finished picture attached (Make's "A new post"). Create holds ONE picture, so the first chosen size that has a public link goes, with its channel and that channel's caption.
+ * TikTok has its own step in Create that takes a video, so it is never the channel that opens. Only a feed size goes: Create writes a feed post, and a 9:16 Story or Reel picture in one is refused. A size already sent, or in `mayBeSent`, never goes: it would post twice.
+ * ★The caption travels in the address, and an Indic letter is 9 characters there: one too long for a request is left out and `textLeftOut` says so, never a page that fails to open. Null while no size can go.
+ */
+export const CREATE_TEXT_MAX = 8_000;
+export function createDraftLink(versions: Array<Pick<ReadyVersion, "id" | "channel" | "label" | "format" | "sent">>, media: Array<{ versionId: string; url: string }>, captions: Record<string, string>, label: string, mayBeSent?: ReadonlySet<string>): { href: string; size: string; textLeftOut?: true } | null {
+  for (const v of versions) {
+    if (v.channel === "tiktok" || v.format !== "feed" || v.sent || mayBeSent?.has(v.id)) continue;
+    const url = media.find((m) => m.versionId === v.id)?.url;
+    if (!url || !/^https:\/\//i.test(url)) continue;
+    const q = new URLSearchParams({ photo: url, channel: v.channel, label });
+    const text = (captions[v.channel] ?? "").trim();
+    const fits = new URLSearchParams({ text }).toString().length <= CREATE_TEXT_MAX;
+    if (text && fits) q.set("text", text);
+    return { href: `/dashboard/content/create?${q.toString()}`, size: `${channelLabel(v.channel)} ${v.label}`, ...(fits ? {} : { textLeftOut: true as const }) };
+  }
+  return null;
 }

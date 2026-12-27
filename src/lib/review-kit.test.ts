@@ -47,13 +47,13 @@ describe("the kit's words", () => {
 describe("the draft button", () => {
   it("shows the price before it is pressed, and is off with no price row", () => {
     const row = (creditMultiplier: number, free = false) => [{ useCase: "presence_review_reply", creditMultiplier, free }];
-    expect(draftButton(actionCost(row(4), "presenceReviewReply"))).toEqual({ text: "Draft a reply · 4 Peaks", available: true });
-    expect(draftButton(actionCost(row(0, true), "presenceReviewReply"))).toEqual({ text: "Draft a reply · Free", available: true });
+    expect(draftButton(actionCost(row(4), "presenceReviewReply"))).toEqual({ text: "Draft reply · 4 Peaks", available: true });
+    expect(draftButton(actionCost(row(0, true), "presenceReviewReply"))).toEqual({ text: "Draft reply · Free", available: true });
     expect(draftButton(actionCost(row(4), "presenceReviewReply"), true).text).toBe("Draft again · 4 Peaks");
   });
   it("with no price known the button is off and quotes nothing: loading, failed and a missing row are not Free", () => {
     for (const cost of [actionCost(undefined, "presenceReviewReply"), actionCost(undefined, "presenceReviewReply", true), actionCost([], "presenceReviewReply")]) {
-      expect(draftButton(cost)).toEqual({ text: "Draft a reply", available: false });
+      expect(draftButton(cost)).toEqual({ text: "Draft reply", available: false });
       expect(draftButton(cost, true)).toEqual({ text: "Draft again", available: false });
     }
   });

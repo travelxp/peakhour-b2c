@@ -9,6 +9,8 @@ import {
   useRef,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { switchedToastMessage } from "@/lib/connect-target";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type AuthUser,
@@ -31,8 +33,14 @@ import {
   meShouldRetry,
   primeMe,
   removeScopedQueries,
+  applyForeignScopeChange,
+  broadcastScopeChange,
+  listenScopeChange,
 } from "@/lib/auth-session";
 import { Button } from "@/components/ui/button";
+import { DEFAULT_NUMBER_LOCALE, setNumberLocale } from "@/lib/number-format";
+import { numberLocaleForCountry } from "@/lib/locale";
+import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "@/lib/plan-stash";
 
 // Start /me as soon as this chunk is evaluated -- before React hydrates and
 // before the QueryClient exists. fetchMe() hands the in-flight request to the
@@ -52,6 +60,11 @@ interface AuthState {
   isAuthenticated: boolean;
 }
 
+/** `announce`: toast "Now working in ..." once the switch is confirmed. Opt-in: silent switches (claim, arrival, inbox) stay silent. */
+export interface SwitchOptions {
+  announce?: boolean;
+}
+
 interface AuthContextValue extends AuthState {
   /** The last /me attempt failed for a reason that is NOT "signed out" (5xx,
    *  timeout, offline). The last known identity, if any, is kept. */
@@ -60,14 +73,14 @@ interface AuthContextValue extends AuthState {
   retry: () => void;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
-  switchOrg: (orgId: string) => Promise<void>;
-  switchBusiness: (businessId: string) => Promise<void>;
+  switchOrg: (orgId: string, opts?: SwitchOptions) => Promise<void>;
+  switchBusiness: (businessId: string, opts?: SwitchOptions) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** Routes that cannot render without an identity: a blocked /me must not look like a logout there. */
-const GATED_PREFIXES = ["/dashboard", "/cms", "/onboarding"];
+const GATED_PREFIXES = ["/dashboard", "/onboarding"];
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -101,12 +114,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [data, me.isPending]
   );
   const isUnreachable = me.isError;
+  // ★Set DURING render, before any child formats a number (an effect would run after the first paint of every figure). See lib/number-format.ts.
+  // person's format, else the business country's locale; a KNOWN country with no listed locale is en-US (the currency never overrides a known country); no country at all: the currency decides (INR gives en-IN)
+  setNumberLocale(
+    data?.user?.preferences?.numberFormat || numberLocaleForCountry(data?.business?.country) || (data?.business?.country ? DEFAULT_NUMBER_LOCALE : undefined),
+    data?.business?.currency,
+  );
+
+  // No session (signed out, expired, a 401, a failed refresh that left nothing): no unsaved plan edit may stay for the next person in this tab.
+  const noSession = me.isSuccess && me.data === null; // an answer of "signed out", never a failed or pending load (an outage must not wipe the edits)
+  useEffect(() => {
+    if (noSession) clearAllPlanStashes();
+  }, [noSession]);
 
   const { refetch } = me;
   const refreshUser = useCallback(async () => {
     // Errors land in the query state (isUnreachable), never thrown to callers.
     await refetch();
   }, [refetch]);
+  const autoResolveAttempted = useRef(false); // declared before the effects that reset it (react-hooks/immutability)
+  // Another tab switched org/business: drop what this tab cached under the old scope and re-read /me (no re-broadcast: no echo).
+  useEffect(
+    () =>
+      listenScopeChange(() => {
+        void applyForeignScopeChange(queryClient, refetch, () => {
+          autoResolveAttempted.current = false;
+        });
+      }),
+    [queryClient, refetch],
+  );
   const retry = useCallback(() => {
     void refetch();
   }, [refetch]);
@@ -133,7 +169,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // server. switchOrg resets the latch so a freshly-switched org
   // gets a clean attempt; a logout/login cycle remounts the provider,
   // resetting the ref naturally.
-  const autoResolveAttempted = useRef(false);
   useEffect(() => {
     if (autoResolveAttempted.current) return;
     if (state.isLoading || !state.isAuthenticated) return;
@@ -146,6 +181,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await cancelScopedQueries(queryClient);
         if (cancelled) return;
         await apiSwitchBusiness(state.businesses[0]._id);
+        broadcastScopeChange(); // another tab holding the old (no-business) scope must follow
         if (cancelled) return;
         removeScopedQueries(queryClient);
         await refreshUser();
@@ -166,16 +202,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   const logout = useCallback(async () => {
+    beginScopeChange(); // plan pages still open neither send nor stash from here on
     try {
       await apiLogout();
     } catch {
       // Best-effort — clear local state regardless
     }
+    broadcastScopeChange(); // the other tabs are signed out too (the cookie is shared)
     // Drop the scoped caches and answer "signed out" in the me query itself --
     // clear() would also drop the me query its observer is still holding.
     await queryClient.cancelQueries({ queryKey: ME_KEY });
     removeScopedQueries(queryClient);
+    clearAllPlanStashes(); // unsaved plan edits belong to the person who signed out
     queryClient.setQueryData(ME_KEY, null);
+    clearAllPlanStashes(); // and again once the signed-out answer is in (the pages' own cleanups have run)
     // Reset the auto-resolve latch so the next login (which may share
     // this provider instance if the layout doesn't unmount) gets a
     // clean attempt. router.push("/auth") doesn't guarantee remount.
@@ -191,31 +231,75 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // in-flight fetch from the OLD scope can't land post-clear and
   // re-populate the cache; then clear() drops everything; then refresh
   // pulls the new auth state which the next render's queries pick up.
+  // CX-1: say where the user now is, from the /me the switch just refetched.
+  // Only on an opted-in switch (`announce`), only when the cached /me really
+  // is the workspace that was asked for (a failed refetch leaves the OLD one
+  // cached, and that must never be named), and for an org switch only once
+  // the business is known: pinned, or the org's only business; an org with
+  // several unpinned businesses names the organization alone.
+  const announceWorkspace = useCallback(
+    (want: { orgId?: string; businessId?: string }) => {
+      const fresh = queryClient.getQueryData<{
+        org?: AuthOrg | null;
+        business?: AuthBusiness | null;
+        businesses?: BusinessSummary[];
+      }>(ME_KEY);
+      if (!fresh) return;
+      if (want.orgId && fresh.org?._id !== want.orgId) return;
+      if (want.businessId && fresh.business?._id !== want.businessId) return;
+      const only = fresh.businesses?.length === 1 ? fresh.businesses[0] : null;
+      const name = fresh.business?.name ?? (want.orgId ? only?.name : null);
+      if (want.businessId && !name) return;
+      toast.success(switchedToastMessage(name, fresh.org?.name));
+    },
+    [queryClient]
+  );
+
   const switchOrg = useCallback(
-    async (orgId: string) => {
-      await cancelScopedQueries(queryClient);
-      await apiSwitchOrg(orgId);
+    async (orgId: string, opts?: SwitchOptions) => {
+      const token = beginScopeChange(); // before anything else: an open plan page must not send or stash from here on
+      try {
+        await cancelScopedQueries(queryClient);
+        await apiSwitchOrg(orgId);
+        broadcastScopeChange(); // right after the server switched: other tabs must not keep acting on the old scope while this one refetches
+      } catch (e) {
+        abortScopeChange(token); // nothing changed: the person is still where they were
+        throw e;
+      }
       removeScopedQueries(queryClient);
+      clearAllPlanStashes(); // and the workspace they were made in
       // Reset the auto-resolve latch — the new org may be a single-
       // business org that needs its own pinning round-trip.
       autoResolveAttempted.current = false;
       await refreshUser();
+      clearAllPlanStashes(); // again, after the page that was open has unmounted
+      if (opts?.announce) announceWorkspace({ orgId });
     },
-    [refreshUser, queryClient]
+    [refreshUser, queryClient, announceWorkspace]
   );
 
   const switchBusiness = useCallback(
-    async (businessId: string) => {
-      await cancelScopedQueries(queryClient);
-      await apiSwitchBusiness(businessId);
+    async (businessId: string, opts?: SwitchOptions) => {
+      const token = beginScopeChange();
+      try {
+        await cancelScopedQueries(queryClient);
+        await apiSwitchBusiness(businessId);
+        broadcastScopeChange();
+      } catch (e) {
+        abortScopeChange(token);
+        throw e;
+      }
       removeScopedQueries(queryClient);
+      clearAllPlanStashes();
       // Symmetric with switchOrg: if the backend later invalidates
       // this pin and refreshUser returns business=null while the lone
       // business remains, auto-resolve should be free to recover.
       autoResolveAttempted.current = false;
       await refreshUser();
+      clearAllPlanStashes();
+      if (opts?.announce) announceWorkspace({ businessId });
     },
-    [refreshUser, queryClient]
+    [refreshUser, queryClient, announceWorkspace]
   );
 
   const blocked =
@@ -265,6 +349,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ) : null}
     </AuthContext.Provider>
   );
+}
+
+/** `useAuth` for a component that also renders without an AuthProvider (a null answer, not a throw). */
+export function useOptionalAuth(): AuthContextValue | null {
+  return useContext(AuthContext);
 }
 
 export function useAuth() {

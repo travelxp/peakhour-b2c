@@ -232,6 +232,10 @@ export interface IdeaDetail {
   priority?: number;
   targetDate?: string;
   scheduledAt?: string;
+  /** Where the idea came from (api GET /ideas/:id): the plan origin, its one-line reason, and the holiday it is for. */
+  origin?: string;
+  reasonLine?: string;
+  forEvent?: { key: string; date?: string };
   tags?: string[];
   notes?: string;
   brief?: {
@@ -268,7 +272,7 @@ export interface IdeaDetail {
   content?: {
     html: string; subject: string; previewText?: string;
     wordCount: number; version: number; lastEditedAt?: string;
-    dataCitations?: { claim: string; source?: string; sourceUrl?: string; confidence: "verified" | "inferred" | "ai_estimated" }[];
+    dataCitations?: { claim: string; source?: string; sourceUrl?: string; confidence: "verified" | "inferred" | "ai_estimated"; confirmedById?: string; confirmedByName?: string }[];
     // PR 11 — per-format extras + image placeholders.
     metaDescription?: string;
     slug?: string;
@@ -290,7 +294,7 @@ export interface IdeaDetail {
   updatedAt?: string;
 }
 
-export type Panel = "overview" | "brief" | "write" | "review" | "publish" | "versions";
+export type { Panel } from "../_lib/idea-view";
 
 export const ACTION_LABELS: Record<string, string> = {
   "submit-review": "Submitted for review",

@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
-import { act } from "react";
+import { act, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FIXTURE_RULES } from "@/lib/growth-v2-fixtures";
 import type { DraftOffer, FirstRunDraftResponse } from "@/lib/api/growth-v2";
@@ -73,6 +73,18 @@ async function flush() {
       await new Promise((r) => setTimeout(r, 0));
     });
 }
+/** The Goals page puts "Add a goal" in its header; this stands in for it, since the form it opens is what these tests are about. */
+function Harness() {
+  const [adding, setAdding] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setAdding(true)}>
+        Add goal
+      </button>
+      <GoalsBody rules={FIXTURE_RULES} preview={false} adding={adding} onAddClose={() => setAdding(false)} />
+    </>
+  );
+}
 async function mount() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   host = document.createElement("div");
@@ -81,7 +93,7 @@ async function mount() {
   await act(async () => {
     root.render(
       <QueryClientProvider client={qc}>
-        <GoalsBody rules={FIXTURE_RULES} preview={false} />
+        <Harness />
       </QueryClientProvider>,
     );
   });
@@ -248,6 +260,20 @@ describe("a goal comes back: it fills the form and is never sent on its own", ()
     expect(path).toBe("/v1/growth/v2/rules");
     expect((body as { mandate: { add: Record<string, unknown> } }).mandate.add).toMatchObject({ lineId: "hotels", share: 0.25, target: { kind: "cost_per_outcome", value: 1500 }, targetSource: "merchant" });
     expect(text()).toContain("WhatsApp");
+  });
+  it("GM-3: an owner saves the same add at once: 'Save change', then 'Saved', and nothing about WhatsApp", async () => {
+    h.role = "owner";
+    h.patch.mockResolvedValue({ ...FIXTURE_RULES, mandateApplied: { via: "in_app" } });
+    h.post.mockImplementation(async (path: string) => (path === "/v1/growth/v2/onboarding/draft" ? DRAFT : PARSED));
+    await mount();
+    await openAdd();
+    await type(SENTENCE);
+    await click(FILL);
+    expect(text()).not.toContain("Send for confirmation");
+    await click("Save change");
+    expect(h.patch).toHaveBeenCalledTimes(1);
+    expect(text()).toContain("Saved. Your plan now says this.");
+    expect(text()).not.toContain("WhatsApp");
   });
   it("a draft with dates carries them into the add", async () => {
     h.post.mockImplementation(async (path: string) =>

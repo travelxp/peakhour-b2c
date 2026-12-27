@@ -1,4 +1,5 @@
 import type { UserPreferences } from "./auth";
+import { numberLocale } from "./number-format";
 
 // ── Map user dateFormat tokens to Intl options + locale hints ────
 
@@ -21,13 +22,42 @@ const DATE_FORMAT_LOCALE: Record<DateFormatToken, string> = {
 
 // ── Resolve effective settings ──────────────────────────────────
 
+/**
+ * ★THE ZONE OF A DATE WITH NO BUSINESS ZONE IS THE TEAM'S OWN, NEVER THE BROWSER'S (owner 2026-12-23). A screen for Peakhour's staff (the CMS) has no business, and the team keeps India time: it reads IST only.
+ * A dashboard screen never reaches this: with no business open `useLocale` shows the "Zone not set" mark instead of formatting.
+ */
+export const STAFF_TIME_ZONE = "Asia/Kolkata";
+
+/**
+ * ★THESE FORMATTERS ARE `useLocale`'S, NOT A SCREEN'S. Called directly with `null` they answer in IST (`STAFF_TIME_ZONE`), and called with the person's own preferences they answer in whatever old personal zone is saved there:
+ * either one shows the WRONG TIME for every business that is not in India (owner 2026-12-23). A dashboard screen or component reads dates through `useLocale().formatDate / formatDateTime / formatRelativeTime`, which format in the BUSINESS's zone
+ * and answer "Zone not set" when there is none. Only `useLocale` imports this file; `lib/locale-callers.test.ts` fails the build for any other import under the dashboard or `components`. The IST default exists for the CMS,
+ * which has no business and no zone provider, and nothing else.
+ */
 function getSettings(prefs: UserPreferences | null | undefined) {
   return {
     dateFormat: prefs?.dateFormat as DateFormatToken | undefined,
-    timezone: prefs?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timezone: prefs?.timezone || STAFF_TIME_ZONE,
     currency: prefs?.currency || undefined,
     numberLocale: prefs?.numberFormat || undefined, // undefined = browser default
   };
+}
+
+/** The locale a person's date settings ask for: their date format's own, else their number format, else the browser's (undefined). */
+export function localeOf(prefs: UserPreferences | null | undefined): string | undefined {
+  const s = getSettings(prefs);
+  return s.dateFormat ? DATE_FORMAT_LOCALE[s.dateFormat] : s.numberLocale;
+}
+
+/**
+ * The preferences the formatters read, with the time zone the BUSINESS's (nobody has a personal zone: Settings > General sets the one). Whatever zone sits in the person's
+ * own preferences (an old save) is ignored; with no business zone the staff zone (IST) applies, never the browser's.
+ */
+export function withBusinessZone(prefs: UserPreferences | null | undefined, zone: string | null | undefined): UserPreferences | null {
+  if (!prefs && !zone) return null;
+  const rest = { ...(prefs ?? {}) } as UserPreferences;
+  delete (rest as { timezone?: string }).timezone;
+  return zone ? ({ ...rest, timezone: zone } as UserPreferences) : rest;
 }
 
 // ── Public API ──────────────────────────────────────────────────
@@ -105,16 +135,31 @@ export function formatDateTime(
   return new Intl.DateTimeFormat(locale, opts).format(d);
 }
 
-/** Format currency amount (user pref → org currency → USD fallback) */
+/**
+ * The number locale a business's own market reads when the person chose none (A1-20). Only markets with one obvious English locale:
+ * a guess for any other country would print separators the merchant did not choose, so an unlisted country gets en-US (never the browser's).
+ */
+const COUNTRY_NUMBER_LOCALE: Record<string, string> = { IN: "en-IN", GB: "en-GB", US: "en-US", CA: "en-CA", AU: "en-AU", NZ: "en-NZ", IE: "en-IE", SG: "en-SG", ZA: "en-ZA" };
+
+export function numberLocaleForCountry(country: string | null | undefined): string | undefined {
+  return country ? COUNTRY_NUMBER_LOCALE[country.toUpperCase()] : undefined;
+}
+
+/**
+ * Format currency amount (person's choice, else the business currency). ★No "USD" guess (owner 2026-12-22, A1-14): when no currency
+ * is known the amount is a plain number with no symbol, never another market's money.
+ */
 export function formatCurrency(
   amount: number,
   prefs: UserPreferences | null | undefined,
-  orgCurrency?: string | null,
+  businessCurrency?: string | null,
+  defaultLocale?: string,
 ): string {
   const s = getSettings(prefs);
-  const currency = s.currency || orgCurrency || "USD";
+  const currency = s.currency || businessCurrency;
+  if (!currency) return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? numberLocale(), { maximumFractionDigits: 2 }).format(amount);
 
-  return new Intl.NumberFormat(s.numberLocale, {
+  return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? numberLocale(currency), {
     style: "currency",
     currency,
     minimumFractionDigits: 0,
@@ -127,9 +172,10 @@ export function formatNumber(
   value: number,
   prefs: UserPreferences | null | undefined,
   options?: Intl.NumberFormatOptions,
+  defaultLocale?: string,
 ): string {
   const s = getSettings(prefs);
-  return new Intl.NumberFormat(s.numberLocale, options).format(value);
+  return new Intl.NumberFormat(s.numberLocale ?? defaultLocale ?? numberLocale(), options).format(value);
 }
 
 /** Format relative time (e.g. "2 hours ago", "in 3 days") */

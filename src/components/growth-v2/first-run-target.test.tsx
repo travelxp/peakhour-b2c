@@ -32,12 +32,15 @@ vi.mock("@/lib/api/growth-v2", async (orig) => ({
     const d = body.customersVisitInPerson ? draft([VISITS, LEADS]) : draft([LEADS]);
     return { data: h.override ? h.override(d) : d, isError: false, isPlaceholderData: false };
   },
-  useConfirmPlan: () => ({ isSuccess: false, isError: false, isPending: false, reset: vi.fn(), mutate: vi.fn() }),
+  useStartPlan: () => ({ isSuccess: false, isError: false, isPending: false, reset: vi.fn(), mutate: vi.fn() }),
   usePatchRules: () => ({ isPending: false, isError: false, mutate: vi.fn() }),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz-1" }, org: { _id: "org-1" }, orgs: [{ _id: "org-1", role: "owner" }] }) }));
 vi.mock("@/lib/api/growth-v2-signal", () => ({ useSignalReadiness: () => ({ data: undefined }) }));
 vi.mock("./signal-step", () => ({ SignalStep: () => null }));
 vi.mock("./share-results-opt-in", () => ({ ShareResultsOptIn: () => null }));
+vi.mock("./meta-quick-start", () => ({ MetaQuickStart: () => null }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
 const { FirstRunScreen } = await import("./first-run-screen");
@@ -136,6 +139,6 @@ describe("first run: where the starting numbers came from (PL-7)", () => {
     await mount();
     const plan = document.getElementById("first-run-plan")!.textContent!;
     expect(plan).toContain("Starting from the Local playbook.");
-    expect(plan).toContain("Your own data takes over from about week 4.");
+    expect(plan).toContain("Your own results take over from about week 4.");
   });
 });

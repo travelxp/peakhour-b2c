@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import type { GoogleCampaignTargeting } from "@/lib/api/google-ads";
 import {
@@ -9,7 +8,6 @@ import {
   googleKeywordProblem,
   googleRadiusLabel,
   googleRadiusProblem,
-  googleStartTargetingHint,
   googleTargetingDescription,
   googleTargetingProblem,
   keywordCriterionId,
@@ -54,11 +52,6 @@ describe("★★C.300 — every match type, BROAD only when picked", () => {
   });
   it("★BROAD says it is the widest", () => {
     expect(GOOGLE_MATCH_TYPES.find((m) => m.value === "BROAD")!.hint).toMatch(/widest/);
-  });
-  it("★the dialog's control is seeded from the default, so BROAD is sent only after a pick", () => {
-    const dialog = readFileSync("src/app/(site)/dashboard/ads/_components/google-targeting-dialog.tsx", "utf8");
-    expect(dialog).toContain("useState<GoogleMatchType>(GOOGLE_DEFAULT_MATCH_TYPE)");
-    expect(dialog).not.toMatch(/useState<GoogleMatchType>\("BROAD"\)/);
   });
 });
 
@@ -164,19 +157,6 @@ describe("words", () => {
     expect(googleRadiusLabel({ radius: 10, radiusUnits: "KILOMETERS", address: { cityName: "Madrid", countryCode: "ES" } })).toBe("10 km around Madrid, ES");
     expect(googleRadiusLabel({ radius: 1, radiusUnits: "MILES", geoPoint: MADRID })).toBe("1 mile around 40.4168, -3.7038");
   });
-  it("★★the start confirmation names the step that exists — no dead 'Audience step' pointer", () => {
-    for (const t of ["SEARCH", "PERFORMANCE_MAX", "DEMAND_GEN"] as const) {
-      expect(googleStartTargetingHint(t)).toMatch(/with Targeting on this campaign first/);
-      expect(googleStartTargetingHint(t)).not.toMatch(/Audience step/);
-    }
-    expect(googleStartTargetingHint("SEARCH")).toMatch(/location or keyword/);
-    expect(googleStartTargetingHint("DEMAND_GEN")).toMatch(/takes no keywords/);
-    const panel = readFileSync("src/app/(site)/dashboard/ads/_components/google-ads-panel.tsx", "utf8");
-    expect(panel).not.toMatch(/Audience step/);
-    // ★The step the hint names is mounted on the panel's rows.
-    expect(panel).toContain("<GoogleTargetingDialog");
-    expect(panel).toMatch(/>\s*Targeting\s*</);
-  });
   it("★the description claims no audience and no reach", () => {
     for (const t of ["SEARCH", "PERFORMANCE_MAX", "DEMAND_GEN"] as const) {
       expect(googleTargetingDescription(t)).not.toMatch(/reach|audience|people|who/i);
@@ -186,15 +166,6 @@ describe("words", () => {
 });
 
 describe("review round 1", () => {
-  it("★★what Google holds paused may not be added back (the api refuses a save naming it)", () => {
-    const p = pausedOf(READ);
-    expect([...p.ids]).toEqual(["geoTargetConstants/2250"]);
-    expect([...p.keywordKeys]).toEqual(["BROAD:linen"]);
-    expect(p.negativeKeys.size).toBe(0);
-    const dialog = readFileSync("src/app/(site)/dashboard/ads/_components/google-targeting-dialog.tsx", "utf8");
-    expect(dialog).toContain("pausedIds?.has(r.geoTargetConstant)");
-    expect(dialog).toContain("pausedKeys?.has(key)");
-  });
   it("★the same radius twice is one radius", () => {
     const a = { radius: 10, radiusUnits: "KILOMETERS" as const, address: { cityName: "Madrid", countryCode: "ES" } };
     expect(radiusKey(a)).toBe(radiusKey({ ...a, address: { cityName: "madrid", countryCode: "ES" } }));

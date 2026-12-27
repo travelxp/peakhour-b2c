@@ -15,7 +15,7 @@ const view = (over: Partial<KitView> = {}): KitView => ({
   colors: [],
   fonts: [],
   guidelines: [],
-  from: { logos: "none", colors: "none", fonts: "none", guidelineMediaIds: "none" },
+  from: { logos: "none", colors: "none", fonts: "none", guidelineMediaIds: "none", rules: "none" },
   ...over,
 });
 
@@ -53,6 +53,9 @@ const props = (over: Partial<Props> = {}): Props => ({
   onRemoveFont: noop,
   onAddGuideline: noop,
   onRemoveGuideline: noop,
+  onColorName: noop,
+  onAddRule: () => null,
+  onRemoveRule: noop,
   onOpenGuideline: noop,
   ...over,
 });
@@ -72,7 +75,7 @@ const FILLED = view({
     { mediaId: "g1", name: "Brand book 2026.pdf", mimeType: "application/pdf", visibility: "private" },
     { mediaId: "g2", name: "Packaging rules.pdf", mimeType: "application/pdf", visibility: "published", url: "https://media.example/p.pdf" },
   ],
-  from: { logos: "org", colors: "org", fonts: "org", guidelineMediaIds: "org" },
+  from: { logos: "org", colors: "org", fonts: "org", guidelineMediaIds: "org", rules: "org" },
 });
 
 describe("Brand Kit tab: the page's own words", () => {
@@ -93,7 +96,7 @@ describe("Brand Kit tab: an empty kit", () => {
   it("offers to start from the website when the business has one, and the review comes before any save", () => {
     const out = render();
     expect(out).toContain("Your Brand Kit is empty");
-    expect(out).toContain("You review them before anything is saved.");
+    expect(out).toContain("You check them before anything is saved.");
     expect(out).toContain("Start from my website");
   });
 
@@ -101,8 +104,7 @@ describe("Brand Kit tab: an empty kit", () => {
     const out = render({ websiteUrl: null });
     expect(out).toContain("Add a logo and your colours below.");
     expect(out).not.toContain("Start from my website");
-    expect(out).toMatch(/<button[^>]*\sdisabled=""[^>]*>(?:(?!<\/button>)[\s\S])*Read my website/);
-    expect(out).toContain("This business has no website address on file.");
+    expect(out).not.toContain("Read my website");
   });
 
   it("the empty prompt gives way to the review panel while one is open", () => {
@@ -116,7 +118,7 @@ describe("Brand Kit tab: a filled kit", () => {
   const out = render({ draft: draftFromView(FILLED), voice: { tone: "Warm and unhurried.", vocabulary: ["estate"], avoidTerms: ["cheap"], sampleHeadlines: ["From our hills"] } });
 
   it("shows each logo with its form, each colour with its hex and role, and no empty prompt", () => {
-    expect(out).toContain("Monsoon (Primary)");
+    expect(out).toContain("Monsoon (Main logo)");
     expect(out).toContain("Mark (Icon)");
     expect(out).toContain("#1f4d3f");
     expect(out).toContain("#f3e6c8");
@@ -201,13 +203,13 @@ describe("Brand Kit tab: the two scopes", () => {
   });
 
   it("a business with its own kit can go back to following the organisation; one without cannot", () => {
-    expect(render({ scope: "business", hasOverride: true })).toContain("Use the organisation&#x27;s kit instead");
-    expect(render({ scope: "business", hasOverride: false })).not.toContain("Use the organisation&#x27;s kit instead");
-    expect(render({ scope: "org", hasOverride: true })).not.toContain("Use the organisation&#x27;s kit instead");
+    expect(render({ scope: "business", hasOverride: true })).toContain("Go back to the shared kit");
+    expect(render({ scope: "business", hasOverride: false })).not.toContain("Go back to the shared kit");
+    expect(render({ scope: "org", hasOverride: true })).not.toContain("Go back to the shared kit");
   });
 
   it("a business section left empty says it follows the organisation, and only for the sections that do", () => {
-    const effective = view({ from: { logos: "org", colors: "none", fonts: "none", guidelineMediaIds: "none" } });
+    const effective = view({ from: { logos: "org", colors: "none", fonts: "none", guidelineMediaIds: "none", rules: "none" } });
     const out = render({ scope: "business", scopes: ["business"], effective });
     expect(out.match(/Following the organisation&#x27;s kit/g)).toHaveLength(1);
   });

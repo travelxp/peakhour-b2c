@@ -1,0 +1,19 @@
+import { ApiError } from "@/lib/api";
+
+/** Every filter is asked of the api over every record (Mine is the signed-in person on the api side); nothing is cut from the 20 cards here. */
+export type BoardFilter = "all" | "mine" | "kept" | "stuck";
+
+/** The words of the banner for a refused Back to Ideas (the codes the api answers with). `null` for any other failure. */
+export function backBanner(err: unknown): { text: string; calendar?: boolean } | null {
+  if (!(err instanceof ApiError)) return null;
+  switch (err.code) {
+    case "APPROVED_CANNOT_MOVE_BACK":
+      return { text: "An approved post can't be moved back. Open it to change it." };
+    case "SCHEDULED_CANNOT_MOVE_BACK":
+      return { text: "A scheduled post can't be moved back. Change its time in Calendar.", calendar: true };
+    case "ONLY_SENDER_CAN_TAKE_BACK":
+      return { text: "Only the person who sent this for an OK can take it back. Open it and ask for changes." };
+    default:
+      return null;
+  }
+}

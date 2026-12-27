@@ -15,6 +15,8 @@
 import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { flattenMetaIntegration, savedMetaPageId } from "@/lib/integrations-meta";
 import { navLabel } from "@/lib/nav-copy";
+import { metaRefusal, type MetaPublishAnswer } from "@/lib/channel-connection";
+import { fmtNum } from "@/lib/number-format";
 
 export type MetaComposeChannel = "facebook" | "instagram" | "threads";
 
@@ -144,6 +146,10 @@ export interface MetaDraft {
   media: readonly MetaMedia[];
   /** Facebook only. */
   link: string;
+  /** Added as the first comment once the post is live. Absent or blank = none. The api refuses it on a channel that takes none, so a caller sets it only where the rules table says so. */
+  firstComment?: string;
+  /** The single video is made as a Reel (a channel whose rules row has a Reel rule offers the switch). */
+  reel?: boolean;
 }
 
 const isVideo = (m: MetaMedia) => m.mime.startsWith("video/");
@@ -173,7 +179,7 @@ export function metaPostProblems(channel: MetaComposeChannel, draft: MetaDraft):
   }
   const length = metaTextLength(channel, text);
   if (length > rules.maxChars) {
-    out.push(`${rules.label} allows ${rules.maxChars.toLocaleString("en-US")} characters. This is ${length.toLocaleString("en-US")}.`);
+    out.push(`${rules.label} allows ${fmtNum(rules.maxChars)} characters. This is ${fmtNum(length)}.`);
   }
   if (rules.maxHashtags !== undefined) {
     const tags = countHashtags(text);
@@ -197,12 +203,16 @@ export function buildMetaChannel(channel: MetaComposeChannel, draft: MetaDraft) 
   const link = channel === "facebook" ? draft.link.trim() : "";
   // The publisher tells a video from a picture by the address's file ending. A Drive address may not end in one, so a single Instagram
   // video is also SAID to be a Reel; without this it could go out as a picture and be refused.
-  const reel = channel === "instagram" && draft.media.length === 1 && isVideo(draft.media[0]!);
-  const channelOptions = { ...(link !== "" ? { link } : {}), ...(reel ? { mediaType: "REELS" } : {}) };
+  // The same goes for a Facebook video: SAID to be a video, or a Reel when the merchant chose that, so the publisher takes the right of its two flows.
+  const video = draft.media.length === 1 && isVideo(draft.media[0]!);
+  const mediaType = !video ? undefined : channel === "instagram" ? "REELS" : channel === "facebook" ? (draft.reel ? "REELS" : "VIDEO") : undefined;
+  const channelOptions = { ...(link !== "" ? { link } : {}), ...(mediaType ? { mediaType } : {}) };
+  const firstComment = draft.firstComment?.trim() ?? "";
   return {
     channel,
     payload: {
       text: draft.text.trim(),
+      ...(firstComment !== "" ? { firstComment } : {}),
       ...(draft.media.length > 0 ? { mediaUrls: draft.media.map((m) => m.url) } : {}),
       ...(Object.keys(channelOptions).length > 0 ? { channelOptions } : {}),
     },
@@ -244,8 +254,8 @@ interface StoredPage {
 }
 
 /**
- * The Page the connection has saved, to NAME it on screen: the merchant's pick while the connection still lists it, else the first Page
- * (`savedMetaPageId`, the mirror of the api's `savedPageId`). The publisher decides where a post lands; this only tells the merchant
+ * The Page the connection has saved, to NAME it on screen: the merchant's pick while the connection still lists it, else the only Page
+ * (`savedMetaPageId`, the mirror of the api's `ownedPageId`). The publisher decides where a post lands; this only tells the merchant
  * the name it will find.
  */
 export function savedPageOf(extra: Record<string, unknown> | undefined): StoredPage | undefined {
@@ -254,13 +264,10 @@ export function savedPageOf(extra: Record<string, unknown> | undefined): StoredP
   return pages.find((p) => id !== undefined && p.pageId === id);
 }
 
-/** The Instagram account the api publishes to: the one linked to the saved Page, else the connection's own `instagramAccountId`. */
+/** The Instagram account the api publishes to: the one stored on the owned Page. No fallback to the connection's own `instagramAccountId` (the first account linked to ANY listed Page). */
 export function savedInstagramOf(extra: Record<string, unknown> | undefined): StoredPage | undefined {
-  const pages = Array.isArray(extra?.pages) ? (extra.pages as StoredPage[]) : [];
   const own = savedPageOf(extra);
-  if (own?.instagramAccountId) return own;
-  const fallback = typeof extra?.instagramAccountId === "string" ? extra.instagramAccountId : undefined;
-  return pages.find((p) => fallback !== undefined && p.instagramAccountId === fallback);
+  return own?.instagramAccountId ? own : undefined;
 }
 
 /**
@@ -268,18 +275,21 @@ export function savedInstagramOf(extra: Record<string, unknown> | undefined): St
  * `facebook` connection, so each is judged by its own card (`flattenMetaIntegration`, the expansion Connected accounts and the
  * content hub already use), and Threads by its own connection.
  */
-export function metaComposeTargets(integrations: readonly MetaIntegrationRow[] | undefined): MetaComposeTarget[] {
+export function metaComposeTargets(integrations: readonly MetaIntegrationRow[] | undefined, metaPublish?: MetaPublishAnswer): MetaComposeTarget[] {
   const flat = flattenMetaIntegration([...(integrations ?? [])]);
+  // ★The api's own answer to "can a post be sent" (the scheduler's predicate) outranks what the login lists, whatever the reason: a login with several Pages and none chosen,
+  // or a chosen Page with no Instagram linked, lists the channel and still cannot post, so it is not offered as a place to write a post (`channelConnection` gives the words).
+  const refused = (channel: "facebook" | "instagram") => metaRefusal(metaPublish?.[channel]) !== null;
   const row = (provider: string) => flat.find((i) => i.provider === provider && i.connected === true);
   const out: MetaComposeTarget[] = [];
 
   const fb = row("facebook_pages");
-  if (fb) {
+  if (fb && !refused("facebook")) {
     const name = savedPageOf(fb.account?.extra)?.pageName;
     out.push({ channel: "facebook", postingTo: name ? `Posting to ${name}` : null });
   }
   const ig = row("instagram");
-  if (ig) {
+  if (ig && !refused("instagram")) {
     const page = savedInstagramOf(ig.account?.extra);
     const handle = page?.instagramUsername ? `@${page.instagramUsername}` : undefined;
     out.push({
@@ -297,15 +307,7 @@ export function metaComposeTargets(integrations: readonly MetaIntegrationRow[] |
 
 // ── After it is published ─────────────────────────────────────────────────
 
-/**
- * Where the merchant can see the post they just published: the hub for Facebook and Instagram (which lists the account's latest
- * posts), the post itself for Threads (it has no hub yet), and the calendar when the post has no address yet.
- */
-export function publishedLink(channel: MetaComposeChannel, externalUrl: string | undefined): { href: string; label: string; external: boolean } {
-  if (channel === "threads") {
-    return externalUrl
-      ? { href: externalUrl, label: "View on Threads", external: true }
-      : { href: "/dashboard/calendar", label: "Open the calendar", external: false };
-  }
+/** Where the merchant can see the post they just published: the channel's hub in the Console (Facebook, Instagram, Threads), which lists the account's latest posts. */
+export function publishedLink(channel: MetaComposeChannel): { href: string; label: string; external: boolean } {
   return { href: `/dashboard/content/${channel}`, label: `See your latest ${META_COMPOSE_RULES[channel].label} posts`, external: false };
 }

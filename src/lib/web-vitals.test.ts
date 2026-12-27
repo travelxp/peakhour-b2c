@@ -20,8 +20,8 @@ describe("routePattern", () => {
       "/dashboard/content/[id]",
     );
     expect(
-      routePattern("/cms/skills/business/abc123", { businessId: "abc123" }),
-    ).toBe("/cms/skills/business/[businessId]");
+      routePattern("/onboarding/business/abc123", { businessId: "abc123" }),
+    ).toBe("/onboarding/business/[businessId]");
   });
 
   it("★never lets a share token through", () => {

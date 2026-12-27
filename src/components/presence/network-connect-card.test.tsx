@@ -139,3 +139,16 @@ describe("the picker rows", () => {
     }
   });
 });
+
+describe("A3-14: a stopped login reads in the one connection word", () => {
+  it("the badge and the sentence say 'Needs reconnecting' (CONNECTION_WORDS), not 'stopped accepting our access'", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    qc.setQueryData(["presence", "edit", "capabilities"], { items: [], can: { propose: true, approve: true } });
+    qc.setQueryData(["integration-status", NET.network], { provider: NET.network, status: "needs_reauth" });
+    qc.setQueryData(["integration-cap", NET.network], { provider: NET.network, capabilities: null, locationNames: [], account: { extra: { locations: [], locationsComplete: true } } });
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(NetworkConnectCard, { network: NET })));
+    expect(html).toContain("Needs reconnecting");
+    expect(html).toContain("Acme: Needs reconnecting. Reconnect to resume.");
+    expect(html).not.toContain("stopped accepting");
+  });
+});

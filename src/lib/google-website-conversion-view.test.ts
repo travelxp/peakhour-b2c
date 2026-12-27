@@ -67,7 +67,7 @@ describe("★★the double count: why it is secondary, said wherever the merchan
     expect(GOOGLE_WEBSITE_CONVERSION_PRIMARY_WARNING).not.toContain("secondary conversion action");
   });
   it("★the section renders the note at the button and under the tag (counted where shown)", () => {
-    const section = read("../app/(site)/dashboard/ads/_components/google-website-conversion-section.tsx");
+    const section = read("../components/growth-campaign/google-website-conversion-section.tsx");
     expect(section.match(/\{GOOGLE_WEBSITE_CONVERSION_SECONDARY_NOTE\}/g)?.length).toBe(1);
     expect(section.match(/\{googleWebsiteConversionGoalNote\(state\.primaryForGoal\)\}|\{googleWebsiteConversionGoalNote\(primaryForGoal\)\}/g)?.length).toBe(2);
   });
@@ -75,19 +75,19 @@ describe("★★the double count: why it is secondary, said wherever the merchan
     expect(GOOGLE_WEBSITE_TAG_HOW_TO).toContain("If your site already loads a Google tag (gtag.js), don't load it twice");
   });
   it("★the set-up writes its answer under the key it was started with, not the one current when it lands (review round 1)", () => {
-    const section = read("../app/(site)/dashboard/ads/_components/google-website-conversion-section.tsx");
+    const section = read("../components/growth-campaign/google-website-conversion-section.tsx");
     expect(section).toContain("setUp.mutate(queryKey)");
     expect(section).toContain("setQueryData<GoogleWebsiteConversionState>(key,");
     expect(section).not.toContain("setQueryData<GoogleWebsiteConversionState>(queryKey");
   });
   it("★a failed re-read is said even while the last good read is shown (review round 1)", () => {
-    const section = read("../app/(site)/dashboard/ads/_components/google-website-conversion-section.tsx");
+    const section = read("../components/growth-campaign/google-website-conversion-section.tsx");
     expect(section).toContain("{query.isError && query.data ? (");
     // …with its own retry, in every state (review round 2): two "Try again" buttons, the error state's and this one.
     expect(section.match(/>\s*Try again\s*</g)?.length).toBe(2);
   });
   it("★a copy attempt clears both the old 'Copied' and the old failure first (review round 1)", () => {
-    const section = read("../app/(site)/dashboard/ads/_components/google-website-conversion-section.tsx");
+    const section = read("../components/growth-campaign/google-website-conversion-section.tsx");
     expect(section).toMatch(/setFailed\(null\);\s*setCopied\(null\);/);
   });
   it("the label is the api's name", () => {
@@ -154,7 +154,7 @@ describe("snippets", () => {
   it("★the merchant is told the snippet's value and transaction id are placeholders, and the section says it (review round 2)", () => {
     expect(GOOGLE_WEBSITE_EVENT_VALUES_NOTE).toContain("replace the value, currency and transaction_id with the order's own");
     expect(GOOGLE_WEBSITE_EVENT_VALUES_NOTE).toContain("doesn't count a reloaded page twice");
-    expect(read("../app/(site)/dashboard/ads/_components/google-website-conversion-section.tsx")).toContain("{GOOGLE_WEBSITE_EVENT_VALUES_NOTE}");
+    expect(read("../components/growth-campaign/google-website-conversion-section.tsx")).toContain("{GOOGLE_WEBSITE_EVENT_VALUES_NOTE}");
   });
   it("labels from Google's enums, and an unknown value in Google's own word", () => {
     expect(googleWebsiteSnippetLabel(snip("WEBPAGE", "HTML"))).toBe("When the page loads (HTML page)");

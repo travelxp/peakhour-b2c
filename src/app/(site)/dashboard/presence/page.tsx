@@ -1,16 +1,9 @@
 import type { Metadata } from "next";
-import { PresenceHome } from "@/components/presence/presence-home";
+import { PresenceOverview } from "@/components/presence/presence-overview";
 
-export const metadata: Metadata = {
-  title: "Local presence",
-};
+export const metadata: Metadata = { title: "Presence" };
 
-/**
- * Presence pillar home. Gated on `presence.nav` inside the component
- * (FeatureGate). Surfaces render coming_soon until the Google Business Profile
- * connector flips live (post-approval); see peakhour-mongodb
- * docs/google-business-profile-setup.md.
- */
+/** Presence home (T1). Gated on `presence.nav` inside the frame. The listing, reviews and requests are their own pages in the sidebar. */
 export default function PresencePage() {
-  return <PresenceHome />;
+  return <PresenceOverview />;
 }

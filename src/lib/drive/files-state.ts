@@ -25,6 +25,8 @@ export interface FilesFilters {
   channel: string;
   used: "any" | "used" | "unused";
   source: "any" | "ai_generated" | "uploaded";
+  /** "studio": the files Creative Studio made, read from the file's own marker (not from who made it). */
+  madeIn: "any" | "studio";
   visibility: "any" | "published" | "private";
   collectionId: string | null;
   /** The id of the "Used in live ads" smart collection, once it exists. */
@@ -38,6 +40,7 @@ export const NO_FILTERS: FilesFilters = {
   channel: "",
   used: "any",
   source: "any",
+  madeIn: "any",
   visibility: "any",
   collectionId: null,
   liveCollectionId: null,
@@ -57,6 +60,7 @@ export function toListParams(f: FilesFilters, page: number, limit = 40): ListMed
     ...(f.channel ? { channel: f.channel } : {}),
     ...(f.used !== "any" ? { used: f.used } : {}),
     ...(f.source !== "any" ? { source: f.source } : {}),
+    ...(f.madeIn !== "any" ? { madeIn: f.madeIn } : {}),
     ...(f.visibility !== "any" ? { visibility: f.visibility } : {}),
     // "Live in ads" is the smart collection of that name; a chosen collection wins over it.
     ...(f.collectionId ? { collectionId: f.collectionId } : live && f.liveCollectionId ? { collectionId: f.liveCollectionId } : {}),

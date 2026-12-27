@@ -1,5 +1,7 @@
 "use client";
+import { fmtNum } from "@/lib/number-format";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -28,6 +30,7 @@ import {
   type TermPrice,
 } from "@/lib/billing-terms";
 
+import { formatInBusinessZone, DATE_FULL } from "@/lib/zoned-format";
 /**
  * UpgradePlanDialog — the plan-picker that replaces the old mailto on
  * Settings › Billing. Lists the purchasable plans (GET /v1/billing/plans,
@@ -86,11 +89,11 @@ interface PlansResponse {
 
 function formatPrice(amount: number, currency: string): string {
   try {
-    return new Intl.NumberFormat(undefined, {
+    return fmtNum(amount, {
       style: "currency",
       currency,
       maximumFractionDigits: 0,
-    }).format(amount);
+    });
   } catch {
     return `${currency} ${amount}`;
   }
@@ -106,6 +109,7 @@ export function UpgradePlanDialog({
   /** Fired after a successful payment so the host can refresh billing state. */
   onPurchased?: () => void;
 }) {
+  const roleNote = useRoleNote("manage", "buy a plan");
   const [selected, setSelected] = useState<string | null>(null);
   // The billing term the buyer picked; null = the default below.
   const [termPick, setTermPick] = useState<BillingTerm | null>(null);
@@ -165,7 +169,7 @@ export function UpgradePlanDialog({
     onSuccess: (res) => {
       if (res && "mode" in res && res.mode === "trial_started") {
         toast.success(`${res.tierLabel || res.tier} added to your subscription`, {
-          description: `Free for ${res.trialDays} days — nothing to pay now. Billed with your other products from ${new Date(res.trialEndsAt).toLocaleDateString()}.`,
+          description: `Free for ${res.trialDays} days — nothing to pay now. Billed with your other products from ${formatInBusinessZone(res.trialEndsAt, undefined, DATE_FULL)}.`,
         });
         purchased();
         return;
@@ -228,7 +232,7 @@ export function UpgradePlanDialog({
   // and then turns into a switch. A failed preview is `error`, not pending: it
   // never holds Continue shut.
   const previewWaiting = !!selectedPlan && !!selectedPrice && previewQ.isPending;
-  const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const fmtDate = (iso: string) => formatInBusinessZone(iso, undefined, { day: "numeric", month: "short", year: "numeric" });
   const action = checkoutAction(selectedPlan, preview, fmtDate);
   // The term toggle can make the selected card the plan held on that term:
   // its card closes, and so does Continue, whatever the preview says
@@ -459,7 +463,8 @@ export function UpgradePlanDialog({
               Cancel
             </Button>
             <Button
-              disabled={!selected || !selectedPrice || !purchasable || busy || !!checkout || selectedCurrent || previewWaiting || action.refused}
+              disabled={!selected || !selectedPrice || !purchasable || busy || !!checkout || selectedCurrent || previewWaiting || action.refused || roleNote !== null}
+              title={roleNote ?? undefined}
               onClick={() => selected && selectedPrice && startCheckout(selected, selectedPrice.term)}
             >
               {checkoutMut.isPending ? "Starting…" : action.label}

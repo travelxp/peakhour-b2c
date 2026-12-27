@@ -33,7 +33,8 @@ function textsOf(code: string): string[] {
 const PHRASE = /\b(five|5)[ -]modules?\b/i;
 
 describe("public copy", () => {
-  it("never says five modules or 5 modules", () => {
+  // Parses every src file (like brand-guard's scan), so it needs more than vitest's 5 s default on a CI runner.
+  it("never says five modules or 5 modules", { timeout: 60_000 }, () => {
     const hits = walk(SRC).filter((f) => PHRASE.test(textsOf(readFileSync(f, "utf8")).join(" ").replace(/\s+/g, " ")));
     expect(hits.map((f) => path.relative(SRC, f))).toEqual([]);
   });

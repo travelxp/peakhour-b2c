@@ -15,6 +15,8 @@ import { ACTIVITY_KEY } from "@/hooks/use-commerce-activity";
  */
 
 export interface RestockCandidate {
+  /** A restock proposal for this product is already waiting in Needs you (the api says so, so a reload still shows it). Absent on an older api. */
+  proposed?: boolean | null;
   productId: string | null;
   sourceProductId: string;
   title: string;
@@ -26,9 +28,21 @@ export interface RestockCandidate {
   dailyVelocity: number;
   daysOfCover: number | null;
   recommendedRestockQty: number;
+  /** Units on purchase orders not yet marked received; already taken off `recommendedRestockQty`. Absent on an older api. */
+  onOrder?: number;
+  /** Numbers of the purchase orders counted in `onOrder` ("PO-0011"). */
+  onOrderNumbers?: string[];
+  /** Last year's season scaling of the daily pace (0.5-3), or null when there is too little history. Absent on an older api. */
+  seasonFactor?: number | null;
+  seasonReason?: string | null;
   lostSalesAvoidedMinor: number | null;
   currency: string | null;
   reason: string;
+  vendor?: string | null;
+  /** The lead time and days of cover this row was sized with (the vendor's saved terms, else the defaults). */
+  leadTimeDays?: number;
+  coverDays?: number;
+  termsAreDefault?: boolean;
 }
 
 export interface RestockLocation {
@@ -38,7 +52,16 @@ export interface RestockLocation {
   isDefault: boolean;
 }
 
+export interface PlanVendor {
+  vendor: string;
+  leadTimeDays: number;
+  coverDays: number;
+  isDefault: boolean;
+  lastDaysToArrive?: number | null;
+}
+
 export interface RestockPlan {
+  vendors?: PlanVendor[];
   windowDays: number;
   targetCoverDays: number;
   leadTimeDays: number;
@@ -46,11 +69,13 @@ export interface RestockPlan {
   truncated: boolean;
   locations: RestockLocation[];
   candidates: RestockCandidate[];
+  /** Selling products left out of `candidates` only because units on an open order cover the need. Absent on an older api. */
+  coveredByOrders?: Array<{ sourceProductId: string; onOrder: number }>;
   totalLostSalesAvoidedMinor: number;
   currency: string | null;
 }
 
-const REPLENISHER_KEY = "commerce-replenisher";
+export const REPLENISHER_KEY = "commerce-replenisher";
 
 export function useReplenisher() {
   const store = useActiveStore();

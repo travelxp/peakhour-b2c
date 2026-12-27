@@ -21,6 +21,7 @@
  */
 
 import { MediaImage } from "@/components/shared/media-image";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Image as ImageIcon, Loader2, Lock, Search, Sparkles, Video, Check, AlertCircle } from "lucide-react";
@@ -28,7 +29,7 @@ import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { PEAKS_ACTIONS } from "@/lib/api/peaks";
 import { usePeaksQuote, quoteTokenFor } from "@/hooks/use-peaks-quote";
-import { chargedTaskRefusal } from "@/hooks/use-audience-plan";
+import { chargedTaskRefusal, toastChargedRefusal } from "@/hooks/use-audience-plan";
 import { PriceLine } from "@/components/audience/discover-audiences-dialog";
 import { generateImageToDrive, GeneratedPrivateError } from "@/lib/drive/generate";
 import { Button } from "@/components/ui/button";
@@ -131,6 +132,7 @@ const factsOf = (f: DriveFile) => ({
   ...(f.width ? { width: f.width } : {}),
   ...(f.height ? { height: f.height } : {}),
   ...(f.durationSeconds !== undefined ? { durationSeconds: f.durationSeconds } : {}),
+  ...(f.pageCount !== undefined ? { pageCount: f.pageCount } : {}),
 });
 
 export function DrivePickerPanel({
@@ -691,6 +693,7 @@ function GenerateTab({
   const offered = onGenerate ? kinds : kinds.filter((k) => k === "image");
   const both = offered.includes("image") && offered.includes("video");
   const queryClient = useQueryClient();
+  const router = useRouter();
   // The price of one image, asked for while the tab is open and shown before the button is pressed (the cost is known first).
   // Only for a generator charged as the image act: the built-in one, or a screen's own that says it is (`generatePriced`).
   const showPrice = !onGenerate || priced;
@@ -725,7 +728,7 @@ function GenerateTab({
         // Made, and kept as the Private file that already held those bytes: it is in the Drive tab, not handed back (a Private file has no public link).
         void queryClient.invalidateQueries({ queryKey: ["drive-picker"] });
         toast.info("Already in Drive", { description: err.message });
-      } else if (refusal) toast.error(refusal.title, { description: refusal.description });
+      } else if (refusal) toastChargedRefusal(refusal, (href) => router.push(href));
       else if (err instanceof ApiError && err.code === "QUOTE_NOT_HONOURED") {
         // The receipt for the price shown has lapsed: nothing ran. Ask for the price again, then press again.
         queryClient.resetQueries({ queryKey: ["peaks-quote"] });
@@ -762,7 +765,7 @@ function GenerateTab({
         {running ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Sparkles className="size-3.5" />}
         {running ? "Making it…" : `Make ${kind === "image" ? "an image" : "a video"}`}
       </Button>
-      <p className="text-xs text-muted-foreground">Uses your AI credits. Images usually take a few seconds; videos up to a minute. What you make is saved to Drive.</p>
+      <p className="text-xs text-muted-foreground">Uses your Peaks. Images usually take a few seconds; videos up to a minute. What you make is saved to Drive.</p>
     </div>
   );
 }

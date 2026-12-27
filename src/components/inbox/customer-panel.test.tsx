@@ -10,6 +10,11 @@ const h = vi.hoisted(() => ({
 vi.mock("@/hooks/use-wa-conversations", () => ({
   useCustomerPanel: () => h.panel,
   useRefreshSummary: () => h.refresh,
+  useCancelOrder: () => ({ isPending: false, mutate: () => {} }),
+  useRefundQuote: () => ({ isPending: false, mutate: () => {} }),
+  useRefundOrder: () => ({ isPending: false, mutate: () => {} }),
+  useChangeAddress: () => ({ isPending: false, mutate: () => {} }),
+  useSendDiscountCode: () => ({ isPending: false, mutate: () => {} }),
 }));
 
 const { CustomerPanel } = await import("./customer-panel");
@@ -40,7 +45,8 @@ const base = (over: Partial<CustomerPanelData> = {}): CustomerPanelData => ({
   prices: { customerSummary: 10 },
   ...over,
 });
-const html = (role: string | null = "editor") => renderToStaticMarkup(<CustomerPanel threadId="whatsapp:1:a" role={role} />);
+const html = (role: string | null = "editor", onInsertReply?: (threadId: string, t: string) => void, threadId = "whatsapp:1:a") =>
+  renderToStaticMarkup(<CustomerPanel threadId={threadId} role={role} onInsertReply={onInsertReply} />);
 
 beforeEach(() => {
   h.panel = { isLoading: false, isError: false, data: base(), refetch: () => {} };
@@ -136,5 +142,63 @@ describe("the customer panel", () => {
     const m = html();
     expect(m).not.toContain("No orders");
     expect(m).not.toContain("Customer");
+  });
+});
+
+describe("G1: order actions in the panel follow what the api offers", () => {
+  const withActions = (actions: { cancel: boolean; refund: boolean; address: boolean } | undefined, canSendCode = false) => {
+    const b = base();
+    h.panel.data = { ...b, orders: { ...b.orders!, canSendCode, items: [{ ...b.orders!.items[0]!, actions }] } };
+  };
+  it("an owner or admin on an open paid order: Change address, Cancel order and Refund, and the code", () => {
+    withActions({ cancel: true, refund: true, address: true }, true);
+    const m = html("admin", () => {});
+    expect(m).toContain("Change address");
+    expect(m).toContain("Cancel order");
+    expect(m).toContain(">Refund<");
+    expect(m).toContain("Send a discount code");
+    expect(m).toContain("Each one asks you to confirm, then writes to Shopify. Cancel and refund need an owner or admin. Free.");
+  });
+  it("an editor: only Change address and the code; no Cancel order, no Refund", () => {
+    withActions({ cancel: false, refund: false, address: true }, true);
+    const m = html("editor", () => {});
+    expect(m).toContain("Change address");
+    expect(m).not.toContain("Cancel order");
+    expect(m).not.toContain(">Refund<");
+    expect(m).toContain("Send a discount code");
+  });
+  it("a viewer, or an order with nothing offered: no action buttons and no note", () => {
+    withActions({ cancel: false, refund: false, address: false }, false);
+    const m = html("viewer", () => {});
+    for (const t of ["Change address", "Cancel order", ">Refund<", "Send a discount code", "Each one asks you to confirm"]) expect(m).not.toContain(t);
+    expect(m).not.toContain('data-testid="order-actions"');
+  });
+  it("an older api that sends no `actions` shows none", () => {
+    withActions(undefined);
+    expect(html("owner")).not.toContain("Cancel order");
+  });
+  it("the code button needs somewhere to put the code: no reply box, no button", () => {
+    withActions({ cancel: false, refund: false, address: false }, true);
+    expect(html("editor")).not.toContain("Send a discount code");
+  });
+  it("the note is not shown for a code button that is not there", () => {
+    withActions({ cancel: false, refund: false, address: false }, true);
+    expect(html("editor")).not.toContain("Each one asks you to confirm");
+  });
+  it("a website chat whose visitor is signed in gets the same buttons, by the same rules", () => {
+    withActions({ cancel: true, refund: true, address: true }, true);
+    h.panel.data = { ...(h.panel.data as CustomerPanelData), channel: "storefront" } as CustomerPanelData;
+    const sf = `storefront:${"c".repeat(32)}`;
+    const m = html("admin", () => {}, sf);
+    for (const t of ["Change address", "Cancel order", ">Refund<", "Send a discount code"]) expect(m).toContain(t);
+    withActions({ cancel: false, refund: false, address: true }, true);
+    h.panel.data = { ...(h.panel.data as CustomerPanelData), channel: "storefront" } as CustomerPanelData;
+    const e = html("editor", () => {}, sf);
+    expect(e).toContain("Change address");
+    expect(e).not.toContain("Cancel order");
+  });
+  it("a store that is not connected, or whose orders did not load, offers nothing", () => {
+    h.panel.data = base({ orders: { state: "unavailable", items: [], nextCursor: null, lifetime: null, windowLimited: false, canSendCode: true } });
+    expect(html("owner", () => {})).not.toContain("Send a discount code");
   });
 });

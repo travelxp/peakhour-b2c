@@ -1,3 +1,4 @@
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /**
  * The words about share-link visitor data (owner decision 2026-11-04). ONE PLACE, and the number is always an argument that came from
  * the api (`cfg_drive_settings.shareVisitorRetentionDays`, which the CMS can change): nothing here may hold a literal day count, and a
@@ -30,7 +31,7 @@ export const NOT_OPENED_YET = "Not opened yet.";
 export function openedAtText(iso: string, locale?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "Unknown time";
-  return d.toLocaleString(locale, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+  return formatInBusinessZone(d, locale, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 /** How long a locked link asks the visitor to wait: the api locks for a fixed time and says so in words, not a number. */

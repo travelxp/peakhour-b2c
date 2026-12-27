@@ -8,13 +8,18 @@ import {
   conversationsLinkable,
   impactLine,
   secondActionFor,
+  knowledgeGapsRow,
+  typeLabel,
+  showsKnowledgeGaps,
+  canDismiss,
   topPriorityItems,
   conversationsHref,
   countLine,
   expiredNote,
   insightFilterFromParam,
   insightFilterFromSearch,
-  insightsBadge,
+  leftoverGaps,
+  needsChipCount,
   insightsHref,
   insightsState,
   itemsForFilter,
@@ -28,12 +33,13 @@ import { topicFromParam } from "./desk-list-params";
 
 const item = (over: Partial<Insight> = {}): Insight => ({
   key: "delivery-times",
-  type: "missing_store_info",
+  type: "product_demand",
   title: "Customers can't get delivery times",
   count: 14,
   shopperDays: 6,
   trend: "up",
   why: "Shoppers ask when an order arrives and the assistant has no answer.",
+  dismissible: true,
   nextStep: { label: "Add shipping details", kind: "knowledge" },
   status: "open",
   evidence: { available: 9, expired: 5 },
@@ -45,7 +51,8 @@ const response = (items: Insight[], over: Partial<InsightsResponse> = {}): Insig
   windowDays: 30,
   since: "2026-10-07T00:00:00.000Z",
   needsAction: items.filter((i) => i.status === "open").length,
-  counts: { product_demand: 0, missing_product_info: 0, missing_store_info: 0, purchase_concern: 0, support_issue: 0, top_question: 0 },
+  counts: { product_demand: 0, missing_product_info: 0, purchase_concern: 0, support_issue: 0, top_question: 0 },
+  knowledgeGaps: { count: 0, dismissible: false },
   quietCount: 0,
   items,
   ...over,
@@ -76,18 +83,18 @@ describe("filtering and counts", () => {
   const items = [
     item({ key: "a", type: "product_demand" }),
     item({ key: "b", type: "missing_product_info" }),
-    item({ key: "c", type: "missing_store_info" }),
+    item({ key: "c", type: "product_demand" }),
     item({ key: "d", type: "purchase_concern" }),
     item({ key: "e", type: "support_issue" }),
     item({ key: "f", type: "top_question" }),
     item({ key: "g", type: "product_demand", status: "closed", closedNote: "Now in stock" }),
-    item({ key: "h", type: "missing_store_info", status: "dismissed" }),
+    item({ key: "h", type: "product_demand", status: "dismissed" }),
   ];
   it("Needs action is the actionable types, open only", () => {
     expect(itemsForFilter(items, "needs_action").map((i) => i.key)).toEqual(["a", "b", "c"]);
   });
-  it("Missing info joins product and store info", () => {
-    expect(itemsForFilter(items, "missing_info").map((i) => i.key)).toEqual(["b", "c"]);
+  it("Missing info is product info only: store-information questions are the Knowledge row", () => {
+    expect(itemsForFilter(items, "missing_info").map((i) => i.key)).toEqual(["b"]);
   });
   it("closed and dismissed items are in no chip; closed ones are Recently fixed", () => {
     for (const f of INSIGHT_FILTERS) expect(itemsForFilter(items, f.value).map((i) => i.key)).not.toContain("g");
@@ -95,26 +102,30 @@ describe("filtering and counts", () => {
   });
   it("Needs action shows the api's needsAction; other chips count what they show", () => {
     expect(chipCount({ items, needsAction: 7 }, "needs_action")).toBe(7);
-    expect(chipCount({ items, needsAction: 7 }, "missing_info")).toBe(2);
+    expect(chipCount({ items, needsAction: 7 }, "missing_info")).toBe(1);
     expect(chipCount({ items, needsAction: 7 }, "top_question")).toBe(1);
   });
-  it("the tab badge is needsAction, and nothing at zero or while unknown", () => {
-    expect(insightsBadge(response(items, { needsAction: 4 }))).toBe(4);
-    expect(insightsBadge(response(items, { needsAction: 0 }))).toBe(0);
-    expect(insightsBadge(undefined)).toBe(0);
-    expect(insightsBadge({ nonsense: true })).toBe(0);
+  it("the Needs count is the topics that need an answer plus ONE for the Knowledge row, with the api's leftover and no subtraction here", () => {
+    const open = (key: string, type: Insight["type"], over: Partial<Insight> = {}) => item({ key, type, status: "open", ...over });
+    const items = [open("a", "missing_product_info"), open("b", "missing_store_info", { knowledgeRequestId: "r1" }), open("c", "missing_store_info"), open("d", "top_question")];
+    // chip topics: a and b; the api says 2 questions have no topic
+    expect(needsChipCount(response(items, { knowledgeGaps: { count: 3, dismissible: false, leftover: 2 } }))).toBe(2 + 1);
+    expect(needsChipCount(response(items, { knowledgeGaps: { count: 3, dismissible: false, leftover: 0 } }))).toBe(2);
+    // three chats on ONE listed topic: the api's leftover is 0, so there is no phantom row (taking one topic off 3 would have left 2)
+    const three = response([open("b", "missing_store_info", { knowledgeRequestId: "r1" })], { knowledgeGaps: { count: 3, dismissible: false, leftover: 0 }, needsAction: 1 });
+    expect(leftoverGaps(three)).toBe(0);
+    expect(needsChipCount(three)).toBe(1);
+    expect(needsChipCount(three)).toBe(three.needsAction);
+    // an api that sends no leftover is taken at its count, never reduced here
+    expect(leftoverGaps(response([], { knowledgeGaps: { count: 3, dismissible: false } }))).toBe(3);
+    expect(needsChipCount(response([], { knowledgeGaps: { count: 0, dismissible: false } }))).toBe(0);
   });
 });
 
 describe("actionFor: the primary action by nextStep.kind", () => {
   const shop = "table-story.myshopify.com";
-  it("answer carries the request ids; with none it is no button", () => {
-    expect(actionFor(item({ nextStep: { label: "Answer", kind: "answer", requestIds: ["r1", "r2"] } }), shop)).toEqual({ kind: "answer", label: "Answer", requestIds: ["r1", "r2"] });
-    expect(actionFor(item({ nextStep: { label: "Answer", kind: "answer", requestIds: [] } }), shop)).toEqual({ kind: "none" });
-    expect(actionFor(item({ nextStep: { label: "Answer", kind: "answer" } }), shop)).toEqual({ kind: "none" });
-  });
   it("knowledge goes to the Knowledge base", () => {
-    expect(actionFor(item(), shop)).toEqual({ kind: "link", label: "Add shipping details", href: "/dashboard/commerce/knowledge", external: false });
+    expect(actionFor(item(), shop)).toEqual({ kind: "link", label: "Add shipping details", href: "/dashboard/commerce/assistant?tab=knowledge", external: false });
   });
   it("product kinds use the admin allow-list and the store's own handle", () => {
     const a = actionFor(item({ nextStep: { label: "Open the product", kind: "product", adminPath: "/products/7002" } }), shop);
@@ -147,8 +158,8 @@ describe("SA-16: destinations, the second option, impact and priority", () => {
     expect(actionFor(item({ nextStep: { label: "x", kind: "admin", adminPath: "/settings" } }), null)).toEqual({ kind: "none" });
   });
   it("the second option follows the same rules as the first", () => {
-    expect(secondActionFor(item({ secondStep: { label: "Answer it here", kind: "answer", requestIds: ["r1"] } }), shop)).toEqual({ kind: "answer", label: "Answer it here", requestIds: ["r1"] });
-    expect(secondActionFor(item({ secondStep: { label: "Add it", kind: "knowledge" } }), shop)).toMatchObject({ kind: "link", href: "/dashboard/commerce/knowledge" });
+    expect(secondActionFor(item({ secondStep: { label: "Read", kind: "conversations" } }), shop)).toMatchObject({ kind: "conversations" });
+    expect(secondActionFor(item({ secondStep: { label: "Add it", kind: "knowledge" } }), shop)).toMatchObject({ kind: "link", href: "/dashboard/commerce/assistant?tab=knowledge" });
     expect(secondActionFor(item(), shop)).toEqual({ kind: "none" });
   });
   it("the impact line is the api's, with the window; an older api falls back to asks and shopper-days", () => {
@@ -201,8 +212,8 @@ describe("the topic filter", () => {
 
 describe("addresses and lines", () => {
   it("insightsHref leaves the default chip out", () => {
-    expect(insightsHref()).toBe("/dashboard/inbox?tab=insights");
-    expect(insightsHref("missing_info")).toBe("/dashboard/inbox?tab=insights&type=missing_info");
+    expect(insightsHref()).toBe("/dashboard/inbox/asks");
+    expect(insightsHref("missing_info")).toBe("/dashboard/inbox/asks?type=missing_info");
   });
   it("countLine names asks and shopper-days", () => {
     expect(countLine({ count: 14, shopperDays: 6 }, 30)).toBe("Asked 14 times on 6 shopper-days, last 30 days");
@@ -249,5 +260,41 @@ describe("insightsState: a failed read is never an empty list", () => {
   });
   it("a failed refresh keeps the rows it already has", () => {
     expect(insightsState({ isPending: false, isError: true, error: new Error("x"), data: ok }).kind).toBe("ready");
+  });
+});
+
+describe("the knowledge-gap row (AX-A6)", () => {
+  it("is one row with the api's count, singular for one, none for zero or an older api", () => {
+    expect(knowledgeGapsRow({ knowledgeGaps: { count: 4, dismissible: false } })).toEqual({ label: "4 questions to answer", href: "/dashboard/commerce/assistant?tab=confirm" });
+    expect(knowledgeGapsRow({ knowledgeGaps: { count: 1, dismissible: false } })?.label).toBe("1 question to answer");
+    expect(knowledgeGapsRow({ knowledgeGaps: { count: 0, dismissible: false } })).toBeNull();
+    expect(knowledgeGapsRow({} as never)).toBeNull();
+  });
+  it("shows on Needs action only, so no chip counts a row it does not show (needsAction counts the row once; Missing info is its items)", () => {
+    expect(INSIGHT_FILTERS.filter((f) => showsKnowledgeGaps(f.value)).map((f) => f.value)).toEqual(["needs_action"]);
+    const items = [item({ type: "missing_product_info" })];
+    expect(chipCount({ items, needsAction: 2 }, "missing_info")).toBe(itemsForFilter(items, "missing_info").length);
+  });
+  it("a count that is not a whole number is no row", () => {
+    expect(knowledgeGapsRow({ knowledgeGaps: { count: 2.5, dismissible: false } })).toBeNull();
+    expect(knowledgeGapsRow({ knowledgeGaps: { count: Number.NaN, dismissible: false } })).toBeNull();
+  });
+  it("an unknown type has a plain badge, never undefined", () => {
+    expect(typeLabel("product_demand")).toBe("Product demand");
+    expect(typeLabel("brand_new_type")).toBe("Insight");
+  });
+  it("Dismiss is drawn unless the api says the row cannot be dismissed", () => {
+    expect(canDismiss({} as never)).toBe(true);
+    expect(canDismiss({ dismissible: true })).toBe(true);
+    expect(canDismiss({ dismissible: false })).toBe(false);
+  });
+  it("a store with only questions to answer is not the empty state; with nothing at all it is", () => {
+    const base = { windowDays: 30, since: "x", needsAction: 1, counts: { product_demand: 0, missing_product_info: 0, purchase_concern: 0, support_issue: 0, top_question: 0 }, quietCount: 0, items: [] as Insight[] };
+    const ok = { isPending: false, isError: false, error: null };
+    expect(insightsState({ ...ok, data: { ...base, knowledgeGaps: { count: 2, dismissible: false } } }).kind).toBe("ready");
+    expect(insightsState({ ...ok, data: base }).kind).toBe("empty");
+  });
+  it("the retired store-information type in an old link still lands on Missing info", () => {
+    expect(insightFilterFromParam("missing_store_info")).toBe("missing_info");
   });
 });

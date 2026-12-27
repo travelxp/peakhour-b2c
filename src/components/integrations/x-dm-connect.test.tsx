@@ -6,7 +6,7 @@ import type { XDmStatus } from "@/lib/x-dm";
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn() }, API_BASE_URL: "https://api.example" }));
 
 const { XDmConnectView, xMessagesAuthorizeUrl } = await import("./x-dm-connect");
-const { priceLine, usageLine, capReachedLine, parseCap, xDmErrorMessage, isNotReleased, LOAD_FAILED, REFRESH_FAILED, X_DM_COPY, CAP_RANGE_ERROR } = await import("@/lib/x-dm");
+const { priceLine, usageLine, capReachedLine, parseCap, xDmErrorMessage, isNotReleased, LOAD_FAILED, REFRESH_FAILED, X_DM_COPY, capRangeError } = await import("@/lib/x-dm");
 
 const status = (over: Partial<XDmStatus> = {}): XDmStatus => ({
   connected: true,
@@ -95,7 +95,7 @@ describe("the monthly limit", () => {
     const out = html(status({ monthlyCap: 250 }));
     expect(out).toContain('value="250"');
     expect(out).toContain(X_DM_COPY.saveLimit);
-    expect(out).toContain(CAP_RANGE_ERROR);
+    expect(out).toContain(capRangeError());
   });
   it("accepts whole numbers from 1 to 100,000 (commas allowed) and nothing else", () => {
     expect(parseCap("1")).toBe(1);
@@ -107,7 +107,7 @@ describe("the monthly limit", () => {
     expect(parseCap("12,345")).toBe(12345);
   });
   it("the range sentence matches the api's", () => {
-    expect(CAP_RANGE_ERROR).toBe("Enter a whole number from 1 to 100,000.");
+    expect(capRangeError()).toBe("Enter a whole number from 1 to 100,000.");
   });
   it("usage reads in plain words", () => {
     expect(usageLine({ usedThisMonth: 1, monthlyCap: 2 })).toBe("1 of 2 X messages used this month.");

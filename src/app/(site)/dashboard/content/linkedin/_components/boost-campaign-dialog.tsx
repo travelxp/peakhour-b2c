@@ -1,9 +1,19 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
+import { useAuth } from "@/providers/auth-provider";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
+import { ceilingRefusalFixOf } from "@/lib/ads-ceiling-refusal";
+import { AdvertisingDeclarationDialog, useOrgRole } from "@/components/ads/advertising-declaration-dialog";
+import {
+  canDeclareForBusiness,
+  FUTURE_DECLARATION_OWNER_ONLY,
+  futureDeclarationFailure,
+  isDeclarationRefusal,
+} from "@/lib/ads-declaration-gate";
 import { LeadFormPicker } from "@/components/ads/lead-form-picker";
 import { growthApi } from "@/lib/api/growth";
 import { POLITICAL_DECLARATION_POLICY_URL, stampableNoticeText } from "@/lib/ads-copy";
@@ -98,6 +108,10 @@ export function BoostCampaignDialog({
   defaultName: string;
 }) {
   const queryClient = useQueryClient();
+  // DC-2 safety net: a refusal for the declaration (stale status) opens the same declaration dialog from the toast.
+  const [declareOpen, setDeclareOpen] = useState(false);
+  // The api lets only an owner or admin CHANGE the stored declaration, so anyone else is not offered "apply to future campaigns".
+  const canSetFuture = canDeclareForBusiness(useOrgRole());
   const [name, setName] = useState(defaultName);
   const [objective, setObjective] = useState<BoostObjective>("engagement");
   const [askId, setAskId] = useState<string>("");
@@ -127,7 +141,12 @@ export function BoostCampaignDialog({
   const willTarget =
     proposal.isPending || proposal.isError || proposal.data?.proposal != null;
   const [dailyBudget, setDailyBudget] = useState("10");
-  const [currencyCode, setCurrencyCode] = useState("USD");
+  // ★NO USD GUESS (review, 2026-12-23): the currency starts from the business's one currency (/me: store, then products, then ad account). With none known the field is EMPTY and a
+  // pick is required; a person's own typing always wins, and a /me that arrives late still fills the field.
+  const { business } = useAuth();
+  const [currencyPick, setCurrencyPick] = useState<string | null>(null);
+  const currencyCode = currencyPick ?? business?.currency ?? "";
+  const setCurrencyCode = setCurrencyPick;
   const [durationDays, setDurationDays] = useState("14");
   // LinkedIn requires an ads-creating app to show its political-advertising
   // notice and pass back the advertiser's confirmation. Their spec says the
@@ -182,6 +201,7 @@ export function BoostCampaignDialog({
   /** Fat-finger ceiling for a daily spend input — the server accepts
    *  any positive number, so the UI is the sanity gate. */
   const MAX_DAILY_BUDGET = 1_000_000;
+  const roleNote = useRoleNote("edit", "boost a post");
   const valid =
     name.trim().length > 0 &&
     Number.isFinite(budgetNumber) &&
@@ -274,6 +294,8 @@ export function BoostCampaignDialog({
       // Local to this success, not state: it is read once, in the toast a few
       // lines below, and a re-render must not resurrect it.
       let durableWriteFailed = false;
+      // The api's own sentence when the write was refused for role (403), instead of the incomplete-declaration copy below.
+      let durableForbiddenMessage: string | undefined;
       // The Ads Manager list must show the new campaign even within
       // its staleTime window.
       queryClient.invalidateQueries({
@@ -284,7 +306,7 @@ export function BoostCampaignDialog({
       // answer on its own create call, so a settings write that fails costs
       // the user nothing they can see. Silent by design — a toast about a
       // settings write would bury the one that matters.
-      if (vars.applyToFuture && vars.notPolitical) {
+      if (vars.applyToFuture && vars.notPolitical && canSetFuture) {
         // NOT fire-and-forget. The success toast offers "Open Ads Manager",
         // which is a full-document navigation — that aborts an in-flight
         // request, so a user who ticked this and clicked through would land on
@@ -306,7 +328,9 @@ export function BoostCampaignDialog({
         const write = growthApi
           .updateSettings({ politicalIntent: "NOT_POLITICAL" })
           .then((res) => queryClient.setQueryData(["growth-settings"], res))
-          .catch(() => {
+          .catch((err: unknown) => {
+            const failure = futureDeclarationFailure(err);
+            if (failure.forbidden) durableForbiddenMessage = failure.message ?? FUTURE_DECLARATION_OWNER_ONLY;
             // ⚠️★SWALLOWED, BUT NO LONGER UNREPORTED.
             //
             // A second error TOAST would bury the one that matters, and that
@@ -330,7 +354,9 @@ export function BoostCampaignDialog({
       }
       onOpenChange(false);
       toast.success("Draft campaign created on LinkedIn.", {
-        description: durableWriteFailed
+        description: durableForbiddenMessage
+          ? `It won't spend until you activate it. ${durableForbiddenMessage}`
+          : durableWriteFailed
           ? // ⏸"Check", not "finish": the refusal can be a 409 on a business
             // with a STANDING political declaration, which lands on the card's
             // read-only branch where there is nothing to finish — the record is
@@ -397,6 +423,14 @@ export function BoostCampaignDialog({
           err,
           "Boosting isn't possible on this ad account.",
         );
+      } else if (code === "BUDGET_ENVELOPE_EXCEEDED") {
+        // GM-2: the api's own sentence, and one button to where it is fixed (none for a missing exchange rate).
+        const fix = ceilingRefusalFixOf(err);
+        toast.error((err as ApiError).message, fix ? { action: { label: fix.label, onClick: () => { window.location.href = fix.href; } } } : undefined);
+      } else if (isDeclarationRefusal(code)) {
+        toast.error((err as ApiError).message, {
+          action: { label: "Confirm declaration", onClick: () => setDeclareOpen(true) },
+        });
       } else if (code === "NO_AD_ACCOUNT") {
         toast.error(
           "Your LinkedIn Ads connection has no ad account — reconnect it, or create an ad account in LinkedIn Campaign Manager first.",
@@ -481,6 +515,8 @@ export function BoostCampaignDialog({
       : null;
 
   return (
+    <>
+    <AdvertisingDeclarationDialog open={declareOpen} onOpenChange={setDeclareOpen} />
     <Dialog
       open={open}
       onOpenChange={(next) => {
@@ -567,6 +603,7 @@ export function BoostCampaignDialog({
               <Input
                 id="boost-currency"
                 value={currencyCode}
+                placeholder="e.g. INR"
                 maxLength={3}
                 onChange={(e) => setCurrencyCode(e.target.value)}
               />
@@ -658,7 +695,12 @@ export function BoostCampaignDialog({
               left this opt-in enabled underneath a label saying the wording
               cannot be shown — offering to persist a declaration that is not
               being made. The named condition is the one this always wanted. */}
-          {declares && !noticeUnavailable ? (
+          {declares && !noticeUnavailable && !canSetFuture ? (
+            <p className="pl-3 text-micro text-muted-foreground" data-testid="future-owner-only">
+              {FUTURE_DECLARATION_OWNER_ONLY}
+            </p>
+          ) : null}
+          {declares && !noticeUnavailable && canSetFuture ? (
             <div className="flex items-start gap-2 pl-3">
               <Checkbox
                 id="boost-apply-future"
@@ -693,6 +735,7 @@ export function BoostCampaignDialog({
           </p>
         </div>
 
+        {roleNote ? <p className="text-micro text-muted-foreground">{roleNote}</p> : null}
         <DialogFooter>
           <Button
             type="button"
@@ -704,8 +747,9 @@ export function BoostCampaignDialog({
           </Button>
           <Button
             type="button"
-            onClick={() => boost.mutate({ notPolitical: declares, applyToFuture })}
-            disabled={!valid || boost.isPending || blocked !== null}
+            onClick={() => boost.mutate({ notPolitical: declares, applyToFuture: applyToFuture && canSetFuture })}
+            disabled={!valid || boost.isPending || blocked !== null || roleNote !== null}
+            title={roleNote ?? undefined}
           >
             {boost.isPending
               ? "Creating…"
@@ -718,5 +762,6 @@ export function BoostCampaignDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    </>
   );
 }

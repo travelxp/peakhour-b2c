@@ -74,6 +74,8 @@ export interface MetaCampaign {
   stopTime?: string;
   createdTime: string;
   updatedTime: string;
+  /** Peakhour has this campaign on record for this business. `false`: made outside Peakhour (Ads Manager), so it cannot be changed here. Absent from an older api: taken as on record. */
+  onRecord?: boolean;
 }
 
 export interface MetaAdSet {
@@ -89,6 +91,8 @@ export interface MetaAdSet {
   targeting?: Record<string, unknown>;
   startTime?: string;
   endTime?: string;
+  /** Peakhour has this ad set's campaign on record for this business. `false`: made outside Peakhour (Ads Manager), so it cannot be changed here. Absent from an older api: taken as on record. */
+  onRecord?: boolean;
 }
 
 export interface MetaAd {
@@ -98,6 +102,13 @@ export interface MetaAd {
   status: string;
   creativeId: string;
   createdTime: string;
+  /** Peakhour has this ad's campaign on record for this business. `false`: made outside Peakhour (Ads Manager), so it cannot be changed here. Absent from an older api: taken as on record. */
+  onRecord?: boolean;
+
+  /** What the ad is really doing (`IN_PROCESS`, `PENDING_REVIEW`, `DISAPPROVED`, `WITH_ISSUES`, `ACTIVE`, `PAUSED`, `CAMPAIGN_PAUSED`...). Absent from an older api. */
+  effectiveStatus?: string;
+  /** Meta's own review lines, when it gave any. */
+  reviewFeedback?: string[];
 }
 
 /** Every figure optional: absent means META DID NOT REPORT IT, never zero. */
@@ -110,6 +121,11 @@ export interface MetaAdInsights {
   cpc?: number;
   cpm?: number;
   ctr?: number;
+  /** Meta's own `results` figure; absent when Meta did not send one. */
+  results?: number;
+  /** Set on ad set and ad level rows. */
+  adsetId?: string;
+  adId?: string;
   dateStart: string;
   dateStop: string;
 }
@@ -144,10 +160,26 @@ export type MetaAdsLevel = "campaign" | "adSet" | "ad";
  */
 export const META_ANALYTICS_BATCH = 25;
 
-/** The Facebook Page an ad is published as. `null` when none is stored. */
-export interface MetaAdPage {
+/**
+ * A Facebook Page the Ads login reaches (`GET /pages`). `canAdvertise` is Meta's ADVERTISE task for this person on the Page: without
+ * it an ad cannot run as the Page, and the api refuses one. `isSaved` marks the Page saved for the business, the default. No Page
+ * access token is ever part of this shape.
+ */
+export interface MetaAdsPage {
   id: string;
-  name?: string;
+  name: string;
+  pictureUrl?: string;
+  canAdvertise: boolean;
+  isSaved: boolean;
+}
+
+/** One post on a Facebook Page, as it ran as an ad (`ads-posts`) or was published (`posts`). */
+export interface MetaPagePost {
+  id: string;
+  message?: string;
+  createdTime?: string;
+  pictureUrl?: string;
+  permalinkUrl?: string;
 }
 
 export interface MetaCampaignEdit {
@@ -172,6 +204,14 @@ export interface MetaLaunchBodies {
   ad: (adSetId: string) => Record<string, unknown>;
 }
 
+/** What a launch made. `pausedNote` is the api's sentence when it paused the campaign itself. */
+export interface MetaLaunched {
+  campaignId: string;
+  adSetId: string;
+  adId: string;
+  pausedNote?: string;
+}
+
 /** Where a launch stopped, so the screen can say what exists in the merchant's Meta account. */
 export class MetaLaunchError extends Error {
   constructor(
@@ -185,7 +225,26 @@ export class MetaLaunchError extends Error {
   }
 }
 
+/** RG-M-08: one thing Meta lets an ad set target, as `GET /targeting-search` names it. */
+export type MetaTargetingKind = "interest" | "behavior" | "location";
+export interface MetaTargetingItem {
+  kind: MetaTargetingKind;
+  id: string;
+  name: string;
+  /** People Meta estimates it reaches, as a range; null when Meta gave none. Interests and behaviours only. */
+  audienceSize?: { lower: number; upper: number } | null;
+  path?: string[];
+  /** Locations: the place kind the locations editor takes, `country`, `region`, `city` or `postcode`. */
+  type?: string;
+  /** Locations: the place's country (a postcode entry carries it). */
+  countryCode?: string;
+}
+
 export const metaAdsApi = {
+  /** Meta's targeting catalogue (a read: viewers may search, nothing is charged). `q` is 1 to 100 characters. */
+  searchTargeting: (kind: MetaTargetingKind, q: string, limit = 10) =>
+    api.get<{ items: MetaTargetingItem[]; truncated: boolean }>(metaAdsUrl("/v1/meta/ads/targeting-search"), { kind, q, limit: String(limit) }),
+
   listAdAccounts: () =>
     api.get<MetaAdAccountsResponse>(metaAdsUrl("/v1/meta/ads/ad-accounts")),
 
@@ -225,6 +284,17 @@ export const metaAdsApi = {
     return answers.flatMap((a) => a.insights);
   },
 
+  /** Ad set or ad figures for one campaign (one Graph walk; filter by `adsetId` / `adId`). */
+  insightsByLevel: async (campaignId: string, level: "adset" | "ad", startDate: string, endDate: string) => {
+    const a = await api.get<{ insights: MetaAdInsights[] }>(metaAdsUrl("/v1/meta/ads/analytics"), {
+      campaignIds: campaignId,
+      startDate,
+      endDate,
+      level,
+    });
+    return a.insights;
+  },
+
   setStatus: (level: MetaAdsLevel, id: string, status: MetaSettableStatus) => {
     const url =
       level === "campaign"
@@ -256,7 +326,16 @@ export const metaAdsApi = {
       { adAccountId, datasetId },
     ),
 
-  getPage: () => api.get<{ page: MetaAdPage | null }>(metaAdsUrl("/v1/meta/ads/page")),
+  listPages: () =>
+    api.get<{ pages: MetaAdsPage[]; savedPageId: string | null; savedInstagramId?: string | null }>(metaAdsUrl("/v1/meta/ads/pages")),
+
+  /** The ads that have run from this Page. */
+  listPageAdsPosts: (pageId: string) =>
+    api.get<{ posts: MetaPagePost[]; truncated: boolean }>(metaAdsUrl("/v1/meta/ads/pages/:pageId/ads-posts", { pageId })),
+
+  /** The Page's recent published posts, for "promote a post". */
+  listPagePosts: (pageId: string) =>
+    api.get<{ posts: MetaPagePost[]; truncated: boolean }>(metaAdsUrl("/v1/meta/ads/pages/:pageId/posts", { pageId })),
 
   /** `mediaId` is a Drive file (chosen in the picker); the server reads its bytes, so nothing is sent from the browser. Answers the hash an ad's creative takes. */
   uploadImage: (v: { adAccountId: string; mediaId: string }) =>
@@ -276,11 +355,11 @@ export const metaAdsApi = {
    * `DELETED` (the same one Ads Manager's delete uses). If even that fails the error says the campaign is
    * left behind, paused, so the screen can tell the merchant instead of pretending it is gone.
    */
-  launchCampaign: async (bodies: MetaLaunchBodies): Promise<{ campaignId: string; adSetId: string; adId: string }> => {
+  launchCampaign: async (bodies: MetaLaunchBodies): Promise<MetaLaunched> => {
     // Level one is wrapped too: a refusal here (the weekly limit, a missing declaration) must reach the screen
     // the same way, through the merchant-facing filter, and say that nothing was created.
     const campaign = await api
-      .post<{ campaignId: string }>(metaAdsUrl("/v1/meta/ads/campaigns"), bodies.campaign)
+      .post<{ campaignId: string; status?: string; message?: string }>(metaAdsUrl("/v1/meta/ads/campaigns"), bodies.campaign)
       .catch((cause: unknown) => {
         throw new MetaLaunchError(cause, null, false);
       });
@@ -290,7 +369,13 @@ export const metaAdsApi = {
         bodies.adSet(campaign.campaignId),
       );
       const ad = await api.post<{ adId: string }>(metaAdsUrl("/v1/meta/ads/ads"), bodies.ad(adSet.adSetId));
-      return { campaignId: campaign.campaignId, adSetId: adSet.adSetId, adId: ad.adId };
+      // ★FUP: a campaign the api had to PAUSE (its record could not be moved to active) says so; the screen shows the api's sentence.
+      return {
+        campaignId: campaign.campaignId,
+        adSetId: adSet.adSetId,
+        adId: ad.adId,
+        ...(campaign.status === "PAUSED" && campaign.message ? { pausedNote: campaign.message } : {}),
+      };
     } catch (cause) {
       let leftBehind = false;
       try {

@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { audienceLibraryApi, type AudienceSkillLearning } from "@/lib/api/audiences";
 import { useAuth } from "@/providers/auth-provider";
 import { learningState } from "@/lib/audience-learning-rules";
+import { StatusPill } from "@/components/console/status-pill";
 
 /**
  * What the engine has learned about this business's audiences (H1).
@@ -43,6 +44,7 @@ export function WhatWeveLearned() {
         <div className="flex items-center gap-2">
           <GraduationCap className="size-4 text-muted-foreground" aria-hidden="true" />
           <h3 className="text-sm font-medium">What we&apos;ve learned about your audiences</h3>
+          <span className="ml-auto text-xs text-muted-foreground">from your changes and campaigns</span>
         </div>
 
         {learning.isPending ? (
@@ -51,7 +53,7 @@ export function WhatWeveLearned() {
             <Skeleton className="h-3 w-full max-w-sm" />
           </div>
         ) : learning.isError ? (
-          <p className="text-sm text-muted-foreground">
+          <p role="alert" className="text-sm text-muted-foreground">
             We couldn&apos;t load this just now.
           </p>
         ) : withLearnings.length === 0 ? (
@@ -59,8 +61,7 @@ export function WhatWeveLearned() {
           // state is on the row below; this is the summary of them.
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">
-              Nothing yet. We learn from two things: the corrections you make to what we
-              suggest, and what the campaigns running an audience actually do.
+              <b className="font-medium text-foreground">Nothing learned yet.</b> Change an audience, or let one run in a campaign, and what worked shows here.
             </p>
             <ul className="space-y-1">
               {skills.map((skill) => (
@@ -103,13 +104,13 @@ function SkillLearning({
       {skill.learnings && (
         <ul className="space-y-0.5">
           {skill.learnings.whatWorks.map((line) => (
-            <li key={`w:${line}`} className="text-xs text-muted-foreground">
-              <span className="text-foreground">Works:</span> {line}
+            <li key={`w:${line}`} className="flex items-baseline gap-2 text-xs text-muted-foreground">
+              <StatusPill tone="ok">Works</StatusPill> {line}
             </li>
           ))}
           {skill.learnings.whatDoesntWork.map((line) => (
-            <li key={`d:${line}`} className="text-xs text-muted-foreground">
-              <span className="text-foreground">Doesn&apos;t:</span> {line}
+            <li key={`d:${line}`} className="flex items-baseline gap-2 text-xs text-muted-foreground">
+              <StatusPill tone="high">Doesn&apos;t</StatusPill> {line}
             </li>
           ))}
         </ul>

@@ -14,7 +14,9 @@ const h = vi.hoisted(() => ({
   replace: vi.fn(),
   success: vi.fn(),
   warning: vi.fn(),
+  auth: null as null | { isLoading: boolean; business: { name: string } | null },
 }));
+vi.mock("@/providers/auth-provider", () => ({ useOptionalAuth: () => h.auth }));
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => h.params,
@@ -38,6 +40,7 @@ beforeEach(() => {
   h.replace.mockReset();
   h.success.mockReset();
   h.warning.mockReset();
+  h.auth = null;
 });
 
 afterEach(() => {
@@ -57,6 +60,35 @@ function mount(query: string) {
 }
 
 describe("OAuthConnectResult", () => {
+  it("CX-1: the success toast names the business it landed in", () => {
+    h.auth = { isLoading: false, business: { name: "Table Story" } };
+    mount("integration=connected&provider=facebook");
+    expect(h.success).toHaveBeenCalledWith("Meta connected to Table Story.");
+  });
+
+  it("CX-1: waits for /me, then falls back to the plain line after 3s and still strips the params", () => {
+    vi.useFakeTimers();
+    try {
+      h.auth = { isLoading: true, business: null };
+      mount("integration=connected&provider=facebook");
+      expect(h.success).not.toHaveBeenCalled();
+      expect(h.replace).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(3100);
+      });
+      expect(h.success).toHaveBeenCalledWith("Meta connected.");
+      expect(h.replace).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("CX-1: a /me that failed (not loading, no business) says the plain line at once", () => {
+    h.auth = { isLoading: false, business: null };
+    mount("integration=connected&provider=facebook");
+    expect(h.success).toHaveBeenCalledWith("Meta connected.");
+  });
+
   it("a plain connect is a success", () => {
     mount("integration=connected&provider=facebook");
     expect(h.success).toHaveBeenCalledTimes(1);

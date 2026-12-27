@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setNumberLocale } from "./number-format";
 import { FIXTURE_HOME } from "./growth-v2-fixtures";
 import type { HomeResponse } from "./api/growth-v2";
 import { absentReason, currencyOf, figureText, figureValue, formatChange, formatDate, formatDay, formatMoney, homeHeadline, hoursUntil, isAbsent, unitFor } from "./growth-v2-figure";
+
+// review round 1: grouping follows the person / business (lib/number-format), not the currency; these tests pick the locale they mean
+afterEach(() => setNumberLocale(undefined));
 
 describe("figure helpers keep absent apart from zero", () => {
   it("figureValue is undefined for absent, 0 for a real zero", () => {
@@ -28,14 +32,25 @@ describe("figure helpers keep absent apart from zero", () => {
   it("figureText prints the absence label, never 0", () => {
     expect(figureText({ absent: "x" })).toBe("Not available");
     expect(figureText({ value: 0 })).toBe("0");
+    setNumberLocale("en-IN");
     expect(figureText({ value: 1234567 })).toBe("12,34,567");
+    setNumberLocale(undefined);
+    expect(figureText({ value: 1234567 })).toBe("1,234,567"); // no currency known anywhere: en-US
+    setNumberLocale(undefined, "INR");
+    expect(figureText({ value: 1234567 })).toBe("12,34,567"); // the business currency decides when nothing else does
   });
 });
 
 describe("formatting", () => {
-  it("formats rupees with Indian grouping and dollars with western", () => {
+  it("formats rupees with Indian grouping when the locale is Indian, and everything western otherwise", () => {
+    setNumberLocale("en-IN");
     expect(formatMoney(13940, "INR")).toBe("₹13,940");
     expect(formatMoney(1234567, "INR")).toBe("₹12,34,567");
+    setNumberLocale(undefined);
+    expect(formatMoney(1234567, "INR")).toBe("₹12,34,567"); // INR with no person format and no country reads Indian
+    setNumberLocale("en-GB"); // a KNOWN non-Indian country keeps Western grouping
+    expect(formatMoney(1234567, "INR")).toBe("₹1,234,567");
+    setNumberLocale(undefined);
     expect(formatMoney(13940, "USD")).toBe("$13,940");
   });
 

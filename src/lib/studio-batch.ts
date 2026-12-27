@@ -5,9 +5,13 @@ import type { BatchPreview, BatchView } from "@/lib/api/creative-studio";
 /** 24 cards a page, then "Show more": light enough without a virtual list (spec decision U-grid). */
 export const BATCH_PAGE_SIZE = 24;
 
-/** No "Rejected" filter: the api drops a skipped preview from the batch read, so there is nothing to list. */
-export type BatchFilter = "all" | "waiting" | "approved" | "changed";
-export const BATCH_FILTERS: BatchFilter[] = ["all", "waiting", "approved", "changed"];
+/**
+ * The page opens on Waiting (what needs a decision), then Approved, then All. A preview whose heart a change lapsed is waiting again ("Changed, approve again"),
+ * so there is no separate Changed filter. No "Rejected" filter: the api drops a skipped preview from the batch read; the page keeps what it skipped itself, for Undo.
+ */
+export type BatchFilter = "waiting" | "approved" | "all";
+export const BATCH_FILTERS: BatchFilter[] = ["waiting", "approved", "all"];
+export const DEFAULT_BATCH_FILTER: BatchFilter = "waiting";
 
 /** A tile the grid can act on: it has come through and is not being made final or already final. */
 export const isGridActionable = (p: BatchPreview): boolean => p.state === "ready" || p.state === "shortlisted";
@@ -19,10 +23,8 @@ export function filterTiles(tiles: BatchPreview[], f: BatchFilter): BatchPreview
   switch (f) {
     case "approved":
       return tiles.filter((p) => p.liked);
-    case "changed":
-      return tiles.filter((p) => p.lapsed);
     case "waiting":
-      return tiles.filter((p) => isGridActionable(p) && !p.liked && !p.lapsed);
+      return tiles.filter((p) => isGridActionable(p) && !p.liked);
     default:
       return tiles;
   }
@@ -98,7 +100,24 @@ export function shortcutFor(e: { key: string; ctrlKey?: boolean; metaKey?: boole
   }
 }
 
-/** The undo of the last bulk change: approve is undone by clearing the same previews, and a clear by approving them again. A skip cannot be undone from here. */
-export function undoOf(op: "approve" | "reject" | "clear"): "clear" | "approve" | null {
-  return op === "approve" ? "clear" : op === "clear" ? "approve" : null;
+/** The undo of the last bulk change: approve is undone by clearing the same previews, a clear by approving them again, and a skip by putting the previews back (the api's "restore"). */
+export function undoOf(op: "approve" | "reject" | "clear" | "restore"): "clear" | "approve" | "restore" | null {
+  return op === "approve" ? "clear" : op === "clear" ? "approve" : op === "reject" ? "restore" : null;
+}
+
+/** The three numbers over the grid: waiting (of those that came through), approved and ready to make final, and the products that did not work. */
+export function batchSummary(b: BatchView): { waiting: number; ready: number; approved: number; failed: number } {
+  const all = gridTiles(b);
+  return { waiting: filterTiles(all, "waiting").length, ready: all.length, approved: approvedForFinal(all).length, failed: b.failedProducts };
+}
+
+/** Product names for a line ("Cardamom tin, Cinnamon bark, Cloves and Star anise"): the first few, the rest counted. */
+export function nameList(names: readonly string[], max = 4): string {
+  const list = names.filter(Boolean);
+  if (list.length === 0) return "";
+  const shown = list.slice(0, max);
+  const more = list.length - shown.length;
+  if (more > 0) return `${shown.join(", ")} and ${more} more`;
+  if (shown.length === 1) return shown[0]!;
+  return `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
 }

@@ -2,6 +2,7 @@ import type { BulkResult, LibraryFilter, LibraryItem } from "@/lib/api/creative"
 import type { ProductImageSource, ProductImportStatus } from "@/lib/api/media";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 /** Pure helpers for the Library and the memory page (UX spec S14, S15). No React, no fetching: tested directly. */
 
 export type ImportLine = { source: ProductImageSource; state: "running" | "done" | "stopped"; text: string; reason?: string };
@@ -19,7 +20,7 @@ export function importLines(imports: ProductImportStatus[], locale?: string): Im
     if (i.status === "running") return { source: i.source, state: "running", text: C.running(store) };
     if (i.status === "stopped") return { source: i.source, state: "stopped", text: C.stopped(store), reason: i.stoppedReason?.trim() || C.stoppedFallback };
     const t = i.lastRunAt ? Date.parse(i.lastRunAt) : NaN;
-    const when = Number.isNaN(t) ? null : new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(new Date(t));
+    const when = Number.isNaN(t) ? null : formatInBusinessZone(new Date(t), locale, { day: "numeric", month: "short", year: "numeric" });
     return { source: i.source, state: "done", text: C.done(store, when) };
   });
 }
@@ -28,13 +29,24 @@ export function importLines(imports: ProductImportStatus[], locale?: string): Im
  * The state chip on a creative in the Library. What the list can truthfully say: a saved plan, an archived one, or (from the handoff records) scheduled or
  * posted; anything else with a final is plain "Final".
  */
-export function chipFor(item: Pick<LibraryItem, "status"> & Partial<Pick<LibraryItem, "publish">>, view: "made" | "plans"): string {
+export function chipFor(item: Pick<LibraryItem, "status"> & Partial<Pick<LibraryItem, "publish" | "kind" | "words">>, view: "made" | "plans"): string {
   const c = STUDIO_COPY.library.chips;
   if (view === "plans") return c.plan;
   if (item.status === "archived") return c.archived;
   if (item.publish?.state === "scheduled") return c.scheduled;
   if (item.publish?.state === "posted") return c.posted;
-  return c.final;
+  // words are never a "final" (there is no picture to make final): approved is where they stand until they are sent
+  if (item.kind !== "words") return c.final;
+  // no count (an older answer) or none approved: the set is words and nothing more is claimed
+  return (item.words?.approved ?? 0) > 0 ? c.words : c.wordsWaiting;
+}
+
+/** The line under a tile's title: a picture's shape, or for words what is in the set (options and how many are approved) and the platform they were written for. */
+export function subLine(item: Pick<LibraryItem, "kind" | "format" | "words">, formatLabel: string, platformName: (key: string) => string): string {
+  if (item.kind !== "words") return formatLabel;
+  const C = STUDIO_COPY.library;
+  const count = item.words ? C.wordsCount(item.words.options, item.words.approved) : C.wordsKind;
+  return item.words?.platform ? `${count}. ${C.wordsForPlatform(platformName(item.words.platform))}` : count;
 }
 
 /** The channels of a creative's sent sizes, as words ("Instagram, LinkedIn"), for the line under its title. Empty when it was not sent anywhere. */

@@ -190,7 +190,7 @@ describe("why Send to WhatsApp is off", () => {
 
 describe("the ceiling suggestions", () => {
   it("are the api's bands, named, and none when the playbook has no minimum in the currency", () => {
-    expect(ceilingChips(draft()).map((c) => [c.label, c.amount])).toEqual([["Starter", 30000], ["Steady", 60000], ["Growth", 120000]]);
+    expect(ceilingChips(draft()).map((c) => [c.label, c.amount])).toEqual([["Starter", 30000], ["Steady", 60000], ["Faster", 120000]]);
     expect(ceilingChips(draft({ ceilingBands: { absent: "no minimum" } }))).toEqual([]);
   });
 });
@@ -198,7 +198,9 @@ describe("the ceiling suggestions", () => {
 describe("a failed send", () => {
   it("says what the api said for the codes it writes for the merchant, and something plain for the rest", () => {
     expect(sendErrorMessage(new ApiError("SIGNAL_NOT_READY", "raw", 409))).toMatch(/conversion signal/);
-    expect(sendErrorMessage(new ApiError("NO_VERIFIED_CONTACT", "raw", 422))).toMatch(/Verify your WhatsApp number/);
+    // GM-3b: Start plan needs no verified number, so a code only the link path returns reads as the plain sentence
+    expect(sendErrorMessage(new ApiError("NO_VERIFIED_CONTACT", "raw", 422))).toMatch(/could not start the plan/);
+    expect(sendErrorMessage(new ApiError("NOT_AUTHORISED", "raw", 403))).toBe("Only an owner or admin can start the plan.");
     expect(sendErrorMessage(new ApiError("VALIDATION_ERROR", "raw", 400))).toMatch(/ceiling and the target/);
     expect(sendErrorMessage(new ApiError("SOMETHING_ELSE", "stack trace goes here", 500))).not.toMatch(/stack trace/);
     expect(sendErrorMessage(new TypeError("Failed to fetch"))).toMatch(/Try again/);

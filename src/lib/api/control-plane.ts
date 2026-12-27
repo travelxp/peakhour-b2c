@@ -54,7 +54,7 @@ export interface MerchantContact {
   locale: string | null;
   register: ContactRegister | null;
   quietHours: QuietHours | null;
-  /** §02 renders "Code sent · 4:12 left" from this pair. */
+  /** §02 renders "Waiting for code · 4:12 left" from this pair. */
   codeExpiresAt: string | null;
   codeSentAt: string | null;
 }
@@ -196,6 +196,9 @@ export interface ActivityPage {
   nextBeforeId: string | null;
 }
 
+/** The api's filter chips (`ACTIVITY_GROUPS` there holds the outcomes of each). */
+export type ActivityGroup = "changes" | "waiting" | "refused";
+
 /** The pair, or null for the first page. ★ONE TYPE so a caller cannot hold one
  *  half of it. */
 export type ActivityCursor = { before: string; beforeId: string };
@@ -205,8 +208,14 @@ export type ActivityCursor = { before: string; beforeId: string };
 export async function getActivity(
   cursor: ActivityCursor | null,
   limit?: number,
+  /** A person's user id, or `unknown` for the refused senders. Owner and admin only, except one's own id. */
+  person?: string | null,
+  /** One filter chip: changes made, waiting for you, or refused. Omit for everything. */
+  group?: ActivityGroup | null,
 ): Promise<ActivityPage> {
   const qs = new URLSearchParams();
+  if (person) qs.set("person", person);
+  if (group) qs.set("group", group);
   if (cursor) {
     qs.set("before", cursor.before);
     qs.set("beforeId", cursor.beforeId);
@@ -229,6 +238,41 @@ export interface ConversationMessage {
   text: string;
   /** ISO. */
   sentAt: string;
+  /** Titles of the reply buttons this line was sent with, when it was a button send. */
+  buttons?: string[];
+  /** True when this merchant line is a tap on one of those buttons. */
+  tapped?: true;
+}
+
+/**
+ * One verified person of this business, as `GET /conversation/people` lists
+ * them. ★An owner or admin gets everyone; every other role gets only themself.
+ * The number is masked.
+ */
+export interface WhatsAppPerson {
+  /** Pass to `getConversation` to read this person's chat. */
+  contactId: string;
+  userId: string;
+  name: string | null;
+  role: string | null;
+  maskedNumber: string | null;
+  verifiedAt: string | null;
+  /** ISO of the newest message, or null when they have none. */
+  lastMessageAt: string | null;
+  isSelf: boolean;
+}
+
+export interface WhatsAppPeople {
+  /** Most recent chat first. */
+  people: WhatsAppPerson[];
+  /** The business's clock (IANA), or null when it has none. */
+  timeZone: string | null;
+  /** The number Peakhour messages from, as displayed (`+91 99200 34300`); absent or null when the api cannot read it. */
+  platformNumber?: string | null;
+}
+
+export async function getWhatsAppPeople(): Promise<WhatsAppPeople> {
+  return api.get<WhatsAppPeople>("/v1/control-plane/conversation/people");
 }
 
 /**
@@ -247,15 +291,14 @@ export interface ConversationPage {
 /**
  * Which page to read. The api takes exactly one way of choosing (a 400
  * otherwise):
- * - `window`: the newest messages with `since <= sentAt < until` (ISO
- *   instants), where the tab opens: the last 3 days, or a day it jumped to;
- * - `older`: the page before a `nextCursor`;
- * - `newer`: the page after a `newerCursor`.
+ * - `window`: the newest messages with `sentAt >= since` (ISO instant), where
+ *   the tab opens: the last 3 days;
+ * - `older`: the page before a `nextCursor`.
  */
 export type ConversationPageParam =
-  | { kind: "window"; since: string; until?: string }
-  | { kind: "older"; cursor: string }
-  | { kind: "newer"; after: string };
+  | { kind: "latest" }
+  | { kind: "window"; since: string }
+  | { kind: "older"; cursor: string };
 
 /**
  * The caller's own conversation on the current business. The api's query is
@@ -265,13 +308,16 @@ export type ConversationPageParam =
  */
 export async function getConversation(
   param: ConversationPageParam,
+  /** Whose chat (an owner or admin may name anyone verified here); omit for the caller's own. */
+  contactId?: string | null,
+  /** Search: only lines whose text contains this (the api matches case-insensitively). */
+  q?: string | null,
 ): Promise<ConversationPage> {
-  const params: Record<string, string> =
-    param.kind === "older"
-      ? { cursor: param.cursor }
-      : param.kind === "newer"
-        ? { after: param.after }
-        : { since: param.since, ...(param.until ? { until: param.until } : {}) };
+  const params: Record<string, string> = {
+    ...(param.kind === "older" ? { cursor: param.cursor } : param.kind === "window" ? { since: param.since } : {}),
+    ...(contactId ? { contactId } : {}),
+    ...(q ? { q } : {}),
+  };
   return api.get<ConversationPage>("/v1/control-plane/conversation", params);
 }
 

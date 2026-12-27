@@ -165,8 +165,8 @@ export const peaksApi = {
  * at a call site is a string nothing checks until a merchant presses the
  * button and gets a 404 where a price should be.
  *
- * ⏸FIVE ENTRIES, and that is the api's shape rather than a sketch: the routes wrapped in `chargedAct` that have a button here are
- * `POST /v1/audiences/plan`, the content image route, Ask Peakhour Summit, Describe a goal in your own words and the LinkedIn carousel preview. A further entry is a further wrapped route with a button.
+ * ⏸SIX ENTRIES, and that is the api's shape rather than a sketch: the routes wrapped in `chargedAct` that have a button here are
+ * `POST /v1/audiences/plan`, the content image route, Ask Peakhour Summit, Describe a goal in your own words, the LinkedIn carousel preview and Describe a campaign in your own words. A further entry is a further wrapped route with a button.
  */
 export const PEAKS_ACTIONS = {
   proposeAudiences: "growth.propose_audiences",
@@ -178,6 +178,10 @@ export const PEAKS_ACTIONS = {
   parseGoal: "growth.goal_parse",
   /** CS-5b: a LinkedIn carousel preview from a newsletter (`POST /v1/linkedin/content/repurpose-newsletter-carousel/preview`): one AI image per slide, five slides, one price. */
   linkedinCarousel: "linkedin.newsletter_carousel",
+  /** CA-2: one sentence turned into a campaign plan, or a change to one (`POST /v1/growth/plans/words`): one price per answer that comes back. */
+  planInWords: "growth.plan_in_words",
+  /** Console phase 3: what a business's best ads have in common (`POST /v1/growth/creatives/traits`), one price per read. */
+  creativeTraits: "growth.creative_traits",
 } as const;
 
 /**
@@ -186,6 +190,8 @@ export const PEAKS_ACTIONS = {
  * `GET /v1/creative/:id/quote` (one total, two receipts), so only the finals live here.
  */
 export const STUDIO_ACTIONS = {
+  /** Previews of a picture; `units` = how many, 2 to 6. The api prices a press on a plan with no product and no reference as exactly this. */
+  makePreviews: "creative.make_previews",
   /** One final per preview the merchant approved; `units` = how many, 1 to 24. */
   makeFinal: "creative.make_final",
   /** One size that needs more background; `units` = how many sizes, 1 to 12. */

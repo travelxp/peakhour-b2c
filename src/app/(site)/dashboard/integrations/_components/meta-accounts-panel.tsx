@@ -98,9 +98,9 @@ export function MetaAccountsPanel({
   }
 
   return (
-    <div className="space-y-2 rounded-md border border-border/40 p-2" aria-label="Meta accounts">
+    <div className="space-y-2 rounded-md border border-border/40 p-2" aria-label="Facebook Pages and messages">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-micro font-medium">Meta accounts</p>
+        <p className="text-micro font-medium">Facebook Pages and messages</p>
         <Button size="sm" variant="ghost" onClick={onRefresh} disabled={refreshing || saving} className="h-6 gap-1 px-1.5 text-micro">
           <RefreshCw className={`h-2.5 w-2.5 ${refreshing ? "animate-spin" : ""}`} />
           {refreshing ? "Refreshing" : "Refresh"}
@@ -115,11 +115,11 @@ export function MetaAccountsPanel({
         <div className="space-y-1.5">
           <div className="space-y-1">
             <p className="text-micro text-muted-foreground">Page Peakhour uses</p>
-            {pages.length > 1 && activeId ? (
+            {pages.length > 1 ? (
               <div className="flex items-center gap-1.5">
-                <Select value={activeId} onValueChange={(v) => void choose(v)} disabled={saving}>
+                <Select value={activeId ?? ""} onValueChange={(v) => void choose(v)} disabled={saving}>
                   <SelectTrigger className="h-7 text-xs" aria-label="Page Peakhour uses">
-                    <SelectValue />
+                    <SelectValue placeholder="Choose a Page" />
                   </SelectTrigger>
                   <SelectContent>
                     {pages.map((p) => (
@@ -134,6 +134,11 @@ export function MetaAccountsPanel({
             ) : (
               <p className="text-xs font-medium">{pages[0]!.pageName || `Page ${pages[0]!.pageId}`}</p>
             )}
+            {pages.length > 1 && !activeId ? (
+              <p role="status" className="text-micro text-warning-on-tint">
+                Choose the Page this business uses. Posting, ads and messages are paused until you do.
+              </p>
+            ) : null}
           </div>
           {/* Not while a pick is being saved: the status still describes the old Page until it is re-read. */}
           <MetaMessagingSwitches pageId={activeId} hidden={saving} />

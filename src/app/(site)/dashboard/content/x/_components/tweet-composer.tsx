@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import {
   useCallback,
   useEffect,
@@ -58,6 +59,7 @@ import type { ScheduleSourceType } from "@/lib/scheduler/types";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { insertAtCaret } from "@/lib/composer/caret";
 import { cn } from "@/lib/utils";
+import { useBriefDraft } from "@/components/composer/use-brief-draft";
 
 const MAX_LEN = 280;
 
@@ -130,7 +132,7 @@ function mapXVoiceCard(cards: VoiceCardDoc[] | undefined): VoiceCardSummary | nu
   };
 }
 
-export function TweetComposer() {
+export function TweetComposer({ brief }: { brief?: string } = {}) {
   const queryClient = useQueryClient();
 
   // ── Thread state ────────────────────────────────────────────────
@@ -336,6 +338,8 @@ export function TweetComposer() {
     [insertSnippet, updateSegment],
   );
 
+  useBriefDraft(brief, "x", handleAiAction);
+
   // No hashtag-history endpoint for X yet — surface only the inline
   // "Create #tag" affordance, gated by the X-ASCII validator.
   const searchHashtags = useCallback(async (): Promise<HashtagCandidate[]> => [], []);
@@ -443,7 +447,8 @@ export function TweetComposer() {
     },
   });
 
-  const publishDisabled = empty || anyTooLong || publish.isPending || sendBlocked;
+  const viewerNote = useRoleNote("edit", "publish, schedule or reply");
+  const publishDisabled = empty || anyTooLong || publish.isPending || sendBlocked || viewerNote !== null;
   const scheduleDisabled = empty || anyTooLong || sendBlocked;
 
   // ── Reply / quote reference ─────────────────────────────────────

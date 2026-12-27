@@ -223,3 +223,42 @@ export const STATUS_WORD: Record<MandateGoalView["status"], string> = { active: 
 
 /** What a goal counts, in the merchant's words. */
 export const countsWhat = (g: Pick<MandateGoalView, "outcome">) => g.outcome.focus?.label ?? OUTCOME_UNIT[g.outcome.kind].many;
+
+/**
+ * The Goals page's ONE Save: every edited goal and every changed campaign goal as the plan changes the api takes, in the order to send them.
+ * The api's `target` change names one goal, so each goal whose target changed is a patch of its own; the shares of all the goals whose share
+ * changed (rebalanced together, so they still add up to 100%) and the campaign assignments ride on the first patch, or alone when no target changed.
+ * Undefined when nothing changed; `{ error }` names the first thing the form says wrong.
+ */
+export function goalsSavePatches(
+  m: Pick<MandateView, "goals">,
+  forms: Record<string, GoalEditForm>,
+  campaigns: readonly GoalCampaignView[],
+  picks: Record<string, string>,
+): { patches: MandatePatch[] } | { error: string } | undefined {
+  const targetPatches: MandatePatch[] = [];
+  const fixed: Record<string, number> = {};
+  const active = activeGoals(m);
+  for (const g of m.goals) {
+    const form = forms[g.goalId];
+    if (!form || g.status === "done") continue;
+    const typed = parseAmount(form.target);
+    if (typed === undefined) return { error: `${g.label}: ${g.target.kind === "roas" ? "enter the return you need, above zero." : "enter the most you will pay, above zero."}` };
+    const pct = parsePct(form.share);
+    if (pct === undefined) return { error: `${g.label}: enter the share as a percentage from 0 to 100.` };
+    if (typed !== g.target.value) targetPatches.push({ goalId: g.goalId, target: { kind: g.target.kind, value: typed } });
+    if (g.status === "active" && pct !== pctOf(g.share)) {
+      if (active.length === 1) return { error: `${g.label} is your only active goal, so it has all of the ceiling.` };
+      if (pct <= 0 || pct >= 100) return { error: `${g.label}: give it a share between 0% and 100%. To stop a goal spending, end it.` };
+      fixed[g.goalId] = pct;
+    }
+  }
+  const rest: MandatePatch = {};
+  if (Object.keys(fixed).length > 0) rest.shares = fractions(rebalance(active, fixed));
+  const assigned = assignPatch(m, campaigns, picks);
+  if (assigned?.assign) rest.assign = assigned.assign;
+  const hasRest = Object.keys(rest).length > 0;
+  if (targetPatches.length === 0) return hasRest ? { patches: [rest] } : undefined;
+  const [first, ...others] = targetPatches;
+  return { patches: [hasRest ? { ...first!, ...rest } : first!, ...others] };
+}

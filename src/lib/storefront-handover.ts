@@ -9,6 +9,7 @@
 
 import { ApiError } from "@/lib/api";
 import { OWN_ANSWER_ON_5XX, canReply, type ReplyErrorCopy } from "@/lib/wa-inbox-reply";
+import { fmtNum } from "@/lib/number-format";
 
 /** The longest reply the api takes on a storefront chat. */
 export const STOREFRONT_REPLY_MAX = 2000;
@@ -59,6 +60,12 @@ export const STOREFRONT_READONLY_NOTE = "The assistant is handling this chat. Yo
 export const STOREFRONT_TEST_NOTE = "This is your own test chat, so it is here to read, not to reply to.";
 export const STOREFRONT_VIEWER_NOTE = "You can read this chat, but replying to visitors needs Editor access or above.";
 
+/** Said above the reply box while the chat is escalated only for an order request: the assistant still answers, and a reply here takes the chat over. */
+export const STOREFRONT_WAITS_NOTE = "The assistant is still answering. This order request waits for your decision. Reply here to take the chat over yourself.";
+
+/** True only when the api says so AND the chat is escalated: the "your team has it" reading is wrong for this chat. */
+export const waitsForDecision = (t: { status: string; waitsForDecision?: boolean }): boolean => t.waitsForDecision === true && t.status === "escalated";
+
 export function storefrontFooter(args: { readOnly: boolean; role: string | null | undefined; test?: boolean }): StorefrontFooter {
   if (args.test) return { kind: "readonly", note: STOREFRONT_TEST_NOTE };
   if (!canReply(args.role)) return { kind: "readonly", note: STOREFRONT_VIEWER_NOTE };
@@ -83,7 +90,7 @@ export function deliveryLine(d: StorefrontDelivery | null | undefined): string |
 export function storefrontTextProblem(text: string): string | null {
   const t = text.trim();
   if (!t) return "Write a reply first.";
-  if (t.length > STOREFRONT_REPLY_MAX) return `At most ${STOREFRONT_REPLY_MAX.toLocaleString("en-US")} characters (this is ${t.length.toLocaleString("en-US")}).`;
+  if (t.length > STOREFRONT_REPLY_MAX) return `At most ${fmtNum(STOREFRONT_REPLY_MAX)} characters (this is ${fmtNum(t.length)}).`;
   return null;
 }
 
@@ -123,7 +130,7 @@ export function storefrontReplyError(err: unknown): ReplyErrorCopy {
       return {
         ...base,
         title: "This reply can't be sent as written",
-        detail: `It must not be empty, and must be at most ${STOREFRONT_REPLY_MAX.toLocaleString("en-US")} characters. ${NOTHING_SENT}`,
+        detail: `It must not be empty, and must be at most ${fmtNum(STOREFRONT_REPLY_MAX)} characters. ${NOTHING_SENT}`,
       };
     case "FORBIDDEN":
       return { ...base, title: "You don't have permission to reply", detail: `Replying to visitors needs Editor access or above. ${NOTHING_SENT}` };

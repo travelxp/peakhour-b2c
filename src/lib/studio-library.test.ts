@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import type { LibraryItem } from "@/lib/api/creative";
 import type { ProductImportStatus } from "@/lib/api/media";
 import { STUDIO_COPY } from "@/lib/studio-copy";
-import { bulkSummary, chipFor, creativeHref, downloadChoices, filterQuery, importLines, itemTitle, pageCount, sentTo } from "@/lib/studio-library";
+import { bulkSummary, chipFor, creativeHref, downloadChoices, filterQuery, importLines, itemTitle, pageCount, sentTo, subLine } from "@/lib/studio-library";
 
 describe("importLines", () => {
   const imp = (over: Partial<ProductImportStatus>): ProductImportStatus => ({ source: "shopify", status: "done", ...over });
@@ -36,6 +34,22 @@ describe("small helpers", () => {
     expect(chipFor({ status: "archived" }, "made")).toBe("Archived");
     expect(chipFor({ status: "brief" }, "plans")).toBe("Saved plan");
   });
+  it("a words creative is Approved words once one is approved, plain Words before; where it went and archived win, as for a picture", () => {
+    const w = (state: "none" | "scheduled" | "posted", approved = 2) => ({ status: "previews_ready" as const, kind: "words" as const, words: { options: 3, approved, card: null, platform: null }, publish: { state, scheduled: 0, posted: 0, channels: [], inAd: false } });
+    expect(chipFor(w("none"), "made")).toBe("Approved words");
+    expect(chipFor(w("none", 0), "made")).toBe("Words");
+    expect(chipFor(w("posted"), "made")).toBe("Posted");
+    expect(chipFor(w("scheduled"), "made")).toBe("Scheduled");
+    expect(chipFor({ ...w("posted"), status: "archived" }, "made")).toBe("Archived");
+    expect(chipFor(w("none"), "plans")).toBe("Saved plan");
+  });
+  it("the line under a tile is a picture's shape, or what is in a words set and the platform it was written for", () => {
+    const name = (k: string) => (k === "linkedin" ? "LinkedIn" : k);
+    expect(subLine({ kind: "image", format: "story", words: null }, "Story", name)).toBe("Story");
+    expect(subLine({ kind: "words", format: "feed", words: { options: 3, approved: 1, card: null, platform: null } }, "Words only", name)).toBe("3 options, 1 approved");
+    expect(subLine({ kind: "words", format: "feed", words: { options: 3, approved: 1, card: null, platform: "linkedin" } }, "Words only", name)).toBe("3 options, 1 approved. Written for LinkedIn");
+    expect(subLine({ kind: "words", format: "feed", words: null }, "Words only", name)).toBe("Words only");
+  });
   it("the chip follows where it was sent: scheduled while any size waits, else posted, else plain Final; archived and plans win", () => {
     const sent = (state: "none" | "scheduled" | "posted") => ({ status: "has_final" as const, publish: { state, scheduled: 0, posted: 0, channels: [], inAd: false } });
     expect(chipFor(sent("scheduled"), "made")).toBe("Scheduled");
@@ -59,15 +73,6 @@ describe("small helpers", () => {
     expect(pageCount(0, 24)).toBe(1);
     expect(pageCount(25, 24)).toBe(2);
     expect(pageCount(5, 0)).toBe(5);
-  });
-});
-
-describe("the CMS storage page", () => {
-  it("names the imported_store source instead of showing the raw string", () => {
-    const src = readFileSync(resolve(__dirname, "../app/(site)/cms/storage/page.tsx"), "utf8");
-    expect(src).toMatch(/imported_store:\s*"Product photos \(store\)"/);
-    const media = readFileSync(resolve(__dirname, "api/media.ts"), "utf8");
-    expect(media).toMatch(/\|\s*"imported_store"/);
   });
 });
 

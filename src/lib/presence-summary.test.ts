@@ -213,8 +213,8 @@ describe("what needs the merchant", () => {
 describe("the waiting line of a section", () => {
   const field = (f: string) => (c: Pick<ChangeCardData, "field" | "network">) => c.field === f && c.network === "testnet";
   it("points at the open request for the field, and says nothing for a settled one or another field or network", () => {
-    expect(waitingLine([change({ id: "w" })], NOW, field("description"))).toEqual({ text: WAITING_WORDS, href: "#request-w" });
-    expect(WAITING_WORDS).toBe("Waiting: see Your requests");
+    expect(waitingLine([change({ id: "w" })], NOW, field("description"))).toEqual({ text: WAITING_WORDS, href: "/dashboard/presence/requests?item=w" });
+    expect(WAITING_WORDS).toBe("Waiting: see Requests");
     expect(waitingLine([change({ status: "live", liveAt: "2026-11-10T10:00:00.000Z" })], NOW, field("description"))).toBeNull();
     expect(waitingLine([change()], NOW, field("hours"))).toBeNull();
     expect(waitingLine([change({ network: "other" })], NOW, field("description"))).toBeNull();

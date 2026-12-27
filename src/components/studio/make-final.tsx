@@ -9,14 +9,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { MediaImage } from "@/components/shared/media-image";
-import { QuoteBlock, usePeaksLeft, WhyTheseSizes, type QuoteBlockState } from "@/components/studio/studio-quote";
+import { QuoteBlock, usePeaksLeft, useStudioNoPlan, WhyTheseSizes, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { ComingSoon } from "@/components/studio/coming-soon";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useFinalQuote, useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import type { ShortlistItem } from "@/lib/api/creative-studio";
-import { formatPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
   affordableUnits,
@@ -55,6 +55,8 @@ export interface MakeFinalBarViewProps {
  * A sticky bar above the tab bar on a phone. While final is not available it shows the count and "Final opens soon", never a price.
  */
 export function MakeFinalBarView({ count, final, quote, canMake, onMake }: MakeFinalBarViewProps) {
+  // A1: no active plan: no price on the bar and Make is held (a free step keeps its word and its button).
+  const noPlan = useStudioNoPlan() && !quote.free;
   return (
     <div
       role="region"
@@ -67,9 +69,9 @@ export function MakeFinalBarView({ count, final, quote, canMake, onMake }: MakeF
           <Link href={STUDIO_PATHS.shortlist} className="text-sm font-semibold underline-offset-2 hover:underline">
             {S.barCount(count)}
           </Link>
-          {final === "on" && quote.state === "quote" && (
+          {final === "on" && quote.state === "quote" && !noPlan && (
             <p className="flex items-center text-sm text-muted-foreground">
-              {quote.free ? STUDIO_COPY.quote.free : `${formatPeaks(quote.peaks ?? 0)} Peaks`}
+              {quote.free ? STUDIO_COPY.quote.free : `${shownPeaks(quote.peaks ?? 0)} Peaks`}
               <WhyTheseSizes />
             </p>
           )}
@@ -80,7 +82,7 @@ export function MakeFinalBarView({ count, final, quote, canMake, onMake }: MakeF
           )}
           {final === "on" && quote.state === "unavailable" && <p className="text-sm text-muted-foreground">{STUDIO_COPY.quote.unavailable}</p>}
         </div>
-        <Button type="button" className="h-12 min-w-36" disabled={final !== "on" || !canMake} onClick={onMake}>
+        <Button type="button" className="h-12 min-w-36" disabled={final !== "on" || !canMake || noPlan} onClick={onMake}>
           {final === "coming_soon" ? S.finalSoon : S.makeFinal}
         </Button>
       </div>
@@ -115,6 +117,8 @@ export interface MakeFinalSheetViewProps {
  */
 export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
   const n = p.selected.size;
+  // A1: no active plan: no figure on the confirm button and the confirm is held (a free step keeps its word and its button).
+  const sheetNoPlan = useStudioNoPlan() && !p.quote.free;
   const items = p.items;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-slot="studio-make-final-sheet">
@@ -153,10 +157,10 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
             <Button
               type="button"
               className="h-12 flex-1"
-              disabled={n === 0 || n > MAX_FINALS_PER_PRESS || p.pending || p.quote.state !== "quote"}
+              disabled={n === 0 || n > MAX_FINALS_PER_PRESS || p.pending || p.quote.state !== "quote" || sheetNoPlan}
               onClick={p.onConfirm}
             >
-              {n > 0 && n <= MAX_FINALS_PER_PRESS && p.quote.state === "quote" && p.quote.peaks !== undefined ? S.confirm(formatPeaks(p.quote.peaks)) : S.chooseTitle}
+              {n > 0 && n <= MAX_FINALS_PER_PRESS && p.quote.state === "quote" && p.quote.peaks !== undefined && !sheetNoPlan ? S.confirm(shownPeaks(p.quote.peaks)) : S.chooseTitle}
             </Button>
             <Button type="button" variant="ghost" className="h-12" onClick={p.onCancel}>
               {S.cancel}
@@ -308,7 +312,9 @@ export function MakeFinalBar() {
   const [open, setOpen] = useState(false);
   // The plan screen has its own price and button, and the batch grid has its own bar for its approved ones.
   const onPlan = pathname.startsWith("/dashboard/studio/new") || pathname.startsWith("/dashboard/studio/batches");
-  if (onPlan || flow.eligible.length === 0) return null;
+  // The Shortlist page carries its own "Make final" with its price, so a second bar would be the "two make-final bars" the redesign removes.
+  const onShortlist = pathname.startsWith("/dashboard/studio/shortlist");
+  if (onPlan || onShortlist || flow.eligible.length === 0) return null;
   const quote = flow.barQuote;
   return (
     <>

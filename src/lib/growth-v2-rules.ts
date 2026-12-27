@@ -1,6 +1,7 @@
 import { ApiError } from "@/lib/api";
 import type { AdPlatform, GuardrailsPatch, MandatePatch, MandateView, RulesResponse } from "@/lib/api/growth-v2";
 import { parseAmount } from "@/lib/growth-v2-firstrun";
+import { formatDate } from "@/lib/growth-v2-figure";
 
 /**
  * Rules (plan 1 and 2.10, row H5): turning a switch or an edit into the request the api takes, and saying what came back.
@@ -13,6 +14,26 @@ import { parseAmount } from "@/lib/growth-v2-firstrun";
  */
 
 type Guardrails = RulesResponse["guardrails"];
+
+/**
+ * GM-6: the line under "Your plan" says who actually pressed Start plan. The Shopify store owner is named as such (a store owner is not the Peakhour account's
+ * owner, and in an account an agency has claimed they are different people); a Peakhour user's start, or one the record did not name anyone for, was started in
+ * Peakhour. A plan confirmed by the WhatsApp link and one-time code keeps saying so (that is how it was confirmed, and the actor is for in-app starts), and an actor
+ * kind this page does not know is given no place to be wrong about. The sentence never names the person: the plan's own record keeps the name and email.
+ */
+export function startedLine(c: MandateView["confirmation"]): string {
+  const date = formatDate(c.at);
+  const renews = formatDate(c.renewsAt);
+  const was =
+    c.via === "signed_link_otp"
+      ? `Confirmed with a one-time code on ${date}.`
+      : c.actor?.kind === "shopify_store_owner"
+        ? `Started in Shopify by the store owner, ${date}.`
+        : c.actor === undefined || c.actor.kind === "peakhour_user"
+          ? `Started in Peakhour, ${date}.`
+          : `Started on ${date}.`;
+  return `${was} Renews on ${renews}.`;
+}
 
 export const DEFAULT_QUIET_HOURS = { start: "22:00", end: "07:00" } as const;
 

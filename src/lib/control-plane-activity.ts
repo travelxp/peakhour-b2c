@@ -91,6 +91,9 @@ interface OutcomeCopy {
  */
 export const ACTIVITY_LEDE = "Everything you and your team did with Peakhour on WhatsApp";
 
+/** The empty state when a person or filter chip is chosen: the business may still have other activity. */
+export const ACTIVITY_NO_MATCH_TEXT = "Nothing here yet";
+
 /**
  * The tab's empty state, rendered by `activity-ledger.tsx`. ★It names the
  * same three kinds of row as the lede covers, so a merchant reading an empty
@@ -548,12 +551,21 @@ export function activityScopeNote(row: ActivityRow): string | null {
  * another**, which is the exact crash this function exists to prevent, reached
  * through the function added to prevent it.
  */
-export function displayTimeZone(preferred: string | null | undefined): string {
+export function displayTimeZone(preferred: string | null | undefined): string | null {
   const trimmed = preferred?.trim();
   if (trimmed && isTimeZone(trimmed)) return trimmed;
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
+  // ★NO READABLE ZONE IS NO ZONE (owner 2026-12-23): never the browser's, never UTC. The caller shows nothing dated until the business's own zone is known.
+  return null;
 }
+
+/**
+ * The Activity filter chips, in the order they show. The api's `group` value is
+ * the id; which outcomes each holds is the api's (`ACTIVITY_GROUPS`), so a new
+ * outcome never needs a change here.
+ */
+export const ACTIVITY_FILTERS = [
+  { id: null, label: "All" },
+  { id: "changes", label: "Changes made" },
+  { id: "waiting", label: "Waiting for you" },
+  { id: "refused", label: "Refused" },
+] as const;

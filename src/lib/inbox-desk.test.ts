@@ -196,6 +196,11 @@ describe("the team desk form", () => {
     expect(f.days.find((d) => d.day === 1)).toMatchObject({ closed: false, open: "08:30", close: "12:00" });
     expect(f.days.find((d) => d.day === 2)!.closed).toBe(true);
   });
+  it("★a business with no zone and no saved hours is NOT given the browser's or UTC: the zone is empty and must be picked", () => {
+    const f = formFromSettings(SETTINGS, "", null);
+    expect(f.timezone).toBe("");
+    expect(validateForm({ ...f, hoursEnabled: true })).toBe("Pick the timezone your business hours are in.");
+  });
   const good = () => formFromSettings(SETTINGS, "UTC");
   it("PASS: the default form is valid", () => {
     expect(validateForm(good())).toBeNull();
@@ -234,9 +239,9 @@ describe("the team desk form", () => {
   it("saves open days only, the target as a number, and '' for the default away line", () => {
     const body = patchFromForm({ ...good(), hoursEnabled: true, awayMessage: "  ", autoAssign: true, availableUserIds: ["u1"] });
     expect(body.firstResponseMinutes).toBe(15);
-    expect(body.hours.enabled).toBe(true);
-    expect(body.hours.days).toHaveLength(5);
-    expect(body.hours.days[0]).toEqual({ day: 1, open: "09:00", close: "18:00" });
+    expect(body.hours?.enabled).toBe(true);
+    expect(body.hours?.days).toHaveLength(5);
+    expect(body.hours?.days?.[0]).toEqual({ day: 1, open: "09:00", close: "18:00" });
     expect(body.awayMessage).toBe("");
     expect(body.autoAssign).toEqual({ enabled: true, availableUserIds: ["u1"] });
   });
@@ -244,7 +249,16 @@ describe("the team desk form", () => {
     const f = { ...good(), hoursEnabled: false };
     const bad = { ...f, days: f.days.map((d) => (d.day === 1 ? { ...d, open: "18:00", close: "09:00" } : d.day === 2 ? { ...d, open: "" } : d)) };
     expect(validateForm(bad)).toBeNull();
-    expect(patchFromForm(bad).hours.days.map((d) => d.day)).toEqual([3, 4, 5]);
+    expect(patchFromForm(bad).hours?.days?.map((d) => d.day)).toEqual([3, 4, 5]);
+  });
+  it("★no zone and hours off: `hours` is sent as just `{ enabled: false }` (never an empty zone); with hours on a zone is required", () => {
+    const noZone = { ...good(), hoursEnabled: false, timezone: "" };
+    expect(validateForm(noZone)).toBeNull();
+    // ★HOURS OFF IS STILL SENT, as `{ enabled: false }` and nothing else: switching them off always saves, and no empty zone or days are sent
+    expect(patchFromForm(noZone).hours).toEqual({ enabled: false });
+    expect(validateForm({ ...noZone, hoursEnabled: true })).toMatch(/timezone/i);
+    // a known zone with hours off still saves the off switch with its zone
+    expect(patchFromForm({ ...good(), hoursEnabled: false, timezone: "Asia/Kolkata" }).hours).toMatchObject({ enabled: false, timezone: "Asia/Kolkata" });
   });
   it("the away preview fills {opens}, and shows the default when empty", () => {
     const def = "Our team is away now and will reply after {opens}.";

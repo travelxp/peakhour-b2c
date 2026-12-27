@@ -138,10 +138,13 @@ export function summaryLine(input: SummaryInput): SummaryPart[] {
   return parts;
 }
 
-export const WAITING_WORDS = "Waiting: see Your requests";
+export const WAITING_WORDS = "Waiting: see Requests";
+
+/** The Requests page, where every request, its stage and its buttons live. */
+export const REQUESTS_HREF = "/dashboard/presence/requests";
 
 /**
- * The one short line a section shows while a request for its field is open, linking to that request's row in "Your requests". The full status,
+ * The one short line a section shows while a request for its field is open, linking to that request on the Requests page. The full status,
  * reason and actions live only there. Null when nothing for the field is open. `requestGroups` decides what is open (and lets a proposal that
  * ran out stop counting), so this never re-reads a status.
  */
@@ -151,5 +154,5 @@ export function waitingLine(
   matches: (c: Pick<ChangeCardData, "field" | "network">) => boolean,
 ): { text: string; href: string } | null {
   const first = requestGroups(changes, now).open.find(matches);
-  return first ? { text: WAITING_WORDS, href: `#${requestRowId(first.id)}` } : null;
+  return first ? { text: WAITING_WORDS, href: `${REQUESTS_HREF}?item=${encodeURIComponent(first.id)}` } : null;
 }

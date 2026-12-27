@@ -173,9 +173,9 @@ export const PAGES: readonly PageRecord[] = [
     pageId: "peaks",
     path: "/peaks",
     queryClusterId: "pricing",
-    title: "Peaks: the AI credits behind every Peakhour feature",
+    title: "Peaks: what pays for every Peakhour feature",
     description:
-      "Peaks are the AI credits behind every Peakhour feature. Every plan includes a monthly allowance, and purchased Peaks never expire. Top up any time.",
+      "Peaks pay for the AI work behind every Peakhour feature. Every plan includes a monthly allowance, and purchased Peaks never expire. Top up any time.",
     h1: "Peaks pay for the AI work Peakhour does.",
     relatedIds: ["pricing", "pricing.teams", "how.it.works"],
   }),
@@ -417,6 +417,16 @@ export const PAGES: readonly PageRecord[] = [
     title: "Contact Us - Peakhour",
     description: "Get in touch with the Peakhour team — we'd love to hear from you.",
     cta: { label: "Contact us", href: "/contact", kind: "contact" },
+  }),
+  page({
+    pageId: "help",
+    path: "/help",
+    capabilityIds: ["commerce.ai_shopping_assistant", "content.brand_voice", "presence.gbp_management"],
+    h1: "How can we help?",
+    title: "Help Centre - Peakhour",
+    description: "Answers on getting started, the shop assistant, COD confirmations, approvals, Google, Peaks and deleting your data.",
+    cta: { label: "Contact us", href: "/contact", kind: "contact" },
+    relatedIds: ["contact", "legal.data.deletion", "trust.data.processing", "peaks"],
   }),
   page({
     pageId: "legal.privacy",

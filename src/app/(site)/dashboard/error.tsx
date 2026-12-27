@@ -23,5 +23,5 @@ export default function DashboardError({
   // Dashboard layout already wraps {children} in a `p-6` container, so we
   // render the fallback directly — adding our own padding would double up
   // and push the card off-grid.
-  return <ErrorFallback error={error} reset={reset} />;
+  return <ErrorFallback error={error} reset={reset} reportable />;
 }

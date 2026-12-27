@@ -1,10 +1,12 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { PickZonePrompt } from "@/providers/business-zone-provider";
+import { Suspense } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, MessageCircle } from "lucide-react";
 import { useAuth } from "@/providers/auth-provider";
+import { useWhenZoneState } from "@/hooks/use-when-zone";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,7 +15,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsStrip } from "@/components/console/tabs-strip";
 import { VerifiedNumbers } from "@/components/control-plane/verified-numbers";
 import { RoutingMatrix } from "@/components/control-plane/routing-matrix";
 import { ActivityLedger } from "@/components/control-plane/activity-ledger";
@@ -26,10 +28,10 @@ import {
   WHATSAPP_CONVERSATION_TAB,
   WHATSAPP_SETTINGS_TAB,
   WHATSAPP_TAB_PARAM,
-  type WhatsAppTab,
 } from "@/lib/control-plane";
 import {
   useMerchantContacts,
+  useWhatsAppPeople,
   useNotificationDomains,
   useOrgMembers,
   useRoutingMatrix,
@@ -95,11 +97,11 @@ export default function WhatsAppSettingsPage() {
   );
 }
 
-function header() {
+function header(platformNumber?: string | null) {
   return (
     <PageHeader
       title="Peakhour on WhatsApp"
-      description="Who at this business can tell Peakhour what to do, who hears about what, what Peakhour did, and your own conversation with it."
+      description={`Who at this business can tell Peakhour what to do, who hears about what, what Peakhour did, and your own conversation with it.${platformNumber ? ` It messages you from Peakhour's number, ${platformNumber}.` : ""}`}
       actions={
         <Button asChild variant="ghost" size="sm">
           <Link href="/dashboard/settings">
@@ -123,7 +125,22 @@ function LoadingState() {
 
 function WhatsAppSettings() {
   const { user, orgs, org, business } = useAuth();
-  const router = useRouter();
+  // ★THE ZONE THE LEDGER AND THE CONVERSATION SHOW TIMES IN is the BUSINESS's, never the browser's: they wait while it is read (a placeholder), say so with a retry when it could not be read, and ask the business to pick a zone when it holds none (never UTC and never the browser's zone; the same rule as useLocale).
+  const zoneState = useWhenZoneState();
+  const fallbackZone = zoneState.zone;
+  const zoneGate =
+    zoneState.status === "pending" ? (
+      <div className="h-64 rounded-lg bg-muted animate-pulse" data-slot="zone-pending" />
+    ) : zoneState.unset ? (
+      <PickZonePrompt />
+    ) : zoneState.status === "error" ? (
+      <div role="alert" data-slot="zone-error" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+        <span>We could not read your business time zone, so times are not shown for now.</span>
+        <button type="button" className="font-medium underline underline-offset-2" onClick={zoneState.retry}>
+          Try again
+        </button>
+      </div>
+    ) : null;
   const pathname = usePathname();
   const params = useSearchParams();
 
@@ -135,39 +152,16 @@ function WhatsAppSettings() {
   const domains = useNotificationDomains();
   const matrix = useRoutingMatrix();
   const contacts = useMerchantContacts();
+  const people = useWhatsAppPeople();
   const members = useOrgMembers();
 
-  // ★★ONLY `activity` AND `conversation` SWITCH THE TAB; EVERYTHING ELSE IS
-  //  THE SETTINGS ONE. This page had no tabs before 2.5d, so every link anybody
-  //  has already written must land where it did — and an unrecognised `?tab=`
-  //  value is a typo, not another tab. See `whatsappTabFromParam`.
+  // ★★ONLY `activity` AND `settings` SWITCH THE TAB; EVERYTHING ELSE IS THE
+  //  CONVERSATION, the first tab. An unrecognised `?tab=` value is a typo, not
+  //  another tab. See `whatsappTabFromParam`.
   const urlTab = whatsappTabFromParam(params.get(WHATSAPP_TAB_PARAM));
 
-  // ⚠️★★THE TAB THE MERCHANT JUST CLICKED, HELD UNTIL THE URL CATCHES UP.
-  //  `router.replace` commits in a transition, during which `useSearchParams`
-  //  still returns the OLD params — so a `value` read only from the URL leaves
-  //  the tab visibly unchanged for a beat after the click. ★`dashboard/ads`
-  //  carries the same held value for the same reason.
-  const [pendingTab, setPendingTab] = useState<WhatsAppTab | null>(null);
-  // ★CLEARED DURING RENDER the moment the URL agrees, which is React's
-  //  documented pattern for state derived from a changing input — a `setState`
-  //  in an effect body cascades an extra render and the lint rejects it.
-  //  ★Equality is the only rule needed: by the time Back is reachable the
-  //  navigation has long since committed.
-  if (pendingTab !== null && urlTab === pendingTab) setPendingTab(null);
-  const tab = pendingTab ?? urlTab;
-
-  // ★`replace`, NOT `push`. A tab is not a place: pushing would make Back walk
-  //  a merchant through every tab they clicked before leaving the page.
-  //  ★And the settings tab DROPS the parameter rather than writing
-  //  `?tab=settings`, so the canonical URL is the one that has always existed.
-  function selectTab(value: string) {
-    // Radix hands back a string; read it the way the URL is read, so a value
-    // outside the known tabs can never be held as a tab the URL cannot match.
-    const next = whatsappTabFromParam(value);
-    setPendingTab(next);
-    router.replace(whatsappTabHref(pathname, params.toString(), next), { scroll: false });
-  }
+  // The shared sticky TabsStrip writes `?tab=` itself (the first tab drops the parameter) and the panel follows the address.
+  const tab = urlTab;
 
   // ⚠️★★THE MATRIX NEEDS A BUSINESS AND THE REGISTRY DOES NOT — the api draws
   //  that line and this page keeps it. `plt_routing.businessId` is REQUIRED, so
@@ -178,7 +172,7 @@ function WhatsAppSettings() {
   if (!business?._id) {
     return (
       <PageShell width="narrow">
-        {header()}
+        {header(people.data?.platformNumber)}
         <Card>
           <CardHeader>
             <CardTitle>
@@ -213,7 +207,7 @@ function WhatsAppSettings() {
 
   return (
     <PageShell width="narrow">
-      {header()}
+      {header(people.data?.platformNumber)}
 
       <Card>
         <CardHeader>
@@ -231,25 +225,18 @@ function WhatsAppSettings() {
         </CardHeader>
       </Card>
 
-      <Tabs
-        value={tab}
-        onValueChange={selectTab}
-        // ⚠️★MANUAL ACTIVATION. With Radix's default "automatic", arrowing
-        //  across the tab list selects on every focus move — and each selection
-        //  here is a `router.replace`, so an arrow-key user would fire a
-        //  navigation per keypress. Focus moves freely; Enter or Space commits.
-        //  ★`dashboard/ads` sets it for exactly this reason.
-        activationMode="manual"
-      >
-        <TabsList>
-          <TabsTrigger value={WHATSAPP_SETTINGS_TAB}>
-            Numbers &amp; routing
-          </TabsTrigger>
-          <TabsTrigger value={WHATSAPP_ACTIVITY_TAB}>Activity</TabsTrigger>
-          <TabsTrigger value={WHATSAPP_CONVERSATION_TAB}>Conversation</TabsTrigger>
-        </TabsList>
+      <TabsStrip
+        pinnedTitle="Peakhour on WhatsApp"
+        tabs={[
+          { key: WHATSAPP_CONVERSATION_TAB, label: "Conversation" },
+          { key: WHATSAPP_ACTIVITY_TAB, label: "Activity" },
+          { key: WHATSAPP_SETTINGS_TAB, label: "Numbers & routing" },
+        ]}
+      />
 
-        <TabsContent value={WHATSAPP_SETTINGS_TAB} className="space-y-6">
+      <div className="space-y-6">
+        {tab === WHATSAPP_SETTINGS_TAB && (
+        <div className="space-y-6">
           {isLoading && <LoadingState />}
 
           {!isLoading && error && (
@@ -292,32 +279,42 @@ function WhatsAppSettings() {
               )}
             </>
           )}
-        </TabsContent>
+        </div>
+        )}
 
-        <TabsContent value={WHATSAPP_ACTIVITY_TAB}>
+        {tab === WHATSAPP_ACTIVITY_TAB && (
+        <div>
           {/* ⚠️★★THE LEDGER DOES NOT WAIT ON THE OTHER TAB'S FOUR READS, and it
               must not: a matrix that 500s is not a reason to hide a record of
               refusals. ★It takes the domain REGISTRY because a row's group is a
               `cfg_notification_domains` key — the same reason `RoutingMatrix`
               takes it, and the same reason neither hard-codes the set. A
               registry that failed to load costs a display name, not the row. */}
-          <ActivityLedger
-            domains={domains.data ?? []}
-            timeZonePreference={user?.preferences?.timezone}
-          />
-        </TabsContent>
+          {zoneGate ?? (
+            <ActivityLedger
+              domains={domains.data ?? []}
+              timeZonePreference={fallbackZone}
+              isAdmin={isAdmin}
+            />
+          )}
+        </div>
+        )}
 
-        <TabsContent value={WHATSAPP_CONVERSATION_TAB}>
+        {tab === WHATSAPP_CONVERSATION_TAB && (
+        <div>
           {/* WA M6. Like the ledger, it does not wait on the settings tab's
               reads; it reads the contacts itself, only to say why it is empty. */}
-          <ConversationThread
-            timeZonePreference={user?.preferences?.timezone}
-            currentUserId={currentUserId}
-            isAdmin={isAdmin}
-            numbersHref={whatsappTabHref(pathname, params.toString(), WHATSAPP_SETTINGS_TAB)}
-          />
-        </TabsContent>
-      </Tabs>
+          {zoneGate ?? (
+            <ConversationThread
+              timeZonePreference={fallbackZone}
+              currentUserId={currentUserId}
+              isAdmin={isAdmin}
+              numbersHref={whatsappTabHref(pathname, params.toString(), WHATSAPP_SETTINGS_TAB)}
+            />
+          )}
+        </div>
+        )}
+      </div>
     </PageShell>
   );
 }

@@ -11,7 +11,7 @@
  * following the device setting. The same list decides which routes get the
  * Daylight palette on <body> (components/shared/daylight-body.tsx).
  */
-export const APP_PREFIXES = ["/dashboard", "/onboarding", "/cms"] as const;
+export const APP_PREFIXES = ["/dashboard", "/onboarding"] as const;
 
 export function isAppRoute(pathname: string): boolean {
   return APP_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));

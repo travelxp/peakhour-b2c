@@ -16,7 +16,7 @@ import {
   type ShortlistResponse,
   type TweakOp,
 } from "@/lib/api/creative-studio";
-import { mergeSettings, type PostFormat, type StudioAvailability } from "@/lib/api/creative";
+import { creativeApi, mergeSettings, type PostFormat, type StudioAvailability } from "@/lib/api/creative";
 import { STUDIO_KEYS } from "@/hooks/use-studio";
 import { jobsKeys } from "@/hooks/use-jobs";
 import { CREDITS_KEY } from "@/hooks/use-credits";
@@ -25,6 +25,7 @@ import { STUDIO_ACTIONS } from "@/lib/api/peaks";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { derivePressQuote, groupProducts, isWorking, paletteFromKit, pollInterval, type PressQuoteState } from "@/lib/studio-flow";
 import { studioConnectedChannels } from "@/lib/studio-publish";
+import type { MetaPublishAnswer } from "@/lib/channel-connection";
 import { useAuth } from "@/providers/auth-provider";
 
 /** Query keys for the creative flow, in one place so a mutation can name the ones it changes. */
@@ -33,6 +34,7 @@ export const FLOW_KEYS = {
   pressQuote: "studio-press-quote",
   shortlist: "studio-shortlist",
   productImages: "studio-product-images",
+  storeProducts: "studio-store-products",
   placements: "studio-placements",
   /** The batch grid's read (S16): a heart, a skip or a final anywhere changes what it shows. */
   batch: "studio-batch",
@@ -43,6 +45,18 @@ export function useStudioAbilities(): { canMake: boolean } {
   const { org, orgs } = useAuth();
   const role = orgs?.find((o) => o._id === org?._id)?.role;
   return { canMake: driveAbilities(role).canEdit };
+}
+
+/** How many products the store has, for "142 in your store" on Make. A failed read says nothing (the card keeps its plain line), never "0". */
+export function useStoreProductCount() {
+  const s = useScope();
+  return useQuery({
+    queryKey: [FLOW_KEYS.storeProducts, s.org, s.business],
+    queryFn: () => studioApi.storeProducts(),
+    enabled: s.ready,
+    staleTime: 60_000,
+    retry: false,
+  });
 }
 
 function useScope() {
@@ -80,11 +94,11 @@ export function useCreative(id: string | undefined) {
  * The price of a press, fetched when the surface opens (`enabled`) and kept fresh every five minutes while open: ONE total to show and the
  * receipts to send back. A switched-off use case is `notReleased`, never an error and never a price.
  */
-export function usePressQuote(id: string | undefined, kind: PressKind, count: number | undefined, enabled: boolean): PressQuoteState & { refetch: () => Promise<unknown> } {
+export function usePressQuote(id: string | undefined, kind: PressKind, count: number | undefined, enabled: boolean, version?: string): PressQuoteState & { refetch: () => Promise<unknown> } {
   const s = useScope();
   const on = enabled && s.ready && !!id;
   const q = useQuery<PressQuote>({
-    queryKey: [FLOW_KEYS.pressQuote, s.org, s.business, id ?? null, kind, count ?? null],
+    queryKey: [FLOW_KEYS.pressQuote, s.org, s.business, id ?? null, kind, count ?? null, version ?? null],
     queryFn: () => studioApi.pressQuote(id!, kind, count),
     enabled: on,
     retry: false,
@@ -100,6 +114,22 @@ export function usePressQuote(id: string | undefined, kind: PressKind, count: nu
     error: q.error,
   });
   return { ...state, refetch: q.refetch };
+}
+
+/**
+ * The price of a first press for a plan that is NOT saved yet and has no product (so no cut-out): the api prices that press as `creative.make_previews` × `count`, so this
+ * receipt is good for it. It lets a plan idea the merchant is only looking at show its price without a plan being saved for it.
+ */
+export function useUnsavedPreviewsQuote(count: number, enabled: boolean): PressQuoteState & { refetch: () => Promise<unknown> } {
+  const qc = useQueryClient();
+  const q = usePeaksQuote(STUDIO_ACTIONS.makePreviews, enabled, { units: count });
+  return {
+    quote: q.quote ? { main: q.quote, cutout: null, totalPeaks: q.quote.peaks } : undefined,
+    loading: q.loading,
+    unavailable: q.unavailable,
+    notReleased: false,
+    refetch: () => qc.invalidateQueries({ queryKey: ["peaks-quote", STUDIO_ACTIONS.makePreviews] }),
+  };
 }
 
 /** The price of Make final for `units` previews (the Peaks quote of `creative.make_final`). */
@@ -158,7 +188,42 @@ export function useProductImages(enabled = true) {
 // ── Mutations ─────────────────────────────────────────────────────────────────────────────────────────────
 
 export function useCreateBrief() {
-  return useMutation({ mutationFn: (body: BriefBody) => studioApi.createBrief(body) });
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: BriefBody) => studioApi.createBrief(body),
+    // a brief made for a plan changes that plan's "Made in Studio" list: it is read again, so the way back shows it
+    onSuccess: (_data, body) => {
+      if (body.planId) void qc.invalidateQueries({ queryKey: ["plan-creatives"] });
+    },
+  });
+}
+
+/** Puts away a plan screen's brief that nothing was made from (the merchant switched picture and words): deleted through Studio's own delete, then the plan's list is read again. */
+export function useDiscardBrief() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => creativeApi.deleteCreative(id),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["plan-creatives"] }),
+  });
+}
+
+/**
+ * Puts away a plan that was saved only for a press the api then refused. ★The api moves a plan out of `brief` the moment a press starts, so the status is read first: a plan
+ * that is anything else has started (a lost answer, for example) and is kept. Answers whether it was put away.
+ */
+export function useDiscardUnstarted() {
+  return useMutation({
+    mutationFn: async (id: string): Promise<boolean> => {
+      try {
+        if ((await studioApi.creative(id)).status !== "brief") return false;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return true; // put away already (the answer to the delete was lost)
+        throw e;
+      }
+      await creativeApi.deleteCreative(id);
+      return true;
+    },
+  });
 }
 
 export function usePatchBrief(id: string | undefined) {
@@ -183,8 +248,8 @@ export function usePress() {
     mutationFn: (v: PressVars) => {
       if (v.kind === "new_background") return studioApi.newBackground(v.id, v.previewId!, v.receipts);
       if (v.kind === "wording") return studioApi.newWording(v.id, v.receipts);
-      // "One more" (kind "more") sends no count: the api makes one.
-      return studioApi.makePreviews(v.id, v.kind === "more" ? undefined : (v.count ?? 4), v.receipts);
+      // "One more" (kind "more") sends no count (the api makes one); "2 more like this" sends 2, the same count the quote was asked for (a words press sends none).
+      return studioApi.makePreviews(v.id, v.kind === "more" ? v.count : (v.count ?? 4), v.receipts);
     },
     onSettled: (_data, error, v) => {
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
@@ -197,6 +262,8 @@ export function usePress() {
       // failure (a lost connection, a refusal for want of Peaks) the price the merchant saw is still the price, and Try again sends it.
       if (!error || (error instanceof ApiError && error.code === "QUOTE_NOT_HONOURED")) {
         void qc.resetQueries({ predicate: (q) => q.queryKey[0] === FLOW_KEYS.pressQuote && q.queryKey[3] === v.id });
+        // The receipt may have been the one shown before the plan was saved (`useUnsavedPreviewsQuote`): it is spent too.
+        if (v.kind === "previews") void qc.resetQueries({ queryKey: ["peaks-quote", STUDIO_ACTIONS.makePreviews] });
       }
     },
   });
@@ -325,8 +392,8 @@ export function useConnectedChannels(enabled = true) {
   const s = useScope();
   return useQuery({
     queryKey: ["content-hub-integrations", s.org, s.business],
-    queryFn: () => api.get<{ integrations: Array<{ provider: string; connected?: boolean; account?: { extra?: Record<string, unknown> } }> }>("/v1/integrations"),
-    select: (r) => studioConnectedChannels(r.integrations),
+    queryFn: () => api.get<{ integrations: Array<{ provider: string; connected?: boolean; account?: { extra?: Record<string, unknown> } }>; metaPublish?: MetaPublishAnswer }>("/v1/integrations"),
+    select: (r) => studioConnectedChannels(r.integrations, r.metaPublish),
     enabled: enabled && s.ready,
     retry: false,
     staleTime: 30_000,

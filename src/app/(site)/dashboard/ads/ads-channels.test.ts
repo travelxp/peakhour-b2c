@@ -326,10 +326,15 @@ describe("★D-03b adsChannelConnectionState — the one rule every panel reads"
    * so a change to the rule never reached them). Read with the TypeScript
    * parser, so a comment that mentions the old shape does not count.
    */
+  // The old per-channel panels are gone; the two screens that still ask "is this channel connected" are the lead form card and the Tracking conversion setup.
+  const SCREENS: Record<string, string> = {
+    "lead form card": "../../../../components/growth-v2/lead-form-card.tsx",
+    "conversion setup": "../../../../components/growth-campaign/conversion-setup.tsx",
+  };
   const panelSource = (key: string) =>
     ts.createSourceFile(
       "panel.tsx",
-      readFileSync(fileURLToPath(new URL(`./_components/${key}-ads-panel.tsx`, import.meta.url)), "utf8"),
+      readFileSync(fileURLToPath(new URL(SCREENS[key]!, import.meta.url)), "utf8"),
       ts.ScriptTarget.Latest,
       true,
       ts.ScriptKind.TSX,
@@ -360,8 +365,8 @@ describe("★D-03b adsChannelConnectionState — the one rule every panel reads"
     return { calls, statusCompares };
   };
 
-  it.each(["linkedin", "x", "meta", "google"])(
-    "★★the %s panel asks panelConnection and reads no row's status or connected flag itself",
+  it.each(["lead form card", "conversion setup"])(
+    "★★the %s asks panelConnection and reads no row's status or connected flag itself",
     (key) => {
       const { calls, statusCompares } = scan(key);
       expect(calls.has("panelConnection")).toBe(true);

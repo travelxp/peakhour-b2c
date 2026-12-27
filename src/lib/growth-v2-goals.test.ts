@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DraftOffer, GoalCampaignView, MandateGoalView, MandateView } from "@/lib/api/growth-v2";
 import { FIXTURE_RULES } from "@/lib/growth-v2-fixtures";
-import { activeGoals, addGoalPatch, assignPatch, editFormOf, editGoalPatch, endGoalPatch, formFromParsed, unfilledOf, goalUnit, preselected, rebalance, sharesAfterAdd } from "./growth-v2-goals";
+import { activeGoals, addGoalPatch, assignPatch, editFormOf, editGoalPatch, endGoalPatch, formFromParsed, unfilledOf, goalUnit, preselected, rebalance, sharesAfterAdd, goalsSavePatches } from "./growth-v2-goals";
 
 /**
  * PL-3: the Goals page's actions, each one `PATCH /rules` body.
@@ -223,5 +223,29 @@ describe("PL-9: a draft from a sentence fills the Add goal form", () => {
     const p = addGoalPatch(m, { lineId: "", offer: "bookings:orders", target: "", share: "20" }, [BOOKINGS]) as unknown as { add: Record<string, unknown> };
     expect(p.add).not.toHaveProperty("status");
     expect(p.add).not.toHaveProperty("startsAt");
+  });
+});
+
+describe("goalsSavePatches: the one Save", () => {
+  const goal = (id: string, share: number, value: number) =>
+    ({ goalId: id, label: id, status: "active", share, target: { kind: "cost_per_outcome", value }, outcome: { kind: "sales" } }) as never;
+  const m = { goals: [goal("a", 0.5, 500), goal("b", 0.5, 900)] };
+  const same = { a: { target: "500", share: "50" }, b: { target: "900", share: "50" } };
+
+  it("sends nothing when nothing changed", () => {
+    expect(goalsSavePatches(m, same, [], {})).toBeUndefined();
+  });
+  it("one target change is one patch naming its goal", () => {
+    expect(goalsSavePatches(m, { ...same, a: { target: "550", share: "50" } }, [], {})).toEqual({ patches: [{ goalId: "a", target: { kind: "cost_per_outcome", value: 550 } }] });
+  });
+  it("two target changes are two patches, and a share change rides on the first", () => {
+    const r = goalsSavePatches(m, { a: { target: "550", share: "60" }, b: { target: "950", share: "50" } }, [], {});
+    expect(r && "patches" in r && r.patches).toHaveLength(2);
+    expect(r && "patches" in r && r.patches[0]).toMatchObject({ goalId: "a", shares: { a: 0.6, b: 0.4 } });
+    expect(r && "patches" in r && r.patches[1]).toEqual({ goalId: "b", target: { kind: "cost_per_outcome", value: 950 } });
+  });
+  it("names the first thing wrong", () => {
+    const r = goalsSavePatches(m, { ...same, b: { target: "", share: "50" } }, [], {});
+    expect(r).toEqual({ error: "b: enter the most you will pay, above zero." });
   });
 });

@@ -20,7 +20,7 @@ const { BenchmarksView, ConversationStarters, CoverageMap, CoverageView, Evidenc
 
 describe("benchmarks card", () => {
   it("links the benchmarks page when not joined, and says the figures are not advice when they are shown", () => {
-    expect(renderToStaticMarkup(<BenchmarksView standing={{ state: "unavailable", reason: "not_consented" }} />)).toContain('<a href="/dashboard/growth/learning">Go to Benchmarks</a>');
+    expect(renderToStaticMarkup(<BenchmarksView standing={{ state: "unavailable", reason: "not_consented" }} />)).toContain('<a href="/dashboard/growth/working">Go to Benchmarks</a>');
     const out = renderToStaticMarkup(
       <BenchmarksView standing={{ state: "ready", figures: [{ state: "compared", key: "return_window", label: "your return window", sentence: "Most stores like yours give 15 to 30 days for returns; you give 14." }] }} />,
     );
@@ -83,6 +83,18 @@ const view = (over: Partial<Parameters<typeof StarterSectionView>[0]> = {}) => (
 );
 
 describe("conversation starters", () => {
+  it("for a viewer only the Publish button is off: the picks and Try again stay usable, with one line saying why", () => {
+    const note = "Viewers can't publish to a channel.";
+    const out = renderToStaticMarkup(view({ publishNote: note }));
+    expect(out).toContain("Viewers can&#x27;t publish to a channel.");
+    const publishBtn = out.split("<button").find((b) => b.includes("Publish to Messenger")) ?? "";
+    expect(publishBtn.split(">")[0]).toContain('disabled=""');
+    // the unticked, fitting pick is not disabled
+    expect(out).not.toMatch(/<input[^>]*disabled=""[^>]*aria-describedby="[^"]*e3"/);
+    expect(out).not.toMatch(/<fieldset[^>]*disabled/);
+    const failed = renderToStaticMarkup(view({ publishNote: note, data: undefined, failed: true }));
+    expect(failed).toMatch(/<button(?![^>]*disabled="")[^>]*>Try again/);
+  });
   it("shows the candidates most-asked first with how often, what is out now, and the replace choice", () => {
     const out = renderToStaticMarkup(view());
     expect(out).toContain("Messenger conversation starters");
@@ -151,7 +163,7 @@ describe("coverage map", () => {
     expect(out.indexOf("Gift wrap")).toBeLessThan(out.indexOf("Shipping time"));
     expect(out).toContain("Not covered");
     expect(out).toContain("Covered");
-    expect(out).toContain('href="/dashboard/inbox?tab=insights&amp;type=missing_info"');
+    expect(out).toContain('href="/dashboard/inbox/asks?type=missing_info"');
     expect(out).toContain("Counted on: WhatsApp and Website chat.");
     expect(out).toContain("70%");
     expect(out).toContain("Week of 2 Nov");

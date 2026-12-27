@@ -55,8 +55,8 @@ export function BusinessCategoryCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Business category</CardTitle>
-        <CardDescription>It decides which goals Peakhour can offer you and which playbook your plan starts from. If we guessed wrong, change it here.</CardDescription>
+        <CardTitle className="text-base">Your kind of business</CardTitle>
+        <CardDescription>Changing it changes which goals and starting plan Peakhour offers you. If we guessed wrong, change it here.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-2.5">
         {options.length === 0 ? (

@@ -294,7 +294,7 @@ export function PageHeader({
               viewport. `wrap-break-word` is what actually resolves it: the
               title wraps rather than clipping, so no part of the page's
               identity is hidden from the reader. */}
-          <h1 className="wrap-break-word text-2xl font-semibold tracking-tight">
+          <h1 className="wrap-break-word font-display text-2xl font-semibold tracking-tight">
             {title}
           </h1>
           {/* `wrap-break-word` here too, not just on the <h1>: overflow-wrap

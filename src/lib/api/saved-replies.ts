@@ -28,10 +28,16 @@ export type SavedReplyChannel =
   // passed through as it came from the api rather than listed here network by network.
   | (string & {});
 
+export type SimilarMode = "off" | "ask" | "self";
+
 export interface SavedReply {
   id: string;
   title: string;
   body: string;
+  /** Up to 3 more wordings of the same answer, used in turn (Content > Comments). Absent = the one in `body`. */
+  bodies?: string[];
+  /** Similar comments: what Peakhour does with a new comment like this reply's question. The api answers "off" for a reply written before it existed. */
+  similarMode: SimilarMode;
   /** Absent means it fits every channel — the common case. */
   channels?: SavedReplyChannel[];
   tags?: string[];
@@ -62,6 +68,8 @@ export const savedRepliesApi = {
   create: (body: {
     title: string;
     body: string;
+    bodies?: string[];
+    similarMode?: SimilarMode;
     channels?: SavedReplyChannel[];
     tags?: string[];
   }) => api.post<SavedReply>("/v1/saved-replies", body),
@@ -73,6 +81,10 @@ export const savedRepliesApi = {
     body: {
       title?: string;
       body?: string;
+      /** `null` clears back to the one wording in `body`. */
+      bodies?: string[] | null;
+      /** "self" is refused by the api below admin, and for a LinkedIn-only reply. */
+      similarMode?: SimilarMode;
       channels?: SavedReplyChannel[] | null;
       tags?: string[] | null;
       status?: "active" | "archived";

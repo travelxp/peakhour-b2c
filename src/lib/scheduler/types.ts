@@ -73,10 +73,15 @@ export interface RecurringRuleDto {
   nextSpawnAt?: string;
   status: RecurringRuleStatus;
   pauseReason?: string;
-  lastSpawnError?: string;
+  /** What the api stamped on the rule: `message` is in plain words. `code` NO_APPROVED_DRAFT means a post time came and nothing approved was waiting. */
+  lastSpawnError?: { at: string; code: string; message: string };
   planTemplate?: {
+    /** "ai_generated": a new post is written ahead of every repeat (Content Wave 2). */
+    sourceType?: "draft" | "ai_generated";
     channels?: { channel: ChannelKey }[];
     titleTemplate?: string;
+    /** For an ai_generated rule, `meta.topic` is what each post is about. */
+    meta?: { topic?: string };
   };
   createdAt?: string;
   updatedAt?: string;
@@ -102,6 +107,8 @@ export interface SmartTimeMeta {
   tier: "tier1" | "tier2" | "manual";
   adapterVersion: string;
   engineVersion: string;
+  /** The adapter prior, in LOCAL hours on the business clock (new rows); older rows carry it as `candidateHoursUtc`. */
+  candidateHoursLocal?: number[];
   candidateHoursUtc?: number[];
   chosenHourLocal?: number;
   conflictsResolved?: string[];
@@ -179,11 +186,18 @@ export interface ScheduledItemDto {
   smartTime?: SmartTimeMeta;
   externalId?: string;
   externalUrl?: string;
+  /** How the first comment went, once the post was live (never changes the post's own status). */
+  firstCommentStatus?: "posted" | "failed" | "skipped";
+  firstCommentReason?: string;
   publishedAt?: string;
+  /** What the destination did not take from a post it did publish; absent when it took everything. */
+  notTaken?: Array<{ part: string; reason: string; wanted?: string; used?: string }>;
   terminatedAt?: string;
   cancellationReason?: string;
   nextAttemptAt?: string;
   socialPostId?: string;
+  /** TikTok only: published, but TikTok has not given the link yet. */
+  linkPending?: boolean;
   createdAt: string;
   updatedAt?: string;
 }

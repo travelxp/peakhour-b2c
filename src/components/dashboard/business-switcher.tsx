@@ -32,7 +32,7 @@ export function BusinessSwitcher() {
     if (bizId === business?._id || switching) return;
     setSwitching(true);
     try {
-      await switchBusiness(bizId);
+      await switchBusiness(bizId, { announce: true });
     } finally {
       setSwitching(false);
       setOpen(false);

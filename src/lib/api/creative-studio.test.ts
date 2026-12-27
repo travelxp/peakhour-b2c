@@ -100,6 +100,11 @@ describe("platform versions, handoff and settings", () => {
     expect(post).toHaveBeenNthCalledWith(3, "/v1/creative/c1/handoff/confirm", { versionIds: ["v1"], state: "scheduled" });
   });
 
+  it("a words option's send is recorded by its channels, never by sizes", async () => {
+    await studioApi.confirmWordsHandoff("c1", "p1", ["instagram", "facebook"], "published");
+    expect(post).toHaveBeenCalledWith("/v1/creative/c1/handoff/confirm", { previewIds: ["p1"], channels: ["instagram", "facebook"], state: "published" });
+  });
+
   it("report-mismatch, the badge count and settings", async () => {
     await studioApi.reportMismatch("f1", "the colour");
     expect(post).toHaveBeenCalledWith("/v1/creative/finals/f1/report-mismatch", { text: "the colour" });
@@ -107,6 +112,19 @@ describe("platform versions, handoff and settings", () => {
     expect(get).toHaveBeenCalledWith("/v1/creative/shortlist?count=1");
     await studioApi.saveSettings({ monthlyCapPeaks: null, proTools: true });
     expect(patch).toHaveBeenCalledWith("/v1/creative/settings", { monthlyCapPeaks: null, proTools: true });
+  });
+});
+
+describe("approve many and two more (ST)", () => {
+  it("a skip is taken back with the restore op, the same request shape as the others", async () => {
+    await studioApi.batchAction("b1", "restore", ["p1", "p2"]);
+    expect(post).toHaveBeenCalledWith("/v1/creative/batches/b1/actions", { op: "restore", previewIds: ["p1", "p2"] });
+  });
+  it("two more like this asks the price for two, and sends the count with the press", async () => {
+    await studioApi.pressQuote("c1", "more", 2);
+    expect(get).toHaveBeenCalledWith("/v1/creative/c1/quote?kind=more&count=2");
+    await studioApi.makePreviews("c1", 2, { main: "tok" });
+    expect(post).toHaveBeenCalledWith("/v1/creative/c1/previews", { count: 2 }, expect.objectContaining({ "x-peaks-quote": "tok" }));
   });
 });
 

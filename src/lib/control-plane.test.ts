@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   ROUTING_CHANNELS,
   assignableMembers,
+  codeSentLine,
   assignmentInputFor,
   buildChannelRows,
   buildDomainRows,
@@ -950,5 +951,30 @@ describe("hasLiveNumber — a revoked row is history, not a number", () => {
 
   it("is false for somebody with no rows at all", () => {
     expect(hasLiveNumber([])).toBe(false);
+  });
+});
+
+describe("codeSentLine", () => {
+  const same = new Date("2026-12-02T06:00:00.000Z");
+  it("names when the code went out, in the business zone", () => {
+    expect(codeSentLine("2026-12-02T04:32:00.000Z", "Asia/Kolkata", "en-US", same)).toBe("code sent 10:02 am");
+    expect(codeSentLine("2026-12-02T04:32:00.000Z", "America/New_York", "en-US", new Date("2026-12-02T04:50:00.000Z"))).toBe("code sent 11:32 pm");
+  });
+  it("puts the date first when the code went out on another day in the business zone", () => {
+    // 04:32 UTC on 2 Dec is 10:02 in Kolkata; asked on 3 Dec there
+    expect(codeSentLine("2026-12-02T04:32:00.000Z", "Asia/Kolkata", "en-US", new Date("2026-12-03T06:00:00.000Z"))).toBe("code sent Dec 2, 10:02 am");
+    // it is still 2 Dec in Kolkata at 18:00 UTC (23:30 there), so no date, even though UTC has not changed day either way
+    expect(codeSentLine("2026-12-02T04:32:00.000Z", "Asia/Kolkata", "en-US", new Date("2026-12-02T18:00:00.000Z"))).toBe("code sent 10:02 am");
+    // 20:00 UTC on 2 Dec is already 3 Dec in Kolkata: a code sent at 04:32 UTC on 2 Dec is yesterday there
+    expect(codeSentLine("2026-12-02T04:32:00.000Z", "Asia/Kolkata", "en-US", new Date("2026-12-02T20:00:00.000Z"))).toBe("code sent Dec 2, 10:02 am");
+  });
+  it("follows the person's locale for the clock and the date, not en-US", () => {
+    expect(codeSentLine("2026-12-02T04:32:00.000Z", "Asia/Kolkata", "en-GB", new Date("2026-12-03T06:00:00.000Z"))).toBe("code sent 2 Dec, 10:02");
+  });
+  it("says nothing without a time, a valid time, or a zone", () => {
+    expect(codeSentLine(null, "Asia/Kolkata")).toBeNull();
+    expect(codeSentLine("not a date", "Asia/Kolkata")).toBeNull();
+    expect(codeSentLine("2026-12-02T04:32:00.000Z", null)).toBeNull();
+    expect(codeSentLine("2026-12-02T04:32:00.000Z", "Not/AZone")).toBeNull();
   });
 });

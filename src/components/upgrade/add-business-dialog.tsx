@@ -1,5 +1,7 @@
 "use client";
+import { fmtNum } from "@/lib/number-format";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -67,7 +69,7 @@ interface PlansResponse {
  *  kept, so the price here and the amount the payment step states agree. */
 function money(amount: number, currency: string): string {
   try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount);
+    return fmtNum(amount, { style: "currency", currency });
   } catch {
     return `${currency} ${amount}`;
   }
@@ -169,6 +171,7 @@ export function AddBusinessDialog({
       api.post<AddBusinessAnswer>("/v1/billing/add-business", body),
   });
 
+  const roleNote = useRoleNote("manage", "add a business");
   const action = addBusinessAction({
     purchasable: plansQ.data?.purchasable,
     name: cleanName,
@@ -430,7 +433,7 @@ export function AddBusinessDialog({
                 <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={buyMut.isPending || checkout !== null}>
                   Cancel
                 </Button>
-                <Button onClick={pay} disabled={action.disabled}>
+                <Button onClick={pay} disabled={action.disabled || roleNote !== null} title={roleNote ?? undefined}>
                   {action.label}
                 </Button>
               </div>

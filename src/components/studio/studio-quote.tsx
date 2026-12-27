@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
+import Link from "next/link";
+import { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { useCreditsBalance } from "@/hooks/use-credits";
+import { useCreditsBalance, isNoPlan } from "@/hooks/use-credits";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { formatPeaks } from "@/lib/pricing";
+import { shownPeaks, shownPeaksUp } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { cn } from "@/lib/utils";
 
@@ -16,8 +19,27 @@ const Q = STUDIO_COPY.quote;
 /** Peaks left this month for the "{n} left this month" line; null for an unlimited plan or while it is not known (the line is then left out). */
 export function usePeaksLeft(): number | null {
   const balance = useCreditsBalance().data;
-  if (!balance || balance.unlimited) return null;
+  // A1: a store with no active plan has no Peaks to spend: no "{n} left" line (callers show NO_PLAN_COPY through `useNoPlan`).
+  if (!balance || balance.unlimited || balance.state === "no_plan") return null;
   return Math.max(0, balance.remaining);
+}
+
+/** True when the business holds no active plan (the api's balance state). Studio screens show NO_PLAN_COPY and the plan link instead of a price they cannot spend. */
+export function useNoPlan(): boolean {
+  return isNoPlan(useCreditsBalance().data);
+}
+
+/**
+ * The Studio layout reads the balance ONCE and hands "no active plan" down, so every price line shows the plan link without each screen (and each
+ * presentational panel) taking the balance as a prop. Outside the provider the answer is false: a panel rendered alone prices as it always did.
+ */
+const NoPlanContext = createContext(false);
+/** True inside the Studio layout (or a flow wrapped in the provider) when the business holds no active plan. Presentational panels read it to hold their confirm buttons. */
+export function useStudioNoPlan(): boolean {
+  return useContext(NoPlanContext);
+}
+export function StudioNoPlanProvider({ children }: { children: React.ReactNode }) {
+  return <NoPlanContext.Provider value={useNoPlan()}>{children}</NoPlanContext.Provider>;
 }
 
 export type QuoteBlockState = "loading" | "quote" | "unavailable";
@@ -48,10 +70,11 @@ export function QuoteBlock({ state, peaks = 0, kind = "total", units, free, left
   const headline = free
     ? Q.free
     : kind === "previews" && units
-      ? Q.upTo(formatPeaks(peaks), units)
+      ? Q.upTo(shownPeaksUp(peaks), units)
       : kind === "finals" && units
-        ? Q.usesFinals(formatPeaks(peaks), units)
-        : Q.uses(formatPeaks(peaks));
+        ? Q.usesFinals(shownPeaks(peaks), units)
+        : Q.uses(shownPeaks(peaks));
+  const noPlan = useContext(NoPlanContext);
   return (
     <section aria-label={Q.region} data-slot="studio-quote" data-state={state} className={cn("space-y-0.5", className)}>
       {state === "loading" && (
@@ -69,7 +92,16 @@ export function QuoteBlock({ state, peaks = 0, kind = "total", units, free, left
           )}
         </div>
       )}
-      {state === "quote" && (
+      {/* Free work is not gated by the plan (the charged press runs a free price without a balance read), so a free step keeps the word Free. */}
+      {state === "quote" && noPlan && !free && (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="status">
+          {NO_PLAN_COPY}
+          <Link href={NO_PLAN_HREF} className="font-medium underline underline-offset-2">
+            {NO_PLAN_ACTION}
+          </Link>
+        </p>
+      )}
+      {state === "quote" && !(noPlan && !free) && (
         <>
           <p className="text-base font-semibold">{headline}</p>
           {left !== null && <p className="text-sm text-muted-foreground">{Q.left(formatPeaks(left))}</p>}

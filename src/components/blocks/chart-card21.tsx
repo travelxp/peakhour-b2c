@@ -9,6 +9,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { fmtNum } from "@/lib/number-format";
+
 interface FunnelStep {
   label: string;
   value: number;
@@ -66,7 +68,7 @@ const ChartCard21 = ({
                   <span className="font-medium">{step.label}</span>
                   <div className="flex items-center gap-2">
                     <span className="text-muted-foreground">
-                      {step.value.toLocaleString()}
+                      {fmtNum(step.value)}
                     </span>
                     {conversionRate && (
                       <span className="text-xs text-muted-foreground">

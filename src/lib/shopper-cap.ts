@@ -1,3 +1,4 @@
+import { fmtNum } from "@/lib/number-format";
 /**
  * The merchant's monthly cap on shopper chats, on the Peaks page.
  *
@@ -24,14 +25,14 @@ export function parseShopperCapInput(raw: string): { ok: true; cap: number | nul
   const t = /^\d{1,3}(,\d{3})+$/.test(trimmed) ? trimmed.replace(/,/g, "") : trimmed;
   if (!/^\d+$/.test(t)) return { ok: false, message: "Enter a whole number of Peaks, like 2000, or leave it empty for no limit." };
   const n = Number(t);
-  if (n < 1 || n > SHOPPER_CAP_MAX) return { ok: false, message: `Enter a number from 1 to ${SHOPPER_CAP_MAX.toLocaleString("en-US")}, or leave it empty for no limit.` };
+  if (n < 1 || n > SHOPPER_CAP_MAX) return { ok: false, message: `Enter a number from 1 to ${fmtNum(SHOPPER_CAP_MAX)}, or leave it empty for no limit.` };
   return { ok: true, cap: n };
 }
 
 export function shopperCapStatus(s: ShopperCap): string {
   if (s.cap === null) return "No limit. Shopper chats can use any of your Peaks.";
-  const used = Math.round(s.used).toLocaleString("en-US");
-  const cap = s.cap.toLocaleString("en-US");
+  const used = fmtNum(Math.round(s.used));
+  const cap = fmtNum(s.cap);
   return s.reached
     ? `Shopper chats have used ${used} of ${cap} Peaks this month, so your store's assistant is not answering shoppers. Their messages go to your team. It starts answering again when your Peaks renew, or if you raise the limit.`
     : `Shopper chats have used ${used} of ${cap} Peaks this month. When they reach the limit, your store's assistant stops answering shoppers and their messages go to your team.`;

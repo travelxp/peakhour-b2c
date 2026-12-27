@@ -35,6 +35,8 @@ const data = (over: Partial<MemoryRead> = {}): MemoryRead => ({
   totalLines: 1,
   trends: { approvedPosts: 3, enough: false, needs: 10, comparable: false, firstMonth: null, now: null, lines: [] },
   pooledOptIn: false,
+  learnFromHearts: true,
+  finalsAsExamples: true,
   ...over,
 });
 const trends = (over: Partial<MemoryTrends> = {}): MemoryTrends => ({
@@ -51,9 +53,33 @@ const trends = (over: Partial<MemoryTrends> = {}): MemoryTrends => ({
   ],
   ...over,
 });
-const actions = { onStop: () => {}, onSave: async () => true, onAdd: async () => true, onPooled: () => {}, onExport: () => {}, onWipe: () => {} };
+const actions = { onStop: () => {}, onSave: async () => true, onAdd: async () => true, onPooled: () => {}, onPrivacy: () => {}, onExport: () => {}, onWipe: () => {} };
 const render = (over: Partial<Parameters<typeof MemoryView>[0]> = {}) =>
   renderToStaticMarkup(<MemoryView status="ready" data={data()} proTools={false} canChange onRetry={() => {}} actions={actions} {...over} />);
+
+describe("the trends' own read", () => {
+  const read = (over: Partial<NonNullable<Parameters<typeof MemoryView>[0]["trendsRead"]>>) => render({ trendsRead: { error: false, stale: false, onRetry: () => {}, ...over } });
+  it("★a refused window is an error inside the trends section only: the taste lines and the rules are still drawn", () => {
+    const html = read({ error: true });
+    expect(html).toContain("We couldn&#x27;t read how it is doing for these dates.");
+    expect(html).toContain("You prefer deep reds and gold borders");
+    expect(html).toContain("Your logo and legal text stay as they are.");
+  });
+  it("while the trends load there is a skeleton for them and the rest is drawn", () => {
+    const html = read({});
+    expect(html).toContain('aria-label="Is it getting better?"');
+    expect(html).toContain("You prefer deep reds and gold borders");
+  });
+  it("the last window's tiles stay, dimmed and busy, while the next one loads", () => {
+    const html = read({ trends: trends(), stale: true });
+    expect(html).toContain("opacity-60");
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("Liked on the first try");
+  });
+  it("a loaded window is drawn plain", () => {
+    expect(read({ trends: trends() })).not.toContain("opacity-60");
+  });
+});
 
 describe("memory page states", () => {
   it("loading: skeletons only", () => {
@@ -63,11 +89,11 @@ describe("memory page states", () => {
   });
   it("error: an error with Retry, never the empty state", () => {
     const html = render({ status: "error", data: undefined });
-    expect(html).toContain("couldn&#x27;t load what we&#x27;ve learned about you");
-    expect(html).toContain("Retry");
+    expect(html).toContain("Couldn&#x27;t load what we&#x27;ve learned about you");
+    expect(html).toContain("Try again");
     expect(html).not.toContain("Nothing learned yet");
   });
-  it("ready with no data is also an error, never a blank page", () => expect(render({ data: undefined })).toContain("Retry"));
+  it("ready with no data is also an error, never a blank page", () => expect(render({ data: undefined })).toContain("Try again"));
   it("offline: says so", () => expect(render({ status: "offline", data: undefined })).toContain("offline"));
   it("empty: the spec's words, with See ideas; the rules and privacy still show", () => {
     const html = render({ data: data({ lines: [] }) });
@@ -140,14 +166,14 @@ describe("learned lines", () => {
 describe("rules that always win", () => {
   it("are shown apart, with no edit or stop control, and a link to the Brand Kit", () => {
     const html = render({ proTools: true });
-    const rules = html.slice(html.indexOf("Rules that always win"), html.indexOf("Is it getting better?"));
+    const rules = html.slice(html.indexOf("Rules that always win"), html.indexOf("Privacy"));
     expect(rules).toContain("Your logo and legal text stay as they are.");
     expect(rules).toContain("Health claims follow IN rules.");
     expect(rules).toContain("Learning never overrides these.");
     expect(rules).toContain('href="/dashboard/drive?tab=brand"');
     expect(rules).not.toContain("Stop using");
     expect(rules).not.toContain(">Edit<");
-    expect(rules.match(/Change in Brand Kit/g)).toHaveLength(1);
+    expect(rules.match(/Edit in Brand Kit/g)).toHaveLength(1);
   });
   it("two rules with the same words both draw", () => {
     const rule = { text: "Same words.", changeIn: null } as const;
@@ -180,6 +206,72 @@ describe("trend and privacy", () => {
     expect(html).toContain('data-direction="better"');
     expect(html).not.toContain("Needs about 10 posts");
   });
+  describe("a window against the one before it (GROWTHW)", () => {
+    const windowTrends = (over: Partial<MemoryTrends> = {}) =>
+      trends({
+        basis: "window",
+        firstMonth: null,
+        prior: { from: "2026-10-26T00:00:00.000Z", to: "2026-11-23T00:00:00.000Z", posts: 9 },
+        lines: [
+          { key: "liked_first_try", now: 58, first: 44, unit: "percent", direction: "better", evidence: { now: 10, first: 9 } },
+          { key: "changes_per_post", now: 1.4, first: 2.1, unit: "count", direction: "better", evidence: { now: 10, first: 9 } },
+          { key: "peaks_per_post", now: 412, first: 558, unit: "peaks", direction: "better", evidence: { now: 10, first: 9 } },
+        ],
+        ...over,
+      });
+    const win = { days: 28, from: "2026-11-23", to: "2026-12-20", custom: false };
+    it("★says the window, reads each tile as a change from the window before it, and rounds Peaks to the nearest 5", () => {
+      const html = render({ data: data({ trends: windowTrends() }), trendWindow: win });
+      expect(html).toContain("last 28 days vs the 28 before");
+      expect(html).not.toContain("your first month");
+      expect(html).toContain("14 more in every 100");
+      expect(html).toContain("from 2.1, fewer is better");
+      expect(html).toContain("from 560, fewer is better");
+      expect(html).toContain("410 Peaks");
+      expect(html).toContain("10 posts in this window, 9 in the one before");
+      expect(html).toContain("Peaks per approved post: 410 Peaks in this window, 560 Peaks in the window before");
+    });
+    it("a fall that is better keeps the down arrow and the good tone; a rise in a share shows the up arrow", () => {
+      const html = render({ data: data({ trends: windowTrends() }), trendWindow: win });
+      const changes = html.slice(html.indexOf('data-trend="changes_per_post"'), html.indexOf('data-trend="peaks_per_post"'));
+      expect(changes).toContain("▼");
+      expect(changes).toContain('data-tone="good"');
+      const liked = html.slice(html.indexOf('data-trend="liked_first_try"'), html.indexOf('data-trend="changes_per_post"'));
+      expect(liked).toContain("▲");
+    });
+    it("worse is worse, and an unchanged number says no change", () => {
+      const html = render({
+        data: data({ trends: windowTrends({ lines: [{ key: "liked_first_try", now: 10, first: 30, unit: "percent", direction: "worse", evidence: { now: 5, first: 5 } }, { key: "peaks_per_post", now: 100, first: 100, unit: "peaks", direction: "same", evidence: { now: 5, first: 5 } }] }) }),
+        trendWindow: win,
+      });
+      expect(html).toContain("20 fewer in every 100");
+      expect(html).toContain('data-tone="bad"');
+      expect(html).toContain("no change");
+    });
+    it("★Peaks are compared after rounding to the nearest 5: 101 against 102 is flat with no tone, and a real move reads 'from 1,205' with an arrow", () => {
+      const peaks = (now: number, first: number) => render({ data: data({ trends: windowTrends({ lines: [{ key: "peaks_per_post", now, first, unit: "peaks", direction: "worse", evidence: { now: 5, first: 5 } }] }) }), trendWindow: win });
+      const flat = peaks(101, 102);
+      expect(flat).toContain("no change");
+      expect(flat).not.toContain("▲");
+      expect(flat).not.toContain("▼");
+      expect(flat).not.toContain('data-tone="bad"');
+      expect(flat).not.toContain('data-tone="good"');
+      const flatBig = peaks(1201, 1202);
+      expect(flatBig).toContain("no change");
+      const moved = peaks(1400, 1203);
+      expect(moved).toContain("▲");
+      expect(moved).toContain("from 1,205");
+    });
+    it("a custom window says its own length; a window too thin to compare says so in its words", () => {
+      const html = render({ data: data({ trends: windowTrends({ comparable: false, lines: [] }) }), trendWindow: { ...win, days: 9, custom: true } });
+      expect(html).toContain("these 9 days vs the 9 before");
+      expect(html).toContain("Still comparing with the 9 days before.");
+      expect(html).not.toContain("your first month");
+    });
+    it("an older api that answers the first month keeps its words even when a window was picked", () => {
+      expect(render({ data: data({ trends: trends() }), trendWindow: win })).toContain("now against your first month");
+    });
+  });
   it("says worse and same as they are, never as proof", () => {
     const html = render({ data: data({ trends: trends({ lines: [{ key: "liked_first_try", now: 10, first: 30, unit: "percent", direction: "worse", evidence: { now: 5, first: 5 } }, { key: "peaks_per_post", now: 5, first: 5, unit: "peaks", direction: "same", evidence: { now: 5, first: 5 } }] }) }) });
     expect(html).toContain("Not better than your first month yet");
@@ -207,17 +299,35 @@ describe("trend and privacy", () => {
   it("the switch waits while a change is on its way", () => {
     expect(render({ pooledBusy: true })).toMatch(/role="switch"[^>]*disabled=""/);
   });
+  it("the two privacy switches are labelled, on by default, and the old not-available note is gone", () => {
+    const html = render();
+    expect(html).toContain('for="studio-learn-hearts"');
+    expect(html).toContain("Learn from my hearts and edits");
+    expect(html).toContain('for="studio-finals-examples"');
+    expect(html).toContain("Use my finals as examples");
+    expect(html).not.toContain("Not available yet");
+    expect(html.match(/aria-checked="true"/g)).toHaveLength(2);
+  });
+  it("each switch shows what the api says, and waits while a change is on its way", () => {
+    const off = render({ data: data({ learnFromHearts: false }) });
+    expect(off.match(/aria-checked="true"/g)).toHaveLength(1);
+    expect(off.match(/aria-checked="false"/g)).toHaveLength(2); // the opt-in is off too
+    const busy = render({ privacyBusy: true });
+    expect(busy.match(/id="studio-(learn-hearts|finals-examples)"[^>]*disabled=""/g) ?? busy.match(/role="switch"[^>]*disabled=""/g)).not.toBeNull();
+    const viewer = render({ canChange: false });
+    expect((viewer.match(/disabled=""/g) ?? []).length).toBeGreaterThanOrEqual(3);
+  });
   it("on shows checked", () => expect(render({ data: data({ pooledOptIn: true }) })).toContain('aria-checked="true"'));
   it("Export and Wipe are there; a viewer cannot wipe or change the switch", () => {
     const html = render();
     expect(html).toContain("Export");
-    expect(html).toContain("Wipe everything we&#x27;ve learned");
+    expect(html).toContain("Forget everything Studio learned");
     const viewer = render({ canChange: false });
-    const wipe = viewer.slice(viewer.lastIndexOf("<button", viewer.indexOf("Wipe everything")), viewer.indexOf("Wipe everything"));
+    const wipe = viewer.slice(viewer.lastIndexOf("<button", viewer.indexOf("Forget everything Studio learned")), viewer.indexOf("Forget everything Studio learned"));
     expect(wipe).toContain('disabled=""');
   });
   it("the wipe confirmation says it cannot be undone and the Library is untouched", () => {
-    expect(STUDIO_COPY.learned.wipeBody).toBe("This can't be undone. Your Library isn't touched.");
+    expect(STUDIO_COPY.learned.wipeBody).toBe("This can't be undone. Your files in Drive stay.");
   });
 });
 

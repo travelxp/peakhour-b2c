@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,8 @@ import { driveAbilities } from "@/lib/drive/files-state";
 import { PEAKS_ACTIONS } from "@/lib/api/peaks";
 import { GOAL_TEXT_MAX, GOAL_TEXT_MIN, useParseGoal, type GoalParseResponse } from "@/lib/api/growth-v2";
 import { formatPeaks } from "@/lib/pricing";
+import { useCanSpend } from "@/hooks/use-can-spend";
+import { checkItNote, describeNote } from "@/lib/growth-v2-role";
 
 /**
  * "Describe it in your own words" inside the Add goal form (PL-9): a sentence becomes a DRAFT goal, priced per goal in Peaks.
@@ -21,7 +24,7 @@ import { formatPeaks } from "@/lib/pricing";
  * (`x-peaks-quote`, with one `Idempotency-Key` per click), so the price shown is the price charged. The api charges only when a goal comes back:
  * a question back (422 `GOAL_UNCLEAR`) and every failure say the merchant was not charged. The draft only FILLS THE FORM and is shown in a sentence
  * above it; nothing is sent to the plan until the merchant has read it, changed what they like and pressed the form's own button, which runs the
- * usual WhatsApp confirmation. Peaks only: no currency figure beside a price.
+ * usual confirmation (saved at once for an owner or admin, on WhatsApp for anyone else). Peaks only: no currency figure beside a price.
  */
 
 const NOT_CHARGED = "You were not charged.";
@@ -39,11 +42,13 @@ export function unclearQuestion(err: unknown): string | undefined {
 }
 
 /** What a refused or failed attempt says. A short balance is `topUp`: the way forward is a purchase, not a retry. */
-export function describeErrorLine(err: unknown): { text: string; topUp: boolean } {
+export function describeErrorLine(err: unknown): { text: string; topUp: boolean; plan?: boolean } {
   const code = err instanceof ApiError ? err.code : undefined;
   switch (code) {
     case "CREDITS_EXHAUSTED":
       return { text: "You don't have enough Peaks for this. Nothing was started and nothing was charged.", topUp: true };
+    case "PLAN_INACTIVE":
+      return { text: NO_PLAN_COPY, topUp: false, plan: true };
     case "FORBIDDEN":
       return { text: DESCRIBE_EDITOR_ONLY, topUp: false };
     case "PRICE_UNAVAILABLE":
@@ -72,6 +77,7 @@ export function DescribeGoal({ ready, onDraft }: { ready: boolean; onDraft: (goa
   const { org, orgs } = useAuth();
   const role = orgs?.find((o) => o._id === org?._id)?.role;
   const canDescribe = driveAbilities(role).canEdit;
+  const canSpend = useCanSpend();
   // Quoted only for someone who can use it, and only while the form is open (this component lives inside the Add goal dialog).
   const price = usePeaksQuote(PEAKS_ACTIONS.parseGoal, canDescribe);
   const parse = useParseGoal();
@@ -119,7 +125,7 @@ export function DescribeGoal({ ready, onDraft }: { ready: boolean; onDraft: (goa
         placeholder="For example: more weekday bookings for our Goa hotels, 20% of the budget"
       />
       <p className="text-xs text-muted-foreground">
-        {trimmed.length} of {GOAL_TEXT_MAX}. We fill in the form below for you to check. Nothing changes in your plan until you confirm it on WhatsApp.
+        {trimmed.length} of {GOAL_TEXT_MAX}. We fill in the form below for you to check. {describeNote(canSpend)}
       </p>
 
       {canDescribe ? <DescribePrice price={price} /> : null}
@@ -140,13 +146,20 @@ export function DescribeGoal({ ready, onDraft }: { ready: boolean; onDraft: (goa
               </Button>
             </div>
           ) : null}
+          {failure.plan ? (
+            <div>
+              <Button asChild variant="outline" size="sm">
+                <Link href={NO_PLAN_HREF}>{NO_PLAN_ACTION}</Link>
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       {parse.isSuccess ? (
         <div role="status" className="grid gap-1 rounded-lg border border-success/30 bg-success/10 p-3 text-sm">
           <p className="font-medium">{parse.data.restatement}</p>
           <p className="text-xs text-muted-foreground">
-            {unfilled.length > 0 ? `We filled in the form below, but could not match ${unfilled.join(" and ")}: check ${unfilled.length > 1 ? "those" : "that"} yourself.` : "We filled in the form below."} Check it, change anything, then send it for confirmation.
+            {unfilled.length > 0 ? `We filled in the form below, but could not match ${unfilled.join(" and ")}: check ${unfilled.length > 1 ? "those" : "that"} yourself.` : "We filled in the form below."} {checkItNote(canSpend)}
           </p>
         </div>
       ) : null}

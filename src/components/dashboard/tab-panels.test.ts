@@ -27,6 +27,8 @@ const ALLOWLIST: Record<string, string> = {
   // Triggers come from DRIVE_TABS (files, brand, cleanup, trash, storage) and
   // the page renders a literal TabsContent for each of those five ids.
   "app/(site)/dashboard/drive/page.tsx": "every DRIVE_TABS id has a literal TabsContent",
+  // Triggers come from CALENDAR_TABS (calendar, recurring) and the page renders a literal TabsContent for each of the two.
+  "app/(site)/dashboard/calendar/page.tsx": "every CALENDAR_TABS id has a literal TabsContent",
 };
 
 function triggerValues(src: string): string[] {
@@ -56,7 +58,8 @@ describe("Tabs triggers have panels", () => {
   const withTriggers = files.filter((f) => readFileSync(f, "utf8").includes("<TabsTrigger"));
 
   it("finds the Tabs usages", () => {
-    expect(withTriggers.length).toBeGreaterThan(5);
+    // Three since the staff pages left for the CMS (2026-12-24); zero would mean the scan broke.
+    expect(withTriggers.length).toBeGreaterThanOrEqual(3);
   });
 
   for (const file of withTriggers) {

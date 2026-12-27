@@ -20,6 +20,7 @@ vi.mock("@/hooks/use-knowledge-base", () => ({
   useUpdateKbEntry: () => mutation,
 }));
 vi.mock("@/hooks/use-commerce-stores", () => ({ useCommerceStores: () => ({}) }));
+vi.mock("@/hooks/use-commerce-console", () => ({ useLeftToConfirm: () => ({}) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
 const { SuggestionsView, FindingsView, MoreFindings } = await import("./knowledge-base");
@@ -55,6 +56,10 @@ describe("Suggested answers", () => {
     expect(out).toContain("Fill in the detail in [square brackets] to approve.");
     for (const label of ["Save without approving", "Dismiss"]) expect(out).toContain(label);
   });
+  it("says a hand-off suggestion hands the conversation to the team, and a plain one says nothing of it", () => {
+    expect(render({ suggestions: [suggestion({ handOver: true })], routed: routedNone })).toContain("Hands the conversation to your team");
+    expect(render({ suggestions: [suggestion()], routed: routedNone })).not.toContain("Hands the conversation");
+  });
   it("enables Approve when nothing is left to fill in", () => {
     const out = render({ suggestions: [suggestion({ content: "Within 30 days.", hasPlaceholders: false })], routed: routedNone });
     expect(out).not.toContain("kb-sg-s1-reason");
@@ -81,7 +86,7 @@ describe("Suggested answers", () => {
       routed: { product_info: { count: 12, topics: [], destination: "catalog_manager" }, support: { count: 5, topics: [], destination: "inbox" } },
     });
     expect(out).toContain("12 questions were about products:");
-    expect(out).toContain('href="/dashboard/commerce/catalog"');
+    expect(out).toContain('href="/dashboard/commerce/products"');
     expect(out).toContain("5 were support problems:");
     expect(out).toContain('href="/dashboard/inbox"');
   });

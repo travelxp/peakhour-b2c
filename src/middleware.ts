@@ -47,6 +47,10 @@ function buildCsp(req: NextRequest): { csp: string; reqHeaders: Headers } {
   const connectSrc = [
     "connect-src 'self'",
     apiOrigin,
+    // Drive uploads: the browser PUTs each 8 MB part straight to a presigned R2 URL (lib/drive/upload-engine.ts). Without this host the
+    // page blocks the request before it leaves, the XHR reports status 0, and the uploader can only say "The connection dropped".
+    // A bucket's address is <bucket>.<account>.r2.cloudflarestorage.com, so the wildcard covers every bucket and region.
+    "https://*.r2.cloudflarestorage.com",
     "https://*.vercel-insights.com",
     "https://vitals.vercel-insights.com",
     "https://*.vercel-analytics.com",
@@ -71,6 +75,9 @@ function buildCsp(req: NextRequest): { csp: string; reqHeaders: Headers } {
     scriptSrc,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
+    // <video>/<audio>: without media-src they fall back to default-src 'self', and every Drive video (media.peakhour.ai, a different origin)
+    // is blocked before it loads: the TikTok preview said "did not load" for a file that had just been uploaded. Same allowance as img-src.
+    "media-src 'self' blob: https:",
     "font-src 'self' data:",
     // Allow framing https subresources — the LinkedIn carousel preview renders
     // a PDF served from the R2 media origin in an <iframe>. Consistent with the
@@ -153,8 +160,8 @@ export function middleware(req: NextRequest) {
   // guard (AuthProvider → /v1/auth/me) bounces an invalid session back to /auth.
   // The app-route list is shared with the ThemeProvider (lib/route-theme.ts).
   const hasSession =
-    !!req.cookies.get(b2cAccessCookieName())?.value ||
-    !!req.cookies.get(b2cRefreshCookieName())?.value;
+    !!req.cookies.get(b2cAccessCookieName(req.nextUrl.hostname))?.value ||
+    !!req.cookies.get(b2cRefreshCookieName(req.nextUrl.hostname))?.value;
   const sessionBypass = hasSession && isAppRoute(pathname);
   const gated =
     comingSoon &&

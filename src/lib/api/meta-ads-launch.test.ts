@@ -33,6 +33,14 @@ describe("launchCampaign", () => {
     expect(h.patch).not.toHaveBeenCalled();
   });
 
+  it("★FUP: a campaign the api paused itself hands its sentence back as pausedNote", async () => {
+    h.post
+      .mockResolvedValueOnce({ campaignId: "c1", status: "PAUSED", message: "It was paused." })
+      .mockResolvedValueOnce({ adSetId: "s1" })
+      .mockResolvedValueOnce({ adId: "a1" });
+    await expect(metaAdsApi.launchCampaign(bodies)).resolves.toEqual({ campaignId: "c1", adSetId: "s1", adId: "a1", pausedNote: "It was paused." });
+  });
+
   it("a refusal at level one is a MetaLaunchError with no campaign, and nothing to remove", async () => {
     const cause = new Error("over the weekly limit");
     h.post.mockRejectedValueOnce(cause);

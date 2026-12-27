@@ -345,7 +345,7 @@ function AnalyticsSection({
                 href={
                   keyEvents.reason === "not_connected"
                     ? "/dashboard/integrations"
-                    : "/dashboard/insights/analytics"
+                    : "/dashboard/website/traffic"
                 }
               >
                 {keyEvents.reason === "not_connected" ? "Connect analytics" : "Pick a property"}

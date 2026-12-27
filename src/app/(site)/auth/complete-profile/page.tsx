@@ -5,10 +5,8 @@ import { useRouter } from "next/navigation";
 import { updateProfile, sendOtp, verifyOtp } from "@/lib/auth";
 import { useAuth } from "@/providers/auth-provider";
 import { Smartphone, UserRound } from "lucide-react";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api";
-import { FlowButton, FlowCard, FlowHead, FlowNotice, flowStage } from "@/components/marketing/flow/flow-kit";
+import { KitAuthCard, KitAuthHead, KitNotice } from "@/components/concept/kit/kit-auth";
 
 type Step = "profile" | "otp";
 
@@ -88,22 +86,20 @@ export default function CompleteProfilePage() {
 
   if (step === "otp") {
     return (
-      <div className={flowStage}>
-        <FlowCard className="max-w-md">
-          <FlowHead icon={Smartphone} title="Confirm your mobile number">
-            We sent a 6-digit code to <strong className="text-foreground">{mobile}</strong>
-          </FlowHead>
-          <form onSubmit={handleOtpSubmit} className="mt-6 flex flex-col gap-4">
+      <div className="kit-auth-main">
+        <KitAuthCard>
+          <KitAuthHead icon={Smartphone} title="Confirm your mobile number">
+            We sent a 6-digit code to <strong>{mobile}</strong>
+          </KitAuthHead>
+          <form onSubmit={handleOtpSubmit} className="kit-form">
             {error && (
-              <FlowNotice tone="bad" role="alert">
+              <KitNotice tone="bad" role="alert">
                 {error}
-              </FlowNotice>
+              </KitNotice>
             )}
-            <div className="space-y-2">
-              <Label htmlFor="otp" className="font-bold">
-                Verification code
-              </Label>
-              <Input
+            <div className="kit-field">
+              <label htmlFor="otp">Verification code</label>
+              <input
                 id="otp"
                 type="text"
                 inputMode="numeric"
@@ -115,52 +111,42 @@ export default function CompleteProfilePage() {
                 required
                 autoFocus
                 autoComplete="one-time-code"
-                className="h-12 rounded-xl bg-card text-center text-lg tracking-widest"
+                className="kit-in kit-otp"
               />
             </div>
-            <FlowButton type="submit" disabled={loading || otp.length !== 6}>
+            <button type="submit" className="btn dk" disabled={loading || otp.length !== 6}>
               {loading ? "Confirming…" : "Confirm"}
-            </FlowButton>
-            <div className="flex items-center justify-center gap-1 text-sm">
-              <FlowButton type="button" variant="quiet" inline className="min-h-11 px-4" onClick={handleResendOtp}>
+            </button>
+            <div className="kit-auth-or">
+              <button type="button" className="btn q kit-inline" onClick={handleResendOtp}>
                 Resend code
-              </FlowButton>
-              <span className="text-muted-foreground" aria-hidden>
-                or
-              </span>
-              <FlowButton
-                type="button"
-                variant="quiet"
-                inline
-                className="min-h-11 px-4"
-                onClick={() => router.push("/onboarding/add-business")}
-              >
+              </button>
+              <span aria-hidden>or</span>
+              <button type="button" className="btn q kit-inline" onClick={() => router.push("/onboarding/add-business")}>
                 Skip for now
-              </FlowButton>
+              </button>
             </div>
           </form>
-        </FlowCard>
+        </KitAuthCard>
       </div>
     );
   }
 
   return (
-    <div className={flowStage}>
-      <FlowCard className="max-w-md">
-        <FlowHead icon={UserRound} title="Finish your profile">
+    <div className="kit-auth-main">
+      <KitAuthCard>
+        <KitAuthHead icon={UserRound} title="Finish your profile">
           Add your name to continue. A mobile number is optional.
-        </FlowHead>
-        <form onSubmit={handleProfileSubmit} className="mt-6 flex flex-col gap-4">
+        </KitAuthHead>
+        <form onSubmit={handleProfileSubmit} className="kit-form">
           {error && (
-            <FlowNotice tone="bad" role="alert">
+            <KitNotice tone="bad" role="alert">
               {error}
-            </FlowNotice>
+            </KitNotice>
           )}
-          <div className="space-y-2">
-            <Label htmlFor="name" className="font-bold">
-              Full name
-            </Label>
-            <Input
+          <div className="kit-field">
+            <label htmlFor="name">Full name</label>
+            <input
               id="name"
               type="text"
               placeholder="Your full name"
@@ -169,14 +155,12 @@ export default function CompleteProfilePage() {
               required
               autoComplete="name"
               autoFocus
-              className="h-12 rounded-xl bg-card text-base"
+              className="kit-in"
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="mobile" className="font-bold">
-              Mobile number (optional)
-            </Label>
-            <Input
+          <div className="kit-field">
+            <label htmlFor="mobile">Mobile number (optional)</label>
+            <input
               id="mobile"
               type="tel"
               placeholder="+91 98765 43210"
@@ -184,17 +168,17 @@ export default function CompleteProfilePage() {
               onChange={(e) => setMobile(e.target.value)}
               autoComplete="tel"
               aria-describedby="mobile-hint"
-              className="h-12 rounded-xl bg-card text-base"
+              className="kit-in"
             />
-            <p id="mobile-hint" className="text-xs text-muted-foreground">
+            <p id="mobile-hint" className="kit-small">
               If you add one, we&apos;ll text you a code to confirm it.
             </p>
           </div>
-          <FlowButton type="submit" disabled={loading || !name.trim()}>
+          <button type="submit" className="btn dk" disabled={loading || !name.trim()}>
             {loading ? "Saving…" : "Continue"}
-          </FlowButton>
+          </button>
         </form>
-      </FlowCard>
+      </KitAuthCard>
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { distinctNeeds, needHref, needIsExternal } from "./growth-v2-locked";
 describe("needHref: the api says where a need leads, this app says the address", () => {
   it("connected accounts and Your business are this app's own pages", () => {
     expect(needHref({ target: "connected_accounts" })).toBe("/dashboard/integrations");
-    expect(needHref({ target: "your_business" })).toBe("/dashboard/growth/rules/business");
+    expect(needHref({ target: "your_business" })).toBe("/dashboard/growth/campaigns/audiences/business");
   });
   it("the Google Analytics help is the api's own address, and opens outside the app", () => {
     expect(needHref({ target: "ga4_key_events_help", url: "https://support.google.com/analytics/answer/9267568" })).toBe("https://support.google.com/analytics/answer/9267568");

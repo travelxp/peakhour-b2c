@@ -100,7 +100,8 @@ describe("notes", () => {
     expect(h).toContain('aria-label="Add a note"');
     expect(h).toContain("Add note");
     expect(h).toContain(">Delete<");
-    expect(h).toContain("2000 left of 2000");
+    expect(h).toContain("2000 left");
+    expect(h).not.toContain("left of 2000");
   });
   it("an editor cannot delete someone else's note", () => {
     expect(panel({ me: "u9" })).not.toContain(">Delete<");
@@ -203,24 +204,18 @@ describe("the timer and the list badges", () => {
     expect(h).toContain("+1");
     expect(renderToStaticMarkup(<TagChips tagIds={["gone"]} tags={tags} />)).toBe("");
   });
-  it("the thread header carries the timer and the desk controls when given", () => {
+  it("the thread header carries the assign control and the line under the name when given", () => {
     const h = renderToStaticMarkup(
       <ThreadHeader
         title="Asha"
         channel="whatsapp"
-        status="escalated"
-        needsYou
-        held={null}
+        sub={<span>WhatsApp · waiting 8m</span>}
         onBack={noop}
-        hold={{ available: false, label: "", start: noop }}
-        canExport={false}
-        exporting={false}
-        onExport={noop}
-        timer={<TimerChip timer={{ state: "amber", elapsedMinutes: 8, targetMinutes: 15, paused: false }} />}
-        desk={<span data-testid="desk-slot">desk</span>}
+        menu={{ hold: { available: false, label: "", start: noop }, canExport: false, exporting: false, onExport: noop }}
+        assign={<span data-testid="desk-slot">desk</span>}
       />,
     );
-    expect(h).toContain("Reply soon");
+    expect(h).toContain("WhatsApp · waiting 8m");
     expect(h).toContain("desk-slot");
   });
 });
@@ -330,7 +325,7 @@ describe("tag management", () => {
 
 describe("dark mode: no hard-coded colour in the team desk markup", () => {
   const HEX = /(?:bg|text|border|ring|fill|stroke|from|to|via)-\[#[0-9a-fA-F]{3,8}\]|["'`(]#[0-9a-fA-F]{3,8}["'`)]/;
-  it.each(["desk-badges.tsx", "desk-controls.tsx", "note-card.tsx", "notes-panel.tsx", "ai-pause.tsx", "team-desk-card.tsx"])("%s has none", (file) => {
+  it.each(["desk-badges.tsx", "desk-controls.tsx", "note-card.tsx", "notes-panel.tsx", "ai-pause.tsx", "whatsapp-replies.tsx", "team-desk-card.tsx"])("%s has none", (file) => {
     expect(here(file)).not.toMatch(HEX);
   });
 });

@@ -7,7 +7,8 @@ export interface AttentionAlert {
   id: string;
   // "presence_listing" (PE-14): a place whose control was lost, that the network changed or shows differently, that is flagged as a duplicate,
   // or whose calls, directions or views fell. One entry per place, network and kind; it links to /dashboard/presence and clears by itself.
-  kind: "webhook_health" | "scheduled_items_blocked" | "x_mentions_unread" | "presence_listing";
+  // "customer_list_refresh" (GH-C): the weekly customer-list refresh failed twice in a row; it clears when a refresh works.
+  kind: "webhook_health" | "scheduled_items_blocked" | "x_mentions_unread" | "presence_listing" | "customer_list_refresh";
   severity: "red" | "yellow";
   title: string;
   description: string;

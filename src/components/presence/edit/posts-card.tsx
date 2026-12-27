@@ -23,6 +23,7 @@ import {
   type PostDraft,
   type PostItem,
   type PostsResponse,
+  saveWords,
 } from "@/lib/presence-extras";
 
 const TONE = { good: "text-success-on-tint", neutral: "text-muted-foreground", bad: "text-destructive" } as const;
@@ -34,6 +35,7 @@ function PostForm({
   held = null,
   busy,
   canEdit,
+  saveLabel,
   onSubmit,
   onCancel,
 }: {
@@ -45,6 +47,8 @@ function PostForm({
   busy: boolean;
   /** Whether this person may still prepare a change (a change already waiting, or a role that cannot, turns Review off). */
   canEdit: boolean;
+  /** The label of the button that ends the form (role-aware: Save is the approval for an owner or admin). */
+  saveLabel: string;
   onSubmit: (value: unknown) => Promise<{ ok: boolean; message: string }>;
   onCancel: () => void;
 }) {
@@ -185,7 +189,7 @@ function PostForm({
       )}
       <div className="flex gap-2">
         <Button size="sm" disabled={busy || !canEdit} onClick={() => void go()}>
-          {busy ? "Preparing..." : "Review change"}
+          {busy ? "Sending..." : saveLabel}
         </Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={onCancel}>
           Cancel
@@ -230,7 +234,7 @@ function PostsBody({ ctx }: { ctx: PanelContext<PostsResponse> }) {
         </Button>
       )}
       {access.mode === "view" && <p className="text-xs text-muted-foreground">{access.why}</p>}
-      {form?.op === "create" && <PostForm decl={data.declaration} initial={emptyPostDraft(data.declaration.kinds[0] ?? "update")} op={{ op: "create" }} busy={busy} canEdit={access.mode === "edit"} onSubmit={send} onCancel={() => setForm(null)} />}
+      {form?.op === "create" && <PostForm decl={data.declaration} initial={emptyPostDraft(data.declaration.kinds[0] ?? "update")} op={{ op: "create" }} busy={busy} canEdit={access.mode === "edit"} saveLabel={saveWords(can, label)} onSubmit={send} onCancel={() => setForm(null)} />}
 
       <div className="space-y-2">
         <h3 className="text-sm font-medium">On your listing</h3>
@@ -259,7 +263,7 @@ function PostsBody({ ctx }: { ctx: PanelContext<PostsResponse> }) {
                   {p.action && <p className="text-xs text-muted-foreground">Button: {actionLabel(p.action.type)}</p>}
                   {pending && <p className="text-xs text-muted-foreground">{pendingNote(pending.status, can)}</p>}
                   {form?.op === "update" && form.ref === p.ref ? (
-                    <PostForm decl={data.declaration} initial={postDraftOf(p)} op={{ op: "update", ref: p.ref }} held={p} busy={busy} canEdit={access.mode === "edit"} onSubmit={send} onCancel={() => setForm(null)} />
+                    <PostForm decl={data.declaration} initial={postDraftOf(p)} op={{ op: "update", ref: p.ref }} held={p} busy={busy} canEdit={access.mode === "edit"} saveLabel={saveWords(can, label)} onSubmit={send} onCancel={() => setForm(null)} />
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {ctl.edit && (

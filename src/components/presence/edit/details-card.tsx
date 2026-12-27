@@ -19,6 +19,7 @@ import {
   type AttributeEntry,
   type AttributeOption,
   type AttributesResponse,
+  saveWords,
 } from "@/lib/presence-extras";
 
 function Editor({ option, entry, onSet, onChoice, onClear, disabled }: {
@@ -190,7 +191,7 @@ function DetailsBody({ ctx }: { ctx: PanelContext<AttributesResponse> }) {
           )}
           <div className="flex gap-2">
             <Button size="sm" disabled={busy || !canEdit} onClick={() => void review()}>
-              {busy ? "Preparing..." : "Review change"}
+              {busy ? "Sending..." : saveWords(can, label)}
             </Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => { setDraft(null); setMessage(null); }}>
               Cancel

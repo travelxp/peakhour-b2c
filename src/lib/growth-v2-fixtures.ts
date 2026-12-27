@@ -10,7 +10,7 @@ import type {
   RulesResponse,
   WaitingReviewView,
 } from "@/lib/api/growth-v2";
-import { describeOp, queueTab, tabCounts, type QueueTab } from "@/lib/growth-v2-decisions";
+import { decisionTab, describeOp, queueTab, tabCounts, type QueueTab } from "@/lib/growth-v2-decisions";
 import type { PacingSeries } from "@/lib/growth-v2-series";
 
 /**
@@ -276,13 +276,15 @@ export const FIXTURE_WAITING: WaitingReviewView[] = [
 export function previewDecisions(queue: DecisionQueue): DecisionsResponse {
   const all = describedDecisions();
   const counts = tabCounts(all);
-  const tab: QueueTab = queue === "open" ? "needs_you" : queue;
+  const legacy: QueueTab | null = queue === "open" ? "needs_you" : queue === "done" ? "done" : null;
+  const inTab = (d: DecisionView) => (legacy ? queueTab(d.status) === legacy : decisionTab(d) === queue);
+  const n = (t: "waiting" | "approved" | "not_now" | "by_peakhour") => all.filter((d) => decisionTab(d) === t).length;
   return {
     queue,
-    decisions: queue === "blocked" ? [] : all.filter((d) => queueTab(d.status) === tab),
+    decisions: queue === "blocked" ? [] : all.filter(inTab),
     blocks: queue === "blocked" ? FIXTURE_BLOCKS : [],
-    waiting: queue === "open" ? FIXTURE_WAITING : [],
-    counts: { open: counts.needs_you, done: counts.done, blocked: FIXTURE_BLOCKS.length },
+    waiting: queue === "open" || queue === "waiting" ? FIXTURE_WAITING : [],
+    counts: { open: counts.needs_you, done: counts.done, blocked: FIXTURE_BLOCKS.length, waiting: n("waiting"), approved: n("approved"), not_now: n("not_now"), by_peakhour: n("by_peakhour") },
   };
 }
 

@@ -1,503 +1,186 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import Image from "next/image";
-import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
-import { contentHubCatalogQuery, contentHubIntegrationsQuery, type ContentHubIntegration } from "@/lib/nav-queries";
-import { resolveBrandLogo } from "@/lib/brand-logos";
-import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
+import { Suspense, useMemo } from "react";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import Link from "next/link";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
-import { DataToolbar, DataToolbarSearch } from "@/components/molecules/data-table/data-toolbar";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Skeleton } from "@/components/ui/skeleton";
-import { ScrollableTabsList } from "@/components/scrollable-tabslist";
-import { flattenMetaIntegration } from "@/lib/integrations-meta";
-import {
-  CHANNELS,
-  CHANNEL_CATEGORIES,
-  type ChannelConfig,
-} from "./channels.config";
-import { mapCatalogToChannels } from "./channels-from-catalog";
-import { resolveChannelCta } from "./channel-cta";
-import { filterChannels, groupChannels, type ChannelGroup } from "./channel-groups";
-import { PageShell } from "@/components/dashboard/page-shell";
+import { ChannelLogo } from "@/components/console/channel-logo";
+import { DoNextList } from "@/components/console/do-next-list";
+import { StatusPill, type StatusTone } from "@/components/console/status-pill";
+import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
+import { WindowPicker, useWindow } from "@/components/console/window-picker";
+import { useHomeSummary, type ChannelHealth } from "@/hooks/use-home-summary";
+import { useDoNext } from "@/hooks/use-do-next";
+import { useJobActions } from "@/hooks/use-job-actions";
+import { useAnalyticsInsights, type AnalyticsInsightsResponse } from "@/hooks/use-analytics-insights";
+import { useAuth } from "@/providers/auth-provider";
+import { useContentResults } from "@/hooks/use-content-results";
+import { useWorkLogSummary } from "@/hooks/use-work-log";
+import { DidCard } from "../overview/_components/did-card";
+import { completeWindow, contentViews, summaryDown, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { windowFrom } from "@/lib/activity";
+import { postVisits, postVisitsPrior, summaryStatus } from "@/lib/home-v2";
+import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
+import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
+import { channelName } from "@/lib/channel-catalogue";
+import { moneyLabel, naFromApi, ordersLabel, salesTile } from "@/lib/content-results-view";
+import { fmtNum } from "@/lib/number-format";
 
-type ApiIntegration = ContentHubIntegration;
-
-type ConnectionMap = Map<string, ApiIntegration>;
-
-const ALL_TAB = "All" as const;
-
-// The hub is the landing page for /dashboard/content for everyone — including
-// single-channel users. Earlier iterations auto-redirected single-channel
-// users straight to their channel dashboard, but that made the hub unreachable:
-// users could never browse the channel list to add a second channel.
-// The extra click is worth a discoverable hub.
-
-export default function ContentChannelsHubPage() {
-  // Default refetch behavior is fine here. We DON'T disable focus / reconnect
-  // refetches: a user who connects Beehiiv in another tab and returns should
-  // see fresh connection state. (Earlier code disabled these to keep the
-  // auto-redirect from re-firing on tab focus, but that's gone now.)
-  // The key and fn live in lib/nav-queries so the sidebar can prefetch them.
-  const { data, isLoading, isError } = useQuery(contentHubIntegrationsQuery);
-
-  // Bind `data?.integrations` to a local so the memo's source dep matches what
-  // React Compiler infers (it widened `data?.integrations` to `data`). Stable
-  // reference across refetches that return the same content → no map churn.
-  // Channel list is now CMS-driven: resolved from the org-personalized platform
-  // catalog. Falls back to the static channels.config.ts if the catalog can't
-  // be loaded, so the hub never renders empty.
-  const { data: catalog } = useQuery(contentHubCatalogQuery);
-  const channels = useMemo<ChannelConfig[]>(
-    () =>
-      catalog?.integrations?.length
-        ? mapCatalogToChannels(catalog.integrations)
-        : [...CHANNELS],
-    [catalog],
+/**
+ * Content home (template T1): what needs you, four totals, what Peakhour did, and the channels at full width.
+ * Needs you reads the one list (`useDoNext("content")`, the same jobs and the same Do later and Ignore as Home), the totals read each channel's own numbers, and a number no endpoint gives
+ * says why it is missing instead of showing 0.
+ */
+export default function ContentHomePage() {
+  return (
+    <Suspense fallback={null}>
+      <ContentHome />
+    </Suspense>
   );
+}
 
-  const integrations = data?.integrations;
-  const connections = useMemo<ConnectionMap>(() => {
-    const map: ConnectionMap = new Map();
-    // Flatten Meta — one `facebook` connection becomes 4 virtual rows
-    // (facebook_pages, instagram, meta_ads, whatsapp) so per-capability
-    // connection state lights up independently in the hub.
-    const flat = flattenMetaIntegration(
-      Array.isArray(integrations) ? integrations : [],
-    );
-    for (const integ of flat) {
-      map.set(integ.provider, integ);
+const HEALTH: Record<ChannelHealth, { tone: StatusTone; word: string }> = {
+  healthy: { tone: "ok", word: "Healthy" },
+  attention: { tone: "high", word: "Needs attention" },
+  disconnected: { tone: "lock", word: "Not connected" },
+};
+
+function ContentHome() {
+  // FIGS: the window is cut on the BUSINESS zone's days (null until the api answers: then the UTC day, and the window is recut when the zone arrives)
+  const { zone: businessZone, ready: zoneReady } = useBusinessZoneState();
+  const w = useWindow(businessZone);
+  const needs = useDoNext("content");
+  const act = useJobActions();
+  const summary = useHomeSummary();
+  const log = useWorkLogSummary({ pillar: "content", author: "peakhour", window: { days: w.days, ...(windowFrom(w, zoneReady) ? { from: windowFrom(w, zoneReady) } : {}) } });
+  const { user } = useAuth();
+  const locale = user?.preferences?.numberFormat || undefined;
+  // visits from posts: Google Analytics' Organic Social channel, asked for the page's window when it is one GA offers
+  const gaDays = [7, 30, 90].includes(w.days) ? w.days : undefined;
+  const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: gaDays !== undefined && w.compare });
+
+  const widgets = useMemo(() => {
+    const m = new Map<ContentChannelKey, { health: ChannelHealth; needsApproval: number; needsAction: number }>();
+    for (const c of summary.data?.channels ?? []) {
+      const k = contentChannelKey(c.key);
+      if (k) m.set(k, { health: c.health, needsApproval: c.counts.needsApproval, needsAction: c.counts.needsAction ?? 0 });
     }
-    return map;
-  }, [integrations]);
+    return m;
+  }, [summary.data]);
 
-  // Search is local state, not URL-synced. This is a within-page find rather
-  // than a filter worth linking to or coming back to — nobody bookmarks a
-  // channel-list search — and a URL round-trip per keystroke would make the
-  // input feel heavier than the list it is filtering.
-  const [search, setSearch] = useState("");
+  const connected = useMemo(() => {
+    if (!summary.data) return null;
+    return new Set<ContentChannelKey>([...widgets].filter(([, v]) => v.health !== "disconnected").map(([k]) => k));
+  }, [summary.data, widgets]);
 
-  /**
-   * The three groups, per tab.
-   *
-   * Memoised on the resolved connection map rather than on the raw response, so
-   * a refetch that returns identical connection state does not re-bucket the
-   * whole list. `resolveChannelCta` is the SAME call each row makes for its own
-   * CTA, so a row can never sit in a bucket that disagrees with its button.
-   */
-  const groupsFor = useMemo(
-    () => (list: ChannelConfig[]): ChannelGroup[] =>
-      groupChannels(filterChannels(list, search), (channel) =>
-        resolveChannelCta(channel, connections.get(channel.providerKey)),
-      ),
-    [connections, search],
-  );
-
-  if (isLoading) {
-    return (
-      <PageShell width="wide">
-        <HubSkeleton />
-      </PageShell>
-    );
-  }
+  const numbers = useContentNumbers(w, connected);
+  const cw = completeWindow(w);
+  // sales credited to post links; leads and visits say why they have no figure (the api's own reason)
+  // a second read on the FULL window (not the complete-days span the channel figures use): one cheap own-api read that keeps the post list and sales on the whole window
+  const results = useContentResults(w);
+  const sales = results.data ? salesTile(results.data) : null;
+  const views = contentViews(numbers, { summaryFailed: summaryDown(summary), connectedKnown: connected !== null, compare: w.compare, channelName });
+  const stillLoading = views.state === "loading";
 
   return (
     <PageShell width="wide">
-      <header className="space-y-2 border-b pb-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 space-y-2">
-            <h1 className="text-2xl font-semibold tracking-tight">All content</h1>
-            <p className="text-sm text-muted-foreground">
-              Connect content sources to ingest, repurpose, and publish across every channel.
-            </p>
-          </div>
-        </div>
-        {isError && (
-          <p className="text-sm text-destructive">
-            Couldn&rsquo;t load connection status. The list below shows availability only.
-          </p>
+      <PageHeader
+        title="Content"
+        description={w.label}
+        actions={
+          <>
+            <WindowPicker />
+            <Button asChild>
+              <Link href={CONTENT_CREATE}>New post</Link>
+            </Button>
+          </>
+        }
+      />
+
+      <DoNextList title="Needs you" jobs={needs.jobs} status={needs.status} failed={needs.failed} onRetry={needs.refetch} onAction={act} locale={locale} />
+
+      <TileGrid>
+        {results.isError ? (
+          <Tile label="Sales from content" na="Couldn't read sales credited to posts" source="organic post links only" />
+        ) : sales === null ? (
+          <Tile label="Sales from content" value="…" source="organic post links only" />
+        ) : sales.kind === "value" ? (
+          <Tile label="Sales from content" value={sales.value} delta={sales.compare ? deltaOf(sales.compare.now, sales.compare.prev, { vs: w.compareLabel }) : undefined} source={`${ordersLabel(sales.orders)} · organic post links only`} />
+        ) : (
+          <Tile label="Sales from content" na={sales.reason} source="organic post links only" />
         )}
-      </header>
+        {results.data?.leads ? (
+          <Tile label="Leads" value={figure(results.data.leads.now)} delta={w.compare ? deltaOf(results.data.leads.now, results.data.leads.prev, { vs: w.compareLabel, asPoints: true }) : undefined} source="LinkedIn forms and buying comments" />
+        ) : (
+          <Tile label="Leads" na={results.data ? naFromApi(results.data.leadsReason) : results.isError ? "Couldn't read leads from posts" : "…"} source="LinkedIn forms and buying comments" />
+        )}
+        <VisitsTile ga={ga.data} loading={ga.isPending} failed={ga.isError} locale={locale} vs={gaDays && w.compare ? w.compareLabel : undefined} />
+        {stillLoading ? (
+          <Tile label="Views" value="…" source="channels that report views" />
+        ) : views.now === null ? (
+          <Tile label="Views" na={views.na ?? ""} source="channels that report views" />
+        ) : (
+          <Tile label="Views" value={figure(views.now) + (views.atLeast ? "+" : "")} delta={deltaOf(views.now, views.prev, { vs: cw.compareLabel })} source={[views.note ?? "channels that report views", cw.to < w.to ? "up to yesterday" : ""].filter(Boolean).join(" · ")} />
+        )}
+      </TileGrid>
 
-      <Tabs defaultValue={ALL_TAB}>
-        <DataToolbar
-          search={
-            <DataToolbarSearch
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search channels"
-              aria-label="Search channels"
-            />
-          }
-          tabs={
-            <ScrollableTabsList className="rounded-none">
-              <TabsList className="overflow-y-hidden">
-                <TabsTrigger value={ALL_TAB}>All</TabsTrigger>
-                {CHANNEL_CATEGORIES.map((category) => (
-                  <TabsTrigger key={category} value={category}>
-                    {category}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </ScrollableTabsList>
-          }
-        />
+      <DidCard rows={log.raw?.rows ?? []} status={summaryStatus(log.status, !!log.raw)} onRetry={log.refetch} windowWord={`last ${Math.min(w.days, 90)} days`} note={log.note} />
 
-        <TabsContent value={ALL_TAB} className="mt-6">
-          <ChannelGroups
-            groups={groupsFor(channels)}
-            connections={connections}
-            connectionStateUnknown={isError && !data}
-            search={search}
-          />
-        </TabsContent>
-
-        {CHANNEL_CATEGORIES.map((category) => (
-          <TabsContent key={category} value={category} className="mt-6">
-            <ChannelGroups
-              groups={groupsFor(channels.filter((c) => c.category === category))}
-              connections={connections}
-              connectionStateUnknown={isError && !data}
-              search={search}
-              emptyLabel="No channels in this category yet."
-            />
-          </TabsContent>
-        ))}
-      </Tabs>
+      <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="content-channels">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h2 id="content-channels" className="font-display text-[0.9375rem] font-semibold">Channels</h2>
+          <Link href={CONTENT_RESULTS} className="ml-auto text-sm font-medium underline underline-offset-4">Compare in Results</Link>
+        </div>
+        <TileGrid>
+          {CONTENT_CHANNEL_KEYS.map((key) => (
+            <ChannelTile key={key} channelKey={key} row={numbers.find((n) => n.key === key)} sales={results.data?.salesByChannel[key]} health={widgets.get(key)?.health ?? "disconnected"} needsAction={widgets.get(key)?.needsAction ?? 0} />
+          ))}
+        </TileGrid>
+      </section>
     </PageShell>
   );
 }
 
-/**
- * The three groups, rendered in order with their headings.
- *
- * ★AN EMPTY GROUP KEEPS ITS HEADING, WITH ONE EXCEPTION. "Connected — nothing
- * connected yet" is the single most useful line on this page for a new
- * merchant, and dropping it would leave them looking at a list of thirty
- * options with nothing telling them where they stand. The exception is a
- * SEARCH: while filtering, an empty group is an artefact of the query rather
- * than a fact about the account, so the headings collapse and one "no matches"
- * line takes their place.
- */
-function ChannelGroups({
-  groups,
-  connections,
-  connectionStateUnknown,
-  search,
-  emptyLabel = "No channels here yet.",
-}: {
-  groups: ChannelGroup[];
-  connections: ConnectionMap;
-  connectionStateUnknown: boolean;
-  search: string;
-  emptyLabel?: string;
-}) {
-  const searching = search.trim().length > 0;
-  const total = groups.reduce((n, g) => n + g.channels.length, 0);
+/** Site visits from posts: Google Analytics' Organic Social sessions. A reason only when Google Analytics is not connected or could not be read. */
+function VisitsTile({ ga, loading, failed, locale, vs }: { ga: AnalyticsInsightsResponse | undefined; loading: boolean; failed: boolean; locale?: string; vs?: string }) {
+  const source = "Organic social visits in Google Analytics";
+  if (loading) return <Tile label="Site visits" value="…" source={source} />;
+  const v = postVisits(ga, failed);
+  if ("na" in v) return <Tile label="Site visits" na={v.na} source={source} />;
+  const prior = postVisitsPrior(ga);
+  // the change is shown only when Google Analytics answered for the window before (a page window GA does not offer has none); never a made-up zero
+  return <Tile label="Site visits" value={fmtNum(v.value)} delta={vs && prior !== null ? deltaOf(v.value, prior, { vs }) : undefined} source={`${source} · ${ga?.period ?? "its own period"}`} />;
+}
 
-  if (total === 0) {
-    return (
-      <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-        {searching ? `No channels match "${search.trim()}".` : emptyLabel}
-      </p>
-    );
-  }
-
+function ChannelTile({ channelKey, row, sales, health, needsAction }: { channelKey: ContentChannelKey; row?: ChannelNumbers; sales?: { money: readonly { amount: string; currency: string }[]; orders: number }; health: ChannelHealth; needsAction: number }) {
+  const h = HEALTH[health];
+  const reason = row?.status === "na" || row?.status === "error" ? row.reason : undefined;
   return (
-    <div className="space-y-6">
-      {groups.map((group) => {
-        if (searching && group.channels.length === 0) return null;
-        return (
-          <section key={group.key} className="space-y-3">
-            <h2 className="flex items-baseline gap-2 text-sm font-semibold">
-              {group.title}
-              {group.channels.length > 0 && (
-                <span className="font-mono text-xs font-normal tabular-nums text-muted-foreground">
-                  {group.channels.length}
-                </span>
-              )}
-            </h2>
-            {group.channels.length === 0 ? (
-              <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
-                {group.empty}
-              </p>
-            ) : (
-              <div className="grid gap-3 2xl:grid-cols-2">
-                {group.channels.map((channel) => (
-                  <ChannelRow
-                    key={channel.slug}
-                    channel={channel}
-                    integration={connections.get(channel.providerKey)}
-                    connectionStateUnknown={connectionStateUnknown}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        );
-      })}
-    </div>
-  );
-}
-
-interface ChannelRowProps {
-  channel: ChannelConfig;
-  integration: ApiIntegration | undefined;
-  /** Connection state couldn't be loaded — disable CTAs to avoid sending the
-   *  user to /dashboard/integrations for a channel they may already have. */
-  connectionStateUnknown?: boolean;
-}
-
-function ChannelRow({ channel, integration, connectionStateUnknown }: ChannelRowProps) {
-  const router = useRouter();
-  // Connection state is INDEPENDENT of lifecycle, and "Manage" falls back to
-  // the static dashboard path when the catalog row omits it — see
-  // resolveChannelCta for the full rationale (this fixes a connected channel
-  // rendering "Connect" when its catalog row lacks display.dashboardPath).
-  const { isConnected, showsComingSoon, dashboardPath, manageViaIntegrations, configGap } =
-    resolveChannelCta(channel, integration);
-  const lastSyncedLabel = useLastSyncedLabel(integration?.lastSyncAt);
-  // ★`showsComingSoon`, never `channel.status === "coming_soon"`. A row whose
-  // org holds a connection — active OR broken — must stay reachable, because
-  // /dashboard/integrations is where the merchant fixes it. Deriving it in
-  // resolveChannelCta rather than here is what lets it be tested; an earlier
-  // cut of this fix re-derived it inline and silently covered only the ACTIVE
-  // case, leaving a needs_reauth merchant with a disabled "Coming soon" row.
-  const actionDisabled = showsComingSoon || connectionStateUnknown === true;
-
-  // A connectable channel with no dashboardPath, that isn't one of the
-  // known integrations-managed providers, is a catalog/config gap — the exact
-  // linkedin_ads failure. Loud in dev, because the user-facing fallback
-  // ("Manage connection" → the integrations grid) is deliberately plausible and
-  // would otherwise hide a recurrence. Not gated on connectedness: the gap
-  // exists whether or not this org has connected yet.
-  useEffect(() => {
-    if (configGap && process.env.NODE_ENV !== "production") {
-      console.error(
-        `[content-hub] "${channel.providerKey}" is connectable but has no dashboardPath ` +
-          `(catalog display.dashboardPath or channels.config.ts) — its Manage falls back ` +
-          `to /dashboard/integrations. Add a path, or add the provider to ` +
-          `INTEGRATIONS_MANAGED_PROVIDERS if that grid really is its manage surface.`,
-      );
-    }
-  }, [configGap, channel.providerKey]);
-
-  const handleAction = () => {
-    if (actionDisabled) return;
-    // Channels that connect via their own in-app page (e.g. WhatsApp Embedded
-    // Signup — "available" comes from IN_APP_CONNECT_KEYS in
-    // channels-from-catalog.ts, not from channels.config.ts, where WhatsApp is
-    // "live") route there for both connect and manage; connected channels route
-    // to their dashboard. Everything else falls back to the integrations OAuth
-    // grid — which for the Meta capability rows and wordpress IS the manage
-    // surface, hence the "Manage connection" label below.
-    if (dashboardPath && (isConnected || channel.status === "available")) {
-      router.push(dashboardPath);
-    } else {
-      router.push("/dashboard/integrations");
-    }
-  };
-
-  return (
-    <div className="flex items-start gap-4 rounded-lg border p-4">
-      <ChannelLogo channel={channel} />
-
-      <div className="flex-1 min-w-0 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="font-medium">{channel.name}</p>
-          <StatusBadge
-            isConnected={isConnected}
-            showsComingSoon={showsComingSoon}
-          />
-        </div>
-        <p className="text-sm text-muted-foreground">{channel.description}</p>
-        {isConnected && integration?.lastError && (
-          <p className="text-sm text-destructive">{integration.lastError}</p>
-        )}
-        {isConnected && !integration?.lastError && lastSyncedLabel && (
-          <p className="text-xs text-muted-foreground">{lastSyncedLabel}</p>
-        )}
-        {manageViaIntegrations && (
-          <p className="text-xs text-muted-foreground">
-            Managed from Connected accounts — this channel has no screen of its own.
-          </p>
-        )}
-      </div>
-
-      <Button
-        variant={
-          isConnected
-            ? "outline"
-            : showsComingSoon || connectionStateUnknown
-              ? "ghost"
-              : "default"
-        }
-        size="sm"
-        disabled={actionDisabled}
-        onClick={handleAction}
-      >
-        {connectionStateUnknown
-          ? "Status unavailable"
-          : isConnected
-            ? // Name the real destination rather than promising a channel
-              // screen that doesn't exist.
-              manageViaIntegrations
-              ? "Manage connection"
-              : "Manage"
-            : showsComingSoon
-              ? "Coming soon"
-              : "Connect"}
-      </Button>
-    </div>
-  );
-}
-
-function StatusBadge({
-  isConnected,
-  showsComingSoon,
-}: {
-  isConnected: boolean;
-  /** From resolveChannelCta — NOT `channel.status === "coming_soon"`. A row
-   *  whose org holds a broken connection is neither Connected nor Coming
-   *  soon; badging it "Coming soon" is what hid the failure. */
-  showsComingSoon: boolean;
-}) {
-  if (isConnected) {
-    return (
-      <Badge variant="secondary" className="bg-success/15 text-success-on-tint">
-        Connected
-      </Badge>
-    );
-  }
-  if (showsComingSoon) {
-    return <Badge variant="outline">Coming soon</Badge>;
-  }
-  return <Badge variant="outline">Available</Badge>;
-}
-
-function ChannelLogo({ channel }: { channel: ChannelConfig }) {
-  // Track CDN failures locally so a blocked / 404'd logo gracefully falls
-  // back to the initial-circle without a broken-image icon.
-  const [errored, setErrored] = useState(false);
-  // Resolve again here (not just in channels-from-catalog) so the hardcoded
-  // channels.config fallback list — used when the catalog API is unreachable —
-  // gets the same self-hosted marks instead of first-letter squares.
-  const logoUrl = resolveBrandLogo(channel.providerKey, channel.logoUrl);
-  if (logoUrl && !errored) {
-    return (
-      <Image
-        src={logoUrl}
-        alt=""
-        aria-hidden
-        width={40}
-        height={40}
-        className={cn(
-          // object-contain: not every official mark is square (the Woo swoosh
-          // is ~2:1) and a fixed 40×40 box would otherwise distort it.
-          "size-10 shrink-0 rounded object-contain",
-          channel.logoInvertOnDark && "dark:invert",
-        )}
-        unoptimized
-        loading="lazy"
-        onError={() => setErrored(true)}
-      />
-    );
-  }
-  return (
-    <div
-      aria-hidden
-      className="size-10 shrink-0 rounded bg-muted flex items-center justify-center text-sm font-semibold text-muted-foreground"
-    >
-      {channel.name.charAt(0)}
-    </div>
-  );
-}
-
-/**
- * Format a "last synced N ago" line. Returns undefined when the connection
- * has no sync history yet (we don't want to render a misleading "just now"
- * for a brand-new connection that has never run).
- */
-function useLastSyncedLabel(lastSyncAt: string | undefined): string | undefined {
-  // Sample "now" in an effect, never during render: calling Date.now() /
-  // new Date() during render is impure and defeats React Compiler memoization.
-  // Null until mounted → no label flash and SSR-safe (server + first client
-  // render agree on `undefined`).
-  const [now, setNow] = useState<number | null>(null);
-  useEffect(() => {
-    // Defer to a microtask so it's neither an impure render-time read nor a
-    // synchronous effect setState (both are lint-flagged); guard unmount.
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) setNow(Date.now());
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [lastSyncAt]);
-
-  return useMemo(() => {
-    if (!lastSyncAt || now === null) return undefined;
-    // Date.parse is pure (deterministic for a given string); new Date(str) is
-    // flagged impure by the compiler.
-    const ts = Date.parse(lastSyncAt);
-    if (Number.isNaN(ts)) return undefined;
-    // Clamp to 0 — server/client clock skew can produce a small negative
-    // diff right after a fresh sync; show "Just synced" instead of nothing.
-    const diffMs = Math.max(0, now - ts);
-    if (diffMs < 30_000) return "Just synced";
-
-    const minute = 60_000;
-    const hour = 60 * minute;
-    const day = 24 * hour;
-
-    if (diffMs < hour) {
-      const mins = Math.max(1, Math.floor(diffMs / minute));
-      return `Last synced ${mins} min${mins === 1 ? "" : "s"} ago`;
-    }
-    if (diffMs < day) {
-      const hours = Math.floor(diffMs / hour);
-      return `Last synced ${hours} hour${hours === 1 ? "" : "s"} ago`;
-    }
-    const days = Math.floor(diffMs / day);
-    if (days > 7) {
-      return `Last synced ${days} days ago — check connection`;
-    }
-    return `Last synced ${days} day${days === 1 ? "" : "s"} ago`;
-  }, [lastSyncAt, now]);
-}
-
-/**
- * Rendered INSIDE the page-level <PageShell> (the loading branch), so it must
- * not open one of its own — nested page shells double the measure wrapper and
- * break the "one per route" contract the primitive documents.
- */
-function HubSkeleton() {
-  return (
-    <div className="space-y-4 sm:space-y-6">
-      <div className="space-y-2 border-b pb-6">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-4 w-96" />
-      </div>
-      {/* Stands in for the category TabsList in the loaded branch. Without it
-          every channel row jumped down by the strip height plus its margin
-          the moment data arrived. */}
-      <Skeleton className="h-9 w-72" />
-      <div className="space-y-3">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="flex items-start gap-4 rounded-lg border p-4">
-            <Skeleton className="size-10 shrink-0 rounded" />
-            <div className="flex-1 space-y-2">
-              <Skeleton className="h-4 w-40" />
-              <Skeleton className="h-3 w-64" />
-            </div>
-            <Skeleton className="h-9 w-24" />
-          </div>
-        ))}
-      </div>
-    </div>
+    <Link href={CHANNEL_PAGE[channelKey]} className="flex flex-col gap-1.5 rounded-lg border bg-card p-3 hover:bg-muted/50" aria-label={`${channelName(channelKey)}, ${h.word}`}>
+      <ChannelLogo channel={channelKey} showName />
+      {sales ? (
+        // the design leads with what the channel earned (organic post links), then its views
+        <span className="font-display text-2xl font-semibold leading-tight tabular-nums">{moneyLabel(sales.money)}</span>
+      ) : row?.status === "ok" && row.views !== null ? (
+        <span className="font-display text-2xl font-semibold leading-tight tabular-nums">
+          {figure(row.views)}{row.cut ? "+" : ""} <span className="text-sm font-normal text-muted-foreground">views</span>
+        </span>
+      ) : row?.status === "ok" && row.opens != null ? (
+        <span className="font-display text-2xl font-semibold leading-tight tabular-nums">
+          {figure(row.opens)} <span className="text-sm font-normal text-muted-foreground">opens</span>
+        </span>
+      ) : row?.status === "loading" ? (
+        <span className="text-sm text-muted-foreground">Loading numbers…</span>
+      ) : (
+        <span className="text-sm text-muted-foreground">{reason ?? "No numbers yet"}</span>
+      )}
+      {sales && row?.status === "ok" && row.views !== null ? <span className="text-micro text-muted-foreground">{figure(row.views)}{row.cut ? "+" : ""} views · {ordersLabel(sales.orders)}</span> : null}
+      {!sales && row?.status === "ok" && row.note ? <span className="text-micro text-muted-foreground">{row.note}</span> : null}
+      {needsAction > 0 ? <span className="text-micro text-destructive">{needsAction} {needsAction === 1 ? "post needs" : "posts need"} a fix</span> : null}
+      <span>
+        <StatusPill tone={h.tone}>{h.word}</StatusPill>
+      </span>
+    </Link>
   );
 }

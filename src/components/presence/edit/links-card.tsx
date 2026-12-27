@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ExtraPanel, type PanelContext } from "@/components/presence/edit/extra-panel";
 import { useBasedDraft } from "@/hooks/use-presence-extras";
-import { draftDroppedWords, inFlightChanges, linksValue, linkTypeLabel, waitingWords, withLink, withoutLink, withPreferred, type ActionLink, type LinksResponse } from "@/lib/presence-extras";
+import { draftDroppedWords, inFlightChanges, linksValue, linkTypeLabel, saveWords, waitingWords, withLink, withoutLink, withPreferred, type ActionLink, type LinksResponse } from "@/lib/presence-extras";
 
 function LinksBody({ ctx }: { ctx: PanelContext<LinksResponse> }) {
   const { data, label, access, busy, submit, changes, network, can } = ctx;
@@ -121,7 +121,7 @@ function LinksBody({ ctx }: { ctx: PanelContext<LinksResponse> }) {
           )}
           <div className="flex gap-2">
             <Button size="sm" disabled={busy || !canEdit} onClick={() => void review()}>
-              {busy ? "Preparing..." : "Review change"}
+              {busy ? "Sending..." : saveWords(can, label)}
             </Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => { setDraft(null); setMessage(null); }}>
               Cancel

@@ -33,7 +33,7 @@
  * is registered AND that its panel reaches Meta only through that client.
  */
 
-import { META_VIRTUAL_CARDS, type MetaVirtualCard } from "@/lib/integrations-meta";
+import { capabilitySwitchedOff, META_VIRTUAL_CARDS, type MetaVirtualCard } from "@/lib/integrations-meta";
 
 /**
  * The provider keys the hub counts as connected, from `/v1/integrations`.
@@ -91,8 +91,7 @@ export function metaCapabilityState(
 ): "connected" | "needs_reauth" | "absent" {
   if (row.provider !== "facebook") return "absent";
   const extra = (row.account?.extra ?? {}) as Record<string, unknown>;
-  const caps = (extra.capabilities ?? {}) as Record<string, { enabled?: boolean } | undefined>;
-  const usable = card.hasResources(extra) && caps[card.capabilityKey]?.enabled !== false;
+  const usable = card.hasResources(extra) && !capabilitySwitchedOff(card, extra);
   if (!usable) return "absent";
   if (row.connected === true) return "connected";
   if (row.status === "needs_reauth") return "needs_reauth";
@@ -287,4 +286,10 @@ export function resolveAdsChannel(
   if (isAdsChannelKey(param)) return param;
   const connected = ADS_CHANNELS.find((c) => connectedProviderKeys.has(c.providerKey));
   return (connected ?? ADS_CHANNELS[0]).key;
+}
+
+/** DC-2: whether ANY ad channel is connected, by the same rule that picks the hub's tab (so a Meta login counts through its capability rows). */
+export function hasAnyAdsChannelConnected(integrations: readonly AdsIntegrationRow[]): boolean {
+  const keys = connectedAdsProviderKeys(integrations);
+  return ADS_CHANNELS.some((c) => keys.has(c.providerKey));
 }

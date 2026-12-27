@@ -4,7 +4,7 @@ const errorToast = vi.fn();
 vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => errorToast(...args) } }));
 
 import {
-  CREDITS_EXHAUSTED_COPY,
+  AI_UNAVAILABLE_COPY, CREDITS_EXHAUSTED_COPY,
   toastUnhandledApiError,
   toastAdAccountNotAuthorized,
   toastAdAccountForbidden,
@@ -301,6 +301,18 @@ describe("AD_ACCOUNT_NOT_AUTHORIZED never offers a reconnect", () => {
   });
 });
 
+describe("no active plan (PLAN_INACTIVE)", () => {
+  it("says no active plan with a Choose a plan action: not Buy Peaks, not a retry, not support", () => {
+    toastUnhandledApiError(apiError("PLAN_INACTIVE", 402), "write the article");
+    expect(errorToast).toHaveBeenCalledTimes(1);
+    const [title, opts] = errorToast.mock.calls[0] as [string, { description?: string; action?: { label: string } }];
+    expect(title).toBe("Couldn't write the article.");
+    expect(opts.description).toBe("No active subscription. Choose a subscription to resume.");
+    expect(opts.action?.label).toBe("Choose a subscription");
+    expect(opts.description).not.toMatch(/support|reference|try again|Peaks to continue/i);
+  });
+});
+
 describe("out of Peaks (CREDITS_EXHAUSTED)", () => {
   it("says nothing was charged and offers the Peaks page, not a retry and not support", () => {
     toastUnhandledApiError(apiError("CREDITS_EXHAUSTED", 429), "write the article");
@@ -314,9 +326,14 @@ describe("out of Peaks (CREDITS_EXHAUSTED)", () => {
     expect(opts.duration).toBe(Infinity);
   });
 
-  it("AI_CREDITS_EXHAUSTED, the other code the api raises for the same state, gets the same toast", () => {
-    toastUnhandledApiError(apiError("AI_CREDITS_EXHAUSTED", 402), "write the article");
-    expect((errorToast.mock.calls[0] as [string, { description?: string }])[1].description).toBe(CREDITS_EXHAUSTED_COPY);
+  it("★AI_CREDITS_EXHAUSTED is OUR AI account, not the merchant's Peaks: it says so and never offers Buy Peaks", () => {
+    for (const [code, status] of [["AI_CREDITS_EXHAUSTED", 402], ["AI_UNAVAILABLE", 503]] as const) {
+      errorToast.mockClear();
+      toastUnhandledApiError(apiError(code, status), "write the article");
+      const opts = errorToast.mock.calls[0]![1] as { description?: string; action?: unknown };
+      expect(opts.description).toBe(AI_UNAVAILABLE_COPY);
+      expect(opts.action).toBeUndefined();
+    }
   });
 
   it("PASS: other 429s are unchanged (an unknown 4xx code is still a support toast)", () => {
@@ -331,10 +348,10 @@ describe("the cap banner and the Peaks page say what is actually paused", () => 
     const banner = read("../components/dashboard/credits-cap-banner.tsx");
     const page = read("../app/(site)/dashboard/peaks/page.tsx");
     expect(banner).not.toContain("AI features are paused until");
-    expect(banner).toContain("Your store&apos;s assistant is not answering shoppers, and new AI work will not start, until {resetDate}.");
+    expect(banner).toContain("Your store&apos;s assistant is not answering shoppers, and new work will not start{resetDate ? `, until ${resetDate}` : \"\"}.");
     expect(page).not.toContain("AI features are paused until");
     expect(page).not.toContain("AI features pause when");
     expect(banner).not.toContain("AI features will pause");
-    expect(page).toContain("Your store's assistant is not answering shoppers, and new AI work will not start, until your Peaks reset.");
+    expect(page).toContain("Your store's assistant is not answering shoppers, and new work will not start, until your Peaks reset.");
   });
 });

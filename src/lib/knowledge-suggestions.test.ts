@@ -105,7 +105,7 @@ describe("routedLines", () => {
   });
   it("PASS: both lines, linked to the existing pages", () => {
     expect(routedLines(r(12, 5))).toEqual([
-      { text: "12 questions were about products:", linkLabel: "improve them in Catalog Manager", href: "/dashboard/commerce/catalog" },
+      { text: "12 questions were about products:", linkLabel: "improve them in Products", href: "/dashboard/commerce/products" },
       { text: "5 were support problems:", linkLabel: "see Inbox", href: "/dashboard/inbox" },
     ]);
   });

@@ -1,5 +1,8 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { ZoneGateNote } from "@/components/shared/zone-gate-note";
 import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -21,13 +24,18 @@ import {
   type HashtagCandidate,
 } from "@/components/composer";
 import { PLATFORM_LIMITS } from "@/components/composer/types";
+import { FirstCommentField } from "@/components/composer/first-comment-field";
+import { useMediaRule, useMediaRules } from "@/lib/media-rules";
+import { Switch } from "@/components/ui/switch";
+import { firstCommentOverBy, firstCommentRuleOf } from "@/lib/first-comment";
 import { SchedulerComposer } from "@/components/scheduler/scheduler-composer";
 import { MediaImage } from "@/components/shared/media-image";
 import { ApiError } from "@/lib/api";
 import { rewriteContent } from "@/lib/api/content";
 import { insertAtCaret } from "@/lib/composer/caret";
 import { scheduler } from "@/lib/scheduler/client";
-import { detectTimezone } from "@/lib/scheduler/format";
+import { describeAttempt, isRefusal, nowBody } from "@/lib/scheduler/publish-now";
+import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import {
   CONNECTED_ACCOUNTS_LABEL,
@@ -40,6 +48,7 @@ import {
   type MetaComposeChannel,
   type MetaMedia,
 } from "@/lib/meta-compose";
+import { useBriefDraft } from "@/components/composer/use-brief-draft";
 import { aiOpToast } from "@/app/(site)/dashboard/content/linkedin/_components/composer-helpers";
 
 /**
@@ -70,9 +79,11 @@ export interface MetaComposerProps {
   channel: MetaComposeChannel;
   /** "Posting to Acme Bakery", from the connection. Null when the connection does not say. */
   postingTo: string | null;
+  /** A brief to write the first draft from when the composer opens (see `useBriefDraft`). */
+  brief?: string;
 }
 
-export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
+export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
   const rules = META_COMPOSE_RULES[channel];
   const queryClient = useQueryClient();
 
@@ -80,6 +91,13 @@ export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
   const [caret, setCaret] = useState(0);
   const [media, setMedia] = useState<(MetaMedia & { name?: string })[]>([]);
   const [link, setLink] = useState("");
+  const [firstComment, setFirstComment] = useState("");
+  const [reel, setReel] = useState(false);
+  // Whether this channel can post a video as a Reel is the api's answer (its rules row carries a Reel rule), not a channel name held here.
+  const reelRule = useMediaRule({ kind: "post", channel });
+  const canReel = reelRule.state === "ready" && reelRule.rule.reel !== undefined;
+  const asReel = canReel && reel;
+  const firstCommentRule = firstCommentRuleOf(useMediaRules().data, channel);
   const [mode, setMode] = useState<"compose" | "schedule">("compose");
   const [failure, setFailure] = useState<{ message: string; calendar: boolean; reconnect?: boolean } | null>(null);
   const [done, setDone] = useState<Published | null>(null);
@@ -97,11 +115,21 @@ export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const caretRef = useRef(0);
 
-  const draft = useMemo(() => ({ text, media, link }), [text, media, link]);
-  const problems = useMemo(() => metaPostProblems(channel, draft), [channel, draft]);
+  // a channel whose rules row has no first comment never sends one, whatever was typed before the table loaded
+  const draft = useMemo(() => ({ text, media, link, ...(firstCommentRule ? { firstComment } : {}), ...(asReel ? { reel: true } : {}) }), [text, media, link, firstComment, firstCommentRule, asReel]);
+  const problems = useMemo(() => {
+    const all = metaPostProblems(channel, draft);
+    // a first comment over what the channel takes stops the post here, as an over-long post does, not after it is live
+    // a Reel is ONE video on its own: the switch with pictures (or two files) on the post would send them as a photo post
+    if (asReel && media.length > 0 && !(media.length === 1 && media[0]!.mime.startsWith("video/"))) all.push("A Reel is one video on its own. Remove the other files, or turn the Reel switch off.");
+    const tooLong = firstCommentOverBy(firstCommentRule, firstComment);
+    if (tooLong > 0) all.push(`The first comment is ${tooLong} character${tooLong === 1 ? "" : "s"} over what ${META_COMPOSE_RULES[channel].label} takes.`);
+    return all;
+  }, [channel, draft, firstCommentRule, firstComment, asReel, media]);
   // Nothing is said about an empty box until the merchant has typed or added something: "Write something" under a blank form is noise.
-  const touched = text !== "" || media.length > 0 || link !== "";
+  const touched = text !== "" || media.length > 0 || link !== "" || (firstCommentRule !== undefined && firstComment !== "");
   const blocked = problems.length > 0;
+  const viewerNote = useRoleNote("edit", "publish, schedule or reply");
   const locked = sent !== null;
   // Once the post is on the calendar the scheduler owns it: a failed attempt is retried (or left failed) there, and the api refuses a second
   // send of an item in those states. Only a send that never reached the api (a network error) can be pressed again from here.
@@ -138,7 +166,7 @@ export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
   );
   // Drop or paste pictures straight onto the composer: the same rules and the same upload engine as the picker.
   const { ref: dropRef, dragging: dropping, busy: adding } = useDropPaste<HTMLDivElement>({
-    destination: { kind: "post", channel },
+    destination: { kind: "post", channel, ...(asReel ? { as: "reel" as const } : {}) },
     attached: media.length,
     disabled: locked,
     onAdd: addAssets,
@@ -150,6 +178,8 @@ export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
     setText("");
     setMedia([]);
     setLink("");
+    setFirstComment("");
+    setReel(false);
     setCaret(0);
     caretRef.current = 0;
     setMode("compose");
@@ -191,6 +221,8 @@ export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
     [channel, insertSnippet],
   );
 
+  useBriefDraft(brief, channel, handleAiAction);
+
   const searchHashtags = useCallback(async (): Promise<HashtagCandidate[]> => [], []);
 
   function captureCaret(el: HTMLTextAreaElement) {
@@ -204,20 +236,20 @@ export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
   const source = useMemo(() => ({ sourceType: "ad_hoc" as const, sourceTextHash: sourceTextHash(text.trim()) }), [text]);
   const title = useMemo(() => metaPostTitle(text), [text]);
 
+  const zoneState = useBusinessZoneState(); // TZONE: "Publish now" is dated on the business zone, never a held UTC
+  const nowKeys = useRef(createKeyKeeper());
+  const scheduleKeys = useRef(createKeyKeeper());
   const publishNow = useMutation({
     mutationFn: async (): Promise<Published | { failed: string }> => {
       // ONE ITEM PER POST. The first press commits it; every later press (after a failed or retrying attempt, or a network error
       // between the commit and the send) re-sends that same item instead of committing a second one that would post the text twice.
       let target = sentRef.current;
       if (!target) {
-        const plan = await scheduler.commitPlan({
-          title,
-          source,
-          channels: [entry],
-          staggerStrategy: "synchronized",
-          canonicalScheduledAtUtc: new Date().toISOString(),
-          timezone: detectTimezone(),
-        });
+        if (!zoneState.zone) return { failed: "Your business time zone is not known yet. Try again in a moment." };
+        // One key and one first body per post: if the reply is lost, pressing again repeats this same commit instead of making a second post.
+        const { key, body } = nowKeys.current.claim(JSON.stringify({ title, source, entry }), () => nowBody({ title, source, channels: [entry], timezone: zoneState.zone! }));
+        const plan = await scheduler.commitPlan(body, { idempotencyKey: key });
+        nowKeys.current.clear();
         const created = plan.scheduledItemIds[0];
         if (!created) return { failed: "Nothing was created. Try again." };
         target = { itemId: created, planId: plan.planId };
@@ -228,14 +260,9 @@ export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
       // A 200 does not mean published: the server ran a real attempt and reports how it went.
       const { items } = await scheduler.listItems({ planId: target.planId, limit: 1 }).catch(() => ({ items: [] }));
       const item = items[0];
-      if (result.published) return { channel, ...publishedLink(channel, item?.externalUrl) };
-      const reason = item?.attempts?.at(-1)?.errorMessage;
-      const willRetry = result.outcome === "transient_error" || result.outcome === "rate_limited";
-      return {
-        failed:
-          (reason ? `${rules.label} said: ${reason.trim().replace(/[.\s]+$/, "")}. ` : `${rules.label} did not take the post. `) +
-          (willRetry ? "We will try again shortly; you can follow it on the calendar." : "You can see it on the calendar."),
-      };
+      if (result.published) return { channel, ...publishedLink(channel) };
+      const d = describeAttempt(rules.label, result, item);
+      return { failed: d.state === "published" ? "" : d.message };
     },
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["scheduler:items"] });
@@ -255,9 +282,12 @@ export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
       // Either the commit was refused (a rule, a plan limit, a channel that is not connected: nothing was created) or the send failed
       // after the post was created (then it is on the calendar, and the lock keeps it from being created again).
       const raw = err instanceof ApiError || err instanceof Error ? err.message : "";
-      const message =
-        raw === "" || raw === "Invalid request body" ? "This post was not accepted. Check the text and pictures, then try again." : raw;
       const created = sentRef.current !== null;
+      // Only the api refusing (a 4xx) proves the commit made nothing. After a network or server error it may have: pressing again repeats the same commit.
+      const unconfirmed = !created && !isRefusal(err);
+      const message = unconfirmed
+        ? "We could not confirm whether the post was made. Press Publish now again: it will not make a second post. Your text is still here."
+        : raw === "" || raw === "Invalid request body" ? "This post was not accepted. Check the text and pictures, then try again." : raw;
       // 409 is the api saying the item cannot be sent again (queued to retry, already finished, waiting for approval): not something to press again.
       setResend(created && !(err instanceof ApiError && err.status === 409));
       // The api's 409 PUBLISH_PERMISSION_MISSING says Peakhour may not post yet: the fix is on Connected accounts, so point there.
@@ -286,6 +316,12 @@ export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
               source={source}
               title={title}
               channels={[entry]}
+              commit={async (body) => {
+                const plan = await scheduler.commitPlan(body, { idempotencyKey: scheduleKeys.current.keyFor(body) });
+                scheduleKeys.current.clear();
+                return plan;
+              }}
+              hideListingOption={false}
               onScheduled={handleScheduled}
             />
           ),
@@ -316,10 +352,11 @@ export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
       actionsBordered
       actionsSlot={
         <>
+          {!zoneState.ready && !sent ? <ZoneGateNote zone={zoneState} /> : null}
           <Button type="button" variant="outline" size="sm" onClick={() => setMode("schedule")} disabled={blocked || locked || adding} className="gap-1.5">
             <CalendarClock className="size-4" /> Schedule
           </Button>
-          <Button onClick={() => publishNow.mutate()} disabled={blocked || adding || publishNow.isPending || (locked && !resend)} aria-busy={publishNow.isPending} className="gap-1.5">
+          <Button onClick={() => publishNow.mutate()} disabled={blocked || adding || publishNow.isPending || (locked && !resend) || viewerNote !== null || (!zoneState.ready && !sent)} aria-busy={publishNow.isPending} className="gap-1.5">
             {publishNow.isPending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
             {publishNow.isPending ? "Publishing…" : locked && resend ? "Try again" : "Publish now"}
           </Button>
@@ -462,7 +499,7 @@ export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
         {locked ? null : <EmojiPickerTrigger onInsert={insertSnippet} />}
         {locked ? null : (
           <DrivePicker
-            destination={{ kind: "post", channel }}
+            destination={{ kind: "post", channel, ...(asReel ? { as: "reel" as const } : {}) }}
             attached={media.length}
             addLabel="Add to post"
             onSelect={(assets) => {
@@ -475,6 +512,36 @@ export function MetaComposer({ channel, postingTo }: MetaComposerProps) {
           {rules.mediaRequired ? "A picture or video is needed." : "Pictures are optional."}
         </span>
       </div>
+
+      {canReel ? (
+        <div className="flex items-center gap-2" data-testid="meta-reel-switch">
+          <Switch
+            id="meta-reel"
+            checked={reel}
+            onCheckedChange={(v) => {
+              setReel(v);
+              // a video already on the post was judged by the other rule: take it off, so it is added again and checked against this one
+              setMedia((prev) => prev.filter((m) => !m.mime.startsWith("video/")));
+              edited();
+            }}
+            disabled={locked}
+          />
+          <Label htmlFor="meta-reel" className="text-sm">
+            Post a video as a Reel
+          </Label>
+          {reel ? <span className="text-micro text-muted-foreground">Vertical (9:16), 3 to 90 seconds. Turning this on or off takes off a video already added, so it is checked again.</span> : null}
+        </div>
+      ) : null}
+
+      <FirstCommentField
+        channel={channel}
+        value={firstComment}
+        onChange={(v) => {
+          setFirstComment(v);
+          edited();
+        }}
+        readOnly={locked}
+      />
 
       {rules.link ? (
         <div className="space-y-1">

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useState } from "react";
 import Link from "next/link";
 import { Clock, AlertTriangle } from "lucide-react";
@@ -10,6 +11,7 @@ import { useDashboardOrg, useExtendTrial } from "@/hooks/use-dashboard-org";
 import { activeBusiness, trialWarningDays } from "@/lib/plan-status";
 import { useAuth } from "@/providers/auth-provider";
 
+import { formatInBusinessZone, DATE_FULL } from "@/lib/zoned-format";
 /**
  * Surfaces when a trial is within the final 3 days. Includes a single
  * one-click "Extend by 7 days" CTA when the customer's self-serve
@@ -36,6 +38,7 @@ export function TrialExpiryBanner() {
   // business's, not necessarily this one's (`trialWarningDays`).
   const { entitlements, business } = useAuth();
   const extend = useExtendTrial();
+  const roleNote = useRoleNote("manage", "extend the trial");
   const [dismissed, setDismissed] = useState(false);
 
   if (isLoading || dismissed) return null;
@@ -50,7 +53,7 @@ export function TrialExpiryBanner() {
         toast.success(
           `Trial extended by ${res.addedDays} days`,
           {
-            description: `New end date: ${new Date(res.trialEndsAt).toLocaleDateString()}`,
+            description: `New end date: ${formatInBusinessZone(res.trialEndsAt, undefined, DATE_FULL)}`,
           }
         );
       },
@@ -127,7 +130,8 @@ export function TrialExpiryBanner() {
             size="sm"
             variant="default"
             onClick={handleExtend}
-            disabled={extend.isPending}
+            disabled={extend.isPending || roleNote !== null}
+            title={roleNote ?? undefined}
           >
             {extend.isPending ? "Extending…" : "Extend 7 days"}
           </Button>

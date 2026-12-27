@@ -16,11 +16,12 @@ import { groupHistory, restoreMessage, type HistoryGroup } from "@/lib/studio-pr
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { cn } from "@/lib/utils";
 
+import { formatInBusinessZone } from "@/lib/zoned-format";
 const H = STUDIO_COPY.history;
 
 const whenLabel = (iso: string) => {
   const t = Date.parse(iso);
-  return Number.isNaN(t) ? "" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(t));
+  return Number.isNaN(t) ? "" : formatInBusinessZone(new Date(t), undefined, { dateStyle: "medium", timeStyle: "short" });
 };
 
 export interface VersionHistoryViewProps {

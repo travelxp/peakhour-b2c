@@ -1,3 +1,4 @@
+import { fmtNum } from "./number-format";
 import type { AdPlatform, Figure, HomeResponse, HomeWindowKey, Money, OutcomeKind } from "@/lib/api/growth-v2";
 
 /**
@@ -26,6 +27,7 @@ export function figureValue(f: Figure | Money | undefined): number | undefined {
 export function absentReason(f: Figure | Money | undefined): string | undefined {
   if (f === undefined || !("absent" in f)) return undefined;
   const r = f.absent;
+  if (r === "no_exchange_rate") return "No exchange rate for this currency yet";
   // A code is lower-case words joined by underscores. One bare word is left as sent: it cannot be told from a fragment.
   if (!/^[a-z0-9]+(_[a-z0-9]+)+$/.test(r)) return r;
   const words = r.replace(/_/g, " ");
@@ -36,20 +38,20 @@ export function absentReason(f: Figure | Money | undefined): string | undefined 
 export const ABSENT_LABEL = "Not available";
 
 export function formatCount(value: number): string {
-  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }).format(value);
+  return fmtNum(value, { maximumFractionDigits: 1 });
 }
 
 export function formatMoney(value: number, currency: string): string {
   // No currency known: print the bare number rather than guess a symbol.
   if (!currency) return formatCount(value);
   try {
-    return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
+    return fmtNum(value, {
       style: "currency",
       currency,
       // Whole units for amounts that are whole or large; two places for a small fractional cost, which would lose real precision.
       maximumFractionDigits: Math.abs(value) < 100 && !Number.isInteger(value) ? 2 : 0,
       minimumFractionDigits: 0,
-    }).format(value);
+    });
   } catch {
     // An unknown currency code throws RangeError; show the code rather than a wrong symbol.
     return `${currency} ${formatCount(value)}`;
@@ -85,6 +87,7 @@ export const PLATFORM_LABEL: Record<AdPlatform, string> = {
   google_ads: "Google Ads",
   x: "X Ads",
   linkedin: "LinkedIn Ads",
+  tiktok: "TikTok Ads",
 };
 
 /** The chart token each platform draws with. */
@@ -93,6 +96,7 @@ export const PLATFORM_COLOR: Record<AdPlatform, string> = {
   google_ads: "var(--chart-3)",
   x: "var(--chart-5)",
   linkedin: "var(--chart-2)",
+  tiktok: "var(--chart-1)",
 };
 
 // -- Dates --------------------------------------------------------------------
@@ -124,6 +128,9 @@ export const WINDOWS: Record<HomeWindowKey, { choice: string; title: string; bef
   "7d": { choice: "Last 7 days", title: "the last 7 days", before: "the week before" },
   month: { choice: "This month", title: "this month", before: "last month" },
   "90d": { choice: "Last 90 days", title: "the last 90 days", before: "the 90 days before" },
+  "30d": { choice: "Last 30 days", title: "the last 30 days", before: "the 30 days before" },
+  "28d": { choice: "Last 28 days", title: "the last 28 days", before: "the 28 days before" },
+  custom: { choice: "Custom", title: "the chosen dates", before: "the period before" },
 };
 
 // -- The home headline ----------------------------------------------------------
@@ -176,6 +183,8 @@ export const OUTCOME_UNIT: Record<OutcomeKind, { one: string; many: string }> = 
   calls: { one: "call", many: "calls" },
   store_visits: { one: "store visit", many: "store visits" },
   app_installs: { one: "install", many: "installs" },
+  awareness: { one: "person reached", many: "people reached" },
+  traffic: { one: "visit", many: "visits" },
 };
 
 /** The unit for a kind, or a neutral one when the mandate is not known. */

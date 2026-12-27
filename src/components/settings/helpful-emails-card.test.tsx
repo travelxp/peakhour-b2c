@@ -76,3 +76,25 @@ describe("the card", () => {
     expect(html).toMatch(/always arrive/);
   });
 });
+
+describe("the card while the api has not answered", () => {
+  it("shows a loading block while pending, and a Try again error when the read failed, never a switch or nothing", async () => {
+    vi.resetModules();
+    vi.doMock("@/hooks/use-notification-tips", () => ({
+      useNotificationTips: () => ({ data: undefined, isPending: true, isError: false, refetch: vi.fn() }),
+      useSetNotificationTips: () => ({ isPending: false, mutate: vi.fn() }),
+    }));
+    const pending = await import("./helpful-emails-card");
+    expect(renderToStaticMarkup(<pending.HelpfulEmailsCard role="owner" />)).toContain("Loading the weekly summary setting");
+    vi.resetModules();
+    vi.doMock("@/hooks/use-notification-tips", () => ({
+      useNotificationTips: () => ({ data: undefined, isPending: false, isError: true, refetch: vi.fn() }),
+      useSetNotificationTips: () => ({ isPending: false, mutate: vi.fn() }),
+    }));
+    const failed = await import("./helpful-emails-card");
+    const html = renderToStaticMarkup(<failed.HelpfulEmailsCard role="owner" />);
+    expect(html).toContain("Couldn&#x27;t load the weekly summary setting.");
+    expect(html).toContain("Try again");
+    expect(html).not.toContain('role="switch"');
+  });
+});

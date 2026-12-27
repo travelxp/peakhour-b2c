@@ -31,7 +31,7 @@ import { firstSentence } from "@/content/pages/shopify-feature-kit";
 import { compareRoute } from "./route";
 
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
-const hrefsOf = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]!);
+const hrefsOf = (html: string) => [...html.replace(/<link[^>]*rel="preload"[^>]*>/g, "").matchAll(/href="([^"]+)"/g)].map((m) => m[1]!);
 const production = () => vi.stubEnv("VERCEL_ENV", "production");
 afterEach(() => vi.unstubAllEnvs());
 

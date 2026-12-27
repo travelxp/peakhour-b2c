@@ -9,7 +9,7 @@ import { adminUrl } from "@/lib/demand-insights";
 
 export type InsightType = "product_demand" | "missing_product_info" | "missing_store_info" | "purchase_concern" | "support_issue" | "top_question";
 export type InsightTrend = "new" | "up" | "down" | "flat";
-export type InsightNextKind = "answer" | "knowledge" | "product" | "add_product" | "products" | "admin" | "conversations" | "none";
+export type InsightNextKind = "knowledge" | "product" | "add_product" | "products" | "admin" | "conversations" | "none";
 export type InsightCauseKind = "missing_store_info" | "missing_product_info" | "not_in_catalog" | "integration_limit";
 
 export interface InsightNextStep {
@@ -18,7 +18,6 @@ export interface InsightNextStep {
   adminPath?: string;
   /** kind "admin" with `/settings`: which section to open once there. */
   where?: string;
-  requestIds?: string[];
 }
 
 export interface Insight {
@@ -29,7 +28,6 @@ export interface Insight {
   shopperDays: number;
   trend: InsightTrend;
   why: string;
-  /** SA-16. Optional here so a page still draws against an api that has not shipped them. */
   summary?: string;
   nextStep: InsightNextStep;
   secondStep?: InsightNextStep;
@@ -37,18 +35,32 @@ export interface Insight {
   impact?: { basis: "conversations" | "asks"; customers?: number; asks: number; line: string };
   conversations?: { count: number; linkable: boolean; reason?: string };
   priority?: { blocked: boolean; top: boolean };
+  /** False when Dismiss would fail for this row: no Dismiss is drawn. */
+  dismissible: boolean;
   status: "open" | "closed" | "dismissed";
   closedNote?: string;
   evidence: { available: number; expired: number };
   surfaces: string[];
   lastAskedAt: string;
+  /** Inbox asks: up to 3 short customer quotes (the api scrubbed them), newest first. */
+  quotes?: Array<{ text: string; surface: string }>;
+  /** Inbox asks: of `of` asks the api measured, how many the assistant answered itself. */
+  answered?: { count: number; of: number };
+  /** Inbox asks: asks by surface. */
+  whereCounts?: Record<string, number>;
+  /** Inbox asks: the store's product pages the conversations had shown, with the admin path to fix each. */
+  productPages?: Array<{ title: string; adminPath: string | null }>;
+  /** Inbox asks: a store-information topic's open Knowledge request, the one the answer is written to. */
+  knowledgeRequestId?: string;
 }
 
 export interface InsightsResponse {
   windowDays: number;
   since: string;
   needsAction: number;
-  counts: Record<InsightType, number>;
+  counts: Record<Exclude<InsightType, "missing_store_info">, number>;
+  /** Questions shoppers asked that the assistant could not answer: Knowledge's own count, drawn as ONE row that opens Knowledge. Never dismissed here. */
+  knowledgeGaps: { count: number; dismissible: false; leftover?: number };
   quietCount: number;
   items: Insight[];
   topPriorities?: string[];
@@ -56,10 +68,10 @@ export interface InsightsResponse {
   results?: unknown;
 }
 
-export const INSIGHT_TYPES: readonly InsightType[] = ["product_demand", "missing_product_info", "missing_store_info", "purchase_concern", "support_issue", "top_question"];
+export const INSIGHT_TYPES: readonly InsightType[] = ["product_demand", "missing_product_info", "purchase_concern", "support_issue", "top_question"];
 
 /** The types a merchant can act on: a gap to fill. The api's `needsAction` counts open items of these. */
-export const ACTIONABLE_TYPES: readonly InsightType[] = ["product_demand", "missing_product_info", "missing_store_info"];
+export const ACTIONABLE_TYPES: readonly InsightType[] = ["product_demand", "missing_product_info"];
 
 export const TYPE_LABEL: Record<InsightType, string> = {
   product_demand: "Product demand",
@@ -69,6 +81,9 @@ export const TYPE_LABEL: Record<InsightType, string> = {
   support_issue: "Support issue",
   top_question: "Top question",
 };
+
+/** The badge for an item's type; a type this page does not know (the api may add one) is named plainly, never undefined. */
+export const typeLabel = (type: string): string => (TYPE_LABEL as Record<string, string | undefined>)[type] ?? "Insight";
 
 // -- the filter chips (`?type=`) ---------------------------------------------------------------------------------------
 
@@ -100,6 +115,7 @@ export function insightFilterFromParam(value: string | null | undefined): Insigh
     case "missing_info":
     case "missing_product_info":
     case "missing_store_info":
+      // a link from before AX-A6 names the retired type: it lands on Missing info, where the knowledge-gap row sits
       return "missing_info";
     default:
       return DEFAULT_INSIGHT_FILTER;
@@ -117,7 +133,7 @@ function inFilter(item: Insight, f: InsightFilter): boolean {
     case "needs_action":
       return ACTIONABLE_TYPES.includes(item.type);
     case "missing_info":
-      return item.type === "missing_product_info" || item.type === "missing_store_info";
+      return item.type === "missing_product_info";
     default:
       return item.type === f;
   }
@@ -151,7 +167,7 @@ export const LEGACY_QUESTIONS_FILTER: InsightFilter = "missing_info";
 
 /** The address of Insights, optionally on one chip. The default chip is left out of the address. */
 export function insightsHref(filter: InsightFilter = DEFAULT_INSIGHT_FILTER): string {
-  return filter === DEFAULT_INSIGHT_FILTER ? "/dashboard/inbox?tab=insights" : `/dashboard/inbox?tab=insights&type=${filter}`;
+  return filter === DEFAULT_INSIGHT_FILTER ? "/dashboard/inbox/asks" : `/dashboard/inbox/asks?type=${filter}`;
 }
 
 
@@ -198,7 +214,7 @@ export function trendText(trend: InsightTrend): string | null {
   }
 }
 
-const SURFACE_NAMES: Record<string, string> = { storefront: "Storefront chat", whatsapp: "WhatsApp", woocommerce: "WooCommerce", messenger: "Messenger", instagram: "Instagram" };
+const SURFACE_NAMES: Record<string, string> = { storefront: "Website chat", whatsapp: "WhatsApp", woocommerce: "WooCommerce", messenger: "Messenger", instagram: "Instagram" };
 
 /** "Storefront chat, WhatsApp"; a surface this tab has no name for is left out rather than shown raw. */
 export function surfacesLine(surfaces: readonly string[]): string {
@@ -211,27 +227,23 @@ export function surfacesLine(surfaces: readonly string[]): string {
 // -- the primary action ------------------------------------------------------------------------------------------------
 
 export type InsightAction =
-  /** Answer the shoppers' questions inline: the existing knowledge-base answer call, one card per request id. */
-  | { kind: "answer"; label: string; requestIds: string[] }
   /** Open the Knowledge base, or the Shopify admin (allow-listed path, built from the store's own handle). */
   | { kind: "link"; label: string; href: string; external: boolean }
   /** Narrow the Conversations lane to this insight. */
   | { kind: "conversations"; label: string; href: string }
   | { kind: "none" };
 
-export const KNOWLEDGE_HREF = "/dashboard/commerce/knowledge";
+export const KNOWLEDGE_HREF = "/dashboard/commerce/assistant?tab=knowledge";
+/** The questions the assistant told shoppers it would check: the Shopper assistant's Left to confirm tab. */
+export const LEFT_TO_CONFIRM_HREF = "/dashboard/commerce/assistant?tab=confirm";
 
 /**
- * What the primary button does, from `nextStep.kind`. A KIND THAT CANNOT BE HONOURED IS NO BUTTON, never a dead one: an `answer`
- * with no request ids, or a product kind whose path is outside the allow-list or whose store is not known, shows the step as text.
+ * What the primary button does, from `nextStep.kind`. A KIND THAT CANNOT BE HONOURED IS NO BUTTON, never a dead one: a product kind
+ * whose path is outside the allow-list or whose store is not known shows the step as text.
  */
 export function actionFor(item: Pick<Insight, "key" | "nextStep">, shop: string | null | undefined): InsightAction {
   const s = item.nextStep;
   switch (s.kind) {
-    case "answer": {
-      const ids = (s.requestIds ?? []).filter((id) => typeof id === "string" && id.length > 0);
-      return ids.length > 0 ? { kind: "answer", label: s.label, requestIds: ids } : { kind: "none" };
-    }
     case "knowledge":
       return { kind: "link", label: s.label, href: KNOWLEDGE_HREF, external: false };
     case "product":
@@ -249,7 +261,7 @@ export function actionFor(item: Pick<Insight, "key" | "nextStep">, shop: string 
   }
 }
 
-/** The second option (answer it here, or write it in Knowledge, or read the conversations), with the same rules as the first. */
+/** The second option, with the same rules as the first. The api's only second step is "Read the conversations": the pane draws it as its one See conversations button (same list), not as words. */
 export function secondActionFor(item: Pick<Insight, "key" | "secondStep">, shop: string | null | undefined): InsightAction {
   return item.secondStep ? actionFor({ key: item.key, nextStep: item.secondStep }, shop) : { kind: "none" };
 }
@@ -280,16 +292,29 @@ export function conversationsLinkable(item: Pick<Insight, "conversations">): { l
   return c.linkable ? { linkable: true, reason: null } : { linkable: false, reason: c.reason ?? "There is no conversation to open for this." };
 }
 
-/** The two lines that stand for questions without a topic: never a priority, and always drawn under the list. */
-export const QUESTION_LINE_KEYS: ReadonlySet<string> = new Set(["new_questions", "unsorted_questions"]);
-/** Items in the api's order, with the question lines moved to the end. */
-export function linesLast<T extends { key: string }>(items: readonly T[]): T[] {
-  return [...items.filter((i) => !QUESTION_LINE_KEYS.has(i.key)), ...items.filter((i) => QUESTION_LINE_KEYS.has(i.key))];
+/**
+ * The ONE row for questions shoppers asked that the assistant could not answer (api `knowledgeGaps`): "N questions to answer", opening Knowledge. Null for
+ * none or an api that does not send it. It is not an item: it has no Dismiss (a question is dismissed on Knowledge) and carries no question text.
+ */
+export function knowledgeGapsRow(data: Pick<InsightsResponse, "knowledgeGaps">, more = false): { label: string; href: string } | null {
+  const n = data.knowledgeGaps?.count;
+  if (!Number.isInteger(n) || (n as number) <= 0) return null;
+  // `more`: the page already lists topics for some of the questions, so this row is the rest
+  return { label: n === 1 ? `1${more ? " more" : ""} question to answer` : `${n}${more ? " more" : ""} questions to answer`, href: LEFT_TO_CONFIRM_HREF };
 }
+
+/**
+ * Whether a chip shows the knowledge-gap row: ONLY the default view, "Needs action". The api's `needsAction` (that chip's number) counts the row once, and no other
+ * chip's number does, so a chip never counts a row it does not show and Missing info's number is its items. The Shopify page draws it on its All view alone, the same rule.
+ */
+export const showsKnowledgeGaps = (f: InsightFilter): boolean => f === "needs_action";
+
+/** Whether Dismiss is drawn: the api says (false for a row whose Dismiss would fail). */
+export const canDismiss = (item: Pick<Insight, "dismissible">): boolean => item.dismissible !== false;
 
 /** The (at most three) open items the api ranked first, in its order. */
 export function topPriorityItems(data: Pick<InsightsResponse, "items" | "topPriorities">): Insight[] {
-  const keys = [...new Set(data.topPriorities ?? [])].filter((k) => !QUESTION_LINE_KEYS.has(k)).slice(0, 3);
+  const keys = [...new Set(data.topPriorities ?? [])].slice(0, 3);
   return keys.map((k) => data.items.find((i) => i.key === k && i.status === "open")).filter((i): i is Insight => Boolean(i));
 }
 
@@ -332,7 +357,7 @@ export function insightsState(q: { isPending: boolean; isError: boolean; error: 
   }
   if (!isInsightsResponse(q.data)) return { kind: "error" };
   // "empty" means nothing to show on ANY chip: no item at all, not merely none on the chip in view
-  return q.data.items.length === 0 ? { kind: "empty", data: q.data } : { kind: "ready", data: q.data };
+  return q.data.items.length === 0 && !knowledgeGapsRow(q.data) ? { kind: "empty", data: q.data } : { kind: "ready", data: q.data };
 }
 
 /** The Shopify store the admin links open: the business's primary Shopify store, else its first. Null when it has none (no admin link is drawn). */
@@ -341,7 +366,19 @@ export function shopOf(stores: readonly { platform: string; shopDomain: string; 
   return (shopify.find((s) => s.primary) ?? shopify[0])?.shopDomain ?? null;
 }
 
-/** The number on the Insights tab: the api's own `needsAction`, once it is known. Zero, a failed read and a read in flight all show no badge. */
-export function insightsBadge(data: unknown): number {
-  return isInsightsResponse(data) && Number.isFinite(data.needsAction) && data.needsAction > 0 ? data.needsAction : 0;
+/** ★ONE RULE for "needs an answer": an open topic of an actionable type, or an open store-information topic that has its Knowledge request (it is answered there). The Needs chip and the badge both use it. */
+export const needsAnswer = (i: Pick<Insight, "status" | "type" | "knowledgeRequestId">): boolean =>
+  i.status === "open" && (ACTIONABLE_TYPES.includes(i.type) || (i.type === "missing_store_info" && Boolean(i.knowledgeRequestId)));
+
+/**
+ * The Knowledge row's count: the api's `knowledgeGaps.leftover` (the questions no listed topic carries, counted by chats and requests, never by topics). No subtraction is made here, so the page,
+ * the chip and the badge can only say what the api said.
+ */
+export function leftoverGaps(data: Pick<InsightsResponse, "knowledgeGaps">): number {
+  const g = data.knowledgeGaps;
+  const n = typeof g?.leftover === "number" && Number.isFinite(g.leftover) ? g.leftover : g?.count;
+  return typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0;
 }
+
+/** ★The number on the Needs chip (and so on the Inbox tab): the topics that need an answer, plus ONE when the Knowledge row is shown. It is the api's `needsAction` computed from the same items. */
+export const needsChipCount = (data: Pick<InsightsResponse, "items" | "knowledgeGaps">): number => data.items.filter(needsAnswer).length + (leftoverGaps(data) > 0 ? 1 : 0);

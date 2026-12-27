@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { detectTimezone, formatTimeLabel } from "@/lib/scheduler/format";
+import { formatTimeLabel } from "@/lib/scheduler/format";
 
 export interface ScheduleTimePickerProps {
   /** Currently-selected scheduled instant (UTC). */
@@ -126,7 +126,6 @@ export function ScheduleTimePicker({
   className,
 }: ScheduleTimePickerProps) {
   const [tzOpen, setTzOpen] = useState(false);
-  const detected = useMemo(() => detectTimezone(), []);
   const parts = useMemo(() => toLocalParts(value, timezone), [value, timezone]);
 
   return (
@@ -217,7 +216,7 @@ export function ScheduleTimePicker({
             id="schedule-tz"
             type="text"
             defaultValue={timezone}
-            placeholder={detected}
+            placeholder={timezone}
             onBlur={(e) => {
               const v = e.target.value.trim();
               if (v && v !== timezone) {
@@ -226,18 +225,6 @@ export function ScheduleTimePicker({
               }
             }}
           />
-          {detected !== timezone && (
-            <button
-              type="button"
-              onClick={() => {
-                onChange({ date: value, timezone: detected });
-                setTzOpen(false);
-              }}
-              className="mt-2 text-xs text-primary underline-offset-2 hover:underline"
-            >
-              Use your local timezone ({detected})
-            </button>
-          )}
         </div>
       )}
 

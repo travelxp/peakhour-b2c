@@ -1,15 +1,7 @@
-import type { Metadata } from "next";
-import { CommerceCatalog } from "@/components/commerce/catalog";
+import { redirect } from "next/navigation";
+import { redirectTarget } from "@/lib/commerce-redirect";
 
-export const metadata: Metadata = {
-  title: "Products · Commerce",
-};
-
-/**
- * Commerce → Catalog & Listings. Canonical products with per-listing quality
- * health, a health-band filter, and a per-product drawer. Gated on
- * `commerce.nav` inside the component.
- */
-export default function CommerceCatalogPage() {
-  return <CommerceCatalog />;
+/** Renamed in the Console redesign: this address now opens /dashboard/commerce/products. */
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  redirect(redirectTarget("/dashboard/commerce/products", await searchParams));
 }

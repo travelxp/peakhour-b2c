@@ -1,17 +1,14 @@
 /**
- * Growth v2 navigation: five screens, a First-run flow, and the sub-tabs that
+ * Growth v2 navigation: setup first (GM-2), then the screens, and the sub-tabs that
  * hold the pages that predate them (plan 1, U0).
  *
  * ★PURE, SO IT CAN BE TESTED WITHOUT A SIDEBAR. The dashboard layout renders
- * what `growthNav` returns; whether First run appears is decided here, from the
+ * what `growthNav` returns; whether the full list or the two setup entries show is decided here, from the
  * mandate state, not inside JSX.
  */
 
 export const GROWTH_HOME = "/dashboard/growth";
 
-/** Where the pre-v2 pages live now. They keep their pages; only the routes moved. */
-export const RULES_ROUTE = `${GROWTH_HOME}/rules`;
-export const LEARNING_ROUTE = `${GROWTH_HOME}/learning`;
 /** PL-3: every goal of the plan, with Add, Edit and End. */
 export const GOALS_ROUTE = `${GROWTH_HOME}/goals`;
 
@@ -24,15 +21,20 @@ export interface GrowthNavSub {
   badge?: undefined;
 }
 
+/** GH-home: the steps before Growth runs properly (connect, time zone, result signal, plan). Listed right after Home; its badge counts the steps left and hides when none are. */
+export const GET_STARTED_ROUTE = `${GROWTH_HOME}/get-started`;
+
+/** The first-run wizard. Not in the nav any more (GM-2): Growth home starts it. */
+export const FIRST_RUN_ROUTE = `${GROWTH_HOME}/start`;
+
 /**
  * Whether the engine has a mandate, as the nav needs to know it.
  *
- * - `present`: a mandate exists, so First run has done its job.
+ * - `present`: a mandate exists, so setup has done its job.
  * - `absent`: the rules route answered and there is no mandate.
- * - `not_built`: the rules route is still a 501 (no lane has built it), so no
- *   mandate can exist yet and the way in is First run.
- * - `unknown`: loading, or an error. First run stays hidden rather than flicker in
- *   for a merchant who may well have a mandate.
+ * - `not_built`: the rules route is still a 501 (no lane has built it), so no mandate can exist yet.
+ * - `unknown`: loading, or an error. ★NOT "not set up": it shows the same two setup entries only so the nav never flashes the
+ *   full list and collapses, and an error is never read as an answer (Console Blueprint S1).
  */
 export type MandateState = "present" | "absent" | "not_built" | "unknown";
 
@@ -47,36 +49,44 @@ export function mandateStateOf(rules: { preview: boolean; data: { mandate?: unkn
   return rules.data.mandate ? "present" : "absent";
 }
 
-export function showFirstRun(state: MandateState): boolean {
+/** True only when the api ANSWERED that there is no plan: the one case a Growth page may send the person to Get started. */
+export function isNotSetUp(state: MandateState): boolean {
   return state === "absent" || state === "not_built";
 }
 
+/** Console redesign: the Growth routes. The pre-v2 routes (ads, channels, rules, learning) only redirect to these. */
+export const DECISIONS_ROUTE = `${GROWTH_HOME}/decisions`;
+/** Where a person connects an ad account. Here (not in growth-v2-setup) so the sidebar's setup badge does not bundle the ads channel helpers. */
+export const CONNECT_AD_ACCOUNT_HREF = "/dashboard/integrations";
+
+export const CAMPAIGNS_ROUTE = `${GROWTH_HOME}/campaigns`;
+export const WORKING_ROUTE = `${GROWTH_HOME}/working`;
+
+/**
+ * GM-2: setup comes first. With a plan, the whole Growth nav: Home, Get started (GH-home: its badge is the steps left), Decisions, Campaigns, What's working, Goals (Console
+ * redesign, MAP A2). Without one (or while that is still being asked), only the two ways in: Get started (Growth home), and
+ * Campaigns (a manual campaign needs no setup). First run is no entry of its own: Get started starts it.
+ *
+ * The pre-redesign routes (Ad campaigns, Ad channels, Rules, Learning) are redirects now, so no entry needs `matches` for them;
+ * the audiences, creatives and tracking pages sit under Campaigns' own path.
+ */
 export function growthNav(state: MandateState): GrowthNavSub[] {
-  const items: GrowthNavSub[] = [
-    { href: GROWTH_HOME, label: "Growth home" },
-    { href: `${GROWTH_HOME}/decisions`, label: "Suggested actions" },
-    // Campaign management stays at /dashboard/ads; Channels & money links to it.
-    { href: `${GROWTH_HOME}/channels`, label: "Ad channels & budget", matches: ["/dashboard/ads"] },
-    { href: LEARNING_ROUTE, label: "What's working" },
+  const campaigns: GrowthNavSub = {
+    href: CAMPAIGNS_ROUTE,
+    label: "Campaigns",
+  };
+  if (state !== "present") {
+    return [{ href: GROWTH_HOME, label: "Get started", matches: [FIRST_RUN_ROUTE] }, campaigns];
+  }
+  return [
+    { href: GROWTH_HOME, label: "Home", matches: [FIRST_RUN_ROUTE] },
+    { href: GET_STARTED_ROUTE, label: "Get started" },
+    { href: DECISIONS_ROUTE, label: "Decisions" },
+    campaigns,
+    { href: WORKING_ROUTE, label: "What's working" },
     { href: GOALS_ROUTE, label: "Goals" },
-    { href: RULES_ROUTE, label: "Guardrails" },
   ];
-  if (showFirstRun(state)) items.push({ href: `${GROWTH_HOME}/start`, label: "First run" });
-  return items;
 }
-
-/** The sub-tabs under Rules and Learning. The first tab of each is the screen itself. */
-export const RULES_TABS: GrowthNavSub[] = [
-  { href: RULES_ROUTE, label: "Guardrails" },
-  { href: `${RULES_ROUTE}/audiences`, label: "Audiences" },
-  { href: `${RULES_ROUTE}/business`, label: "Your Business" },
-];
-
-export const LEARNING_TABS: GrowthNavSub[] = [
-  { href: LEARNING_ROUTE, label: "What's working" },
-  { href: `${LEARNING_ROUTE}/creatives`, label: "Ad creatives" },
-  { href: `${LEARNING_ROUTE}/signals`, label: "Signals" },
-];
 
 const under = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(prefix + "/");
 

@@ -1,4 +1,5 @@
 import type { ListingTimeZone } from "@/lib/presence-edit";
+import { CONNECTION_WORDS, type ConnectionState } from "@/lib/channel-connection";
 import { mapLink } from "@/components/presence/network-card-state";
 /**
  * What the Presence Listing and Insights panels are allowed to SAY (PE-04a).
@@ -22,6 +23,20 @@ export type PresenceSetup =
   | "sync_failing"
   | "importing"
   | "ready";
+
+/**
+ * ONE TABLE from a Presence setup state to the connection word every page uses (A3-14). Presence keeps its own states on purpose (`sync_failing` is a working login whose last
+ * read failed), but the WORD a merchant reads about the connection is the one in `CONNECTION_WORDS`: a stopped login is "Needs reconnecting" here exactly as on Connected accounts.
+ */
+export const PRESENCE_CONNECTION_STATE: Record<PresenceSetup, ConnectionState> = {
+  not_connected: "not_connected",
+  needs_reconnect: "needs_reconnect",
+  needs_location: "connected",
+  sync_failing: "connected",
+  importing: "connected",
+  ready: "connected",
+};
+export const presenceConnectionWords = (setup: PresenceSetup): string => CONNECTION_WORDS[PRESENCE_CONNECTION_STATE[setup]];
 
 export interface HoursPeriod {
   day: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
@@ -238,7 +253,14 @@ export type NeutralMetricKey =
   | "websiteClicks"
   | "messagingClicks"
   | "bookings"
-  | "impressions";
+  | "impressions"
+  | "impressionsMaps"
+  | "impressionsSearch";
+
+/** True when a network declares the views split (both parts); only then do screens say "Maps" and "Search". */
+export function declaresViewSplit(keys: readonly string[] | null | undefined): boolean {
+  return Array.isArray(keys) && keys.includes("impressionsMaps") && keys.includes("impressionsSearch");
+}
 
 export interface PresenceCapabilities {
   /** The network gives a listing that can be read, so the listing, score and edit panels draw. Absent on an api that predates the field. */
@@ -310,13 +332,18 @@ export interface InsightDay {
   messagingClicks: number | null;
   bookings: number | null;
   views: number | null;
+  /** Of `views`, by surface. Null on a day from before the split (never 0); absent on an api that predates it. */
+  viewsMaps?: number | null;
+  viewsSearch?: number | null;
 }
 
 /** `GET /v1/presence/insights`. */
 export interface PresenceInsightsResponse {
   days: number;
   locationName: string | null;
-  totals: Omit<InsightDay, "date">;
+  totals: Omit<InsightDay, "date" | "viewsMaps" | "viewsSearch">;
+  /** The views by surface over the window: `split` only when every day with views has both parts, else null and `missing` days lack it. */
+  viewsSplit?: { split: { maps: number; search: number } | null; missing: number };
   series: InsightDay[];
 }
 
@@ -404,7 +431,7 @@ export function setupMessage(
       if (hasListing && subject === "listing") return null;
       return {
         headline: `${n} needs you to reconnect`,
-        body: `${n} stopped accepting our access, so we can't read ${what}. Reconnect above.`,
+        body: `${n}: ${presenceConnectionWords("needs_reconnect")}, so we can't read ${what}. Reconnect above.`,
       };
     case "needs_location":
       return {
@@ -437,7 +464,7 @@ export function staleSyncNote(setup: PresenceSetup, label: string | null): strin
     return `The last sync with ${n} failed, so this may be out of date.`;
   }
   if (setup === "needs_reconnect") {
-    return `${label ?? "The network"} needs you to reconnect, so this may be out of date. Reconnect above.`;
+    return `${label ?? "The network"}: ${presenceConnectionWords("needs_reconnect")}, so this may be out of date. Reconnect above.`;
   }
   return null;
 }
@@ -549,7 +576,7 @@ export function specialHoursText(s: SpecialHours): string {
 
 // ── Insights ─────────────────────────────────────────────────────────────────
 
-export type InsightKey = keyof Omit<InsightDay, "date">;
+export type InsightKey = keyof Omit<InsightDay, "date" | "viewsMaps" | "viewsSearch">;
 
 export const INSIGHT_METRICS: readonly { key: InsightKey; label: string; neutral: NeutralMetricKey }[] = [
   { key: "views", label: "Profile views", neutral: "impressions" },

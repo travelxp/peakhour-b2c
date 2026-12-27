@@ -1,17 +1,18 @@
-import { Suspense } from "react";
-import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
-import { ThreadsHub } from "./_components/threads-hub";
+"use client";
 
-export default function ThreadsHubPage() {
+import { Suspense } from "react";
+import { ChannelOverviewPage } from "@/components/content/channel-overview-page";
+import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
+
+/** Threads (Content > Channels): the shared channel page. Replies, hide and delete are in Content, Comments (filtered to this channel); this page is the posts and their results. */
+export default function ThreadsPage() {
   return (
-    <PageShell width="wide">
-      <PageHeader title="Threads" description="Your Threads profile and everything posted on it." />
+    <>
       {/* Connect and Reconnect return here: say "Threads connected." and refresh the connection state. */}
       <Suspense fallback={null}>
         <OAuthConnectResult />
       </Suspense>
-      <ThreadsHub />
-    </PageShell>
+      <ChannelOverviewPage channel="threads" />
+    </>
   );
 }

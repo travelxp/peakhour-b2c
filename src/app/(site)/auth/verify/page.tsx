@@ -2,30 +2,14 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { landingRoute } from "@/lib/nav-home";
+import { safeReturnTo } from "@/lib/safe-return-to";
 import { useSearchParams, useRouter } from "next/navigation";
 import { verifyMagicLink } from "@/lib/auth";
 import { useAuth } from "@/providers/auth-provider";
 import { XCircle } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import { LoadingScreen } from "@/components/molecules/loading-screen";
-import { FlowButton, FlowCard, FlowHead, FlowNotice, flowStage } from "@/components/marketing/flow/flow-kit";
-
-/**
- * Same-origin relative path only — the `next` return path is attacker-influenced
- * (it rode through the email link), so re-validate here before navigating even
- * though the server already sanitized it. Rejects protocol-relative ("//host"),
- * backslash ("/\\host" → browsers normalize to "//host"), schemes, and control
- * chars/space.
- */
-function safeReturnTo(v: string | null): string | null {
-  if (!v) return null;
-  if (!v.startsWith("/")) return null;
-  // Reject control chars, space, and backslash (browsers normalize backslash
-  // to "/", so "/\\host" would resolve to the protocol-relative "//host").
-  if (/[\u0000-\u0020\\]/.test(v)) return null;
-  if (v.startsWith("//") || v.includes("://")) return null;
-  return v;
-}
+import { KitAuthCard, KitAuthHead, KitNotice } from "@/components/concept/kit/kit-auth";
 
 function VerifyContent() {
   const searchParams = useSearchParams();
@@ -72,38 +56,40 @@ function VerifyContent() {
   // card, never a blank page.
   if (verifying) {
     return (
-      <FlowCard className="max-w-md">
+      <KitAuthCard>
         <h1 className="sr-only">Signing you in</h1>
         <LoadingScreen
           message="Signing you in…"
           steps={["Verifying your link", "Setting up your session"]}
           className="min-h-48"
         />
-      </FlowCard>
+      </KitAuthCard>
     );
   }
 
   return (
-    <FlowCard className="max-w-md">
-      <FlowHead icon={XCircle} tone="bad" title="This link didn’t work" />
-      <FlowNotice tone="bad" role="alert" className="mt-5">
+    <KitAuthCard>
+      <KitAuthHead icon={XCircle} tone="bad" title="This link didn’t work" />
+      <KitNotice tone="bad" role="alert">
         {error}
-      </FlowNotice>
-      <FlowButton className="mt-4" onClick={() => router.push("/auth")}>
-        Request a new link
-      </FlowButton>
-    </FlowCard>
+      </KitNotice>
+      <div className="kit-auth-actions">
+        <button type="button" className="btn dk" onClick={() => router.push("/auth")}>
+          Request a new link
+        </button>
+      </div>
+    </KitAuthCard>
   );
 }
 
 export default function VerifyPage() {
   return (
-    <div className={flowStage}>
+    <div className="kit-auth-main">
       <Suspense
         fallback={
-          <FlowCard className="max-w-md">
+          <KitAuthCard>
             <LoadingScreen message="Loading…" className="min-h-48" />
-          </FlowCard>
+          </KitAuthCard>
         }
       >
         <VerifyContent />

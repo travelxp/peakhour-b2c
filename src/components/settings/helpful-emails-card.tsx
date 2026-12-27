@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { useNotificationTips, useSetNotificationTips } from "@/hooks/use-notification-tips";
 import { TIPS_ALERTS_NOTE, TIPS_DESCRIPTION, TIPS_HINT, TIPS_LABEL, TIPS_READONLY_NOTE, TIPS_TITLE, canChangeTips } from "@/lib/notification-tips";
 
@@ -15,9 +16,15 @@ import { TIPS_ALERTS_NOTE, TIPS_DESCRIPTION, TIPS_HINT, TIPS_LABEL, TIPS_READONL
  * Nothing is drawn until the api has answered, so a switch never shows a guess.
  */
 export function HelpfulEmailsCard({ role }: { role: string | null }) {
-  const { data } = useNotificationTips();
+  const tips = useNotificationTips();
+  const { data } = tips;
   const save = useSetNotificationTips();
-  if (!data) return null;
+  // nothing is drawn as a switch until the api has answered; a failed read says so, with Try again, and never looks like "no setting"
+  if (!data) {
+    if (tips.isError) return <ErrorState className="max-w-3xl" what="the weekly summary setting" onRetry={() => void tips.refetch()} />;
+    if (tips.isPending) return <LoadingState className="max-w-3xl" shape="form" label="Loading the weekly summary setting" />;
+    return null;
+  }
   // the api's word wins; the role is only what is known before it answers
   const mayChange = data.canChange && canChangeTips(role);
 

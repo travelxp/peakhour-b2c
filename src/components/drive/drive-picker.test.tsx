@@ -43,6 +43,7 @@ vi.mock("@/lib/api", async (orig) => {
   return { ...m, api: { ...m.api, get: vi.fn(async (path: string) => (path === "/v1/media/rules" ? { rules: RULES } : Promise.reject(new Error(`unexpected GET ${path}`)))) } };
 });
 vi.mock("sonner", () => ({ toast: { info: h.toastInfo, error: h.toastError, success: h.toastSuccess } }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 const { DrivePickerPanel, assetOf, blockedReason, gridState } = await import("./drive-picker");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -676,7 +677,7 @@ describe("Generate", () => {
     });
     click(buttonByText("Make an image"));
     await flush();
-    expect(h.toastError).toHaveBeenCalledWith("You don't have enough AI credits for this.", expect.objectContaining({ description: "You need 40 credits and have 10." }));
+    expect(h.toastError).toHaveBeenCalledWith("You don't have enough Peaks for this.", expect.objectContaining({ description: "You need 40 credits and have 10." }));
     expect(onSelect).not.toHaveBeenCalled();
   });
 

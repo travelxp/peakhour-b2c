@@ -1,5 +1,5 @@
 import { ApiError } from "@/lib/api";
-import type { ConfirmGoal, ConfirmPlanBody, DraftLine, DraftOffer, FirstRunDraftResponse, MandateOutcome, MandateTarget } from "@/lib/api/growth-v2";
+import type { BusinessType, ConfirmGoal, ConfirmPlanBody, DraftLine, DraftOffer, FirstRunDraftRequest, FirstRunDraftResponse, MandateOutcome, MandateTarget, WantMore } from "@/lib/api/growth-v2";
 
 /**
  * First run (plan 1, row H5): turning the merchant's three answers and the drafted plan into the plan that is sent to
@@ -45,6 +45,41 @@ export interface FirstRunAnswers {
   shares?: Record<string, string>;
   /** PL-3: which line's goal each campaign serves ("" for none). A campaign not named takes its suggested line, when ticked. */
   campaigns?: Record<string, string>;
+  /** GH-E: "What kind of business is this?" as answered. ABSENT = the draft's own detection, which is shown preselected. */
+  businessType?: BusinessType;
+  /** GH-E: "What do you want more of?" as answered. ABSENT = the kind's default, which is shown preselected. */
+  wantMore?: WantMore;
+}
+
+/** The body the draft is asked with: the answers that change what the api drafts (GH-E's two included). */
+export function draftRequestOf(a: { playbookId?: string; inPerson?: boolean; businessType?: BusinessType; wantMore?: WantMore }): FirstRunDraftRequest {
+  return {
+    ...(a.playbookId ? { playbookId: a.playbookId } : {}),
+    ...(a.inPerson !== undefined ? { customersVisitInPerson: a.inPerson } : {}),
+    ...(a.businessType ? { businessType: a.businessType } : {}),
+    ...(a.wantMore ? { wantMore: a.wantMore } : {}),
+  };
+}
+
+/** The kind of business shown, and so sent with the plan: the owner's answer, else the one the draft detected. Undefined when the draft has no starting plan. */
+export function shownBusinessType(draft: FirstRunDraftResponse, answers: Pick<FirstRunAnswers, "businessType">): BusinessType | undefined {
+  return answers.businessType ?? draft.startingPlan?.businessType.value;
+}
+
+/**
+ * The offer the starting plan's goal measures: the first offer of that goal's kind. This is what "What do you want more of?" preselects,
+ * so choosing "Leads" with no offer picked leads the plan with the leads outcome. Undefined when the plan has no goal or it is not offered.
+ */
+export function startingOfferKey(draft: FirstRunDraftResponse): string | undefined {
+  const kind = draft.startingPlan?.goals[0]?.kind;
+  const o = kind ? draft.offers.find((x) => x.kind === kind) : undefined;
+  return o ? offerKey(o) : undefined;
+}
+
+/** The ceiling the api proposes, or undefined when there is none. It is only ever SHOWN: the owner presses "Use this ceiling" to take it. */
+export function proposedCeiling(draft: FirstRunDraftResponse): { amount: number; currency: string; basis: string[]; default: boolean } | undefined {
+  const p = draft.startingPlan?.budget && "value" in draft.startingPlan.budget ? draft.startingPlan.budget : draft.ceilingProposal && "value" in draft.ceilingProposal ? draft.ceilingProposal : undefined;
+  return p ? { amount: p.value.amount, currency: p.value.currency, basis: p.basis, default: p.default } : undefined;
 }
 
 export const EMPTY_ANSWERS: FirstRunAnswers = { ceiling: "" };
@@ -116,7 +151,7 @@ export function asksForCampaigns(draft: FirstRunDraftResponse, answers: FirstRun
 export const offerKey = (o: { kind: string; source: string }) => `${o.kind}:${o.source}`;
 
 export function selectedOffer(draft: FirstRunDraftResponse, answers: FirstRunAnswers): DraftOffer | undefined {
-  return draft.offers.find((o) => offerKey(o) === answers.offer) ?? draft.offers[0];
+  return draft.offers.find((o) => offerKey(o) === answers.offer) ?? draft.offers.find((o) => offerKey(o) === startingOfferKey(draft)) ?? draft.offers[0];
 }
 
 export function selectedFocus(offer: DraftOffer | undefined, answers: FirstRunAnswers): DraftOffer["focusSuggestions"][number] | undefined {
@@ -164,7 +199,7 @@ export function resolveTarget(offer: DraftOffer | undefined, answers: FirstRunAn
 /** The three ceiling suggestions, with the words the screen puts on them. */
 export function ceilingChips(draft: FirstRunDraftResponse): Array<{ key: "starter" | "steady" | "growth"; label: string; amount: number }> {
   if ("absent" in draft.ceilingBands) return [];
-  const label = { starter: "Starter", steady: "Steady", growth: "Growth" } as const;
+  const label = { starter: "Starter", steady: "Steady", growth: "Faster" } as const;
   return draft.ceilingBands.bands.map((b) => ({ key: b.key, label: label[b.key], amount: b.amount }));
 }
 
@@ -247,13 +282,23 @@ function lineGoals(draft: FirstRunDraftResponse, answers: FirstRunAnswers): Conf
   });
 }
 
+/**
+ * ★A GUESS IS NOT RECORDED AS CONFIRMED. The kind is stored on the plan only when the owner answered the question, or the api says the kind
+ * needs no confirmation (`askBusinessType` false). A detected kind the owner never touched is left for the api to derive.
+ */
+const businessTypeField = (draft: FirstRunDraftResponse, answers: FirstRunAnswers): { businessType?: BusinessType } => {
+  const t = shownBusinessType(draft, answers);
+  const confirmed = answers.businessType !== undefined || draft.startingPlan?.askBusinessType === false;
+  return t && confirmed ? { businessType: t } : {};
+};
+
 /** The plan `POST /onboarding/confirm` takes, or undefined while any answer is missing (the signal is the api's to check). */
 export function buildPlanBody(draft: FirstRunDraftResponse, answers: FirstRunAnswers): ConfirmPlanBody | undefined {
   if (!draft.alreadyActive && !draft.tie && draft.playbook && draft.currency && (draft.lines ?? []).length > 0) {
     const goals = lineGoals(draft, answers);
     const ceiling = parseAmount(answers.ceiling);
     if (!goals || ceiling === undefined) return undefined;
-    return { goals, currency: draft.currency, monthlyCeiling: ceiling, playbook: { id: draft.playbook.id, version: draft.playbook.version } };
+    return { goals, currency: draft.currency, monthlyCeiling: ceiling, ...businessTypeField(draft, answers), playbook: { id: draft.playbook.id, version: draft.playbook.version } };
   }
   const offer = selectedOffer(draft, answers);
   const ceiling = parseAmount(answers.ceiling);
@@ -271,26 +316,25 @@ export function buildPlanBody(draft: FirstRunDraftResponse, answers: FirstRunAns
     goals: [{ outcome, share: 1, target: resolved.target, targetSource: resolved.source }],
     currency: draft.currency,
     monthlyCeiling: ceiling,
+    ...businessTypeField(draft, answers),
     // The pin is stored even for a merchant's own target: it is what the allocator's priors and the weekly upgrade read.
     playbook: { id: draft.playbook.id, version: draft.playbook.version },
   };
 }
 
-/** What a failed send says. Codes the api writes for the merchant show their sentence; anything else is generic. */
+/** What a failed Start plan says (the codes `POST /onboarding/start` can return). Codes the api writes for the merchant show their sentence; anything else is generic. */
 const SEND_SENTENCE: Record<string, string> = {
-  SIGNAL_NOT_READY: "Finish setting up the conversion signal (or accept running without one) before the plan can be confirmed.",
+  SIGNAL_NOT_READY: "Finish setting up the conversion signal (or accept running without one) before the plan can start.",
   NO_TIME_ZONE: "Set your time zone first: ceilings, batching and quiet hours all read it.",
   ALREADY_ACTIVE: "This business already has a plan running. Change it from Goals.",
-  NO_VERIFIED_CONTACT: "Verify your WhatsApp number in Settings first; the confirmation link and code go to it.",
+  NOT_AUTHORISED: "Only an owner or admin can start the plan.",
   UNKNOWN_APPROVER: "Every approver must be a verified contact of this business.",
-  LINK_BUSY: "Another confirmation request for this business is in progress. Use the link it sent, or try again in a moment.",
-  SEND_FAILED: "The confirmation message could not be sent on WhatsApp. Try again shortly.",
 };
 
 export function sendErrorMessage(err: unknown): string {
   if (err instanceof ApiError && err.code && SEND_SENTENCE[err.code]) return SEND_SENTENCE[err.code]!;
   if (err instanceof ApiError && err.code === "VALIDATION_ERROR") return "That plan is not one we can start. Check the ceiling and the target.";
-  return "We could not send the plan. Try again in a moment.";
+  return "We could not start the plan. Try again in a moment.";
 }
 
 /** PL-5b: how often First run asks again while the api builds a playbook for a new business type. */

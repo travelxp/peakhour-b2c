@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
 let path = "/dashboard";
+const toastSuccess = vi.fn();
+vi.mock("sonner", () => ({ toast: { success: (m: string) => toastSuccess(m) } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => path }));
 vi.mock("@/lib/auth", () => ({
   getMe: vi.fn(() => new Promise(() => {})), // module-eval primeMe() calls it once; never settles
@@ -22,9 +24,10 @@ vi.mock("@/lib/auth-session", async (orig) => ({
   meRetryDelay: () => 1,
 }));
 
-import { getMe, switchBusiness } from "@/lib/auth";
+import { getMe, logout as logoutApi, switchBusiness, switchOrg } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
 import { resetEarlyMe } from "@/lib/auth-session";
+import { scopeEpoch } from "@/lib/plan-stash";
 import { AuthProvider, useAuth } from "./auth-provider";
 
 const getMeMock = vi.mocked(getMe);
@@ -203,6 +206,41 @@ describe("AuthProvider", () => {
     expect(getMeMock).toHaveBeenCalledTimes(1);
   });
 
+  describe("workspace switch toast (CX-1)", () => {
+    const B2 = { ...BIZ, _id: "b2", name: "Other" };
+    async function ready() {
+      getMeMock.mockResolvedValue(meOf(BIZ, [BIZ, B2]));
+      switchMock.mockResolvedValue(undefined as never);
+      toastSuccess.mockReset();
+      await mount();
+      await flush();
+    }
+    it("an opted-in business switch says 'Now working in <Business> (<Organization>)' after the confirmed refresh", async () => {
+      await ready();
+      getMeMock.mockResolvedValue(meOf(B2, [BIZ, B2]));
+      await act(async () => {
+        await seen.switchBusiness("b2", { announce: true });
+      });
+      expect(toastSuccess).toHaveBeenCalledWith("Now working in Other (Org)");
+    });
+    it("is silent unless the caller opts in", async () => {
+      await ready();
+      getMeMock.mockResolvedValue(meOf(B2, [BIZ, B2]));
+      await act(async () => {
+        await seen.switchBusiness("b2");
+      });
+      expect(toastSuccess).not.toHaveBeenCalled();
+    });
+    it("never names the old workspace when the refresh did not land on the requested one", async () => {
+      await ready();
+      // /me still answers with the OLD business (a failed or stale refetch)
+      await act(async () => {
+        await seen.switchBusiness("b2", { announce: true });
+      });
+      expect(toastSuccess).not.toHaveBeenCalled();
+    });
+  });
+
   describe("single-business auto-resolve", () => {
     it("pins the lone business, drops scoped caches, and refetches me", async () => {
       getMeMock.mockResolvedValueOnce(meOf(null)).mockResolvedValue(meOf(BIZ));
@@ -234,6 +272,57 @@ describe("AuthProvider", () => {
       await flush();
       await flush();
       expect(switchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+  describe("unsaved plan edits do not outlive the person or the workspace (FUP)", () => {
+    it("the epoch is bumped before the switch goes out, a stash written by a page's late cleanup is cleared after the refresh, and a failed switch gives the epoch back", async () => {
+      getMeMock.mockResolvedValue(meOf(BIZ));
+      await mount();
+      await flush();
+      sessionStorage.clear();
+      const before = scopeEpoch();
+      let during: object | null = null;
+      switchMock.mockImplementationOnce((async () => { during = scopeEpoch(); }) as never);
+      getMeMock.mockImplementationOnce(async () => { sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#late", "{}"); return meOf(BIZ); }); // the open page's cleanup, after the clear
+      await act(async () => { await seen.switchBusiness("b2"); });
+      expect(during).not.toBe(before);
+      expect(sessionStorage.getItem("plan-unsaved:u1:o1:b1:p1#late")).toBeNull();
+      const mid = scopeEpoch();
+      switchMock.mockRejectedValueOnce(new Error("refused"));
+      await act(async () => { await seen.switchBusiness("b3").catch(() => undefined); });
+      expect(scopeEpoch()).toBe(mid); // still where they were: their page keeps its edits
+    });
+    it("a failed load (503, an outage) keeps every plan-unsaved key", async () => {
+      sessionStorage.clear();
+      sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#v", "{}");
+      getMeMock.mockRejectedValue(new ApiError("INTERNAL", "down", 503));
+      await mount();
+      for (let i = 0; i < 20 && !host.textContent?.includes("We could not reach Peakhour"); i++) await flush(); // the retries run out
+      expect(host.textContent).toContain("We could not reach Peakhour"); // the load failed, it did not answer "signed out"
+      expect(sessionStorage.getItem("plan-unsaved:u1:o1:b1:p1#v")).toBe("{}");
+    });
+    it("no session (a 401) drops every plan-unsaved key", async () => {
+      sessionStorage.clear();
+      sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#v", "{}");
+      getMeMock.mockRejectedValue(new ApiError("UNAUTHORIZED", "no", 401));
+      await mount();
+      await flush();
+      expect(sessionStorage.getItem("plan-unsaved:u1:o1:b1:p1#v")).toBeNull();
+    });
+    const seed = () => { sessionStorage.clear(); sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#v", "{}"); sessionStorage.setItem("other-key", "keep"); };
+    it("logout, an org switch and a business switch each drop every plan-unsaved key and nothing else", async () => {
+      getMeMock.mockResolvedValue(meOf(BIZ));
+      switchMock.mockResolvedValue(undefined as never);
+      vi.mocked(switchOrg).mockResolvedValue(undefined as never);
+      vi.mocked(logoutApi).mockResolvedValue(undefined as never);
+      await mount();
+      await flush();
+      for (const act_ of [() => seen.logout(), () => seen.switchOrg("o2"), () => seen.switchBusiness("b2")]) {
+        seed();
+        await act(async () => { await act_(); });
+        expect(Object.keys(sessionStorage).filter((k) => k.startsWith("plan-unsaved:"))).toEqual([]);
+        expect(sessionStorage.getItem("other-key")).toBe("keep");
+      }
     });
   });
 });
