@@ -2,11 +2,11 @@
 
 /**
  * "Add your WordPress site" (L-5, the approved Console drawing): address, then waiting for the site, then connected. Linking itself happens where it
- * always did: Connect in the plugin, then the claim page. This page only starts that, and watches the connections list.
+ * always did: Connect in the plugin, then the claim page. This page only starts that, and asks the api whether this business is connected at exactly the address typed.
  */
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { integrationsListQuery } from "@/lib/nav-queries";
 import { useRoleNote } from "@/hooks/use-role-abilities";
@@ -15,24 +15,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { Integration } from "../../../_components/shared";
 
-/** How often the waiting page reads the connections list (only while the tab is visible). */
+/** How often the waiting page asks (only while the tab is visible). */
 const WAIT_READ_MS = 5_000;
 
-type Step = { at: "address" } | { at: "bad"; address: string } | { at: "wait"; address: string };
+/** The api's sentence for the same thing; also shown in place of any server error, whose own words are not for this screen. */
+const NOT_CHECKED = "The address could not be checked. Try again.";
 
-/** Is this site the business's connected WordPress? A connection is named by its host. */
-function connectedAt(rows: Integration[] | undefined, address: string): boolean {
-  const wp = rows?.find((r) => r.provider === "wordpress");
-  if (!wp) return false;
-  const host = siteKey(address).split("/")[0];
-  const hosts = [
-    ...(wp.connected && wp.account ? [wp.account.externalId] : []),
-    ...(wp.accounts ?? []).filter((a) => a.status === "active").map((a) => a.externalId ?? ""),
-  ];
-  return hosts.some((h) => siteKey(h).split("/")[0] === host);
-}
+type Step = { at: "address" } | { at: "bad"; address: string; unchecked: boolean } | { at: "wait"; address: string };
 
 export function AddWordPressSite({ userId, orgId, businessId, businessName }: { userId: string; orgId: string; businessId: string; businessName: string }) {
   const [step, setStep] = useState<Step>({ at: "address" });
@@ -41,13 +31,23 @@ export function AddWordPressSite({ userId, orgId, businessId, businessName }: { 
   const [error, setError] = useState("");
   const roleNote = useRoleNote("manage", "add a website");
 
-  const list = useQuery({
-    ...integrationsListQuery(orgId, businessId),
-    enabled: step.at === "wait",
+  const queryClient = useQueryClient();
+
+  // ★Asked of the api, by the full address: the connections list names a site by its host, and one host can hold several sites.
+  const address = step.at === "wait" ? step.address : "";
+  const link = useQuery({
+    queryKey: ["wordpress-connected", orgId, businessId, address],
+    queryFn: async () => {
+      const answer = await api.post<{ linked: boolean }>("/v1/integrations/wordpress/connected", { address });
+      // Connected accounts is behind this page: it must not show what it read before.
+      if (answer.linked) void queryClient.invalidateQueries({ queryKey: integrationsListQuery(orgId, businessId).queryKey });
+      return answer;
+    },
+    enabled: !!address,
     staleTime: 0,
-    refetchInterval: (q) => (step.at === "wait" && !connectedAt(q.state.data?.integrations, step.address) ? WAIT_READ_MS : false),
+    refetchInterval: (q) => (q.state.data?.linked ? false : WAIT_READ_MS),
   });
-  const done = step.at === "wait" && connectedAt(list.data?.integrations, step.address);
+  const done = step.at === "wait" && link.data?.linked === true;
 
   const wait = (address: string) => {
     rememberAddSite(localStore(), { userId, orgId, businessId, site: siteKey(address), at: Date.now() });
@@ -60,12 +60,13 @@ export function AddWordPressSite({ userId, orgId, businessId, businessName }: { 
     setBusy(true);
     setError("");
     try {
-      const answer = await api.post<{ found: boolean; address: string }>("/v1/integrations/wordpress/probe", { address: typed });
+      // `null`: it could not be asked, which is not "not found".
+      const answer = await api.post<{ found: boolean | null; address: string }>("/v1/integrations/wordpress/probe", { address: typed });
       if (answer.found) wait(answer.address);
-      else setStep({ at: "bad", address: answer.address });
+      else setStep({ at: "bad", address: answer.address, unchecked: answer.found === null });
     } catch (err) {
       // A check that could not run is never "not found".
-      setError(err instanceof ApiError ? err.message : "The address could not be checked. Try again.");
+      setError(err instanceof ApiError && err.status < 500 ? err.message : NOT_CHECKED);
     } finally {
       setBusy(false);
     }
@@ -76,7 +77,7 @@ export function AddWordPressSite({ userId, orgId, businessId, businessName }: { 
       <CardContent className="space-y-4">
         {done ? (
           <>
-            <div role="status" className="rounded-md bg-success/10 p-3 text-sm">
+            <div role="status" className="rounded-md bg-success/10 p-3 text-sm wrap-anywhere">
               <b>{siteKey(step.address)} is connected</b>
               <br />
               Linked to {businessName}.
@@ -108,11 +109,11 @@ export function AddWordPressSite({ userId, orgId, businessId, businessName }: { 
                 <p className="text-muted-foreground">It shows what will be sent first. Then come back here.</p>
               </li>
             </ol>
-            <div role="status" className="rounded-md bg-muted p-3 text-sm">
+            <div role="status" className="rounded-md bg-muted p-3 text-sm wrap-anywhere">
               <b>Waiting for {siteKey(step.address)}</b>
               <br />
               This page updates by itself. Keep this tab open until your site is linked.
-              {list.isError ? (
+              {link.isError ? (
                 <>
                   <br />
                   We couldn&apos;t check just now. Trying again.
@@ -132,6 +133,7 @@ export function AddWordPressSite({ userId, orgId, businessId, businessName }: { 
                 inputMode="url"
                 autoComplete="url"
                 value={typed}
+                disabled={busy}
                 onChange={(e) => {
                   setTyped(e.target.value);
                   setError("");
@@ -139,7 +141,11 @@ export function AddWordPressSite({ userId, orgId, businessId, businessName }: { 
                 }}
               />
             </div>
-            {step.at === "bad" ? (
+            {step.at === "bad" && step.unchecked ? (
+              <p role="alert" className="text-sm text-destructive">
+                {NOT_CHECKED}
+              </p>
+            ) : step.at === "bad" ? (
               <div role="alert" className="rounded-md bg-destructive/10 p-3 text-sm">
                 <b>We couldn&apos;t find WordPress at this address</b>
                 <br />

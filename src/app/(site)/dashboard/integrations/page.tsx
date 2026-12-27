@@ -33,6 +33,7 @@ import { stripReturnParams } from "@/lib/strip-return-params";
 import { OverseasAckDialog } from "@/components/integrations/overseas-ack-dialog";
 import { ACK_UNAVAILABLE_MESSAGE, ACK_REDIRECT_PARAMS, ackPromptFor, ackPromptForRedirect, isAckRequiredRedirect, withOverseasAck } from "@/lib/overseas-ack";
 import { IntegrationRow } from "./_components/integration-row";
+import { isRecoverableStatus } from "@/lib/integration-card-state";
 import { groupCount } from "@/lib/integrations-row";
 import type { MetaPublishAnswer } from "@/lib/channel-connection";
 import { ConnectTargetDialog } from "@/components/integrations/connect-target-dialog";
@@ -323,7 +324,8 @@ export default function IntegrationsPage() {
 
   async function handleConnect(provider: string, authType: string, ackVersion?: string, targetConfirmed = false) {
     // A new WordPress site is added by address, with no key to copy (L-5). A connection already there keeps its key dialog.
-    if (provider === "wordpress" && !integrations.find((i) => i.provider === "wordpress")?.connected) {
+    const site = provider === "wordpress" ? integrations.find((i) => i.provider === "wordpress") : undefined;
+    if (provider === "wordpress" && !site?.connected && !isRecoverableStatus(site?.status)) {
       router.push("/dashboard/integrations/wordpress/add");
       return;
     }
@@ -799,7 +801,14 @@ export default function IntegrationsPage() {
       {/* WordPress / WooCommerce — generate a connection key for the plugin */}
       <WordPressConnectModal
         open={connectModal === "wordpress"}
-        onClose={() => setConnectModal(null)}
+        onClose={() => {
+          setConnectModal(null);
+          // Left in the address, it would open the dialog again on a reload.
+          if (wantsKey) {
+            const qs = stripReturnParams(searchParams, ["wordpress"]);
+            router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+          }
+        }}
       />
     </PageShell>
   );
