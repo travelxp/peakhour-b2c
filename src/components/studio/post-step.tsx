@@ -67,6 +67,8 @@ export interface PostStepViewProps {
   adPending: boolean;
   /** Content › Create with the picture attached; absent for words and while no size can go. */
   create?: { href: string; size: string; textLeftOut?: true };
+  /** The shape's name ("Story", "Reel") when that shape is why Create is not offered. */
+  createNotFor?: string;
   /** What Make's "Where will you use it?" said: that way on comes first, above the captions. */
   chosenUse?: "post" | "ad";
   adNote?: { text: string; growthHref: string; shortened?: string[] };
@@ -130,6 +132,7 @@ export function PostStepView(p: PostStepViewProps) {
   const noPicture = p.wordsOnly ? [] : p.channels.filter((c) => mediaFor(c, p.versions, p.media).length === 0);
   const anyProblem = problems.some(Boolean) || noPicture.length > 0;
   const first = p.chosenUse === "ad" || (p.chosenUse === "post" && p.create) ? p.chosenUse : undefined;
+  const notFor = !p.create && p.createNotFor ? P.createFeedOnly(p.createNotFor) : undefined;
   const createButton = p.create && (
     <Button asChild variant={first === "post" ? "default" : "outline"} className="h-11">
       {/* no prefetch: the address holds the caption, so each letter typed would be a new page to fetch */}
@@ -172,6 +175,12 @@ export function PostStepView(p: PostStepViewProps) {
           {first === "post" ? createButton : adButton}
           {first === "post" && p.create && <p className="text-xs text-muted-foreground">{createNote(p.create)}</p>}
           {first === "ad" && adResult}
+        </section>
+      )}
+      {notFor && p.chosenUse === "post" && (
+        <section className="space-y-2 rounded-lg border bg-muted/40 p-3" data-slot="studio-chosen-use">
+          <p className="text-sm font-medium">{P.chose.post}</p>
+          <p className="text-sm text-muted-foreground">{notFor}</p>
         </section>
       )}
       {p.channels.map((c, i) => {
@@ -277,6 +286,7 @@ export function PostStepView(p: PostStepViewProps) {
           </Button>
         </div>
         {first !== "post" && p.create && <p className="text-xs text-muted-foreground">{createNote(p.create)}</p>}
+        {notFor && p.chosenUse !== "post" && <p className="text-xs text-muted-foreground">{notFor}</p>}
         {first !== "ad" && adResult}
       </div>
     </div>
@@ -507,6 +517,7 @@ export function PostStep({
       onUseInAd={() => useInAd.mutate()}
       adPending={useInAd.isPending}
       create={words ? undefined : (createDraftLink(versions, media, captions, P.createLabel, sent) ?? undefined)}
+      createNotFor={words || versions.length === 0 || versions.some((v) => v.format === "feed") ? undefined : versions[0]!.label}
       chosenUse={chosenUse}
       adNote={adNote}
       adError={adError}
