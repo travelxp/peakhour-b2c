@@ -147,7 +147,7 @@ describe("Continue (makeSizes)", () => {
       render: async () => [version("instagram.instagram_feed.1080x1350", "ready", "fresh")],
       extend: vi.fn(),
     });
-    expect(r.ready).toEqual([{ id: "fresh", key: "instagram.instagram_feed.1080x1350", channel: "instagram", label: "Feed post", width: 1080, height: 1350 }]);
+    expect(r.ready).toEqual([{ id: "fresh", key: "instagram.instagram_feed.1080x1350", channel: "instagram", label: "Feed post", width: 1080, height: 1350, format: "feed" }]);
   });
 
   it("a failure of the free draw is thrown: nothing was made", async () => {

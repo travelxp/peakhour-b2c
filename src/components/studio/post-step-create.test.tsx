@@ -9,7 +9,7 @@ import { ApiError } from "@/lib/api";
 const h = vi.hoisted(() => ({ commitPlan: vi.fn(), publishItemNow: vi.fn(), listItems: vi.fn(), cancelPlan: vi.fn(), handoffOrganic: vi.fn(), confirmHandoff: vi.fn() }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZoneState: () => ({ zone: "Asia/Kolkata", ready: true, failed: false, unset: false, retry: () => {} }), useBusinessZone: () => "Asia/Kolkata" }));
 vi.mock("@/lib/scheduler/client", () => ({ scheduler: h }));
-vi.mock("@/components/scheduler/scheduler-composer", () => ({ SchedulerComposer: () => null }));
+vi.mock("@/components/scheduler/scheduler-composer", () => ({ SchedulerComposer: ({ commit }: { commit: (b: object) => Promise<unknown> }) => <button type="button" onClick={() => void commit({}).catch(() => {})}>composer</button> }));
 vi.mock("@/lib/api/creative-studio", async (real) => ({ ...(await real<object>()), studioApi: h }));
 vi.mock("next/link", () => ({ default: ({ prefetch, href, children, ...rest }: { prefetch?: boolean; href: string; children: React.ReactNode }) => <a href={href} data-prefetch={String(prefetch)} {...rest}>{children}</a> }));
 
@@ -18,26 +18,36 @@ const { PostStep } = await import("./post-step");
 
 let root: Root;
 let host: HTMLDivElement;
-const size = (id: string, channel: string) => ({ id, key: `${channel}_feed`, channel, label: "Feed post", width: 1080, height: 1350 });
+let run = 0; // ids are new for each test: what may have been sent is remembered for the page's life
+const size = (id: string, channel: string) => ({ id: `${id}${run}`, format: "feed" as const, channel, label: "Feed post", width: 1080, height: 1350 });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 const createLink = () => [...host.querySelectorAll("a")].find((a) => a.textContent === "Write it in Create");
-async function postIt() {
-  const b = [...host.querySelectorAll("button")].find((x) => x.textContent === "Post it")!;
-  await act(async () => b.click());
-  await settle();
-}
+const postIt = () => press("Post it");
 
 beforeEach(async () => {
   for (const f of Object.values(h)) f.mockReset().mockResolvedValue({});
-  h.handoffOrganic.mockResolvedValue({ caption: { text: "Flat 20% off" }, media: [{ versionId: "a", url: "https://m/a.png" }, { versionId: "b", url: "https://m/b.png" }] });
+  run += 1;
+  h.handoffOrganic.mockResolvedValue({ caption: { text: "Flat 20% off" }, media: [{ versionId: `a${run}`, url: "https://m/a.png" }, { versionId: `b${run}`, url: "https://m/b.png" }] });
   h.commitPlan.mockResolvedValue({ planId: "p1" });
   h.listItems.mockResolvedValue({ items: [{ _id: "i1", channel: "instagram", status: "queued" }, { _id: "i2", channel: "linkedin", status: "queued" }] });
   host = document.body.appendChild(document.createElement("div"));
+  await open();
+});
+async function open() {
   root = createRoot(host);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   await act(async () => root.render(<QueryClientProvider client={qc}><PostStep creativeId="c1" versions={[size("a", "instagram"), size("b", "linkedin")]} headlineFallback="" chosenUse="post" onBack={() => {}} onClose={() => {}} /></QueryClientProvider>));
   await settle();
-});
+}
+const press = async (text: string) => {
+  const b = [...host.querySelectorAll("button")].find((x) => x.textContent === text)!;
+  await act(async () => b.click());
+  await settle();
+};
+const reopen = async () => {
+  act(() => root.unmount());
+  await open();
+};
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
@@ -66,6 +76,29 @@ describe("Write it in Create beside Post it", () => {
     expect(createLink()).toBeDefined();
     h.commitPlan.mockRejectedValueOnce(new ApiError("GONE", "x", 502));
     await postIt();
+    expect(createLink()).toBeUndefined();
+  });
+  it("★a refusal after a lost answer does not bring it back: the first press may have been planned", async () => {
+    h.commitPlan.mockRejectedValueOnce(new ApiError("GONE", "x", 502));
+    await postIt();
+    h.commitPlan.mockRejectedValueOnce(new ApiError("NO", "Not now.", 409));
+    await postIt();
+    expect(h.commitPlan).toHaveBeenCalledTimes(2);
+    expect(createLink()).toBeUndefined();
+  });
+  it("★Back, or closing the sheet, and coming again does not bring it back", async () => {
+    h.publishItemNow.mockImplementation(async (id: string) => ({ published: id === "i1" }));
+    await postIt();
+    await reopen();
+    expect(createLink()).toBeUndefined();
+  });
+  it("★Schedule it is guarded as Post it is: gone once sent or lost, back when refused", async () => {
+    await press("Pick a time");
+    h.commitPlan.mockRejectedValueOnce(new ApiError("NO", "Not now.", 409));
+    await press("composer");
+    expect(createLink()).toBeDefined();
+    h.commitPlan.mockRejectedValueOnce(new Error("network"));
+    await press("composer");
     expect(createLink()).toBeUndefined();
   });
 });

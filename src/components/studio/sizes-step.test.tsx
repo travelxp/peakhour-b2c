@@ -144,7 +144,7 @@ describe("platform versions (S12)", () => {
 describe("post or schedule (S13)", () => {
   const base = {
     status: "ready" as const,
-    versions: [{ id: "v1", key: "ig_feed", channel: "instagram", label: "Feed post", width: 1080, height: 1350 }],
+    versions: [{ id: "v1", format: "feed" as const, channel: "instagram", label: "Feed post", width: 1080, height: 1350 }],
     media: [{ versionId: "v1", url: "https://m/1.png" }],
     channels: ["instagram"],
     captions: { instagram: "Flat 20% off" },

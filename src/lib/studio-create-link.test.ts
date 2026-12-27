@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { CREATE_TEXT_MAX, createDraftLink } from "./studio-publish";
+import { CREATE_TEXT_MAX, createDraftLink, readyVersions } from "./studio-publish";
 
-const v = (id: string, channel: string, key = `${channel}_feed`, label = "Feed post") => ({ id, key, channel, label });
+const v = (id: string, channel: string, format: "feed" | "story" | "reel" | null = "feed", label = "Feed post") => ({ id, channel, label, format });
 const m = (versionId: string, url: string) => ({ versionId, url });
 const read = (href: string) => new URL(href, "https://x.test");
 
@@ -20,10 +20,20 @@ describe("createDraftLink", () => {
   });
   it("★a Story or Reel size never goes (Create writes a feed post): the next feed size does, and none left is null", () => {
     const media = [m("s", "https://m/s.png"), m("f", "https://m/f.png")];
-    for (const key of ["ig_stories", "ig_story", "ig_reels", "fb_reel"]) {
+    for (const key of ["story", "reel", null] as const) {
       expect(createDraftLink([v("s", "instagram", key, "Story"), v("f", "facebook")], media, {}, "l")!.size).toBe("Facebook Feed post");
       expect(createDraftLink([v("s", "instagram", key, "Story")], media, {}, "l")).toBeNull();
     }
+  });
+  it("★the shape and the state come from the api's own row, with its real keys (channel.placement.WxH)", () => {
+    const row = (placement: string, format: "feed" | "story", state: "ready" | "published" = "ready") => {
+      const key = `instagram.${placement}.1080x1920`;
+      return { state: "ready" as const, version: { id: placement, key, state, label: "x", width: 1080, height: 1920 }, placement: { key, channel: "instagram", label: "x", placement, format, width: 1080, height: 1920, specRef: null, kind: "ready" as const } };
+    };
+    const go = (r: ReturnType<typeof row>) => createDraftLink(readyVersions([r], new Set([r.placement.key]), []), [m(r.version.id, "https://m/a.png")], {}, "l");
+    expect(go(row("instagram_feed", "feed"))).not.toBeNull();
+    expect(go(row("instagram_stories", "story"))).toBeNull();
+    expect(go(row("instagram_feed", "feed", "published"))).toBeNull();
   });
   it("★a caption too long for an address is left out and says so; one that fits is carried whole", () => {
     const go = (text: string) => createDraftLink([v("a", "instagram")], [m("a", "https://m/a.png")], { instagram: text }, "l")!;

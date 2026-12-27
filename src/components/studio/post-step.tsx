@@ -18,7 +18,7 @@ import { scheduler } from "@/lib/scheduler/client";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
-import { adPlatformLabel, adPlatformOf, captionLength, captionProblem, channelByKey, channelLabel, createDraftLink, mediaFor, shortenedLines } from "@/lib/studio-publish";
+import { adPlatformLabel, adPlatformOf, captionLength, captionProblem, channelByKey, channelLabel, createDraftLink, mediaFor, shortenedLines, type ReadyVersion } from "@/lib/studio-publish";
 import { cn } from "@/lib/utils";
 
 import { formatInBusinessZone, DATETIME_MEDIUM } from "@/lib/zoned-format";
@@ -26,13 +26,22 @@ const P = STUDIO_COPY.post;
 
 export interface PostVersion {
   id: string;
-  /** The api's size key (`ig_stories`): says whether it is a feed, Story or Reel shape. */
-  key: string;
   channel: string;
   label: string;
   width: number;
   height: number;
+  /** The shape the api says this size is: Create takes only a feed one. */
+  format: ReadyVersion["format"];
+  /** Already scheduled or posted from Studio. */
+  sent?: true;
 }
+
+/**
+ * ★The sizes a plan was committed for, or may have been (an answer that was lost). Kept for the page's life, not the step's: Back, or closing the sheet, unmounts the step while the scheduler still sends what is due.
+ */
+const mayBeSent = new Set<string>();
+/** Only the api's own "no" proves nothing was planned: a 5xx, a timeout or a lost answer may have been taken. */
+const refused = (e: unknown): boolean => e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408;
 
 export type PostWhen = "now" | "later";
 
@@ -325,8 +334,21 @@ export function PostStep({
   // again after an edit leaves them out (the scheduler sends a due item on its own, so a skipped item would still post twice).
   const postedRef = useRef<Set<string>>(new Set());
 
-  // ★From the press of Post it, Create is not offered: a channel that went out, and one that failed (the scheduler sends a due item on its own), would both post twice. Only a refusal that left no plan brings it back.
-  const [sent, setSent] = useState(false);
+  // ★From the press of Post it or Schedule it, Create is not offered these sizes: a channel that went out, and one that failed (the scheduler sends a due item on its own), would both post twice.
+  // A refusal takes back only what THIS press marked: a size an earlier press may have sent stays marked.
+  const [sent, setSent] = useState<ReadonlySet<string>>(() => new Set(mayBeSent));
+  const commitPlan: typeof scheduler.commitPlan = async (body, opts) => {
+    const marked = ids.filter((id) => !mayBeSent.has(id));
+    for (const id of marked) mayBeSent.add(id);
+    setSent(new Set(mayBeSent));
+    try {
+      return await scheduler.commitPlan(body, opts);
+    } catch (e) {
+      if (refused(e)) for (const id of marked) mayBeSent.delete(id);
+      setSent(new Set(mayBeSent));
+      throw e;
+    }
+  };
 
   const captions = useMemo(() => {
     const base = handoff.data?.caption.text || headlineFallback;
@@ -364,7 +386,7 @@ export function PostStep({
       if (!planId) {
         // The words changed since the last press: the plan that was committed for the old words must not go out later as a duplicate.
         if (planRef.current) await scheduler.cancelPlan(planRef.current.planId).catch(() => undefined);
-        const plan = await scheduler.commitPlan({
+        const plan = await commitPlan({
           title,
           source,
           channels: entries.filter((e) => !postedRef.current.has(e.channel)),
@@ -409,10 +431,7 @@ export function PostStep({
         setFailure(failed.length > 0 ? failed.map((n) => P.notPosted(n)).join(" ") : P.schedulerRefused);
       }
     },
-    onError: (e) => {
-      if (!planRef.current && e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408) setSent(false);
-      setFailure(apiMessage(e, P.schedulerRefused));
-    },
+    onError: (e) => setFailure(apiMessage(e, P.schedulerRefused)),
   });
 
   const useInAd = useMutation({
@@ -452,6 +471,7 @@ export function PostStep({
       channels={entries}
       submitLabel={P.scheduleIt}
       hideListingOption
+      commit={commitPlan}
       onScheduled={(r) => {
         // only the channels the plan was committed for are recorded, never every channel the sheet offered
         void confirm(ids, "scheduled", [...new Set(r.resolvedTimes.map((t) => t.channel))]);
@@ -480,14 +500,13 @@ export function PostStep({
       failure={failure}
       onPostNow={() => {
         setFailure(undefined);
-        setSent(true);
         postNow.mutate();
       }}
       onRetry={() => void handoff.refetch()}
       onBack={onBack}
       onUseInAd={() => useInAd.mutate()}
       adPending={useInAd.isPending}
-      create={words || sent ? undefined : (createDraftLink(versions, media, captions, P.createLabel) ?? undefined)}
+      create={words ? undefined : (createDraftLink(versions, media, captions, P.createLabel, sent) ?? undefined)}
       chosenUse={chosenUse}
       adNote={adNote}
       adError={adError}

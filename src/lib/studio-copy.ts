@@ -291,7 +291,7 @@ export const STUDIO_COPY = {
       use: { drive: "Just save to Drive", post: "A new post", ad: "An ad" },
       useHint: {
         drive: "Makes only the picture. The final is saved in Drive under Made in Studio.",
-        post: "The final is saved in Drive, and you open a new post in Content › Create with the picture attached.",
+        post: "The final is saved in Drive, and you open a new post in Content › Create with the picture attached. Create takes a Feed picture, not a Story or Reel.",
         ad: "The final is saved in Drive, and you add it to Growth › Campaigns, where you approve the ad. No ad money is spent.",
       },
       referenceLabel: "Add a reference",
