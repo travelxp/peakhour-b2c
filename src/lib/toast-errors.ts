@@ -117,6 +117,8 @@ const USER_FIXABLE_COPY: Record<string, string> = {
 /** What an out-of-Peaks refusal says. Nothing was charged: the refusal happens before the AI runs. */
 export const CREDITS_EXHAUSTED_COPY = "You've used all your Peaks for this billing period, so this didn't run and nothing was charged. Buy Peaks to continue now, or they renew on your billing date.";
 
+export const AI_UNAVAILABLE_COPY = "Peakhour's AI is not available right now. This is a problem on our side. Please try again later.";
+
 function dispositionOf(code: string, status: number): Disposition {
   if (USER_FIXABLE.has(code) || AD_ACCOUNT_REFUSAL_CODES.has(code)) return "user_fixable";
 
@@ -209,7 +211,7 @@ export function toastUnhandledApiError(
 
   // Out of Peaks: the api refuses an AI action with CREDITS_EXHAUSTED before the model runs, so nothing was charged. The way forward is a
   // purchase, not a retry and not a support ticket.
-  if (apiError.code === "CREDITS_EXHAUSTED" || apiError.code === "AI_CREDITS_EXHAUSTED") {
+  if (apiError.code === "CREDITS_EXHAUSTED") {
     toast.error(`Couldn't ${whatFailed}.`, {
       // one toast, however many AI calls were refused
       id: "credits-exhausted",
@@ -218,6 +220,12 @@ export function toastUnhandledApiError(
       // the only actionable button: it stays until dismissed
       duration: Infinity,
     });
+    return;
+  }
+
+  // ★OUR AI account is out, not the merchant's Peaks: buying Peaks would not help, so it is never offered here. It is said to be on our side.
+  if (apiError.code === "AI_CREDITS_EXHAUSTED" || apiError.code === "AI_UNAVAILABLE") {
+    toast.error(`Couldn't ${whatFailed}.`, { id: "ai-unavailable", description: AI_UNAVAILABLE_COPY });
     return;
   }
 

@@ -4,7 +4,7 @@ const errorToast = vi.fn();
 vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => errorToast(...args) } }));
 
 import {
-  CREDITS_EXHAUSTED_COPY,
+  AI_UNAVAILABLE_COPY, CREDITS_EXHAUSTED_COPY,
   toastUnhandledApiError,
   toastAdAccountNotAuthorized,
   toastAdAccountForbidden,
@@ -326,9 +326,14 @@ describe("out of Peaks (CREDITS_EXHAUSTED)", () => {
     expect(opts.duration).toBe(Infinity);
   });
 
-  it("AI_CREDITS_EXHAUSTED, the other code the api raises for the same state, gets the same toast", () => {
-    toastUnhandledApiError(apiError("AI_CREDITS_EXHAUSTED", 402), "write the article");
-    expect((errorToast.mock.calls[0] as [string, { description?: string }])[1].description).toBe(CREDITS_EXHAUSTED_COPY);
+  it("★AI_CREDITS_EXHAUSTED is OUR AI account, not the merchant's Peaks: it says so and never offers Buy Peaks", () => {
+    for (const [code, status] of [["AI_CREDITS_EXHAUSTED", 402], ["AI_UNAVAILABLE", 503]] as const) {
+      errorToast.mockClear();
+      toastUnhandledApiError(apiError(code, status), "write the article");
+      const opts = errorToast.mock.calls[0]![1] as { description?: string; action?: unknown };
+      expect(opts.description).toBe(AI_UNAVAILABLE_COPY);
+      expect(opts.action).toBeUndefined();
+    }
   });
 
   it("PASS: other 429s are unchanged (an unknown 4xx code is still a support toast)", () => {

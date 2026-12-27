@@ -143,6 +143,8 @@ export interface ListingDraft {
   /** The boxes to fill when a description was wanted and could not be written (material, size, ...). Absent when none are needed. */
   needs?: Array<{ id: string; label: string; hint: string }>;
   status?: string;
+  /** Some text arrived and another part could not run: asking again tries only what is missing. */
+  partFailed?: boolean;
   peaks?: number;
   [k: string]: unknown;
 }

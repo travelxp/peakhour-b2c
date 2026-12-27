@@ -20,13 +20,14 @@ export function consolePriceOf(cost: ActionCost): ConsolePrice | undefined {
   return undefined;
 }
 
-/** A listing is healthy from this quality score up (the same cut the old Catalog page used). */
-export const HEALTHY_LISTING = 0.75;
-
 export type ListingBand = "healthy" | "needs_work";
 
-export function listingBand(score: number): ListingBand {
-  return score >= HEALTHY_LISTING ? "healthy" : "needs_work";
+/**
+ * ★A listing with anything left to fix needs work. The score is four yes/no checks (title, photo, description, price), so one missing part is exactly 75%, and the old "healthy from
+ * 75%" cut called a product with no description at all Healthy while "Needs work" showed 0 (owner retest 2026-12-24, Kaya Studio Console Table).
+ */
+export function listingBand(health: { issues: readonly string[] }): ListingBand {
+  return health.issues.length === 0 ? "healthy" : "needs_work";
 }
 
 export function listingPct(score: number): number {
@@ -36,7 +37,7 @@ export function listingPct(score: number): number {
 export type ProductFilter = "all" | "needs_work" | "healthy";
 
 export function productCounts(items: readonly CatalogItem[]): Record<ProductFilter, number> {
-  const needs = items.filter((i) => listingBand(i.health.qualityScore) === "needs_work").length;
+  const needs = items.filter((i) => listingBand(i.health) === "needs_work").length;
   return { all: items.length, needs_work: needs, healthy: items.length - needs };
 }
 
@@ -44,7 +45,7 @@ export function productCounts(items: readonly CatalogItem[]): Record<ProductFilt
 export function filterProducts(items: readonly CatalogItem[], filter: ProductFilter, query: string): CatalogItem[] {
   const q = query.trim().toLowerCase();
   return items.filter((i) => {
-    if (filter !== "all" && listingBand(i.health.qualityScore) !== filter) return false;
+    if (filter !== "all" && listingBand(i.health) !== filter) return false;
     return !q || (i.title ?? "").toLowerCase().includes(q);
   });
 }

@@ -56,9 +56,12 @@ describe("price on the button (rule E3)", () => {
 
 describe("products", () => {
   const items = [product("Black pepper", 0.88), product("Hamper", 0.54, ["thin_description"]), product("Turmeric", 0.84)];
-  it("bands a listing at 75%", () => {
-    expect(listingBand(0.75)).toBe("healthy");
-    expect(listingBand(0.749)).toBe("needs_work");
+  it("★one issue is enough to need work: a product with no description scores exactly 75% and was called Healthy", () => {
+    expect(listingBand({ issues: ["thin_description"] })).toBe("needs_work");
+    expect(listingBand({ issues: [] })).toBe("healthy");
+    const kaya = [product("Kaya Studio Console Table", 0.75, ["thin_description"])];
+    expect(productCounts(kaya)).toEqual({ all: 1, needs_work: 1, healthy: 0 });
+    expect(filterProducts(kaya, "healthy", "")).toEqual([]);
   });
   it("counts the chips so they add up", () => {
     expect(productCounts(items)).toEqual({ all: 3, needs_work: 1, healthy: 2 });
