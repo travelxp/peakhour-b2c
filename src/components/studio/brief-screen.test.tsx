@@ -240,7 +240,38 @@ describe("a Content Plan idea fills in the description", () => {
     readCreative.mockRejectedValue(new Error("offline"));
     await act(async () => void last.onRetry());
     expect(pressCalls).toHaveLength(1);
-    expect(last.refusal.code).toBe("NETWORK");
+    expect(last.refusal.text).not.toMatch(/weren't charged/);
+  });
+  it("★a press that worked leaves the button off while its page opens", async () => {
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    expect(push).toHaveBeenCalledWith("/dashboard/studio/c/c1");
+    expect(last.saving).toBe(true);
+    expect(last.quote.state).not.toBe("quote");
+  });
+  it("★leaving while a lost press is being checked presses nothing", async () => {
+    pressError = new Error("offline");
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    expect(last.refusal.text).not.toMatch(/weren't charged/);
+    let read!: (v: unknown) => void;
+    readCreative.mockReturnValue(new Promise((r) => (read = r)));
+    await act(async () => void last.onRetry());
+    await act(async () => root.render(<p />));
+    await act(async () => read({ status: "brief" }));
+    expect(pressCalls).toHaveLength(1);
+  });
+  it("an edit to a plan that was already put away starts a new one", async () => {
+    pressError = new ApiError("CREDITS_EXHAUSTED", "Not enough Peaks", 402);
+    discardUnstarted.mockRejectedValue(new Error("offline"));
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    patch.mockRejectedValueOnce(new ApiError("NOT_FOUND", "gone", 404));
+    await type("Jars");
+    await settle();
+    await settle();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(last.saveFailed).toBe(false);
   });
   it.each([["PARSE_ERROR", 504], ["INTERNAL", 500]])("★a gateway page or a server error (%s) is a lost answer: the plan is never deleted on it", async (code, status) => {
     pressError = new ApiError(code, "x", status);

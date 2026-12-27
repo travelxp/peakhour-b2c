@@ -214,7 +214,12 @@ export function useDiscardBrief() {
 export function useDiscardUnstarted() {
   return useMutation({
     mutationFn: async (id: string): Promise<boolean> => {
-      if ((await studioApi.creative(id)).status !== "brief") return false;
+      try {
+        if ((await studioApi.creative(id)).status !== "brief") return false;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return true; // put away already (the answer to the delete was lost)
+        throw e;
+      }
       await creativeApi.deleteCreative(id);
       return true;
     },

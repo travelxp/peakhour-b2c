@@ -206,6 +206,8 @@ export const STUDIO_COPY = {
     askAnEditorToShortlist: "Ask an editor to shortlist.",
     capReached: (cap: string) => `You've reached your Studio limit for this month (${cap} Peaks).`,
     wentWrong: "Something went wrong. You weren't charged.",
+    /** A press that got no answer: it may have worked, so this never says "you weren't charged". */
+    noAnswer: "We didn't hear back, so we can't tell if this started. Try again: we check first, so you don't pay twice.",
     tryAgain: "Try again",
     notAvailable: (what: string) => `${what} isn't available yet. You weren't charged.`,
     briefLocked: "These previews were made from those products. Start a new plan to use different ones.",

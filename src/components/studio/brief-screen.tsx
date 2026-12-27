@@ -454,6 +454,10 @@ export function BriefScreen({
             setFailedSnapshot(null);
           } else if (e instanceof ApiError && (e.code === "BRIEF_LOCKED" || e.code === "STATE_CONFLICT") && creativeId) {
             router.replace(STUDIO_PATHS.creative(creativeId));
+          } else if (e instanceof ApiError && e.status === 404 && creativeId && pressPlan.current === creativeId) {
+            // The plan was put away after a refused press, and that answer was lost: the merchant's edit starts a new one.
+            pressPlan.current = null;
+            setCreativeId(null);
           } else if (isNotReleased(e)) {
             if (!words && form.productIds.length === 0) {
               setWholeOff("");
@@ -560,6 +564,19 @@ export function BriefScreen({
     }
     // Held for the whole press, so no autosave can change (or save again) the plan being made.
     setSaving(true);
+    // Once the previews page is opening the button stays off: the press worked and its price is spent.
+    let leaving = false;
+    const open = (madeId: string) => {
+      leaving = true;
+      setPressedAt(null);
+      if (mounted.current) router.push(STUDIO_PATHS.creative(madeId));
+    };
+    const dropPlan = () => {
+      pressPlan.current = null;
+      setCreativeId(null);
+      setSynced(null);
+    };
+    const noAnswer: StudioRefusal = { code: "NETWORK", tone: "error", text: STUDIO_COPY.refusal.noAnswer, action: "retry" };
     try {
       let id = creativeId;
       if (!id) {
@@ -595,27 +612,30 @@ export function BriefScreen({
         try {
           const now = (await studioApi.creative(id)).status;
           if (now !== "brief" && now !== "previews_failed") {
-            if (mounted.current) router.push(STUDIO_PATHS.creative(id));
+            open(id);
             return;
           }
-        } catch (e) {
-          setRefusal(studioRefusal(e, words ? "Writing text ads" : "Making previews", words));
+        } catch {
+          setRefusal(noAnswer);
           return;
         }
+        // The merchant went elsewhere while it was being checked: nothing is made where they cannot see it.
+        if (!mounted.current) return;
       }
       try {
         await press.mutateAsync({ id, kind: "previews", count: form.count, receipts: receiptsOf(shown) });
-        if (mounted.current) router.push(STUDIO_PATHS.creative(id));
+        open(id);
       } catch (e) {
-        if (gotNoAnswer(e)) pressLost.current = id;
-        else {
+        if (gotNoAnswer(e)) {
+          pressLost.current = id;
+          setRefusal(noAnswer);
+          return;
+        } else {
           setPressedAt(null);
           // A plan saved only for this press is put away when nothing started, so coming back to the idea (after adding Peaks, say) leaves no empty copy. After a lost
           // answer "already running" may be that very press, so the plan stays.
           if (pressPlan.current === id && !(pressLost.current === id && e instanceof ApiError && e.code === "ACT_ALREADY_RUNNING") && (await discardUnstarted.mutateAsync(id).catch(() => false))) {
-            pressPlan.current = null;
-            setCreativeId(null);
-            setSynced(null);
+            dropPlan();
           }
         }
         const r = studioRefusal(e, words ? "Writing text ads" : "Making previews", words);
@@ -626,7 +646,7 @@ export function BriefScreen({
         } else setRefusal(r);
       }
     } finally {
-      setSaving(false);
+      if (!leaving) setSaving(false);
     }
   };
 
