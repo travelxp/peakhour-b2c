@@ -1,17 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { adoptSite, hasSiteChoice, MOVED_TEXT, movedHeading, siteMoved, siteNameOf, SITE_READ_LIMIT_MS, SITE_READING, SITE_UNREAD, ENTRY_UNREAD, hostOf, mayBeGoing, NOT_CONFIRMED, publishedElsewhere, SITE_CHANGED, stillScheduled, within, TWO_SITES, type WpPublishOptions } from "@/lib/wp-publish";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
-import { contentCreate, type CreateBatchDto, type VersionEditDto } from "@/lib/api/content-create";
+import { type ArticleSettings, contentCreate, type CreateBatchDto, type VersionEditDto } from "@/lib/api/content-create";
 import { recommendPlatforms, repurpose, type PlatformRecommendation, type RepurposeQuoteTokens } from "@/lib/api/repurpose";
 import { xApi } from "@/lib/api/x";
 import { scheduler } from "@/lib/scheduler/client";
 import { useTeamClock } from "@/hooks/use-inbox-desk";
 import { zoneLabel } from "@/lib/team-time-zone";
 import { convertSlot, toWallInput, wallToInstant } from "@/lib/zoned-time";
-import { commitNow, isRefusal, refreshQueued, sendAllNow, sendNow, settlePolling, type NowEntry } from "@/lib/scheduler/publish-now";
+import { commitNow, isRefusal, nowBody, refreshQueued, sendAllNow, sendNow, settlePolling, type NowEntry } from "@/lib/scheduler/publish-now";
+import { SENT_LIMIT_MS, wordpressSent } from "@/lib/wp-sent";
 import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { useRoleNote } from "@/hooks/use-role-abilities";
@@ -25,6 +27,8 @@ import {
   asComposeChannel,
   blogChannelEntry,
   blogProblems,
+  isWpArticle,
+  mergeArticle,
   CREATE_ORDER,
   defaultTime,
   nextSlotTime,
@@ -126,6 +130,16 @@ export interface Session {
   markRewriting: (platform: string, on: boolean) => void;
   setVersionThread: (platform: string, parts: string[]) => void;
   setVersionTitle: (platform: string, title: string) => void;
+  /** A WordPress article's publish settings: what the merchant changed. */
+  setVersionSettings: (platform: string, patch: ArticleSettings) => void;
+  /** "When" on an article: a chosen date and time, or now. */
+  setWhen: (platform: string, chosen: boolean) => void;
+  /** The merchant has the changed-site message of this article on screen. */
+  seeSite: (platform: string) => void;
+  /** The article's tab is showing this answer of the site. */
+  showSite: (options: WpPublishOptions) => void;
+  /** The business's WordPress site: what its publish settings offer. */
+  wp: UseQueryResult<WpPublishOptions>;
   setVersionMedia: (platform: string, urls: string[]) => void;
   setTime: (platform: string, local: string) => void;
   problems: (v: PageVersion) => string[];
@@ -174,6 +188,45 @@ function writeSent(batch: string, sent: SentMap) {
     // storage is a convenience: a full or blocked one changes nothing else
   }
 }
+
+/**
+ * ★A COMMIT THAT CARRIES A WORDPRESS ARTICLE keeps its exact request from BEFORE it is sent until what it said is saved (a reload can come at any moment). The article's body is built partly from what the site said (its categories, authors, defaults),
+ * so building it again can give another body, another key and a SECOND POST. The same action with the merchant's words and choices unchanged, on the same site, sends the held request again
+ * under the held key; anything else holds the article once and sends the merchant to Calendar. Kept for this tab, so a reload or reopening the draft keeps it; a closed tab does not.
+ */
+interface WpLost {
+  action: "now" | "schedule";
+  /** What the merchant controls of the article (`wpIntent`). Nothing read from the site is in it. */
+  intent: string;
+  platforms: string[];
+  key: string;
+  body: CommitPlanRequest;
+  fingerprint: string;
+}
+const lostKey = (batch: string) => `create-lost:${batch}`;
+function readLost(batch: string): WpLost | null {
+  try {
+    const raw = typeof window === "undefined" ? null : window.sessionStorage.getItem(lostKey(batch));
+    return raw ? (JSON.parse(raw) as WpLost) : null;
+  } catch {
+    return null;
+  }
+}
+function writeLost(batch: string, lost: WpLost | null) {
+  try {
+    if (typeof window === "undefined") return;
+    if (lost) window.sessionStorage.setItem(lostKey(batch), JSON.stringify(lost));
+    else window.sessionStorage.removeItem(lostKey(batch));
+  } catch {
+    // a full or blocked storage keeps it for this page only
+  }
+}
+const wpIntent = (v: PageVersion, when: string | null): string =>
+  JSON.stringify([v.text.trim(), (v.blog?.title ?? "").trim(), Object.entries(v.blog?.publish ?? {}).filter(([, x]) => x !== undefined).sort(([a], [b]) => a.localeCompare(b)), v.mediaUrls, when]);
+const siteNamedIn = (body: CommitPlanRequest): string | undefined => body.channels.find((c) => c.channel === "wordpress")?.connectionId;
+const otherChannels = (channels: CommitPlanRequest["channels"]): string => JSON.stringify(channels.filter((c) => c.channel !== "wordpress"));
+/** A refusal that can come before the api looks the key up (sign-in, role, rate): it says nothing about the first attempt. */
+const beforeLookup = (e: unknown): boolean => e instanceof ApiError && [401, 403, 429].includes(e.status);
 
 /** The api's words for a refused call, else ours. */
 const say = (e: unknown, fallback: string): string => (e instanceof Error && e.message ? e.message.replace(/[.\s]+$/, "") : fallback);
@@ -275,6 +328,33 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   // Until the connections list has been read a blog site's state is "unknown" (never "not connected": that would claim what nobody has read).
   const blogStates = useMemo(() => Object.fromEntries(BLOG_CHANNELS.map((c) => [c, integrations.data ? blogConnection(integrations.data, c) : "unknown"])) as Record<string, BlogState>, [integrations.data]);
   const blogConnected = useMemo(() => BLOG_CHANNELS.filter((c) => blogStates[c] === "connected"), [blogStates]);
+  // the WordPress site's categories, authors and SEO plugin, read once a WordPress article is on the page
+  const wpArticle = versions.find(isWpArticle);
+  const wpRead = !!bizKey && blogConnected.includes("wordpress") && !!wpArticle;
+  const wpMain = useQuery({
+    queryKey: ["wp-publish-options", bizKey],
+    enabled: wpRead,
+    staleTime: 60_000,
+    // read again on every visit: the site may have changed since, and the article goes to the one named here
+    refetchOnMount: "always",
+    // and on coming back to the tab, however recent the last read: it may have been changed in another one
+    refetchOnWindowFocus: "always",
+    retry: false,
+    queryFn: () => within(contentCreate.wordpressOptions(), SITE_READ_LIMIT_MS),
+  });
+  // ★A business with two WordPress sites: the article goes to the one picked for it (the site its category or author was chosen on). With none picked, or that one gone, it is held.
+  const twoSites = wpMain.error instanceof ApiError && wpMain.error.code === "AMBIGUOUS_CONNECTION";
+  const picked = wpArticle?.blog?.publish?.connectionId;
+  const wpPicked = useQuery({
+    queryKey: ["wp-publish-options", bizKey, picked],
+    enabled: wpRead && twoSites && !!picked,
+    staleTime: 60_000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    retry: false,
+    queryFn: () => within(contentCreate.wordpressOptions(picked), SITE_READ_LIMIT_MS),
+  });
+  const wp = twoSites && !!picked && !(wpPicked.error instanceof ApiError && wpPicked.error.code === "CHANNEL_NOT_CONNECTED") ? wpPicked : wpMain;
   const liIdentity = identity.data;
   const authorOptions = useMemo(() => (liIdentity ? buildAuthorOptions(liIdentity) : []), [liIdentity]);
   const activeAuthor = authorKey ?? (liIdentity?.activePageId ? `org:${liIdentity.activePageId}` : authorOptions[0]?.value) ?? null;
@@ -498,6 +578,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const setVersionText = (platform: string, t: string) => patchVersion(platform, { text: t, dirty: true });
   const setVersionThread = (platform: string, parts: string[]) => patchVersion(platform, { thread: parts, dirty: true });
   const setVersionTitle = (platform: string, title: string) => setVersions((vs) => vs.map((v) => (v.platform === platform && v.blog ? { ...v, blog: { ...v.blog, title }, dirty: true } : v)));
+  const setVersionSettings = (platform: string, patch: ArticleSettings) =>
+    setVersions((vs) => vs.map((v) => (v.platform === platform && v.blog ? { ...v, blog: { ...v.blog, publish: { ...v.blog.publish, ...patch } }, dirty: true } : v)));
   const setVersionMedia = (platform: string, urls: string[]) => {
     if (orig && platform === orig.platform) patchOrig({ mediaUrls: urls, dirty: true });
     else patchVersion(platform, { mediaUrls: urls, dirty: true });
@@ -505,12 +587,48 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const setTime = (platform: string, local: string) => {
     // ★a time the person set is TOUCHED: the best times never move it
     if (orig && platform === orig.platform) patchOrig({ time: local, timeTouched: true });
-    else patchVersion(platform, { time: local, timeTouched: true });
+    else patchVersion(platform, { time: local, timeTouched: true, ...(live.current.versions.some((v) => v.platform === platform && isWpArticle(v)) ? { dirty: true } : {}) });
   };
   const linkedinReady = !!author;
   const linkedinFailed = identity.isError && !identity.data;
+  /** The changed-site messages the merchant has opened, by draft, channel and site. */
+  const [seenSites, setSeenSites] = useState<ReadonlySet<string>>(new Set<string>());
+  const siteKey = (platform: string, connectionId: string) => `${batchRef.current}:${platform}:${connectionId}`;
+  const seeSite = (platform: string) => {
+    if (!wp.data) return;
+    const key = siteKey(platform, wp.data.connectionId);
+    setSeenSites((cur) => (cur.has(key) ? cur : new Set([...cur, key])));
+  };
+  /** The site's answer the article's tab last showed, by draft. */
+  const shownSite = useRef(new Map<string, WpPublishOptions>());
+  const showSite = (o: WpPublishOptions) => void shownSite.current.set(batchRef.current ?? "", o);
+  /** The article as a save or a publish writes it: with a changed site the merchant has seen, the choice on screen replaces the other site's. */
+  const asShown = (v: PageVersion): PageVersion => {
+    const o = wp.data;
+    if (v.platform !== "wordpress" || !v.blog || o?.state !== "ready" || !siteMoved(v.blog.publish, o.connectionId) || !seenSites.has(siteKey(v.platform, o.connectionId))) return v;
+    return { ...v, blog: { ...v.blog, publish: adoptSite(v, o) } };
+  };
+  /** "When" on an article: a chosen date and time, or now. */
+  const setWhen = (platform: string, chosen: boolean) => patchVersion(platform, { timeTouched: chosen, dirty: true });
+  /**
+   * ★Why a WordPress article cannot go out on ANY press: its site is not one that can be named (there are two and none is picked for it), or the
+   * merchant's category or author cannot be matched to a site that is not read.
+   */
+  const siteProblem = (v: PageVersion): string | null => {
+    // a site that is not connected publishes nothing from here; the article can still be sent to Needs your OK
+    if (v.platform !== "wordpress" || !v.blog || !blogConnected.includes("wordpress")) return null;
+    const code = wp.error instanceof ApiError ? wp.error.code : null;
+    if (code === "AMBIGUOUS_CONNECTION") return TWO_SITES;
+    // ★held only while there is nothing on screen: a read in the background takes no button away, and a press made during it waits for it (`freshSite`)
+    if (wp.isFetching && !wp.data) return SITE_READING;
+    const o = wp.data;
+    if (wp.isError) return o || hasSiteChoice(v.blog.publish) ? SITE_UNREAD : null;
+    // ★no press gets past the changed-site message unseen: opening the article's tab shows it
+    if (o && siteMoved(v.blog.publish, o.connectionId) && !seenSites.has(siteKey(v.platform, o.connectionId))) return o.state === "ready" ? `${movedHeading(siteNameOf(o))}. ${MOVED_TEXT}` : `${movedHeading(siteNameOf(o))}.`;
+    return o || !hasSiteChoice(v.blog.publish) ? null : SITE_READING;
+  };
   const problems = (v: PageVersion): string[] => {
-    if (v.blog) return blogProblems(v);
+    if (v.blog) return [...blogProblems(v), ...[siteProblem(v)].filter((x): x is string => x !== null)];
     const ch = asComposeChannel(v.platform);
     if (ch === "linkedin" && linkedinFailed) return ["We could not read your LinkedIn account, so we cannot say who it posts as. Try again, or reconnect it on Connected accounts."];
     return ch ? versionProblems(ch, v, linkedinReady) : [];
@@ -544,6 +662,45 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   /** The time the draft was last written, as the api last said: every save is made against it. */
   const loadedAt = useRef<string | null>(null);
   const unconfirmed = useRef(new Map<string, string[]>());
+  /** The unanswered commit with a WordPress article, by draft (`WpLost`). The page's copy stands when storage cannot. */
+  const wpLost = useRef(new Map<string, WpLost | null>());
+  const lostOf = (batch: string): WpLost | null => (wpLost.current.has(batch) ? wpLost.current.get(batch)! : readLost(batch));
+  const setLost = (batch: string, lost: WpLost | null) => {
+    wpLost.current.set(batch, lost);
+    writeLost(batch, lost);
+  };
+  /** Channels of an unanswered request the merchant has now been told about. ★Only those are let go: a request that still names the article is kept. */
+  const release = (batch: string, named: readonly string[]) => {
+    // a later "Publish" of one version repeats only what is still unanswered
+    for (const [k, platforms] of unconfirmed.current) {
+      const left = platforms.filter((p) => !named.includes(p));
+      if (left.length > 0) unconfirmed.current.set(k, left);
+      else unconfirmed.current.delete(k);
+    }
+    const lost = lostOf(batch);
+    if (!lost) return;
+    const rest = lost.platforms.filter((p) => !named.includes(p));
+    setLost(batch, rest.includes("wordpress") ? { ...lost, platforms: rest } : null);
+    if (!rest.includes("wordpress")) toldSent.current.set(batch, "sent");
+  };
+  /** What the merchant has been told about this draft's article already being on the calendar, so one warning is one hold. */
+  const toldSent = useRef(new Map<string, "sent" | "unread">());
+  /**
+   * ★Before an article is committed with no record of its own here, the calendar is asked (`wordpressSent`). Why it is held this once, or null to send it. `told` is called
+   * only when the merchant can see the reason: a press whose page was left has warned nobody.
+   */
+  const sentBefore = async (batch: string, v: PageVersion, goneItem?: string): Promise<{ why: string; told: () => void } | null> => {
+    const before = toldSent.current.get(batch);
+    if (before === "sent") return null;
+    const found = await wordpressSent(batch, goneItem ?? (v.state === "failed" ? v.scheduledItemId : null));
+    // a second failed read sends: the merchant was told to look
+    if (found === "none" || (found === "unread" && before === "unread")) return null;
+    return { why: found === "found" ? NOT_CONFIRMED : ENTRY_UNREAD, told: () => void toldSent.current.set(batch, found === "found" ? "sent" : "unread") };
+  };
+  /** Keys already sent from this page: the same one again is a repeat, whatever this press knows about it. */
+  const sentKeys = useRef(new Set<string>());
+  /** What this press held back, to be said beside what it did. */
+  const pressNotes = useRef<Array<{ platform: string; why: string }>>([]);
   const pendingWritten = useRef<string[]>([]);
   const loadingRef = useRef(false);
   const loadErrorRef = useRef(false);
@@ -567,8 +724,11 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setBatchId(id);
   };
 
+  /** An article's chosen date and time, as the draft keeps it; null = none chosen ("Now"). */
+  const plannedOf = (v: PageVersion): string | null => (v.timeTouched ? timeToUtc(v.time, zoneRef.current) : null);
+
   /** Save the original and every unlocked version. Returns false (and says why) when it did not save: nothing is sent after a failed save. Only what was saved is marked saved: a key typed meanwhile stays unsaved. */
-  async function persist(extra: { keep?: Record<string, string> } = {}): Promise<boolean> {
+  async function persist(extra: { keep?: Record<string, string>; /** A save or publish the merchant asked for. */ chosen?: boolean } = {}): Promise<boolean> {
     const id = batchRef.current;
     const o = live.current.orig;
     if (!id || !o) return true;
@@ -578,7 +738,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       toast.error("Write the post first. Nothing was sent.");
       return false;
     }
-    const sentVersions = live.current.versions.filter((v) => !isLocked(v.state));
+    const held = live.current.versions.filter((v) => !isLocked(v.state));
+    const sentVersions = extra.chosen ? held.map(asShown) : held;
     if (!loadedAt.current) {
       toast.error("This draft is still loading. Try again in a moment. Nothing was saved.");
       return false;
@@ -595,6 +756,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         ...(v.thread && v.thread.some((t) => t.trim()) ? { thread: v.thread } : {}),
         mediaUrls: v.mediaUrls,
         ...(v.blog ? { title: v.blog.title } : {}),
+        // ★the api refuses these two for every channel but WordPress
+        ...(isWpArticle(v) ? { ...(v.blog!.publish ? { publish: v.blog!.publish } : {}), plannedAt: plannedOf(v) } : {}),
         ...(extra.keep?.[v.platform] ? { writtenFromHash: extra.keep[v.platform] } : {}),
       })),
     };
@@ -609,9 +772,16 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       setVersions((vs) =>
         vs.map((v) => {
           const sv = sentVersions.find((x) => x.platform === v.platform);
-          const unchanged = !!sv && sv.text === v.text && same(sv.thread, v.thread) && sv.mediaUrls.join() === v.mediaUrls.join();
+          const unchanged = !!sv && sv.text === v.text && same(sv.thread, v.thread) && sv.mediaUrls.join() === v.mediaUrls.join()
+            && (!isWpArticle(v) || (JSON.stringify(sv.blog?.publish) === JSON.stringify(v.blog!.publish) && sv.blog?.title === v.blog!.title && sv.time === v.time && !!sv.timeTouched === !!v.timeTouched));
+          // a changed site's choice that was just written is now the page's too (unless it was edited meanwhile)
+          const was = held.find((x) => x.platform === v.platform);
+          if (sv && was && sv !== was && v.blog && sv.blog && JSON.stringify(v.blog.publish) === JSON.stringify(was.blog?.publish)) v = { ...v, blog: { ...v.blog, publish: sv.blog.publish } };
+          // what the draft holds now is what was sent, whatever has been typed since
+          const blog = isWpArticle(v) && sv?.blog ? { ...v.blog!, saved: { text: sv.text, title: sv.blog.title, publish: sv.blog.publish, mediaUrls: sv.mediaUrls, time: sv.timeTouched ? sv.time : null } } : v.blog;
           return {
             ...v,
+            blog,
             ...(unchanged ? { dirty: false, savedText: v.text } : {}),
             edited: v.edited || r.edited.includes(v.platform),
             writtenFromHash: extra.keep?.[v.platform] ?? v.writtenFromHash,
@@ -716,6 +886,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         .map((sv) => {
           const mine = cur.find((c) => c.platform === sv.platform);
           if (!mine || replace.has(sv.platform) || !mine.dirty) return sv;
+          if (isWpArticle(sv) && mine.blog) return mergeArticle(mine, sv);
           return { ...sv, text: mine.text, thread: mine.thread, mediaUrls: mine.mediaUrls, dirty: true };
         }),
     );
@@ -735,7 +906,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     try {
       const id = await ensureBatch(opts?.address !== false);
       if (!id) return false;
-      if (await persist()) {
+      if (await persist({ chosen: true })) {
         toast.success(`Draft saved with ${live.current.versions.length + 1} version${live.current.versions.length === 0 ? "" : "s"}.`);
         return true;
       }
@@ -849,7 +1020,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     busyRef.current = true;
     setBusy("saving");
     try {
-      if (!(await persist())) return;
+      if (!(await persist({ chosen: true }))) return;
       await contentCreate.sendForApproval(id, platform);
       if (batchRef.current !== id) return;
       setVersions((vs) => vs.filter((v) => v.platform !== platform));
@@ -874,6 +1045,54 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   /** The scheduler's own record of where a post came from: this draft. Recording a version's state later needs the item's plan to name it. */
   const sourceFor = (v: PageVersion, id: string): CommitPlanRequest["source"] => ({ sourceType: "social_post", sourceRef: id, sourceTextHash: sourceTextHash(`${v.platform}|${v.text}|${(v.thread ?? []).join("|")}|${v.mediaUrls.join(",")}`) });
 
+  /**
+   * ★A send that is still open goes out through ITS OWN calendar entry, to the site that entry names, and may already have gone. The entry is read first and decides:
+   * send it as it is, drop it (cancelled, skipped or failed: what follows is a new post), say it was published, or hold it with why.
+   */
+  async function openArticleSend(v: PageVersion, itemId: string): Promise<{ then: "send" } | { then: "drop" } | { then: "hold"; why: string } | { then: "published"; why: string }> {
+    if (v.platform !== "wordpress" || !v.blog) return { then: "send" };
+    // the site it would go to now is not known: nothing is sent to the old one meanwhile
+    if (!wp.data) return { then: "hold", why: wp.isError ? SITE_UNREAD : SITE_READING };
+    let item;
+    try {
+      item = (await scheduler.getItem(itemId)).item;
+    } catch {
+      return { then: "hold", why: ENTRY_UNREAD };
+    }
+    if (item.status === "cancelled" || item.status === "skipped" || item.status === "failed") return { then: "drop" };
+    if (!item.connectionId || item.connectionId === wp.data.connectionId) return { then: "send" };
+    const old = await addressOf(item.connectionId);
+    if (item.status === "published") return { then: "published", why: publishedElsewhere(old) };
+    const going = item.status === "in_flight" || item.status === "ready" || item.status === "awaiting_retry" || item.attemptsCount > 0;
+    return { then: "hold", why: going ? mayBeGoing(old) : stillScheduled(old, hostOf(wp.data.siteUrl)) };
+  }
+  const addressOf = async (connectionId: string): Promise<string> => {
+    try {
+      return hostOf((await contentCreate.wordpressOptions(connectionId)).siteUrl) || "your other site";
+    } catch {
+      return "your other site";
+    }
+  };
+  /** The open send of one article, settled before anything is sent: true = send it, "new" = it is gone and the article is a new post, false = nothing more to do. */
+  async function settleOpenArticle(v: PageVersion, ep: number): Promise<boolean | "new"> {
+    const held = sent.current.get(v.platform)!;
+    const found = await openArticleSend(v, held.entry.itemId);
+    if (epoch.current !== ep) return false;
+    if (found.then === "send") return true;
+    pressKeys.current.delete(v.platform);
+    if (found.then === "hold") {
+      pressNotes.current.push({ platform: v.platform, why: found.why });
+      return false;
+    }
+    sent.current.delete(v.platform);
+    if (batchRef.current) writeSent(batchRef.current, sent.current);
+    if (found.then === "drop") return "new";
+    pressNotes.current.push({ platform: v.platform, why: found.why });
+    await recordFor(v, "published", held.entry.itemId, undefined, undefined, ep);
+    await syncRecorded();
+    return false;
+  }
+
   /** Record what the scheduler item says about a version, on the batch and on the page. */
   async function recordFor(v: PageVersion, state: "scheduled" | "published" | "failed", itemId: string, reason?: string, when?: string, ep = epoch.current) {
     // the draft this press belonged to was left: its mark is not put on the page that replaced it
@@ -892,6 +1111,29 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     }
   }
 
+  /**
+   * ★NOTHING GOES THAT THE ARTICLE'S TAB DID NOT SHOW. A press made while the site is being read again waits for that read, and what would be sent is compared with what the tab last showed
+   * (`shown`, taken at the press): the site may have changed while the merchant was on another tab. `changed`: not sent on this press.
+   */
+  async function freshSite(targets: PageVersion[], shown: WpPublishOptions | undefined): Promise<{ site: WpPublishOptions | undefined; changed: string | null }> {
+    const art = targets.find(isWpArticle);
+    let site = wp.data;
+    if (!art || !site) return { site, changed: null };
+    const seen = shown ?? site;
+    if (wp.isFetching) {
+      const read = await wp.refetch({ cancelRefetch: false });
+      if (read.isError || !read.data) return { site, changed: SITE_UNREAD };
+      site = read.data;
+    }
+    return { site, changed: JSON.stringify(blogChannelEntry(art, seen)) === JSON.stringify(blogChannelEntry(art, site)) ? null : SITE_CHANGED };
+  }
+  /** Why an article that cannot be repeated is held: by name when the site has changed since. */
+  const lostWhy = async (lost: WpLost, site: string | undefined): Promise<string> => {
+    const there = siteNamedIn(lost.body);
+    return there && site && there !== site ? mayBeGoing(await addressOf(there)) : NOT_CONFIRMED;
+  };
+  const sameSite = (lost: WpLost, site: string | undefined) => !siteNamedIn(lost.body) || !site || siteNamedIn(lost.body) === site;
+
   async function schedule(only?: string[]) {
     if (viewerNote || busyRef.current || stillLoading()) return;
     if (targetsOf(only).length === 0) return;
@@ -899,44 +1141,132 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setBusy("scheduling");
     setNotice(null);
     const ep = epoch.current;
+    const shown = shownSite.current.get(batchRef.current ?? "");
     try {
       const id = await ensureBatch();
-      if (!id || !(await persist())) return;
+      if (!id || !(await persist({ chosen: true }))) return;
       const targets = targetsOf(only);
       const done: string[] = [];
+      /** A repeat that found its post already out. */
+      const out: string[] = [];
       const failed: Array<{ name: string; why: string }> = [];
+      const fresh = await freshSite(targets, shown);
+      if (epoch.current !== ep) return;
+      const lost = lostOf(id);
+      const letGo: string[] = [];
+      const warned: Array<() => void> = [];
+      let unsure = false;
       await Promise.all(
         targets.map(async (v) => {
           const ch = asComposeChannel(v.platform);
           const name = versionName(v.platform);
           const when = timeToUtc(v.time, zoneRef.current);
-          const wrong = v.blog ? (blogProblems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : ch ? (problems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : "That channel cannot be sent from here.";
+          const lostWords = isWpArticle(v) ? "We could not confirm it was scheduled. Check it in Calendar before you publish it again" : "We could not confirm it was scheduled. Press Schedule again: it will not make a second post";
+          /** Send the request (an article's is kept while it has no reply). An answer: it was a repeat and the post it made before (this item) is cancelled, skipped or failed, so nothing is scheduled by it. */
+          const send = async (body: CommitPlanRequest, key: string, ok: () => void, held = false): Promise<{ gone: string } | void> => {
+            const repeat = held || sentKeys.current.has(key);
+            sentKeys.current.add(key);
+            if (isWpArticle(v) && !held) setLost(id, { action: "schedule", intent: wpIntent(v, body.canonicalScheduledAtUtc), platforms: [v.platform], key, body, fingerprint: "" });
+            try {
+              const plan = await scheduler.commitPlan(body, { idempotencyKey: key });
+              ok();
+              const itemId = plan.scheduledItemIds[0];
+              if (!itemId) return void failed.push({ name, why: "The calendar did not return the post. Check the calendar before you try again." });
+              let state: "scheduled" | "published" = "scheduled";
+              // ★the api answers a repeat with the FIRST post whatever happened to it since: its item is read before anything is claimed
+              if (repeat && isWpArticle(v)) {
+                let status;
+                try {
+                  status = (await within(scheduler.getItem(itemId), SENT_LIMIT_MS)).item.status;
+                } catch {
+                  unsure = true;
+                  return void failed.push({ name, why: lostWords });
+                }
+                if (status === "cancelled" || status === "skipped" || status === "failed") return { gone: itemId };
+                if (status === "published") state = "published";
+              }
+              await recordFor(v, state, itemId, undefined, body.canonicalScheduledAtUtc, ep);
+              if (isWpArticle(v)) {
+                setLost(id, null);
+                toldSent.current.delete(id);
+              }
+              (state === "published" ? out : done).push(name);
+            } catch (e) {
+              // ★a first send clearly refused made nothing, so its key is as if never sent. A repeat's stays: the reply before it was lost
+              if (isRefusal(e) && !repeat) sentKeys.current.delete(key);
+              // Only an answer from the api (a 4xx) proves nothing was scheduled. After a network error it may have been; the same key makes a second press safe.
+              const refused = isRefusal(e) && !(repeat && beforeLookup(e));
+              if (isWpArticle(v) && refused) setLost(id, null);
+              if (isWpArticle(v) && !refused) unsure = true;
+              const why = !isRefusal(e) ? lostWords : !isWpArticle(v) || refused ? say(e, "It was not accepted") : `${say(e, "It was not accepted")}. ${NOT_CONFIRMED.replace(/\.$/, "")}`;
+              failed.push({ name, why });
+            }
+          };
+          /** A repeat found its post gone: the old request is dropped, with any warning given about it, and a new one is sent below under a new key. */
+          let goneItem: string | undefined;
+          const drop = (gone: { gone: string }) => {
+            goneItem = gone.gone;
+            setLost(id, null);
+            scheduleKeys.current.delete(v.platform);
+            toldSent.current.delete(id);
+          };
+          /** The calendar is looked at before every new send of an article: another tab or device may have sent it since. */
+          const onCalendar = async (): Promise<boolean> => {
+            const already = isWpArticle(v) ? await sentBefore(id, v, goneItem) : null;
+            if (!already) return false;
+            warned.push(already.told);
+            failed.push({ name, why: already.why.replace(/\.$/, "") });
+            return true;
+          };
+          if (lost?.platforms.includes(v.platform)) {
+            if (isWpArticle(v) && lost.action === "schedule" && lost.intent === wpIntent(v, when) && sameSite(lost, fresh.site?.connectionId)) {
+              // ★never sent after its time: the api takes a time a few minutes past and would publish at once
+              const passed = timeProblem(v.time, new Date(), zoneRef.current);
+              if (passed) {
+                letGo.push(v.platform);
+                return void failed.push({ name, why: `That time has passed. ${NOT_CONFIRMED.replace(/\.$/, "")}` });
+              }
+              const gone = await send(lost.body, lost.key, () => {}, true);
+              if (!gone || epoch.current !== ep) return;
+              drop(gone);
+            } else {
+              letGo.push(v.platform);
+              return void failed.push({ name, why: (await lostWhy(lost, v.platform === "wordpress" ? fresh.site?.connectionId : undefined)).replace(/\.$/, "") });
+            }
+          }
+          if (isWpArticle(v) && fresh.changed) return void failed.push({ name, why: fresh.changed.replace(/\.$/, "") });
+          const wrong = v.blog ? (problems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : ch ? (problems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : "That channel cannot be sent from here.";
           if ((!ch && !v.blog) || !when || wrong) return void failed.push({ name, why: wrong ?? "Pick a date and time." });
+          if ((await onCalendar()) || epoch.current !== ep) return;
           // an article goes through the site's own publisher with its title and body; every post through its channel's entry
-          const channels = v.blog ? blogChannelEntry(v) : versionChannel(ch!, v, author);
+          const channels = v.blog ? blogChannelEntry(v, wp.data) : versionChannel(ch!, v, author);
           const body: CommitPlanRequest = { title: postTitle(v.text), source: sourceFor(v, id), channels, staggerStrategy: "synchronized", canonicalScheduledAtUtc: when, timezone: zoneRef.current };
           const keeper = keeperFor(scheduleKeys, v.platform);
-          try {
-            const plan = await scheduler.commitPlan(body, { idempotencyKey: keeper.keyFor(body) });
-            keeper.clear();
-            const itemId = plan.scheduledItemIds[0];
-            if (!itemId) return void failed.push({ name, why: "The calendar did not return the post. Check the calendar before you try again." });
-            await recordFor(v, "scheduled", itemId, undefined, when, ep);
-            done.push(name);
-          } catch (e) {
-            // Only an answer from the api (a 4xx) proves nothing was scheduled. After a network error it may have been; the same key makes a second press safe.
-            failed.push({ name, why: isRefusal(e) ? say(e, "It was not accepted") : "We could not confirm it was scheduled. Press Schedule again: it will not make a second post" });
-          }
+          const gone = await send(body, keeper.keyFor(body), () => keeper.clear());
+          if (!gone || epoch.current !== ep) return;
+          // the same words under a key sent before found a post that is gone: once more, under a new one
+          drop(gone);
+          keeper.clear();
+          if ((await onCalendar()) || epoch.current !== ep) return;
+          await send(body, keeperFor(scheduleKeys, v.platform).keyFor(body), () => scheduleKeys.current.delete(v.platform));
         }),
       );
       void qc.invalidateQueries({ queryKey: ["scheduler:items"] });
       invalidateCreateLists(qc);
       if (epoch.current !== ep) return;
       await syncRecorded();
+      // ★held once: the next press is the merchant's own, and only now that this one can be read (a page left meanwhile was told nothing)
+      if (epoch.current === ep) {
+        if (letGo.length > 0) release(id, letGo);
+        warned.forEach((told) => told());
+      }
+      // a post already out is said in the words for a published one, never "scheduled"
+      const published = resultLine(out, []);
       if (failed.length === 0) {
-        toast.success(`${done.length} version${done.length === 1 ? "" : "s"} scheduled. They are on your calendar.`);
+        if (done.length > 0) toast.success(`${done.length} version${done.length === 1 ? "" : "s"} scheduled. They are on your calendar.`);
+        if (published) toast.success(`${published.bold} ${published.rest}`);
       } else {
-        setNotice({ tone: "warn", bold: done.length > 0 ? `Scheduled ${done.join(" and ")}.` : "Nothing was scheduled.", rest: `${failed.map((f) => `${f.name}: ${f.why}`).join(". ")}. Your text is still here.` });
+        setNotice({ tone: "warn", bold: [done.length > 0 ? `Scheduled ${done.join(" and ")}.` : "", published?.bold ?? ""].filter(Boolean).join(" ") || (unsure ? "Not confirmed." : "Nothing was scheduled."), rest: `${failed.map((f) => `${f.name}: ${f.why}`).join(". ")}. Your text is still here.` });
       }
     } finally {
       busyRef.current = false;
@@ -959,59 +1289,151 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setBusy("publishing");
     if (!again) setNotice(null);
     pollTries.current = 0;
+    pressNotes.current = [];
     const ep = epoch.current;
+    /** What a hold of this press lets go of, done when its reason is on screen (never before: a page left meanwhile was told nothing). */
+    const onShown: Array<() => void> = [];
+    const noticeSet = () => onShown.splice(0).forEach((done) => done());
+    const shown = shownSite.current.get(batchRef.current ?? "");
     try {
       const id = await ensureBatch();
-      if (!id || !(await persist())) return false;
+      if (!id || !(await persist({ chosen: true }))) return false;
       const all = targetsOf(only);
       // ★A VERSION WITH AN OPEN SENT ENTRY (never confirmed sent, or waiting) is sent again through ITS OWN plan, never committed as a new post beside it
       const open = all.filter((v) => ["unsent", "waiting"].includes(sent.current.get(v.platform)?.entry.state ?? ""));
+      const gone: PageVersion[] = [];
       for (const v of open) {
+        if (isWpArticle(v)) {
+          // the same holds as a first send
+          const why = problems(v)[0];
+          if (why) {
+            pressKeys.current.delete(v.platform);
+            pressNotes.current.push({ platform: v.platform, why });
+            continue;
+          }
+          const next = await settleOpenArticle(v, ep);
+          if (next === "new") gone.push(v);
+          if (next !== true) continue;
+        }
         const held = sent.current.get(v.platform)!;
         try {
-          const next = await sendNow(held.planId, held.entry);
+          const entry = await sendNow(held.planId, held.entry);
           pressKeys.current.add(v.platform);
-          await settleEntries([v], held.planId, [next], ep);
+          await settleEntries([v], held.planId, [entry], ep);
         } catch (e) {
           if (epoch.current === ep) setNotice({ tone: "warn", bold: `${versionName(v.platform)} did not go out.`, rest: `${say(e, "The calendar did not accept it")}. Nothing was posted there.`, retry: [v.platform] });
         }
       }
-      const targets = all.filter((v) => !open.includes(v));
-      if (targets.length === 0) return open.length > 0;
+      if (open.some(isWpArticle) && epoch.current !== ep) return false;
+      const targets = all.filter((v) => !open.includes(v) || gone.includes(v));
+      if (targets.length === 0) {
+        if (pressNotes.current.length > 0) describeNow();
+        return open.length > 0;
+      }
+      const fresh = await freshSite(targets, shown);
+      if (epoch.current !== ep) return false;
       const channels: CommitPlanRequest["channels"] = [];
       for (const v of targets) {
         const ch = asComposeChannel(v.platform);
         if (v.blog) {
-          if (blogProblems(v).length > 0) continue;
-          channels.push(...blogChannelEntry(v));
+          if (problems(v).length > 0) continue;
+          channels.push(...blogChannelEntry(v, wp.data));
           continue;
         }
         if (!ch || problems(v).length > 0) continue;
         channels.push(...versionChannel(ch, v, author));
       }
-      if (channels.length === 0) return false;
-      const key = targets.map((v) => v.platform).join("+");
+      // ★an unanswered commit with a WordPress article is sent again exactly as it was, or its channels are held once (`WpLost`)
+      let lost = lostOf(id);
+      let going = targets;
+      if (lost && targets.some((v) => lost!.platforms.includes(v.platform))) {
+        const art = targets.find(isWpArticle);
+        const exact =
+          lost.action === "now" && !!art && lost.intent === wpIntent(art, null) && sameSite(lost, fresh.site?.connectionId) &&
+          [...lost.platforms].sort().join() === targets.map((v) => v.platform).sort().join() && otherChannels(lost.body.channels) === otherChannels(channels);
+        if (!exact) {
+          const held = lost.platforms;
+          for (const v of targets.filter((x) => held.includes(x.platform))) pressNotes.current.push({ platform: v.platform, why: await lostWhy(lost, v.platform === "wordpress" ? fresh.site?.connectionId : undefined) });
+          if (epoch.current !== ep) return false;
+          const named = targets.map((v) => v.platform).filter((p) => held.includes(p));
+          onShown.push(() => release(id, named));
+          going = targets.filter((v) => !held.includes(v.platform));
+          channels.splice(0, channels.length, ...channels.filter((c) => !held.includes(versionKeyOfChannel(c.channel))));
+          lost = null;
+          if (channels.length === 0) pressKeys.current = new Set();
+        }
+      } else lost = null;
+      if (!lost && fresh.changed && going.some(isWpArticle)) {
+        for (const v of going.filter(isWpArticle)) pressNotes.current.push({ platform: v.platform, why: fresh.changed });
+        going = going.filter((v) => !isWpArticle(v));
+        channels.splice(0, channels.length, ...channels.filter((c) => c.channel !== "wordpress"));
+      }
+      if (!lost && going.some(isWpArticle) && channels.some((c) => c.channel === "wordpress")) {
+        const already = await sentBefore(id, going.find(isWpArticle)!);
+        if (epoch.current !== ep) return false;
+        if (already) {
+          onShown.push(already.told);
+          for (const v of going.filter(isWpArticle)) pressNotes.current.push({ platform: v.platform, why: already.why });
+          going = going.filter((v) => !isWpArticle(v));
+          channels.splice(0, channels.length, ...channels.filter((c) => c.channel !== "wordpress"));
+        }
+      }
+      if (!lost && channels.length === 0) {
+        if (pressNotes.current.length > 0) {
+          describeNow();
+          noticeSet();
+        }
+        return false;
+      }
+      const sending = lost ? lost.body.channels : channels;
+      const key = going.map((v) => v.platform).join("+");
+      const article = sending.some((c) => c.channel === "wordpress") ? going.find(isWpArticle) : undefined;
+      const held = lost;
+      const keeper = held ? { keyFor: () => held.key, claim: () => ({ key: held.key, body: held.body }), clear: () => {} } : keeperFor(nowKeys, key);
+      const fingerprint = held ? held.fingerprint : JSON.stringify(channels);
+      const args = { title: held ? held.body.title : postTitle(going[0]!.text), source: held ? held.body.source : sourceFor(going[0]!, id), channels: sending, timezone: held ? held.body.timezone : zoneRef.current };
+      // the request an article goes in, read before it goes: it is what is kept if no reply comes
+      const request = article ? keeper.claim(fingerprint, () => nowBody(args)) : null;
+      // ★the same key again is a repeat even when its record was let go (the keeper still holds the words)
+      const repeat = !!held || (!!request && sentKeys.current.has(request.key));
+      if (request) sentKeys.current.add(request.key);
+      if (article && request && !held) setLost(id, { action: "now", intent: wpIntent(article, null), platforms: going.map((v) => v.platform), key: request.key, body: request.body, fingerprint });
       let plan;
       try {
-        plan = await commitNow({ fingerprint: JSON.stringify(channels), keeper: keeperFor(nowKeys, key), title: postTitle(targets[0]!.text), source: sourceFor(targets[0]!, id), channels, timezone: zoneRef.current });
+        plan = await commitNow({ fingerprint, keeper, ...args });
       } catch (e) {
         // ★A commit whose reply was lost may have been made: its key is KEPT (here and for any retry of one of these channels), so the same press again replays that commit and never makes a second post
+        const unanswered = !!article && (!isRefusal(e) || (repeat && beforeLookup(e)));
+        if (article && !unanswered) setLost(id, null);
+        // ★a first send clearly refused made nothing, so its key is as if never sent. A repeat's stays: the reply before it was lost
+        if (request && isRefusal(e) && !repeat) sentKeys.current.delete(request.key);
         if (epoch.current !== ep) return false;
-        if (isRefusal(e)) unconfirmed.current.delete(key);
-        else unconfirmed.current.set(key, targets.map((v) => v.platform));
+        if (isRefusal(e) && !unanswered) unconfirmed.current.delete(key);
+        else unconfirmed.current.set(key, going.map((v) => v.platform));
         setNotice({
           tone: "warn",
-          bold: "Nothing was published.",
-          rest: isRefusal(e) ? `${say(e, "The post was not accepted")}. Your text is still here.` : "We could not confirm whether it was made. Press Publish now again: it will not make a second post. Your text is still here.",
+          bold: unanswered ? "Not confirmed." : "Nothing was published.",
+          rest: withNotes(isRefusal(e) ? `${say(e, "The post was not accepted")}. ${unanswered ? `${NOT_CONFIRMED} ` : ""}Your text is still here.` : article ? `${NOT_CONFIRMED} Your text is still here.` : "We could not confirm whether it was made. Press Publish now again: it will not make a second post. Your text is still here."),
           ...(again ? { retry: only } : {}),
         });
+        noticeSet();
         return false;
       }
       unconfirmed.current.delete(key);
-      if (!again) pressKeys.current = new Set(targets.map((v) => v.platform));
-      else for (const v of targets) pressKeys.current.add(v.platform);
+      if (!again) pressKeys.current = new Set(going.map((v) => v.platform));
+      else for (const v of going) pressKeys.current.add(v.platform);
       const result = await sendAllNow(plan);
-      await settleEntries(targets, result.planId, result.entries, ep);
+      await settleEntries(going, result.planId, result.entries, ep);
+      // ★only now: a reload while the posts were going out still has the request
+      if (article) {
+        setLost(id, null);
+        toldSent.current.delete(id);
+      }
+      // said again after the last send, so nothing held before it is lost from the line
+      if (pressNotes.current.length > 0 && epoch.current === ep) {
+        describeNow();
+        noticeSet();
+      }
       return true;
     } finally {
       busyRef.current = false;
@@ -1049,6 +1471,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     setPollTick((n) => n + 1);
   }
 
+  const notesLine = () => pressNotes.current.map((n) => `${versionName(n.platform)}: ${n.why}`).join(" ");
+  const withNotes = (rest: string) => [rest, notesLine()].filter(Boolean).join(" ");
+
   /** The one line above the tabs, from what the channels of this press last said. */
   function describeNow() {
     const entries = [...sent.current.entries()].filter(([k]) => pressKeys.current.has(k)).map(([, v]) => v.entry);
@@ -1058,12 +1483,17 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     const later = entries.filter((e) => e.state === "queued" || e.state === "waiting");
     const line = resultLine(published, bad.map(nameOf));
     const notes = [...bad, ...later].map((e) => e.message).filter(Boolean).join(" ");
-    if (!line && later.length > 0) return setNotice({ tone: "info", bold: "It is on its way.", rest: notes, ...(entries.some((e) => e.reconnect) ? { reconnect: true } : {}) });
-    if (!line) return;
+    if (!line && later.length > 0) return setNotice({ tone: "info", bold: "It is on its way.", rest: withNotes(notes), ...(entries.some((e) => e.reconnect) ? { reconnect: true } : {}) });
+    if (!line) {
+      // only what was held: named by its channel
+      const [first, ...more] = pressNotes.current;
+      if (first) setNotice({ tone: "warn", bold: `${versionName(first.platform)}:`, rest: [first.why, ...more.map((n) => `${versionName(n.platform)}: ${n.why}`)].join(" ") });
+      return;
+    }
     setNotice({
-      tone: line.tone === "good" && later.length === 0 ? "good" : "info",
+      tone: line.tone === "good" && later.length === 0 && pressNotes.current.length === 0 ? "good" : "info",
       bold: line.bold,
-      rest: `${line.rest}${later.length > 0 ? ` ${later.map(nameOf).join(" and ")} ${later.length === 1 ? "is" : "are"} still going out; the calendar follows it.` : ""}${bad.length > 0 && notes ? ` ${notes}` : ""}`.trim(),
+      rest: withNotes(`${line.rest}${later.length > 0 ? ` ${later.map(nameOf).join(" and ")} ${later.length === 1 ? "is" : "are"} still going out; the calendar follows it.` : ""}${bad.length > 0 && notes ? ` ${notes}` : ""}`.trim()),
       ...(bad.length > 0 ? { retry: bad.map((e) => versionKeyOfChannel(e.channel)) } : {}),
       // ★the fix is on Connected accounts: the link stays for every channel that needs a reconnect
       ...(entries.some((e) => e.reconnect) ? { reconnect: true } : {}),
@@ -1122,6 +1552,15 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     if (held && (held.entry.state === "unsent" || held.entry.state === "queued" || held.entry.state === "waiting")) {
       busyRef.current = true;
       setBusy("publishing");
+      pressNotes.current = [];
+      const open = isWpArticle(v) ? await settleOpenArticle(v, epoch.current) : true;
+      if (open !== true) {
+        busyRef.current = false;
+        setBusy("idle");
+        if (open === "new") await publish([platform], true);
+        else describeNow();
+        return;
+      }
       try {
         const next = await sendNow(held.planId, held.entry);
         pressKeys.current.add(platform);
@@ -1225,6 +1664,11 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     markRewriting,
     setVersionThread,
     setVersionTitle,
+    setVersionSettings,
+    setWhen,
+    seeSite,
+    showSite,
+    wp,
     setVersionMedia,
     setTime,
     problems,

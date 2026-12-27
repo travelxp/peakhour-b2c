@@ -31,9 +31,9 @@ afterEach(() => {
   host.remove();
 });
 
-const version = { platform: "wordpress", original: false, state: "draft", text: "Words.", blog: { title: "T", html: "<p>Words.</p>" }, time: "" };
+const version = { platform: "wordpress", original: false, state: "draft", text: "Words.", blog: { title: "T", html: "<p>Words.</p>" }, time: "", mediaUrls: [] };
 function session(over: Record<string, unknown>) {
-  return { busy: "idle", viewerNote: null, problems: () => [], zone: { name: "India" }, blogStates: { wordpress: "unknown" }, blogConnected: [], integrationsFailed: false, retryIntegrations: vi.fn(), ...over } as never;
+  return { busy: "idle", viewerNote: null, problems: () => [], zone: { name: "India" }, blogStates: { wordpress: "unknown" }, blogConnected: [], wp: { data: undefined }, integrationsFailed: false, retryIntegrations: vi.fn(), ...over } as never;
 }
 const text = () => host.textContent ?? "";
 
@@ -43,6 +43,16 @@ describe("the article panel before the connections list is read", () => {
     expect(text()).toContain("Reading whether WordPress is connected");
     expect(text()).not.toContain("not connected");
     expect(host.textContent).not.toContain("Try again");
+  });
+
+  it("says nothing about what Needs your OK leaves behind while the site's state is not known", () => {
+    const chosen = { ...version, blog: { ...version.blog, publish: { category: "News" } } };
+    for (const over of [{}, { integrationsFailed: true }]) {
+      act(() => root.render(<VersionPanel s={session(over)} v={chosen as never} bestTime={null} />));
+      expect(text()).not.toContain("Only the title and text go with it.");
+    }
+    act(() => root.render(<VersionPanel s={session({ blogStates: { wordpress: "not_connected" } })} v={chosen as never} bestTime={null} />));
+    expect(text()).toContain("Only the title and text go with it.");
   });
 
   it("when the read failed it says so with Try again, which reads the list again", () => {

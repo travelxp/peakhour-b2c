@@ -20,10 +20,11 @@ const TEXT = "Fresh bread is out of the oven this morning.";
 const h = vi.hoisted(() => ({
   get: vi.fn(), create: vi.fn(), refresh: vi.fn(), latest: vi.fn(), save: vi.fn(), remove: vi.fn(), record: vi.fn(),
   repurpose: vi.fn(), quote: vi.fn(), recommend: vi.fn(),
-  commitPlan: vi.fn(), commitNow: vi.fn(), sendAllNow: vi.fn(), sendNow: vi.fn(),
+  listItems: vi.fn(), listPlans: vi.fn(), commitPlan: vi.fn(), commitNow: vi.fn(), sendAllNow: vi.fn(), sendNow: vi.fn(),
   toastError: vi.fn(), toastSuccess: vi.fn(), toastInfo: vi.fn(),
   approve: vi.fn(), xQuote: vi.fn(), identity: vi.fn(), integrations: vi.fn(), metaPublish: vi.fn(),
   checkPost: vi.fn(), rewrite: vi.fn(), list: vi.fn(), discard: vi.fn(),
+  wpOptions: vi.fn(), getItem: vi.fn(), mainImagePicker: vi.fn(),
 }));
 
 vi.mock("@/providers/auth-provider", () => ({
@@ -85,18 +86,19 @@ vi.mock("@/lib/api/content-create", () => ({
       return h.record(id, platform, rec);
     },
     sendForApproval: h.approve,
+    wordpressOptions: h.wpOptions,
   },
 }));
 vi.mock("@/lib/api/repurpose", () => ({ repurpose: h.repurpose, repurposeQuote: h.quote, recommendPlatforms: h.recommend }));
 vi.mock("@/lib/api/x", () => ({ xApi: { quote: h.xQuote } }));
 vi.mock("@/lib/api/content", () => ({ createDraft: vi.fn(), checkPost: h.checkPost, rewriteContent: h.rewrite }));
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => ({ state: "priced", peaks: 25, upTo: false }) }));
-vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan } }));
+vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan, getItem: h.getItem, listPlans: h.listPlans, listItems: h.listItems } }));
 vi.mock("@/lib/scheduler/publish-now", async (orig) => ({ ...(await orig<typeof import("@/lib/scheduler/publish-now")>()), commitNow: h.commitNow, sendAllNow: h.sendAllNow, sendNow: h.sendNow, refreshQueued: h.refresh }));
 // the channels'' best times: a test sets `bestMock.v` (and re-renders by touching the clock) to say what the api answered
 const bestMock = vi.hoisted(() => ({ v: { views: {} as Record<string, unknown>, settled: true } }));
 vi.mock("@/components/scheduler/use-best-times", () => ({ useBestTimes: () => ({}), useBestTimesState: () => bestMock.v }));
-vi.mock("@/components/composer", () => ({ DrivePicker: () => null }));
+vi.mock("@/components/composer", () => ({ DrivePicker: (p: { addLabel?: string; destination: unknown; single?: boolean }) => { if (p.addLabel === "Change the image") h.mainImagePicker(p); return null; } }));
 vi.mock("@/app/(site)/dashboard/content/linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => h.identity() }));
 vi.mock("@/lib/nav-queries", () => ({
   contentHubIntegrationsQuery: () => ({
@@ -131,6 +133,14 @@ async function viaConfirm(trigger: RegExp, confirm: string) {
   await click(button(trigger));
   await click(all("button").filter((b) => b.textContent === confirm).pop());
 }
+/** A WordPress article's "When": choose a date and time (the page holds one already). */
+async function chooseDate() {
+  const when = [...document.querySelectorAll("select")].find((x) => x.textContent?.includes("Choose a date and time"))!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(when, "at");
+    when.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
 async function click(el: HTMLElement | undefined) {
   expect(el, "element to click").toBeTruthy();
   await act(async () => { el!.click(); });
@@ -145,6 +155,8 @@ function typeInto(el: HTMLTextAreaElement, text: string) {
 }
 
 const FUTURE = Date.now() + 10 * 60_000;
+/** A date ahead of whenever this runs: a fixed one turns the spec red on that day. */
+const NEXT_WEEK = new Date(Date.now() + 8 * 86_400_000).toISOString().slice(0, 10);
 const quoteFor = (channels: string[]) => ({
   channels: channels.map((channel) => ({ channel, kind: "post", pieces: 2, peaks: 280 })),
   posts: { units: channels.length, quote: { token: "tok-posts", expiresAt: FUTURE } },
@@ -190,6 +202,9 @@ beforeEach(() => {
   clock.retry.mockReset();
   settlePolling.delayMs = 0;
   h.xQuote.mockResolvedValue({ total: 12 });
+  h.wpOptions.mockRejectedValue(new Error("unreachable"));
+  h.listPlans.mockResolvedValue({ plans: [], nextCursor: null });
+  h.listItems.mockResolvedValue({ items: [] });
   h.identity.mockReturnValue({ data: undefined, isError: false, refetch: vi.fn() });
   h.integrations.mockReturnValue([]);
   h.metaPublish.mockReset().mockReturnValue(undefined);
@@ -870,11 +885,1020 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="WordPress article body"]')!.value).toContain("Steep it well.");
     await click(button(/^Preview$/));
     expect(document.body.textContent).toContain("Then wait.");
-    await viaConfirm(/Schedule only this/, "Schedule");
+    await chooseDate();
+    await viaConfirm(/^Publish$/, "Schedule");
     expect(h.commitPlan).toHaveBeenCalledTimes(1);
     const body = h.commitPlan.mock.calls[0]![0];
     expect(body.channels).toEqual([{ channel: "wordpress", payload: { text: "<p>Steep it well.</p>", channelOptions: { title: "Tea, properly", contentHtml: "<p>Steep it well.</p>" } } }]);
     expect(h.record).toHaveBeenCalledWith("b1", "wordpress", expect.objectContaining({ state: "scheduled" }));
+  });
+
+  const site = {
+    state: "ready", connectionId: "a".repeat(24), siteUrl: "https://j.example.com/", siteName: "Journal", seoPlugin: "Yoast SEO",
+    categories: [{ id: 3, name: "News", parent: "" }, { id: 5, name: "News", parent: "Shop" }], categoriesCut: false, defaultCategory: "News",
+    authors: [{ id: 1, name: "Asha", canPages: true }, { id: 7, name: "Meera", canPages: false }], authorsCut: false, defaultAuthorId: 1,
+  };
+  const openArticle = async (over: Record<string, unknown> = {}) => {
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    h.get.mockResolvedValue(batch([article(over)]));
+    await mount("b1");
+    await click(tab(/WordPress/));
+  };
+  const select = (label: string) => all("label").find((l) => l.textContent?.startsWith(label))?.querySelector("select") ?? null;
+  const choose = (el: HTMLSelectElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+  it("publish settings: says it is reading, and Publish waits", async () => {
+    h.wpOptions.mockReturnValue(new Promise(() => {}));
+    await openArticle();
+    expect(document.body.textContent).toContain("Reading your site");
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("publish settings: a failed read is said, with a retry that fills the fields", async () => {
+    await openArticle();
+    expect(document.body.textContent).toContain("could not be read");
+    expect(select("Category")).toBeNull();
+    h.wpOptions.mockResolvedValue(site);
+    await click(button(/^Try again$/));
+    expect(select("Category")).not.toBeNull();
+    expect(document.body.textContent).toContain("go to Yoast SEO");
+  });
+
+  it("publish settings: an older plugin shows the update note and no settings", async () => {
+    h.wpOptions.mockResolvedValue({ state: "old_plugin", connectionId: "a".repeat(24), siteUrl: "https://j.example.com/" });
+    await openArticle();
+    expect(document.body.textContent).toContain("Update the Peakhour.ai plugin");
+    expect(select("Publish as")).toBeNull();
+    expect(select("When")).toBeNull();
+    expect(button(/^Publish$/)).toBeTruthy();
+  });
+
+  it("publish settings: categories are told apart by parent, and a page offers only those who write pages", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    expect([...select("Category")!.options].map((o) => o.textContent)).toEqual(["News", "Shop / News"]);
+    expect([...select("Author")!.options].map((o) => o.textContent)).toEqual(["Asha", "Meera"]);
+    await choose(select("Publish as")!, "page");
+    expect(select("Category")).toBeNull();
+    expect([...select("Author")!.options].map((o) => o.textContent)).toEqual(["Asha"]);
+  });
+
+  it("publish settings: says a list was cut only when the site says so", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    expect(document.body.textContent).not.toContain("Showing the first");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    h.wpOptions.mockResolvedValue({ ...site, categoriesCut: true });
+    await openArticle();
+    expect(document.body.textContent).toContain("Showing the first 200 categories");
+    expect(document.body.textContent).not.toContain("authors");
+  });
+
+  it("publish settings: a change is saved with its site, another site's choices are dropped, and Publish names the site shown", async () => {
+    h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle({ blog: { title: "Tea, properly", html: "<p>Steep it well.</p>", publish: { connectionId: "b".repeat(24), categoryId: 9, category: "Elsewhere", authorId: 7, authorName: "Meera" } } });
+    await choose(select("Category")!, "5");
+    await click(button(/^Save for later$/));
+    expect(h.save.mock.calls.at(-1)![1].versions[0].publish).toEqual({ connectionId: "a".repeat(24), category: "News", categoryId: 5 });
+    await viaConfirm(/^Publish$/, "Publish now");
+    const [c] = h.commitNow.mock.calls[0]![0].channels;
+    expect(c).toMatchObject({ connectionId: "a".repeat(24), payload: { channelOptions: { categoryId: 5, authorId: 1 } } });
+  });
+
+  it("publish settings: says the authors were cut", async () => {
+    h.wpOptions.mockResolvedValue({ ...site, authorsCut: true });
+    await openArticle();
+    expect(document.body.textContent).toContain("Showing the first 100 authors");
+    expect(document.body.textContent).not.toContain("200 categories");
+  });
+
+  it("publish settings: a published article says what the site did not take, with both ways to it", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.getItem.mockResolvedValue({ item: { connectionId: "a".repeat(24), publishedAt: "2026-12-26T10:00:00.000Z", externalUrl: "https://j.example.com/?p=42", notTaken: [{ part: "slug", reason: "slug_taken" }] } });
+    await openArticle({ state: "published", scheduledItemId: "item-wp" });
+    expect(document.body.textContent).toContain("Published on Journal");
+    expect(document.body.textContent).toContain("Published, but one thing was not set");
+    expect([...host.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(expect.arrayContaining(["https://j.example.com/?p=42", "https://j.example.com/wp-admin/post.php?post=42&action=edit"]));
+  });
+
+  it("publish settings: a published article names the site IT went to, not the one an article would go to now", async () => {
+    const there = "b".repeat(24);
+    h.wpOptions.mockImplementation(async (id?: string) => (id === there ? { ...site, connectionId: there, siteName: "Old Journal" } : site));
+    h.getItem.mockResolvedValue({ item: { connectionId: there, publishedAt: "2026-12-26T10:00:00.000Z" } });
+    await openArticle({ state: "published", scheduledItemId: "item-wp" });
+    expect(document.body.textContent).toContain("Published on Old Journal");
+  });
+
+  it("publish settings: what was missed is counted in words, as drawn", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    for (const [n, words] of [[2, "two things were"], [3, "three things were"], [9, "nine things were"]] as const) {
+      h.getItem.mockResolvedValue({ item: { connectionId: "a".repeat(24), notTaken: Array.from({ length: n }, () => ({ part: "tags", reason: "x" })) } });
+      await openArticle({ state: "published", scheduledItemId: "item-wp" });
+      expect(document.body.textContent).toContain(`Published, but ${words} not set`);
+      await act(async () => root.unmount());
+      root = createRoot(host);
+    }
+  });
+
+  it("publish settings: a published article whose entry cannot be read says so, with a retry", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.getItem.mockRejectedValue(new Error("down"));
+    await openArticle({ state: "published", scheduledItemId: "item-wp" });
+    expect(document.body.textContent).toContain("Could not read what was published.");
+    expect(button(/^Try again$/)).toBeTruthy();
+  });
+
+  it("publish settings: a saved or default category and a saved author beyond a cut list still show by name", async () => {
+    const connectionId = "a".repeat(24);
+    h.wpOptions.mockResolvedValue({ ...site, categoriesCut: true, authorsCut: true, defaultCategory: "Zinc" });
+    await openArticle(richArticle({ publish: { connectionId, authorId: 900, authorName: "Zara" } }));
+    expect(select("Category")!.selectedOptions[0]!.textContent).toBe("Zinc");
+    expect(select("Author")!.selectedOptions[0]!.textContent).toBe("Zara");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await openArticle(richArticle({ publish: { connectionId, categoryId: 901, category: "Wool" } }));
+    expect(select("Category")!.selectedOptions[0]!.textContent).toBe("Wool");
+  });
+
+  const lastConfirm = (label: string) => all("button").filter((b) => b.textContent === label).pop() as HTMLButtonElement;
+
+  /** A send that never reached the calendar, whose entry names another site than the one the article goes to now. */
+  const openOldSend = async (entry: Record<string, unknown> | null) => {
+    h.wpOptions.mockImplementation(async (id?: string) => (id === "b".repeat(24) ? { ...site, connectionId: id, siteUrl: "https://old.example.com/" } : site));
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    window.sessionStorage.setItem("create-sent:b1", JSON.stringify([["wordpress", { planId: "pl", entry: { channel: "wordpress", itemId: "i-wp", state: "unsent", message: "It did not reach the calendar." } }]]));
+    if (entry) h.getItem.mockResolvedValue({ item: { connectionId: "b".repeat(24), attemptsCount: 0, ...entry } });
+    else h.getItem.mockRejectedValue(new Error("down"));
+    h.get.mockResolvedValue(batch([article()]));
+    await mount("b1");
+    await click(button(/Try WordPress again/));
+    await click(lastConfirm("Publish now"));
+    expect(h.sendNow).not.toHaveBeenCalled();
+    expect(h.commitNow).not.toHaveBeenCalled();
+  };
+
+  it.each([
+    ["published there", { status: "published" }, "This article was already published on old.example.com. Nothing new was posted on WordPress."],
+    ["going out", { status: "in_flight" }, "This article may still be going out to old.example.com. Check it in Calendar before you publish it again."],
+    ["queued after a try", { status: "queued", attemptsCount: 1 }, "This article may still be going out to old.example.com. Check it in Calendar before you publish it again."],
+    ["not sent yet", { status: "queued" }, "This article is still scheduled for old.example.com. Cancel it in Calendar to publish it on j.example.com. Nothing was posted on WordPress."],
+    ["unreadable", null, "We couldn\u2019t check whether this article already went out. Check it in Calendar, then try again."],
+  ])("publish settings: an open send that is %s says so and sends nothing", async (_, entry, words) => {
+    await openOldSend(entry);
+    expect(document.body.textContent).toContain(words);
+    if (entry?.status === "published") expect(h.record).toHaveBeenCalledWith("b1", "wordpress", expect.objectContaining({ state: "published" }));
+    else expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("publish settings: after a lost reply and a changed site, the whole press is held once and each channel says why", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.commitNow.mockRejectedValue(new Error("network"));
+    await openArticle(richArticle());
+    await click(button(/^Publish now$/));
+    await click(lastConfirm("Publish now"));
+    h.wpOptions.mockImplementation(async (id?: string) => (id ? site : { ...site, connectionId: "b".repeat(24), siteUrl: "https://new.example.com/" }));
+    await act(async () => void (await qcCurrent.invalidateQueries({ queryKey: ["wp-publish-options"] })));
+    await settle();
+    await click(button(/^Publish now$/));
+    await click(lastConfirm("Publish now"));
+    expect(h.commitNow).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("This article may still be going out to j.example.com. Check it in Calendar before you publish it again.");
+    expect(document.body.textContent).toContain("We could not confirm whether it was made. Check it in Calendar before you publish it again.");
+  });
+
+  const rich = "<h2>Steep</h2><ul><li>Warm the pot</li></ul><p>See <a href=\"https://j.example.com/tea\">our teas</a>.</p>";
+  const richArticle = (over: Record<string, unknown> = {}) => ({ blog: { title: "Tea, properly", html: rich, ...over } });
+  const sentNow = (n = 0) => h.commitNow.mock.calls[n]![0];
+
+  /** commitNow as the real one does it: the key and body are claimed from the keeper, and the reply is lost. */
+  const lostReplies = () => {
+    const sent: Array<{ key: string; body: { channels: Array<Record<string, unknown>> } }> = [];
+    h.commitNow.mockImplementation(async (a: { fingerprint: string; keeper: { claim: (f: string, make: () => unknown) => never }; channels: unknown }) => {
+      sent.push(a.keeper.claim(a.fingerprint, () => ({ channels: a.channels })));
+      throw new Error("network");
+    });
+    return sent;
+  };
+  const publishArticle = () => viaConfirm(/^Publish$/, "Publish now");
+  const reread = async () => {
+    await act(async () => void (await qcCurrent.invalidateQueries({ queryKey: ["wp-publish-options"] })));
+    await settle();
+  };
+  const notSure = "We could not confirm whether it was made. Check it in Calendar before you publish it again.";
+  const promises = () => expect(document.body.textContent).not.toContain("will not make a second post");
+
+  it("lost reply A: a site read that succeeds in between does not change what is sent again", async () => {
+    const sent = lostReplies();
+    await openArticle(richArticle());
+    await publishArticle();
+    promises();
+    h.wpOptions.mockResolvedValue(site);
+    await reread();
+    await publishArticle();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("lost reply B: the site's default author changing does not change what is sent again, for any channel of the press", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = lostReplies();
+    await openArticle(richArticle());
+    await click(button(/^Publish now$/));
+    await click(lastConfirm("Publish now"));
+    h.wpOptions.mockResolvedValue({ ...site, defaultAuthorId: 7, defaultCategory: "Other" });
+    await reread();
+    await click(button(/^Publish now$/));
+    await click(lastConfirm("Publish now"));
+    expect(sent).toHaveLength(2);
+    expect(sent[0]!.body.channels.length).toBeGreaterThan(1);
+    expect(sent[1]).toEqual(sent[0]);
+    promises();
+  });
+
+  it("lost reply B: a setting the merchant changed holds the article once and sends nothing", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = lostReplies();
+    await openArticle(richArticle());
+    await publishArticle();
+    await choose(select("Category")!, "5");
+    await publishArticle();
+    expect(sent).toHaveLength(1);
+    expect(document.body.textContent).toContain(notSure);
+    promises();
+    await publishArticle();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.key).not.toBe(sent[0]!.key);
+  });
+
+  it("lost reply C: a changed site, then Schedule, schedules nothing", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    lostReplies();
+    await openArticle(richArticle());
+    await publishArticle();
+    h.wpOptions.mockImplementation(async (id?: string) => (id ? site : { ...site, connectionId: "b".repeat(24), siteUrl: "https://new.example.com/" }));
+    await reread();
+    await chooseDate();
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(h.commitPlan).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("This article may still be going out to j.example.com. Check it in Calendar before you publish it again.");
+  });
+
+  it("a lost Schedule is sent again exactly, and promises nothing", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockRejectedValue(new Error("network"));
+    await openArticle(richArticle());
+    await chooseDate();
+    await viaConfirm(/^Publish$/, "Schedule");
+    promises();
+    expect(document.body.textContent).toContain("We could not confirm it was scheduled. Check it in Calendar before you publish it again.");
+    h.wpOptions.mockResolvedValue({ ...site, defaultAuthorId: 7 });
+    await reread();
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(h.commitPlan).toHaveBeenCalledTimes(2);
+    expect(h.commitPlan.mock.calls[1]).toEqual(h.commitPlan.mock.calls[0]);
+  });
+
+  it("a lost Schedule resent after its time has passed is not sent", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockRejectedValue(new Error("network"));
+    await openArticle(richArticle());
+    await chooseDate();
+    await viaConfirm(/^Publish$/, "Schedule");
+    await click(button(/^Publish$/));
+    // the box was opened in time and confirmed late
+    vi.setSystemTime(Date.now() + 60 * 86_400_000);
+    try {
+      await click(all("button").filter((b) => b.textContent === "Schedule").pop());
+      expect(h.commitPlan).toHaveBeenCalledTimes(1);
+      expect(document.body.textContent).toContain("That time has passed. We could not confirm whether it was made. Check it in Calendar before you publish it again.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  const leftBehind = "Only the title and text go with it. The category, author, date and other publish settings are not kept.";
+  it("Needs your OK: says what is left behind only when something was chosen for a WordPress article", async () => {
+    const offline = async (versions: Array<Record<string, unknown>>, name: RegExp) => {
+      h.integrations.mockReturnValue([]);
+      h.get.mockResolvedValue(batch(versions));
+      await mount("b1");
+      await click(tab(name));
+      expect(button(/Send to Needs your OK/)).toBeTruthy();
+      const said = document.body.textContent!.includes(leftBehind);
+      await act(async () => root.unmount());
+      root = createRoot(host);
+      return said;
+    };
+    expect(await offline([article(richArticle({ publish: { category: "News" } }))], /WordPress/)).toBe(true);
+    expect(await offline([article(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }))], /WordPress/)).toBe(true);
+    expect(await offline([article({ ...richArticle(), mediaUrls: ["https://cdn.example.com/a.jpg"] })], /WordPress/)).toBe(true);
+    expect(await offline([article(richArticle())], /WordPress/)).toBe(false);
+    expect(await offline([version("shopify", { mediaUrls: ["https://cdn.example.com/a.jpg"], blog: { title: "Tea", html: rich } })], /Shopify/)).toBe(false);
+  });
+
+  /** The page closed or reloaded, and the draft opened again. */
+  const reopen = async (over: Record<string, unknown>) => {
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await openArticle(over);
+  };
+  /** commitNow claims its request like the real one; what happens to the reply is the caller's. */
+  const commits = (reply: () => Promise<unknown>) => {
+    const sent: Array<{ key: string; body: { channels: Array<Record<string, unknown>> } }> = [];
+    h.commitNow.mockImplementation((a: { fingerprint: string; keeper: { claim: (f: string, make: () => unknown) => never }; channels: unknown }) => {
+      sent.push(a.keeper.claim(a.fingerprint, () => ({ channels: a.channels })));
+      return reply();
+    });
+    return sent;
+  };
+  const never = () => new Promise<never>(() => {});
+  const pageSchedule = async () => {
+    await click(button(/^Schedule( \d+)?$/));
+    await click(lastConfirm("Schedule"));
+  };
+  const pagePublish = async () => {
+    await click(button(/^Publish now$/));
+    await click(lastConfirm("Publish now"));
+  };
+
+  it("reload while Publish is in flight: the same request is sent again", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = commits(never);
+    await openArticle(richArticle());
+    await publishArticle();
+    h.wpOptions.mockResolvedValue({ ...site, defaultAuthorId: 7 });
+    await reopen(richArticle());
+    await publishArticle();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("reload while the posts are going out: the same request is sent again", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = commits(async () => ({ planId: "p", entries: [] }));
+    h.sendAllNow.mockImplementation(never);
+    await openArticle(richArticle());
+    await publishArticle();
+    h.wpOptions.mockResolvedValue({ ...site, defaultAuthorId: 7 });
+    await reopen(richArticle());
+    await publishArticle();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("reload while Schedule is in flight: the same request is sent again", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockImplementation(never);
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    h.wpOptions.mockResolvedValue({ ...site, defaultAuthorId: 7 });
+    await reopen(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(h.commitPlan).toHaveBeenCalledTimes(2);
+    expect(h.commitPlan.mock.calls[1]).toEqual(h.commitPlan.mock.calls[0]);
+  });
+
+  it("a refused request is not kept", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockResolvedValue(site);
+    commits(async () => { throw new ApiError("BAD_REQUEST", "No", 400); });
+    await openArticle(richArticle());
+    await publishArticle();
+    expect(window.sessionStorage.getItem("create-lost:b1")).toBeNull();
+  });
+
+  it("an article left out because the site could not be read keeps its unanswered request", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = commits(async () => { throw new Error("network"); });
+    await openArticle(richArticle());
+    await pagePublish();
+    h.wpOptions.mockRejectedValue(new Error("down"));
+    await reread();
+    await pagePublish();
+    h.wpOptions.mockResolvedValue(site);
+    await reread();
+    await publishArticle();
+    expect(sent).toHaveLength(1);
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  it("page Schedule that leaves the undated article out keeps its unanswered request", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = commits(async () => { throw new Error("network"); });
+    await openArticle(richArticle());
+    await pagePublish();
+    await pageSchedule();
+    await publishArticle();
+    expect(sent).toHaveLength(1);
+    expect(h.commitPlan).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  const plan = (over: Record<string, unknown> = {}) => ({ source: { sourceType: "social_post", sourceRef: "b1" }, status: "active", channels: [{ channel: "wordpress" }], ...over });
+  const calendarHas = (...plans: unknown[]) => h.listPlans.mockResolvedValue({ plans, nextCursor: null });
+  const published = async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
+    const sent = commits(async () => ({ planId: "p", entries: [] }));
+    await openArticle(richArticle());
+    await publishArticle();
+    return sent;
+  };
+
+  it("no record here but the calendar has this draft's post: held once, then it goes", async () => {
+    calendarHas(plan());
+    const sent = await published();
+    expect(sent).toHaveLength(0);
+    expect(document.body.textContent).toContain(notSure);
+    await publishArticle();
+    expect(sent).toHaveLength(1);
+    const q = h.listPlans.mock.calls[0]![0];
+    expect(q.limit).toBe(200);
+    expect(Math.round((q.to.getTime() - q.from.getTime()) / 86_400_000)).toBe(456);
+  });
+
+  it("a cancelled or failed post, or another draft's, does not hold", async () => {
+    calendarHas(plan({ status: "cancelled" }), plan({ status: "failed_all" }), plan({ source: { sourceRef: "other" } }), plan({ channels: [{ channel: "x" }] }));
+    expect(await published()).toHaveLength(1);
+    expect(h.listPlans).toHaveBeenCalledTimes(1);
+  });
+
+  it("the look follows the cursor", async () => {
+    h.listPlans.mockResolvedValueOnce({ plans: [], nextCursor: "c1" }).mockResolvedValue({ plans: [plan({ status: "completed" })], nextCursor: null });
+    expect(await published()).toHaveLength(0);
+    expect(h.listPlans.mock.calls[1]![0].cursor).toBe("c1");
+  });
+
+  it("a calendar that cannot be read is said, and the next press goes", async () => {
+    h.listPlans.mockRejectedValue(new Error("down"));
+    const sent = await published();
+    expect(sent).toHaveLength(0);
+    expect(document.body.textContent).toContain("We couldn\u2019t check whether this article already went out. Check it in Calendar, then try again.");
+    await publishArticle();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("Schedule asks the calendar too", async () => {
+    calendarHas(plan());
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockResolvedValue({ planId: "p", scheduledItemIds: ["i"], requestId: "r", resolvedTimes: [] });
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(h.commitPlan).not.toHaveBeenCalled();
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(h.commitPlan).toHaveBeenCalledTimes(1);
+  });
+
+  it("a press with no WordPress article never asks the calendar", async () => {
+    h.commitNow.mockResolvedValue({ planId: "pl", scheduledItemIds: ["i-x"] });
+    h.sendAllNow.mockResolvedValue({ planId: "pl", entries: [] });
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    await pagePublish();
+    expect(h.commitNow).toHaveBeenCalledTimes(1);
+    expect(h.listPlans).not.toHaveBeenCalled();
+  });
+
+  it("a site that changed while another tab was open is not sent unseen", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
+    const sent = commits(async () => ({ planId: "p", entries: [] }));
+    await openArticle(richArticle());
+    await click(tab(/Facebook/));
+    h.wpOptions.mockResolvedValue({ ...site, connectionId: "b".repeat(24), siteUrl: "https://new.example.com/", defaultCategory: "Other" });
+    await reread();
+    await pagePublish();
+    expect(sent[0]!.body.channels.map((c) => c.channel)).toEqual(["facebook"]);
+    expect(document.body.textContent).toContain("Your site\u2019s settings changed. Check them, then press again.");
+    await click(tab(/WordPress/));
+    await publishArticle();
+    expect(sent[1]!.body.channels[0]).toMatchObject({ channel: "wordpress", connectionId: "b".repeat(24) });
+  });
+
+  it("a sign-in refusal of the repeat does not say nothing was published", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockResolvedValue(site);
+    let n = 0;
+    commits(async () => { throw n++ === 0 ? new Error("network") : new ApiError("UNAUTHORIZED", "Sign in again", 401); });
+    await openArticle(richArticle());
+    await publishArticle();
+    expect(document.body.textContent).not.toContain("Nothing was published");
+    await publishArticle();
+    expect(document.body.textContent).toContain(`Sign in again. ${notSure}`);
+    expect(document.body.textContent).not.toContain("Nothing was published");
+  });
+
+  it("an article left out of the request has nothing held for it", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    h.get.mockResolvedValue(batch([article({ blog: { title: "", html: rich } })]));
+    commits(async () => { throw new Error("network"); });
+    const box: { s: Session | null } = { s: null };
+    function Probe() {
+      const s = useCreateSession({ seedText: "", batchParam: "b1", onBatch, channel: null });
+      useEffect(() => { box.s = s; });
+      return null;
+    }
+    qcCurrent = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    await act(async () => root.render(<QueryClientProvider client={qcCurrent}><Probe /></QueryClientProvider>));
+    await settle();
+    await act(async () => void (await box.s!.publish(["facebook", "wordpress"])));
+    expect(h.commitNow.mock.calls[0]![0].channels.map((c: { channel: string }) => c.channel)).toEqual(["facebook"]);
+    expect(window.sessionStorage.getItem("create-lost:b1")).toBeNull();
+  });
+
+  /** A Schedule whose reply was lost, pressed again: the api answers with the first post. */
+  const scheduleTwice = async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const made = (id: string) => ({ planId: "p", scheduledItemIds: [id], requestId: "r", resolvedTimes: [] });
+    h.commitPlan.mockRejectedValueOnce(new Error("network")).mockResolvedValueOnce(made("item-old")).mockResolvedValue(made("item-new"));
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    await viaConfirm(/^Publish$/, "Schedule");
+  };
+  const recordedItems = () => h.record.mock.calls.map((c) => c[2].itemId);
+
+  it.each(["cancelled", "skipped", "failed"])("a repeated Schedule whose post was %s is sent anew, not called scheduled", async (status) => {
+    h.getItem.mockResolvedValue({ item: { status } });
+    await scheduleTwice();
+    expect(h.commitPlan).toHaveBeenCalledTimes(3);
+    const keys = h.commitPlan.mock.calls.map((c) => c[1].idempotencyKey);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(recordedItems()).toEqual(["item-new"]);
+  });
+
+  it("a repeated Schedule whose post cannot be read is not called scheduled", async () => {
+    h.getItem.mockRejectedValue(new Error("down"));
+    await scheduleTwice();
+    expect(h.commitPlan).toHaveBeenCalledTimes(2);
+    expect(recordedItems()).toEqual([]);
+    expect(document.body.textContent).toContain("We could not confirm it was scheduled. Check it in Calendar before you publish it again.");
+    expect(window.sessionStorage.getItem("create-lost:b1")).not.toBeNull();
+  });
+
+  it("a hold nobody saw is not used up: leaving the draft before the calendar answers warns again", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = commits(never);
+    const found = { plans: [plan()], nextCursor: null };
+    let answer!: (v: unknown) => void;
+    h.listPlans.mockImplementationOnce(() => new Promise((r) => { answer = r; })).mockResolvedValue(found);
+    await openArticle(richArticle());
+    h.get.mockImplementation(async (id: string) => ({ ...batch([article(richArticle())]), id }));
+    await publishArticle();
+    await act(async () => render("b2"));
+    await settle();
+    await act(async () => answer(found));
+    await settle();
+    await act(async () => render("b1"));
+    await settle();
+    await click(tab(/WordPress/));
+    await publishArticle();
+    expect(sent).toHaveLength(0);
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  it("a key sent before is a repeat: a sign-in refusal of it keeps the request and claims nothing", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockResolvedValue(site);
+    let n = 0;
+    const sent = commits(async () => { throw n++ === 0 ? new Error("network") : new ApiError("UNAUTHORIZED", "Sign in again", 401); });
+    await openArticle(richArticle());
+    await publishArticle();
+    await choose(select("Category")!, "5");
+    await publishArticle();
+    await choose(select("Category")!, "3");
+    await publishArticle();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.key).toBe(sent[0]!.key);
+    expect(document.body.textContent).not.toContain("Nothing was published");
+    expect(window.sessionStorage.getItem("create-lost:b1")).not.toBeNull();
+  });
+
+  const failedVersion = { state: "failed", scheduledItemId: "item-f", failReason: "The site refused it." };
+  const failedPlan = plan({ _id: "pf", createdAt: "2026-12-20T10:00:00.000Z", status: "completed", channels: [{ channel: "x" }, { channel: "wordpress" }] });
+  const tryAgain = async (...plans: unknown[]) => {
+    h.getItem.mockResolvedValue({ item: { status: "failed", planId: "pf" } });
+    calendarHas(...plans);
+    h.wpOptions.mockResolvedValue(site);
+    h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
+    const sent = commits(async () => ({ planId: "p", entries: [] }));
+    await openArticle({ ...richArticle(), ...failedVersion });
+    await publishArticle();
+    return sent;
+  };
+
+  const older = plan({ _id: "p0", createdAt: "2026-12-19T10:00:00.000Z" });
+  const itemsAre = (status: string) => h.listItems.mockResolvedValue({ items: [{ channel: "x", status: "published" }, { channel: "wordpress", status }] });
+
+  it("trying a version that is known to have failed is not held for its own post, or an older one that failed too", async () => {
+    itemsAre("failed");
+    expect(await tryAgain(older, failedPlan)).toHaveLength(1);
+    expect(document.body.textContent).not.toContain(notSure);
+    expect(h.listItems.mock.calls.map((c) => c[0].planId)).toEqual(["p0"]);
+  });
+
+  it.each(["published", "queued"])("an older post that is %s still holds a failed version once", async (status) => {
+    itemsAre(status);
+    expect(await tryAgain(older, failedPlan)).toHaveLength(0);
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  it("a post made at the same moment as the failed one still holds", async () => {
+    expect(await tryAgain(failedPlan, plan({ _id: "p2", createdAt: "2026-12-20T10:00:00.000Z" }))).toHaveLength(0);
+  });
+
+  it("after a cancelled Schedule the calendar is looked at before the new send", async () => {
+    h.getItem.mockResolvedValue({ item: { status: "cancelled", planId: "p-old" } });
+    calendarHas();
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockRejectedValueOnce(new Error("network")).mockResolvedValue({ planId: "p", scheduledItemIds: ["item-old"], requestId: "r", resolvedTimes: [] });
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    // another tab or device scheduled it meanwhile
+    calendarHas(plan({ _id: "p-other", createdAt: "2026-12-27T10:00:00.000Z" }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(h.commitPlan).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  it("signed out twice, with nothing ever lost, never says Not confirmed", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockResolvedValue(site);
+    commits(async () => { throw new ApiError("UNAUTHORIZED", "Sign in again", 401); });
+    await openArticle(richArticle());
+    await publishArticle();
+    await publishArticle();
+    expect(document.body.textContent).toContain("Nothing was published.");
+    expect(document.body.textContent).not.toContain("Not confirmed");
+    expect(window.sessionStorage.getItem("create-lost:b1")).toBeNull();
+  });
+
+  it("signed out twice on Schedule keeps nothing and claims no doubt", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockRejectedValue(new ApiError("UNAUTHORIZED", "Sign in again", 401));
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(document.body.textContent).not.toContain("could not confirm");
+    expect(window.sessionStorage.getItem("create-lost:b1")).toBeNull();
+  });
+
+  it("an item read that never answers is given up after 15 seconds, and the request is kept", async () => {
+    h.getItem.mockImplementation(never);
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockRejectedValueOnce(new Error("network")).mockResolvedValue({ planId: "p", scheduledItemIds: ["item-old"], requestId: "r", resolvedTimes: [] });
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    await click(button(/^Publish$/));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => {
+        all("button").filter((b) => b.textContent === "Schedule").pop()!.click();
+        await vi.advanceTimersByTimeAsync(16_000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await settle();
+    expect(document.body.textContent).toContain("We could not confirm it was scheduled. Check it in Calendar before you publish it again.");
+    expect(h.record).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem("create-lost:b1")).not.toBeNull();
+  });
+
+  it("a repeated Schedule that finds the post already published says published, not scheduled", async () => {
+    h.getItem.mockResolvedValue({ item: { status: "published" } });
+    await scheduleTwice();
+    expect(h.toastSuccess.mock.calls.map((c) => c[0])).toEqual(["Published to WordPress. They are live and on your calendar."]);
+  });
+
+  it("a version marked failed is still held for a post made after the failed one", async () => {
+    expect(await tryAgain(failedPlan, plan({ _id: "p2", createdAt: "2026-12-21T10:00:00.000Z" }))).toHaveLength(0);
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  it("a lost Schedule, then Publish now, is held", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockRejectedValue(new Error("network"));
+    await openArticle(richArticle());
+    await chooseDate();
+    await viaConfirm(/^Publish$/, "Schedule");
+    const when = [...document.querySelectorAll("select")].find((x) => x.textContent?.includes("Choose a date and time"))!;
+    await choose(when, "now");
+    await publishArticle();
+    expect(h.commitNow).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  it("after a reload in the same tab the lost request is still the one sent again", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = lostReplies();
+    await openArticle(richArticle());
+    await publishArticle();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    h.wpOptions.mockResolvedValue({ ...site, defaultAuthorId: 7 });
+    await openArticle(richArticle());
+    await publishArticle();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("a read in the background takes no button away, and a press during it waits for it", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
+    await openArticle(richArticle());
+    let done!: (v: unknown) => void;
+    h.wpOptions.mockImplementation(() => new Promise((r) => { done = r; }));
+    await act(async () => void qcCurrent.invalidateQueries({ queryKey: ["wp-publish-options"] }));
+    await settle();
+    expect(document.body.textContent).not.toContain("Reading your site");
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(false);
+    await publishArticle();
+    expect(h.commitNow).not.toHaveBeenCalled();
+    await act(async () => done({ ...site, defaultAuthorId: 7 }));
+    await settle();
+    expect(h.commitNow).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Your site\u2019s settings changed. Check them, then press again.");
+  });
+
+  it("publish settings: changing only a setting sends the writer's headings, lists and links", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
+    await openArticle(richArticle());
+    await choose(select("Category")!, "5");
+    await viaConfirm(/^Publish$/, "Publish now");
+    expect(sentNow().channels[0].payload.channelOptions).toMatchObject({ contentHtml: rich, categoryId: 5 });
+  });
+
+  it("publish settings: after a lost reply the second press sends the same body, so no second post", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.commitNow.mockRejectedValue(new Error("network"));
+    await openArticle(richArticle());
+    await choose(select("Category")!, "5");
+    await viaConfirm(/^Publish$/, "Publish now");
+    await viaConfirm(/^Publish$/, "Publish now");
+    expect(h.commitNow).toHaveBeenCalledTimes(2);
+    expect(sentNow(1).fingerprint).toBe(sentNow(0).fingerprint);
+    expect(sentNow(1).channels[0].payload.channelOptions.contentHtml).toBe(rich);
+  });
+
+  it("publish settings: a saved category waits for the site to be read, on the page's Publish now too", async () => {
+    await openArticle(richArticle({ publish: { connectionId: "a".repeat(24), categoryId: 5, category: "News" } }));
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
+    await click(button(/^Publish now$/));
+    // the other channels go; the box says which one stays and why
+    expect((all("button").filter((b) => b.textContent === "Publish now").pop() as HTMLButtonElement).disabled).toBe(false);
+    expect(document.body.textContent).toContain("The article for WordPress is left out. Your site\u2019s settings could not be read.");
+  });
+
+  const twoSites = "This business has more than one WordPress site, so this article can\u2019t be published from here yet.";
+
+  it("publish settings: two sites and none picked for the article holds it, with no useless retry", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockRejectedValue(new ApiError("AMBIGUOUS_CONNECTION", "x", 400));
+    await openArticle();
+    expect(document.body.textContent).toContain(twoSites);
+    expect(button(/^Try again$/)).toBeFalsy();
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
+    expect(h.wpOptions.mock.calls.every((c) => c[0] === undefined)).toBe(true);
+  });
+
+  it("publish settings: two sites and one picked for the article reads and names that site", async () => {
+    const { ApiError } = await import("@/lib/api");
+    const picked = "b".repeat(24);
+    h.wpOptions.mockImplementation(async (id?: string) => {
+      if (id === picked) return { ...site, connectionId: picked, siteName: "Second" };
+      throw new ApiError("AMBIGUOUS_CONNECTION", "x", 400);
+    });
+    await openArticle(richArticle({ publish: { connectionId: picked, categoryId: 5, category: "News" } }));
+    expect(document.body.textContent).toContain("Goes to Second on WordPress");
+    expect(document.body.textContent).not.toContain(twoSites);
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("publish settings: two sites and the picked one gone holds the article as none picked", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockImplementation(async (id?: string) => {
+      throw new ApiError(id ? "CHANNEL_NOT_CONNECTED" : "AMBIGUOUS_CONNECTION", "x", 400);
+    });
+    await openArticle(richArticle({ publish: elsewhere }));
+    expect(document.body.textContent).toContain(twoSites);
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("publish settings: page-level Schedule takes the article only with a date chosen on its tab, and never with an older plugin", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    const count = () => button(/^Schedule( \d+)?$/)!.textContent;
+    const without = count();
+    await choose(select("When")!, "at");
+    expect(count()).not.toBe(without);
+    await click(tab(/original/));
+    await click(tab(/WordPress/));
+    expect(select("When")!.value).toBe("at");
+    await click(button(/^Save for later$/));
+    expect(h.save.mock.calls.at(-1)![1].versions[0].plannedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+    await choose(select("When")!, "now");
+    expect(count()).toBe(without);
+  });
+
+  it("publish settings: the main image can only be a picture", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    expect(h.mainImagePicker).toHaveBeenLastCalledWith(expect.objectContaining({ destination: { kind: "page", use: "photo" }, single: true }));
+  });
+
+  it("publish settings: with an older plugin the article is still scheduled, at a date its tab shows", async () => {
+    h.wpOptions.mockResolvedValue({ state: "old_plugin", connectionId: "a".repeat(24), siteUrl: "https://j.example.com/" });
+    h.commitPlan.mockResolvedValue({ planId: "p", scheduledItemIds: ["item-wp"], requestId: "r", resolvedTimes: [] });
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    expect(host.querySelector<HTMLInputElement>("#time-wordpress")!.value).toBe(`${NEXT_WEEK}T10:30`);
+    await viaConfirm(/Schedule only this/, "Schedule");
+    const body = h.commitPlan.mock.calls[0]![0];
+    expect(body.canonicalScheduledAtUtc).toBe(`${NEXT_WEEK}T05:00:00.000Z`);
+    expect(body.channels[0].payload.channelOptions).toEqual({ title: "Tea, properly", contentHtml: rich });
+    expect(document.body.textContent).not.toContain("Update the Peakhour.ai plugin to use these settings.");
+  });
+
+  it("publish settings: a newer plugin has one date control, in the settings", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle(richArticle());
+    expect(host.querySelector("#time-wordpress")).toBeNull();
+    expect(button(/Schedule only this/)).toBeUndefined();
+  });
+
+  it("publish settings: after another window saved, the title typed here stays and the other window's settings are kept", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle(richArticle({ publish: { slug: "first" } }));
+    h.get.mockResolvedValue(batch([article(richArticle({ publish: { slug: "theirs" } }))]));
+    h.save.mockRejectedValueOnce(new ApiError("CHANGED", "changed", 409));
+    const titleBox = host.querySelector<HTMLInputElement>("#title-wordpress")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(titleBox, "Typed here");
+      titleBox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button(/^Save for later$/));
+    await click(button(/^Save for later$/));
+    expect(h.save.mock.calls.at(-1)![1].versions[0]).toMatchObject({ title: "Typed here", publish: { slug: "theirs" } });
+  });
+
+  const elsewhere = { connectionId: "b".repeat(24), categoryId: 9, category: "Elsewhere", authorId: 7, authorName: "Meera" };
+  const moved = "This article now goes to Journal";
+
+  it("publish settings: a changed site is said above the fields, and the other site's choice stays stored until a save", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle(richArticle({ publish: elsewhere }));
+    expect(document.body.textContent).toContain(moved);
+    expect(document.body.textContent).toContain("Check the author and category, because your earlier choices were for another site.");
+    await click(button(/^Save for later$/));
+    expect(h.save.mock.calls.at(-1)![1].versions[0].publish).toEqual({ connectionId: "a".repeat(24), category: "News", categoryId: 3, authorId: 1, authorName: "Asha" });
+    expect(document.body.textContent).not.toContain(moved);
+  });
+
+  it("publish settings: the page's Publish now does not get past an unseen changed-site message, and does once the tab was opened", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    h.get.mockResolvedValue(batch([article(richArticle({ publish: elsewhere }))]));
+    await mount("b1");
+    const confirm = () => all("button").filter((b) => b.textContent === "Publish now").pop() as HTMLButtonElement;
+    await click(button(/^Publish now$/));
+    expect(document.body.textContent).toContain(`The article for Journal is left out. ${moved}. Check the author and category`);
+    expect(document.body.textContent).toContain("Publish 1 version now?");
+    await click(button(/^Publish now$/));
+    await click(tab(/WordPress/));
+    await click(button(/^Publish now$/));
+    expect(document.body.textContent).not.toContain("is left out");
+    expect(confirm().disabled).toBe(false);
+  });
+
+  it("publish settings: an edit saved by leaving the article keeps the other site's choice, so going back to that site restores it", async () => {
+    h.wpOptions.mockResolvedValue({ ...site, connectionId: elsewhere.connectionId, categories: [{ id: 9, name: "Elsewhere" }] });
+    await openArticle(richArticle({ publish: elsewhere }));
+    expect(document.body.textContent).not.toContain(moved);
+    await click(button(/^Save for later$/));
+    expect(h.save.mock.calls.at(-1)![1].versions[0].publish).toEqual(elsewhere);
+  });
+
+
+  it("publish settings: with WordPress disconnected, a saved category does not stop the article going to Needs your OK", async () => {
+    h.integrations.mockReturnValue([]);
+    h.get.mockResolvedValue(batch([article(richArticle({ publish: elsewhere }))]));
+    await mount("b1");
+    await click(tab(/WordPress/));
+    expect((button(/^Send to Needs your OK$/) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("publish settings: a read in the background disables nothing, and a failed one does", async () => {
+    const { focusManager } = await import("@tanstack/react-query");
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    const publish = () => button(/^Publish$/) as HTMLButtonElement;
+    expect(publish().disabled).toBe(false);
+    const again = async () => {
+      await act(async () => focusManager.setFocused(false));
+      await act(async () => focusManager.setFocused(true));
+      await settle();
+    };
+    h.wpOptions.mockReturnValue(new Promise(() => {}));
+    await again();
+    expect(publish().disabled).toBe(false); // a press made now waits for the read (below)
+    await act(async () => qcCurrent.cancelQueries({ queryKey: ["wp-publish-options"] }));
+    h.wpOptions.mockRejectedValue(new Error("down"));
+    await again();
+    expect(publish().disabled).toBe(true);
+    expect(document.body.textContent).toContain("could not be read");
+    focusManager.setFocused(undefined);
+  });
+
+  it("publish settings: an article with no title is left out of the page's Publish now, and the rest go", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    h.get.mockResolvedValue(batch([article({ blog: { title: "", html: "<p>x</p>" } })]));
+    h.commitNow.mockResolvedValue({ planId: "pl", scheduledItemIds: ["i-fb"] });
+    h.sendAllNow.mockResolvedValue({ planId: "pl", entries: [] });
+    await mount("b1");
+    await click(button(/^Publish now$/));
+    expect(document.body.textContent).toContain("The article for Journal is left out. Give the article a title.");
+    await click(lastConfirm("Publish now"));
+    expect(h.commitNow.mock.calls[0]![0].channels.map((c: { channel: string }) => c.channel)).toEqual(["facebook"]);
+  });
+
+  it("publish settings: page-level Schedule says why an article with no date stays", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    await click(button(/^Schedule( \d+)?$/));
+    expect(document.body.textContent).toContain("The article for Journal is left out. Choose a date for it in its settings first.");
+  });
+
+  it("publish settings: a changed site is said on an older plugin too, when a category or author had been chosen", async () => {
+    h.wpOptions.mockResolvedValue({ state: "old_plugin", connectionId: "a".repeat(24), siteUrl: "https://j.example.com/" });
+    await openArticle(richArticle({ publish: elsewhere }));
+    expect(document.body.textContent).toContain("This article now goes to j.example.com");
+  });
+
+  it("publish settings: a setting or a date is not 'your words'", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    await choose(select("Publish as")!, "page");
+    await choose(select("When")!, "at");
+    expect(document.body.textContent).not.toContain("You edited this version");
+    typeInto(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="WordPress article body"]')!, "My own words.");
+    await settle();
+    expect(document.body.textContent).toContain("You edited this version");
+  });
+
+  it("publish settings: an unsent send is not repeated to the site it was made for, once the article goes elsewhere", async () => {
+    // the send's own entry names the old site, the draft goes to the new one
+    h.wpOptions.mockImplementation(async (id?: string) => (id === "b".repeat(24) ? { ...site, connectionId: id, siteUrl: "https://old.example.com/" } : site));
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    window.sessionStorage.setItem("create-sent:b1", JSON.stringify([["wordpress", { planId: "pl", entry: { channel: "wordpress", itemId: "i-wp", state: "unsent", message: "It did not reach the calendar." } }]]));
+    h.getItem.mockResolvedValue({ item: { connectionId: "b".repeat(24), status: "queued", attemptsCount: 0 } });
+    h.get.mockResolvedValue(batch([article()]));
+    await mount("b1");
+    await click(button(/Try WordPress again/));
+    await click(lastConfirm("Publish now"));
+    expect(h.sendNow).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("This article is still scheduled for old.example.com. Cancel it in Calendar to publish it on j.example.com. Nothing was posted on WordPress.");
+  });
+
+  it("publish settings: a saved date is shown again", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    expect(select("When")!.value).toBe("at");
+    expect(host.querySelector<HTMLInputElement>("#wp-time")!.value).toBe(`${NEXT_WEEK}T10:30`);
+  });
+
+  it("publish settings: a title typed while a save is in flight is not marked saved", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    let done!: (v: unknown) => void;
+    h.save.mockImplementationOnce(() => new Promise((r) => { done = r; }));
+    await openArticle();
+    await choose(select("Category")!, "5");
+    await click(button(/^Save for later$/));
+    const titleBox = host.querySelector<HTMLInputElement>("#title-wordpress")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(titleBox, "Typed meanwhile");
+      titleBox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => done({ id: "b1", edited: [], updatedAt: T1 }));
+    await click(button(/^Save for later$/));
+    expect(h.save.mock.calls.at(-1)![1].versions[0].title).toBe("Typed meanwhile");
+  });
+
+  it("publish settings: what was published could not be read is said, with a retry", async () => {
+    h.getItem.mockRejectedValue(new Error("down"));
+    await openArticle({ state: "published", scheduledItemId: "item-wp" });
+    expect(document.body.textContent).toContain("Could not read what was published");
+    expect(button(/^Try again$/)).toBeTruthy();
   });
 
   it("saves an edited title with the words", async () => {
@@ -937,7 +1961,8 @@ describe("round 2 review: an article is a tab of the draft", () => {
     await click(tab(/WordPress/));
     expect(document.body.textContent).not.toContain("Needs reconnecting");
     expect(document.body.textContent).not.toContain("not connected");
-    expect(button(/Schedule only this/)).toBeTruthy();
+    // an article publishes from its own settings, not the per-version schedule button
+    expect(button(/^Publish$/)).toBeTruthy();
   });
 
   it("a connected blog site is offered in Repurpose as an article, priced, and never ticked for the merchant", async () => {
@@ -1941,5 +2966,63 @@ describe("★REPLOAD: a held draft that is not read yet holds every action (2026
     expect(h.repurpose).not.toHaveBeenCalled();
     expect(h.save).not.toHaveBeenCalled();
     expect(h.create).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Pin: an article that is not WordPress's (a Shopify blog's) behaves as it did before WordPress had publish settings. These pass on the master before that change too.
+ */
+describe("★an article that is not WordPress's is as it was", () => {
+  const HTML = "<h2>Steep</h2><p>Warm the pot.</p>";
+  const shopify = (over: Record<string, unknown> = {}) => version("shopify", { text: "Steep\n\nWarm the pot.", blog: { title: "Tea", html: HTML }, ...over });
+  const open = async (v = shopify()) => {
+    h.integrations.mockReturnValue([{ provider: "shopify", connected: true }]);
+    h.get.mockResolvedValue(batch([v]));
+    h.commitPlan.mockImplementation(async () => ({ planId: "p", scheduledItemIds: ["item-s"], requestId: "r", resolvedTimes: [] }));
+    await mount("b1");
+    await click(tab(/Shopify/));
+  };
+  const set = (sel: string, value: string) => {
+    const el = host.querySelector<HTMLInputElement>(sel)!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const saved = () => h.save.mock.calls.at(-1)![1].versions.find((v: { platform: string }) => v.platform === "shopify");
+
+  it("saves its words, pictures and title, never settings or a date", async () => {
+    await open();
+    set("#time-shopify", `${NEXT_WEEK}T09:30`);
+    await click(button(/^Save draft$/));
+    expect(saved()).toStrictEqual({ platform: "shopify", text: "Steep\n\nWarm the pot.", mediaUrls: [], title: "Tea" });
+  });
+
+  it("a changed time is not the merchant's words, and the article keeps its markup when scheduled", async () => {
+    await open();
+    set("#time-shopify", `${NEXT_WEEK}T09:30`);
+    await settle();
+    expect(document.body.textContent).not.toContain("You edited this version");
+    await viaConfirm(/Schedule only this/, "Schedule");
+    expect(h.commitPlan.mock.calls[0]![0].channels).toStrictEqual([{ channel: "shopify", payload: { text: HTML, channelOptions: { title: "Tea", contentHtml: HTML } } }]);
+  });
+
+  it("an edited title counts as edited and goes out with the new title", async () => {
+    await open();
+    set("#title-shopify", "Better tea");
+    await settle();
+    expect(document.body.textContent).toContain("You edited this version");
+    await viaConfirm(/Schedule only this/, "Schedule");
+    const [entry] = h.commitPlan.mock.calls[0]![0].channels;
+    expect(entry.payload.channelOptions.title).toBe("Better tea");
+    expect(entry.payload.text).toBe(HTML);
+  });
+
+  it("with a problem it holds the whole press, and nothing is said to be left out", async () => {
+    await open(shopify({ blog: { title: "", html: HTML } }));
+    await click(button(/^Publish now$/));
+    expect((all("button").filter((b) => b.textContent === "Publish now").pop() as HTMLButtonElement).disabled).toBe(true);
+    expect(document.body.textContent).not.toContain("left out");
+    expect(h.wpOptions).not.toHaveBeenCalled();
   });
 });
