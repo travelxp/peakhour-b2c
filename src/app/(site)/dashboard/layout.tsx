@@ -4,7 +4,6 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/providers/auth-provider";
-import { Button } from "@/components/ui/button";
 
 import {
   Sidebar,
@@ -36,6 +35,7 @@ import { mandateStateOf } from "@/lib/growth-v2-nav";
 import { forgetPendingPlan } from "@/lib/growth-v2-pending";
 import { crumbFor, navGroupsFor, STUDIO_FEATURE } from "@/lib/dashboard-nav";
 import { MobileTabBar } from "@/components/dashboard/mobile-tab-bar";
+import { SignInLink } from "@/components/dashboard/signed-out-link";
 import { useGrowthV2RulesForShell } from "@/lib/growth-v2-rules-shell";
 import { useNavIntent } from "@/hooks/use-nav-intent";
 
@@ -180,9 +180,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           <p className="text-sm text-muted-foreground">
             Please sign in to continue.
           </p>
-          <Button asChild>
-            <Link href="/auth">Sign in</Link>
-          </Button>
+          <SignInLink />
         </div>
       </div>
     );
