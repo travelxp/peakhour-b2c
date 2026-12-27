@@ -62,6 +62,10 @@ export interface StudioRefusal {
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
+/** Refusals the api gives BEFORE a press starts anything (no job, no charge): a plan saved only for that press can be put away. Any other failure may have started one. */
+const REFUSED_BEFORE_START = new Set(["CREATIVE_NOT_RELEASED", "CREDITS_EXHAUSTED", "PLAN_INACTIVE", "QUOTE_NOT_HONOURED", "STUDIO_CAP_REACHED", "FORBIDDEN"]);
+export const refusedBeforeStart = (error: unknown): boolean => error instanceof ApiError && !!error.code && REFUSED_BEFORE_START.has(error.code);
+
 /**
  * What a refused or failed call says. Unknown failures say "Something went wrong. You weren't charged." and offer Try again.
  * `what` names the thing for the not-available sentence: "Making previews".

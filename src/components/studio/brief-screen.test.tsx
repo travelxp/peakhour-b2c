@@ -182,14 +182,47 @@ describe("a Content Plan idea fills in the description", () => {
     expect(pressCalls).toEqual([{ id: "c1", kind: "previews", count: 2, receipts: { main: "unsaved-2" } }]);
     expect(patch).not.toHaveBeenCalled();
   });
-  it("a save that fails on the press makes nothing and says so; pressing again tries again", async () => {
+  it("a save that fails on the press makes nothing and says so; Try again beside it presses again", async () => {
     create.mockRejectedValueOnce(new Error("offline"));
     await render({ free: false, planIdea: planIdea() });
     await act(async () => void last.onMake());
     expect(pressCalls).toEqual([]);
     expect(last.saveFailed).toBe(true);
-    await act(async () => void last.onMake());
+    await act(async () => void last.onRetrySave());
     expect(pressCalls).toHaveLength(1);
+    expect(last.saveFailed).toBe(false);
+  });
+  it("★a press that got no answer keeps its plan, and Try again sends the price that was shown", async () => {
+    pressError = new Error("offline");
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    expect(last.quote).toMatchObject({ state: "quote", peaks: 240 });
+    await act(async () => void last.onRetry());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(discard).not.toHaveBeenCalled();
+    expect(pressCalls.map((c) => (c as Props).receipts)).toEqual([{ main: "unsaved-4" }, { main: "unsaved-4" }]);
+  });
+  it("★a press refused before it started puts its plan away and saves nothing more", async () => {
+    pressError = new ApiError("CREDITS_EXHAUSTED", "Not enough Peaks", 402);
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    await settle();
+    expect(discard).toHaveBeenCalledWith("c1");
+    expect(last.refusal.code).toBe("CREDITS_EXHAUSTED");
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+  it("★never presses with no price on screen", async () => {
+    await render();
+    await type("A wooden table");
+    await settle();
+    await act(async () => void last.onRetry());
+    expect(pressCalls).toEqual([]);
+  });
+  it("the idea's text changing in Content Plan is not the merchant's edit", async () => {
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => root.render(<BriefScreen planIdea={planIdea({ summary: "New words" }) as never} />));
+    await settle();
+    expect(create).not.toHaveBeenCalled();
   });
   it("an idea not saved yet shows the business's own 'No AI people' setting", async () => {
     noAiDefault = true;
@@ -203,6 +236,8 @@ describe("a Content Plan idea fills in the description", () => {
     expect(last.wholePictureSoon).toBe(true);
     expect(last.quote.state).not.toBe("quote");
     expect(create).not.toHaveBeenCalled();
+    await act(async () => void last.onSave());
+    expect(last).toMatchObject({ wholePictureSoon: true, planSaved: true });
   });
   it("an idea with no summary starts with its title; a long one is cut to what the api takes", async () => {
     await render({ free: false, planIdea: planIdea({ summary: " " }) });
