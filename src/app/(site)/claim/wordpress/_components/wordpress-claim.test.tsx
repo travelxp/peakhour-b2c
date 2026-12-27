@@ -30,6 +30,8 @@ const refusal = (code: string, message: string, details?: unknown, status = 409)
   Object.assign(new Error(message), { code, details, status });
 
 let orgs = [ORG_A];
+// What an api that lists businesses adds to the candidates answer.
+let listed: { businesses?: unknown[]; store?: string } = {};
 let claim: (body: Record<string, unknown>) => Promise<unknown>;
 let bodies: Record<string, unknown>[] = [];
 let host: HTMLDivElement;
@@ -38,6 +40,7 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   orgs = [ORG_A];
+  listed = {};
   signedIn = true;
   bodies = [];
   request.mockReset();
@@ -45,7 +48,7 @@ beforeEach(() => {
   switchBusiness.mockClear();
   request.mockImplementation(async (path: string, opts: { body: string }) => {
     if (path === "/v1/integrations/wordpress/claim/candidates") {
-      return { site: { host: "silk.shop", siteUrl: "https://silk.shop", adminEmail: null }, signedInEmail: null, orgs };
+      return { site: { host: "silk.shop", siteUrl: "https://silk.shop", adminEmail: null }, signedInEmail: null, orgs, ...listed };
     }
     const body = JSON.parse(opts.body) as Record<string, unknown>;
     bodies.push(body);
@@ -75,6 +78,8 @@ const unsure = () => refusal("INTEGRATION_NEEDS_CONFIRMATION", "This wordpress l
 describe("the WordPress claim page", () => {
   it("a person with no account is handed the site's own: no account is sent, and they land in it", async () => {
     orgs = [];
+    // Today's api lists businesses for everybody: none here, and the business chooser must not take over.
+    listed = { businesses: [], store: "none" };
     claim = async () => ({ claimed: true, orgId: ORG_A.orgId, businessId: "d".repeat(24) });
     await open();
     expect(text()).toContain("Create your Peakhour account from silk.shop.");

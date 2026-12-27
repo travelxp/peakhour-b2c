@@ -240,11 +240,12 @@ describe("Which business is this site for?", () => {
   });
 
   // A person with no account yet has nothing to choose between: that state is not this screen's.
-  it("with no account at all, the page stays as before", async () => {
+  // Not the chooser: a person with no account is offered the site's own (owner, 2026-12-26), which has its own spec.
+  it("with no account at all, there is no business to choose", async () => {
     given([], [], null);
     await open();
     expect(host.querySelector("h1")!.textContent).toBe("Connect your WordPress site");
-    expect(text()).toContain("No account found.");
+    expect(text()).toContain("Create my account with this site");
   });
 
   it("the only business is picked even when the api suggests none", async () => {
