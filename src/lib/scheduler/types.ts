@@ -190,6 +190,8 @@ export interface ScheduledItemDto {
   firstCommentStatus?: "posted" | "failed" | "skipped";
   firstCommentReason?: string;
   publishedAt?: string;
+  /** What the destination did not take from a post it did publish; absent when it took everything. */
+  notTaken?: Array<{ part: string; reason: string; wanted?: string; used?: string }>;
   terminatedAt?: string;
   cancellationReason?: string;
   nextAttemptAt?: string;

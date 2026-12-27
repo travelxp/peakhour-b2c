@@ -33,6 +33,7 @@ export type ChannelKey =
   | "x"
   | "tiktok"
   | "beehiiv"
+  | "wordpress"
   | "email"
   | "google_business";
 
@@ -63,6 +64,7 @@ export const CHANNEL_CATALOGUE: readonly ChannelEntry[] = [
   { key: "x", name: "X", logo: { kind: "component", Icon: TwitterIcon, brand: "x" } },
   { key: "tiktok", name: "TikTok", logo: { kind: "file", src: LOCAL_BRAND_LOGOS.tiktok ?? "/brands/tiktok.svg", invertOnDark: true } },
   { key: "beehiiv", name: "beehiiv", logo: { kind: "component", Icon: BeehiivIcon, brand: "beehiiv" } },
+  { key: "wordpress", name: "WordPress", logo: { kind: "file", src: "/brands/wordpress.svg" } },
   { key: "email", name: "Email", logo: { kind: "glyph", Icon: Mail } },
   { key: "google_business", name: "Google Business Profile", logo: { kind: "component", Icon: GoogleIcon, brand: "googleBusinessProfile" } },
 ];
