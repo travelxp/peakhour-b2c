@@ -274,6 +274,18 @@ describe("AuthProvider", () => {
       expect(switchMock).toHaveBeenCalledTimes(1);
     });
   });
+  it("logout goes to the path it is given, and to /auth for none or a click event", async () => {
+    getMeMock.mockResolvedValue(meOf(BIZ));
+    vi.mocked(logoutApi).mockResolvedValue(undefined as never);
+    await mount();
+    await flush();
+    for (const [given, went] of [["/auth?next=%2Fclaim", "/auth?next=%2Fclaim"], [undefined, "/auth"], [{ type: "click" }, "/auth"]] as const) {
+      push.mockReset();
+      await act(async () => seen.logout(given as never));
+      expect(push.mock.calls).toEqual([[went]]);
+    }
+  });
+
   describe("unsaved plan edits do not outlive the person or the workspace (FUP)", () => {
     it("the epoch is bumped before the switch goes out, a stash written by a page's late cleanup is cleared after the refresh, and a failed switch gives the epoch back", async () => {
       getMeMock.mockResolvedValue(meOf(BIZ));

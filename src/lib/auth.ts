@@ -175,6 +175,7 @@ export async function sendMagicLink(
     /** Shopify claim context — admits a merchant's email through the pre-launch
      *  gate when the token is valid (server re-checks it). */
     shopifyClaim?: { store: string; token: string };
+    wordpressClaim?: { site: string; token: string };
   },
 ): Promise<{ outcome?: MagicLinkOutcome; message: string }> {
   return api.post<{ outcome?: MagicLinkOutcome; message: string }>(
@@ -183,6 +184,7 @@ export async function sendMagicLink(
       email,
       ...(opts?.returnTo ? { returnTo: opts.returnTo } : {}),
       ...(opts?.shopifyClaim ? { shopifyClaim: opts.shopifyClaim } : {}),
+      ...(opts?.wordpressClaim ? { wordpressClaim: opts.wordpressClaim } : {}),
     },
   );
 }

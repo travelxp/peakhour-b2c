@@ -11,20 +11,20 @@ import {
   claimWordpressSite,
   type ClaimCandidates,
 } from "@/lib/api/wordpress-claim";
-import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, anchorOf, canConnect, confirmQuestion, errCopy, retryCanFix, type ClaimCopy } from "./claim-copy";
+import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, STORE_FIRST, SEPARATE_TRIAL_NOTE, STORE_FIRST_WORDS, TRY_AGAIN, anchorOf, canConnect, confirmQuestion, errCopy, retryCanFix, type ClaimCopy } from "./claim-copy";
 import { ClaimBody } from "./claim-body";
 import { BusinessChooser } from "./business-chooser";
 
 /** Result of the post-auth flow (fetch candidates → choose → claim). The
  *  pre-auth phases (loading auth / missing link / need sign-in) are DERIVED at
  *  render time from props, so the effect never sets state synchronously. */
-type FetchState = "loading" | "choose" | "claiming" | "done" | "error";
+type FetchState = "loading" | "choose" | "claiming" | "storeFirst" | "done" | "error";
 
 export function WordpressClaim() {
   const params = useSearchParams();
   const site = params.get("site") ?? "";
   const token = params.get("t") ?? "";
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, switchOrg, switchBusiness, logout } = useAuth();
 
   const [fetchState, setFetchState] = useState<FetchState>("loading");
   const [data, setData] = useState<ClaimCandidates | null>(null);
@@ -125,9 +125,43 @@ export function WordpressClaim() {
     }
   }
 
+  // A person with no account: the site's own becomes their first, as the
+  // Shopify page does with a store's (owner, 2026-12-26).
+  async function handleAdopt(separate = false) {
+    setFetchState("claiming");
+    try {
+      // `separate`: they read that a Shopify store may be theirs and want an account of its own all the same.
+      const res = await claimWordpressSite(site, token, undefined, separate);
+      // Best-effort: the claim has committed, so a failed switch is not an error.
+      try {
+        await switchOrg(res.orgId);
+        if (res.businessId) await switchBusiness(res.businessId);
+      } catch {
+        /* the switchers pick it up */
+      }
+      setClaimedName("your account");
+      setFetchState("done");
+    } catch (e: unknown) {
+      if ((e as { code?: string })?.code === STORE_FIRST) {
+        setFetchState("storeFirst");
+        return;
+      }
+      setErrCode((e as { code?: string })?.code ?? "");
+      setErrMsg((e as { message?: string })?.message ?? "The site didn't connect.");
+      setErrStatus((e as { status?: number })?.status);
+      setFetchState("error");
+    }
+  }
+
+  // Signed out first, or the sign-in page would send them straight back as the same person.
+  async function handleOtherEmail() {
+    // ★Sign-out goes there itself, in one step: a second push would leave a bare /auth between, and Back would lose this claim link.
+    await logout(signInHref);
+  }
+
   // Sign-in returns straight to this claim link (owner yes 2026-12-26), as the
-  // Shopify page does. ★RETURNING ONLY: the sign-up gate is unchanged. auth-flow
-  // admits a new email for a Shopify claim link and for no other.
+  // Shopify page does. auth-flow passes this link to the sign-in request, and the api
+  // admits a new email for it once the site has proven it runs the plugin.
   const signInHref = `/auth?next=${encodeURIComponent(
     `/claim/wordpress?site=${encodeURIComponent(site)}&t=${encodeURIComponent(token)}`,
   )}`;
@@ -198,9 +232,11 @@ export function WordpressClaim() {
 
           {ready && fetchState === "choose" && data && (
             <div className="space-y-4">
-              <p className="text-sm text-muted-foreground">
-                Pick the Peakhour account for this site.
-              </p>
+              {data.orgs.length > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  Pick the Peakhour account for this site.
+                </p>
+              )}
               <div className={flowFacts}>
                 <div>
                   Signed in as{" "}
@@ -215,9 +251,13 @@ export function WordpressClaim() {
               </div>
 
               {data.orgs.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No account found. Create one in Peakhour, then open this link again.
-                </p>
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    Create your Peakhour account from{" "}
+                    <span className="font-medium text-foreground">{data.site.host}</span>.
+                  </p>
+                  <FlowButton onClick={() => void handleAdopt()}>Create my account with this site</FlowButton>
+                </div>
               ) : data.orgs.length === 1 ? (
                 <p className="text-sm">
                   Connect to <span className="font-medium">{data.orgs[0]!.name}</span>.
@@ -266,11 +306,8 @@ export function WordpressClaim() {
                     </FlowButton>
                   </div>
                 </FlowNotice>
-              ) : (
-                <FlowButton
-                  onClick={() => void handleClaim()}
-                  disabled={!selectedOrg || data.orgs.length === 0 || !!refusals[selectedOrg]}
-                >
+              ) : data.orgs.length === 0 ? null : (
+                <FlowButton onClick={() => void handleClaim()} disabled={!selectedOrg || !!refusals[selectedOrg]}>
                   Connect this site
                 </FlowButton>
               )}
@@ -287,6 +324,19 @@ export function WordpressClaim() {
             <div role="status" className="flex items-center gap-2.5 text-sm text-muted-foreground">
               <FlowSpinner />
               Connecting…
+            </div>
+          )}
+
+          {ready && fetchState === "storeFirst" && (
+            <div className="space-y-3">
+              <FlowNotice tone="warn" role="alert">
+                <p>{STORE_FIRST_WORDS}</p>
+              </FlowNotice>
+              <FlowButton onClick={() => void handleOtherEmail()}>Sign in with another email</FlowButton>
+              <FlowButton variant="ghost" onClick={() => void handleAdopt(true)}>
+                Create a separate account
+              </FlowButton>
+              <p className="text-sm text-muted-foreground">{SEPARATE_TRIAL_NOTE}</p>
             </div>
           )}
 
@@ -320,8 +370,8 @@ export function WordpressClaim() {
                   <p className="font-bold">{ec.title}</p>
                   <ClaimBody copy={ec} />
                 </FlowNotice>
-                {/* The choices could not be read: nothing was sent, so reading again is safe. */}
-                {!data && retryCanFix(errCode, errStatus) && <FlowButton onClick={reread}>Try again</FlowButton>}
+                {/* The choices could not be read (nothing was sent), or the refusal passes: read again and press again. */}
+                {((!data && retryCanFix(errCode, errStatus)) || TRY_AGAIN.includes(errCode)) && <FlowButton onClick={reread}>Try again</FlowButton>}
                 <FlowButton asChild variant="ghost">
                   <Link href="/dashboard">Go to dashboard</Link>
                 </FlowButton>
