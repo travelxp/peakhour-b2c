@@ -144,7 +144,7 @@ describe("platform versions (S12)", () => {
 describe("post or schedule (S13)", () => {
   const base = {
     status: "ready" as const,
-    versions: [{ id: "v1", channel: "instagram", label: "Feed post", width: 1080, height: 1350 }],
+    versions: [{ id: "v1", format: "feed" as const, channel: "instagram", label: "Feed post", width: 1080, height: 1350 }],
     media: [{ versionId: "v1", url: "https://m/1.png" }],
     channels: ["instagram"],
     captions: { instagram: "Flat 20% off" },
@@ -161,6 +161,31 @@ describe("post or schedule (S13)", () => {
     onSaveForLater: noop,
     disclosure: "Made with AI. Some channels ask you to say so.",
   };
+
+  const create = { href: "/dashboard/content/create?photo=x", size: "Instagram Feed post" };
+  const at = (html: string, text: string) => html.indexOf(text);
+  it("★Make's 'A new post' puts Write it in Create first, once, saying which picture goes", () => {
+    const html = renderToStaticMarkup(<PostStepView {...base} create={create} chosenUse="post" />);
+    expect(html).toContain("You made this for a new post.");
+    expect(html).toContain("Create opens with the Instagram Feed post picture attached.");
+    expect(html.split("Write it in Create")).toHaveLength(2);
+    expect(at(html, "Write it in Create")).toBeLessThan(at(html, "Caption for Instagram"));
+    expect(at(html, "Use in an ad")).toBeGreaterThan(at(html, "Caption for Instagram"));
+  });
+  it("★Make's 'An ad' puts Use in an ad first, once, with its answer beside it", () => {
+    const html = renderToStaticMarkup(<PostStepView {...base} create={create} chosenUse="ad" adNote={{ text: "Added to Growth.", growthHref: "/g" }} />);
+    expect(html.split(">Use in an ad<")).toHaveLength(2);
+    expect(html.split("Added to Growth.")).toHaveLength(2);
+    expect(at(html, "Added to Growth.")).toBeLessThan(at(html, "Caption for Instagram"));
+  });
+  it("no use chosen: both stay under the caption; no size to send: no Create button, and no empty 'new post' card", () => {
+    const html = renderToStaticMarkup(<PostStepView {...base} create={create} />);
+    expect(html).not.toContain("You made this for");
+    expect(at(html, "Write it in Create")).toBeGreaterThan(at(html, "Caption for Instagram"));
+    const none = renderToStaticMarkup(<PostStepView {...base} chosenUse="post" />);
+    expect(none).not.toContain("Write it in Create");
+    expect(none).not.toContain("You made this for");
+  });
 
   it("Post it, the caption with its counter, the disclosure, and the ad-budget line", () => {
     const html = renderToStaticMarkup(<PostStepView {...base} />);
