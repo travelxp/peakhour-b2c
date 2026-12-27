@@ -8,11 +8,11 @@ import { compile } from "tailwindcss";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const GID = "gid://shopify/TaxonomyCategory/fr-24-1-4";
-const h = vi.hoisted(() => ({ quote: vi.fn(), draft: vi.fn(), apply: vi.fn(), items: [] as Array<Record<string, unknown>>, gaps: [] as string[], needs: [] as Array<{ id: string; label: string; hint: string }>, priced: true, status: undefined as string | undefined }));
+const h = vi.hoisted(() => ({ quote: vi.fn(), draft: vi.fn(), apply: vi.fn(), items: [] as Array<Record<string, unknown>>, gaps: [] as string[], needs: [] as Array<{ id: string; label: string; hint: string }>, priced: true, status: undefined as string | undefined, partFailed: undefined as boolean | undefined }));
 const idle = { mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false, data: undefined };
 vi.mock("@/hooks/use-commerce-console", () => ({
   useListingQuote: () => ({ ...idle, mutate: h.quote, data: h.priced ? { peaks: 10 } : undefined }),
-  useListingDraft: () => ({ ...idle, mutate: (v: unknown, o: { onSuccess: (d: unknown) => void }) => { h.draft(v); o.onSuccess([{ items: h.items, gaps: h.gaps, needs: h.needs, status: h.status }]); } }),
+  useListingDraft: () => ({ ...idle, mutate: (v: unknown, o: { onSuccess: (d: unknown) => void }) => { h.draft(v); o.onSuccess([{ items: h.items, gaps: h.gaps, needs: h.needs, status: h.status, partFailed: h.partFailed }]); } }),
   useListingApply: () => ({ ...idle, mutate: h.apply }),
   useListingUndo: () => idle,
 }));
@@ -26,6 +26,7 @@ beforeEach(() => {
   for (const f of [h.quote, h.draft, h.apply]) f.mockClear();
   h.priced = true;
   h.status = undefined;
+  h.partFailed = undefined;
   h.gaps = [];
   h.needs = [];
   Element.prototype.scrollIntoView = vi.fn();
@@ -147,6 +148,25 @@ describe("a draft that could not run is not a dead end (owner retest 2026-12-24:
     expect(h.draft.mock.calls[1]![0]).toEqual(first);
     expect(container.querySelector("textarea")!.value).toBe("A solid oak console table.");
     expect(retry()).toBeUndefined();
+  });
+  it("part of it failed: what was edited stays, and the missing part is tried again", () => {
+    h.items = [{ field: "seo_title", value: "Kaya console table", current: "" }];
+    h.gaps = [OURS];
+    h.status = "drafted";
+    h.partFailed = true;
+    act(() => root.render(<FixListing productId="p1" intent="details" />));
+    press("Write it");
+    const box = container.querySelector("textarea")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "My own title");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(retry()).toBeUndefined();
+    h.items = [{ field: "seo_title", value: "Kaya console table", current: "" }, { field: "description", value: "Solid oak.", current: "" }];
+    h.gaps = [];
+    h.partFailed = undefined;
+    press("Try the missing part again · up to 10 Peaks");
+    expect([...container.querySelectorAll("textarea")].map((t) => t.value)).toEqual(["My own title", "Solid oak."]);
   });
   it("a draft that ran and needs facts offers the boxes, not Try again", () => {
     h.items = [];

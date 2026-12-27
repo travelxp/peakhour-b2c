@@ -114,8 +114,9 @@ export function FixListing({ productId, intent, onIntentUsed, thinDescription }:
   }, [intent, productId]);
 
   const typed = filledFacts(facts);
-  const runDraft = () =>
-    draft.mutate({ ref: productId, parts, ...(Object.keys(typed).length > 0 ? { facts: typed } : {}) }, { onSuccess: (d) => { setItems(d.flatMap((x) => x.items ?? []).filter(readable)); setGaps(reasons(d.flatMap((x) => x.gaps ?? []))); setNeeds(d.flatMap((x) => x.needs ?? []).map((n) => n.id)); setFailed(d.some((x) => x.status === "failed")); } });
+  // `keep`: text the person already edited here survives a retry of the part that failed.
+  const runDraft = (keep: ListingDraftItem[] = []) =>
+    draft.mutate({ ref: productId, parts, ...(Object.keys(typed).length > 0 ? { facts: typed } : {}) }, { onSuccess: (d) => { setItems(d.flatMap((x) => x.items ?? []).filter(readable).map((x) => keep.find((k) => k.field === x.field && k.imageId === x.imageId) ?? x)); setGaps(reasons(d.flatMap((x) => x.gaps ?? []))); setNeeds(d.flatMap((x) => x.needs ?? []).map((n) => n.id)); setFailed(d.some((x) => x.status === "failed" || x.partFailed === true)); } });
 
   const reset = () => {
     setNeeds([]);
@@ -162,7 +163,7 @@ export function FixListing({ productId, intent, onIntentUsed, thinDescription }:
               {failed && (
                 <div>
                   {/* ★A failed run is not a dead end: the only button used to be a disabled "Apply" (owner retest 2026-12-24). Same parts, same facts, same price. */}
-                  <Button size="sm" variant="outline" disabled={!mayWrite || draft.isPending} onClick={runDraft}>
+                  <Button size="sm" variant="outline" disabled={!mayWrite || draft.isPending} onClick={() => runDraft()}>
                     {draft.isPending ? "Writing…" : `Try again${typeof quote.data?.peaks === "number" ? ` · up to ${quote.data.peaks} Peaks` : ""}`}
                   </Button>
                   {draft.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(draft.error, "We could not write the new text just now. You were not charged.")}</p>}
@@ -202,6 +203,12 @@ export function FixListing({ productId, intent, onIntentUsed, thinDescription }:
           <div className="text-micro text-muted-foreground" data-slot="listing-left-out">
             <p className="font-medium">Left out</p>
             <ul className="list-disc space-y-0.5 pl-5">{gaps.map((g) => <li key={g}>{g}</li>)}</ul>
+            {failed && (
+              <Button className="mt-1.5" size="sm" variant="outline" disabled={!mayWrite || draft.isPending} onClick={() => runDraft(items)}>
+                {draft.isPending ? "Writing…" : `Try the missing part again${typeof quote.data?.peaks === "number" ? ` · up to ${quote.data.peaks} Peaks` : ""}`}
+              </Button>
+            )}
+            {failed && draft.isError && <p role="alert" className="text-destructive">{refusalSentence(draft.error, "We could not write the new text just now. You were not charged.")}</p>}
           </div>
         )}
         {needs.length > 0 && (
@@ -209,7 +216,7 @@ export function FixListing({ productId, intent, onIntentUsed, thinDescription }:
             <FactsForm facts={facts} onChange={setFacts} ids={needs} idPrefix={`${uid}-need`} />
             <div className="flex flex-wrap items-center gap-2">
               {/* ★A priced press shows its price: new facts are a new draft, and it can be charged. */}
-              <Button size="sm" variant="outline" disabled={!mayWrite || draft.isPending || Object.keys(typed).length === 0} onClick={runDraft}>
+              <Button size="sm" variant="outline" disabled={!mayWrite || draft.isPending || Object.keys(typed).length === 0} onClick={() => runDraft(items)}>
                 {draft.isPending ? "Writing…" : `Write it with these${typeof quote.data?.peaks === "number" ? ` · up to ${quote.data.peaks} Peaks` : ""}`}
               </Button>
             </div>
@@ -261,7 +268,7 @@ export function FixListing({ productId, intent, onIntentUsed, thinDescription }:
       {typeof peaks === "number" ? (
         <div className="flex flex-wrap items-center gap-2">
           <span>{peaks === 0 ? "Nothing to write for this product." : `${quote.data?.upTo ? "Up to " : ""}${peaks} Peaks`}</span>
-          <Button size="sm" disabled={!mayWrite || peaks === 0 || draft.isPending} title={mayWrite ? undefined : ROLE_REASON.admin} onClick={runDraft}>
+          <Button size="sm" disabled={!mayWrite || peaks === 0 || draft.isPending} title={mayWrite ? undefined : ROLE_REASON.admin} onClick={() => runDraft()}>
             {draft.isPending ? "Writing…" : "Write it"}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => quote.reset()}>Cancel</Button>
