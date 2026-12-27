@@ -12,9 +12,10 @@ import { StatusPill } from "@/components/console/status-pill";
 import { PriceButton } from "@/components/console/price-button";
 import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
-import { hasOwnEdits, isLocked, isStale, type PageVersion, versionName, versionWords } from "@/lib/content-create-versions";
+import { blogProblems, hasOwnEdits, isLocked, isStale, type PageVersion, versionName, versionWords } from "@/lib/content-create-versions";
 import { OneVersionConfirm, RetryButton } from "./confirm-box";
 import { PhotosRow } from "./photos-row";
+import { PublishedArticle, PublishSettings } from "./publish-settings";
 import { PostCheckCard } from "./post-check-card";
 import { VersionPreview } from "./version-preview";
 import type { Session } from "./use-create-session";
@@ -47,6 +48,11 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
   const busy = s.busy !== "idle" || s.viewerNote !== null;
   const problems = s.problems(v);
   const connected = s.blogConnected.includes(v.platform);
+  // a WordPress article is timed in its publish settings; an older plugin has none there, so it keeps the date box every article had
+  const timedHere = v.platform !== "wordpress" || s.wp.data?.state === "old_plugin";
+  // Needs your OK publishes a WordPress article's title and text alone, so what was chosen for it is said to be left behind before it is sent
+  // said only once the site is read as not connected, never while the list is loading or unread
+  const leftBehind = v.platform === "wordpress" && !connected && s.blogStates[v.platform] !== "unknown" && (v.mediaUrls.length > 0 || !!v.timeTouched || Object.entries(v.blog?.publish ?? {}).some(([k, x]) => k !== "connectionId" && x !== undefined));
   return (
     <section className="space-y-4" aria-label={`${name} article`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -83,8 +89,11 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
           <Textarea aria-label={`${name} article body`} value={v.text} disabled={locked} onChange={(e) => s.setVersionText(v.platform, e.target.value)} className="min-h-72" />
         </div>
       )}
-      {!locked && problems.length > 0 && <p role="alert" className="text-sm text-destructive-on-tint">{problems.join(" ")}</p>}
-      {!locked && connected && (
+      {/* what is wrong with the article itself; why its site stops it is said by the publish settings below */}
+      {!locked && blogProblems(v).length > 0 && <p role="alert" className="text-sm text-destructive-on-tint">{blogProblems(v).join(" ")}</p>}
+      {v.platform === "wordpress" && v.state === "published" && <PublishedArticle s={s} v={v} />}
+      {!locked && connected && v.platform === "wordpress" && <PublishSettings s={s} v={v} bestTime={bestTime} problems={problems} />}
+      {!locked && connected && timedHere && (
         <div className="space-y-1">
           <label htmlFor={`time-${v.platform}`} className="text-sm font-medium">Goes out <span className="font-normal text-muted-foreground">· {s.zone.name}</span></label>
           <input id={`time-${v.platform}`} type="datetime-local" value={v.time} onChange={(e) => s.setTime(v.platform, e.target.value)} className="block h-9 w-full max-w-64 rounded-md border bg-background px-2 text-sm" />
@@ -112,7 +121,8 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
         <div className="flex flex-wrap gap-2 border-t pt-3">
           {hasOwnEdits(v) && <p className="basis-full text-xs text-muted-foreground">You edited this version, so writing it again replaces your words.</p>}
           <PriceButton size="sm" variant="outline" price={peaks} disabled={busy || quote.unavailable || quote.loading} onClick={() => void s.write([v.platform], quote.tokens, "again")}>Write again</PriceButton>
-          {connected && <OneVersionConfirm s={s} v={v} kind="sch" label="Schedule only this" disabled={problems.length > 0} />}
+          {connected && timedHere && <OneVersionConfirm s={s} v={v} kind="sch" label="Schedule only this" disabled={problems.length > 0} />}
+          {leftBehind && <p className="basis-full text-xs text-muted-foreground">Only the title and text go with it. The category, author, date and other publish settings are not kept.</p>}
           {!connected && <Button size="sm" variant="outline" disabled={busy || problems.length > 0} onClick={() => void s.sendForApproval(v.platform)}>Send to Needs your OK</Button>}
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void s.remove(v.platform)}>Remove</Button>
         </div>

@@ -1,3 +1,5 @@
+import type { ArticleSettings } from "@/lib/api/content-create";
+import { wpChannelOptions, type WpPublishOptions } from "@/lib/wp-publish";
 import { buildChannels, channelProblems, type LinkedInAuthorChoice, type MediaItem } from "@/lib/content-create";
 import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { isComposeChannel, type ComposeChannel } from "@/lib/compose-channel";
@@ -40,10 +42,24 @@ export function blogProblems(v: Pick<PageVersion, "text" | "blog">): string[] {
   return out;
 }
 
-/** The scheduler entry for an article: the site's own publisher takes the title and the body markup. A body the merchant has not touched is the writer's own markup. */
-export function blogChannelEntry(v: Pick<PageVersion, "platform" | "text" | "blog" | "dirty" | "edited">): CommitPlanRequest["channels"] {
-  const html = v.dirty || v.edited || !v.blog?.html ? articleHtml(v.text) : v.blog.html;
-  return [{ channel: v.platform, payload: { text: html, channelOptions: { title: (v.blog?.title ?? "").trim(), contentHtml: html } } }];
+/** ★Publish settings, the chosen date and everything that follows from them are a WordPress article's only. Every other article behaves as it did before them. */
+export const isWpArticle = (v: { platform: string; blog?: unknown }): boolean => v.platform === "wordpress" && !!v.blog;
+
+/**
+ * The scheduler entry for an article: the site's own publisher takes the title and the body markup. ★The markup is the writer's own for as long as the WORDS are the ones it was
+ * rendered from: a changed setting, title or picture never flattens headings, lists and links into paragraphs, and a second press after a lost reply sends the same body.
+ */
+export function blogChannelEntry(v: Pick<PageVersion, "platform" | "text" | "blog"> & Partial<Pick<PageVersion, "dirty" | "edited" | "mediaUrls">>, wp?: WpPublishOptions): CommitPlanRequest["channels"] {
+  if (!isWpArticle(v)) {
+    const body = v.dirty || v.edited || !v.blog?.html ? articleHtml(v.text) : v.blog.html;
+    return [{ channel: v.platform, payload: { text: body, channelOptions: { title: (v.blog?.title ?? "").trim(), contentHtml: body } } }];
+  }
+  const html = v.blog?.html && v.text === v.blog.htmlFor ? v.blog.html : articleHtml(v.text);
+  // an older plugin takes the title and text alone
+  const image = wp?.state !== "old_plugin" ? v.mediaUrls?.[0] : undefined;
+  // ★named, so the article goes to the site whose categories and authors the screen showed
+  const site = wp ? { connectionId: wp.connectionId } : {};
+  return [{ channel: v.platform, ...site, payload: { text: html, ...(image ? { mediaUrls: [image] } : {}), channelOptions: { title: (v.blog?.title ?? "").trim(), contentHtml: html, ...wpChannelOptions(v, wp) } } }];
 }
 
 export const isBlogChannel = (channel: string): boolean => (BLOG_CHANNELS as readonly string[]).includes(channel);
@@ -68,7 +84,14 @@ export const originalHash = (text: string): string => sourceTextHash(text.trim()
 export const isLocked = (state: CreateVersionState): boolean => state === "scheduled" || state === "published";
 
 /** What the page holds for one version: the api's row, the merchant's unsaved words, and the time chosen for it. */
-export interface PageVersion extends Omit<CreateVersionDto, "thread"> {
+/** An article on the page: `htmlFor` is the words `html` was rendered from, and `saved` what the draft held when last read or saved. */
+export type PageBlog = NonNullable<CreateVersionDto["blog"]> & {
+  htmlFor?: string;
+  saved?: { text: string; title: string; publish?: ArticleSettings; mediaUrls: string[]; time: string | null };
+};
+
+export interface PageVersion extends Omit<CreateVersionDto, "thread" | "blog"> {
+  blog: PageBlog | null;
   /** One part per line in the thread box; null when this version has none. */
   thread: string[] | null;
   /** The merchant typed in this version on this page, since it was last saved. */
@@ -86,8 +109,12 @@ export function isStale(v: Pick<PageVersion, "state" | "writtenFromHash">, curre
   return !isLocked(v.state) && v.writtenFromHash !== null && v.writtenFromHash !== currentHash;
 }
 
-/** The merchant's own words are in this version: the warning before "Update from original" replaces them. */
-export const hasOwnEdits = (v: Pick<PageVersion, "edited" | "dirty">): boolean => v.edited || v.dirty;
+/**
+ * The merchant's own words are in this version: the warning before "Update from original" replaces them. An article is also "dirty" after a setting or a date, which are
+ * not words and are kept when it is written again.
+ */
+export const hasOwnEdits = (v: Pick<PageVersion, "edited" | "dirty"> & Partial<Pick<PageVersion, "platform" | "text" | "savedText" | "blog">>): boolean =>
+  v.edited || (v.dirty && (!isWpArticle({ platform: v.platform ?? "", blog: v.blog }) || v.text !== v.savedText || (!!v.blog!.saved && v.blog!.title !== v.blog!.saved.title)));
 
 /** What stops this version from going out, in plain words. Empty means it can go. */
 export function versionProblems(channel: ComposeChannel, v: Pick<PageVersion, "text" | "mediaUrls"> & { thread?: string[] | null; hashtags?: readonly string[] }, linkedinReady: boolean): string[] {
@@ -269,17 +296,53 @@ export const versionKeyOfChannel = (channel: string): string => (channel.startsW
 /** Narrow an api channel key to one Create can send to. */
 export const asComposeChannel = (k: string): ComposeChannel | null => (isComposeChannel(k) && (CREATE_ORDER as readonly string[]).includes(k) ? (k as ComposeChannel) : null);
 
+/**
+ * An article this page changed, after the draft was read again because another window saved it: what was changed HERE stays, and everything else is the newest saved one.
+ * A category or author changed here brings the whole site choice with it, so two sites' ids are never mixed.
+ */
+export function mergeArticle(mine: PageVersion, theirs: PageVersion): PageVersion {
+  const base = mine.blog!.saved;
+  const changed = <T,>(a: T, b: T) => JSON.stringify(a) !== JSON.stringify(b);
+  const own = mine.blog!.publish ?? {};
+  const was = base?.publish ?? {};
+  const keys = [...new Set([...Object.keys(own), ...Object.keys(was)])] as Array<keyof ArticleSettings>;
+  const touched = new Set(keys.filter((k) => own[k] !== was[k]));
+  if (["category", "categoryId", "authorId", "authorName"].some((k) => touched.has(k as keyof ArticleSettings))) {
+    for (const k of ["connectionId", "category", "categoryId", "authorId", "authorName"] as const) touched.add(k);
+  }
+  const publish: Record<string, unknown> = { ...theirs.blog!.publish };
+  for (const k of touched) publish[k] = own[k];
+  const text = !base || mine.text !== base.text ? mine.text : theirs.text;
+  const title = !base || mine.blog!.title !== base.title ? mine.blog!.title : theirs.blog!.title;
+  const timeMine = changed(mine.timeTouched ? mine.time : null, base?.time ?? null);
+  return {
+    ...theirs,
+    text,
+    thread: mine.thread,
+    mediaUrls: !base || changed(mine.mediaUrls, base.mediaUrls) ? mine.mediaUrls : theirs.mediaUrls,
+    blog: { ...theirs.blog!, title, ...(Object.keys(publish).length > 0 ? { publish: publish as ArticleSettings } : {}) },
+    ...(timeMine ? { time: mine.time, timeTouched: mine.timeTouched } : {}),
+    dirty: true,
+  };
+}
+
 /** The api's rows as the page holds them, in the order the api gives them (the original first). */
 export function toPageVersions(dtos: readonly CreateVersionDto[], now: Date, previous: readonly PageVersion[], zone: string, bestFor?: (platform: string) => BestSlotRef | null | undefined): PageVersion[] {
   // a time already held by an earlier version (committed, kept or just chosen) is not offered again as a best time
   // ★SEEDED WITH EVERY TIME ALREADY SPOKEN FOR: the versions kept from before AND every time the api holds for ANY of these rows (a later row's committed time must not be handed to an earlier row as a best time)
   const taken = new Set<string>(previous.map((p) => p.time));
-  for (const d of dtos) if (d.scheduledAt) taken.add(toLocalInput(new Date(d.scheduledAt), zone));
+  const held = (d: CreateVersionDto) => d.scheduledAt ?? (isWpArticle(d) ? d.blog!.plannedAt : undefined);
+  for (const d of dtos) if (held(d)) taken.add(toLocalInput(new Date(held(d)!), zone));
   return dtos.map((d, i) => {
     const before = previous.find((p) => p.platform === d.platform);
-    const when = d.scheduledAt ? toLocalInput(new Date(d.scheduledAt), zone) : null;
+    const when = held(d) ? toLocalInput(new Date(held(d)!), zone) : null;
     const time = when ?? before?.time ?? defaultTime(i + 1, now, zone, bestFor?.(d.platform), taken);
     taken.add(time);
-    return { ...d, dirty: false, savedText: d.text, time, ...(when !== null || before?.timeTouched ? { timeTouched: true } : {}) };
+    // an article's chosen time is stored with the draft, so an earlier "chosen" counts only while it is not saved yet
+    const touched = when !== null || (!!before?.timeTouched && (!isWpArticle(d) || before.dirty));
+    const blog: PageBlog | null = isWpArticle(d)
+      ? { ...d.blog!, htmlFor: d.text, saved: { text: d.text, title: d.blog!.title, publish: d.blog!.publish, mediaUrls: d.mediaUrls, time: when } }
+      : d.blog;
+    return { ...d, blog, dirty: false, savedText: d.text, time, ...(touched ? { timeTouched: true } : {}) };
   });
 }
