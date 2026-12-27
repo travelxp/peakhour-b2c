@@ -111,6 +111,7 @@ describe("the WordPress claim page", () => {
     expect(text()).not.toContain("words from the api");
     expect(button("Sign in with another email")).toBeDefined();
     expect(button("Create a separate account")).toBeDefined();
+    expect(text()).toContain("A separate account may not include a free trial.");
     expect(button("Create my account with this site")).toBeUndefined();
     expect(bodies).toEqual([{ site: "0123456789abcdef01234567", token: "claimtoken123" }]);
   });

@@ -50,6 +50,9 @@ export const STORE_FIRST = "CLAIM_STORE_FIRST";
 export const STORE_FIRST_WORDS =
   "This website may belong to a Shopify store that already uses Peakhour. To keep both in one account, open Peakhour in your Shopify admin first, or sign in with the email you use there.";
 
+/** Said to everybody in that state (owner, 2026-12-27): whether a trial comes depends on things this page must not reveal. */
+export const SEPARATE_TRIAL_NOTE = "A separate account may not include a free trial.";
+
 /** The claim endpoint takes owners and admins of the account, nobody else. */
 export function canConnect(role: string): boolean {
   return role === "owner" || role === "admin";

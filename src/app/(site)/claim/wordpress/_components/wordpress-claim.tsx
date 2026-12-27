@@ -11,7 +11,7 @@ import {
   claimWordpressSite,
   type ClaimCandidates,
 } from "@/lib/api/wordpress-claim";
-import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, STORE_FIRST, STORE_FIRST_WORDS, anchorOf, canConnect, confirmQuestion, errCopy, retryCanFix, type ClaimCopy } from "./claim-copy";
+import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, STORE_FIRST, SEPARATE_TRIAL_NOTE, STORE_FIRST_WORDS, anchorOf, canConnect, confirmQuestion, errCopy, retryCanFix, type ClaimCopy } from "./claim-copy";
 import { ClaimBody } from "./claim-body";
 import { BusinessChooser } from "./business-chooser";
 
@@ -337,6 +337,7 @@ export function WordpressClaim() {
               <FlowButton variant="ghost" onClick={() => void handleAdopt(true)}>
                 Create a separate account
               </FlowButton>
+              <p className="text-sm text-muted-foreground">{SEPARATE_TRIAL_NOTE}</p>
             </div>
           )}
 
