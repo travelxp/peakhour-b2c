@@ -168,7 +168,7 @@ export function notTakenLine(x: { part: string; reason: string; wanted?: string;
   if (x.part === "author" && x.wanted) return `Author: ${x.wanted} has no account on the site, so it shows as ${x.used || "another author"}.`;
   if (x.part === "categories" && x.wanted) return `Category: ${x.wanted} does not exist on the site, so it is in ${x.used || "the default category"}.`;
   const name = PART_NAMES[x.part] ?? x.part;
-  return `${name}: ${REASONS[x.reason] ?? "the site did not take it."}`;
+  return `${name}: the site did not take it.`;
 }
 
 const PART_NAMES: Record<string, string> = {
@@ -181,13 +181,4 @@ const PART_NAMES: Record<string, string> = {
   meta_description: "Description in Google",
   date: "Date",
   type: "Publish as",
-};
-const REASONS: Record<string, string> = {
-  plugin_too_old: "the site's Peakhour.ai plugin is too old to set it.",
-  seo_plugin: "the site's SEO plugin did not take it.",
-  image_failed: "the site could not save it.",
-  slug_taken: "another page has it, so the site changed it.",
-  no_such_author: "there is no such account on the site.",
-  not_for_pages: "a page does not have one.",
-  already_live: "the post is already live.",
 };

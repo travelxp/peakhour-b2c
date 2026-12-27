@@ -943,18 +943,6 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect([...select("Author")!.options].map((o) => o.textContent)).toEqual(["Asha"]);
   });
 
-  it("publish settings: says a list was cut only when the site says so", async () => {
-    h.wpOptions.mockResolvedValue(site);
-    await openArticle();
-    expect(document.body.textContent).not.toContain("Showing the first");
-    await act(async () => root.unmount());
-    root = createRoot(host);
-    h.wpOptions.mockResolvedValue({ ...site, categoriesCut: true });
-    await openArticle();
-    expect(document.body.textContent).toContain("Showing the first 200 categories");
-    expect(document.body.textContent).not.toContain("authors");
-  });
-
   it("publish settings: a change is saved with its site, another site's choices are dropped, and Publish names the site shown", async () => {
     h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
     h.wpOptions.mockResolvedValue(site);
@@ -965,13 +953,6 @@ describe("round 2 review: an article is a tab of the draft", () => {
     await viaConfirm(/^Publish$/, "Publish now");
     const [c] = h.commitNow.mock.calls[0]![0].channels;
     expect(c).toMatchObject({ connectionId: "a".repeat(24), payload: { channelOptions: { categoryId: 5, authorId: 1 } } });
-  });
-
-  it("publish settings: says the authors were cut", async () => {
-    h.wpOptions.mockResolvedValue({ ...site, authorsCut: true });
-    await openArticle();
-    expect(document.body.textContent).toContain("Showing the first 100 authors");
-    expect(document.body.textContent).not.toContain("200 categories");
   });
 
   it("publish settings: a published article says what the site did not take, with both ways to it", async () => {

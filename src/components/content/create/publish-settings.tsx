@@ -115,7 +115,6 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
                   {ready.categories.map((c) => <option key={c.id} value={c.id}>{categoryLabel(c)}</option>)}
                 </select>
               </label>
-              {ready.categoriesCut && <p className="text-xs text-muted-foreground">Showing the first 200 categories</p>}
               </div>
             )}
             {value && ready && (
@@ -136,7 +135,6 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
                 {authorsFor(ready, value.postType).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </label>
-            {ready.authorsCut && <p className="text-xs text-muted-foreground">Showing the first 100 authors</p>}
             </div>
             )}
           </div>

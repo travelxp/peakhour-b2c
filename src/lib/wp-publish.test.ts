@@ -63,6 +63,6 @@ describe("WordPress publish settings", () => {
   it("words what was not set", () => {
     expect(notTakenLine({ part: "author", reason: "no_such_author", wanted: "Meera Shah", used: "admin" })).toBe("Author: Meera Shah has no account on the site, so it shows as admin.");
     expect(notTakenLine({ part: "categories", reason: "no_such_category", wanted: "Lamp care", used: "Home care" })).toBe("Category: Lamp care does not exist on the site, so it is in Home care.");
-    expect(notTakenLine({ part: "slug", reason: "slug_taken" })).toContain("Address: another page has it");
+    expect(notTakenLine({ part: "slug", reason: "slug_taken" })).toBe("Address: the site did not take it.");
   });
 });
