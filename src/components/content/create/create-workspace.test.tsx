@@ -943,6 +943,18 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect([...select("Author")!.options].map((o) => o.textContent)).toEqual(["Asha"]);
   });
 
+  it("publish settings: says a list was cut only when the site says so", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    await openArticle();
+    expect(document.body.textContent).not.toContain("Showing the first");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    h.wpOptions.mockResolvedValue({ ...site, categoriesCut: true });
+    await openArticle();
+    expect(document.body.textContent).toContain("Showing the first 200 categories");
+    expect(document.body.textContent).not.toContain("authors");
+  });
+
   it("publish settings: a change is saved with its site, another site's choices are dropped, and Publish names the site shown", async () => {
     h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
     h.wpOptions.mockResolvedValue(site);
@@ -953,6 +965,13 @@ describe("round 2 review: an article is a tab of the draft", () => {
     await viaConfirm(/^Publish$/, "Publish now");
     const [c] = h.commitNow.mock.calls[0]![0].channels;
     expect(c).toMatchObject({ connectionId: "a".repeat(24), payload: { channelOptions: { categoryId: 5, authorId: 1 } } });
+  });
+
+  it("publish settings: says the authors were cut", async () => {
+    h.wpOptions.mockResolvedValue({ ...site, authorsCut: true });
+    await openArticle();
+    expect(document.body.textContent).toContain("Showing the first 100 authors");
+    expect(document.body.textContent).not.toContain("200 categories");
   });
 
   it("publish settings: a published article says what the site did not take, with both ways to it", async () => {
@@ -970,6 +989,83 @@ describe("round 2 review: an article is a tab of the draft", () => {
     h.getItem.mockResolvedValue({ item: { connectionId: there, publishedAt: "2026-12-26T10:00:00.000Z" } });
     await openArticle({ state: "published", scheduledItemId: "item-wp" });
     expect(document.body.textContent).toContain("Published on Old Journal");
+  });
+
+  it("publish settings: what was missed is counted in words, as drawn", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    for (const [n, words] of [[2, "two things were"], [3, "three things were"], [9, "nine things were"]] as const) {
+      h.getItem.mockResolvedValue({ item: { connectionId: "a".repeat(24), notTaken: Array.from({ length: n }, () => ({ part: "tags", reason: "x" })) } });
+      await openArticle({ state: "published", scheduledItemId: "item-wp" });
+      expect(document.body.textContent).toContain(`Published, but ${words} not set`);
+      await act(async () => root.unmount());
+      root = createRoot(host);
+    }
+  });
+
+  it("publish settings: a published article whose entry cannot be read says so, with a retry", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.getItem.mockRejectedValue(new Error("down"));
+    await openArticle({ state: "published", scheduledItemId: "item-wp" });
+    expect(document.body.textContent).toContain("Could not read what was published.");
+    expect(button(/^Try again$/)).toBeTruthy();
+  });
+
+  it("publish settings: a saved or default category and a saved author beyond a cut list still show by name", async () => {
+    const connectionId = "a".repeat(24);
+    h.wpOptions.mockResolvedValue({ ...site, categoriesCut: true, authorsCut: true, defaultCategory: "Zinc" });
+    await openArticle(richArticle({ publish: { connectionId, authorId: 900, authorName: "Zara" } }));
+    expect(select("Category")!.selectedOptions[0]!.textContent).toBe("Zinc");
+    expect(select("Author")!.selectedOptions[0]!.textContent).toBe("Zara");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await openArticle(richArticle({ publish: { connectionId, categoryId: 901, category: "Wool" } }));
+    expect(select("Category")!.selectedOptions[0]!.textContent).toBe("Wool");
+  });
+
+  const lastConfirm = (label: string) => all("button").filter((b) => b.textContent === label).pop() as HTMLButtonElement;
+
+  /** A send that never reached the calendar, whose entry names another site than the one the article goes to now. */
+  const openOldSend = async (entry: Record<string, unknown> | null) => {
+    h.wpOptions.mockImplementation(async (id?: string) => (id === "b".repeat(24) ? { ...site, connectionId: id, siteUrl: "https://old.example.com/" } : site));
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    window.sessionStorage.setItem("create-sent:b1", JSON.stringify([["wordpress", { planId: "pl", entry: { channel: "wordpress", itemId: "i-wp", state: "unsent", message: "It did not reach the calendar." } }]]));
+    if (entry) h.getItem.mockResolvedValue({ item: { connectionId: "b".repeat(24), attemptsCount: 0, ...entry } });
+    else h.getItem.mockRejectedValue(new Error("down"));
+    h.get.mockResolvedValue(batch([article()]));
+    await mount("b1");
+    await click(button(/Try WordPress again/));
+    await click(lastConfirm("Publish now"));
+    expect(h.sendNow).not.toHaveBeenCalled();
+    expect(h.commitNow).not.toHaveBeenCalled();
+  };
+
+  it.each([
+    ["published there", { status: "published" }, "This article was already published on old.example.com. Nothing new was posted on WordPress."],
+    ["going out", { status: "in_flight" }, "This article may still be going out to old.example.com. Check it in Calendar before you publish it again."],
+    ["queued after a try", { status: "queued", attemptsCount: 1 }, "This article may still be going out to old.example.com. Check it in Calendar before you publish it again."],
+    ["not sent yet", { status: "queued" }, "This article is still scheduled for old.example.com. Cancel it in Calendar to publish it on j.example.com. Nothing was posted on WordPress."],
+    ["unreadable", null, "We couldn\u2019t check whether this article already went out. Check it in Calendar, then try again."],
+  ])("publish settings: an open send that is %s says so and sends nothing", async (_, entry, words) => {
+    await openOldSend(entry);
+    expect(document.body.textContent).toContain(words);
+    if (entry?.status === "published") expect(h.record).toHaveBeenCalledWith("b1", "wordpress", expect.objectContaining({ state: "published" }));
+    else expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("publish settings: after a lost reply and a changed site, the whole press is held once and each channel says why", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.commitNow.mockRejectedValue(new Error("network"));
+    await openArticle(richArticle());
+    await click(button(/^Publish now$/));
+    await click(lastConfirm("Publish now"));
+    h.wpOptions.mockImplementation(async (id?: string) => (id ? site : { ...site, connectionId: "b".repeat(24), siteUrl: "https://new.example.com/" }));
+    await act(async () => void (await qcCurrent.invalidateQueries({ queryKey: ["wp-publish-options"] })));
+    await settle();
+    await click(button(/^Publish now$/));
+    await click(lastConfirm("Publish now"));
+    expect(h.commitNow).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("This article may still be going out to j.example.com. Check it in Calendar before you publish it again.");
+    expect(document.body.textContent).toContain("We could not confirm whether it was made. Check it in Calendar before you publish it again.");
   });
 
   const rich = "<h2>Steep</h2><ul><li>Warm the pot</li></ul><p>See <a href=\"https://j.example.com/tea\">our teas</a>.</p>";
@@ -1127,7 +1223,6 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(h.save.mock.calls.at(-1)![1].versions[0].publish).toEqual(elsewhere);
   });
 
-  const lastConfirm = (label: string) => all("button").filter((b) => b.textContent === label).pop() as HTMLButtonElement;
 
   it("publish settings: with WordPress disconnected, a saved category does not stop the article going to Needs your OK", async () => {
     h.integrations.mockReturnValue([]);

@@ -17,6 +17,9 @@ import type { PageVersion } from "@/lib/content-create-versions";
 import { OneVersionConfirm } from "./confirm-box";
 import type { Session } from "./use-create-session";
 
+/** "two things", as the drawing writes it. */
+const IN_WORDS: Record<number, string> = { 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine" };
+
 const field = "block h-9 w-full rounded-md border bg-background px-2 text-sm";
 
 export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: PageVersion; bestTime: string | null; problems: string[] }) {
@@ -115,6 +118,7 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
                   {ready.categories.map((c) => <option key={c.id} value={c.id}>{categoryLabel(c)}</option>)}
                 </select>
               </label>
+              {ready.categoriesCut && <p className="text-xs text-muted-foreground">Showing the first 200 categories</p>}
               </div>
             )}
             {value && ready && (
@@ -135,6 +139,7 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
                 {authorsFor(ready, value.postType).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </label>
+            {ready.authorsCut && <p className="text-xs text-muted-foreground">Showing the first 100 authors</p>}
             </div>
             )}
           </div>
@@ -207,7 +212,7 @@ export function PublishedArticle({ s, v }: { s: Session; v: PageVersion }) {
       {at && <p className="text-sm text-muted-foreground">Published{site ? ` on ${site}` : ""}, {at}</p>}
       {gaps.length > 0 && (
         <div role="status" className="rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
-          <strong className="block font-semibold">Published, but {gaps.length === 1 ? "one thing was" : `${gaps.length === 2 ? "two" : gaps.length} things were`} not set</strong>
+          <strong className="block font-semibold">Published, but {gaps.length === 1 ? "one thing was" : `${IN_WORDS[gaps.length] ?? gaps.length} things were`} not set</strong>
           {gaps.map((g, i) => <p key={i}>{notTakenLine(g)}</p>)}
         </div>
       )}
