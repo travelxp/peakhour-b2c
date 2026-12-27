@@ -81,7 +81,7 @@ export function AddWordPressSite({ userId, orgId, businessId, businessName }: { 
               <br />
               Linked to {businessName}.
             </div>
-            <p className="text-sm text-muted-foreground">Peakhour is reading your published pages. Article ideas appear in Content when it is done.</p>
+            <p className="text-sm text-muted-foreground">Peakhour is reading the list of your pages. Article ideas appear in Content when it is done.</p>
             <div className="flex flex-wrap gap-2">
               <Button asChild>
                 <Link href="/dashboard/content">Go to Content</Link>
