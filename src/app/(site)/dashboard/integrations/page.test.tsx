@@ -12,11 +12,13 @@ const state = vi.hoisted(() => ({
   businessId: "b1",
   query: "",
 }));
+const push = vi.hoisted(() => vi.fn());
+const replace = vi.hoisted(() => vi.fn());
 const fetchQuery = vi.hoisted(() => vi.fn());
 
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, business: { _id: state.businessId } }), useOptionalAuth: () => null }));
 vi.mock("@/hooks/use-business-zone", () => ({ useBusinessZone: () => "Asia/Kolkata" }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.query), useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/dashboard/integrations" }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.query), useRouter: () => ({ replace, push }), usePathname: () => "/dashboard/integrations" }));
 vi.mock("next/dynamic", () => ({ default: () => () => <div data-testid="tiktok-card" /> }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn(), getQueryData: () => undefined, fetchQuery }) }));
 vi.mock("@/lib/nav-queries", () => ({ integrationsListQuery: () => ({ queryKey: ["integrations"] }) }));
@@ -27,8 +29,10 @@ vi.mock("@/components/integrations/x-posting-card", () => ({ XPostingCard: () =>
 vi.mock("@/components/integrations/x-dm-connect", () => ({ XDmConnect: () => <div data-testid="x-dm" /> }));
 vi.mock("@/components/integrations/wordpress-images-card", () => ({ WordPressImagesCard: () => <div data-testid="wp-images" /> }));
 vi.mock("@/components/integrations/wordpress-business-card", () => ({ WordPressBusinessCard: () => <div data-testid="wp-business" /> }));
-vi.mock("@/components/integrations/wordpress-connect-modal", () => ({ WordPressConnectModal: () => null }));
-vi.mock("@/components/integrations/connect-target-dialog", () => ({ ConnectTargetDialog: () => null }));
+vi.mock("@/components/integrations/wordpress-connect-modal", () => ({ WordPressConnectModal: ({ open, onClose }: { open: boolean; onClose: () => void }) => (open ? <div data-testid="wp-key"><button onClick={onClose}>Close key</button></div> : null) }));
+vi.mock("@/components/integrations/connect-target-dialog", () => ({
+  ConnectTargetDialog: ({ open, onConfirm }: { open: boolean; onConfirm: () => void }) => (open ? <button data-testid="confirm-target" onClick={onConfirm} /> : null),
+}));
 vi.mock("@/components/integrations/overseas-ack-dialog", () => ({ OverseasAckDialog: () => null }));
 vi.mock("./_components/connect-modals", () => ({
   AppStoreConnectConnectModal: () => null, AppsFlyerConnectModal: () => null, BeehiivConnectModal: () => null, PlayConsoleConnectModal: () => null, WhatsAppConnectModal: () => null,
@@ -65,6 +69,8 @@ beforeEach(() => {
   state.businessId = "b1";
   state.query = "";
   fetchQuery.mockReset();
+  push.mockReset();
+  replace.mockReset();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -199,5 +205,42 @@ describe("the page", () => {
     state.businessId = "b2";
     await mount([row({ provider: "beehiiv", name: "Beehiiv", category: "newsletter", connected: true, status: "active", account: { externalId: "b", name: "n" } })]);
     expect(manage("Beehiiv").getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+describe("WordPress: add by address, the key dialog kept (L-5)", () => {
+  const wp = (o: Record<string, unknown> = {}) => row({ provider: "wordpress", name: "WordPress", category: "cms", authType: "api_key", ...o });
+  const press = (label: string) =>
+    act(async () => {
+      (container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).click();
+    });
+  const keyDialog = () => container.querySelector('[data-testid="wp-key"]');
+
+  it("Connect opens the new screen, with no key dialog", async () => {
+    await mount([wp()]);
+    await press("Connect WordPress");
+    expect(push).toHaveBeenCalledWith("/dashboard/integrations/wordpress/add");
+    expect(keyDialog()).toBeNull();
+  });
+
+  it("★a connection that expired keeps its Reconnect and the key dialog", async () => {
+    await mount([wp({ status: "expired", account: { externalId: "w", name: "site" } })]);
+    await press("Reconnect WordPress");
+    await act(async () => (container.querySelector('[data-testid="confirm-target"]') as HTMLButtonElement).click());
+    expect(push).not.toHaveBeenCalled();
+    expect(keyDialog()).not.toBeNull();
+  });
+
+  it("★the key dialog opens by its own address", async () => {
+    state.query = "wordpress=key";
+    await mount([wp()]);
+    expect(keyDialog()).not.toBeNull();
+  });
+
+  it("closing it takes ?wordpress=key out of the address", async () => {
+    state.query = "wordpress=key";
+    await mount([wp()]);
+    await act(async () => ([...container.querySelectorAll("button")].find((b) => b.textContent === "Close key") as HTMLButtonElement).click());
+    expect(replace).toHaveBeenCalledWith("/dashboard/integrations", { scroll: false });
   });
 });
