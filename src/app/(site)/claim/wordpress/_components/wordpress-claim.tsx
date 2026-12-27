@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Globe } from "lucide-react";
 import { useAuth } from "@/providers/auth-provider";
@@ -11,7 +11,7 @@ import {
   claimWordpressSite,
   type ClaimCandidates,
 } from "@/lib/api/wordpress-claim";
-import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, STORE_FIRST, SEPARATE_TRIAL_NOTE, STORE_FIRST_WORDS, anchorOf, canConnect, confirmQuestion, errCopy, retryCanFix, type ClaimCopy } from "./claim-copy";
+import { ACCOUNT_REFUSALS, NEEDS_CONFIRMATION, STORE_FIRST, SEPARATE_TRIAL_NOTE, STORE_FIRST_WORDS, TRY_AGAIN, anchorOf, canConnect, confirmQuestion, errCopy, retryCanFix, type ClaimCopy } from "./claim-copy";
 import { ClaimBody } from "./claim-body";
 import { BusinessChooser } from "./business-chooser";
 
@@ -25,7 +25,6 @@ export function WordpressClaim() {
   const site = params.get("site") ?? "";
   const token = params.get("t") ?? "";
   const { isAuthenticated, isLoading, switchOrg, switchBusiness, logout } = useAuth();
-  const router = useRouter();
 
   const [fetchState, setFetchState] = useState<FetchState>("loading");
   const [data, setData] = useState<ClaimCandidates | null>(null);
@@ -156,8 +155,8 @@ export function WordpressClaim() {
 
   // Signed out first, or the sign-in page would send them straight back as the same person.
   async function handleOtherEmail() {
-    await logout();
-    router.push(signInHref);
+    // ★Sign-out goes there itself, in one step: a second push would leave a bare /auth between, and Back would lose this claim link.
+    await logout(signInHref);
   }
 
   // Sign-in returns straight to this claim link (owner yes 2026-12-26), as the
@@ -371,8 +370,8 @@ export function WordpressClaim() {
                   <p className="font-bold">{ec.title}</p>
                   <ClaimBody copy={ec} />
                 </FlowNotice>
-                {/* The choices could not be read: nothing was sent, so reading again is safe. */}
-                {!data && retryCanFix(errCode, errStatus) && <FlowButton onClick={reread}>Try again</FlowButton>}
+                {/* The choices could not be read (nothing was sent), or the refusal passes: read again and press again. */}
+                {((!data && retryCanFix(errCode, errStatus)) || TRY_AGAIN.includes(errCode)) && <FlowButton onClick={reread}>Try again</FlowButton>}
                 <FlowButton asChild variant="ghost">
                   <Link href="/dashboard">Go to dashboard</Link>
                 </FlowButton>

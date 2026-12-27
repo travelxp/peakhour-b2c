@@ -58,6 +58,12 @@ export function canConnect(role: string): boolean {
   return role === "owner" || role === "admin";
 }
 
+/**
+ * Refusals that pass by themselves or once the site is put right (another connect is landing; the site did not answer),
+ * so the page offers "Try again". The api's sentence for each already says what to do.
+ */
+export const TRY_AGAIN: readonly string[] = ["CLAIM_BUSY", "CLAIM_SITE_UNPROVEN"];
+
 /** Whether trying the same link again could end differently: no answer, throttled or a server fault. */
 export function retryCanFix(code: string, status: number | undefined): boolean {
   return !status || status === 408 || status === 429 || status >= 500 || code === "PARSE_ERROR";
@@ -127,6 +133,7 @@ export function errCopy(
       return { title: "Already connected", body: "This site is already linked to a Peakhour account. Sign in to that account to see it." };
     case "CLAIM_EXPIRED":
       return { title: "This link has expired", body: "Open Peakhour in your WordPress admin and select the new “Claim” link." };
+    case "CLAIM_BUSY":
     case "CLAIM_SITE_UNPROVEN":
       // The api's sentence already says what to check and to try again.
       return { title: "Something went wrong", body: fallback };

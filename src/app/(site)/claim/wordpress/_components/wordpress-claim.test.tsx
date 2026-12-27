@@ -130,7 +130,7 @@ describe("the WordPress claim page", () => {
     expect(text()).toContain("Site connected");
   });
 
-  it("Sign in with another email signs out first, then goes to sign-in carrying the claim link", async () => {
+  it("Sign in with another email signs out straight to sign-in carrying the claim link", async () => {
     orgs = [];
     claim = async () => {
       throw storeFirst();
@@ -139,12 +139,43 @@ describe("the WordPress claim page", () => {
     await press("Create my account with this site");
     await press("Sign in with another email");
     expect(logout).toHaveBeenCalledTimes(1);
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(logout.mock.invocationCallOrder[0]!).toBeLessThan(push.mock.invocationCallOrder[0]!);
-    const to = new URL(push.mock.calls[0]![0] as string, "https://peakhour.ai");
+    // One step, made by sign-out itself: a second push would leave a bare /auth for Back to land on.
+    expect(push).not.toHaveBeenCalled();
+    const to = new URL((logout.mock.calls[0] as unknown[])[0] as string, "https://peakhour.ai");
     expect(to.pathname).toBe("/auth");
     expect(safeReturnTo(to.searchParams.get("next"))).toBe("/claim/wordpress?site=0123456789abcdef01234567&t=claimtoken123");
     expect(bodies).toHaveLength(1);
+  });
+
+  it.each([
+    ["CLAIM_BUSY", "This site is being connected right now. Try again in a moment."],
+    ["CLAIM_SITE_UNPROVEN", "We couldn't check with your site that this link is yours. Make sure the plugin is active, then try again."],
+  ])("%s on the first account: Try again reads again and the press can be repeated", async (code, words) => {
+    orgs = [];
+    let refused = true;
+    claim = async () => {
+      if (refused) throw refusal(code, words);
+      return { claimed: true, orgId: ORG_A.orgId };
+    };
+    await open();
+    await press("Create my account with this site");
+    expect(text()).toContain(words);
+    expect(text()).not.toContain("select “Claim” again");
+    refused = false;
+    await press("Try again");
+    // Nothing is sent by Try again itself.
+    expect(bodies).toHaveLength(1);
+    await press("Create my account with this site");
+    expect(text()).toContain("Site connected");
+  });
+
+  it("a refusal that will not pass offers no Try again", async () => {
+    claim = async () => {
+      throw refusal("CLAIM_ALREADY_CLAIMED", "no");
+    };
+    await open();
+    await press("Connect this site");
+    expect(button("Try again")).toBeUndefined();
   });
 
   it("a site that could not be checked says what to do, once", async () => {
