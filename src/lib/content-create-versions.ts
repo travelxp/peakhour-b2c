@@ -49,7 +49,7 @@ export const isWpArticle = (v: { platform: string; blog?: unknown }): boolean =>
  * The scheduler entry for an article: the site's own publisher takes the title and the body markup. ★The markup is the writer's own for as long as the WORDS are the ones it was
  * rendered from: a changed setting, title or picture never flattens headings, lists and links into paragraphs, and a second press after a lost reply sends the same body.
  */
-export function blogChannelEntry(v: Pick<PageVersion, "platform" | "text" | "blog" | "dirty" | "edited"> & { mediaUrls?: string[] }, wp?: WpPublishOptions): CommitPlanRequest["channels"] {
+export function blogChannelEntry(v: Pick<PageVersion, "platform" | "text" | "blog"> & Partial<Pick<PageVersion, "dirty" | "edited" | "mediaUrls">>, wp?: WpPublishOptions): CommitPlanRequest["channels"] {
   if (!isWpArticle(v)) {
     const body = v.dirty || v.edited || !v.blog?.html ? articleHtml(v.text) : v.blog.html;
     return [{ channel: v.platform, payload: { text: body, channelOptions: { title: (v.blog?.title ?? "").trim(), contentHtml: body } } }];
