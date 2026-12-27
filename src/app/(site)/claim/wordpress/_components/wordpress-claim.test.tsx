@@ -106,7 +106,7 @@ describe("the WordPress claim page", () => {
     };
     await open();
     await press("Connect this site");
-    expect(text()).toContain("silk.shop looks like a different business from quests.travel, so it can't be added to Silk Co. Contact support and we'll set it up for you.");
+    expect(text()).toContain("silk.shop looks like a different business from quests.travel, so it can't be added to Silk Co. Raise a ticket and we'll set it up for you.");
     expect(button("It's the same business")).toBeUndefined();
     expect(host.querySelector('a[href="/dashboard"]')).not.toBeNull();
   });
@@ -120,7 +120,7 @@ describe("the WordPress claim page", () => {
     await open();
     await press("Silk Co");
     await press("Connect this site");
-    expect(text()).toContain("Choose another account, or contact support");
+    expect(text()).toContain("Choose another account, or raise a ticket");
     expect(button("Connect this site")!.disabled).toBe(true);
     expect(host.querySelector('a[href="/dashboard"]')).not.toBeNull();
     await press("Quests");
@@ -144,7 +144,7 @@ describe("the WordPress claim page", () => {
     await press("Connect this site");
     await press("Quests");
     await press("Connect this site");
-    expect(text()).toContain("so it can't be added to Quests. Contact support");
+    expect(text()).toContain("so it can't be added to Quests. Raise a ticket");
     expect(text()).not.toContain("Choose another account");
     expect(button("Connect this site")).toBeUndefined();
     expect(button("Silk Co")).toBeUndefined();

@@ -346,3 +346,30 @@ describe("a ticket", () => {
     expect(text()).toContain("This ticket isn't in this business");
   });
 });
+
+describe("Support, opened from a ticket link", () => {
+  it("opens the dialog with the code's line, and an unsent draft of that kind wins", async () => {
+    const { RaiseTicketHost } = await import("@/components/support/raise-ticket-host");
+    const { saveDraft, draftScope } = await import("@/lib/support/raise");
+    const box = async () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      h.search = "raise=bug&about=wp-erase";
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <RaiseTicketHost />
+            <SupportPage />
+          </QueryClientProvider>,
+        ),
+      );
+      await act(async () => void (await vi.waitFor(() => expect(document.querySelector("[role=dialog] textarea")).toBeTruthy(), { timeout: 4000 })));
+      return document.querySelector<HTMLTextAreaElement>("[role=dialog] textarea")!.value;
+    };
+    expect(await box()).toBe("Erasing a customer's data from my WordPress site did not finish.");
+    await act(async () => root.unmount());
+    saveDraft({ kind: "bug", text: "my own words", blocking: "no" }, draftScope("u1", "b1"));
+    root = createRoot(host);
+    expect(await box()).toBe("my own words");
+    window.sessionStorage.clear();
+  });
+});
