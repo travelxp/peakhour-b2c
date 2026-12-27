@@ -155,6 +155,8 @@ function typeInto(el: HTMLTextAreaElement, text: string) {
 }
 
 const FUTURE = Date.now() + 10 * 60_000;
+/** A date ahead of whenever this runs: a fixed one turns the spec red on that day. */
+const NEXT_WEEK = new Date(Date.now() + 8 * 86_400_000).toISOString().slice(0, 10);
 const quoteFor = (channels: string[]) => ({
   channels: channels.map((channel) => ({ channel, kind: "post", pieces: 2, peaks: 280 })),
   posts: { units: channels.length, quote: { token: "tok-posts", expiresAt: FUTURE } },
@@ -1072,6 +1074,139 @@ describe("round 2 review: an article is a tab of the draft", () => {
   const richArticle = (over: Record<string, unknown> = {}) => ({ blog: { title: "Tea, properly", html: rich, ...over } });
   const sentNow = (n = 0) => h.commitNow.mock.calls[n]![0];
 
+  /** commitNow as the real one does it: the key and body are claimed from the keeper, and the reply is lost. */
+  const lostReplies = () => {
+    const sent: Array<{ key: string; body: { channels: Array<Record<string, unknown>> } }> = [];
+    h.commitNow.mockImplementation(async (a: { fingerprint: string; keeper: { claim: (f: string, make: () => unknown) => never }; channels: unknown }) => {
+      sent.push(a.keeper.claim(a.fingerprint, () => ({ channels: a.channels })));
+      throw new Error("network");
+    });
+    return sent;
+  };
+  const publishArticle = () => viaConfirm(/^Publish$/, "Publish now");
+  const reread = async () => {
+    await act(async () => void (await qcCurrent.invalidateQueries({ queryKey: ["wp-publish-options"] })));
+    await settle();
+  };
+  const notSure = "We could not confirm whether it was made. Check it in Calendar before you publish it again.";
+  const promises = () => expect(document.body.textContent).not.toContain("will not make a second post");
+
+  it("lost reply A: a site read that succeeds in between does not change what is sent again", async () => {
+    const sent = lostReplies();
+    await openArticle(richArticle());
+    await publishArticle();
+    promises();
+    h.wpOptions.mockResolvedValue(site);
+    await reread();
+    await publishArticle();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("lost reply B: the site's default author changing does not change what is sent again, for any channel of the press", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = lostReplies();
+    await openArticle(richArticle());
+    await click(button(/^Publish now$/));
+    await click(lastConfirm("Publish now"));
+    h.wpOptions.mockResolvedValue({ ...site, defaultAuthorId: 7, defaultCategory: "Other" });
+    await reread();
+    await click(button(/^Publish now$/));
+    await click(lastConfirm("Publish now"));
+    expect(sent).toHaveLength(2);
+    expect(sent[0]!.body.channels.length).toBeGreaterThan(1);
+    expect(sent[1]).toEqual(sent[0]);
+    promises();
+  });
+
+  it("lost reply B: a setting the merchant changed holds the article once and sends nothing", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = lostReplies();
+    await openArticle(richArticle());
+    await publishArticle();
+    await choose(select("Category")!, "5");
+    await publishArticle();
+    expect(sent).toHaveLength(1);
+    expect(document.body.textContent).toContain(notSure);
+    promises();
+    await publishArticle();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.key).not.toBe(sent[0]!.key);
+  });
+
+  it("lost reply C: a changed site, then Schedule, schedules nothing", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    lostReplies();
+    await openArticle(richArticle());
+    await publishArticle();
+    h.wpOptions.mockImplementation(async (id?: string) => (id ? site : { ...site, connectionId: "b".repeat(24), siteUrl: "https://new.example.com/" }));
+    await reread();
+    await chooseDate();
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(h.commitPlan).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("This article may still be going out to j.example.com. Check it in Calendar before you publish it again.");
+  });
+
+  it("a lost Schedule is sent again exactly, and promises nothing", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockRejectedValue(new Error("network"));
+    await openArticle(richArticle());
+    await chooseDate();
+    await viaConfirm(/^Publish$/, "Schedule");
+    promises();
+    expect(document.body.textContent).toContain("We could not confirm it was scheduled. Check it in Calendar before you publish it again.");
+    h.wpOptions.mockResolvedValue({ ...site, defaultAuthorId: 7 });
+    await reread();
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(h.commitPlan).toHaveBeenCalledTimes(2);
+    expect(h.commitPlan.mock.calls[1]).toEqual(h.commitPlan.mock.calls[0]);
+  });
+
+  it("a lost Schedule, then Publish now, is held", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockRejectedValue(new Error("network"));
+    await openArticle(richArticle());
+    await chooseDate();
+    await viaConfirm(/^Publish$/, "Schedule");
+    const when = [...document.querySelectorAll("select")].find((x) => x.textContent?.includes("Choose a date and time"))!;
+    await choose(when, "now");
+    await publishArticle();
+    expect(h.commitNow).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  it("after a reload in the same tab the lost request is still the one sent again", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = lostReplies();
+    await openArticle(richArticle());
+    await publishArticle();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    h.wpOptions.mockResolvedValue({ ...site, defaultAuthorId: 7 });
+    await openArticle(richArticle());
+    await publishArticle();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("a read in the background takes no button away, and a press during it waits for it", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
+    await openArticle(richArticle());
+    let done!: (v: unknown) => void;
+    h.wpOptions.mockImplementation(() => new Promise((r) => { done = r; }));
+    await act(async () => void qcCurrent.invalidateQueries({ queryKey: ["wp-publish-options"] }));
+    await settle();
+    expect(document.body.textContent).not.toContain("Reading your site");
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(false);
+    await publishArticle();
+    expect(h.commitNow).not.toHaveBeenCalled();
+    await act(async () => done({ ...site, defaultAuthorId: 7 }));
+    await settle();
+    expect(h.commitNow).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Your site\u2019s settings changed. Check them, then press again.");
+  });
+
   it("publish settings: changing only a setting sends the writer's headings, lists and links", async () => {
     h.wpOptions.mockResolvedValue(site);
     h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
@@ -1102,7 +1237,7 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(document.body.textContent).toContain("The article for WordPress is left out. Your site\u2019s settings could not be read.");
   });
 
-  const twoSites = "This business has two WordPress sites, so this article can\u2019t be published from here yet.";
+  const twoSites = "This business has more than one WordPress site, so this article can\u2019t be published from here yet.";
 
   it("publish settings: two sites and none picked for the article holds it, with no useless retry", async () => {
     const { ApiError } = await import("@/lib/api");
@@ -1159,15 +1294,23 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(h.mainImagePicker).toHaveBeenLastCalledWith(expect.objectContaining({ destination: { kind: "page", use: "photo" }, single: true }));
   });
 
-  it("publish settings: an older plugin's article is never taken by page-level Schedule, even with a saved date", async () => {
+  it("publish settings: with an older plugin the article is still scheduled, at a date its tab shows", async () => {
     h.wpOptions.mockResolvedValue({ state: "old_plugin", connectionId: "a".repeat(24), siteUrl: "https://j.example.com/" });
-    await openArticle(richArticle({ plannedAt: "2027-01-02T05:00:00.000Z" }));
-    const scheduled = button(/^Schedule( \d+)?$/)!.textContent;
-    await act(async () => root.unmount());
-    root = createRoot(host);
+    h.commitPlan.mockResolvedValue({ planId: "p", scheduledItemIds: ["item-wp"], requestId: "r", resolvedTimes: [] });
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    expect(host.querySelector<HTMLInputElement>("#time-wordpress")!.value).toBe(`${NEXT_WEEK}T10:30`);
+    await viaConfirm(/Schedule only this/, "Schedule");
+    const body = h.commitPlan.mock.calls[0]![0];
+    expect(body.canonicalScheduledAtUtc).toBe(`${NEXT_WEEK}T05:00:00.000Z`);
+    expect(body.channels[0].payload.channelOptions).toEqual({ title: "Tea, properly", contentHtml: rich });
+    expect(document.body.textContent).not.toContain("Update the Peakhour.ai plugin to use these settings.");
+  });
+
+  it("publish settings: a newer plugin has one date control, in the settings", async () => {
     h.wpOptions.mockResolvedValue(site);
-    await openArticle(richArticle({ plannedAt: "2027-01-02T05:00:00.000Z" }));
-    expect(button(/^Schedule( \d+)?$/)!.textContent).not.toBe(scheduled);
+    await openArticle(richArticle());
+    expect(host.querySelector("#time-wordpress")).toBeNull();
+    expect(button(/Schedule only this/)).toBeUndefined();
   });
 
   it("publish settings: after another window saved, the title typed here stays and the other window's settings are kept", async () => {
@@ -1232,7 +1375,7 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect((button(/^Send to Needs your OK$/) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("publish settings: nothing goes while the site is read again, or after that read failed", async () => {
+  it("publish settings: a read in the background disables nothing, and a failed one does", async () => {
     const { focusManager } = await import("@tanstack/react-query");
     h.wpOptions.mockResolvedValue(site);
     await openArticle();
@@ -1245,7 +1388,7 @@ describe("round 2 review: an article is a tab of the draft", () => {
     };
     h.wpOptions.mockReturnValue(new Promise(() => {}));
     await again();
-    expect(publish().disabled).toBe(true);
+    expect(publish().disabled).toBe(false); // a press made now waits for the read (below)
     await act(async () => qcCurrent.cancelQueries({ queryKey: ["wp-publish-options"] }));
     h.wpOptions.mockRejectedValue(new Error("down"));
     await again();
@@ -1307,9 +1450,9 @@ describe("round 2 review: an article is a tab of the draft", () => {
 
   it("publish settings: a saved date is shown again", async () => {
     h.wpOptions.mockResolvedValue(site);
-    await openArticle(richArticle({ plannedAt: "2027-01-02T05:00:00.000Z" }));
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
     expect(select("When")!.value).toBe("at");
-    expect(host.querySelector<HTMLInputElement>("#wp-time")!.value).toMatch(/^2027-01-0/);
+    expect(host.querySelector<HTMLInputElement>("#wp-time")!.value).toBe(`${NEXT_WEEK}T10:30`);
   });
 
   it("publish settings: a title typed while a save is in flight is not marked saved", async () => {
@@ -2428,14 +2571,14 @@ describe("★an article that is not WordPress's is as it was", () => {
 
   it("saves its words, pictures and title, never settings or a date", async () => {
     await open();
-    set("#time-shopify", "2027-01-05T09:30");
+    set("#time-shopify", `${NEXT_WEEK}T09:30`);
     await click(button(/^Save draft$/));
     expect(saved()).toStrictEqual({ platform: "shopify", text: "Steep\n\nWarm the pot.", mediaUrls: [], title: "Tea" });
   });
 
   it("a changed time is not the merchant's words, and the article keeps its markup when scheduled", async () => {
     await open();
-    set("#time-shopify", "2027-01-05T09:30");
+    set("#time-shopify", `${NEXT_WEEK}T09:30`);
     await settle();
     expect(document.body.textContent).not.toContain("You edited this version");
     await viaConfirm(/Schedule only this/, "Schedule");

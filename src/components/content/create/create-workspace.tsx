@@ -115,9 +115,9 @@ export function CreateWorkspace({ seedText, seedPhoto, seedLabel, batchParam, on
   // an article is sent only to a site that is connected (otherwise its way on is Needs your OK on its own tab)
   const targets = schedulable(s.all).filter((v) => (v.original ? s.text.trim() !== "" : true) && (!v.blog || s.blogConnected.includes(v.platform)));
   const now = new Date();
-  // ★A time nobody can see is never used: a WordPress article is scheduled from here only with a date chosen on its tab (an older plugin's tab has none)
-  const toSchedule = targets.filter((v) => v.platform !== "wordpress" || !v.blog || (!!v.timeTouched && s.wp.data?.state !== "old_plugin"));
-  const undated = targets.filter((v) => !toSchedule.includes(v)).map((v) => ({ v, why: s.wp.data?.state === "old_plugin" ? "Update the Peakhour.ai plugin to use these settings." : "Choose a date for it in its settings first." }));
+  // ★A time nobody can see is never used: a WordPress article is scheduled from here only with a date chosen on its tab. With an older plugin the tab shows the date as it always did.
+  const toSchedule = targets.filter((v) => v.platform !== "wordpress" || !v.blog || s.wp.data?.state === "old_plugin" || !!v.timeTouched);
+  const undated = targets.filter((v) => !toSchedule.includes(v)).map((v) => ({ v, why: "Choose a date for it in its settings first." }));
   const siteOf = (v: PageVersion) => (v.platform === "wordpress" && s.wp.data ? siteNameOf(s.wp.data) || versionName(v.platform) : versionName(v.platform));
   const schProblem = (v: PageVersion) => s.problems(v)[0] ?? timeProblem(v.time, now, s.zone.id);
   const pubProblem = (v: PageVersion) => s.problems(v)[0] ?? null;

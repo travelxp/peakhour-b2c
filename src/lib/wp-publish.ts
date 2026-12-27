@@ -24,8 +24,8 @@ export type WpPublishOptions =
 
 export const SITE_READING = "Reading your site\u2019s settings.";
 export const SITE_UNREAD = "Your site\u2019s settings could not be read.";
-/** Two WordPress sites on one business and none picked for this article: there is no site picker on this screen. */
-export const TWO_SITES = "This business has two WordPress sites, so this article can\u2019t be published from here yet.";
+/** More than one WordPress site on one business and none picked for this article: there is no site picker on this screen. */
+export const TWO_SITES = "This business has more than one WordPress site, so this article can\u2019t be published from here yet.";
 
 export function authorsFor(options: Extract<WpPublishOptions, { state: "ready" }>, postType: "post" | "page") {
   return postType === "page" ? options.authors.filter((a) => a.canPages) : options.authors;
@@ -67,6 +67,10 @@ export const siteNameOf = (o: WpPublishOptions): string => (o.state === "ready" 
 export const publishedElsewhere = (old: string): string => `This article was already published on ${old}. Nothing new was posted on WordPress.`;
 export const mayBeGoing = (old: string): string => `This article may still be going out to ${old}. Check it in Calendar before you publish it again.`;
 export const stillScheduled = (old: string, now: string): string => `This article is still scheduled for ${old}. Cancel it in Calendar to publish it on ${now}. Nothing was posted on WordPress.`;
+/** A commit that got no reply and cannot be repeated as it was: it may have been made. */
+export const NOT_CONFIRMED = "We could not confirm whether it was made. Check it in Calendar before you publish it again.";
+/** A read that finished after the press would send something other than what the screen showed. */
+export const SITE_CHANGED = "Your site\u2019s settings changed. Check them, then press again.";
 export const ENTRY_UNREAD = "We couldn\u2019t check whether this article already went out. Check it in Calendar, then try again.";
 
 /** How long the site's settings are waited for before it is called a failed read (with its retry). */

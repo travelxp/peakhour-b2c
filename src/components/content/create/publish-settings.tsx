@@ -45,7 +45,7 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
   return (
     <div className="space-y-4 border-t pt-3">
       <p className="text-sm text-muted-foreground">Goes to {(o && siteNameOf(o)) || "your site"} on WordPress</p>
-      {q.isFetching && <p role="status" className="text-sm text-muted-foreground">Reading your site&rsquo;s settings.</p>}
+      {q.isFetching && (!o || q.isError) && <p role="status" className="text-sm text-muted-foreground">Reading your site&rsquo;s settings.</p>}
       {/* two sites and none picked is not a failed read: trying again never helps */}
       {q.isError && !q.isFetching && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
