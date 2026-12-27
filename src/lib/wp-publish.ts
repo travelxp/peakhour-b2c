@@ -24,9 +24,8 @@ export type WpPublishOptions =
 
 export const SITE_READING = "Reading your site\u2019s settings.";
 export const SITE_UNREAD = "Your site\u2019s settings could not be read.";
-/** The main blog's words (L-6, approved for the Console's main blog screens). */
-export const MAIN_BLOG_LOST = "Peakhour cannot publish to your main blog right now. Reconnect it, or choose another.";
-export const twoBlogs = (business: string | null | undefined): string => `${business || "This business"} has two blogs. Change the main blog in Connected accounts.`;
+/** Two WordPress sites on one business and none picked for this article: there is no site picker on this screen. */
+export const TWO_SITES = "This business has two WordPress sites, so this article can\u2019t be published from here yet.";
 
 export function authorsFor(options: Extract<WpPublishOptions, { state: "ready" }>, postType: "post" | "page") {
   return postType === "page" ? options.authors.filter((a) => a.canPages) : options.authors;
@@ -36,7 +35,7 @@ export function authorsFor(options: Extract<WpPublishOptions, { state: "ready" }
 export const categoryLabel = (c: { name: string; parent: string }): string => (c.parent ? `${c.parent} / ${c.name}` : c.name);
 
 /**
- * ★Category and author ids belong to one site. Chosen on another one (the main blog changed, or the site was connected again), neither they nor their names are carried
+ * ★Category and author ids belong to one site. Chosen on another one (the site changed, or was connected again), neither they nor their names are carried
  * over: the screen shows this site's defaults, and those are what is sent.
  */
 function forSite(mine: ArticleSettings, connectionId: string): ArticleSettings {

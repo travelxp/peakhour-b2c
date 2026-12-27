@@ -1025,19 +1025,39 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(document.body.textContent).toContain("The article for WordPress is left out. Your site\u2019s settings could not be read.");
   });
 
-  it("publish settings: a lost main blog, or two with none chosen, says so with no useless retry", async () => {
+  const twoSites = "This business has two WordPress sites, so this article can\u2019t be published from here yet.";
+
+  it("publish settings: two sites and none picked for the article holds it, with no useless retry", async () => {
     const { ApiError } = await import("@/lib/api");
-    h.wpOptions.mockRejectedValue(new ApiError("MAIN_BLOG_DISCONNECTED", "x", 409));
-    await openArticle();
-    expect(document.body.textContent).toContain("Peakhour cannot publish to your main blog right now.");
-    expect(button(/^Try again$/)).toBeFalsy();
-    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => root.unmount());
-    root = createRoot(host);
     h.wpOptions.mockRejectedValue(new ApiError("AMBIGUOUS_CONNECTION", "x", 400));
     await openArticle();
-    expect(document.body.textContent).toContain("has two blogs. Change the main blog in Connected accounts.");
+    expect(document.body.textContent).toContain(twoSites);
     expect(button(/^Try again$/)).toBeFalsy();
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
+    expect(h.wpOptions.mock.calls.every((c) => c[0] === undefined)).toBe(true);
+  });
+
+  it("publish settings: two sites and one picked for the article reads and names that site", async () => {
+    const { ApiError } = await import("@/lib/api");
+    const picked = "b".repeat(24);
+    h.wpOptions.mockImplementation(async (id?: string) => {
+      if (id === picked) return { ...site, connectionId: picked, siteName: "Second" };
+      throw new ApiError("AMBIGUOUS_CONNECTION", "x", 400);
+    });
+    await openArticle(richArticle({ publish: { connectionId: picked, categoryId: 5, category: "News" } }));
+    expect(document.body.textContent).toContain("Goes to Second on WordPress");
+    expect(document.body.textContent).not.toContain(twoSites);
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("publish settings: two sites and the picked one gone holds the article as none picked", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockImplementation(async (id?: string) => {
+      throw new ApiError(id ? "CHANNEL_NOT_CONNECTED" : "AMBIGUOUS_CONNECTION", "x", 400);
+    });
+    await openArticle(richArticle({ publish: elsewhere }));
+    expect(document.body.textContent).toContain(twoSites);
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("publish settings: page-level Schedule takes the article only with a date chosen on its tab, and never with an older plugin", async () => {
@@ -1118,7 +1138,7 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(confirm().disabled).toBe(false);
   });
 
-  it("publish settings: an edit saved by leaving the article keeps the other site's choice, so changing the main blog back restores it", async () => {
+  it("publish settings: an edit saved by leaving the article keeps the other site's choice, so going back to that site restores it", async () => {
     h.wpOptions.mockResolvedValue({ ...site, connectionId: elsewhere.connectionId, categories: [{ id: 9, name: "Elsewhere" }] });
     await openArticle(richArticle({ publish: elsewhere }));
     expect(document.body.textContent).not.toContain(moved);
@@ -2305,5 +2325,63 @@ describe("★REPLOAD: a held draft that is not read yet holds every action (2026
     expect(h.repurpose).not.toHaveBeenCalled();
     expect(h.save).not.toHaveBeenCalled();
     expect(h.create).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Pin: an article that is not WordPress's (a Shopify blog's) behaves as it did before WordPress had publish settings. These pass on the master before that change too.
+ */
+describe("★an article that is not WordPress's is as it was", () => {
+  const HTML = "<h2>Steep</h2><p>Warm the pot.</p>";
+  const shopify = (over: Record<string, unknown> = {}) => version("shopify", { text: "Steep\n\nWarm the pot.", blog: { title: "Tea", html: HTML }, ...over });
+  const open = async (v = shopify()) => {
+    h.integrations.mockReturnValue([{ provider: "shopify", connected: true }]);
+    h.get.mockResolvedValue(batch([v]));
+    h.commitPlan.mockImplementation(async () => ({ planId: "p", scheduledItemIds: ["item-s"], requestId: "r", resolvedTimes: [] }));
+    await mount("b1");
+    await click(tab(/Shopify/));
+  };
+  const set = (sel: string, value: string) => {
+    const el = host.querySelector<HTMLInputElement>(sel)!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const saved = () => h.save.mock.calls.at(-1)![1].versions.find((v: { platform: string }) => v.platform === "shopify");
+
+  it("saves its words, pictures and title, never settings or a date", async () => {
+    await open();
+    set("#time-shopify", "2027-01-05T09:30");
+    await click(button(/^Save draft$/));
+    expect(saved()).toStrictEqual({ platform: "shopify", text: "Steep\n\nWarm the pot.", mediaUrls: [], title: "Tea" });
+  });
+
+  it("a changed time is not the merchant's words, and the article keeps its markup when scheduled", async () => {
+    await open();
+    set("#time-shopify", "2027-01-05T09:30");
+    await settle();
+    expect(document.body.textContent).not.toContain("You edited this version");
+    await viaConfirm(/Schedule only this/, "Schedule");
+    expect(h.commitPlan.mock.calls[0]![0].channels).toStrictEqual([{ channel: "shopify", payload: { text: HTML, channelOptions: { title: "Tea", contentHtml: HTML } } }]);
+  });
+
+  it("an edited title counts as edited and goes out with the new title", async () => {
+    await open();
+    set("#title-shopify", "Better tea");
+    await settle();
+    expect(document.body.textContent).toContain("You edited this version");
+    await viaConfirm(/Schedule only this/, "Schedule");
+    const [entry] = h.commitPlan.mock.calls[0]![0].channels;
+    expect(entry.payload.channelOptions.title).toBe("Better tea");
+    expect(entry.payload.text).toBe(HTML);
+  });
+
+  it("with a problem it holds the whole press, and nothing is said to be left out", async () => {
+    await open(shopify({ blog: { title: "", html: HTML } }));
+    await click(button(/^Publish now$/));
+    expect((all("button").filter((b) => b.textContent === "Publish now").pop() as HTMLButtonElement).disabled).toBe(true);
+    expect(document.body.textContent).not.toContain("left out");
+    expect(h.wpOptions).not.toHaveBeenCalled();
   });
 });

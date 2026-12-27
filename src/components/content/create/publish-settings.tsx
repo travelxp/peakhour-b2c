@@ -30,7 +30,7 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
   const image = v.mediaUrls[0];
   const busy = s.busy !== "idle" || s.viewerNote !== null;
   const code = q.error instanceof ApiError ? q.error.code : null;
-  const blocked = code === "MAIN_BLOG_DISCONNECTED" || code === "AMBIGUOUS_CONNECTION" ? (problems.at(-1) ?? null) : null;
+  const blocked = code === "AMBIGUOUS_CONNECTION" ? (problems.at(-1) ?? null) : null;
   // the saved category or author was chosen on another site: said above the fields, and seeing it here is what lets the page's Schedule and Publish now go
   const moved = !!o && siteMoved(v.blog?.publish, o.connectionId);
   const { seeSite } = s;
@@ -43,7 +43,7 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
     <div className="space-y-4 border-t pt-3">
       <p className="text-sm text-muted-foreground">Goes to {(o && siteNameOf(o)) || "your site"} on WordPress</p>
       {q.isFetching && <p role="status" className="text-sm text-muted-foreground">Reading your site&rsquo;s settings.</p>}
-      {/* a lost or unchosen main blog is not a failed read: trying again never helps, choosing in Connected accounts does */}
+      {/* two sites and none picked is not a failed read: trying again never helps */}
       {q.isError && !q.isFetching && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint">
           {blocked ? <span>{blocked}</span> : (

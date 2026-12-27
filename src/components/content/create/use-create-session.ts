@@ -2,10 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { adoptSite, hasSiteChoice, MAIN_BLOG_LOST, MOVED_TEXT, movedHeading, siteMoved, siteNameOf, SITE_READ_LIMIT_MS, SITE_READING, SITE_UNREAD, ENTRY_UNREAD, hostOf, mayBeGoing, publishedElsewhere, stillScheduled, within, twoBlogs, type WpPublishOptions } from "@/lib/wp-publish";
+import { adoptSite, hasSiteChoice, MOVED_TEXT, movedHeading, siteMoved, siteNameOf, SITE_READ_LIMIT_MS, SITE_READING, SITE_UNREAD, ENTRY_UNREAD, hostOf, mayBeGoing, publishedElsewhere, stillScheduled, within, TWO_SITES, type WpPublishOptions } from "@/lib/wp-publish";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
-import { useOptionalAuth } from "@/providers/auth-provider";
 import { type ArticleSettings, contentCreate, type CreateBatchDto, type VersionEditDto } from "@/lib/api/content-create";
 import { recommendPlatforms, repurpose, type PlatformRecommendation, type RepurposeQuoteTokens } from "@/lib/api/repurpose";
 import { xApi } from "@/lib/api/x";
@@ -27,6 +26,7 @@ import {
   asComposeChannel,
   blogChannelEntry,
   blogProblems,
+  isWpArticle,
   mergeArticle,
   CREATE_ORDER,
   defaultTime,
@@ -215,7 +215,6 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date, zon
 
 export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, channel, ideaId }: { seedText: string; /** The content idea this post is written for (`?idea=`, from the Strategist): the draft is tied to it, and an idea with a draft opens that draft. */ ideaId?: string | null; /** A Drive file's public link: the post starts with it attached (Drive's "Use in a post"). */ seedPhoto?: string | null; batchParam: string | null; /** Rewrites the address in ONE step: `keepDrafts` leaves `?drafts=1` on it (a delete from the list leaves the batch but not the list). */ onBatch: (id: string | null, opts?: { keepDrafts?: boolean }) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
-  const businessName = useOptionalAuth()?.business?.name;
   // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
   const clock = useTeamClock();
   const { zone, state: zoneStateRaw, retry: retryZone, businessKey: bizKey, source: zoneSource } = clock;
@@ -288,17 +287,32 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const blogStates = useMemo(() => Object.fromEntries(BLOG_CHANNELS.map((c) => [c, integrations.data ? blogConnection(integrations.data, c) : "unknown"])) as Record<string, BlogState>, [integrations.data]);
   const blogConnected = useMemo(() => BLOG_CHANNELS.filter((c) => blogStates[c] === "connected"), [blogStates]);
   // the WordPress site's categories, authors and SEO plugin, read once a WordPress article is on the page
-  const wp = useQuery({
+  const wpArticle = versions.find(isWpArticle);
+  const wpRead = !!bizKey && blogConnected.includes("wordpress") && !!wpArticle;
+  const wpMain = useQuery({
     queryKey: ["wp-publish-options", bizKey],
-    enabled: !!bizKey && blogConnected.includes("wordpress") && versions.some((v) => v.platform === "wordpress" && !!v.blog),
+    enabled: wpRead,
     staleTime: 60_000,
-    // read again on every visit: the main blog may have changed since, and the article goes to the site named here
+    // read again on every visit: the site may have changed since, and the article goes to the one named here
     refetchOnMount: "always",
     // and on coming back to the tab, however recent the last read: it may have been changed in another one
     refetchOnWindowFocus: "always",
     retry: false,
     queryFn: () => within(contentCreate.wordpressOptions(), SITE_READ_LIMIT_MS),
   });
+  // ★A business with two WordPress sites: the article goes to the one picked for it (the site its category or author was chosen on). With none picked, or that one gone, it is held.
+  const twoSites = wpMain.error instanceof ApiError && wpMain.error.code === "AMBIGUOUS_CONNECTION";
+  const picked = wpArticle?.blog?.publish?.connectionId;
+  const wpPicked = useQuery({
+    queryKey: ["wp-publish-options", bizKey, picked],
+    enabled: wpRead && twoSites && !!picked,
+    staleTime: 60_000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    retry: false,
+    queryFn: () => within(contentCreate.wordpressOptions(picked), SITE_READ_LIMIT_MS),
+  });
+  const wp = twoSites && !!picked && !(wpPicked.error instanceof ApiError && wpPicked.error.code === "CHANNEL_NOT_CONNECTED") ? wpPicked : wpMain;
   const liIdentity = identity.data;
   const authorOptions = useMemo(() => (liIdentity ? buildAuthorOptions(liIdentity) : []), [liIdentity]);
   const activeAuthor = authorKey ?? (liIdentity?.activePageId ? `org:${liIdentity.activePageId}` : authorOptions[0]?.value) ?? null;
@@ -532,7 +546,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   const setTime = (platform: string, local: string) => {
     // ★a time the person set is TOUCHED: the best times never move it
     if (orig && platform === orig.platform) patchOrig({ time: local, timeTouched: true });
-    else patchVersion(platform, { time: local, timeTouched: true, ...(live.current.versions.some((v) => v.platform === platform && v.blog) ? { dirty: true } : {}) });
+    else patchVersion(platform, { time: local, timeTouched: true, ...(live.current.versions.some((v) => v.platform === platform && isWpArticle(v)) ? { dirty: true } : {}) });
   };
   const linkedinReady = !!author;
   const linkedinFailed = identity.isError && !identity.data;
@@ -553,16 +567,15 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
   /** "When" on an article: a chosen date and time, or now. */
   const setWhen = (platform: string, chosen: boolean) => patchVersion(platform, { timeTouched: chosen, dirty: true });
   /**
-   * ★Why a WordPress article cannot go out on ANY press: its site is not one that can be named (the main blog is lost, or there are two and none is chosen), or the
+   * ★Why a WordPress article cannot go out on ANY press: its site is not one that can be named (there are two and none is picked for it), or the
    * merchant's category or author cannot be matched to a site that is not read.
    */
   const siteProblem = (v: PageVersion): string | null => {
     // a site that is not connected publishes nothing from here; the article can still be sent to Needs your OK
     if (v.platform !== "wordpress" || !v.blog || !blogConnected.includes("wordpress")) return null;
     const code = wp.error instanceof ApiError ? wp.error.code : null;
-    if (code === "MAIN_BLOG_DISCONNECTED") return MAIN_BLOG_LOST;
-    if (code === "AMBIGUOUS_CONNECTION") return twoBlogs(businessName);
-    // ★the site named on screen is only as good as the last read: held while it is read again (the main blog may now be another) and after a re-read that failed
+    if (code === "AMBIGUOUS_CONNECTION") return TWO_SITES;
+    // ★the site named on screen is only as good as the last read: held while it is read again (it may now be another) and after a re-read that failed
     if (wp.isFetching) return SITE_READING;
     const o = wp.data;
     if (wp.isError) return o || hasSiteChoice(v.blog.publish) ? SITE_UNREAD : null;
@@ -663,7 +676,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         text: v.text,
         ...(v.thread && v.thread.some((t) => t.trim()) ? { thread: v.thread } : {}),
         mediaUrls: v.mediaUrls,
-        ...(v.blog ? { title: v.blog.title, ...(v.blog.publish ? { publish: v.blog.publish } : {}), plannedAt: plannedOf(v) } : {}),
+        ...(v.blog ? { title: v.blog.title } : {}),
+        // ★the api refuses these two for every channel but WordPress
+        ...(isWpArticle(v) ? { ...(v.blog!.publish ? { publish: v.blog!.publish } : {}), plannedAt: plannedOf(v) } : {}),
         ...(extra.keep?.[v.platform] ? { writtenFromHash: extra.keep[v.platform] } : {}),
       })),
     };
@@ -678,13 +693,13 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       setVersions((vs) =>
         vs.map((v) => {
           const sv = sentVersions.find((x) => x.platform === v.platform);
-          const unchanged = !!sv && sv.text === v.text && same(sv.thread, v.thread) && sv.mediaUrls.join() === v.mediaUrls.join() && JSON.stringify(sv.blog?.publish) === JSON.stringify(v.blog?.publish)
-            && sv.blog?.title === v.blog?.title && (!sv.blog || (sv.time === v.time && !!sv.timeTouched === !!v.timeTouched));
+          const unchanged = !!sv && sv.text === v.text && same(sv.thread, v.thread) && sv.mediaUrls.join() === v.mediaUrls.join()
+            && (!isWpArticle(v) || (JSON.stringify(sv.blog?.publish) === JSON.stringify(v.blog!.publish) && sv.blog?.title === v.blog!.title && sv.time === v.time && !!sv.timeTouched === !!v.timeTouched));
           // a changed site's choice that was just written is now the page's too (unless it was edited meanwhile)
           const was = held.find((x) => x.platform === v.platform);
           if (sv && was && sv !== was && v.blog && sv.blog && JSON.stringify(v.blog.publish) === JSON.stringify(was.blog?.publish)) v = { ...v, blog: { ...v.blog, publish: sv.blog.publish } };
           // what the draft holds now is what was sent, whatever has been typed since
-          const blog = v.blog && sv?.blog ? { ...v.blog, saved: { text: sv.text, title: sv.blog.title, publish: sv.blog.publish, mediaUrls: sv.mediaUrls, time: sv.timeTouched ? sv.time : null } } : v.blog;
+          const blog = isWpArticle(v) && sv?.blog ? { ...v.blog!, saved: { text: sv.text, title: sv.blog.title, publish: sv.blog.publish, mediaUrls: sv.mediaUrls, time: sv.timeTouched ? sv.time : null } } : v.blog;
           return {
             ...v,
             blog,
@@ -792,7 +807,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         .map((sv) => {
           const mine = cur.find((c) => c.platform === sv.platform);
           if (!mine || replace.has(sv.platform) || !mine.dirty) return sv;
-          if (sv.blog && mine.blog) return mergeArticle(mine, sv);
+          if (isWpArticle(sv) && mine.blog) return mergeArticle(mine, sv);
           return { ...sv, text: mine.text, thread: mine.thread, mediaUrls: mine.mediaUrls, dirty: true };
         }),
     );
@@ -1094,16 +1109,18 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       const open = all.filter((v) => ["unsent", "waiting"].includes(sent.current.get(v.platform)?.entry.state ?? ""));
       const gone: PageVersion[] = [];
       for (const v of open) {
-        // the same holds as a first send
-        const why = problems(v)[0];
-        if (why) {
-          pressKeys.current.delete(v.platform);
-          pressNotes.current.push({ platform: v.platform, why });
-          continue;
+        if (isWpArticle(v)) {
+          // the same holds as a first send
+          const why = problems(v)[0];
+          if (why) {
+            pressKeys.current.delete(v.platform);
+            pressNotes.current.push({ platform: v.platform, why });
+            continue;
+          }
+          const next = await settleOpenArticle(v, ep);
+          if (next === "new") gone.push(v);
+          if (next !== true) continue;
         }
-        const next = await settleOpenArticle(v, ep);
-        if (next === "new") gone.push(v);
-        if (next !== true) continue;
         const held = sent.current.get(v.platform)!;
         try {
           const entry = await sendNow(held.planId, held.entry);
@@ -1113,7 +1130,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
           if (epoch.current === ep) setNotice({ tone: "warn", bold: `${versionName(v.platform)} did not go out.`, rest: `${say(e, "The calendar did not accept it")}. Nothing was posted there.`, retry: [v.platform] });
         }
       }
-      if (epoch.current !== ep) return false;
+      if (open.some(isWpArticle) && epoch.current !== ep) return false;
       const targets = all.filter((v) => !open.includes(v) || gone.includes(v));
       if (targets.length === 0) {
         if (pressNotes.current.length > 0) describeNow();
@@ -1298,7 +1315,7 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       busyRef.current = true;
       setBusy("publishing");
       pressNotes.current = [];
-      const open = await settleOpenArticle(v, epoch.current);
+      const open = isWpArticle(v) ? await settleOpenArticle(v, epoch.current) : true;
       if (open !== true) {
         busyRef.current = false;
         setBusy("idle");

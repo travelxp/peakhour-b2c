@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import type { Session } from "./use-create-session";
-import { popFootnote, popTitle, scheduleCount, timeProblem, xPriceKnown, type PageVersion, versionName } from "@/lib/content-create-versions";
+import { isWpArticle, popFootnote, popTitle, scheduleCount, timeProblem, xPriceKnown, type PageVersion, versionName } from "@/lib/content-create-versions";
 
 /** The small box under Schedule or Publish now: only when pressed, only the versions not yet scheduled, each with its time, and what it costs. */
 export function ConfirmBox({ kind, targets, problem, leftOut = [], siteOf = (v) => versionName(v.platform), xPeaks, busy, onConfirm }: {
@@ -21,8 +21,8 @@ export function ConfirmBox({ kind, targets, problem, leftOut = [], siteOf = (v) 
 }) {
   const bad = targets.map((v) => ({ v, why: problem(v) })).filter((x) => x.why);
   // ★a held article does not hold the other channels: they go, and the box says which one stays. Alone, it holds the button.
-  const othersGo = targets.some((v) => !v.blog || !bad.some((x) => x.v === v));
-  const held = othersGo ? bad.filter((x) => x.v.blog) : [];
+  const othersGo = targets.some((v) => !isWpArticle(v) || !bad.some((x) => x.v === v));
+  const held = othersGo ? bad.filter((x) => isWpArticle(x.v)) : [];
   const sending = targets.filter((v) => !held.some((x) => x.v === v));
   const blocking = bad.filter((x) => !held.includes(x));
   const stays = [...leftOut, ...held.map((x) => ({ v: x.v, why: x.why! }))];
