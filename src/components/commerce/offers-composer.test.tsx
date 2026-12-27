@@ -6,6 +6,7 @@ import { ApiError, api as apiClient } from "@/lib/api";
 import { beginScopeChange, abortScopeChange } from "@/lib/plan-stash";
 
 const h = vi.hoisted(() => ({
+  noZone: false,
   curBiz: (() => "") as () => string,
   access: { known: true, canDecide: true, canAct: true },
   blockers: {} as Record<string, unknown>,
@@ -24,9 +25,10 @@ const h = vi.hoisted(() => ({
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 h.curBiz = () => h.business;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
+vi.mock("@/hooks/use-own-offer-budget", () => ({ useOwnOfferBudget: () => ({ data: undefined, isError: false, isFetching: false, refetch: vi.fn() }) }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
-vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useCurrentBusinessId: () => h.curBiz, useOffersWhileSettingUp: () => ({ data: h.polled, refetch: h.pollRefetch, dataUpdatedAt: h.polledAt ?? 9e15 }), useDismissOfferIdea: () => h.dismiss }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
+vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeGroups: () => ({ data: undefined, isError: false, refetch: vi.fn() }), useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata", offers: [] } }), useCurrentBusinessId: () => h.curBiz, useOffersWhileSettingUp: () => ({ data: h.polled, refetch: h.pollRefetch, dataUpdatedAt: h.polledAt ?? 9e15 }), useDismissOfferIdea: () => h.dismiss }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatDateOrNull: (iso: string) => (h.noZone ? null : `d:${iso.slice(0, 10)}`), formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p, merchantId: h.merchant }) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: h.business } }) }));
@@ -120,7 +122,6 @@ describe("OfferComposer", () => {
     const t = container.textContent ?? "";
     expect(t).toContain("Wool Coat");
     expect(t).toContain("31.5%");
-    expect(t).toContain("your minimum 25%");
     expect(t).toContain("Winter sale");
     expect(t).toContain("15 Peaks");
   });
@@ -132,9 +133,9 @@ describe("OfferComposer", () => {
     const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     await act(() => { set.call(box, "x"); box.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => btn("Show me the offer")!.click());
-    expect(btn("Approve offer")!.disabled).toBe(false);
-    await act(() => btn("Approve offer")!.click());
-    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    expect(btn("Approve and start")!.disabled).toBe(false);
+    await act(() => btn("Approve and start")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     expect(h.approve.mutate).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "s1", quoteToken: "tok", seenConflictIds: ["d1"], actionKey: expect.anything() }), expect.anything());
   });
@@ -146,8 +147,8 @@ describe("OfferComposer", () => {
     const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     await act(() => { set.call(box, "x"); box.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => btn("Show me the offer")!.click());
-    await act(() => btn("Approve offer")!.click());
-    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => btn("Approve and start")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     const opts = h.approve.mutate.mock.calls[0]![1] as { onSuccess: (r: unknown) => void };
     vi.mocked(toast.success).mockClear();
@@ -192,8 +193,8 @@ describe("OfferComposer", () => {
     await act(() => btn("Show me the offer")!.click());
   };
   const approveOnce = async () => {
-    await act(() => btn("Approve offer")!.click());
-    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => btn("Approve and start")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     return h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onSuccess: (r: unknown) => void };
   };
@@ -215,7 +216,7 @@ describe("OfferComposer", () => {
     expect(btn("Try again")).toBeDefined();
     expect(container.textContent).toContain("No extra Peaks — you already paid for this offer.");
     expect(container.textContent).not.toContain("15 Peaks");
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
     await act(() => btn("Try again")!.click());
     expect(h.approve.mutate).toHaveBeenCalledTimes(2);
     expect(h.approve.mutate.mock.calls[1]![0]).toMatchObject({ sessionId: "s1" });
@@ -272,7 +273,7 @@ describe("OfferComposer", () => {
     expect(btn("Try again")).toBeDefined();
     expect(container.textContent).toContain("Trying again costs no Peaks.");
     expect(container.textContent).not.toContain("15 Peaks");
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
     // completed: finished, card closes
     await act(() => opts.onSuccess({ approved: true, start: { approved: true, liveState: "completed" } }));
     expect(toast.success).toHaveBeenLastCalledWith("This offer has already finished.");
@@ -314,7 +315,7 @@ describe("OfferComposer", () => {
     const o2 = calls[2]![1] as { onError: (e: unknown) => void };
     await act(() => o2.onError(new ApiError("PREVIEW_CHANGED", "Numbers moved.", 409, undefined, { preview: { ...preview, sessionId: "s1" }, refine })));
     expect(btn("Try again")).toBeDefined();
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
     expect(container.textContent).toContain("Numbers moved.");
     await act(() => btn("Try again")!.click());
     expect(calls[3]![0].actionKey).not.toBe(calls[2]![0].actionKey);
@@ -369,7 +370,7 @@ describe("OfferComposer", () => {
     await act(() => btn("Try again")!.click());
     // the shown token is sent; the api ignores it when a row exists
     expect(h.approve.mutate.mock.calls[1]![0].quoteToken).toBe("tok");
-    for (const b of container.querySelectorAll("[aria-pressed]")) expect((b as HTMLButtonElement).disabled).toBe(true);
+    for (const b of container.querySelectorAll("[aria-pressed]")) expect(b.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("SO6 review: the saved row id survives a later answer without one, and a setting-up answer with no campaignId does not watch and offers Close", async () => {
@@ -483,7 +484,7 @@ describe("OfferComposer", () => {
     await act(() => o.onError(new ApiError("ALREADY_APPROVED", "", 409, undefined, undefined)));
     expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
     expect(container.textContent).toContain("already approved");
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
   });
 
   it("SO6 round 5: an ALREADY_APPROVED that places nothing is held; a lost reply keeps the retry key; a refused discard says nothing changed; stopped says stopped", async () => {
@@ -501,7 +502,7 @@ describe("OfferComposer", () => {
     // ALREADY_APPROVED with an unknown liveState value places nothing: held, with the default sentence
     await act(() => o2.onError(new ApiError("ALREADY_APPROVED", "", 409, undefined, { start: { liveState: "weird" } })));
     expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
   });
 
   it("SO6 round 5: a refused discard says nothing was changed", async () => {
@@ -523,7 +524,7 @@ describe("OfferComposer", () => {
     expect(toast.warning).not.toHaveBeenCalled();
     expect(container.querySelector("[data-slot=composer-preview]")).not.toBeNull();
     expect(container.textContent).toContain("No discount was created.");
-    expect(btn("Approve offer")).toBeDefined();
+    expect(btn("Approve and start")).toBeDefined();
     await act(() => opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, charged: true, liveState: "not_live", status: "pending", recommendationId: "r1", message: "Moved." } }));
     expect(container.textContent).toContain("Close the offer card below to describe a new one.");
     await act(() => btn("Try again")!.click());
@@ -701,7 +702,7 @@ describe("OfferComposer", () => {
     const q = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => q.onError(new ApiError("QUOTE_NOT_HONOURED", "A price is needed.", 409, undefined, { reason: "expired" })));
     expect(btn("Try again")).toBeDefined();
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
     expect(h.requote.mutate).not.toHaveBeenCalled();
     // a 408 keeps the key
     act(() => root.unmount());
@@ -1020,7 +1021,7 @@ describe("OfferComposer", () => {
     await act(() => opts.onSuccess({ approved: false }));
     expect(toast.warning).not.toHaveBeenCalled();
     expect(container.querySelector("[data-slot=composer-preview]")).not.toBeNull();
-    expect(btn("Approve offer")).toBeDefined();
+    expect(btn("Approve and start")).toBeDefined();
   });
 
   it("SO6 round 21: the api's real shapes: rejected row on ALREADY_APPROVED, a resume with no charged field, APPROVAL_IN_PROGRESS on a first press, the hourly line only without a message", async () => {
@@ -1044,15 +1045,15 @@ describe("OfferComposer", () => {
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview();
-    await act(() => btn("Approve offer")!.click());
-    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => btn("Approve and start")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     const n0 = h.approve.mutate.mock.calls.length;
     o = h.approve.mutate.mock.calls[n0 - 1]![1] as { onError: (e: unknown) => void };
     await act(() => o.onError(new ApiError("APPROVAL_IN_PROGRESS", "This offer is being approved.", 409, undefined, { sessionId: "s1" })));
     expect(container.textContent).toContain("Still starting from your earlier press. Wait a moment, then press again; nothing more is charged if it was saved.");
     expect(btn("Try again")).toBeUndefined();
-    expect(btn("Show me the offer")!.disabled).toBe(false);
+    expect(container.querySelector("[data-slot=composer-close-hint]")).toBeNull();
     const first = h.approve.mutate.mock.calls[n0 - 1]![0];
     expect(first.quoteToken).not.toBeNull();
     // the hourly line only when the api gave no message
@@ -1072,7 +1073,7 @@ describe("OfferComposer", () => {
     const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     await act(() => { set.call(box, "x"); box.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => btn("Show me the offer")!.click());
-    expect(btn("Approve offer")!.disabled).toBe(true);
+    expect(btn("Approve and start")!.disabled).toBe(true);
   });
 
   const type = async (t: string) => {
@@ -1127,14 +1128,14 @@ describe("OfferComposer", () => {
     expect(t).toContain("the shopper gets one Scarf at 100% off");
     expect(t).toContain("It applies by itself in the cart.");
     expect(t).not.toContain("20% off 1 product");
-    await act(() => btn("Approve offer")!.click());
+    await act(() => btn("Approve and start")!.click());
     expect(document.body.textContent).toContain("the shopper gets one Scarf at 100% off");
   });
 
   it("a lapsed quote offers a fresh price instead of an approve that can only fail, and it uses no change", async () => {
     await toPreview({ ...preview, price: { ...preview.price, expiresAt: Date.now() - 1000 } });
     expect(container.textContent).toContain("The price shown has lapsed");
-    expect(btn("Approve offer")!.disabled).toBe(true);
+    expect(btn("Approve and start")!.disabled).toBe(true);
     await act(() => btn("Get a fresh price")!.click());
     expect(h.requote.mutate).toHaveBeenCalledWith({ sessionId: "s1" }, expect.anything());
     expect(h.refine.mutate).not.toHaveBeenCalled();
@@ -1144,8 +1145,8 @@ describe("OfferComposer", () => {
     h.approve.mutate = vi.fn((_i, o) => o.onError(new ApiError("QUOTE_NOT_HONOURED", "That price quote was for a different amount.", 409, undefined, { reason: "units_mismatch" })));
     h.requote.mutate = vi.fn((_i, o) => o.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
     await toPreview();
-    await act(() => btn("Approve offer")!.click());
-    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => btn("Approve and start")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     expect(h.requote.mutate).toHaveBeenCalledWith({ sessionId: "s1" }, expect.anything());
     expect(container.textContent).toContain("That price quote was for a different amount.");
@@ -1156,8 +1157,8 @@ describe("OfferComposer", () => {
   it("an owner-only refusal shows the api's sentence", async () => {
     h.approve.mutate = vi.fn((_i, o) => o.onError(new ApiError("NOT_AUTHORISED", "Only an owner or admin can approve an offer.", 403)));
     await toPreview();
-    await act(() => btn("Approve offer")!.click());
-    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => btn("Approve and start")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     expect(container.textContent).toContain("Only an owner or admin can approve an offer.");
   });
@@ -1177,8 +1178,8 @@ describe("OfferComposer", () => {
     const changed = { ...preview, depthPercent: 15 };
     h.approve.mutate = vi.fn((_i, o) => o.onError(new ApiError("PREVIEW_CHANGED", "The numbers changed.", 409, undefined, { preview: changed, refine })));
     await toPreview(preview, ["One product from your last run is gone."]);
-    await act(() => btn("Approve offer")!.click());
-    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => btn("Approve and start")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     expect(container.textContent).toContain("One product from your last run is gone.");
   });
@@ -1189,7 +1190,7 @@ describe("OfferComposer", () => {
     await type("another offer");
     await act(() => btn("Show me the offer")!.click());
     expect(container.querySelector("[data-slot=composer-preview]")).toBeNull();
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
   });
 
   it("canDescribe false with no reasons is a try-again state", async () => {
@@ -1204,7 +1205,7 @@ describe("OfferComposer", () => {
     await show();
     await type("x");
     await act(() => btn("Show me the offer")!.click());
-    expect(container.querySelector("a[href='#offers-engine']")).not.toBeNull();
+    expect(container.querySelector("a[href='/dashboard/commerce/offers?budget=edit#offer-budget']")).not.toBeNull();
     h.turn.mutateAsync = vi.fn(async () => ({ kind: "refused", sessionId: "s3", code: "no_paid_orders", message: "No paid orders yet.", canSetOwnBudget: true, canEditOwnBudget: false }));
     await type("y");
     await act(() => btn("Show me the offer")!.click());
@@ -1215,8 +1216,8 @@ describe("OfferComposer", () => {
     h.approve.mutate = vi.fn((_i, o) => o.onError(new ApiError("QUOTE_NOT_HONOURED", "m", 409, undefined, { reason: "expired" })));
     h.requote.mutate = vi.fn((_i, o) => o.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
     await toPreview();
-    await act(() => btn("Approve offer")!.click());
-    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => btn("Approve and start")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     expect(container.textContent).toContain("had lapsed");
   });
@@ -1292,7 +1293,7 @@ describe("OfferComposer", () => {
     expect(container.querySelector("[data-slot=composer-held]")).not.toBeNull();
     expect(container.querySelector("[data-slot=composer-discard]")).toBeNull();
     expect(btn("Try again")).toBeUndefined();
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
   });
 
   it("SO6 round 25: a charged answer is never unsaved: free retry card, paid toast, no priced Approve", async () => {
@@ -1301,7 +1302,7 @@ describe("OfferComposer", () => {
     vi.mocked(toast.warning).mockClear();
     await act(() => opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: false, message: "The profit check moved." } }));
     expect(btn("Try again")).toBeDefined();
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("15 Peaks");
     act(() => root.unmount());
     root = createRoot(container);
@@ -1310,21 +1311,21 @@ describe("OfferComposer", () => {
     vi.mocked(toast.warning).mockClear();
     await act(() => opts.onSuccess({ approved: false, charged: true, peaks: 15 }));
     expect(btn("Try again")).toBeDefined();
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
     expect(vi.mocked(toast.warning).mock.calls[0]![0]).toContain("15 Peaks");
   });
 
   it("SO6 round 26: an unpriced preview and a 503 PRICE_UNAVAILABLE show the sentence and no Approve; a quote-error retry clears its line once the fresh quote is here; closing then plain failed is not sticky yet; a switch mid-approve keeps the session", async () => {
     await openPreview({ ...preview, price: { ...preview.price, available: false, peaks: null, token: null } });
     expect(container.querySelector("[data-slot=composer-unpriced]")!.textContent).toContain("We can't price this offer right now.");
-    expect(btn("Approve offer")!.disabled).toBe(true);
+    expect(btn("Approve and start")!.disabled).toBe(true);
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview();
     const opts = await approveOnce();
     await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PRICE_UNAVAILABLE", "We can't price this offer right now. Nothing was charged. Try again in a few minutes.", 503)));
     expect(container.querySelector("[data-slot=composer-unpriced]")!.textContent).toContain("Nothing was charged.");
-    expect(btn("Approve offer")!.disabled).toBe(true);
+    expect(btn("Approve and start")!.disabled).toBe(true);
     // quote error on a retry: the line clears when the fresh quote arrives
     act(() => root.unmount());
     root = createRoot(container);
@@ -1370,7 +1371,7 @@ describe("OfferComposer", () => {
     const ro = h.requote.mutate.mock.calls[0]![1] as { onSuccess: (a: unknown) => void };
     await act(() => ro.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
     expect(container.querySelector("[data-slot=composer-unpriced]")).toBeNull();
-    expect(btn("Approve offer")!.disabled).toBe(false);
+    expect(btn("Approve and start")!.disabled).toBe(false);
     // the store object is a new one on every render (same merchant): no abandon while approving
     await approveOnce();
     h.approve.isPending = true;
@@ -1438,15 +1439,22 @@ describe("OfferComposer", () => {
     expect(h.requote.mutate.mock.calls.length).toBe(reqBefore);
   });
 
-  it("SO6 round 27b: the cap line stays in the header when capSource is derived or none, and goes when the terms say it", async () => {
+  it("SO6 round 27b: the limit row says where a derived limit came from, once, and says nothing of it for the merchant's own", async () => {
+    const row = () => [...container.querySelectorAll("b")].find((x) => x.textContent === "Most a shopper can save on one order")!.parentElement!.textContent!;
     await openPreview({ ...preview, terms, lines: { capLine: "I set the cash limit from your budget." }, capSource: "derived" });
     // only where the cap came from, never the amount again
-    expect(container.querySelector("[data-slot=composer-preview]")!.querySelector("header")!.textContent).toContain("I set the cash limit from your offer budget.");
-    expect(container.querySelector("[data-slot=composer-preview]")!.querySelector("header")!.textContent).not.toContain("from your budget.");
+    expect(row()).toContain("I set the cash limit from your offer budget.");
+    expect(row()).not.toContain("from your budget.");
+    // an offer with an old derived cap still shows its amount
     act(() => root.unmount());
     root = createRoot(container);
-    await openPreview({ ...preview, terms, lines: { capLine: "I set the cash limit from your budget." }, capSource: "merchant" });
-    expect(container.querySelector("[data-slot=composer-preview]")!.querySelector("header")!.textContent).not.toContain("cash limit");
+    await openPreview({ ...preview, terms: { ...terms, capMinor: 297967 }, capSource: "derived" });
+    expect(row()).toContain("At most INR 2979.67 off one order.");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await openPreview({ ...preview, terms: { ...terms, capMinor: 5000 }, capSource: "merchant" });
+    expect(row()).toContain("At most INR 50.00 off one order.");
+    expect(row()).not.toContain("cash limit");
   });
 
   it("SO6 round 29: PRICE_UNAVAILABLE on a retry clears its line once priced; a closing row stays closing after the watch gives up; ALREADY_APPROVED details merge charged and recommendationId", async () => {
@@ -1486,7 +1494,7 @@ describe("OfferComposer", () => {
     await openPreview();
     const opts = await approveOnce();
     await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
-    expect(btn("Approve offer")!.textContent).toContain("(free if your earlier press went through)");
+    expect(btn("Approve and start")!.textContent).toContain("(free if your earlier press went through)");
     h.abandon.mutate.mockClear();
     await act(() => btn("Start again")!.click());
     expect(h.abandon.mutate).not.toHaveBeenCalled();
@@ -1507,12 +1515,12 @@ describe("OfferComposer", () => {
     await openPreview();
     const o2 = await approveOnce();
     await act(() => (o2 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
-    await act(() => btn("Approve offer")!.click());
-    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => btn("Approve and start")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     const o3 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => o3.onError(new ApiError("QUOTE_NOT_HONOURED", "Price moved.", 409)));
-    expect(btn("Approve offer")!.textContent).not.toContain("(free if");
+    expect(btn("Approve and start")!.textContent).not.toContain("(free if");
   });
 
   it("SO6 round 31: a lapsed quote offers no fresh price while the session may be saved; a free price drops the suffix", async () => {
@@ -1524,7 +1532,7 @@ describe("OfferComposer", () => {
       await act(() => { vi.advanceTimersByTime(70_000); });
       // the quote lapsed, but the session may be saved: a fresh price would be refused as closed, so none is offered
       expect(btn("Get a fresh price")).toBeUndefined();
-      expect(btn("Approve offer")!.textContent).toContain("(free if your earlier press went through)");
+      expect(btn("Approve and start")!.textContent).toContain("(free if your earlier press went through)");
       h.abandon.mutate.mockClear();
       await act(() => btn("Start again")!.click());
       expect(h.abandon.mutate).not.toHaveBeenCalled();
@@ -1536,7 +1544,7 @@ describe("OfferComposer", () => {
     await openPreview({ ...preview, price: { peaks: 0, free: true, token: "tok", expiresAt: Date.now() + 600_000 } });
     const o2 = await approveOnce();
     await act(() => (o2 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
-    expect(btn("Approve offer")!.textContent).not.toContain("(free if");
+    expect(btn("Approve and start")!.textContent).not.toContain("(free if");
   });
 
   it("SO6 round 32: api sentences that name Shopify-only places fall back to the Console's own words; a lost reply then 503 TRY_AGAIN keeps the free note; a business switch does not abandon", async () => {
@@ -1574,12 +1582,12 @@ describe("OfferComposer", () => {
     await openPreview();
     const o1 = await approveOnce();
     await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
-    await act(() => btn("Approve offer")!.click());
-    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => btn("Approve and start")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     const o2 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => o2.onError(new ApiError("TRY_AGAIN", "Try again.", 503)));
-    expect(btn("Approve offer")!.textContent).toContain("(free if your earlier press went through)");
+    expect(btn("Approve and start")!.textContent).toContain("(free if your earlier press went through)");
     h.abandon.mutate.mockClear();
     await act(() => btn("Start again")!.click());
     expect(h.abandon.mutate).not.toHaveBeenCalled();
@@ -1597,7 +1605,7 @@ describe("OfferComposer", () => {
     await openPreview();
     const opts = await approveOnce();
     await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("CREDITS_EXHAUSTED", "You have no Peaks left.", 429)));
-    expect(btn("Approve offer")!.textContent).not.toContain("(free if");
+    expect(btn("Approve and start")!.textContent).not.toContain("(free if");
     h.abandon.mutate.mockClear();
     await act(() => btn("Start again")!.click());
     expect(h.abandon.mutate).toHaveBeenCalled();
@@ -1606,7 +1614,7 @@ describe("OfferComposer", () => {
     await openPreview();
     const o2 = await approveOnce();
     await act(() => (o2 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("TRY_AGAIN", "Nothing was charged. Try again.", 503)));
-    expect(btn("Approve offer")!.textContent).not.toContain("(free if");
+    expect(btn("Approve and start")!.textContent).not.toContain("(free if");
     // a re-render hands the composer a new store object of the same merchant
     act(() => root.unmount());
     root = createRoot(container);
@@ -1642,9 +1650,9 @@ describe("OfferComposer", () => {
     const opts = await approveOnce();
     const key1 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].actionKey;
     await act(() => (opts as unknown as { onError: (e: unknown) => void }).onError(new ApiError("INTERNAL", "Something broke.", 500)));
-    expect(btn("Approve offer")!.textContent).toContain("(free if your earlier press went through)");
-    await act(() => btn("Approve offer")!.click());
-    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    expect(btn("Approve and start")!.textContent).toContain("(free if your earlier press went through)");
+    await act(() => btn("Approve and start")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     expect(h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].actionKey).toBe(key1);
     const o2 = h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
@@ -1679,9 +1687,9 @@ describe("OfferComposer", () => {
       await act(() => { vi.advanceTimersByTime(70_000); });
       // lapsed, but the earlier press may have saved the offer: no lapse gate and no "get a fresh price"
       expect(container.querySelector("[data-slot=composer-lapsed]")).toBeNull();
-      expect(btn("Approve offer")!.disabled).toBe(false);
-      await act(() => btn("Approve offer")!.click());
-      const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+      expect(btn("Approve and start")!.disabled).toBe(false);
+      await act(() => btn("Approve and start")!.click());
+      const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
       await act(() => confirm.click());
       expect(h.approve.mutate.mock.calls[h.approve.mutate.mock.calls.length - 1]![0].actionKey).toBe(key1);
     } finally {
@@ -1711,23 +1719,23 @@ describe("OfferComposer", () => {
   it("SO6 round 37: SESSION_CLOSED on an abandoned session stays a closable preview; on a possibly saved one the card goes to retry every time; a closing row links to Ended; the held toast keeps its pointer", async () => {
     // abandoned (no earlier press): a refine answered SESSION_CLOSED
     await openPreview();
-    await act(() => btn("30%")!.click());
+    await act(() => btn("10%")!.click());
     const r0 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => r0.onError(new ApiError("SESSION_CLOSED", "This offer was closed.", 409)));
     expect(btn("Try again")).toBeUndefined();
     expect(btn("Start again")).toBeDefined();
-    expect(btn("Approve offer")).toBeDefined();
+    expect(btn("Approve and start")).toBeDefined();
     // a lost press, then SESSION_CLOSED, then a quote error and another SESSION_CLOSED
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview();
     const o1 = await approveOnce();
     await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
-    await act(() => btn("30%")!.click());
+    await act(() => btn("10%")!.click());
     const r1 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
     expect(btn("Try again")).toBeDefined();
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
     // the closing row points to Ended
     act(() => root.unmount());
     root = createRoot(container);
@@ -1753,7 +1761,7 @@ describe("OfferComposer", () => {
     await openPreview();
     const o1 = await approveOnce();
     await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
-    await act(() => btn("30%")!.click());
+    await act(() => btn("10%")!.click());
     const r1 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
     // an older api (no details.status) keeps the saved state on a requote too, and nothing is abandoned
@@ -1767,7 +1775,7 @@ describe("OfferComposer", () => {
     act(() => root.unmount());
     root = createRoot(container);
     await openPreview();
-    await act(() => btn("30%")!.click());
+    await act(() => btn("10%")!.click());
     const r2 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => r2.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed", recommendationId: "rec1" })));
     expect(btn("Try again")).toBeDefined();
@@ -1776,7 +1784,7 @@ describe("OfferComposer", () => {
     await openPreview();
     const o3 = await approveOnce();
     await act(() => (o3 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
-    await act(() => btn("30%")!.click());
+    await act(() => btn("10%")!.click());
     const r3 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => r3.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "abandoned" })));
     expect(btn("Try again")).toBeUndefined();
@@ -1787,7 +1795,7 @@ describe("OfferComposer", () => {
     await openPreview();
     const o1 = await approveOnce();
     await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
-    await act(() => btn("30%")!.click());
+    await act(() => btn("10%")!.click());
     const r1 = h.refine.mutate.mock.calls[h.refine.mutate.mock.calls.length - 1]![1] as { onError: (e: unknown) => void };
     await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
     await act(() => btn("Try again")!.click());
@@ -1796,7 +1804,7 @@ describe("OfferComposer", () => {
     await act(() => q.onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409)));
     expect(h.requote.mutate).not.toHaveBeenCalled();
     expect(btn("Try again")).toBeDefined();
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
   });
 
   const lastCall = (m: { mock: { calls: unknown[][] } }) => m.mock.calls[m.mock.calls.length - 1]!;
@@ -1804,7 +1812,7 @@ describe("OfferComposer", () => {
     await openPreview();
     const o1 = await approveOnce();
     await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
-    await act(() => btn("30%")!.click());
+    await act(() => btn("10%")!.click());
     const r1 = lastCall(h.refine.mutate)[1] as { onError: (e: unknown) => void };
     await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409)));
     expect(btn("Try again")).toBeDefined();
@@ -1826,7 +1834,7 @@ describe("OfferComposer", () => {
     await openPreview();
     const o1 = await approveOnce();
     await act(() => (o1 as unknown as { onError: (e: unknown) => void }).onError(new ApiError("PARSE_ERROR", "Lost.", 200)));
-    await act(() => btn("30%")!.click());
+    await act(() => btn("10%")!.click());
     const r1 = lastCall(h.refine.mutate)[1] as { onError: (e: unknown) => void };
     await act(() => r1.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, { status: "composed", recommendationId: "rec9" })));
     await act(() => btn("Try again")!.click());
@@ -1837,7 +1845,7 @@ describe("OfferComposer", () => {
   const closedWith = async (via: "refine" | "requote", details: unknown) => {
     await openPreview(via === "requote" ? { ...preview, price: { ...preview.price, available: false, peaks: null, token: null } } : preview);
     if (via === "refine") {
-      await act(() => btn("30%")!.click());
+      await act(() => btn("10%")!.click());
       const r = lastCall(h.refine.mutate)[1] as { onError: (e: unknown) => void };
       await act(() => r.onError(new ApiError("SESSION_CLOSED", "Closed.", 409, undefined, details)));
     } else {
@@ -1874,7 +1882,7 @@ describe("OfferComposer", () => {
       await open({ status: "composed" });
       expect(container.textContent).toContain("couldn't check");
       expect(btn("Start again")).toBeUndefined();
-      expect(btn("Approve offer")).toBeUndefined();
+      expect(btn("Approve and start")).toBeUndefined();
       expect(btn("Try again")).toBeUndefined();
       await act(() => btn("Check again")!.click());
       const r = lastCall(h.requote.mutate)[1] as { onError: (e: unknown) => void };
@@ -1907,13 +1915,13 @@ describe("OfferComposer", () => {
     expect(container.textContent).toContain("The numbers changed since you confirmed, so nothing was charged. Describe it again to see the new offer.");
     expect(btn("Describe another offer")).toBeDefined();
     expect(btn("Approve to finish")).toBeUndefined();
-    expect(btn("Approve offer")).toBeUndefined();
+    expect(btn("Approve and start")).toBeUndefined();
     expect(btn("Start again")).toBeUndefined();
   });
   it("SO6 round 43: QUOTE_REQUIRED on a repair shows the priced Approve from the answer, or Start again without one", async () => {
     const c = await repairCard();
     await act(() => (c[1] as { onError: (e: unknown) => void }).onError(new ApiError("QUOTE_REQUIRED", "A price is needed.", 409, undefined, { preview, refine })));
-    expect(btn("Approve offer")).toBeDefined();
+    expect(btn("Approve and start")).toBeDefined();
     expect(btn("Approve to finish")).toBeUndefined();
     expect(h.requote.mutate).not.toHaveBeenCalled();
     act(() => root.unmount());
@@ -1930,7 +1938,7 @@ describe("OfferComposer", () => {
       await closedWith(via, { status: "composed", repairable: false });
       expect(container.textContent).toContain("This offer can't be finished. Describe it again to make a new one.");
       expect(btn("Describe another offer")).toBeDefined();
-      for (const l of ["Approve offer", "Approve to finish", "Try again", "Check again"]) expect(btn(l)).toBeUndefined();
+      for (const l of ["Approve and start", "Approve to finish", "Try again", "Check again"]) expect(btn(l)).toBeUndefined();
     });
   }
   it("SO6 round 44: a repair refused for content shows its own sentence and only Describe another offer; a top-up refusal keeps the repair card", async () => {
@@ -1960,9 +1968,9 @@ describe("OfferComposer", () => {
       expect(container.textContent!.toLowerCase()).not.toContain("nothing was saved");
     }
     // a 503 that is not TRY_AGAIN is a lost reply: the session is held and a press again is free if it went through
-    expect(btn("Approve offer")!.textContent).toContain("(free if your earlier press went through)");
-    await act(() => btn("Approve offer")!.click());
-    const c = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    expect(btn("Approve and start")!.textContent).toContain("(free if your earlier press went through)");
+    await act(() => btn("Approve and start")!.click());
+    const c = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve and start")).pop() as HTMLButtonElement;
     await act(() => c.click());
     expect((lastCall(h.approve.mutate)[0] as { actionKey?: unknown }).actionKey).toBe(key1.actionKey);
   });

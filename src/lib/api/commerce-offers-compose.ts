@@ -6,12 +6,18 @@ import { ApiError } from "@/lib/api";
  */
 
 export interface ComposePreviewProduct {
+  /** E3: the cost of the unit `keepMinor` is said about; null or absent when not wholly known. */
+  costMinor?: number | null;
+  /** E3: kept on ONE unit at the offer price; negative = a loss. Null = not known (never 0); absent on an older api. Never derived from price minus cost. */
+  keepMinor?: number | null;
+  /** E3: present when `keepMinor` and the margin belong to another option than the one whose price the row shows. */
+  keepOption?: { title: string | null; priceMinor: number; finalPriceMinor: number } | null;
   id: string;
   title: string;
   priceMinor: number;
   currency: string;
-  /** Margin after the discount, percent of the discounted price. */
-  marginAfterPct: number;
+  /** Margin after the discount, percent of the discounted price. ★null when no complete figure could be worked out (no cost, or an option without one): said as "Not known", never 0%. */
+  marginAfterPct: number | null;
   perUnitGivenAwayMinor: number;
   finalPriceMinor: number | null;
 }
@@ -49,8 +55,55 @@ export interface OfferTerms {
   discount?: { sentence: string; perOrderCapMinor: number | null; budgetMinor: number | null; currency: string; capSentence: string | null; budgetSentence: string | null; };
 }
 
+/** The offer's total limit (owner 2026-12-24) and what it was worked out from. Absent on a spend goal and on an older api. Money is minor units of the store currency. */
+export interface ComposeSpend {
+  limitMinor: number;
+  limitSource: "default" | "merchant";
+  minMinor: number;
+  maxMinor: number;
+  fullDiscountPerOrderMinor: number;
+  saverRange: { fromMinor: number; toMinor: number };
+  expectedOrders: number;
+  basis: "products" | "store";
+  expectedGiveAwayMinor: number;
+  ordersCovered: number;
+  freeMinor: number;
+  budgetTotalMinor: number;
+  sentence: string;
+}
+/** One product that needs approving. `marginPct: null` = cost missing; `keepMinor < 0` = a loss; else under `floorPct`. `costMissing` with a figure: the figure is the worst over the costs that are known. */
+export interface MarginWarningProduct {
+  /** E3: the cost of the unit `keepMinor` is said about; null or absent when not wholly known. */
+  costMinor?: number | null;
+  productId: string;
+  title: string;
+  marginPct: number | null;
+  costMissing?: true;
+  priceMinor?: number;
+  offerPriceMinor?: number;
+  keepMinor?: number;
+  detail: string;
+}
+export interface MarginWarning {
+  floorPct: number;
+  products: MarginWarningProduct[];
+}
+/** An over-budget refusal's figures: the "raise" figures are NEW TOTALS to send back as `raiseBudgetToMinor`. */
+export interface OverBudget {
+  freeMinor: number;
+  oneOrderMinor: number;
+  totalMinor: number;
+  raiseToOneMinor: number;
+  raiseToThreeMinor: number;
+  canRaise: boolean;
+}
+
 export interface ComposePreview {
   type: "offer_preview";
+  /** E3: true = no payment or channel fee is in any profit figure, so it is said. Absent on an older api: not said. */
+  beforePaymentFees?: boolean;
+  spend?: ComposeSpend;
+  marginWarning?: MarginWarning;
   sessionId: string;
   title: string;
   subtitle: string;
@@ -71,16 +124,28 @@ export interface ComposePreview {
   price: ComposePrice;
   shopifyConflicts?: ComposeConflicts;
 }
+/** E3: a product group chip (GET offers/compose/groups). `id` is opaque: sent back unchanged. */
+export interface ComposeGroup {
+  id: string;
+  kind: "product_type" | "collection";
+  label: string;
+  productCount: number;
+  /** More products than one offer takes (the response's `maxProducts`): shown, not selectable. */
+  tooLarge?: boolean;
+}
 export interface ComposeRefine {
   depth: { current: number; cap: number; options: number[] };
   window: { options: Array<{ hours: number; label: string }> };
   products: Array<{ id: string; title: string; included: boolean; sourceProductId?: string }>;
   editsLeft: number;
+  current?: { capMinor?: number | null; spendLimitMinor?: number | null };
+  /** How a product is added: store product ids as `addProductIds`, at most `max` a call. Absent on an older api. */
+  addProducts?: { accepts: "addProductIds"; max: number };
 }
 export type ComposeAnswer =
   | { kind: "ask"; sessionId: string; ask: string }
   | { kind: "choose"; sessionId: string; message: string; choose: Array<{ label: string; id: string; detail?: string }> }
-  | { kind: "refused"; sessionId: string; code: string; message: string; /** A "no paid orders" refusal: the merchant can set their own offer budget (`canEditOwnBudget` says whether THIS user may; else ask the owner). */ canSetOwnBudget?: boolean; canEditOwnBudget?: boolean; storeCurrency?: string }
+  | { kind: "refused"; sessionId: string; code: string; message: string; /** A "no paid orders" refusal: the merchant can set their own offer budget (`canEditOwnBudget` says whether THIS user may; else ask the owner). */ canSetOwnBudget?: boolean; canEditOwnBudget?: boolean; storeCurrency?: string; budget?: OverBudget }
   | { kind: "preview"; sessionId: string; preview: ComposePreview; refine: ComposeRefine; notes?: string[] };
 
 export interface ComposeBlockers {
@@ -110,6 +175,16 @@ export interface ComposeRefineInput {
   durationHours?: number;
   excludeProductIds?: string[];
   restoreProductIds?: string[];
+  /** Store product ids to put into the offer. */
+  addProductIds?: string[];
+  /** A date range in words ("2026-12-28 to 2027-01-02"), read in the store's time zone. */
+  windowWords?: string;
+  /** null = back to Peakhour's figure. */
+  spendLimitMinor?: number | null;
+  /** The most off one order; null = no limit. */
+  capMinor?: number | null;
+  /** Shows the preview against this budget; not saved until approve, so it is sent again on every refine and on approve. */
+  raiseBudgetToMinor?: number;
 }
 
 /** SO6: the five rows of "What this offer covers", from the api's sentences. Null when the api sent no terms (older api): nothing is shown. */
@@ -208,6 +283,36 @@ export function previewFromError(e: unknown): { preview: ComposePreview; refine:
   if (!(e instanceof ApiError) || (e.code !== "PREVIEW_CHANGED" && e.code !== "CONFLICT_CHANGED")) return null;
   const d = e.details as { preview?: ComposePreview; refine?: ComposeRefine } | undefined;
   return d?.preview && d.refine ? { preview: d.preview, refine: d.refine } : null;
+}
+
+/** The over-budget figures of a refused approve (`error.details.budget`), else null. */
+export function overBudgetFromError(e: unknown): OverBudget | null {
+  if (!(e instanceof ApiError)) return null;
+  const b = (e.details as { budget?: OverBudget } | undefined)?.budget;
+  return b && typeof b.oneOrderMinor === "number" ? b : null;
+}
+
+/** The three kinds of warning (owner 2026-12-24). Nothing is worked out here: the kind is read off the api's own figures. */
+export function warningKinds(w: MarginWarning): { loss: MarginWarningProduct[]; low: MarginWarningProduct[]; unknown: MarginWarningProduct[] } {
+  const isLoss = (p: MarginWarningProduct) => p.marginPct !== null && typeof p.keepMinor === "number" && p.keepMinor < 0;
+  return {
+    loss: w.products.filter(isLoss),
+    low: w.products.filter((p) => p.marginPct !== null && !isLoss(p)),
+    unknown: w.products.filter((p) => p.marginPct === null),
+  };
+}
+
+/** The words of the ONE tick: they cover every kind of warning shown. */
+export function tickWords(w: MarginWarning): string {
+  const k = warningKinds(w);
+  const someCost = k.unknown.length === 0 && w.products.some((p) => p.costMissing);
+  const parts: Array<[string, string]> = [];
+  if (k.loss.length) parts.push(["Sell below cost anyway", "sell below cost"]);
+  if (k.low.length) parts.push(["Run it at this margin", "run below my usual margin"]);
+  if (k.unknown.length) parts.push([`Include ${k.unknown.length === 1 ? "it" : "them"} without knowing the profit`, "include products without knowing the profit"]);
+  if (someCost) parts.push(["Go ahead with a cost missing", "go ahead with a cost missing"]);
+  if (parts.length === 1) return parts[0]![0];
+  return `Go ahead: ${parts.slice(0, -1).map((p) => p[1]).join(", ")} and ${parts[parts.length - 1]![1]}`;
 }
 
 /** A reply that was lost: no ApiError at all, a parse error, no status (0), a 408, or a server error other than the two 503s that say nothing was done. The press may have been saved, so its key is kept and its session is never abandoned. */

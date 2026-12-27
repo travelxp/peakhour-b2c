@@ -9,7 +9,7 @@ import { CHIP_CLS, ICON_BTN_CLS, INPUT_CLS, ITEM_CLS, POPUP_CLS, controlName } f
 import type { EditorProps } from "./types";
 
 /** Products from the store's catalogue. `ProductPicker` is the same control for the plan's own product list (the "+ Product" chip). */
-export function ProductPicker({ label, removeName, value, onChange, disabled, max, onLabels }: { label: string; removeName: (n: string) => string; value: string[]; onChange: (v: string[]) => void; disabled?: boolean; max?: number; /** Hears the names of the products it has seen (Ask answers say the name, not only the id). */ onLabels?: (names: Record<string, string>) => void }) {
+export function ProductPicker({ label, removeName, value, onChange, disabled, max, onLabels, allow }: { label: string; removeName: (n: string) => string; value: string[]; onChange: (v: string[]) => void; disabled?: boolean; max?: number; /** Hears the names of the products it has seen (Ask answers say the name, not only the id). */ onLabels?: (names: Record<string, string>) => void; /** Lists only the products this says yes to. */ allow?: (id: string) => boolean }) {
   const [q, setQ] = React.useState("");
   const found = useWaProducts(q, true);
   // A chosen product keeps its name after a later search no longer lists it.
@@ -18,7 +18,7 @@ export function ProductPicker({ label, removeName, value, onChange, disabled, ma
     if (found.data?.length) setKnown((k) => ({ ...k, ...Object.fromEntries(found.data!.map((p) => [p.sourceProductId, p.title])) }));
   }, [found.data]);
   React.useEffect(() => { onLabels?.(known); }, [known, onLabels]);
-  const options = (found.data ?? []).map((p) => ({ value: p.sourceProductId, label: p.title }));
+  const options = (found.data ?? []).filter((p) => !allow || allow(p.sourceProductId)).map((p) => ({ value: p.sourceProductId, label: p.title }));
   for (const id of value) if (!options.some((o) => o.value === id)) options.push({ value: id, label: known[id] ?? id });
   const nameOf = (id: string) => known[id] ?? options.find((o) => o.value === id)?.label ?? id;
   return (
@@ -39,7 +39,8 @@ export function ProductPicker({ label, removeName, value, onChange, disabled, ma
         </ComboboxChips>
       </Field>
       <ComboboxContent className={POPUP_CLS}>
-        <ComboboxEmpty>No product matches.</ComboboxEmpty>
+        {/* a failed read is never "no match" */}
+        <ComboboxEmpty>{found.isError ? "Your products couldn't be read. Try again in a moment." : "No product matches."}</ComboboxEmpty>
         <ComboboxList>
           {options.map((o) => (
             <ComboboxItem key={o.value} value={o.value} label={o.label} className={ITEM_CLS}>

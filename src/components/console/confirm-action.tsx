@@ -44,6 +44,8 @@ export interface ConfirmActionProps {
   typeToConfirm?: string;
   /** A choice that belongs to the question (a tick box): drawn under the facts, in the dialog or the inline card. */
   extra?: React.ReactNode;
+  /** Puts focus somewhere when the dialog closes (the caller's button may be gone or busy). Omitted: the dialog's own behaviour. */
+  onCloseFocus?: () => void;
 }
 
 function Facts({ what, where, stops, cost }: Pick<ConfirmActionProps, "what" | "where" | "stops" | "cost">) {
@@ -95,7 +97,7 @@ export function ConfirmAction(props: ConfirmActionProps) {
   }
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent data-slot="confirm-action">
+      <AlertDialogContent data-slot="confirm-action" {...(props.onCloseFocus ? { onCloseAutoFocus: (e: Event) => { e.preventDefault(); props.onCloseFocus?.(); } } : {})}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription asChild>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { CodOrderRow } from "@/lib/api/commerce-cod-orders";
@@ -22,6 +22,9 @@ vi.mock("@/hooks/use-commerce-cod-orders", () => {
 const row = (id: string, label = "#1"): CodOrderRow => ({ id, label, adminUrl: null, total: null, placedAt: null, status: { kind: "confirmed", how: "whatsapp" } as never, actions: { releaseHold: false, cancel: false, sendPayOnlineLink: false }, payOnlineQuote: null, payOnlineQuoteWhy: null, holdNote: null, customerName: null } as CodOrderRow);
 const A = "aaaaaaaaaaaaaaaaaaaaaaaa";
 const B = "bbbbbbbbbbbbbbbbbbbbbbbb";
+
+// The page takes seconds to load on a busy machine: loaded here, so it is not counted against the first test.
+beforeAll(async () => { await import("./cod-orders-page"); }, 60_000);
 
 let root: Root | null = null;
 const scrolled: string[] = [];
