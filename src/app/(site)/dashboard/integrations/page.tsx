@@ -315,7 +315,18 @@ export default function IntegrationsPage() {
     return { metaLogin: row?.metaLogin, metaConnections: row?.metaConnections };
   }
 
+  // The connection key dialog by its own address, for a site where Connect in the plugin cannot work (L-5).
+  const wantsKey = searchParams?.get("wordpress") === "key";
+  useEffect(() => {
+    if (wantsKey) setConnectModal("wordpress");
+  }, [wantsKey]);
+
   async function handleConnect(provider: string, authType: string, ackVersion?: string, targetConfirmed = false) {
+    // A new WordPress site is added by address, with no key to copy (L-5). A connection already there keeps its key dialog.
+    if (provider === "wordpress" && !integrations.find((i) => i.provider === "wordpress")?.connected) {
+      router.push("/dashboard/integrations/wordpress/add");
+      return;
+    }
     // The api flags a provider that needs an acknowledgement first. Ask,
     // and come back here with the accepted version.
     const ackPrompt = ackPromptFor(integrations, provider);

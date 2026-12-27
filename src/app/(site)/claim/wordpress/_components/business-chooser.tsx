@@ -14,6 +14,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Globe } from "lucide-react";
 import { useAuth } from "@/providers/auth-provider";
+import { chosenBusiness, localStore } from "@/lib/wordpress-add-site";
 import { FlowButton, FlowCard, FlowHead, FlowNotice, FlowPage, FlowSpinner, flowFacts, flowOption } from "@/components/marketing/flow/flow-kit";
 import { AddBusinessDialog } from "@/components/upgrade/add-business-dialog";
 import { boughtForStore, rememberBoughtForStore, sessionStore } from "@/lib/add-business";
@@ -121,7 +122,7 @@ export function BusinessChooser({
   onDeadLink: (code: string, message: string, status?: number) => void;
   onStale: (message: string) => void;
 }) {
-  const { org, switchOrg } = useAuth();
+  const { user, org, switchOrg } = useAuth();
   // Refusals the claim answers with change a row's answer; the choices themselves come from the read.
   const [rows, setRows] = useState<ClaimBusiness[]>(data.businesses ?? []);
   // The accounts that can take the site as a new business: the owner and admin ones.
@@ -129,9 +130,12 @@ export function BusinessChooser({
   const [picked, setPicked] = useState(() => {
     if (gone) return "";
     const bought = boughtForStore(sessionStore(), intoBusinessId, site, Date.now());
+    // The business this person started "Add your WordPress site" from, for this site (L-5). Only a preselection.
+    const added = chosenBusiness(localStore(), { userId: user?._id ?? "", orgId: org?._id ?? "", siteUrl: data.site.siteUrl, at: Date.now() });
+    const open = (id: string | null | undefined) => rows.some((r) => r.businessId === id && r.attach !== "block");
     // The api suggests nothing when nothing ties; a person with one business has nothing to compare it with.
-    const first = bought ? intoBusinessId : (data.suggestedBusinessId ?? (rows.length === 1 ? rows[0]!.businessId : null));
-    return rows.some((r) => r.businessId === first && r.attach !== "block") ? first! : "";
+    const first = bought ? intoBusinessId : open(added) ? added : (data.suggestedBusinessId ?? (rows.length === 1 ? rows[0]!.businessId : null));
+    return open(first) ? first! : "";
   });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ title?: string; body: string; ticket?: ClaimCopy["ticket"] } | null>(gone ? { body: gone } : null);

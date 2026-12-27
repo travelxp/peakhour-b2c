@@ -10,7 +10,7 @@ let query = "site=0123456789abcdef01234567&t=claimtoken123";
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(query) }));
 const switchOrg = vi.fn(async () => {});
 vi.mock("@/providers/auth-provider", () => ({
-  useAuth: () => ({ isAuthenticated: true, isLoading: false, org: { _id: "a".repeat(24) }, switchOrg }),
+  useAuth: () => ({ isAuthenticated: true, isLoading: false, user: { _id: "u1" }, org: { _id: "a".repeat(24) }, switchOrg }),
 }));
 let dialog: { open: boolean; nextFor: (id: string) => string; onPaymentOpened: (id: string) => void };
 vi.mock("@/components/upgrade/add-business-dialog", () => ({
@@ -59,10 +59,17 @@ const given = (businesses: unknown[], orgs = [account(ORG_A, "Priya's account")]
   choices = { site: { host: "journal.marigold.com", siteUrl: "", adminEmail: null }, signedInEmail: "meera@example.test", orgs, businesses, suggestedBusinessId: suggested };
 };
 
+/** Node's own `localStorage` shadows jsdom's and is unavailable without a file, so the page gets this one. */
+const memory = () => {
+  const kept = new Map<string, string>();
+  return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k), clear: () => kept.clear() };
+};
+
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   query = "site=0123456789abcdef01234567&t=claimtoken123";
   sessionStorage.clear();
+  vi.stubGlobal("localStorage", memory());
   bodies = [];
   switchOrg.mockClear();
   claim = async (b) => ({ claimed: true, businessId: (b.businessId as string) ?? "f".repeat(24) });
@@ -397,5 +404,36 @@ describe("Which business is this site for?", () => {
     const classes = button("Cedar and Clay")!.className.split(" ");
     expect(classes).toContain("bg-muted");
     expect(classes).toContain("opacity-100");
+  });
+});
+
+describe("the business chosen in the Console (Add your WordPress site)", () => {
+  const remember = (over: Record<string, unknown> = {}) =>
+    localStorage.setItem("wordpress:add-site", JSON.stringify({ userId: "u1", orgId: ORG_A, businessId: KIDS.businessId, site: "journal.marigold.com", at: Date.now(), ...over }));
+  const picked = () => host.querySelector('button[aria-pressed="true"]')?.textContent ?? "";
+  const show = async () => {
+    given([HOME, KIDS, CEDAR]);
+    (choices.site as { siteUrl: string }).siteUrl = "https://www.journal.marigold.com/";
+    await open();
+  };
+
+  it("★preselects it, and claims nothing by itself", async () => {
+    remember();
+    await show();
+    expect(picked()).toContain("Marigold Kids");
+    expect(bodies).toEqual([]);
+  });
+
+  it.each([
+    ["another person", { userId: "u2" }],
+    ["another account", { orgId: ORG_B }],
+    ["another site", { site: "other.example.com" }],
+    ["more than 7 days ago", { at: Date.now() - 8 * 86_400_000 }],
+    ["a business that is refused", { businessId: CEDAR.businessId }],
+    ["a business this person does not have", { businessId: "9".repeat(24) }],
+  ])("★is ignored for %s", async (_name, over) => {
+    remember(over);
+    await show();
+    expect(picked()).toContain("Marigold Home");
   });
 });
