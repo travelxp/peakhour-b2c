@@ -93,6 +93,8 @@ export function FixListing({ productId, intent, onIntentUsed, thinDescription }:
   // ★Why the api left something out (it names the reason in plain words: "the product has only a name, type and tags, add the material and size"). Never dropped: an empty draft with
   // reasons is "I could not write this yet, and here is what to add", not "nothing to fix" (owner retest 2026-12-23, Kaya Studio Console Table).
   const [gaps, setGaps] = useState<string[]>([]);
+  // The draft could not run at all (the api's "failed"), as against "ran and needs more facts": the way forward is the same press again.
+  const [failed, setFailed] = useState(false);
   const [batchId, setBatchId] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -112,11 +114,13 @@ export function FixListing({ productId, intent, onIntentUsed, thinDescription }:
   }, [intent, productId]);
 
   const typed = filledFacts(facts);
-  const runDraft = () =>
-    draft.mutate({ ref: productId, parts, ...(Object.keys(typed).length > 0 ? { facts: typed } : {}) }, { onSuccess: (d) => { setItems(d.flatMap((x) => x.items ?? []).filter(readable)); setGaps(reasons(d.flatMap((x) => x.gaps ?? []))); setNeeds(d.flatMap((x) => x.needs ?? []).map((n) => n.id)); } });
+  // `keep`: text the person already edited here survives a retry of the part that failed.
+  const runDraft = (keep: ListingDraftItem[] = []) =>
+    draft.mutate({ ref: productId, parts, ...(Object.keys(typed).length > 0 ? { facts: typed } : {}) }, { onSuccess: (d) => { setItems(d.flatMap((x) => x.items ?? []).filter(readable).map((x) => keep.find((k) => k.field === x.field && k.imageId === x.imageId) ?? x)); setGaps(reasons(d.flatMap((x) => x.gaps ?? []))); setNeeds(d.flatMap((x) => x.needs ?? []).map((n) => n.id)); setFailed(d.some((x) => x.status === "failed" || x.partFailed === true)); } });
 
   const reset = () => {
     setNeeds([]);
+    setFailed(false);
     setLatched(null);
     setItems(null);
     setGaps([]);
@@ -148,14 +152,23 @@ export function FixListing({ productId, intent, onIntentUsed, thinDescription }:
   if (items) {
     return (
       <div className="flex flex-col gap-2 rounded-md border p-3">
-        <p className="text-sm font-medium">{items.length === 0 && gaps.length > 0 ? "Peakhour could not write this yet" : "Review the new text"}</p>
+        <p className="text-sm font-medium">{items.length === 0 && gaps.length > 0 ? (failed ? "Nothing was written" : "Peakhour could not write this yet") : "Review the new text"}</p>
         {items.length === 0 ? (
           gaps.length > 0 ? (
             <div className="flex flex-col gap-2 text-sm" data-slot="listing-gaps">
               <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
                 {gaps.map((g) => <li key={g}>{g}</li>)}
               </ul>
-              <p className="text-micro text-muted-foreground">Nothing was written and you were not charged.</p>
+              <p className="text-micro text-muted-foreground">{failed && Object.keys(typed).length > 0 ? "You were not charged. What you typed is kept." : "Nothing was written and you were not charged."}</p>
+              {failed && (
+                <div>
+                  {/* ★A failed run is not a dead end: the only button used to be a disabled "Apply" (owner retest 2026-12-24). Same parts, same facts, same price. */}
+                  <Button size="sm" variant="outline" disabled={!mayWrite || draft.isPending} onClick={() => runDraft()}>
+                    {draft.isPending ? "Writing…" : `Try again${typeof quote.data?.peaks === "number" ? ` · up to ${quote.data.peaks} Peaks` : ""}`}
+                  </Button>
+                  {draft.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(draft.error, "We could not write the new text just now. You were not charged.")}</p>}
+                </div>
+              )}
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">Nothing to fix on this listing right now.</p>
@@ -190,6 +203,12 @@ export function FixListing({ productId, intent, onIntentUsed, thinDescription }:
           <div className="text-micro text-muted-foreground" data-slot="listing-left-out">
             <p className="font-medium">Left out</p>
             <ul className="list-disc space-y-0.5 pl-5">{gaps.map((g) => <li key={g}>{g}</li>)}</ul>
+            {failed && (
+              <Button className="mt-1.5" size="sm" variant="outline" disabled={!mayWrite || draft.isPending} onClick={() => runDraft(items)}>
+                {draft.isPending ? "Writing…" : `Try the missing part again${typeof quote.data?.peaks === "number" ? ` · up to ${quote.data.peaks} Peaks` : ""}`}
+              </Button>
+            )}
+            {failed && draft.isError && <p role="alert" className="text-destructive">{refusalSentence(draft.error, "We could not write the new text just now. You were not charged.")}</p>}
           </div>
         )}
         {needs.length > 0 && (
@@ -197,7 +216,7 @@ export function FixListing({ productId, intent, onIntentUsed, thinDescription }:
             <FactsForm facts={facts} onChange={setFacts} ids={needs} idPrefix={`${uid}-need`} />
             <div className="flex flex-wrap items-center gap-2">
               {/* ★A priced press shows its price: new facts are a new draft, and it can be charged. */}
-              <Button size="sm" variant="outline" disabled={!mayWrite || draft.isPending || Object.keys(typed).length === 0} onClick={runDraft}>
+              <Button size="sm" variant="outline" disabled={!mayWrite || draft.isPending || Object.keys(typed).length === 0} onClick={() => runDraft(items)}>
                 {draft.isPending ? "Writing…" : `Write it with these${typeof quote.data?.peaks === "number" ? ` · up to ${quote.data.peaks} Peaks` : ""}`}
               </Button>
             </div>
@@ -249,7 +268,7 @@ export function FixListing({ productId, intent, onIntentUsed, thinDescription }:
       {typeof peaks === "number" ? (
         <div className="flex flex-wrap items-center gap-2">
           <span>{peaks === 0 ? "Nothing to write for this product." : `${quote.data?.upTo ? "Up to " : ""}${peaks} Peaks`}</span>
-          <Button size="sm" disabled={!mayWrite || peaks === 0 || draft.isPending} title={mayWrite ? undefined : ROLE_REASON.admin} onClick={runDraft}>
+          <Button size="sm" disabled={!mayWrite || peaks === 0 || draft.isPending} title={mayWrite ? undefined : ROLE_REASON.admin} onClick={() => runDraft()}>
             {draft.isPending ? "Writing…" : "Write it"}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => quote.reset()}>Cancel</Button>

@@ -294,7 +294,7 @@ function StoresCard() {
   const sync = useSyncStatus(false);
   const failed = sync.data?.failedAt && (!sync.data.syncedAt || new Date(sync.data.failedAt) > new Date(sync.data.syncedAt)) ? sync.data : null;
   // "Synced": a full check has run and the last one did not fail (the card says what failed otherwise)
-  const needs = catalog.data ? catalog.data.items.filter((i) => listingBand(i.health.qualityScore) === "needs_work").length : null;
+  const needs = catalog.data ? catalog.data.items.filter((i) => listingBand(i.health) === "needs_work").length : null;
   const capped = catalog.data ? catalog.data.total > catalog.data.items.length : false;
 
   return (
