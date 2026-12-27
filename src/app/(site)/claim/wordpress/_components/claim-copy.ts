@@ -7,6 +7,13 @@
  * sent it, so a site that only needed a "yes" ended on "Something went wrong".
  */
 
+/** A refusal as the page shows it. `ticket` is a link that follows `body`: its words, then the rest of the sentence. */
+export interface ClaimCopy {
+  title: string;
+  body: string;
+  ticket?: { label: string; after: string };
+}
+
 /** 409 from the api's brand guard: unsure, so it asks. `confirmed: true` clears it. */
 export const NEEDS_CONFIRMATION = "INTEGRATION_NEEDS_CONFIRMATION";
 
@@ -64,7 +71,7 @@ export function errCopy(
   code: string,
   fallback: string,
   ctx: ClaimRefusalContext,
-): { title: string; body: string } {
+): ClaimCopy {
   const account = ctx.orgName || "that account";
   const orAnother = ctx.hasOtherAccounts ? "Choose another account, or " : "";
   const sentence = (s: string) => (orAnother ? `${orAnother}${s[0]!.toLowerCase()}${s.slice(1)}` : s);
@@ -74,7 +81,14 @@ export function errCopy(
       //  FIRST business (api), so a new workspace there changes nothing.
       return {
         title: "That's a different business",
-        body: `${ctx.host || "This site"} looks like a different business from ${ctx.anchor ?? `the one in ${account}`}, so it can't be added to ${account}. ${sentence("Contact support and we'll set it up for you.")}`,
+        body: `${ctx.host || "This site"} looks like a different business from ${ctx.anchor ?? `the one in ${account}`}, so it can't be added to ${account}. ${orAnother}`,
+        ticket: { label: orAnother ? "raise a ticket" : "Raise a ticket", after: " and we'll set it up for you." },
+      };
+    case "CLAIM_STORE_HAS_ORDERS":
+      return {
+        title: "Something went wrong",
+        body: "This site's store already has orders, so it can't be moved as a new business. ",
+        ticket: { label: "Raise a ticket", after: "." },
       };
     case "FORBIDDEN":
       // The api's "viewers can't make changes" rule: it is about the account the

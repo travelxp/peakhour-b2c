@@ -18,6 +18,8 @@ export const openCommandMenu = (): void => fire(OPEN_COMMAND_MENU_EVENT);
 export interface RaiseRequest {
   kind?: "bug" | "question" | "idea";
   error?: { message: string; requestId?: string; path?: string; digest?: string };
+  /** A code from a ticket link (`lib/support/about.ts`). The dialog turns a known one into the first line; never free text. */
+  about?: string;
 }
 
 const KINDS = ["bug", "question", "idea"];
@@ -25,10 +27,11 @@ const KINDS = ["bug", "question", "idea"];
 /** Keeps only what the dialog reads, so `onClick={openFeedback}` (which passes a click event) opens it plain. */
 export function cleanRaiseRequest(input: unknown): RaiseRequest {
   if (!input || typeof input !== "object") return {};
-  const r = input as { kind?: unknown; error?: unknown; nativeEvent?: unknown; type?: unknown };
+  const r = input as { kind?: unknown; error?: unknown; about?: unknown; nativeEvent?: unknown; type?: unknown };
   if (r.nativeEvent !== undefined || typeof r.type === "string") return {};
   const out: RaiseRequest = {};
   if (typeof r.kind === "string" && KINDS.includes(r.kind)) out.kind = r.kind as RaiseRequest["kind"];
+  if (typeof r.about === "string" && /^[a-z-]{1,30}$/.test(r.about)) out.about = r.about;
   const e = r.error as { message?: unknown; requestId?: unknown; path?: unknown; digest?: unknown } | undefined;
   if (e && typeof e.message === "string" && e.message.trim()) {
     out.error = {
