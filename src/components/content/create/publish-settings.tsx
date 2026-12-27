@@ -36,7 +36,11 @@ export function PublishSettings({ s, v, bestTime, problems }: { s: Session; v: P
   const blocked = code === "AMBIGUOUS_CONNECTION" ? (problems.at(-1) ?? null) : null;
   // the saved category or author was chosen on another site: said above the fields, and seeing it here is what lets the page's Schedule and Publish now go
   const moved = !!o && siteMoved(v.blog?.publish, o.connectionId);
-  const { seeSite } = s;
+  const { seeSite, showSite } = s;
+  // what is on screen here is what a press elsewhere on the page may send
+  useEffect(() => {
+    if (o) showSite(o);
+  }, [o, showSite]);
   useEffect(() => {
     if (moved) seeSite(v.platform);
   }, [moved, v.platform, seeSite]);

@@ -20,7 +20,7 @@ const TEXT = "Fresh bread is out of the oven this morning.";
 const h = vi.hoisted(() => ({
   get: vi.fn(), create: vi.fn(), refresh: vi.fn(), latest: vi.fn(), save: vi.fn(), remove: vi.fn(), record: vi.fn(),
   repurpose: vi.fn(), quote: vi.fn(), recommend: vi.fn(),
-  commitPlan: vi.fn(), commitNow: vi.fn(), sendAllNow: vi.fn(), sendNow: vi.fn(),
+  listPlans: vi.fn(), commitPlan: vi.fn(), commitNow: vi.fn(), sendAllNow: vi.fn(), sendNow: vi.fn(),
   toastError: vi.fn(), toastSuccess: vi.fn(), toastInfo: vi.fn(),
   approve: vi.fn(), xQuote: vi.fn(), identity: vi.fn(), integrations: vi.fn(), metaPublish: vi.fn(),
   checkPost: vi.fn(), rewrite: vi.fn(), list: vi.fn(), discard: vi.fn(),
@@ -93,7 +93,7 @@ vi.mock("@/lib/api/repurpose", () => ({ repurpose: h.repurpose, repurposeQuote: 
 vi.mock("@/lib/api/x", () => ({ xApi: { quote: h.xQuote } }));
 vi.mock("@/lib/api/content", () => ({ createDraft: vi.fn(), checkPost: h.checkPost, rewriteContent: h.rewrite }));
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => ({ state: "priced", peaks: 25, upTo: false }) }));
-vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan, getItem: h.getItem } }));
+vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan, getItem: h.getItem, listPlans: h.listPlans } }));
 vi.mock("@/lib/scheduler/publish-now", async (orig) => ({ ...(await orig<typeof import("@/lib/scheduler/publish-now")>()), commitNow: h.commitNow, sendAllNow: h.sendAllNow, sendNow: h.sendNow, refreshQueued: h.refresh }));
 // the channels'' best times: a test sets `bestMock.v` (and re-renders by touching the clock) to say what the api answered
 const bestMock = vi.hoisted(() => ({ v: { views: {} as Record<string, unknown>, settled: true } }));
@@ -203,6 +203,7 @@ beforeEach(() => {
   settlePolling.delayMs = 0;
   h.xQuote.mockResolvedValue({ total: 12 });
   h.wpOptions.mockRejectedValue(new Error("unreachable"));
+  h.listPlans.mockResolvedValue({ plans: [], nextCursor: null });
   h.identity.mockReturnValue({ data: undefined, isError: false, refetch: vi.fn() });
   h.integrations.mockReturnValue([]);
   h.metaPublish.mockReset().mockReturnValue(undefined);
@@ -1198,6 +1199,217 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(await offline([article({ ...richArticle(), mediaUrls: ["https://cdn.example.com/a.jpg"] })], /WordPress/)).toBe(true);
     expect(await offline([article(richArticle())], /WordPress/)).toBe(false);
     expect(await offline([version("shopify", { mediaUrls: ["https://cdn.example.com/a.jpg"], blog: { title: "Tea", html: rich } })], /Shopify/)).toBe(false);
+  });
+
+  /** The page closed or reloaded, and the draft opened again. */
+  const reopen = async (over: Record<string, unknown>) => {
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await openArticle(over);
+  };
+  /** commitNow claims its request like the real one; what happens to the reply is the caller's. */
+  const commits = (reply: () => Promise<unknown>) => {
+    const sent: Array<{ key: string; body: { channels: Array<Record<string, unknown>> } }> = [];
+    h.commitNow.mockImplementation((a: { fingerprint: string; keeper: { claim: (f: string, make: () => unknown) => never }; channels: unknown }) => {
+      sent.push(a.keeper.claim(a.fingerprint, () => ({ channels: a.channels })));
+      return reply();
+    });
+    return sent;
+  };
+  const never = () => new Promise<never>(() => {});
+  const pageSchedule = async () => {
+    await click(button(/^Schedule( \d+)?$/));
+    await click(lastConfirm("Schedule"));
+  };
+  const pagePublish = async () => {
+    await click(button(/^Publish now$/));
+    await click(lastConfirm("Publish now"));
+  };
+
+  it("reload while Publish is in flight: the same request is sent again", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = commits(never);
+    await openArticle(richArticle());
+    await publishArticle();
+    h.wpOptions.mockResolvedValue({ ...site, defaultAuthorId: 7 });
+    await reopen(richArticle());
+    await publishArticle();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("reload while the posts are going out: the same request is sent again", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = commits(async () => ({ planId: "p", entries: [] }));
+    h.sendAllNow.mockImplementation(never);
+    await openArticle(richArticle());
+    await publishArticle();
+    h.wpOptions.mockResolvedValue({ ...site, defaultAuthorId: 7 });
+    await reopen(richArticle());
+    await publishArticle();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("reload while Schedule is in flight: the same request is sent again", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockImplementation(never);
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    h.wpOptions.mockResolvedValue({ ...site, defaultAuthorId: 7 });
+    await reopen(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(h.commitPlan).toHaveBeenCalledTimes(2);
+    expect(h.commitPlan.mock.calls[1]).toEqual(h.commitPlan.mock.calls[0]);
+  });
+
+  it("a refused request is not kept", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockResolvedValue(site);
+    commits(async () => { throw new ApiError("BAD_REQUEST", "No", 400); });
+    await openArticle(richArticle());
+    await publishArticle();
+    expect(window.sessionStorage.getItem("create-lost:b1")).toBeNull();
+  });
+
+  it("an article left out because the site could not be read keeps its unanswered request", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = commits(async () => { throw new Error("network"); });
+    await openArticle(richArticle());
+    await pagePublish();
+    h.wpOptions.mockRejectedValue(new Error("down"));
+    await reread();
+    await pagePublish();
+    h.wpOptions.mockResolvedValue(site);
+    await reread();
+    await publishArticle();
+    expect(sent).toHaveLength(1);
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  it("page Schedule that leaves the undated article out keeps its unanswered request", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = commits(async () => { throw new Error("network"); });
+    await openArticle(richArticle());
+    await pagePublish();
+    await pageSchedule();
+    await publishArticle();
+    expect(sent).toHaveLength(1);
+    expect(h.commitPlan).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  const plan = (over: Record<string, unknown> = {}) => ({ source: { sourceType: "social_post", sourceRef: "b1" }, status: "active", channels: [{ channel: "wordpress" }], ...over });
+  const calendarHas = (...plans: unknown[]) => h.listPlans.mockResolvedValue({ plans, nextCursor: null });
+  const published = async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
+    const sent = commits(async () => ({ planId: "p", entries: [] }));
+    await openArticle(richArticle());
+    await publishArticle();
+    return sent;
+  };
+
+  it("no record here but the calendar has this draft's post: held once, then it goes", async () => {
+    calendarHas(plan());
+    const sent = await published();
+    expect(sent).toHaveLength(0);
+    expect(document.body.textContent).toContain(notSure);
+    await publishArticle();
+    expect(sent).toHaveLength(1);
+    const q = h.listPlans.mock.calls[0]![0];
+    expect(q.limit).toBe(200);
+    expect(Math.round((q.to.getTime() - q.from.getTime()) / 86_400_000)).toBe(456);
+  });
+
+  it("a cancelled or failed post, or another draft's, does not hold", async () => {
+    calendarHas(plan({ status: "cancelled" }), plan({ status: "failed_all" }), plan({ source: { sourceRef: "other" } }), plan({ channels: [{ channel: "x" }] }));
+    expect(await published()).toHaveLength(1);
+    expect(h.listPlans).toHaveBeenCalledTimes(1);
+  });
+
+  it("the look follows the cursor", async () => {
+    h.listPlans.mockResolvedValueOnce({ plans: [], nextCursor: "c1" }).mockResolvedValue({ plans: [plan({ status: "completed" })], nextCursor: null });
+    expect(await published()).toHaveLength(0);
+    expect(h.listPlans.mock.calls[1]![0].cursor).toBe("c1");
+  });
+
+  it("a calendar that cannot be read is said, and the next press goes", async () => {
+    h.listPlans.mockRejectedValue(new Error("down"));
+    const sent = await published();
+    expect(sent).toHaveLength(0);
+    expect(document.body.textContent).toContain("We couldn\u2019t check whether this article already went out. Check it in Calendar, then try again.");
+    await publishArticle();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("Schedule asks the calendar too", async () => {
+    calendarHas(plan());
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockResolvedValue({ planId: "p", scheduledItemIds: ["i"], requestId: "r", resolvedTimes: [] });
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(h.commitPlan).not.toHaveBeenCalled();
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(h.commitPlan).toHaveBeenCalledTimes(1);
+  });
+
+  it("a press with no WordPress article never asks the calendar", async () => {
+    h.commitNow.mockResolvedValue({ planId: "pl", scheduledItemIds: ["i-x"] });
+    h.sendAllNow.mockResolvedValue({ planId: "pl", entries: [] });
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    await pagePublish();
+    expect(h.commitNow).toHaveBeenCalledTimes(1);
+    expect(h.listPlans).not.toHaveBeenCalled();
+  });
+
+  it("a site that changed while another tab was open is not sent unseen", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
+    const sent = commits(async () => ({ planId: "p", entries: [] }));
+    await openArticle(richArticle());
+    await click(tab(/Facebook/));
+    h.wpOptions.mockResolvedValue({ ...site, connectionId: "b".repeat(24), siteUrl: "https://new.example.com/", defaultCategory: "Other" });
+    await reread();
+    await pagePublish();
+    expect(sent[0]!.body.channels.map((c) => c.channel)).toEqual(["facebook"]);
+    expect(document.body.textContent).toContain("Your site\u2019s settings changed. Check them, then press again.");
+    await click(tab(/WordPress/));
+    await publishArticle();
+    expect(sent[1]!.body.channels[0]).toMatchObject({ channel: "wordpress", connectionId: "b".repeat(24) });
+  });
+
+  it("a sign-in refusal of the repeat does not say nothing was published", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockResolvedValue(site);
+    let n = 0;
+    commits(async () => { throw n++ === 0 ? new Error("network") : new ApiError("UNAUTHORIZED", "Sign in again", 401); });
+    await openArticle(richArticle());
+    await publishArticle();
+    expect(document.body.textContent).not.toContain("Nothing was published");
+    await publishArticle();
+    expect(document.body.textContent).toContain(`Sign in again. ${notSure}`);
+    expect(document.body.textContent).not.toContain("Nothing was published");
+  });
+
+  it("an article left out of the request has nothing held for it", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    h.get.mockResolvedValue(batch([article({ blog: { title: "", html: rich } })]));
+    commits(async () => { throw new Error("network"); });
+    const box: { s: Session | null } = { s: null };
+    function Probe() {
+      const s = useCreateSession({ seedText: "", batchParam: "b1", onBatch, channel: null });
+      useEffect(() => { box.s = s; });
+      return null;
+    }
+    qcCurrent = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    await act(async () => root.render(<QueryClientProvider client={qcCurrent}><Probe /></QueryClientProvider>));
+    await settle();
+    await act(async () => void (await box.s!.publish(["facebook", "wordpress"])));
+    expect(h.commitNow.mock.calls[0]![0].channels.map((c: { channel: string }) => c.channel)).toEqual(["facebook"]);
+    expect(window.sessionStorage.getItem("create-lost:b1")).toBeNull();
   });
 
   it("a lost Schedule, then Publish now, is held", async () => {
