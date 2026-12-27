@@ -23,6 +23,7 @@ import {
   usePatchBrief,
   usePress,
   usePressQuote,
+  useUnsavedPreviewsQuote,
   useProductImages,
   useStudioAbilities,
 } from "@/hooks/use-studio-flow";
@@ -340,6 +341,9 @@ export function BriefScreen({
     ...(scratchOn && form.use ? { use: form.use } : {}),
     ...(scratchOn && form.reference && form.productIds.length === 0 ? { referenceMediaId: form.reference.mediaId } : {}),
   };
+  // ★LOOKING AT A PLAN IDEA SAVES NOTHING. Its words are filled in for the merchant, so without this every idea clicked would be saved as a plan and Content Plan would say
+  // "Plan started" about ideas nobody started. Until its words or its products are changed the price comes from the rate card and the plan is saved by the press itself.
+  const unsavedIdea = !!planIdea && !creativeId && !words && form.productIds.length === 0 && form.scene === planIdeaScene(planIdea) && form.line === planIdeaLine(planIdea);
   const snapshot = JSON.stringify(scratchCleared ? { ...body, clearScratch: true } : body);
   // The platform goes to a saved plan only when it differs from what the api holds (so an unrelated edit never re-sends it); taking it back to "Not sure yet" is sent as
   // null. A new plan carries it in the body, or leaves it off.
@@ -373,7 +377,7 @@ export function BriefScreen({
   const switchedOn = words ? availability.capabilities.textAds === "on" : availability.capabilities.previews === "on";
   const previewsOn = availability.loading ? "unknown" : switchedOn && !releasedOff ? "on" : "coming_soon";
   // A plan with no product has no photos to look up, so it never waits for the Library.
-  const syncable = initialised && !hydrated && !ideaGone && previewsOn === "on" && canMake && saysSomething && (words || form.productIds.length === 0 || photoLookupDone || !!creativeId);
+  const syncable = initialised && !unsavedIdea && !hydrated && !ideaGone && previewsOn === "on" && canMake && saysSomething && (words || form.productIds.length === 0 || photoLookupDone || !!creativeId);
   /** The form holds something the api has not seen (being saved, waiting for the timer, or a save that failed). */
   /** A save the api settled with a refusal (nothing to make from, or not released yet): the card or the bar says so; it is not "still saving". */
   const settled = failedSnapshot === snapshot && !saveFailed;
@@ -453,7 +457,10 @@ export function BriefScreen({
 
   const quoteOn = syncable && !!creativeId && synced === snapshot && !saving && !block;
   // The quote is of the plan as saved: its key carries the saved snapshot, so a price asked of one content is never shown for another.
-  const quote = usePressQuote(creativeId ?? undefined, "previews", words ? undefined : form.count, quoteOn, synced ?? undefined);
+  const savedQuote = usePressQuote(creativeId ?? undefined, "previews", words ? undefined : form.count, quoteOn, synced ?? undefined);
+  const wholeCapOff = availability.capabilities.wholePicture !== "on";
+  const unsavedQuote = useUnsavedPreviewsQuote(form.count, unsavedIdea && initialised && previewsOn === "on" && !wholeCapOff && canMake && !block);
+  const quote = unsavedIdea ? { ...unsavedQuote, notReleased: previewsOn === "on" && wholeCapOff } : savedQuote;
   // A refusal of a no-product press holds only while the plan has no product: adding one clears it.
   const quoteToken = quote.quote?.main.token ?? "";
   const wholeSoon = !words && form.productIds.length === 0 && (wholeOff === quoteToken || quote.notReleased);
@@ -513,13 +520,34 @@ export function BriefScreen({
     }
   };
 
-  const onMake = () => {
-    if (!creativeId) return;
+  const onMake = async () => {
     setRefusal(undefined);
+    let id = creativeId;
+    if (!id && unsavedIdea) {
+      // The first press on an idea as it was filled in: the plan is saved now, then made at the price on the button.
+      setSaving(true);
+      setSaveFailed(false);
+      try {
+        const r = await create.mutateAsync(body);
+        id = r.creativeId;
+        setCreativeId(id);
+        setSynced(snapshot);
+        setWarnings(r.warnings);
+        setServerNoAi(r.brief.noAiPeople);
+      } catch (e) {
+        if (isNotReleased(e)) setWholeOff(quoteToken);
+        else setSaveFailed(true);
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
+    if (!id) return;
+    const madeId = id;
     press.mutate(
-      { id: creativeId, kind: "previews", count: form.count, receipts: receiptsOf(quote.quote) },
+      { id: madeId, kind: "previews", count: form.count, receipts: receiptsOf(quote.quote) },
       {
-        onSuccess: () => router.push(STUDIO_PATHS.creative(creativeId)),
+        onSuccess: () => router.push(STUDIO_PATHS.creative(madeId)),
         onError: (e) => {
           const r = studioRefusal(e, words ? "Writing text ads" : "Making previews", words);
           // Switched off while the merchant was here: the same designed card, no error and no toast.
@@ -595,7 +623,7 @@ export function BriefScreen({
         language={form.language}
         format={form.format}
         count={form.count}
-        noAiPeople={form.noAiPeople ?? serverNoAi ?? false}
+        noAiPeople={form.noAiPeople ?? serverNoAi ?? availability.settings.noAiPeople}
         platform={form.platform}
         platforms={platforms}
         proTools={proTools}
@@ -688,9 +716,9 @@ export function BriefScreen({
             }}
           />
         )}
-        onMake={onMake}
+        onMake={() => void onMake()}
         onSave={() => void savePlan()}
-        onRetry={onMake}
+        onRetry={() => void onMake()}
         onRequote={() => setRefusal(undefined)}
       />
       </div>

@@ -15,6 +15,9 @@ const create = vi.fn();
 const patch = vi.fn();
 const discard = vi.fn();
 const quoteCalls: unknown[][] = [];
+const pressCalls: unknown[] = [];
+let wholeCap = "on";
+let noAiDefault = false;
 let quoteNotReleased = false;
 let quoteValue: Props | undefined;
 let pressError: unknown;
@@ -60,14 +63,15 @@ vi.mock("@/components/studio/brief-view", () => ({
 }));
 vi.mock("@/hooks/use-studio", () => ({
   usePostIdeas: () => ({ data: undefined, errorUpdatedAt: 0 }),
-  useStudioAvailability: () => ({ loading: availLoading, capabilities: { previews: "on", textAds: "on", reference: referenceCap } }),
+  useStudioAvailability: () => ({ loading: availLoading, capabilities: { previews: "on", textAds: "on", reference: referenceCap, wholePicture: wholeCap }, settings: { noAiPeople: noAiDefault } }),
   useStudioPrefs: () => ({ proTools: false }),
 }));
 vi.mock("@/hooks/use-studio-flow", () => ({
   useCreateBrief: () => ({ mutateAsync: create }),
   useDiscardBrief: () => ({ mutate: discard }),
   usePatchBrief: () => ({ mutateAsync: patch }),
-  usePress: () => ({ mutate: (_a: unknown, o: { onError?: (e: unknown) => void }) => o.onError?.(pressError), isPending: false }),
+  usePress: () => ({ mutate: (a: unknown, o: { onError?: (e: unknown) => void }) => (pressCalls.push(a), o.onError?.(pressError)), isPending: false }),
+  useUnsavedPreviewsQuote: (count: number, enabled: boolean) => ({ quote: enabled ? { main: { token: `unsaved-${count}`, peaks: count * 60 }, cutout: null, totalPeaks: count * 60 } : undefined, loading: false, unavailable: false, notReleased: false, refetch: vi.fn() }),
   usePressQuote: (...a: unknown[]) => {
     quoteCalls.push(a);
     return { quote: quoteValue, loading: false, unavailable: true, notReleased: quoteNotReleased, refetch: vi.fn() };
@@ -105,6 +109,9 @@ beforeEach(() => {
   memoryData = undefined;
   brandKitData = undefined;
   quoteCalls.length = 0;
+  pressCalls.length = 0;
+  wholeCap = "on";
+  noAiDefault = false;
   quoteNotReleased = false;
   quoteValue = undefined;
   pressError = undefined;
@@ -152,13 +159,50 @@ describe("a plan with no product saves on its own", () => {
 
 describe("a Content Plan idea fills in the description", () => {
   const planIdea = (over: Props = {}) => ({ id: "x1", title: "Christmas hamper teaser", summary: "A first look at this year's hamper", channels: ["instagram"], targetDate: null, made: { plans: 0, keptPreviews: 0, hasFinal: false }, ...over });
-  it("★the plan can be made as picked: the description holds the idea's words, nothing blocks it, and it saves with the idea", async () => {
+  it("★looking at it saves nothing, and the price is already on the button; another count or shape still saves nothing", async () => {
     await render({ free: false, planIdea: planIdea() });
     expect(last.scene).toBe("A first look at this year's hamper");
     expect(last.block).toBeNull();
     await settle();
+    expect(last.quote).toMatchObject({ state: "quote", peaks: 240 });
+    expect(last.saving).toBe(false);
+    await act(async () => void last.onCount(6));
+    await act(async () => void last.onFormat("story"));
+    await settle();
+    expect(last.quote).toMatchObject({ state: "quote", peaks: 360 });
+    expect(create).not.toHaveBeenCalled();
+  });
+  it("★the press saves the plan once, then makes it with the price that was shown", async () => {
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onCount(2));
+    await act(async () => void last.onMake());
+    await settle();
     expect(create).toHaveBeenCalledTimes(1);
-    expect(create.mock.calls[0]![0]).toMatchObject({ ideaId: "x1", ideaKind: "plan", productIds: [], scene: "A first look at this year's hamper" });
+    expect(create.mock.calls[0]![0]).toMatchObject({ ideaId: "x1", ideaKind: "plan", productIds: [], count: 2, scene: "A first look at this year's hamper" });
+    expect(pressCalls).toEqual([{ id: "c1", kind: "previews", count: 2, receipts: { main: "unsaved-2" } }]);
+    expect(patch).not.toHaveBeenCalled();
+  });
+  it("a save that fails on the press makes nothing and says so; pressing again tries again", async () => {
+    create.mockRejectedValueOnce(new Error("offline"));
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    expect(pressCalls).toEqual([]);
+    expect(last.saveFailed).toBe(true);
+    await act(async () => void last.onMake());
+    expect(pressCalls).toHaveLength(1);
+  });
+  it("an idea not saved yet shows the business's own 'No AI people' setting", async () => {
+    noAiDefault = true;
+    await render({ free: false, planIdea: planIdea() });
+    expect(last.noAiPeople).toBe(true);
+  });
+  it("the whole-picture step off: the no-product card, no price, nothing saved", async () => {
+    wholeCap = "coming_soon";
+    await render({ free: false, planIdea: planIdea() });
+    await settle();
+    expect(last.wholePictureSoon).toBe(true);
+    expect(last.quote.state).not.toBe("quote");
+    expect(create).not.toHaveBeenCalled();
   });
   it("an idea with no summary starts with its title; a long one is cut to what the api takes", async () => {
     await render({ free: false, planIdea: planIdea({ summary: " " }) });
