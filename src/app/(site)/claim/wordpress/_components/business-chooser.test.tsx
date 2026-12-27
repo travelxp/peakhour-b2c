@@ -7,7 +7,7 @@ const request = vi.fn();
 vi.mock("@/lib/api", () => ({ api: { request: (...a: unknown[]) => request(...a) } }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 let query = "site=0123456789abcdef01234567&t=claimtoken123";
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(query) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(query), useRouter: () => ({ push: () => {} }) }));
 const switchOrg = vi.fn(async () => {});
 vi.mock("@/providers/auth-provider", () => ({
   useAuth: () => ({ isAuthenticated: true, isLoading: false, org: { _id: "a".repeat(24) }, switchOrg }),
@@ -240,11 +240,12 @@ describe("Which business is this site for?", () => {
   });
 
   // A person with no account yet has nothing to choose between: that state is not this screen's.
-  it("with no account at all, the page stays as before", async () => {
+  // Not the chooser: a person with no account is offered the site's own (owner, 2026-12-26), which has its own spec.
+  it("with no account at all, there is no business to choose", async () => {
     given([], [], null);
     await open();
     expect(host.querySelector("h1")!.textContent).toBe("Connect your WordPress site");
-    expect(text()).toContain("No account found.");
+    expect(text()).toContain("Create my account with this site");
   });
 
   it("the only business is picked even when the api suggests none", async () => {

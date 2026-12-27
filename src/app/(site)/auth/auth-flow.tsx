@@ -188,6 +188,20 @@ export function AuthFlow({
       return undefined;
     }
   })();
+  // The same for a WordPress claim link (owner, 2026-12-26). The server decides whether it admits the email: it checks the
+  // token and asks the site itself; anything else gets the ordinary invite-only answer.
+  const wordpressClaim = (() => {
+    if (!next) return undefined;
+    try {
+      const u = new URL(next, "http://internal");
+      if (u.pathname !== "/claim/wordpress") return undefined;
+      const site = u.searchParams.get("site");
+      const token = u.searchParams.get("t");
+      return site && token ? { site, token } : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
   /**
    * Prefilled address, carried in the fragment by the embedded Shopify app's
    * "Open Peakhour Dashboard" — the org's own account email, so there is
@@ -366,6 +380,7 @@ export function AuthFlow({
       const res = await sendMagicLink(targetEmail, {
         ...(next ? { returnTo: next } : {}),
         ...(shopifyClaim ? { shopifyClaim } : {}),
+        ...(wordpressClaim ? { wordpressClaim } : {}),
       });
       // Pre-launch invite gate: the endpoint may return without sending a
       // link. Branch to the matching card instead of the "check your email"
