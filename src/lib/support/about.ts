@@ -9,6 +9,8 @@ const ABOUT_TEXT: Readonly<Record<string, string>> = {
   "wp-disconnect": "I disconnected my WordPress site and Peakhour did not confirm it.",
   "wp-store": "I can't link my store: it says it is already linked to another Peakhour account.",
   "wp-claim": "I can't add my WordPress site to my account.",
+  "wp-moved": "I moved my WordPress site to a new address and Peakhour sends nothing from it.",
+  "wp-reconnect": "My WordPress site asks me to reconnect, and Peakhour has no account link for its address.",
 };
 
 /** The first line for a known code; "" for anything else. */
