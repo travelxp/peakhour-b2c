@@ -33,7 +33,7 @@ afterEach(() => {
 
 const version = { platform: "wordpress", original: false, state: "draft", text: "Words.", blog: { title: "T", html: "<p>Words.</p>" }, time: "" };
 function session(over: Record<string, unknown>) {
-  return { busy: "idle", viewerNote: null, problems: () => [], zone: { name: "India" }, blogStates: { wordpress: "unknown" }, blogConnected: [], integrationsFailed: false, retryIntegrations: vi.fn(), ...over } as never;
+  return { busy: "idle", viewerNote: null, problems: () => [], zone: { name: "India" }, blogStates: { wordpress: "unknown" }, blogConnected: [], wp: { data: undefined }, integrationsFailed: false, retryIntegrations: vi.fn(), ...over } as never;
 }
 const text = () => host.textContent ?? "";
 
