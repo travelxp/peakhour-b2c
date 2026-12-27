@@ -99,6 +99,33 @@ describe("Site moved", () => {
     expect(text()).toContain("Your Shopify store is not affected.");
   });
 
+  it("★a site with a WooCommerce store: says the store follows, and where it finishes", async () => {
+    answers.lookup = () => ({ ...view, store: true });
+    answers.approve = () => ({ moved: true, store: true, moveBackUntil: "2027-03-05T10:00:00Z" });
+    await enter();
+    expect(text()).toContain("Orders and products follow your store.");
+    expect(text()).toContain("Links already sent to shoppers.");
+    expect(text()).toContain("Your site map and product links, until Peakhour has read them again.");
+    await press(`Move to ${NEW}`);
+    expect(text()).toContain("Peakhour is reading your posts and products again.");
+    expect(text()).toContain(`Open Peakhour in WordPress at ${NEW} and press "Check now". Your store finishes there. Until then, orders are not read.`);
+  });
+
+  it("without a store nothing is said of orders or products", async () => {
+    await enter();
+    expect(text()).not.toContain("Orders and products follow your store.");
+    expect(text()).not.toContain("shoppers");
+    await press(`Move to ${NEW}`);
+    expect(text()).toContain("Peakhour is reading your posts again.");
+    expect(text()).not.toContain("Your store finishes there.");
+  });
+
+  it("★a store site whose old address could not be checked names its orders too", async () => {
+    answers.lookup = () => ({ ...view, check: "unchecked", store: true });
+    await enter();
+    expect(text()).toContain("Peakhour stops getting its posts, products and orders.");
+  });
+
   it("★an old address that could not be checked needs the tick, and the approval says it was given", async () => {
     answers.lookup = () => ({ ...view, check: "unchecked" });
     await enter();

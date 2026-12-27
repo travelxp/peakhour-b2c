@@ -22,6 +22,8 @@ export interface MoveView extends MoveRequest {
   businessName: string | null;
   /** The business also sells on Shopify. */
   shopify?: boolean;
+  /** The site's WooCommerce store moves with it. */
+  store?: boolean;
 }
 
 const post = <T>(path: string, body: unknown) => api.request<T>(`/v1/integrations/wordpress/move/${path}`, { method: "POST", body: JSON.stringify(body) });
@@ -34,6 +36,8 @@ export interface MoveMade {
   from: string;
   to: string;
   moveBackUntil?: string;
+  /** The site's WooCommerce store moved with it. */
+  store?: boolean;
 }
 
 export const approveWordpressMove = (body: { requestId: string; code: string; to: string; confirmUnchecked?: boolean }) => post<MoveMade>("approve", body);

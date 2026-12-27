@@ -128,7 +128,7 @@ export function WordpressMove() {
   /** The drawn "Site moved" state, from the api's answer over what the page knew of the request. */
   function movedTo(made: MoveMade, r: MoveRequest) {
     const known = r as Partial<MoveView>;
-    show({ kind: "done", view: { ...r, check: null, businessName: null, shopify: known.shopify, back: made.back ?? r.back, from: made.from ?? r.from, to: made.to ?? r.to }, moveBackUntil: made.moveBackUntil });
+    show({ kind: "done", view: { ...r, check: null, businessName: null, shopify: known.shopify, store: made.store ?? known.store, back: made.back ?? r.back, from: made.from ?? r.from, to: made.to ?? r.to }, moveBackUntil: made.moveBackUntil });
   }
 
   async function confirm(view: MoveView) {
@@ -338,8 +338,10 @@ export function WordpressMove() {
     const until = screen.moveBackUntil ? dayIn(new Date(screen.moveBackUntil), v.timeZone) : null;
     return frame(v.back ? "Your site moved back" : "Your site moved", `Peakhour now uses ${v.to}.`, (
       <>
-        {note("ok", `Peakhour now uses ${v.to}`, `Peakhour is reading your posts again.${v.shopify ? " Your Shopify store is not affected." : ""}`)}
+        {note("ok", `Peakhour now uses ${v.to}`, `Peakhour is reading your posts${v.store ? " and products" : ""} again.${v.shopify ? " Your Shopify store is not affected." : ""}`)}
         {list("What to do now", [
+          // ★The store gets its new key in WordPress: nothing on this page can give it one.
+          v.store && `Open Peakhour in WordPress at ${v.to} and press "Check now". Your store finishes there. Until then, orders are not read.`,
           v.back ? "Check that Google Search Console is connected for this address." : "Connect Google Search Console again, for the new address.",
           v.back ? `Redirect ${v.from} here, so links shared since the move still open.` : "Redirect the old address to the new one, so links already shared still open.",
         ])}
@@ -467,7 +469,7 @@ export function WordpressMove() {
   if (unchecked) {
     return frame("We couldn't check your old address", "Nothing has moved yet. Please check both addresses yourself.", (
       <>
-        {note("warn", "We can't tell a move from a copy", `${v.from} gave no clear answer. If your site still runs there and you move, Peakhour stops getting its posts and enquiries.`)}
+        {note("warn", "We can't tell a move from a copy", `${v.from} gave no clear answer. If your site still runs there and you move, Peakhour stops getting its ${v.store ? "posts, products and orders" : "posts and enquiries"}.`)}
         {addresses(v)}
         {tick(<>I checked both. My site now runs at <b>{v.to}</b> and no longer runs at <b>{v.from}</b>.</>)}
         <div className="grid gap-3">
@@ -491,6 +493,7 @@ export function WordpressMove() {
       {list("What happens", [
         `Peakhour uses ${v.back ? "your earlier" : "the new"} address.`,
         "Your posts, settings, plan and Peaks stay.",
+        v.store && "Orders and products follow your store.",
         v.shopify && "Your Shopify store is not affected.",
         !v.back && "The site at the old address stops working with Peakhour.",
         !v.back && "You can move back for 30 days.",
@@ -498,13 +501,13 @@ export function WordpressMove() {
       {v.back
         ? list("What does not change by itself", [
             "Google Search Console. Check that it is connected for this address.",
-            `Links shared since the move. They still use ${v.from}.`,
+            `Links ${v.store ? "sent to shoppers" : "shared"} since the move. They still use ${v.from}.`,
             "Links in ideas, drafts, ads, redirects and saved knowledge from since the move.",
           ])
         : list("What stays on the old address", [
             "Google Search Console. Connect it again for the new address.",
-            "Links already shared. Redirect the old address so they still open.",
-            "Your site map, until Peakhour has read it again.",
+            v.store ? "Links already sent to shoppers. Redirect the old address so they still open." : "Links already shared. Redirect the old address so they still open.",
+            v.store ? "Your site map and product links, until Peakhour has read them again." : "Your site map, until Peakhour has read it again.",
             "Links in ideas, drafts, ads, redirects and saved knowledge from before the move.",
             !v.shopify && "The website address in your business settings. Change it yourself.",
           ])}
