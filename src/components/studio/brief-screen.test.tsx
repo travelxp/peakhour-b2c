@@ -16,6 +16,7 @@ const patch = vi.fn();
 const discard = vi.fn();
 const quoteCalls: unknown[][] = [];
 const pressCalls: unknown[] = [];
+const push = vi.fn();
 const discardUnstarted = vi.fn();
 let pressGate: Promise<void> | undefined;
 let wholeCap = "on";
@@ -30,7 +31,7 @@ let availLoading = false;
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(searchStr),
   usePathname: () => "/dashboard/studio",
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push, replace: vi.fn() }),
 }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: brandKitData }) }));
 let searchStr = "";
@@ -63,6 +64,8 @@ vi.mock("@/components/studio/brief-view", () => ({
     );
   },
 }));
+const readCreative = vi.fn();
+vi.mock("@/lib/api/creative-studio", async (orig) => ({ ...(await orig<object>()), studioApi: { creative: (id: string) => readCreative(id) } }));
 vi.mock("@/hooks/use-studio", () => ({
   usePostIdeas: () => ({ data: undefined, errorUpdatedAt: 0 }),
   useStudioAvailability: () => ({ loading: availLoading, capabilities: { previews: "on", textAds: "on", reference: referenceCap, wholePicture: wholeCap }, settings: { noAiPeople: noAiDefault } }),
@@ -113,7 +116,9 @@ beforeEach(() => {
   brandKitData = undefined;
   quoteCalls.length = 0;
   pressCalls.length = 0;
+  push.mockReset();
   pressGate = undefined;
+  readCreative.mockReset().mockResolvedValue({ status: "brief" });
   discardUnstarted.mockReset().mockResolvedValue(true);
   wholeCap = "on";
   noAiDefault = false;
@@ -218,6 +223,43 @@ describe("a Content Plan idea fills in the description", () => {
     pressError = new ApiError("ACT_ALREADY_RUNNING", "running", 409);
     await act(async () => void last.onRetry());
     expect(discardUnstarted).not.toHaveBeenCalled();
+  });
+  it.each([["making_previews"], ["previews_ready"]])("★Try again after a lost answer opens a plan that did start (%s): never a second paid press", async (status) => {
+    pressError = new Error("offline");
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    readCreative.mockResolvedValue({ status });
+    await act(async () => void last.onRetry());
+    expect(pressCalls).toHaveLength(1);
+    expect(push).toHaveBeenCalledWith("/dashboard/studio/c/c1");
+  });
+  it("after a lost answer, a plan that can't be read is not pressed", async () => {
+    pressError = new Error("offline");
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    readCreative.mockRejectedValue(new Error("offline"));
+    await act(async () => void last.onRetry());
+    expect(pressCalls).toHaveLength(1);
+    expect(last.refusal.code).toBe("NETWORK");
+  });
+  it.each([["PARSE_ERROR", 504], ["INTERNAL", 500]])("★a gateway page or a server error (%s) is a lost answer: the plan is never deleted on it", async (code, status) => {
+    pressError = new ApiError(code, "x", status);
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    expect(discardUnstarted).not.toHaveBeenCalled();
+  });
+  it("★Try again beside a failed autosave never makes previews, even after the edit is undone", async () => {
+    create.mockRejectedValueOnce(new Error("offline"));
+    await render({ free: false, planIdea: planIdea() });
+    await type("Jars");
+    await settle();
+    expect(last.saveFailed).toBe(true);
+    await type("A first look at this year's hamper");
+    expect(last.saveFailed).toBe(false);
+    await act(async () => void last.onRetrySave());
+    await settle();
+    expect(pressCalls).toEqual([]);
+    expect(create).toHaveBeenCalledTimes(1);
   });
   it("the price kept from a first press is not shown once its receipt has lapsed", async () => {
     pressError = new Error("offline");

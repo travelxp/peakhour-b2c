@@ -5,8 +5,9 @@ const deleteCreative = vi.fn();
 vi.mock("@tanstack/react-query", async (orig) => ({ ...(await orig<object>()), useMutation: (o: { mutationFn: unknown }) => o }));
 vi.mock("@/lib/api/creative-studio", async (orig) => ({ ...(await orig<object>()), studioApi: { creative } }));
 vi.mock("@/lib/api/creative", async (orig) => ({ ...(await orig<object>()), creativeApi: { deleteCreative } }));
-const { useDiscardUnstarted } = await import("./use-studio-flow");
-const run = (id: string) => (useDiscardUnstarted() as unknown as { mutationFn: (id: string) => Promise<boolean> }).mutationFn(id);
+const { useDiscardUnstarted: discardHook } = await import("./use-studio-flow");
+// useMutation is stubbed to hand its options back, so this is a plain call.
+const run = (discardHook() as unknown as { mutationFn: (id: string) => Promise<boolean> }).mutationFn;
 
 beforeEach(() => {
   creative.mockReset();

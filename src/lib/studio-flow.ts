@@ -62,6 +62,9 @@ export interface StudioRefusal {
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
+/** The call got no answer from the api itself (a dropped connection, a gateway page, a server error): what it asked for may still have happened. */
+export const gotNoAnswer = (error: unknown): boolean => !(error instanceof ApiError) || error.code === "PARSE_ERROR" || error.status === 0 || error.status === 408 || error.status >= 500;
+
 /**
  * What a refused or failed call says. Unknown failures say "Something went wrong. You weren't charged." and offer Try again.
  * `what` names the thing for the not-available sentence: "Making previews".
