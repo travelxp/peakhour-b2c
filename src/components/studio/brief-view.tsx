@@ -293,6 +293,7 @@ function CountField({ uid, value, onChange, words = false }: { uid: string; valu
           </button>
         ))}
       </div>
+      {!words && <p className="text-xs text-muted-foreground">{B.options.countHint}</p>}
     </div>
   );
 }
@@ -355,12 +356,7 @@ export function BriefView(p: BriefViewProps) {
   const blockText = p.block?.kind === "no_photo" ? B.needsPhoto(p.block.title) : p.block?.kind === "empty" ? (p.block.words ? B.needsLine : B.needsScene) : null;
   // A press with no product is refused as "not released" while the whole-picture step is off: say so, and say what works now.
   const noProduct = !words && !!p.wholePictureSoon && p.products.length === 0;
-  const advanced = (
-    <>
-      <LanguageField uid={uid} value={p.language} onChange={p.onLanguage} />
-      <CountField uid={uid} value={p.count} onChange={p.onCount} words={words} />
-    </>
-  );
+  const language = <LanguageField uid={uid} value={p.language} onChange={p.onLanguage} />;
   const canPress = p.previews === "on" && p.canMake && !p.block && p.quote.state === "quote" && !p.saving && !p.starting;
   return (
     <div className="space-y-5 pb-44 md:pb-28" data-slot="studio-brief">
@@ -514,14 +510,19 @@ export function BriefView(p: BriefViewProps) {
       </section>
       )}
 
-      {/* Pro tools: language and the number of previews are on the main screen; otherwise they sit under Options. */}
-      {p.proTools && <section className="grid gap-4 sm:grid-cols-2">{advanced}</section>}
+      {/* How many: always on the main screen (the approved Make page), because it sets the price on the button. */}
+      <section>
+        <CountField uid={uid} value={p.count} onChange={p.onCount} words={words} />
+      </section>
+
+      {/* Pro tools: the language is on the main screen; otherwise it sits under Options. */}
+      {p.proTools && <section>{language}</section>}
 
       {/* 5. Options */}
       <details className="rounded-lg border p-3">
         <summary className="cursor-pointer text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{B.options.label}</summary>
         <div className="mt-3 space-y-4">
-          {!p.proTools && advanced}
+          {!p.proTools && language}
           {!words && (
           <div className="flex items-start justify-between gap-3">
             <div>

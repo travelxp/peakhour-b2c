@@ -62,6 +62,9 @@ export interface StudioRefusal {
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
+/** The call got no answer from the api itself (a dropped connection, a gateway page, a server error): what it asked for may still have happened. */
+export const gotNoAnswer = (error: unknown): boolean => !(error instanceof ApiError) || error.code === "PARSE_ERROR" || error.status === 0 || error.status === 408 || error.status >= 500;
+
 /**
  * What a refused or failed call says. Unknown failures say "Something went wrong. You weren't charged." and offer Try again.
  * `what` names the thing for the not-available sentence: "Making previews".
@@ -163,8 +166,17 @@ export const PLAN_IDEA_KIND = "plan";
 
 /** What a plan starts with from a Content Plan idea: its summary, or its title, cut to what a plan's line holds. */
 export function planIdeaLine(idea: { title: string; summary: string }): string {
-  const text = (idea.summary || idea.title).replace(/\s+/g, " ").trim();
-  return text.length <= LINE_MAX ? text : `${text.slice(0, LINE_MAX - 1).trimEnd()}…`;
+  return planIdeaWords(idea, LINE_MAX);
+}
+
+/** What "What should the picture show?" starts with from a Content Plan idea: the same words, cut to what a description holds. The approved Make page fills it in from the idea. */
+export function planIdeaScene(idea: { title: string; summary: string }): string {
+  return planIdeaWords(idea, SCENE_MAX);
+}
+
+function planIdeaWords(idea: { title: string; summary: string }, max: number): string {
+  const text = (idea.summary.trim() || idea.title).replace(/\s+/g, " ").trim();
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 }
 
 /**

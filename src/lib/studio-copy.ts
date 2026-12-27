@@ -206,6 +206,8 @@ export const STUDIO_COPY = {
     askAnEditorToShortlist: "Ask an editor to shortlist.",
     capReached: (cap: string) => `You've reached your Studio limit for this month (${cap} Peaks).`,
     wentWrong: "Something went wrong. You weren't charged.",
+    /** A press that got no answer: it may have worked, so this never says "you weren't charged". */
+    noAnswer: "We didn't hear back, so we can't tell if this started. Try again: we check first, so you don't pay twice.",
     tryAgain: "Try again",
     notAvailable: (what: string) => `${what} isn't available yet. You weren't charged.`,
     briefLocked: "These previews were made from those products. Start a new plan to use different ones.",
@@ -312,6 +314,7 @@ export const STUDIO_COPY = {
       noAiPeople: "No AI people",
       noAiPeopleHint: "Pictures won't show generated people.",
       count: "How many previews",
+      countHint: "Not sure? Four is a good start.",
       countOption: (k: number) => `${k} previews`,
     },
     brandNudge: "Add your logo and colours for better previews.",
