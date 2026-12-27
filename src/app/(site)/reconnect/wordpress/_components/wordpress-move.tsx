@@ -333,8 +333,9 @@ export function WordpressMove() {
 
   if (screen.kind === "done") {
     const v = screen.view;
-    // The api's own date, which counts from the move itself; a page without one counts from now.
-    const until = screen.moveBackUntil ? dayIn(new Date(screen.moveBackUntil), v.timeZone) : lastDayToMoveBack(new Date(), v.timeZone);
+    // ★Only the api's own date, which counts from the move itself. It sends none once that has passed (a move answered as
+    // already made): a date counted from today would offer a way back that is closed.
+    const until = screen.moveBackUntil ? dayIn(new Date(screen.moveBackUntil), v.timeZone) : null;
     return frame(v.back ? "Your site moved back" : "Your site moved", `Peakhour now uses ${v.to}.`, (
       <>
         {note("ok", `Peakhour now uses ${v.to}`, `Peakhour is reading your posts again.${v.shopify ? " Your Shopify store is not affected." : ""}`)}
@@ -344,7 +345,7 @@ export function WordpressMove() {
         ])}
         {v.back
           ? para(<><b className="text-foreground">You can move back only once.</b> To use {v.from} again, <Ticket>raise a ticket</Ticket>.</>)
-          : para(<><b className="text-foreground">Changed your mind?</b> You can move back until {until}, while the old site can still run. Remove any redirect first. Then open Peakhour in WordPress at {v.from} and press &quot;Move back here&quot;.</>)}
+          : until && para(<><b className="text-foreground">Changed your mind?</b> You can move back until {until}, while the old site can still run. Remove any redirect first. Then open Peakhour in WordPress at {v.from} and press &quot;Move back here&quot;.</>)}
         {dash}
       </>
     ));

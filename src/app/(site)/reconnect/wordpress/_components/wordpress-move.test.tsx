@@ -34,7 +34,7 @@ beforeEach(() => {
   businesses = [{ name: "Marigold Home" }];
   business = { _id: "one", name: "Marigold Home" };
   sent = [];
-  answers = { lookup: () => view, approve: () => ({ moved: true }), reject: () => ({ cancelled: true }) };
+  answers = { lookup: () => view, approve: () => ({ moved: true, moveBackUntil: "2027-03-05T10:00:00Z" }), reject: () => ({ cancelled: true }) };
   request.mockReset();
   request.mockImplementation(async (path: string, opts: { body: string }) => {
     const what = path.replace("/v1/integrations/wordpress/move/", "");
@@ -366,6 +366,15 @@ describe("an answer that is not a plain yes or no", () => {
     await press("Try again");
     expect(text()).toContain("We couldn't tell whether your site moved");
     expect(text()).not.toContain("Nothing was changed");
+  });
+
+  it("★a move whose 30 days are over offers no way back and prints no date", async () => {
+    answers.approve = () => ({ moved: true });
+    await enter();
+    await press(`Move to ${NEW}`);
+    expect(text()).toContain("Your site moved");
+    expect(text()).not.toContain("Changed your mind");
+    expect(text()).not.toContain("undefined");
   });
 
   it("★the old site's last call is dated on the request's clock when the refusal names no other", async () => {
