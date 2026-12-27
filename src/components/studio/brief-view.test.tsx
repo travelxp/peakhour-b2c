@@ -463,7 +463,7 @@ describe("MAKE3: start from scratch fields", () => {
     const html = render({ products: [], scratch: scratch({ use: "post" }) });
     expect(/aria-checked="true"[^>]*>A new post</.test(html)).toBe(true);
     expect(/aria-checked="false"[^>]*>An ad</.test(html)).toBe(true);
-    expect(html).toContain("kept for a new post");
+    expect(html).toContain("open a new post in Content");
   });
   it("a chosen reference shows its name with Change and Remove; no reference shows neither", () => {
     const html = render({ products: [], scratch: scratch({ reference: { name: "Rasam bowl.jpg" } }) });

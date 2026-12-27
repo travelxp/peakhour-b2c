@@ -58,6 +58,10 @@ describe("RaiseFromLink", () => {
 });
 
 describe("the about codes", () => {
+  it.each(["wp-moved", "wp-reconnect"])("the plugin's %s link has a first line", (code) => {
+    expect(aboutText(code)).toMatch(/WordPress site/);
+  });
+
   it("only a listed code has a line", () => {
     expect(aboutText("wp-disconnect")).toContain("disconnected");
     for (const code of [undefined, "", "nope", "constructor", "__proto__"]) expect(aboutText(code)).toBe("");
