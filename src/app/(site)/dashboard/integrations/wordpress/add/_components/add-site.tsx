@@ -19,8 +19,9 @@ import { Label } from "@/components/ui/label";
 /** How often the waiting page asks (only while the tab is visible). */
 const WAIT_READ_MS = 5_000;
 
-/** The api's sentence for the same thing; also shown in place of any server error, whose own words are not for this screen. */
-const NOT_CHECKED = "The address could not be checked. Try again.";
+/** Each names only what is on the screen with it. A server error's own words are not for this screen. */
+const CHECK_FAILED = "The address could not be checked. Select Continue to try again.";
+const SITE_NOT_ASKED = "The address could not be checked. Edit the address, or select Continue anyway.";
 
 type Step = { at: "address" } | { at: "bad"; address: string; unchecked: boolean } | { at: "wait"; address: string };
 
@@ -66,7 +67,7 @@ export function AddWordPressSite({ userId, orgId, businessId, businessName }: { 
       else setStep({ at: "bad", address: answer.address, unchecked: answer.found === null });
     } catch (err) {
       // A check that could not run is never "not found".
-      setError(err instanceof ApiError && err.status < 500 ? err.message : NOT_CHECKED);
+      setError(err instanceof ApiError && err.status < 500 ? err.message : CHECK_FAILED);
     } finally {
       setBusy(false);
     }
@@ -143,7 +144,7 @@ export function AddWordPressSite({ userId, orgId, businessId, businessName }: { 
             </div>
             {step.at === "bad" && step.unchecked ? (
               <p role="alert" className="text-sm text-destructive">
-                {NOT_CHECKED}
+                {SITE_NOT_ASKED}
               </p>
             ) : step.at === "bad" ? (
               <div role="alert" className="rounded-md bg-destructive/10 p-3 text-sm">

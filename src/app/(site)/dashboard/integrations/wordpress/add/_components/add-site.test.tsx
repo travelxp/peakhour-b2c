@@ -106,7 +106,7 @@ describe("adding a WordPress site", () => {
     await open();
     await type("blog.example.com");
     await press("Continue");
-    expect(host.textContent).toContain("The address could not be checked. Try again.");
+    expect(host.textContent).toContain("The address could not be checked. Edit the address, or select Continue anyway.");
     expect(host.textContent).not.toContain("couldn't find WordPress");
     await press("Continue anyway");
     expect(host.textContent).toContain("Waiting for blog.example.com");
@@ -126,7 +126,7 @@ describe("adding a WordPress site", () => {
     await open();
     await type("blog.example.com");
     await press("Continue");
-    expect(host.textContent).toContain("The address could not be checked. Try again.");
+    expect(host.textContent).toContain("The address could not be checked. Select Continue to try again.");
     expect(host.textContent).not.toContain("support");
   });
 
@@ -159,6 +159,20 @@ describe("adding a WordPress site", () => {
     await press("Continue");
     await settle();
     expect(host.textContent).toContain("We couldn't check just now.");
+  });
+
+  it("★over the limit while waiting: it could not check, never not connected", async () => {
+    post.mockImplementation(async (path: string) => {
+      if (path.endsWith("/connected")) throw new ApiError("Too many checks. Wait a minute and try again.", 429);
+      return { found: true, address: "https://blog.example.com" };
+    });
+    await open();
+    await type("blog.example.com");
+    await press("Continue");
+    await settle();
+    expect(host.textContent).toContain("We couldn't check just now.");
+    expect(host.textContent).toContain("Waiting for blog.example.com");
+    expect(host.textContent).not.toContain("not connected");
   });
 
   it("an editor is told who can, and cannot continue", async () => {
