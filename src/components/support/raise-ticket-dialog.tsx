@@ -15,6 +15,7 @@ import { ApiError } from "@/lib/api";
 import { supportApi, type Blocking, type CreatedTicket, type MatchResult, type TicketContext } from "@/lib/api/support";
 import { lastFailedRequest } from "@/lib/last-error";
 import type { RaiseRequest } from "@/lib/dashboard-events";
+import { aboutText } from "@/lib/support/about";
 import {
   ACCEPT,
   applyRemoved,
@@ -136,7 +137,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
       setKind(wanted);
       setStep(2);
       const same = draft && draft.kind === wanted;
-      setText(same ? draft.text : "");
+      // An unsent draft of this kind wins over the link's line. The line is not saved until the person types.
+      setText(same ? draft.text : aboutText(request.about));
       setBlocking(same ? draft.blocking : "no");
     } else if (draft) {
       setKind(draft.kind);

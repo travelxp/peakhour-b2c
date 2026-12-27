@@ -19,12 +19,13 @@ import { AddBusinessDialog } from "@/components/upgrade/add-business-dialog";
 import { boughtForStore, rememberBoughtForStore, sessionStore } from "@/lib/add-business";
 import { claimWordpressBusiness, type ClaimBusiness, type ClaimCandidates } from "@/lib/api/wordpress-claim";
 import { cn } from "@/lib/utils";
-import { errCopy } from "./claim-copy";
+import { errCopy, type ClaimCopy } from "./claim-copy";
+import { ClaimBody } from "./claim-body";
 
 /** The link itself is finished, or this session may not write at all: no other choice on this page would help. */
 const DEAD_LINK = ["CLAIM_ALREADY_CLAIMED", "CLAIM_EXPIRED", "CLAIM_INVALID", "CLAIM_SITE_NOT_FOUND", "FORBIDDEN"];
 /** The api's sentence says what to do; "open the link again" would not help. */
-const OWN_WORDS = ["CLAIM_NEW_BUSINESS_UNAVAILABLE", "CLAIM_STORE_HAS_ORDERS", "CLAIM_STORE_SYNCING", "CLAIM_BUSY", "CLAIM_SITE_UNPROVEN", "RATE_LIMITED"];
+const OWN_WORDS = ["CLAIM_NEW_BUSINESS_UNAVAILABLE", "CLAIM_STORE_SYNCING", "CLAIM_BUSY", "CLAIM_SITE_UNPROVEN", "RATE_LIMITED"];
 
 const NEW = "new:";
 
@@ -133,7 +134,7 @@ export function BusinessChooser({
     return rows.some((r) => r.businessId === first && r.attach !== "block") ? first! : "";
   });
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ title?: string; body: string } | null>(gone ? { body: gone } : null);
+  const [notice, setNotice] = useState<{ title?: string; body: string; ticket?: ClaimCopy["ticket"] } | null>(gone ? { body: gone } : null);
   const [buying, setBuying] = useState(false);
   const [opening, setOpening] = useState(false);
 
@@ -200,7 +201,9 @@ export function BusinessChooser({
         return setAccounts((all) => all.map((o) => (o.orgId === account.orgId ? { ...o, canAddBusiness: false, addBusinessCode: "plan" } : o)));
       }
       if (OWN_WORDS.includes(code)) return setNotice({ body: message });
-      setNotice(errCopy(code, message, { host, orgName: row?.orgName ?? account?.name ?? "", hasOtherAccounts: false, status }));
+      const copy = errCopy(code, message, { host, orgName: row?.orgName ?? account?.name ?? "", hasOtherAccounts: false, status });
+      // Said without a title, as this refusal was; it only gains its link.
+      setNotice(code === "CLAIM_STORE_HAS_ORDERS" ? { body: copy.body, ticket: copy.ticket } : copy);
     }
   }
 
@@ -321,7 +324,7 @@ export function BusinessChooser({
           {notice && (
             <FlowNotice tone="bad" role="alert">
               {notice.title ? <p className="font-bold">{notice.title}</p> : null}
-              {notice.body ? <p className={notice.title ? "mt-1" : undefined}>{notice.body}</p> : null}
+              {notice.body ? <ClaimBody copy={notice} /> : null}
             </FlowNotice>
           )}
 
