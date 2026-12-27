@@ -16,6 +16,8 @@ const patch = vi.fn();
 const discard = vi.fn();
 const quoteCalls: unknown[][] = [];
 const pressCalls: unknown[] = [];
+const discardUnstarted = vi.fn();
+let pressGate: Promise<void> | undefined;
 let wholeCap = "on";
 let noAiDefault = false;
 let quoteNotReleased = false;
@@ -70,8 +72,9 @@ vi.mock("@/hooks/use-studio-flow", () => ({
   useCreateBrief: () => ({ mutateAsync: create }),
   useDiscardBrief: () => ({ mutate: discard }),
   usePatchBrief: () => ({ mutateAsync: patch }),
-  usePress: () => ({ mutate: (a: unknown, o: { onError?: (e: unknown) => void }) => (pressCalls.push(a), o.onError?.(pressError)), isPending: false }),
-  useUnsavedPreviewsQuote: (count: number, enabled: boolean) => ({ quote: enabled ? { main: { token: `unsaved-${count}`, peaks: count * 60 }, cutout: null, totalPeaks: count * 60 } : undefined, loading: false, unavailable: false, notReleased: false, refetch: vi.fn() }),
+  usePress: () => ({ mutateAsync: async (a: unknown) => { pressCalls.push(a); await pressGate; if (pressError) throw pressError; }, isPending: false }),
+  useDiscardUnstarted: () => ({ mutateAsync: discardUnstarted }),
+  useUnsavedPreviewsQuote: (count: number, enabled: boolean) => ({ quote: enabled ? { main: { token: `unsaved-${count}`, peaks: count * 60, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks: count * 60 } : undefined, loading: false, unavailable: false, notReleased: false, refetch: vi.fn() }),
   usePressQuote: (...a: unknown[]) => {
     quoteCalls.push(a);
     return { quote: quoteValue, loading: false, unavailable: true, notReleased: quoteNotReleased, refetch: vi.fn() };
@@ -110,6 +113,8 @@ beforeEach(() => {
   brandKitData = undefined;
   quoteCalls.length = 0;
   pressCalls.length = 0;
+  pressGate = undefined;
+  discardUnstarted.mockReset().mockResolvedValue(true);
   wholeCap = "on";
   noAiDefault = false;
   quoteNotReleased = false;
@@ -199,15 +204,63 @@ describe("a Content Plan idea fills in the description", () => {
     expect(last.quote).toMatchObject({ state: "quote", peaks: 240 });
     await act(async () => void last.onRetry());
     expect(create).toHaveBeenCalledTimes(1);
-    expect(discard).not.toHaveBeenCalled();
+    expect(discardUnstarted).not.toHaveBeenCalled();
     expect(pressCalls.map((c) => (c as Props).receipts)).toEqual([{ main: "unsaved-4" }, { main: "unsaved-4" }]);
+    // the retry is answered "no" (nothing had started): the plan is put away
+    pressError = new ApiError("STUDIO_CAP_REACHED", "limit", 409);
+    await act(async () => void last.onRetry());
+    expect(discardUnstarted).toHaveBeenCalledWith("c1");
+  });
+  it("after a lost answer, 'already running' may be that press: the plan stays", async () => {
+    pressError = new Error("offline");
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    pressError = new ApiError("ACT_ALREADY_RUNNING", "running", 409);
+    await act(async () => void last.onRetry());
+    expect(discardUnstarted).not.toHaveBeenCalled();
+  });
+  it("the price kept from a first press is not shown once its receipt has lapsed", async () => {
+    pressError = new Error("offline");
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    await act(async () => void (await vi.advanceTimersByTimeAsync(15 * 60_000)));
+    await act(async () => void last.onCount(4));
+    expect(last.quote.state).not.toBe("quote");
+    await act(async () => void last.onRetry());
+    expect(pressCalls).toHaveLength(1);
+  });
+  it("★leaving the idea while its plan is being saved makes nothing and puts the plan away", async () => {
+    let saved!: (v: unknown) => void;
+    create.mockReturnValueOnce(new Promise((r) => (saved = r)));
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    await act(async () => root.render(<p />));
+    await act(async () => saved(created));
+    expect(pressCalls).toEqual([]);
+    expect(discardUnstarted).toHaveBeenCalledWith("c1");
+  });
+  it("★an edit made while the press is being refused is saved as a new plan, not to the one put away", async () => {
+    let answer!: () => void;
+    pressGate = new Promise((r) => (answer = r));
+    pressError = new ApiError("ACT_ALREADY_RUNNING", "another picture is being made", 409);
+    await render({ free: false, planIdea: planIdea() });
+    await act(async () => void last.onMake());
+    await type("Jars on a banana leaf");
+    await settle();
+    expect(patch).not.toHaveBeenCalled();
+    await act(async () => answer());
+    await settle();
+    expect(discardUnstarted).toHaveBeenCalledWith("c1");
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1]![0]).toMatchObject({ scene: "Jars on a banana leaf" });
+    expect(patch).not.toHaveBeenCalled();
   });
   it("★a press refused before it started puts its plan away and saves nothing more", async () => {
     pressError = new ApiError("CREDITS_EXHAUSTED", "Not enough Peaks", 402);
     await render({ free: false, planIdea: planIdea() });
     await act(async () => void last.onMake());
     await settle();
-    expect(discard).toHaveBeenCalledWith("c1");
+    expect(discardUnstarted).toHaveBeenCalledWith("c1");
     expect(last.refusal.code).toBe("CREDITS_EXHAUSTED");
     expect(create).toHaveBeenCalledTimes(1);
   });

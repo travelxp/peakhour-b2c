@@ -24,11 +24,13 @@ import {
   usePress,
   usePressQuote,
   useUnsavedPreviewsQuote,
+  useDiscardUnstarted,
   useProductImages,
   useStudioAbilities,
 } from "@/hooks/use-studio-flow";
 import { usePostIdeas, useStudioAvailability, useStudioPrefs } from "@/hooks/use-studio";
 import { useMemory } from "@/hooks/use-studio-memory";
+import { QUOTE_CLOCK_SKEW_MS } from "@/hooks/use-peaks-quote";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_CHANNELS } from "@/lib/studio-publish";
 import {
@@ -41,7 +43,6 @@ import {
   planBlock,
   planIdeaLine,
   planIdeaScene,
-  refusedBeforeStart,
   receiptsOf,
   STUDIO_PATHS,
   studioRefusal,
@@ -188,6 +189,17 @@ export function BriefScreen({
   // the way back: this visit's plan, else the plan the saved brief was made for (`brief.planId`), so it survives a reload of `?c=`
   const backPlanId = planId ?? validPlanId(saved.data?.brief.planId);
   const discard = useDiscardBrief();
+  const discardUnstarted = useDiscardUnstarted();
+  /** The plan saved only for a press (not the merchant's own yet), and whether an earlier press of it got no answer. */
+  const pressPlan = useRef<string | null>(null);
+  const pressLost = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const create = useCreateBrief();
   const patch = usePatchBrief(creativeId ?? undefined);
   const press = usePress();
@@ -421,6 +433,7 @@ export function BriefScreen({
             void _platform;
             void _planId;
             const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...scratchPatch, ...platformPatch } as BriefPatch);
+            pressPlan.current = null; // the merchant changed it: it is their plan now
             setWarnings(r.warnings);
             setServerNoAi(r.brief.noAiPeople);
             setServerPlatform(r.brief.platform ?? null);
@@ -467,7 +480,8 @@ export function BriefScreen({
   const savedQuote = usePressQuote(creativeId ?? undefined, "previews", words ? undefined : form.count, quoteOn, synced ?? undefined);
   const wholeCapOff = availability.capabilities.wholePicture !== "on";
   const unsavedQuote = useUnsavedPreviewsQuote(form.count, unsavedIdea && initialised && previewsOn === "on" && !wholeCapOff && canMake && !block);
-  const quote = unsavedIdea ? unsavedQuote : !savedQuote.quote && pressedAt?.snapshot === snapshot ? { ...savedQuote, quote: pressedAt.quote } : savedQuote;
+  const pressedAtGood = pressedAt?.snapshot === snapshot && pressedAt.quote.main.expiresAt - QUOTE_CLOCK_SKEW_MS > Date.now();
+  const quote = unsavedIdea ? unsavedQuote : !savedQuote.quote && pressedAt && pressedAtGood ? { ...savedQuote, quote: pressedAt.quote } : savedQuote;
   // A refusal of a no-product press holds only while the plan has no product: adding one clears it.
   const quoteToken = quote.quote?.main.token ?? "";
   const wholeSoon = !words && form.productIds.length === 0 && (wholeOff === quoteToken || quote.notReleased || (previewsOn === "on" && wholeCapOff));
@@ -489,6 +503,7 @@ export function BriefScreen({
         setCreativeId(r.creativeId);
         setServerPlatform(r.brief.platform ?? null);
       }
+      pressPlan.current = null;
       setPlanSaved(true);
     } catch (e) {
       if (refusedReference(e, scratchOn && form.productIds.length === 0 && !!form.reference)) {
@@ -535,53 +550,60 @@ export function BriefScreen({
       void quote.refetch();
       return;
     }
-    const first = !creativeId;
-    let id = creativeId;
-    if (!id && unsavedIdea) {
-      // The first press on an idea as it was filled in: the plan is saved now, then made at the price on the button.
-      setSaving(true);
-      setSaveFailed(false);
-      try {
-        const r = await create.mutateAsync(body);
-        id = r.creativeId;
-        setCreativeId(id);
-        setSynced(snapshot);
-        setPressedAt({ quote: shown, snapshot });
-        setWarnings(r.warnings);
-        setServerNoAi(r.brief.noAiPeople);
-      } catch (e) {
-        if (isNotReleased(e)) setWholeOff(quoteToken);
-        else setSaveFailed(true);
-        return;
-      } finally {
-        setSaving(false);
-      }
-    }
-    if (!id) return;
-    const madeId = id;
-    press.mutate(
-      { id: madeId, kind: "previews", count: form.count, receipts: receiptsOf(shown) },
-      {
-        onSuccess: () => router.push(STUDIO_PATHS.creative(madeId)),
-        onError: (e) => {
-          if (refusedBeforeStart(e)) {
-            setPressedAt(null);
-            // Nothing started: the plan saved only for this press is put away, so coming back to the idea (after adding Peaks, say) does not leave an empty copy.
-            if (first) {
-              discard.mutate(madeId);
-              setCreativeId(null);
-              setSynced(null);
-            }
+    // Held for the whole press, so no autosave can change (or save again) the plan being made.
+    setSaving(true);
+    try {
+      let id = creativeId;
+      if (!id) {
+        if (!unsavedIdea) return;
+        // The first press on an idea as it was filled in: the plan is saved now, then made at the price on the button.
+        setSaveFailed(false);
+        try {
+          const r = await create.mutateAsync(body);
+          id = r.creativeId;
+          if (!mounted.current) {
+            // The merchant went to another idea while the plan was being saved: nothing is made or charged where they cannot see it.
+            void discardUnstarted.mutateAsync(id).catch(() => undefined);
+            return;
           }
-          const r = studioRefusal(e, words ? "Writing text ads" : "Making previews", words);
-          // Switched off while the merchant was here: the same designed card, no error and no toast.
-          if (r.tone === "not_released") {
-            if (!words && form.productIds.length === 0) setWholeOff(quoteToken);
-            else setReleasedOff(true);
-          } else setRefusal(r);
-        },
-      },
-    );
+          pressPlan.current = id;
+          pressLost.current = false;
+          setCreativeId(id);
+          setSynced(snapshot);
+          setPressedAt({ quote: shown, snapshot });
+          setWarnings(r.warnings);
+          setServerNoAi(r.brief.noAiPeople);
+        } catch (e) {
+          if (isNotReleased(e)) setWholeOff(quoteToken);
+          else setSaveFailed(true);
+          return;
+        }
+      }
+      try {
+        await press.mutateAsync({ id, kind: "previews", count: form.count, receipts: receiptsOf(shown) });
+        if (mounted.current) router.push(STUDIO_PATHS.creative(id));
+      } catch (e) {
+        if (!(e instanceof ApiError)) pressLost.current = true;
+        else {
+          setPressedAt(null);
+          // A plan saved only for this press is put away when nothing started, so coming back to the idea (after adding Peaks, say) leaves no empty copy. After a lost
+          // answer "already running" may be that very press, so the plan stays.
+          if (pressPlan.current === id && !(pressLost.current && e.code === "ACT_ALREADY_RUNNING") && (await discardUnstarted.mutateAsync(id).catch(() => false))) {
+            pressPlan.current = null;
+            setCreativeId(null);
+            setSynced(null);
+          }
+        }
+        const r = studioRefusal(e, words ? "Writing text ads" : "Making previews", words);
+        // Switched off while the merchant was here: the same designed card, no error and no toast.
+        if (r.tone === "not_released") {
+          if (!words && form.productIds.length === 0) setWholeOff(quoteToken);
+          else setReleasedOff(true);
+        } else setRefusal(r);
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   const unitPeaks = quote.quote?.main.perUnit?.peaksPerUnit;

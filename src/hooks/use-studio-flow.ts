@@ -207,6 +207,20 @@ export function useDiscardBrief() {
   });
 }
 
+/**
+ * Puts away a plan that was saved only for a press the api then refused. ★The api moves a plan out of `brief` the moment a press starts, so the status is read first: a plan
+ * that is anything else has started (a lost answer, for example) and is kept. Answers whether it was put away.
+ */
+export function useDiscardUnstarted() {
+  return useMutation({
+    mutationFn: async (id: string): Promise<boolean> => {
+      if ((await studioApi.creative(id)).status !== "brief") return false;
+      await creativeApi.deleteCreative(id);
+      return true;
+    },
+  });
+}
+
 export function usePatchBrief(id: string | undefined) {
   return useMutation({ mutationFn: (patch: BriefPatch) => studioApi.patchBrief(id!, patch) });
 }
