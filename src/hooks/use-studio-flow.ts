@@ -116,6 +116,22 @@ export function usePressQuote(id: string | undefined, kind: PressKind, count: nu
   return { ...state, refetch: q.refetch };
 }
 
+/**
+ * The price of a first press for a plan that is NOT saved yet and has no product (so no cut-out): the api prices that press as `creative.make_previews` × `count`, so this
+ * receipt is good for it. It lets a plan idea the merchant is only looking at show its price without a plan being saved for it.
+ */
+export function useUnsavedPreviewsQuote(count: number, enabled: boolean): PressQuoteState & { refetch: () => Promise<unknown> } {
+  const qc = useQueryClient();
+  const q = usePeaksQuote(STUDIO_ACTIONS.makePreviews, enabled, { units: count });
+  return {
+    quote: q.quote ? { main: q.quote, cutout: null, totalPeaks: q.quote.peaks } : undefined,
+    loading: q.loading,
+    unavailable: q.unavailable,
+    notReleased: false,
+    refetch: () => qc.invalidateQueries({ queryKey: ["peaks-quote", STUDIO_ACTIONS.makePreviews] }),
+  };
+}
+
 /** The price of Make final for `units` previews (the Peaks quote of `creative.make_final`). */
 export function useFinalQuote(units: number, enabled: boolean) {
   return usePeaksQuote(STUDIO_ACTIONS.makeFinal, enabled && units >= 1, { units });
@@ -191,6 +207,25 @@ export function useDiscardBrief() {
   });
 }
 
+/**
+ * Puts away a plan that was saved only for a press the api then refused. ★The api moves a plan out of `brief` the moment a press starts, so the status is read first: a plan
+ * that is anything else has started (a lost answer, for example) and is kept. Answers whether it was put away.
+ */
+export function useDiscardUnstarted() {
+  return useMutation({
+    mutationFn: async (id: string): Promise<boolean> => {
+      try {
+        if ((await studioApi.creative(id)).status !== "brief") return false;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) return true; // put away already (the answer to the delete was lost)
+        throw e;
+      }
+      await creativeApi.deleteCreative(id);
+      return true;
+    },
+  });
+}
+
 export function usePatchBrief(id: string | undefined) {
   return useMutation({ mutationFn: (patch: BriefPatch) => studioApi.patchBrief(id!, patch) });
 }
@@ -227,6 +262,8 @@ export function usePress() {
       // failure (a lost connection, a refusal for want of Peaks) the price the merchant saw is still the price, and Try again sends it.
       if (!error || (error instanceof ApiError && error.code === "QUOTE_NOT_HONOURED")) {
         void qc.resetQueries({ predicate: (q) => q.queryKey[0] === FLOW_KEYS.pressQuote && q.queryKey[3] === v.id });
+        // The receipt may have been the one shown before the plan was saved (`useUnsavedPreviewsQuote`): it is spent too.
+        if (v.kind === "previews") void qc.resetQueries({ queryKey: ["peaks-quote", STUDIO_ACTIONS.makePreviews] });
       }
     },
   });

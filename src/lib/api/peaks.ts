@@ -190,6 +190,8 @@ export const PEAKS_ACTIONS = {
  * `GET /v1/creative/:id/quote` (one total, two receipts), so only the finals live here.
  */
 export const STUDIO_ACTIONS = {
+  /** Previews of a picture; `units` = how many, 2 to 6. The api prices a press on a plan with no product and no reference as exactly this. */
+  makePreviews: "creative.make_previews",
   /** One final per preview the merchant approved; `units` = how many, 1 to 24. */
   makeFinal: "creative.make_final",
   /** One size that needs more background; `units` = how many sizes, 1 to 12. */
