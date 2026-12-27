@@ -385,7 +385,7 @@ function VisibilityNote({ ready }: { ready: VisibilityReady }) {
 
 function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility, price, was, cost, costFormat }: { p: CatalogItem; on: boolean; choosing: boolean; checked: boolean; onToggle: () => void; onOpen: () => void; visibility: ProductRow | undefined; price: string; was: string | null; cost: CostCell; costFormat: (amount: number, currency: string | null) => string }) {
   const pct = listingPct(p.health.qualityScore);
-  const good = listingBand(p.health.qualityScore) === "healthy";
+  const good = listingBand(p.health) === "healthy";
   const v = visibility ? stateLabel(String(visibility.state ?? "")) : null;
   return (
     <tr className={on ? "border-b bg-muted" : "border-b"}>
