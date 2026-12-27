@@ -111,6 +111,16 @@ describe("Site moved", () => {
     expect(text()).toContain(`Open Peakhour in WordPress at ${NEW} and press "Check now". Your store finishes there. Until then, orders are not read.`);
   });
 
+  it("★a store that needs no new key is not asked to \"Check now\", nor told orders are not read", async () => {
+    answers.lookup = () => ({ ...view, store: true });
+    answers.approve = () => ({ moved: true, store: true, storeReady: true });
+    await enter();
+    await press(`Move to ${NEW}`);
+    expect(text()).toContain("Peakhour is reading your posts and products again.");
+    expect(text()).not.toContain("Check now");
+    expect(text()).not.toContain("orders are not read");
+  });
+
   it("without a store nothing is said of orders or products", async () => {
     await enter();
     expect(text()).not.toContain("Orders and products follow your store.");

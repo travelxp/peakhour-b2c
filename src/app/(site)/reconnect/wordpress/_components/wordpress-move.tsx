@@ -128,7 +128,7 @@ export function WordpressMove() {
   /** The drawn "Site moved" state, from the api's answer over what the page knew of the request. */
   function movedTo(made: MoveMade, r: MoveRequest) {
     const known = r as Partial<MoveView>;
-    show({ kind: "done", view: { ...r, check: null, businessName: null, shopify: known.shopify, store: made.store ?? known.store, back: made.back ?? r.back, from: made.from ?? r.from, to: made.to ?? r.to }, moveBackUntil: made.moveBackUntil });
+    show({ kind: "done", view: { ...r, check: null, businessName: null, shopify: known.shopify, store: made.store ?? known.store, storeReady: made.storeReady, back: made.back ?? r.back, from: made.from ?? r.from, to: made.to ?? r.to }, moveBackUntil: made.moveBackUntil });
   }
 
   async function confirm(view: MoveView) {
@@ -341,7 +341,7 @@ export function WordpressMove() {
         {note("ok", `Peakhour now uses ${v.to}`, `Peakhour is reading your posts${v.store ? " and products" : ""} again.${v.shopify ? " Your Shopify store is not affected." : ""}`)}
         {list("What to do now", [
           // ★The store gets its new key in WordPress: nothing on this page can give it one.
-          v.store && `Open Peakhour in WordPress at ${v.to} and press "Check now". Your store finishes there. Until then, orders are not read.`,
+          v.store && !v.storeReady && `Open Peakhour in WordPress at ${v.to} and press "Check now". Your store finishes there. Until then, orders are not read.`,
           v.back ? "Check that Google Search Console is connected for this address." : "Connect Google Search Console again, for the new address.",
           v.back ? `Redirect ${v.from} here, so links shared since the move still open.` : "Redirect the old address to the new one, so links already shared still open.",
         ])}
