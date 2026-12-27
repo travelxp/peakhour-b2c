@@ -10,7 +10,8 @@ vi.mock("next/link", () => ({ default: ({ href, children, prefetch: _, ...rest }
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams("site=0123456789abcdef01234567&move=1") }));
 let signedIn = true;
 let businesses = [{ name: "Marigold Home" }];
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: signedIn, isLoading: false, user: { email: "meera@marigoldhome.com" }, business: { name: "Marigold Home" }, businesses }) }));
+let business = { _id: "one", name: "Marigold Home" };
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: signedIn, isLoading: false, user: { email: "meera@marigoldhome.com" }, business, businesses }) }));
 
 const { WordpressMove } = await import("./wordpress-move");
 const { safeReturnTo } = await import("@/lib/safe-return-to");
@@ -31,6 +32,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   signedIn = true;
   businesses = [{ name: "Marigold Home" }];
+  business = { _id: "one", name: "Marigold Home" };
   sent = [];
   answers = { lookup: () => view, approve: () => ({ moved: true }), reject: () => ({ cancelled: true }) };
   request.mockReset();
@@ -331,6 +333,39 @@ describe("an answer that is not a plain yes or no", () => {
     businesses = [{ name: "Marigold Home" }, { name: "Another" }];
     await open();
     expect(text()).toContain("You are working in Marigold Home. If this site belongs to another business, switch to that business first.");
+  });
+
+  it.each([
+    ["the request", () => {}],
+    ["a refusal of it", async () => press(`Move to ${NEW}`)],
+    ["a lost answer", async () => press(`Move to ${NEW}`)],
+  ])("★the business switched elsewhere over %s: the code again, typed code kept, nothing said of the request", async (what, then) => {
+    answers.approve = () => {
+      throw what === "a lost answer" ? new TypeError("offline") : refusal("MOVE_OLD_STILL_LIVE");
+    };
+    await enter();
+    await then();
+    business = { _id: "two", name: "Another" };
+    await open();
+    expect(text()).toContain("Enter the code from WordPress");
+    expect(text()).not.toContain(NEW);
+    expect(button("Cancel")).toBeUndefined();
+    expect(host.querySelector("input")!.value).toBe("K7PM-4XRT");
+    await press("Continue");
+    expect(sent.at(-1)).toEqual(["lookup", { code: "K7PM-4XRT" }]);
+    expect(text()).toContain(NEW);
+  });
+
+  it("★a limit met by a press sent again says it cannot tell, not that nothing changed", async () => {
+    answers.approve = offline;
+    await enter();
+    await press(`Move to ${NEW}`);
+    answers.approve = () => {
+      throw refusal("RATE_LIMITED", undefined, 429);
+    };
+    await press("Try again");
+    expect(text()).toContain("We couldn't tell whether your site moved");
+    expect(text()).not.toContain("Nothing was changed");
   });
 
   it("★the old site's last call is dated on the request's clock when the refusal names no other", async () => {

@@ -72,17 +72,22 @@ export function WordpressMove() {
   const params = useSearchParams();
   const site = params.get("site") ?? "";
   const { user, business, businesses, isAuthenticated, isLoading } = useAuth();
-  const [screen, setScreen] = useState<Screen>({ kind: "code" });
+  const [answered, setScreen] = useState<Screen>({ kind: "code" });
+  const [lookedIn, setLookedIn] = useState<string>();
+  // ★A request belongs to the business it was looked up in. After a switch (another tab) a press would be answered by the other
+  //  business, and "Your site was not moved" would be said of a request still open. So: the code again, with what was typed.
+  const elsewhere = lookedIn !== business?._id && (answered.kind === "ask" || answered.kind === "stop" || answered.kind === "unknown");
+  const screen: Screen = elsewhere ? { kind: "code" } : answered;
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [ticked, setTicked] = useState(false);
 
   // Each new step is announced and keyboard users start at its top. Not on arrival.
   const heading = useRef<HTMLHeadingElement>(null);
-  const arrived = useRef(screen);
+  const arrived = useRef(answered);
   useEffect(() => {
-    if (screen !== arrived.current) heading.current?.focus();
-  }, [screen]);
+    if (answered !== arrived.current || elsewhere) heading.current?.focus();
+  }, [answered, elsewhere]);
 
   const short = code.replace(/[^a-z0-9]/gi, "").length < 8;
 
@@ -100,7 +105,8 @@ export function WordpressMove() {
     if (note) return show({ kind: "code", note });
     if (err.status === 401) return show({ kind: "signin" });
     if (err.status === 403) return show({ kind: "role" });
-    if (err.status === 429) return show({ kind: "code", note: { title: "Too many attempts", body: "Nothing was changed. Wait a few minutes, then try again." } });
+    // A limit met by a press sent again says nothing of the first one, whose answer was lost.
+    if (err.status === 429) return show(pressed ? { kind: "unknown", pressed } : { kind: "code", note: { title: "Too many attempts", body: "Nothing was changed. Wait a few minutes, then try again." } });
     // No answer, or a server fault: nothing is known, so nothing is claimed about the request.
     if (!err.status || err.status >= 500 || !err.code) return show(pressed ? { kind: "unknown", pressed } : { kind: "load" });
     show({ kind: "stop", code: err.code, message: err.message ?? "", request: requestIn(details) ?? known, details, pressed });
@@ -109,6 +115,7 @@ export function WordpressMove() {
   async function look() {
     if (short || busy) return;
     setBusy(true);
+    setLookedIn(business?._id);
     try {
       show({ kind: "ask", view: await lookupWordpressMove(code.trim()) });
     } catch (e) {
