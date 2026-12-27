@@ -856,8 +856,8 @@ export const STUDIO_COPY = {
     writeInCreate: "Write it in Create",
     /** Create takes one picture: with several sizes chosen, which one goes. */
     createTakes: (size: string) => `Create opens with the ${size} picture attached.`,
-    /** A picture has ONE shape, chosen in Make, so its sizes never include a Feed one to pick instead: say why Create is not offered, and what to do here. */
-    createFeedOnly: (shape: string) => `Create takes Feed pictures, and this one is a ${shape}. Post or schedule it here.`,
+    /** A picture has ONE shape, chosen in Make, so its sizes never include a Feed one to pick instead: say why Create is not offered. ★It never says to post it here: Peakhour publishes no Stories, and Instagram refuses a 9:16 picture as a feed post. */
+    createFeedOnly: (shape: string) => `Create takes Feed pictures, and this one is a ${shape}. It is saved in Drive.`,
     createNoText: "This caption is too long to carry over. Copy it, then paste it into Create.",
     /** The banner Create shows: where the words and the picture came from. */
     createLabel: "your Studio picture",

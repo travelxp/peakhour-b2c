@@ -187,7 +187,7 @@ describe("post or schedule (S13)", () => {
     expect(none).not.toContain("You made this for");
   });
   it("★a Story or Reel picture says why Create is not offered: first for 'A new post', else under the captions, and never beside a Create button", () => {
-    const line = "Create takes Feed pictures, and this one is a Story. Post or schedule it here.";
+    const line = "Create takes Feed pictures, and this one is a Story. It is saved in Drive.";
     const post = renderToStaticMarkup(<PostStepView {...base} createNotFor="Story" chosenUse="post" />);
     expect(post.split(line)).toHaveLength(2);
     expect(at(post, "You made this for a new post.")).toBeLessThan(at(post, line));
