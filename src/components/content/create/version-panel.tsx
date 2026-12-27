@@ -51,7 +51,8 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
   // a WordPress article is timed in its publish settings; an older plugin has none there, so it keeps the date box every article had
   const timedHere = v.platform !== "wordpress" || s.wp.data?.state === "old_plugin";
   // Needs your OK publishes a WordPress article's title and text alone, so what was chosen for it is said to be left behind before it is sent
-  const leftBehind = v.platform === "wordpress" && !connected && (v.mediaUrls.length > 0 || !!v.timeTouched || Object.entries(v.blog?.publish ?? {}).some(([k, x]) => k !== "connectionId" && x !== undefined));
+  // said only once the site is read as not connected, never while the list is loading or unread
+  const leftBehind = v.platform === "wordpress" && !connected && s.blogStates[v.platform] !== "unknown" && (v.mediaUrls.length > 0 || !!v.timeTouched || Object.entries(v.blog?.publish ?? {}).some(([k, x]) => k !== "connectionId" && x !== undefined));
   return (
     <section className="space-y-4" aria-label={`${name} article`}>
       <div className="flex flex-wrap items-center gap-2">

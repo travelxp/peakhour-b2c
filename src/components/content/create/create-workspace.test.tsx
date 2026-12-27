@@ -1412,6 +1412,98 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(window.sessionStorage.getItem("create-lost:b1")).toBeNull();
   });
 
+  /** A Schedule whose reply was lost, pressed again: the api answers with the first post. */
+  const scheduleTwice = async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const made = (id: string) => ({ planId: "p", scheduledItemIds: [id], requestId: "r", resolvedTimes: [] });
+    h.commitPlan.mockRejectedValueOnce(new Error("network")).mockResolvedValueOnce(made("item-old")).mockResolvedValue(made("item-new"));
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    await viaConfirm(/^Publish$/, "Schedule");
+  };
+  const recordedItems = () => h.record.mock.calls.map((c) => c[2].itemId);
+
+  it.each(["cancelled", "skipped", "failed"])("a repeated Schedule whose post was %s is sent anew, not called scheduled", async (status) => {
+    h.getItem.mockResolvedValue({ item: { status } });
+    await scheduleTwice();
+    expect(h.commitPlan).toHaveBeenCalledTimes(3);
+    const keys = h.commitPlan.mock.calls.map((c) => c[1].idempotencyKey);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(recordedItems()).toEqual(["item-new"]);
+  });
+
+  it("a repeated Schedule whose post cannot be read is not called scheduled", async () => {
+    h.getItem.mockRejectedValue(new Error("down"));
+    await scheduleTwice();
+    expect(h.commitPlan).toHaveBeenCalledTimes(2);
+    expect(recordedItems()).toEqual([]);
+    expect(document.body.textContent).toContain("We could not confirm it was scheduled. Check it in Calendar before you publish it again.");
+    expect(window.sessionStorage.getItem("create-lost:b1")).not.toBeNull();
+  });
+
+  it("a hold nobody saw is not used up: leaving the draft before the calendar answers warns again", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    const sent = commits(never);
+    const found = { plans: [plan()], nextCursor: null };
+    let answer!: (v: unknown) => void;
+    h.listPlans.mockImplementationOnce(() => new Promise((r) => { answer = r; })).mockResolvedValue(found);
+    await openArticle(richArticle());
+    h.get.mockImplementation(async (id: string) => ({ ...batch([article(richArticle())]), id }));
+    await publishArticle();
+    await act(async () => render("b2"));
+    await settle();
+    await act(async () => answer(found));
+    await settle();
+    await act(async () => render("b1"));
+    await settle();
+    await click(tab(/WordPress/));
+    await publishArticle();
+    expect(sent).toHaveLength(0);
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  it("a key sent before is a repeat: a sign-in refusal of it keeps the request and claims nothing", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockResolvedValue(site);
+    let n = 0;
+    const sent = commits(async () => { throw n++ === 0 ? new Error("network") : new ApiError("UNAUTHORIZED", "Sign in again", 401); });
+    await openArticle(richArticle());
+    await publishArticle();
+    await choose(select("Category")!, "5");
+    await publishArticle();
+    await choose(select("Category")!, "3");
+    await publishArticle();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.key).toBe(sent[0]!.key);
+    expect(document.body.textContent).not.toContain("Nothing was published");
+    expect(window.sessionStorage.getItem("create-lost:b1")).not.toBeNull();
+  });
+
+  const failedVersion = { state: "failed", scheduledItemId: "item-f", failReason: "The site refused it." };
+  const failedPlan = plan({ _id: "pf", createdAt: "2026-12-20T10:00:00.000Z", status: "completed", channels: [{ channel: "x" }, { channel: "wordpress" }] });
+  const tryAgain = async (...plans: unknown[]) => {
+    h.getItem.mockResolvedValue({ item: { status: "failed", planId: "pf" } });
+    calendarHas(...plans);
+    h.wpOptions.mockResolvedValue(site);
+    h.sendAllNow.mockResolvedValue({ planId: "p", entries: [] });
+    const sent = commits(async () => ({ planId: "p", entries: [] }));
+    await openArticle({ ...richArticle(), ...failedVersion });
+    await publishArticle();
+    return sent;
+  };
+
+  it("trying a version that is known to have failed is not held for its own post, or an older one", async () => {
+    const older = plan({ _id: "p0", createdAt: "2026-12-19T10:00:00.000Z" });
+    expect(await tryAgain(older, failedPlan)).toHaveLength(1);
+    expect(document.body.textContent).not.toContain(notSure);
+  });
+
+  it("a version marked failed is still held for a post made after the failed one", async () => {
+    expect(await tryAgain(failedPlan, plan({ _id: "p2", createdAt: "2026-12-21T10:00:00.000Z" }))).toHaveLength(0);
+    expect(document.body.textContent).toContain(notSure);
+  });
+
   it("a lost Schedule, then Publish now, is held", async () => {
     h.wpOptions.mockResolvedValue(site);
     h.commitPlan.mockRejectedValue(new Error("network"));

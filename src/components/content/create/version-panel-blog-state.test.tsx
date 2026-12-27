@@ -45,6 +45,16 @@ describe("the article panel before the connections list is read", () => {
     expect(host.textContent).not.toContain("Try again");
   });
 
+  it("says nothing about what Needs your OK leaves behind while the site's state is not known", () => {
+    const chosen = { ...version, blog: { ...version.blog, publish: { category: "News" } } };
+    for (const over of [{}, { integrationsFailed: true }]) {
+      act(() => root.render(<VersionPanel s={session(over)} v={chosen as never} bestTime={null} />));
+      expect(text()).not.toContain("Only the title and text go with it.");
+    }
+    act(() => root.render(<VersionPanel s={session({ blogStates: { wordpress: "not_connected" } })} v={chosen as never} bestTime={null} />));
+    expect(text()).toContain("Only the title and text go with it.");
+  });
+
   it("when the read failed it says so with Try again, which reads the list again", () => {
     const retryIntegrations = vi.fn();
     act(() => root.render(<VersionPanel s={session({ integrationsFailed: true, retryIntegrations })} v={version as never} bestTime={null} />));
