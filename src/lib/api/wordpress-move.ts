@@ -27,5 +27,15 @@ export interface MoveView extends MoveRequest {
 const post = <T>(path: string, body: unknown) => api.request<T>(`/v1/integrations/wordpress/move/${path}`, { method: "POST", body: JSON.stringify(body) });
 
 export const lookupWordpressMove = (code: string) => post<MoveView>("lookup", { code });
-export const approveWordpressMove = (body: { requestId: string; code: string; to: string; confirmUnchecked?: boolean }) => post<{ moved: true; back: boolean; from: string; to: string; moveBackUntil?: string }>("approve", body);
-export const rejectWordpressMove = (body: { requestId: string; code: string }) => post<{ cancelled: true }>("reject", body);
+/** The move was made: by this press, or already (another tab, a colleague, an answer that was lost). */
+export interface MoveMade {
+  moved: true;
+  back: boolean;
+  from: string;
+  to: string;
+  moveBackUntil?: string;
+}
+
+export const approveWordpressMove = (body: { requestId: string; code: string; to: string; confirmUnchecked?: boolean }) => post<MoveMade>("approve", body);
+/** `to`: the address the page showed, so a cancel that arrives after the move is told it was made. */
+export const rejectWordpressMove = (body: { requestId: string; code: string; to: string }) => post<{ cancelled: true } | MoveMade>("reject", body);

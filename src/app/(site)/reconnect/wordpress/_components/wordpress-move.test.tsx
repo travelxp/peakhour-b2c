@@ -2,14 +2,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { momentIn, zoneWords, lastDayToMoveBack } from "./move-words";
+import { momentIn, momentWithZone, dayIn, lastDayToMoveBack } from "./move-words";
 
 const request = vi.fn();
 vi.mock("@/lib/api", () => ({ api: { request: (...a: unknown[]) => request(...a) } }));
 vi.mock("next/link", () => ({ default: ({ href, children, prefetch: _, ...rest }: { href: string; prefetch?: boolean; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams("site=0123456789abcdef01234567&move=1") }));
 let signedIn = true;
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: signedIn, isLoading: false, user: { email: "meera@marigoldhome.com" } }) }));
+let businesses = [{ name: "Marigold Home" }];
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: signedIn, isLoading: false, user: { email: "meera@marigoldhome.com" }, business: { name: "Marigold Home" }, businesses }) }));
 
 const { WordpressMove } = await import("./wordpress-move");
 const { safeReturnTo } = await import("@/lib/safe-return-to");
@@ -29,6 +30,7 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   signedIn = true;
+  businesses = [{ name: "Marigold Home" }];
   sent = [];
   answers = { lookup: () => view, approve: () => ({ moved: true }), reject: () => ({ cancelled: true }) };
   request.mockReset();
@@ -120,7 +122,7 @@ describe("Site moved", () => {
     expect(text()).toContain("You moved on 27 December 2026. You can move back until 26 January 2027.");
     expect(button(`Move back to ${OLD}`)!.disabled).toBe(true);
     await press(`Keep ${NEW}`);
-    expect(sent[1]).toEqual(["reject", { requestId: view.requestId, code: "K7PM-4XRT" }]);
+    expect(sent[1]).toEqual(["reject", { requestId: view.requestId, code: "K7PM-4XRT", to: OLD }]);
     expect(text()).toContain("Your site was not moved back");
     expect(text()).toContain(`Peakhour still uses ${NEW}`);
   });
@@ -231,12 +233,124 @@ describe("Site moved", () => {
   });
 });
 
+describe("an answer that is not a plain yes or no", () => {
+  const offline = () => {
+    throw new TypeError("offline");
+  };
+  const fault = () => {
+    throw refusal("INTERNAL", undefined, 500);
+  };
+  const made = { moved: true, back: false, from: OLD, to: NEW, moveBackUntil: "2027-03-05T10:00:00Z" };
+
+  it.each([
+    ["a dropped line", offline],
+    ["a server fault", fault],
+  ])("★%s on the move: says it cannot tell, and Try again sends the same approval", async (_name, lost) => {
+    answers.approve = lost;
+    await enter();
+    await press(`Move to ${NEW}`);
+    expect(text()).toContain("We couldn't tell whether your site movedTry again to check.");
+    expect(text()).not.toContain("Nothing was changed");
+    expect(button("Move to")).toBeUndefined();
+    answers.approve = () => made;
+    await press("Try again");
+    expect(sent.at(-1)).toEqual(sent[1]);
+    expect(sent.at(-1)![0]).toBe("approve");
+    expect(text()).toContain("Your site moved");
+    expect(text()).toContain("5 March 2027");
+  });
+
+  it("★the same for Cancel: the same cancel again, and a move made meanwhile is shown", async () => {
+    answers.reject = fault;
+    await enter();
+    await press("Cancel");
+    expect(text()).toContain("We couldn't tell whether your site moved");
+    answers.reject = () => made;
+    await press("Try again");
+    expect(sent.at(-1)).toEqual(sent[1]);
+    expect(sent.at(-1)![0]).toBe("reject");
+    expect(text()).toContain("Your site moved");
+    expect(text()).not.toContain("was not moved");
+  });
+
+  it("★a request replaced by the time it is cancelled moves nothing", async () => {
+    answers.reject = () => {
+      throw refusal("MOVE_CODE_REPLACED", undefined, 404);
+    };
+    await enter();
+    await press("Cancel");
+    expect(text()).toContain("Your site was not moved");
+  });
+
+  it.each(["MOVE_BUSY", "MOVE_NOT_TOLD"])("★%s at the approval: Try again approves again, and shows the move if it was made", async (code) => {
+    answers.approve = () => {
+      throw refusal(code, undefined, 409, "Peakhour couldn't email your team about this move. Try again in a few minutes, or raise a ticket.");
+    };
+    await enter();
+    await press(`Move to ${NEW}`);
+    expect(text().match(/raise a ticket/gi)!.length).toBe(code === "MOVE_NOT_TOLD" ? 2 : 1); // the page's own help link is one
+    answers.approve = () => made;
+    await press("Try again");
+    expect(sent.at(-1)).toEqual(sent[1]);
+    expect(text()).toContain("Your site moved");
+  });
+
+  it("★an ended session shows the way back in", async () => {
+    answers.approve = () => {
+      throw refusal("UNAUTHORIZED", undefined, 401);
+    };
+    await enter();
+    await press(`Move to ${NEW}`);
+    expect(text()).toContain("Sign in to continue");
+  });
+
+  it("★a tick does not carry to the next screen", async () => {
+    answers.lookup = () => ({ ...view, check: "unchecked" });
+    answers.approve = () => {
+      throw refusal("MOVE_WAIT", { minutes: 3 });
+    };
+    await enter();
+    await tick();
+    await press(`Move to ${NEW}`);
+    await press("Try again");
+    expect(button(`Move to ${NEW}`)!.disabled).toBe(true);
+  });
+
+  it("★each new step takes the focus to its heading; arriving does not", async () => {
+    await open();
+    expect(document.activeElement).not.toBe(host.querySelector("h1"));
+    await type("K7PM-4XRT");
+    await press("Continue");
+    expect(document.activeElement).toBe(host.querySelector("h1"));
+  });
+
+  it("★says which business is being worked in, only when there is more than one", async () => {
+    await open();
+    expect(text()).toContain("Business: Marigold Home");
+    expect(text()).not.toContain("switch to that business");
+    businesses = [{ name: "Marigold Home" }, { name: "Another" }];
+    await open();
+    expect(text()).toContain("You are working in Marigold Home. If this site belongs to another business, switch to that business first.");
+  });
+
+  it("★the old site's last call is dated on the request's clock when the refusal names no other", async () => {
+    answers.approve = () => {
+      throw refusal("MOVE_OLD_SEEN", { seenAt: "2026-12-27T09:12:00Z" });
+    };
+    await enter();
+    await press(`Move to ${NEW}`);
+    expect(text()).toContain("on 27 December 2026 at 09:12, London time.");
+  });
+});
+
 describe("the dates", () => {
   it("are on the business's clock, and UTC is said when the zone cannot be read", () => {
     const at = new Date("2026-12-27T23:30:00Z");
     expect(momentIn(at, "Asia/Kolkata")).toBe("28 December 2026 at 05:00");
-    expect(zoneWords("America/New_York")).toBe("New York time");
-    expect(zoneWords("Nowhere/Land")).toBe("UTC");
+    expect(momentWithZone(at, "America/New_York")).toBe("27 December 2026 at 18:30, New York time");
+    // No zone to read: UTC, and every date says so.
+    expect(dayIn(at, "Nowhere/Land")).toBe("27 December 2026 (UTC)");
+    expect(momentWithZone(at, undefined)).toBe("27 December 2026 at 23:30 UTC");
     expect(lastDayToMoveBack(at, "Europe/London")).toBe("26 January 2027");
   });
 });

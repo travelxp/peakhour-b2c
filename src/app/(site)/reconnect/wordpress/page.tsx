@@ -16,7 +16,7 @@ export default function WordpressReconnectPage() {
       fallback={
         <FlowPage>
           <FlowCard>
-            <h1 className="sr-only">Reconnect your WordPress site</h1>
+            <h1 className="sr-only">Your WordPress site</h1>
             <p role="status" className="py-8 text-center text-sm text-muted-foreground">
               Loading…
             </p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Plug } from "lucide-react";
@@ -8,10 +8,10 @@ import { useAuth } from "@/providers/auth-provider";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FlowButton, FlowCard, FlowHead, FlowNotice, FlowPage, FlowSpinner, flowFacts, flowLink } from "@/components/marketing/flow/flow-kit";
-import { approveWordpressMove, lookupWordpressMove, rejectWordpressMove, type MoveRequest, type MoveView } from "@/lib/api/wordpress-move";
+import { approveWordpressMove, lookupWordpressMove, rejectWordpressMove, type MoveMade, type MoveRequest, type MoveView } from "@/lib/api/wordpress-move";
 import { ticketHref } from "@/lib/support/about";
 import { HOME_ROUTE } from "@/lib/nav-home";
-import { dayIn, lastDayToMoveBack, momentIn, timeOf, zoneWords } from "./move-words";
+import { dayIn, lastDayToMoveBack, momentIn, momentWithZone, timeOf } from "./move-words";
 
 /**
  * /reconnect/wordpress?site=<id>&move=1: "Site moved", as drawn (approved 2026-12-27). The code first; only then the addresses.
@@ -22,12 +22,17 @@ type Screen =
   | { kind: "code"; note?: CodeNote }
   | { kind: "ask"; view: MoveView }
   | { kind: "done"; view: MoveView; moveBackUntil?: string }
-  | { kind: "stop"; code: string; message: string; request: MoveRequest | null; details: Record<string, unknown> }
+  | { kind: "stop"; code: string; message: string; request: MoveRequest | null; details: Record<string, unknown>; pressed: Press | null }
+  /** The press was sent and no answer came back: only sending it again tells. */
+  | { kind: "unknown"; pressed: Press }
+  | { kind: "signin" }
   | { kind: "cancelled"; request: MoveRequest }
   | { kind: "role" }
   | { kind: "load" };
 
 type CodeNote = { title: string; body: string };
+/** A press that changes something, kept so "Try again" can send the very same one. */
+type Press = { what: "approve"; view: MoveView } | { what: "reject"; request: MoveRequest };
 
 const TITLE = "Enter the code from WordPress";
 const SUB = "WordPress shows a code when you move your site, or move it back.";
@@ -66,11 +71,18 @@ function requestIn(details: Record<string, unknown>): MoveRequest | null {
 export function WordpressMove() {
   const params = useSearchParams();
   const site = params.get("site") ?? "";
-  const { user, isAuthenticated, isLoading } = useAuth();
+  const { user, business, businesses, isAuthenticated, isLoading } = useAuth();
   const [screen, setScreen] = useState<Screen>({ kind: "code" });
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [ticked, setTicked] = useState(false);
+
+  // Each new step is announced and keyboard users start at its top. Not on arrival.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const arrived = useRef(screen);
+  useEffect(() => {
+    if (screen !== arrived.current) heading.current?.focus();
+  }, [screen]);
 
   const short = code.replace(/[^a-z0-9]/gi, "").length < 8;
 
@@ -79,17 +91,19 @@ export function WordpressMove() {
     setScreen(next);
   }
 
-  /** `known`: the request the press was about, when there was one. */
-  function refused(e: unknown, known: MoveRequest | null) {
+  /** `pressed`: the press that changes something, when this answers one. */
+  function refused(e: unknown, pressed: Press | null) {
+    const known = pressed ? (pressed.what === "approve" ? pressed.view : pressed.request) : null;
     const err = e as { code?: string; message?: string; status?: number; details?: unknown };
     const details = (err.details && typeof err.details === "object" ? err.details : {}) as Record<string, unknown>;
     const note = codeNote(err.code ?? "", details);
     if (note) return show({ kind: "code", note });
+    if (err.status === 401) return show({ kind: "signin" });
     if (err.status === 403) return show({ kind: "role" });
     if (err.status === 429) return show({ kind: "code", note: { title: "Too many attempts", body: "Nothing was changed. Wait a few minutes, then try again." } });
     // No answer, or a server fault: nothing is known, so nothing is claimed about the request.
-    if (!err.status || err.status >= 500 || !err.code) return show({ kind: "load" });
-    show({ kind: "stop", code: err.code, message: err.message ?? "", request: requestIn(details) ?? known, details });
+    if (!err.status || err.status >= 500 || !err.code) return show(pressed ? { kind: "unknown", pressed } : { kind: "load" });
+    show({ kind: "stop", code: err.code, message: err.message ?? "", request: requestIn(details) ?? known, details, pressed });
   }
 
   async function look() {
@@ -104,16 +118,21 @@ export function WordpressMove() {
     }
   }
 
+  /** The drawn "Site moved" state, from the api's answer over what the page knew of the request. */
+  function movedTo(made: MoveMade, r: MoveRequest) {
+    const known = r as Partial<MoveView>;
+    show({ kind: "done", view: { ...r, check: null, businessName: null, shopify: known.shopify, back: made.back ?? r.back, from: made.from ?? r.from, to: made.to ?? r.to }, moveBackUntil: made.moveBackUntil });
+  }
+
   async function confirm(view: MoveView) {
     if (busy) return;
     setBusy(true);
     try {
-      const moved = await approveWordpressMove({ requestId: view.requestId, code: code.trim(), to: view.to, ...(view.check === "unchecked" ? { confirmUnchecked: true } : {}) });
-      show({ kind: "done", view, moveBackUntil: moved.moveBackUntil });
+      movedTo(await approveWordpressMove({ requestId: view.requestId, code: code.trim(), to: view.to, ...(view.check === "unchecked" ? { confirmUnchecked: true } : {}) }), view);
     } catch (e) {
       // The old address stopped answering clearly since the page was drawn: ask for the tick.
       if ((e as { code?: string }).code === "MOVE_UNCHECKED") show({ kind: "ask", view: { ...view, check: "unchecked" } });
-      else refused(e, view);
+      else refused(e, { what: "approve", view });
     } finally {
       setBusy(false);
     }
@@ -123,21 +142,24 @@ export function WordpressMove() {
     if (busy) return;
     setBusy(true);
     try {
-      await rejectWordpressMove({ requestId: request.requestId, code: code.trim() });
-      show({ kind: "cancelled", request });
+      const answer = await rejectWordpressMove({ requestId: request.requestId, code: code.trim(), to: request.to });
+      if ("moved" in answer) movedTo(answer, request);
+      else show({ kind: "cancelled", request });
     } catch (e) {
-      // A request already replaced or gone moves nothing either.
+      // Replaced or gone, and the api would have said so had it been made: this request moves nothing.
       if ((e as { code?: string }).code === "MOVE_CODE_REPLACED") show({ kind: "cancelled", request });
-      else refused(e, request);
+      else refused(e, { what: "reject", request });
     } finally {
       setBusy(false);
     }
   }
 
+  const again = (pressed: Press) => void (pressed.what === "approve" ? confirm(pressed.view) : cancel(pressed.request));
+
   const frame = (title: string, sub: ReactNode, body: ReactNode) => (
     <FlowPage helpHref={HELP}>
       <FlowCard>
-        <FlowHead icon={Plug} title={title}>
+        <FlowHead icon={Plug} title={title} headingRef={heading} tabIndex={-1}>
           {sub}
         </FlowHead>
         <div className="mt-5 space-y-4 [overflow-wrap:anywhere]">{body}</div>
@@ -203,7 +225,7 @@ export function WordpressMove() {
     ));
   }
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || screen.kind === "signin") {
     const next = `/reconnect/wordpress?site=${encodeURIComponent(site)}&move=1`;
     return frame("Sign in to continue", "You need your Peakhour account for this step.", (
       <>
@@ -225,7 +247,8 @@ export function WordpressMove() {
         }}
       >
         {screen.note && note("bad", screen.note.title, screen.note.body)}
-        {facts()}
+        {facts(business?.name)}
+        {business?.name && businesses.length > 1 ? para(<>You are working in <b className="text-foreground">{business.name}</b>. If this site belongs to another business, switch to that business first.</>) : null}
         <div className="space-y-2">
           <label htmlFor="move-code" className="text-sm font-bold">
             Code from WordPress
@@ -267,8 +290,23 @@ export function WordpressMove() {
   if (screen.kind === "load") {
     return frame(TITLE, "We need to read the request first.", (
       <>
-        {note("bad", "We couldn't load this request", "Nothing was changed. Check your internet connection, then try again.")}
+        {note("bad", "We couldn't load this request", "Check your internet connection, then try again.")}
         <FlowButton onClick={() => show({ kind: "code" })}>Try again</FlowButton>
+      </>
+    ));
+  }
+
+  if (screen.kind === "unknown") {
+    const { pressed } = screen;
+    const r = pressed.what === "approve" ? pressed.view : pressed.request;
+    return frame(r.back ? "Move back to your earlier address?" : "Move your site to a new address?", null, (
+      <>
+        {note("warn", "We couldn't tell whether your site moved", "Try again to check.")}
+        {addresses(r)}
+        <FlowButton onClick={() => again(pressed)} disabled={busy}>
+          {busy ? <FlowSpinner onBrand className="size-4" /> : null}
+          Try again
+        </FlowButton>
       </>
     ));
   }
@@ -306,10 +344,14 @@ export function WordpressMove() {
   }
 
   if (screen.kind === "stop") {
-    const { code: why, message, request: r, details } = screen;
+    const { code: why, message, request: r, details, pressed } = screen;
+    // The api's own sentence, without its closing "raise a ticket": the link says that once.
+    const said = message.replace(/[,.]?\s*(or\s+)?raise a ticket\.?\s*$/i, "").replace(/\.?$/, ".");
     const moving = r?.back ? "Move back to your earlier address?" : "Move your site to a new address?";
+    // Busy, or nobody told yet, at the approval: the same approval again. It is answered "moved" if it has been made meanwhile.
+    const sameAgain = pressed?.what === "approve" && (why === "MOVE_BUSY" || why === "MOVE_NOT_TOLD") ? pressed : null;
     const retry = (
-      <FlowButton onClick={() => { show({ kind: "code" }); void look(); }} disabled={busy}>
+      <FlowButton onClick={() => { if (sameAgain) return again(sameAgain); show({ kind: "code" }); void look(); }} disabled={busy}>
         Try again
       </FlowButton>
     );
@@ -341,10 +383,10 @@ export function WordpressMove() {
           </>
         ));
       case "MOVE_OLD_SEEN": {
-        const zone = details.timeZone as string | undefined;
+        const zone = (details.timeZone as string | undefined) ?? r?.timeZone;
         const seen = timeOf(details.seenAt);
         const after = timeOf(details.retryAfter);
-        return stop("bad", "Your old site was in touch lately", `A different server contacted Peakhour as this site${seen ? ` on ${momentIn(seen, zone)}, ${zoneWords(zone)}` : " in the last 3 days"}.`, (
+        return stop("bad", "Your old site was in touch lately", `A different server contacted Peakhour as this site${seen ? ` on ${momentWithZone(seen, zone)}` : " in the last 3 days"}.`, (
           <>
             {r && addresses(r)}
             {list("What to do", [
@@ -374,13 +416,15 @@ export function WordpressMove() {
         const movedAt = timeOf(r?.movedAt ?? details.movedAt);
         return ticket("The 30 days are over", movedAt ? `You could move back until ${lastDayToMoveBack(movedAt, r?.timeZone)}.` : "This move can't be undone here.");
       }
+      case "MOVE_NOT_TOLD":
+        return stop("warn", "Your site can't move yet", <>{said} Still not working? <Ticket />.</>, r ? addresses(r) : null);
       case "MOVE_ADDRESS_TAKEN":
         return ticket("This address can't be used here", `${r?.to ?? "The new address"} is already connected to Peakhour in another account.`);
       case "MOVE_ADDRESS_OWN_RECORD":
         return ticket("Your account already has this address", `${r?.to ?? "The new address"} is already saved as a separate site.`);
       default:
         // No drawn screen for this answer: the api's own words, and the way to a person.
-        return stop("bad", "Your site can't move yet", <>{message.replace(/\s*Raise a ticket\.?$/, "")} <Ticket />.</>, r ? addresses(r) : null, stopButton);
+        return stop("bad", "Your site can't move yet", <>{said} <Ticket />.</>, r ? addresses(r) : null, stopButton);
     }
   }
 
