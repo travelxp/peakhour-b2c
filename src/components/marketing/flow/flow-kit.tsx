@@ -32,7 +32,7 @@ export const flowLink = `rounded-sm font-semibold text-foreground underline deco
 export const flowScreen = "flex min-h-screen supports-[min-height:100dvh]:min-h-dvh flex-col";
 
 /** The legal strip under a flow page. Support is a mailto, never /contact (the coming-soon gate hides that page). */
-export function FlowLegalStrip({ className, help = "Trouble signing in?" }: { className?: string; help?: string }) {
+export function FlowLegalStrip({ className, help = "Trouble signing in?", helpHref }: { className?: string; help?: string; /** Help opens a ticket there instead of an email. */ helpHref?: string }) {
   const link = `rounded-sm py-1 -my-1 underline underline-offset-2 hover:text-foreground focus-visible:text-foreground ${FOCUS}`;
   return (
     <footer
@@ -41,14 +41,22 @@ export function FlowLegalStrip({ className, help = "Trouble signing in?" }: { cl
         className,
       )}
     >
-      {/* The address spells itself out only where there is width for it; the sr-only text keeps the visible word a prefix of the name (WCAG 2.5.3). */}
-      <a href={`mailto:${SITE.contactGeneral}`} className={link}>
-        <span className="sm:hidden">Help</span>
-        <span className="sr-only sm:hidden"> — email {SITE.contactGeneral}</span>
-        <span className="hidden sm:inline">
-          {help} {SITE.contactGeneral}
-        </span>
-      </a>
+      {helpHref ? (
+        <Link href={helpHref} target="_blank" rel="noopener noreferrer" className={link}>
+          <span className="hidden sm:inline">{help} </span>Raise a ticket
+        </Link>
+      ) : (
+        <>
+          {/* The address spells itself out only where there is width for it; the sr-only text keeps the visible word a prefix of the name (WCAG 2.5.3). */}
+          <a href={`mailto:${SITE.contactGeneral}`} className={link}>
+            <span className="sm:hidden">Help</span>
+            <span className="sr-only sm:hidden"> — email {SITE.contactGeneral}</span>
+            <span className="hidden sm:inline">
+              {help} {SITE.contactGeneral}
+            </span>
+          </a>
+        </>
+      )}
       <span aria-hidden className="opacity-40">
         ·
       </span>
@@ -75,7 +83,7 @@ export function FlowLegalStrip({ className, help = "Trouble signing in?" }: { cl
  * A whole flow page that has no site chrome of its own (claim, reconnect, share, confirm): the Daylight wrapper, the
  * logo, one centred column and the legal strip. The logo is `PeakhourLogo` and nothing else.
  */
-export function FlowPage({ children, width = "max-w-lg" }: { children: ReactNode; width?: string }) {
+export function FlowPage({ children, width = "max-w-lg", helpHref }: { children: ReactNode; width?: string; helpHref?: string }) {
   return (
     <div className={cn("theme-daylight overflow-x-clip", flowScreen, FLOW_GROUND)}>
       <header className="mx-auto flex w-full max-w-6xl items-center px-4 py-4 sm:px-6 sm:py-5">
@@ -87,7 +95,7 @@ export function FlowPage({ children, width = "max-w-lg" }: { children: ReactNode
       <main className="flex flex-1 items-start justify-center px-4 pb-8 pt-2 sm:items-center sm:pb-12">
         <div className={cn("w-full", width)}>{children}</div>
       </main>
-      <FlowLegalStrip help="Need help?" />
+      <FlowLegalStrip help="Need help?" helpHref={helpHref} />
     </div>
   );
 }
