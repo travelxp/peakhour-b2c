@@ -50,6 +50,8 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
   const connected = s.blogConnected.includes(v.platform);
   // a WordPress article is timed in its publish settings; an older plugin has none there, so it keeps the date box every article had
   const timedHere = v.platform !== "wordpress" || s.wp.data?.state === "old_plugin";
+  // Needs your OK publishes a WordPress article's title and text alone, so what was chosen for it is said to be left behind before it is sent
+  const leftBehind = v.platform === "wordpress" && !connected && (v.mediaUrls.length > 0 || !!v.timeTouched || Object.entries(v.blog?.publish ?? {}).some(([k, x]) => k !== "connectionId" && x !== undefined));
   return (
     <section className="space-y-4" aria-label={`${name} article`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -119,6 +121,7 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
           {hasOwnEdits(v) && <p className="basis-full text-xs text-muted-foreground">You edited this version, so writing it again replaces your words.</p>}
           <PriceButton size="sm" variant="outline" price={peaks} disabled={busy || quote.unavailable || quote.loading} onClick={() => void s.write([v.platform], quote.tokens, "again")}>Write again</PriceButton>
           {connected && timedHere && <OneVersionConfirm s={s} v={v} kind="sch" label="Schedule only this" disabled={problems.length > 0} />}
+          {leftBehind && <p className="basis-full text-xs text-muted-foreground">Only the title and text go with it. The category, author, date and other publish settings are not kept.</p>}
           {!connected && <Button size="sm" variant="outline" disabled={busy || problems.length > 0} onClick={() => void s.sendForApproval(v.platform)}>Send to Needs your OK</Button>}
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void s.remove(v.platform)}>Remove</Button>
         </div>

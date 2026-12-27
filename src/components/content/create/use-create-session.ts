@@ -1137,8 +1137,14 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
             }
           };
           if (lost?.platforms.includes(v.platform)) {
-            if (isWpArticle(v) && lost.action === "schedule" && lost.intent === wpIntent(v, when) && sameSite(lost, fresh.site?.connectionId)) return send(lost.body, lost.key, () => {});
             release = true;
+            if (isWpArticle(v) && lost.action === "schedule" && lost.intent === wpIntent(v, when) && sameSite(lost, fresh.site?.connectionId)) {
+              // ★never sent after its time: the api takes a time a few minutes past and would publish at once
+              const passed = timeProblem(v.time, new Date(), zoneRef.current);
+              if (passed) return void failed.push({ name, why: `That time has passed. ${NOT_CONFIRMED.replace(/\.$/, "")}` });
+              release = false;
+              return send(lost.body, lost.key, () => {});
+            }
             return void failed.push({ name, why: (await lostWhy(lost, v.platform === "wordpress" ? fresh.site?.connectionId : undefined)).replace(/\.$/, "") });
           }
           if (isWpArticle(v) && fresh.changed) return void failed.push({ name, why: fresh.changed.replace(/\.$/, "") });

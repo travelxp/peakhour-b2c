@@ -1162,6 +1162,44 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect(h.commitPlan.mock.calls[1]).toEqual(h.commitPlan.mock.calls[0]);
   });
 
+  it("a lost Schedule resent after its time has passed is not sent", async () => {
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockRejectedValue(new Error("network"));
+    await openArticle(richArticle());
+    await chooseDate();
+    await viaConfirm(/^Publish$/, "Schedule");
+    await click(button(/^Publish$/));
+    // the box was opened in time and confirmed late
+    vi.setSystemTime(Date.now() + 60 * 86_400_000);
+    try {
+      await click(all("button").filter((b) => b.textContent === "Schedule").pop());
+      expect(h.commitPlan).toHaveBeenCalledTimes(1);
+      expect(document.body.textContent).toContain("That time has passed. We could not confirm whether it was made. Check it in Calendar before you publish it again.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  const leftBehind = "Only the title and text go with it. The category, author, date and other publish settings are not kept.";
+  it("Needs your OK: says what is left behind only when something was chosen for a WordPress article", async () => {
+    const offline = async (versions: Array<Record<string, unknown>>, name: RegExp) => {
+      h.integrations.mockReturnValue([]);
+      h.get.mockResolvedValue(batch(versions));
+      await mount("b1");
+      await click(tab(name));
+      expect(button(/Send to Needs your OK/)).toBeTruthy();
+      const said = document.body.textContent!.includes(leftBehind);
+      await act(async () => root.unmount());
+      root = createRoot(host);
+      return said;
+    };
+    expect(await offline([article(richArticle({ publish: { category: "News" } }))], /WordPress/)).toBe(true);
+    expect(await offline([article(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }))], /WordPress/)).toBe(true);
+    expect(await offline([article({ ...richArticle(), mediaUrls: ["https://cdn.example.com/a.jpg"] })], /WordPress/)).toBe(true);
+    expect(await offline([article(richArticle())], /WordPress/)).toBe(false);
+    expect(await offline([version("shopify", { mediaUrls: ["https://cdn.example.com/a.jpg"], blog: { title: "Tea", html: rich } })], /Shopify/)).toBe(false);
+  });
+
   it("a lost Schedule, then Publish now, is held", async () => {
     h.wpOptions.mockResolvedValue(site);
     h.commitPlan.mockRejectedValue(new Error("network"));
