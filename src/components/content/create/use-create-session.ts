@@ -13,7 +13,7 @@ import { useTeamClock } from "@/hooks/use-inbox-desk";
 import { zoneLabel } from "@/lib/team-time-zone";
 import { convertSlot, toWallInput, wallToInstant } from "@/lib/zoned-time";
 import { commitNow, isRefusal, nowBody, refreshQueued, sendAllNow, sendNow, settlePolling, type NowEntry } from "@/lib/scheduler/publish-now";
-import { wordpressSent } from "@/lib/wp-sent";
+import { SENT_LIMIT_MS, wordpressSent } from "@/lib/wp-sent";
 import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { useRoleNote } from "@/hooks/use-role-abilities";
@@ -689,10 +689,10 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
    * ★Before an article is committed with no record of its own here, the calendar is asked (`wordpressSent`). Why it is held this once, or null to send it. `told` is called
    * only when the merchant can see the reason: a press whose page was left has warned nobody.
    */
-  const sentBefore = async (batch: string, v: PageVersion): Promise<{ why: string; told: () => void } | null> => {
+  const sentBefore = async (batch: string, v: PageVersion, goneItem?: string): Promise<{ why: string; told: () => void } | null> => {
     const before = toldSent.current.get(batch);
     if (before === "sent") return null;
-    const found = await wordpressSent(batch, v.state === "failed" ? v.scheduledItemId : null);
+    const found = await wordpressSent(batch, goneItem ?? (v.state === "failed" ? v.scheduledItemId : null));
     // a second failed read sends: the merchant was told to look
     if (found === "none" || (found === "unread" && before === "unread")) return null;
     return { why: found === "found" ? NOT_CONFIRMED : ENTRY_UNREAD, told: () => void toldSent.current.set(batch, found === "found" ? "sent" : "unread") };
@@ -1147,6 +1147,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
       if (!id || !(await persist({ chosen: true }))) return;
       const targets = targetsOf(only);
       const done: string[] = [];
+      /** A repeat that found its post already out. */
+      const out: string[] = [];
       const failed: Array<{ name: string; why: string }> = [];
       const fresh = await freshSite(targets, shown);
       if (epoch.current !== ep) return;
@@ -1159,10 +1161,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
           const ch = asComposeChannel(v.platform);
           const name = versionName(v.platform);
           const when = timeToUtc(v.time, zoneRef.current);
-          /** Send the request (an article's is kept while it has no reply). */
           const lostWords = isWpArticle(v) ? "We could not confirm it was scheduled. Check it in Calendar before you publish it again" : "We could not confirm it was scheduled. Press Schedule again: it will not make a second post";
-          /** Send the request. "gone": it was a repeat and the post it made before is cancelled, skipped or failed, so nothing is scheduled by it. */
-          const send = async (body: CommitPlanRequest, key: string, ok: () => void, held = false): Promise<"gone" | void> => {
+          /** Send the request (an article's is kept while it has no reply). An answer: it was a repeat and the post it made before (this item) is cancelled, skipped or failed, so nothing is scheduled by it. */
+          const send = async (body: CommitPlanRequest, key: string, ok: () => void, held = false): Promise<{ gone: string } | void> => {
             const repeat = held || sentKeys.current.has(key);
             sentKeys.current.add(key);
             if (isWpArticle(v) && !held) setLost(id, { action: "schedule", intent: wpIntent(v, body.canonicalScheduledAtUtc), platforms: [v.platform], key, body, fingerprint: "" });
@@ -1176,12 +1177,12 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
               if (repeat && isWpArticle(v)) {
                 let status;
                 try {
-                  status = (await scheduler.getItem(itemId)).item.status;
+                  status = (await within(scheduler.getItem(itemId), SENT_LIMIT_MS)).item.status;
                 } catch {
                   unsure = true;
                   return void failed.push({ name, why: lostWords });
                 }
-                if (status === "cancelled" || status === "skipped" || status === "failed") return "gone";
+                if (status === "cancelled" || status === "skipped" || status === "failed") return { gone: itemId };
                 if (status === "published") state = "published";
               }
               await recordFor(v, state, itemId, undefined, body.canonicalScheduledAtUtc, ep);
@@ -1189,8 +1190,10 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
                 setLost(id, null);
                 toldSent.current.delete(id);
               }
-              done.push(name);
+              (state === "published" ? out : done).push(name);
             } catch (e) {
+              // ★a first send clearly refused made nothing, so its key is as if never sent. A repeat's stays: the reply before it was lost
+              if (isRefusal(e) && !repeat) sentKeys.current.delete(key);
               // Only an answer from the api (a 4xx) proves nothing was scheduled. After a network error it may have been; the same key makes a second press safe.
               const refused = isRefusal(e) && !(repeat && beforeLookup(e));
               if (isWpArticle(v) && refused) setLost(id, null);
@@ -1199,12 +1202,21 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
               failed.push({ name, why });
             }
           };
-          /** A repeat found its post gone: the old request is dropped and a new one is sent below, under a new key. */
-          let dropped = false;
-          const drop = () => {
-            dropped = true;
+          /** A repeat found its post gone: the old request is dropped, with any warning given about it, and a new one is sent below under a new key. */
+          let goneItem: string | undefined;
+          const drop = (gone: { gone: string }) => {
+            goneItem = gone.gone;
             setLost(id, null);
             scheduleKeys.current.delete(v.platform);
+            toldSent.current.delete(id);
+          };
+          /** The calendar is looked at before every new send of an article: another tab or device may have sent it since. */
+          const onCalendar = async (): Promise<boolean> => {
+            const already = isWpArticle(v) ? await sentBefore(id, v, goneItem) : null;
+            if (!already) return false;
+            warned.push(already.told);
+            failed.push({ name, why: already.why.replace(/\.$/, "") });
+            return true;
           };
           if (lost?.platforms.includes(v.platform)) {
             if (isWpArticle(v) && lost.action === "schedule" && lost.intent === wpIntent(v, when) && sameSite(lost, fresh.site?.connectionId)) {
@@ -1214,9 +1226,9 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
                 letGo.push(v.platform);
                 return void failed.push({ name, why: `That time has passed. ${NOT_CONFIRMED.replace(/\.$/, "")}` });
               }
-              if ((await send(lost.body, lost.key, () => {}, true)) !== "gone") return;
-              if (epoch.current !== ep) return;
-              drop();
+              const gone = await send(lost.body, lost.key, () => {}, true);
+              if (!gone || epoch.current !== ep) return;
+              drop(gone);
             } else {
               letGo.push(v.platform);
               return void failed.push({ name, why: (await lostWhy(lost, v.platform === "wordpress" ? fresh.site?.connectionId : undefined)).replace(/\.$/, "") });
@@ -1225,20 +1237,17 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
           if (isWpArticle(v) && fresh.changed) return void failed.push({ name, why: fresh.changed.replace(/\.$/, "") });
           const wrong = v.blog ? (problems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : ch ? (problems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : "That channel cannot be sent from here.";
           if ((!ch && !v.blog) || !when || wrong) return void failed.push({ name, why: wrong ?? "Pick a date and time." });
-          const already = isWpArticle(v) && !dropped ? await sentBefore(id, v) : null;
-          if (already) {
-            warned.push(already.told);
-            return void failed.push({ name, why: already.why.replace(/\.$/, "") });
-          }
-          if (epoch.current !== ep) return;
+          if ((await onCalendar()) || epoch.current !== ep) return;
           // an article goes through the site's own publisher with its title and body; every post through its channel's entry
           const channels = v.blog ? blogChannelEntry(v, wp.data) : versionChannel(ch!, v, author);
           const body: CommitPlanRequest = { title: postTitle(v.text), source: sourceFor(v, id), channels, staggerStrategy: "synchronized", canonicalScheduledAtUtc: when, timezone: zoneRef.current };
           const keeper = keeperFor(scheduleKeys, v.platform);
-          if ((await send(body, keeper.keyFor(body), () => keeper.clear())) !== "gone" || epoch.current !== ep) return;
+          const gone = await send(body, keeper.keyFor(body), () => keeper.clear());
+          if (!gone || epoch.current !== ep) return;
           // the same words under a key sent before found a post that is gone: once more, under a new one
-          drop();
+          drop(gone);
           keeper.clear();
+          if ((await onCalendar()) || epoch.current !== ep) return;
           await send(body, keeperFor(scheduleKeys, v.platform).keyFor(body), () => scheduleKeys.current.delete(v.platform));
         }),
       );
@@ -1251,10 +1260,13 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         if (letGo.length > 0) release(id, letGo);
         warned.forEach((told) => told());
       }
+      // a post already out is said in the words for a published one, never "scheduled"
+      const published = resultLine(out, []);
       if (failed.length === 0) {
-        toast.success(`${done.length} version${done.length === 1 ? "" : "s"} scheduled. They are on your calendar.`);
+        if (done.length > 0) toast.success(`${done.length} version${done.length === 1 ? "" : "s"} scheduled. They are on your calendar.`);
+        if (published) toast.success(`${published.bold} ${published.rest}`);
       } else {
-        setNotice({ tone: "warn", bold: done.length > 0 ? `Scheduled ${done.join(" and ")}.` : unsure ? "Not confirmed." : "Nothing was scheduled.", rest: `${failed.map((f) => `${f.name}: ${f.why}`).join(". ")}. Your text is still here.` });
+        setNotice({ tone: "warn", bold: [done.length > 0 ? `Scheduled ${done.join(" and ")}.` : "", published?.bold ?? ""].filter(Boolean).join(" ") || (unsure ? "Not confirmed." : "Nothing was scheduled."), rest: `${failed.map((f) => `${f.name}: ${f.why}`).join(". ")}. Your text is still here.` });
       }
     } finally {
       busyRef.current = false;
@@ -1393,6 +1405,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
         // ★A commit whose reply was lost may have been made: its key is KEPT (here and for any retry of one of these channels), so the same press again replays that commit and never makes a second post
         const unanswered = !!article && (!isRefusal(e) || (repeat && beforeLookup(e)));
         if (article && !unanswered) setLost(id, null);
+        // ★a first send clearly refused made nothing, so its key is as if never sent. A repeat's stays: the reply before it was lost
+        if (request && isRefusal(e) && !repeat) sentKeys.current.delete(request.key);
         if (epoch.current !== ep) return false;
         if (isRefusal(e) && !unanswered) unconfirmed.current.delete(key);
         else unconfirmed.current.set(key, going.map((v) => v.platform));

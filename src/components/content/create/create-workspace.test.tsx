@@ -20,7 +20,7 @@ const TEXT = "Fresh bread is out of the oven this morning.";
 const h = vi.hoisted(() => ({
   get: vi.fn(), create: vi.fn(), refresh: vi.fn(), latest: vi.fn(), save: vi.fn(), remove: vi.fn(), record: vi.fn(),
   repurpose: vi.fn(), quote: vi.fn(), recommend: vi.fn(),
-  listPlans: vi.fn(), commitPlan: vi.fn(), commitNow: vi.fn(), sendAllNow: vi.fn(), sendNow: vi.fn(),
+  listItems: vi.fn(), listPlans: vi.fn(), commitPlan: vi.fn(), commitNow: vi.fn(), sendAllNow: vi.fn(), sendNow: vi.fn(),
   toastError: vi.fn(), toastSuccess: vi.fn(), toastInfo: vi.fn(),
   approve: vi.fn(), xQuote: vi.fn(), identity: vi.fn(), integrations: vi.fn(), metaPublish: vi.fn(),
   checkPost: vi.fn(), rewrite: vi.fn(), list: vi.fn(), discard: vi.fn(),
@@ -93,7 +93,7 @@ vi.mock("@/lib/api/repurpose", () => ({ repurpose: h.repurpose, repurposeQuote: 
 vi.mock("@/lib/api/x", () => ({ xApi: { quote: h.xQuote } }));
 vi.mock("@/lib/api/content", () => ({ createDraft: vi.fn(), checkPost: h.checkPost, rewriteContent: h.rewrite }));
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => ({ state: "priced", peaks: 25, upTo: false }) }));
-vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan, getItem: h.getItem, listPlans: h.listPlans } }));
+vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan, getItem: h.getItem, listPlans: h.listPlans, listItems: h.listItems } }));
 vi.mock("@/lib/scheduler/publish-now", async (orig) => ({ ...(await orig<typeof import("@/lib/scheduler/publish-now")>()), commitNow: h.commitNow, sendAllNow: h.sendAllNow, sendNow: h.sendNow, refreshQueued: h.refresh }));
 // the channels'' best times: a test sets `bestMock.v` (and re-renders by touching the clock) to say what the api answered
 const bestMock = vi.hoisted(() => ({ v: { views: {} as Record<string, unknown>, settled: true } }));
@@ -204,6 +204,7 @@ beforeEach(() => {
   h.xQuote.mockResolvedValue({ total: 12 });
   h.wpOptions.mockRejectedValue(new Error("unreachable"));
   h.listPlans.mockResolvedValue({ plans: [], nextCursor: null });
+  h.listItems.mockResolvedValue({ items: [] });
   h.identity.mockReturnValue({ data: undefined, isError: false, refetch: vi.fn() });
   h.integrations.mockReturnValue([]);
   h.metaPublish.mockReset().mockReturnValue(undefined);
@@ -1493,10 +1494,89 @@ describe("round 2 review: an article is a tab of the draft", () => {
     return sent;
   };
 
-  it("trying a version that is known to have failed is not held for its own post, or an older one", async () => {
-    const older = plan({ _id: "p0", createdAt: "2026-12-19T10:00:00.000Z" });
+  const older = plan({ _id: "p0", createdAt: "2026-12-19T10:00:00.000Z" });
+  const itemsAre = (status: string) => h.listItems.mockResolvedValue({ items: [{ channel: "x", status: "published" }, { channel: "wordpress", status }] });
+
+  it("trying a version that is known to have failed is not held for its own post, or an older one that failed too", async () => {
+    itemsAre("failed");
     expect(await tryAgain(older, failedPlan)).toHaveLength(1);
     expect(document.body.textContent).not.toContain(notSure);
+    expect(h.listItems.mock.calls.map((c) => c[0].planId)).toEqual(["p0"]);
+  });
+
+  it.each(["published", "queued"])("an older post that is %s still holds a failed version once", async (status) => {
+    itemsAre(status);
+    expect(await tryAgain(older, failedPlan)).toHaveLength(0);
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  it("a post made at the same moment as the failed one still holds", async () => {
+    expect(await tryAgain(failedPlan, plan({ _id: "p2", createdAt: "2026-12-20T10:00:00.000Z" }))).toHaveLength(0);
+  });
+
+  it("after a cancelled Schedule the calendar is looked at before the new send", async () => {
+    h.getItem.mockResolvedValue({ item: { status: "cancelled", planId: "p-old" } });
+    calendarHas();
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockRejectedValueOnce(new Error("network")).mockResolvedValue({ planId: "p", scheduledItemIds: ["item-old"], requestId: "r", resolvedTimes: [] });
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    // another tab or device scheduled it meanwhile
+    calendarHas(plan({ _id: "p-other", createdAt: "2026-12-27T10:00:00.000Z" }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(h.commitPlan).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).toContain(notSure);
+  });
+
+  it("signed out twice, with nothing ever lost, never says Not confirmed", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockResolvedValue(site);
+    commits(async () => { throw new ApiError("UNAUTHORIZED", "Sign in again", 401); });
+    await openArticle(richArticle());
+    await publishArticle();
+    await publishArticle();
+    expect(document.body.textContent).toContain("Nothing was published.");
+    expect(document.body.textContent).not.toContain("Not confirmed");
+    expect(window.sessionStorage.getItem("create-lost:b1")).toBeNull();
+  });
+
+  it("signed out twice on Schedule keeps nothing and claims no doubt", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockRejectedValue(new ApiError("UNAUTHORIZED", "Sign in again", 401));
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    await viaConfirm(/^Publish$/, "Schedule");
+    expect(document.body.textContent).not.toContain("could not confirm");
+    expect(window.sessionStorage.getItem("create-lost:b1")).toBeNull();
+  });
+
+  it("an item read that never answers is given up after 15 seconds, and the request is kept", async () => {
+    h.getItem.mockImplementation(never);
+    h.wpOptions.mockResolvedValue(site);
+    h.commitPlan.mockRejectedValueOnce(new Error("network")).mockResolvedValue({ planId: "p", scheduledItemIds: ["item-old"], requestId: "r", resolvedTimes: [] });
+    await openArticle(richArticle({ plannedAt: `${NEXT_WEEK}T05:00:00.000Z` }));
+    await viaConfirm(/^Publish$/, "Schedule");
+    await click(button(/^Publish$/));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => {
+        all("button").filter((b) => b.textContent === "Schedule").pop()!.click();
+        await vi.advanceTimersByTimeAsync(16_000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await settle();
+    expect(document.body.textContent).toContain("We could not confirm it was scheduled. Check it in Calendar before you publish it again.");
+    expect(h.record).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem("create-lost:b1")).not.toBeNull();
+  });
+
+  it("a repeated Schedule that finds the post already published says published, not scheduled", async () => {
+    h.getItem.mockResolvedValue({ item: { status: "published" } });
+    await scheduleTwice();
+    expect(h.toastSuccess.mock.calls.map((c) => c[0])).toEqual(["Published to WordPress. They are live and on your calendar."]);
   });
 
   it("a version marked failed is still held for a post made after the failed one", async () => {
