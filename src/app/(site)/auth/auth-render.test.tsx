@@ -83,7 +83,17 @@ describe("/auth, email step", () => {
     const submit = button(/Email me a sign-in link/);
     expect(submit.type).toBe("submit");
     expect(submit.getAttribute("aria-disabled")).toBe("false");
-    expect(host.querySelectorAll('section[aria-label="What Peakhour does"]')).toHaveLength(2);
+    const panel = host.querySelectorAll('section[aria-label="What Peakhour does"]');
+    expect(panel).toHaveLength(1);
+    // The form is read before the panel, whatever the CSS draws first.
+    expect(one("form").compareDocumentPosition(panel[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...panel[0].querySelectorAll(".kit-auth-nm")].map((n) => n.textContent)).toEqual([
+      "Commerce Live",
+      "Content Live",
+      "Growth Live",
+      "Support Coming soon",
+      "Presence Beta",
+    ]);
     expect(host.querySelector('a[href="/terms"]')).toBeTruthy();
     expect(host.querySelector('a[href="/privacy-policy"]')).toBeTruthy();
     expectNoUtilitiesOnKitElements();

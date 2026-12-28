@@ -454,11 +454,25 @@ export const STUDIO_COPY = {
 
   tweak: {
     title: "Change this preview",
-    description: "Every change here is free, except another background.",
+    description: "Changes you click are free. A typed change and another background show their price first.",
     wordingOptions: "Wording options",
     shorter: "Shorter",
     longer: "Longer",
     choosePart: "Choose a part",
+    orChoosePart: "Or choose a part",
+    say: {
+      label: "Say what to change",
+      soon: "Soon you can type a change in plain words. Until then, choose a part below.",
+      go: (peaks: string) => `Change it · ${peaks} Peaks`,
+      goNoPrice: "Change it",
+      charged: "Charged for each request, even if that part can't be changed.",
+      examples: "Examples",
+      reading: "Reading your request…",
+      changed: "Changed",
+      undo: (n: number) => (n > 1 ? `Undo all ${n}` : "Undo it"),
+      asked: (scene: string) => `You asked for: "${scene}"`,
+      lost: "We lost the connection, so we can't tell if that went through. Check the picture before you try again.",
+    },
     partsLabel: "Parts of this picture",
     parts: { headline: "Headline", offer: "Offer", cta: "Button", product: "Product", scene: "Background", logo: "Logo", legal: "Legal text" },
     words: { headline: "Headline words", offer: "Offer words", cta: "Button words" },
@@ -865,9 +879,12 @@ export const STUDIO_COPY = {
     /** Create takes one picture: with several sizes chosen, which one goes. */
     createTakes: (size: string) => `Create opens with the ${size} picture attached.`,
     /** A picture has ONE shape, chosen in Make, so its sizes never include a Feed one to pick instead: say why Create is not offered. ★It never says to post it here: Peakhour publishes no Stories, and Instagram refuses a 9:16 picture as a feed post. */
-    storyTitle: "Use this Story",
-    storyDescription: "Put it in an ad, or keep it in Drive.",
-    noStories: "This picture is a Story, and Peakhour can't post or schedule Stories yet. It is saved in Drive.",
+    tallTitle: { story: "Use this Story", reel: "Use this Reel" },
+    tallDescription: "Put it in an ad, or keep it in Drive.",
+    noTall: {
+      story: "This picture is a Story, and Peakhour can't post or schedule Stories yet. It is saved in Drive.",
+      reel: "This picture is a Reel, and Peakhour can't post or schedule Reel pictures yet. It is saved in Drive.",
+    },
     createFeedOnly: (shape: string) => `Create takes Feed pictures, and this one is a ${shape}. It is saved in Drive.`,
     createNoText: "This caption is too long to carry over. Copy it, then paste it into Create.",
     /** The banner Create shows: where the words and the picture came from. */

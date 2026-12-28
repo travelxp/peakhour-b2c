@@ -53,6 +53,7 @@ export interface HeaderLabels {
   userMenu: string;
   openMenu: string;
   closeMenu: string;
+  backToWebsite: string;
   languageChip: string;
   languageChipShort: string;
   languageMore: string;
@@ -109,7 +110,8 @@ export function HeaderNav({
   if (isDashboard || isOnboarding) return null;
 
   return (
-    <header className="sticky top-0 z-50 border-b bg-background/80 backdrop-blur-md">
+    // ★Solid, no backdrop-blur: the bar is stuck over every page, so a blur is recomputed on every scrolled frame (jitter, owner 2026-12-28).
+    <header className="sticky top-0 z-50 border-b bg-background">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
         <Link href="/" className="flex items-center" aria-label={labels.homeAria}>
           <PeakhourLogo className="h-8 w-auto" decorative />
@@ -187,7 +189,12 @@ export function HeaderNav({
                 </svg>
               </button>
             </>
-          ) : null}
+          ) : (
+            // Sign-in has no nav. prefetch off: while the coming-soon gate is on, every gated URL renders the teaser.
+            <Link prefetch={false} href="/" className="text-sm font-semibold text-foreground underline-offset-4 hover:underline">
+              {labels.backToWebsite}
+            </Link>
+          )}
         </div>
         )}
       </div>

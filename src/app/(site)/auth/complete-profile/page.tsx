@@ -114,7 +114,7 @@ export default function CompleteProfilePage() {
                 className="kit-in kit-otp"
               />
             </div>
-            <button type="submit" className="btn dk" disabled={loading || otp.length !== 6}>
+            <button type="submit" className="btn pk" disabled={loading || otp.length !== 6}>
               {loading ? "Confirming…" : "Confirm"}
             </button>
             <div className="kit-auth-or">
@@ -174,7 +174,7 @@ export default function CompleteProfilePage() {
               If you add one, we&apos;ll text you a code to confirm it.
             </p>
           </div>
-          <button type="submit" className="btn dk" disabled={loading || !name.trim()}>
+          <button type="submit" className="btn pk" disabled={loading || !name.trim()}>
             {loading ? "Saving…" : "Continue"}
           </button>
         </form>

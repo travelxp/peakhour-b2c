@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The sheet's heading must not name buttons a Story does not have (Peakhour cannot publish Stories; owner 2026-12-28). The step bodies are replaced. */
+/** The sheet's heading must not name buttons a Story or Reel does not have (Peakhour cannot publish either; owner 2026-12-28). The step bodies are replaced. */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -22,7 +22,7 @@ vi.mock("@/components/studio/post-step", () => ({ PostStep: () => <p>the post st
 const { PlatformSheet } = await import("./platform-sheet");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-it.each([["story", false], ["feed", true]] as const)("★a %s names Post it in the heading: %s", async (format, named) => {
+it.each([["story", false, "Use this Story"], ["reel", false, "Use this Reel"], ["feed", true, "Post it"]] as const)("★a %s names Post it in the heading: %s", async (format, named, heading) => {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const view = { id: "c1", brief: { format }, versions: [] } as unknown as CreativeView;
@@ -31,7 +31,7 @@ it.each([["story", false], ["feed", true]] as const)("★a %s names Post it in t
   const text = document.body.textContent!;
   expect(text).toContain("the post step");
   expect(text.includes("Post it")).toBe(named);
-  expect(text.includes("Use this Story")).toBe(!named);
+  expect(text).toContain(heading);
   act(() => root.unmount());
   host.remove();
 });

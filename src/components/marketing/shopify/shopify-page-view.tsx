@@ -173,7 +173,7 @@ export function ShopifyPageView({
               </div>
               <div className="bd2">
                 <div className="pimg">
-                  <Cimg src="shirt.jpg" alt="Ivory satin shirt" w={300} h={375} eager />
+                  <Cimg src="shirt.jpg" alt="Ivory satin shirt" w={530} h={662} eager />
                 </div>
                 <div>
                   <b className="pn">Ivory satin shirt</b>
@@ -192,7 +192,7 @@ export function ShopifyPageView({
                     ].map(([img, label], i) => (
                       <div key={i}>
                         <div className="pimg">
-                          <Cimg src={img} w={80} h={80} />
+                          <Cimg src={img} w={130} h={130} />
                         </div>
                         <small>{label}</small>
                       </div>

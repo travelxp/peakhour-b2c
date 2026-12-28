@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { getBrandKit, BRAND_KIT_QUERY_KEY } from "@/lib/api/brand-kit";
 import {
@@ -12,9 +12,11 @@ import {
   type PressKind,
   type PressQuote,
   type PressReceipts,
+  type QuoteKind,
   type SettingsPatch,
   type ShortlistResponse,
   type TweakOp,
+  type TweakResult,
 } from "@/lib/api/creative-studio";
 import { creativeApi, mergeSettings, type PostFormat, type StudioAvailability } from "@/lib/api/creative";
 import { STUDIO_KEYS } from "@/hooks/use-studio";
@@ -23,7 +25,7 @@ import { CREDITS_KEY } from "@/hooks/use-credits";
 import { usePeaksQuote } from "@/hooks/use-peaks-quote";
 import { STUDIO_ACTIONS } from "@/lib/api/peaks";
 import { driveAbilities } from "@/lib/drive/files-state";
-import { derivePressQuote, groupProducts, isWorking, paletteFromKit, pollInterval, type PressQuoteState } from "@/lib/studio-flow";
+import { derivePressQuote, gotNoAnswer, groupProducts, isWorking, paletteFromKit, pollInterval, type PressQuoteState } from "@/lib/studio-flow";
 import { studioConnectedChannels } from "@/lib/studio-publish";
 import type { MetaPublishAnswer } from "@/lib/channel-connection";
 import { useAuth } from "@/providers/auth-provider";
@@ -94,7 +96,7 @@ export function useCreative(id: string | undefined) {
  * The price of a press, fetched when the surface opens (`enabled`) and kept fresh every five minutes while open: ONE total to show and the
  * receipts to send back. A switched-off use case is `notReleased`, never an error and never a price.
  */
-export function usePressQuote(id: string | undefined, kind: PressKind, count: number | undefined, enabled: boolean, version?: string): PressQuoteState & { refetch: () => Promise<unknown> } {
+export function usePressQuote(id: string | undefined, kind: QuoteKind, count: number | undefined, enabled: boolean, version?: string): PressQuoteState & { refetch: () => Promise<unknown> } {
   const s = useScope();
   const on = enabled && s.ready && !!id;
   const q = useQuery<PressQuote>({
@@ -235,6 +237,8 @@ export interface PressVars {
   kind: PressKind;
   count?: number;
   previewId?: string;
+  /** For new_background: the place the merchant asked for, in their words. */
+  scene?: string;
   receipts: PressReceipts;
 }
 
@@ -246,7 +250,7 @@ export function usePress() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: PressVars) => {
-      if (v.kind === "new_background") return studioApi.newBackground(v.id, v.previewId!, v.receipts);
+      if (v.kind === "new_background") return studioApi.newBackground(v.id, v.previewId!, v.receipts, v.scene);
       if (v.kind === "wording") return studioApi.newWording(v.id, v.receipts);
       // "One more" (kind "more") sends no count (the api makes one); "2 more like this" sends 2, the same count the quote was asked for (a words press sends none).
       return studioApi.makePreviews(v.id, v.kind === "more" ? v.count : (v.count ?? 4), v.receipts);
@@ -269,6 +273,54 @@ export function usePress() {
   });
 }
 
+/** Put a changed look in place of the old one everywhere it is shown. */
+function showLook(qc: QueryClient, creativeId: string, previewId: string, r: TweakResult) {
+  qc.setQueriesData<CreativeView>({ queryKey: [FLOW_KEYS.creative] }, (old) =>
+    old && old.id === creativeId
+      ? {
+          ...old,
+          approval: r.approval,
+          // The answer has no product names (the api builds it without them): keep the one the page already holds.
+          previews: old.previews.map((p) => (p.id === previewId ? { ...r.preview, productTitle: r.preview.productTitle ?? p.productTitle } : p)),
+        }
+      : old,
+  );
+  void qc.invalidateQueries({ queryKey: [FLOW_KEYS.shortlist] });
+  void qc.invalidateQueries({ queryKey: [FLOW_KEYS.batch] });
+}
+
+/** When to look again after a typed request got no answer. The api gives a reading 60 seconds, then draws. */
+export const TYPED_LATE_READS_MS = [5_000, 15_000, 30_000, 60_000, 75_000];
+
+/** "Say what to change": one typed request, charged for being read. The receipt is spent by an answer, so the next request asks its price again. */
+export function useTypedChange(creativeId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { previewId: string; baseVersion: number; text: string; receipts: PressReceipts }) => studioApi.typedChange(creativeId, v.previewId, v.baseVersion, v.text, v.receipts),
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: [FLOW_KEYS.creative] });
+    },
+    onSuccess: async (r, v) => {
+      // The reading takes seconds: a read that began meanwhile may hold the old look, and must not land on top of the new one.
+      await qc.cancelQueries({ queryKey: [FLOW_KEYS.creative] });
+      if (r.look) showLook(qc, creativeId, v.previewId, r.look);
+      // The read cancelled above may have been the one another press was waiting for (a new job, a look the api could not read back): always ask again.
+      void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
+    },
+    onError: (error) => {
+      void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
+      // The connection went, but the api may still be reading the request: keep looking until its limit, so "Check the picture" is about the picture as it really is.
+      if (gotNoAnswer(error)) for (const ms of TYPED_LATE_READS_MS) setTimeout(() => void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] }), ms);
+    },
+    onSettled: (_data, error) => {
+      void qc.invalidateQueries({ queryKey: [CREDITS_KEY] });
+      if (!error || (error instanceof ApiError && error.code === "QUOTE_NOT_HONOURED")) {
+        void qc.resetQueries({ predicate: (q) => q.queryKey[0] === FLOW_KEYS.pressQuote && q.queryKey[3] === creativeId && q.queryKey[4] === "typed_change" });
+      }
+    },
+  });
+}
+
 /** A free tweak. The answer carries the re-rendered preview, which replaces the old one in the cache at once. */
 export function useTweak(creativeId: string) {
   const qc = useQueryClient();
@@ -278,20 +330,7 @@ export function useTweak(creativeId: string) {
     onMutate: async () => {
       await qc.cancelQueries({ queryKey: [FLOW_KEYS.creative] });
     },
-    onSuccess: (r, v) => {
-      qc.setQueriesData<CreativeView>({ queryKey: [FLOW_KEYS.creative] }, (old) =>
-        old && old.id === creativeId
-          ? {
-              ...old,
-              approval: r.approval,
-              // The tweak answer has no product names (the api builds it without them): keep the one the page already holds.
-              previews: old.previews.map((p) => (p.id === v.previewId ? { ...r.preview, productTitle: r.preview.productTitle ?? p.productTitle } : p)),
-            }
-          : old,
-      );
-      void qc.invalidateQueries({ queryKey: [FLOW_KEYS.shortlist] });
-      void qc.invalidateQueries({ queryKey: [FLOW_KEYS.batch] });
-    },
+    onSuccess: (r, v) => showLook(qc, creativeId, v.previewId, r),
     onError: () => {
       // A conflict or a refusal: show whatever is really there now.
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
