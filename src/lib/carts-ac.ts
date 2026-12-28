@@ -83,6 +83,8 @@ export interface CartStatusExtras {
   /** api#2755: why there is no usable phone (NO_PROFILE_PHONE, PROFILE_PHONE_NO_COUNTRY, PHONE_OPTED_OUT); null when there is one or the read failed. Absent on today's api. */
   profilePhoneReason?: string | null;
   shopHandle?: string | null;
+  /** The theme editor with the cart button's embed already switched on. null or absent (an older api, no app id) = the plain editor link. */
+  cartEmbedUrl?: string | null;
   /** The connected WhatsApp number as it is shown, or null. */
   whatsappNumber?: string | null;
   cartButton?: CartButtonStatus;
@@ -186,6 +188,13 @@ export function shopifyLinks(handle: string | null | undefined): { checkout: str
   if (!handle || !/^[a-z0-9][a-z0-9-]*$/i.test(handle)) return null;
   const base = `https://admin.shopify.com/store/${handle}`;
   return { checkout: `${base}/settings/checkout`, embeds: `${base}/themes/current/editor?context=apps` };
+}
+
+/** ★ The one theme link for the cart button (owner 2026-12-28: one click). `switchedOn`: the editor opens with the button on, so only Save is left, and the words may say so. Only a Shopify activation link counts as that. */
+export function cartThemeLink(activate: string | null | undefined, handle: string | null | undefined): { url: string; switchedOn: boolean } | null {
+  if (typeof activate === "string" && /^https:\/\/[a-z0-9][a-z0-9-]*\.myshopify\.com\/admin\/themes\/current\/editor\?context=apps&activateAppId=[^&]+$/i.test(activate)) return { url: activate, switchedOn: true };
+  const plain = shopifyLinks(handle)?.embeds;
+  return plain ? { url: plain, switchedOn: false } : null;
 }
 
 // -- the test send -------------------------------------------------------------------------------------------------------------------
@@ -471,6 +480,9 @@ export function cartThemeStep(b: Partial<CartButtonStatus>): CartThemeStep {
 /** The same words as the Shopify app's card. */
 export const NOT_ON_STORE_LINE = "We can't confirm your store has it yet. Turn it off and on again, or open your theme and press Save.";
 export const THEME_UNKNOWN_LINE = "We couldn't check your theme. If the button isn't on your cart, turn it on in your theme and press Save.";
+/** Where the link switches it on. */
+export const THEME_UNKNOWN_SAVE_LINE = "We couldn't check your theme. If the button isn't on your cart, open your theme and press Save. The button is already switched on there.";
+export const THEME_ADD_SAVE_LINE = "Open your theme and press Save. The button is already switched on there.";
 
 /** ★ three states: a failed read is "unread", never "not_ready". */
 export const buttonWhatsappState = (b: Pick<CartButtonStatus, "whatsappReady">): "ready" | "not_ready" | "unread" => (b.whatsappReady === null ? "unread" : b.whatsappReady ? "ready" : "not_ready");
