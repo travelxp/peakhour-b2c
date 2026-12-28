@@ -83,6 +83,7 @@ function TweakContainer({
   part,
   onPart,
   say,
+  saving,
 }: {
   view: CreativeView;
   preview: PreviewView;
@@ -93,6 +94,8 @@ function TweakContainer({
   part: PartKey;
   onPart: (part: PartKey) => void;
   say: SayChangeApi;
+  /** A heart or a skip is being saved: a change sent now would be refused as "changed by someone else". */
+  saving: boolean;
 }) {
   const creativeId = view.id;
   const tweak = useTweak(creativeId);
@@ -118,7 +121,7 @@ function TweakContainer({
   const mine = say.of(preview.id);
   const sayOn = availability.capabilities.typedChange === "on" && !say.off;
   const sayQuote = usePressQuote(creativeId, "typed_change", undefined, sayOn && canMake);
-  const busy = tweak.isPending || mine.pending;
+  const busy = tweak.isPending || mine.pending || saving;
 
   const run = (op: TweakOp) => {
     setError(undefined);
@@ -152,18 +155,16 @@ function TweakContainer({
       onClearRefusal: () => setRefusal(undefined),
       onConfirm: () => {
         setRefusal(undefined);
-        press.mutate(
-          { id: creativeId, kind, previewId: preview.id, ...(isBg && bgScene ? { scene: bgScene } : {}), receipts: receiptsOf(q.quote) },
-          {
-            onSuccess: () => {
-              setOpen(false);
-              toast.success(STUDIO_COPY.tweak.started);
-            },
-            onError: (e) => {
-              const r = studioRefusal(e, isBg ? "Another background" : "New wording");
-              if (r.tone === "not_released") setOff(true);
-              else setRefusal(r);
-            },
+        // ★Awaited, not a `mutate` callback: that one is dropped when another preview is opened first, and the paid step would still be open, ready to be paid again.
+        press.mutateAsync({ id: creativeId, kind, previewId: preview.id, ...(isBg && bgScene ? { scene: bgScene } : {}), receipts: receiptsOf(q.quote) }).then(
+          () => {
+            setOpen(false);
+            toast.success(STUDIO_COPY.tweak.started);
+          },
+          (e: unknown) => {
+            const r = studioRefusal(e, isBg ? "Another background" : "New wording");
+            if (r.tone === "not_released") setOff(true);
+            else setRefusal(r);
           },
         );
       },
@@ -543,6 +544,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
                         part={shownPart(selected, part)}
                         onPart={setPart}
                         say={say}
+                        saving={heart.isPending || skip.isPending}
                         onHistory={() => setHistoryOpen(true)}
                         alt={C.previewAlt(selectedIndex + 1, landed.length, selected.headline ?? "", selected.productTitle ?? "")}
                       />

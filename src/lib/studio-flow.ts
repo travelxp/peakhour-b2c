@@ -127,6 +127,9 @@ export function studioRefusal(error: unknown, what = "That", words = false): Stu
     case "STUDIO_BUSY":
     case "ACTION_NOT_PRICED":
     case "LOCK_UNAVAILABLE":
+    case "CREDITS_CHECK_FAILED":
+    case "NOT_PRICED":
+    case "PEAKS_BUSY":
       return { code: error.code, tone: "error", text: error.message, action: "retry" };
     // The api's own words for a change it cannot make: each is a plain sentence written for the merchant ("There's no shorter wording. Type your own.").
     case "TEXT_EMPTY":
@@ -153,7 +156,7 @@ export function studioRefusal(error: unknown, what = "That", words = false): Stu
 }
 
 /** Refusals the api sends with a 5xx status after making sure nothing was charged. */
-const TYPED_NOT_STARTED = new Set(["REQUEST_NOT_READ", "STUDIO_BUSY", "ACTION_NOT_PRICED", "LOCK_UNAVAILABLE"]);
+const TYPED_NOT_STARTED = new Set(["REQUEST_NOT_READ", "STUDIO_BUSY", "ACTION_NOT_PRICED", "LOCK_UNAVAILABLE", "CREDITS_CHECK_FAILED", "NOT_PRICED"]);
 
 /** A typed change is answered in the request. ★An answer that never arrived may still have been read and charged, so that failure must not say "You weren't charged". */
 export function typedRefusal(error: unknown): StudioRefusal {

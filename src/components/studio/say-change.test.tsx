@@ -144,6 +144,6 @@ it("★an answer that never came back does not claim nothing was charged; one th
   expect(typedRefusal(new TypeError("Failed to fetch")).text).toBe("We lost the connection, so we can't tell if that went through. Check the picture before you try again.");
   const api = (status: number, code: string, message = code) => Object.assign(Object.create(ApiError.prototype), { status, code, message }) as ApiError;
   expect(typedRefusal(api(504, "GATEWAY_TIMEOUT")).text).toContain("We lost the connection");
-  for (const e of [api(502, "REQUEST_NOT_READ"), api(503, "STUDIO_BUSY"), api(502, "ACTION_NOT_PRICED"), api(503, "LOCK_UNAVAILABLE")]) expect(typedRefusal(e)).toMatchObject({ text: e.message, action: "retry" });
+  for (const e of [api(502, "REQUEST_NOT_READ"), api(503, "STUDIO_BUSY"), api(502, "ACTION_NOT_PRICED"), api(503, "LOCK_UNAVAILABLE"), api(503, "CREDITS_CHECK_FAILED"), api(503, "NOT_PRICED")]) expect(typedRefusal(e)).toMatchObject({ text: e.message, action: "retry" });
   for (const e of [api(429, "RATE_LIMITED"), api(404, "NOT_FOUND")]) expect(typedRefusal(e)).toMatchObject({ text: "Something went wrong. You weren't charged.", action: "retry" });
 });

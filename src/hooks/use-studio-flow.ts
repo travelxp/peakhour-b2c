@@ -25,7 +25,7 @@ import { CREDITS_KEY } from "@/hooks/use-credits";
 import { usePeaksQuote } from "@/hooks/use-peaks-quote";
 import { STUDIO_ACTIONS } from "@/lib/api/peaks";
 import { driveAbilities } from "@/lib/drive/files-state";
-import { derivePressQuote, groupProducts, isWorking, paletteFromKit, pollInterval, type PressQuoteState } from "@/lib/studio-flow";
+import { derivePressQuote, gotNoAnswer, groupProducts, isWorking, paletteFromKit, pollInterval, type PressQuoteState } from "@/lib/studio-flow";
 import { studioConnectedChannels } from "@/lib/studio-publish";
 import type { MetaPublishAnswer } from "@/lib/channel-connection";
 import { useAuth } from "@/providers/auth-provider";
@@ -289,6 +289,9 @@ function showLook(qc: QueryClient, creativeId: string, previewId: string, r: Twe
   void qc.invalidateQueries({ queryKey: [FLOW_KEYS.batch] });
 }
 
+/** When to look again after a typed request got no answer. The api gives a reading 60 seconds, then draws. */
+export const TYPED_LATE_READS_MS = [5_000, 15_000, 30_000, 60_000, 75_000];
+
 /** "Say what to change": one typed request, charged for being read. The receipt is spent by an answer, so the next request asks its price again. */
 export function useTypedChange(creativeId: string) {
   const qc = useQueryClient();
@@ -301,11 +304,13 @@ export function useTypedChange(creativeId: string) {
       // The reading takes seconds: a read that began meanwhile may hold the old look, and must not land on top of the new one.
       await qc.cancelQueries({ queryKey: [FLOW_KEYS.creative] });
       if (r.look) showLook(qc, creativeId, v.previewId, r.look);
-      // changed, but the api could not read the new look back: ask for it
-      else void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
-    },
-    onError: () => {
+      // The read cancelled above may have been the one another press was waiting for (a new job, a look the api could not read back): always ask again.
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
+    },
+    onError: (error) => {
+      void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
+      // The connection went, but the api may still be reading the request: keep looking until its limit, so "Check the picture" is about the picture as it really is.
+      if (gotNoAnswer(error)) for (const ms of TYPED_LATE_READS_MS) setTimeout(() => void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] }), ms);
     },
     onSettled: (_data, error) => {
       void qc.invalidateQueries({ queryKey: [CREDITS_KEY] });
