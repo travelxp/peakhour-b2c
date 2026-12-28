@@ -478,7 +478,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
           done={progress.done}
           total={progress.total}
           stopping={cancel.isPending}
-          onStop={activeJob?.id && canMake ? () => cancel.mutate(activeJob.id!, { onSuccess: (r) => toast(stoppedLine({ stopFinishes: true }, r?.stopCharges)) }) : undefined}
+          onStop={activeJob?.id && canMake ? () => cancel.mutate(activeJob.id!, { onSuccess: (r) => toast(stoppedLine({ isBatch: false }, r?.stopCharges)) }) : undefined}
         />
       )}
 

@@ -11,10 +11,10 @@ const row = (over: Record<string, unknown> = {}) => ({
 
 describe("the running-jobs strip (4.4)", () => {
   it("says what a Stop costs from the api's answer, and claims no figure without one", () => {
-    expect(stoppedLine({ stopFinishes: false }, 330)).toBe("Stopped. What is already made is kept, and the 330 Peaks for this job are charged.");
-    expect(stoppedLine({ stopFinishes: true }, 220)).toBe("This one can't be stopped part-way, so it finishes. The 220 Peaks for this job are charged.");
-    expect(stoppedLine({ stopFinishes: true }, 0)).toBe("Stopped. No Peaks are charged.");
-    expect(stoppedLine({ stopFinishes: false }, undefined)).not.toMatch(/\d|Peaks/);
+    expect(stoppedLine({ isBatch: true }, 330)).toBe("Stopped. What is already made is kept, and the 330 Peaks for this job are charged.");
+    expect(stoppedLine({ isBatch: false }, 220)).toBe("This one can't be stopped part-way, so it finishes. The 220 Peaks for this job are charged.");
+    expect(stoppedLine({ isBatch: false }, 0)).toBe("Stopped. No Peaks are charged.");
+    expect(stoppedLine({ isBatch: true }, undefined)).not.toMatch(/\d|Peaks/);
   });
 
   it("shows a batch of many products, counted in products", () => {
@@ -59,9 +59,11 @@ describe("the running-jobs strip (4.4)", () => {
 
   it("finals show on the Shortlist; the rest on the creative the job names, and on the Studio home when it names none", () => {
     const paths = { home: "/h", shortlist: "/s", creative: (id: string) => `/c/${id}`, batch: (id: string) => `/b/${id}` };
-    expect(workHref({ kind: "final", creativeId: "c1", batchId: null }, paths)).toBe("/s");
-    expect(workHref({ kind: "previews", creativeId: "c1", batchId: null }, paths)).toBe("/c/c1");
-    expect(workHref({ kind: "extend", creativeId: null, batchId: null }, paths)).toBe("/h");
-    expect(workHref({ kind: "previews", creativeId: null, batchId: "b1" }, paths)).toBe("/b/b1");
+    expect(workHref({ kind: "final", creativeId: "c1", batchId: null }, true, paths)).toBe("/s");
+    expect(workHref({ kind: "previews", creativeId: "c1", batchId: null }, true, paths)).toBe("/c/c1");
+    expect(workHref({ kind: "extend", creativeId: null, batchId: null }, true, paths)).toBe("/h");
+    expect(workHref({ kind: "previews", creativeId: null, batchId: "b1" }, true, paths)).toBe("/b/b1");
+    // the batch page is closed to a teammate without Pro tools
+    expect(workHref({ kind: "previews", creativeId: null, batchId: "b1" }, false, paths)).toBe("/h");
   });
 });

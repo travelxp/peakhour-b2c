@@ -11,18 +11,18 @@ import { StudioSteps } from "@/components/studio/studio-steps";
 import { HeartStepNote } from "@/components/studio/make-heart-note";
 import type { BriefAction } from "@/components/studio/brief-screen";
 import { useIdeaNotNow } from "@/hooks/use-idea-not-now";
-import { useCancelJob, useJobs } from "@/hooks/use-jobs";
+import { useJobs } from "@/hooks/use-jobs";
 import { useStudioAbilities, useShortlistCount, useStoreProductCount } from "@/hooks/use-studio-flow";
 import { useLibrary } from "@/hooks/use-studio-library";
-import { usePlanIdeas, usePostIdeas } from "@/hooks/use-studio";
+import { usePlanIdeas, usePostIdeas, useStudioPrefs } from "@/hooks/use-studio";
 import type { PlanIdea, PostIdea } from "@/lib/api/creative";
 import type { LibraryItem } from "@/lib/api/creative";
 import { goodUntil, ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_PATHS } from "@/lib/studio-flow";
 import { channelLabel } from "@/lib/studio-publish";
-import { toast } from "sonner";
-import { jobLine, stoppedLine, studioJobs, workHref } from "@/lib/studio-strip";
+import { useStudioStop } from "@/components/studio/use-studio-stop";
+import { jobLine, studioJobs, workHref } from "@/lib/studio-strip";
 
 import { formatInBusinessZone } from "@/lib/zoned-format";
 // The brief (and its product picker) loads after the page paints.
@@ -114,8 +114,9 @@ export function MakeHeaderActions() {
 export function RunningNow() {
   const q = useJobs("active");
   const { canMake } = useStudioAbilities();
-  const cancel = useCancelJob();
+  const { proTools } = useStudioPrefs();
   const jobs = useMemo(() => studioJobs(q.data?.rows ?? []), [q.data]);
+  const { press, stoppingId, box } = useStudioStop(jobs);
   if (q.isPending && !q.isError) return <LoadingState shape="list" label="Loading running jobs" />;
   if (q.isError && jobs.length === 0) return <ErrorState what="what Studio is making now" reason="It may still be running." onRetry={() => void q.refetch()} />;
   if (jobs.length === 0) return null;
@@ -131,7 +132,7 @@ export function RunningNow() {
       </div>
       <ul className="divide-y">
         {jobs.map((j) => {
-          const to = workHref(j, STUDIO_PATHS);
+          const to = workHref(j, proTools, STUDIO_PATHS);
           return (
             <li key={j.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
               <Loader2 aria-hidden className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
@@ -142,8 +143,8 @@ export function RunningNow() {
                 {STUDIO_COPY.strip.see}
               </Link>
               {canMake && (
-                <Button type="button" variant="ghost" size="sm" disabled={cancel.isPending && cancel.variables === j.id} onClick={() => cancel.mutate(j.id, { onSuccess: (r) => toast(stoppedLine(j, r?.stopCharges)) })}>
-                  {STUDIO_COPY.strip.stop}
+                <Button type="button" variant="ghost" size="sm" disabled={j.stopping || stoppingId === j.id} onClick={() => press(j)}>
+                  {j.stopping || stoppingId === j.id ? STUDIO_COPY.strip.stopping : STUDIO_COPY.strip.stop}
                 </Button>
               )}
             </li>
@@ -151,6 +152,7 @@ export function RunningNow() {
         })}
       </ul>
       {q.isError && <ErrorState what="the status of some jobs" reason="They may still be running." onRetry={() => void q.refetch()} />}
+      {box}
     </section>
   );
 }

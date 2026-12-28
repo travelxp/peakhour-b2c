@@ -933,7 +933,7 @@ export const STUDIO_COPY = {
     /** Owner, 18 Dec: a stopped job keeps what is made and costs its full price once it has made progress. `peaks` is what the api says this Stop costs ("330 Peaks"), null for nothing. */
     stopped: (peaks: string | null) => (peaks ? `Stopped. What is already made is kept, and the ${peaks} for this job are charged.` : "Stopped. No Peaks are charged."),
     stopFinishes: (peaks: string) => `This one can't be stopped part-way, so it finishes. The ${peaks} for this job are charged.`,
-    stoppedPlain: "Stopped. What is already made is kept.",
+    stopAsked: "Stop was asked for. What is already made is kept.",
     readyToast: { previews: "Your previews are ready", final: "Your finals are ready", extend: "Your sizes are ready", other: "Your Studio work is ready" },
     seeThem: "See them",
   },
