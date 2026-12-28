@@ -65,7 +65,7 @@ export function ReadabilityHint({ preview, proTools = false, className }: { prev
 }
 
 /** The image of a preview at its real shape. A failed load is a tile that says so, with a retry (never a broken image). */
-export function PreviewImage({ preview, alt, className }: { preview: PreviewView; alt: string; className?: string }) {
+export function PreviewImage({ preview, alt, className, children }: { preview: PreviewView; alt: string; className?: string; /** Drawn over the picture, and only while there is one: never over "Try again". */ children?: React.ReactNode }) {
   const src = preview.imageUrl ?? preview.thumbUrl;
   // Load failures are counted per address: a fresh signed link (the next poll) starts again at none.
   const [fails, setFails] = useState<{ src: string | null; n: number }>({ src: null, n: 0 });
@@ -91,7 +91,7 @@ export function PreviewImage({ preview, alt, className }: { preview: PreviewView
     );
   }
   return (
-    <div style={{ aspectRatio: `${w} / ${h}` }} className={cn("w-full overflow-hidden bg-muted", className)}>
+    <div style={{ aspectRatio: `${w} / ${h}` }} className={cn("relative w-full overflow-hidden bg-muted", className)}>
       {/* A signed link can lapse: one more try with the same address, then the tile above. A plain img so the load error can be read. */}
       {/* eslint-disable-next-line @next/next/no-img-element -- merchant media stays off the optimiser (see MediaImage) */}
       <img
@@ -104,6 +104,7 @@ export function PreviewImage({ preview, alt, className }: { preview: PreviewView
         onError={() => setFailed((n) => n + 1)}
         className="size-full object-cover"
       />
+      {children}
     </div>
   );
 }

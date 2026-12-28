@@ -63,7 +63,7 @@ describe("the Hard to read hint (CS-3d headlineBackdrop)", () => {
         <TweakPanelView preview={preview({ headlineBackdrop: hard })} alt="a" palette={[]} products={[]} canMake pending={false} proTools={proTools}
           background={{ available: false, open: false, onOpen: noop, onCancel: noop, onConfirm: noop, onClearRefusal: noop, quote: { state: "loading", onRetry: noop }, left: null, pending: false }}
           wording={{ available: false, open: false, onOpen: noop, onCancel: noop, onConfirm: noop, onClearRefusal: noop, quote: { state: "loading", onRetry: noop }, left: null, pending: false }}
-          onOp={noop} onColour={noop} />,
+          part="headline" onPart={noop} onOp={noop} />,
       );
     expect(panel(true)).toContain("Contrast 1.8 to 1");
     expect(panel(false)).toContain("Hard to read");
@@ -323,8 +323,9 @@ describe("tap-to-tweak (S8)", () => {
         proTools={false}
         background={quoted}
         wording={quoted}
+        part="headline"
+        onPart={noop}
         onOp={noop}
-        onColour={noop}
         {...over}
       />,
     );
@@ -339,7 +340,7 @@ describe("tap-to-tweak (S8)", () => {
 
   it("the headline field has a visible label and a counter against the limit of 60", () => {
     const html = panel();
-    expect(html).toContain("Type your own");
+    expect(html).toContain("Headline words");
     expect(html).toContain("12 of 60");
   });
 
@@ -350,11 +351,12 @@ describe("tap-to-tweak (S8)", () => {
     expect(html).toContain('role="radio"');
   });
 
-  it("swap product shows only with more than one product; size, position, undo, reset and the locked line are there", () => {
-    expect(panel()).toContain("Cotton scarf");
-    expect(panel({ products: [{ id: "prod1", title: "Silk saree" }] })).not.toContain("Cotton scarf");
-    const html = panel();
-    for (const t of ["Bigger", "Smaller", "Top", "Middle", "Bottom", "Undo last change", "Reset to how it first looked", "Locked: logo, legal text", "Changes are free."]) expect(html).toContain(t);
+  it("swap product shows only with more than one product; size is the product's, place is the words', undo and reset are always there", () => {
+    expect(panel({ part: "product" })).toContain("Cotton scarf");
+    expect(panel({ part: "product", products: [{ id: "prod1", title: "Silk saree" }] })).not.toContain("Cotton scarf");
+    for (const t of ["Bigger", "Smaller", "never redrawn", "Undo last change", "Reset to how it first looked"]) expect(panel({ part: "product" })).toContain(t);
+    for (const t of ["Top", "Middle", "Bottom", "move together", "Undo last change"]) expect(panel()).toContain(t);
+    expect(panel()).not.toContain("Bigger");
   });
 
   it("Undo is off when there is nothing to undo", () => {
@@ -380,17 +382,17 @@ describe("tap-to-tweak (S8)", () => {
   });
 
   it("Try another background shows its price only once asked, and the quote is Peaks only", () => {
-    const closed = panel();
+    const closed = panel({ part: "scene" });
     expect(closed).toContain("Try another background");
     expect(closed).not.toContain("Peaks");
-    const open = panel({ background: { ...quoted, open: true, quote: { state: "quote", peaks: 170, onRetry: noop }, left: 4000 } });
+    const open = panel({ part: "scene", background: { ...quoted, open: true, quote: { state: "quote", peaks: 170, onRetry: noop }, left: 4000 } });
     expect(open).toContain("Uses 170 Peaks");
     expect(open).toContain("4,000 left this month");
     expect(open).toContain("Make it · 170 Peaks");
   });
 
   it("another background that is not available yet is off with 'Coming soon', and no price", () => {
-    const html = panel({ background: { ...quoted, available: false } });
+    const html = panel({ part: "scene", background: { ...quoted, available: false } });
     expect(html).toMatch(/disabled=""[^>]*>Try another background/);
     expect(html).toContain("Coming soon");
     expect(html).not.toContain("Peaks");

@@ -14,6 +14,7 @@ import type { PreviewView, Swatch, TweakOp } from "@/lib/api/creative-studio";
 import { shownPeaks } from "@/lib/studio-peaks";
 import { WORDING_MAX, wordingOp, type StudioRefusal } from "@/lib/studio-flow";
 import { STUDIO_COPY } from "@/lib/studio-copy";
+import { partKeys, partOf, shownPart, swatchOf, wordsOverProduct, type PartKey } from "@/lib/studio-parts";
 import { cn } from "@/lib/utils";
 
 const T = STUDIO_COPY.tweak;
@@ -45,15 +46,15 @@ export interface TweakPanelViewProps {
   /** A free change is on its way: the picture is dimmed, never blank. */
   pending: boolean;
   error?: StudioRefusal;
-  /** The colour last chosen (the api does not say which one a layout holds). */
-  chosenColour?: string;
+  /** The part whose controls are shown, picked on the picture or by name. */
+  part: PartKey;
+  onPart: (part: PartKey) => void;
   proTools: boolean;
   /** Pro tools: opens the full history (S17), which stands in for the one-step Undo. */
   onHistory?: () => void;
   background: QuotedTweak;
   wording: QuotedTweak;
   onOp: (op: TweakOp) => void;
-  onColour: (swatch: Swatch) => void;
   announcement?: string;
   /** The page already shows this picture beside the panel: leave the small copy of it out. */
   hidePicture?: boolean;
@@ -156,15 +157,74 @@ export function QuotedStep({ title, hint, q }: { title: string; hint: string; q:
   );
 }
 
+function ColourGroup({ label, palette, chosen, disabled, onPick }: { label: string; palette: Swatch[]; chosen: string | undefined; disabled: boolean; onPick: (key: string) => void }) {
+  return (
+    <Group label={label}>
+      <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
+        {palette.map((s) => (
+          <button
+            key={s.key}
+            type="button"
+            role="radio"
+            aria-checked={chosen === s.key}
+            disabled={disabled}
+            onClick={() => onPick(s.key)}
+            className={cn(
+              "flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+              chosen === s.key && "border-primary bg-primary/10 font-medium",
+            )}
+          >
+            <span aria-hidden="true" className="size-5 rounded-full border" style={{ backgroundColor: s.hex }} />
+            {s.name}
+          </button>
+        ))}
+      </div>
+    </Group>
+  );
+}
+
 /**
- * Tap-to-tweak (UX spec S8). Every control but two is free: wording, colour, product, size and position re-render at once (no model).
- * "Try another background" and "Write new wording" are quoted, so each shows its own price and waits for a confirm. The picture is dimmed
- * (never blank) while a change is on its way. A refusal ("That wording doesn't fit...") is written inside the panel and nothing is lost.
+ * Change one part at a time (owner approved the drawing 2026-12-28): pick a part on the picture or by name, and only its controls show. Every control but two is
+ * free: wording, colour, product, size and place re-render at once (no model). Another background and new wording are quoted, so each shows its own price and waits
+ * for a confirm. The picture is dimmed (never blank) while a change is on its way. A refusal ("That wording doesn't fit...") is written here and nothing is lost.
  */
 export function TweakPanelView(p: TweakPanelViewProps) {
   const { preview } = p;
   const off = !p.canMake || p.pending;
   const options = preview.wordingOptions;
+  const part = shownPart(preview, p.part);
+  const layer = partOf(preview, part);
+
+  const has = partKeys(preview);
+  // ★Every field stays mounted and is only hidden: words typed but not used yet survive a click on another part. A field starts again only when ITS words change.
+  const words = (field: "headline" | "offer" | "cta") => (
+    <WordingField
+      key={`${field}-${preview[field] ?? ""}`}
+      id={`studio-tweak-${field}`}
+      label={T.words[field]}
+      field={field}
+      initial={preview[field] ?? ""}
+      disabled={off}
+      onSubmit={(text) => p.onOp({ op: `${field}.set`, text })}
+    />
+  );
+  const colour = (role: "headline" | "offer" | "cta" | "plate", label: string) => (
+    <ColourGroup label={label} palette={p.palette} chosen={swatchOf(p.palette, role === "plate" ? layer?.plateColor : layer?.color)} disabled={off} onPick={(paletteKey) => p.onOp({ op: "colour.set", role, paletteKey })} />
+  );
+  const place = (
+    <Group label={T.position}>
+      <div className="grid grid-cols-3 gap-2">
+        {(["top", "middle", "bottom"] as const).map((pos) => (
+          <Button key={pos} type="button" variant="outline" className={cn("h-11", preview.wordsPosition === pos && "border-primary bg-primary/10")} aria-pressed={preview.wordsPosition === pos} disabled={off} onClick={() => p.onOp({ op: "position.set", position: pos })}>
+            {T[pos]}
+          </Button>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">{T.movesTogether}</p>
+    </Group>
+  );
+  const free = <p className="text-sm text-muted-foreground">{T.free}</p>;
+
   return (
     <div className="space-y-5" data-slot="studio-tweak">
       {!p.hidePicture && (
@@ -172,144 +232,135 @@ export function TweakPanelView(p: TweakPanelViewProps) {
           <PreviewImage preview={preview} alt={p.alt} />
         </div>
       )}
+      {(preview.liked || preview.lapsedBecause) && <p className="text-sm text-muted-foreground">{preview.liked ? T.heartOn : T.heartOff}</p>}
       <p role="status" aria-live="polite" className="text-center text-sm text-muted-foreground">
         {p.pending ? T.working : (p.announcement ?? "")}
       </p>
       {p.error && <RefusalNote refusal={p.error} />}
       <ReadabilityHint preview={preview} proTools={p.proTools} />
-
-      <Group label={T.wording}>
-        {options.length > 0 && (
-          <div role="radiogroup" aria-label={T.wordingOptions} className="flex flex-wrap gap-2">
-            {options.map((o, i) => (
-              <button
-                key={`${i}-${o}`}
-                type="button"
-                role="radio"
-                aria-checked={preview.chosenOption === i}
-                disabled={off}
-                onClick={() => p.onOp({ op: "headline.option", index: i })}
-                className={cn(
-                  "min-h-11 max-w-full rounded-md border px-3 py-2 text-start text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-                  preview.chosenOption === i ? "border-primary bg-primary/10 font-medium" : "bg-background",
-                )}
-              >
-                {o}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" className="h-11 flex-1" disabled={off} onClick={() => p.onOp({ op: "text.shorter" })}>
-            {T.shorter}
-          </Button>
-          <Button type="button" variant="outline" className="h-11 flex-1" disabled={off} onClick={() => p.onOp({ op: "text.longer" })}>
-            {T.longer}
-          </Button>
+      {wordsOverProduct(preview) && (
+        <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm" data-slot="studio-words-over-product">
+          <p>{T.overProduct}</p>
+          {preview.wordsPosition !== "top" && (
+            <Button type="button" variant="outline" className="h-11" disabled={off} onClick={() => p.onOp({ op: "position.set", position: "top" })}>
+              {T.moveToTop}
+            </Button>
+          )}
         </div>
-        <WordingField
-          key={`h-${preview.layoutVersion}`}
-          id="studio-tweak-headline"
-          label={T.typeYourOwn}
-          field="headline"
-          initial={preview.headline ?? ""}
-          disabled={off}
-          onSubmit={(text) => p.onOp({ op: "headline.set", text })}
-        />
-        <details className="rounded-md border p-3">
-          <summary className="cursor-pointer text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{T.moreWording}</summary>
-          <div className="mt-3 space-y-3">
-            <WordingField
-              key={`o-${preview.layoutVersion}`}
-              id="studio-tweak-offer"
-              label={T.offer}
-              field="offer"
-              initial={preview.offer ?? ""}
-              disabled={off}
-              onSubmit={(text) => p.onOp({ op: "offer.set", text })}
-            />
-            <WordingField
-              key={`c-${preview.layoutVersion}`}
-              id="studio-tweak-cta"
-              label={T.button}
-              field="cta"
-              initial={preview.cta ?? ""}
-              disabled={off}
-              onSubmit={(text) => p.onOp({ op: "cta.set", text })}
-            />
-          </div>
-        </details>
-      </Group>
+      )}
 
-      <Group label={T.colour}>
-        <div role="radiogroup" aria-label={T.colour} className="flex flex-wrap gap-2">
-          {p.palette.map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              role="radio"
-              aria-checked={p.chosenColour === s.key}
-              disabled={off}
-              onClick={() => p.onColour(s)}
-              className={cn(
-                "flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-                p.chosenColour === s.key && "border-primary bg-primary/10 font-medium",
-              )}
-            >
-              <span aria-hidden="true" className="size-5 rounded-full border" style={{ backgroundColor: s.hex }} />
-              {s.name}
-            </button>
-          ))}
-        </div>
-      </Group>
-
-      <Group label={T.product}>
-        {p.products.length > 1 && (
-          <div role="radiogroup" aria-label={T.swapProduct} className="flex flex-wrap gap-2">
-            {p.products.map((pr) => (
-              <button
-                key={pr.id}
-                type="button"
-                role="radio"
-                aria-checked={preview.productId === pr.id}
-                disabled={off}
-                onClick={() => p.onOp({ op: "product.swap", productId: pr.id })}
-                className={cn(
-                  "min-h-11 rounded-md border px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-                  preview.productId === pr.id ? "border-primary bg-primary/10 font-medium" : "bg-background",
-                )}
-              >
-                {pr.title}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" className="h-11 flex-1" disabled={off} onClick={() => p.onOp({ op: "product.size", step: "smaller" })}>
-            {T.smaller}
-          </Button>
-          <Button type="button" variant="outline" className="h-11 flex-1" disabled={off} onClick={() => p.onOp({ op: "product.size", step: "bigger" })}>
-            {T.bigger}
-          </Button>
-        </div>
-      </Group>
-
-      <Group label={T.position}>
-        <div className="grid grid-cols-3 gap-2">
-          {(["top", "middle", "bottom"] as const).map((pos) => (
-            <Button key={pos} type="button" variant="outline" className="h-11" disabled={off} onClick={() => p.onOp({ op: "position.set", position: pos })}>
-              {T[pos]}
+      <Group label={T.choosePart}>
+        <div role="group" aria-label={T.partsLabel} className="flex flex-wrap gap-2">
+          {has.map((k) => (
+            <Button key={k} type="button" variant="outline" className={cn("h-11", part === k && "border-primary bg-primary/10")} aria-pressed={part === k} onClick={() => p.onPart(k)}>
+              {T.parts[k]}
             </Button>
           ))}
         </div>
       </Group>
 
-      <Group label={T.background}>
-        <QuotedStep title={T.anotherBackground} hint={T.anotherBackgroundHint} q={p.background} />
-        {p.proTools && <QuotedStep title={T.newWording} hint={T.newWordingHint} q={p.wording} />}
-      </Group>
+      <div className="space-y-5" data-slot="studio-part" data-part={part}>
+        {(["headline", "offer", "cta"] as const).filter((f) => has.includes(f)).map((f) => (
+          <div key={f} hidden={part !== f}>
+            {words(f)}
+          </div>
+        ))}
+        {part === "headline" && (
+          <>
+            {options.length > 0 && (
+              <div role="radiogroup" aria-label={T.wordingOptions} className="flex flex-wrap gap-2">
+                {options.map((o, i) => (
+                  <button
+                    key={`${i}-${o}`}
+                    type="button"
+                    role="radio"
+                    aria-checked={preview.chosenOption === i}
+                    disabled={off}
+                    onClick={() => p.onOp({ op: "headline.option", index: i })}
+                    className={cn(
+                      "min-h-11 max-w-full rounded-md border px-3 py-2 text-start text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                      preview.chosenOption === i ? "border-primary bg-primary/10 font-medium" : "bg-background",
+                    )}
+                  >
+                    {o}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" className="h-11 flex-1" disabled={off} onClick={() => p.onOp({ op: "text.shorter" })}>
+                {T.shorter}
+              </Button>
+              <Button type="button" variant="outline" className="h-11 flex-1" disabled={off} onClick={() => p.onOp({ op: "text.longer" })}>
+                {T.longer}
+              </Button>
+            </div>
+            {colour("headline", T.colour)}
+            {place}
+            {free}
+            {p.proTools && <QuotedStep title={T.newWording} hint={T.newWordingHint} q={p.wording} />}
+          </>
+        )}
+        {part === "offer" && (
+          <>
+            {colour("offer", T.colour)}
+            {place}
+            {free}
+          </>
+        )}
+        {part === "cta" && (
+          <>
+            {colour("plate", T.plateColour)}
+            {colour("cta", T.wordColour)}
+            {free}
+          </>
+        )}
+        {part === "product" && (
+          <>
+            {p.products.length > 1 && (
+              <div role="radiogroup" aria-label={T.swapProduct} className="flex flex-wrap gap-2">
+                {p.products.map((pr) => (
+                  <button
+                    key={pr.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={preview.productId === pr.id}
+                    disabled={off}
+                    onClick={() => p.onOp({ op: "product.swap", productId: pr.id })}
+                    className={cn(
+                      "min-h-11 rounded-md border px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                      preview.productId === pr.id ? "border-primary bg-primary/10 font-medium" : "bg-background",
+                    )}
+                  >
+                    {pr.title}
+                  </button>
+                ))}
+              </div>
+            )}
+            <Group label={T.size}>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" className="h-11 flex-1" disabled={off} onClick={() => p.onOp({ op: "product.size", step: "smaller" })}>
+                  {T.smaller}
+                </Button>
+                <Button type="button" variant="outline" className="h-11 flex-1" disabled={off} onClick={() => p.onOp({ op: "product.size", step: "bigger" })}>
+                  {T.bigger}
+                </Button>
+              </div>
+            </Group>
+            <p className="text-sm text-muted-foreground">{T.realProduct}</p>
+            {free}
+          </>
+        )}
+        {part === "scene" && (
+          <>
+            {!has.includes("product") && <p className="text-sm">{T.wholePicture}</p>}
+            <QuotedStep title={T.anotherBackground} hint={has.includes("product") ? T.anotherBackgroundHint : T.anotherBackgroundHintWords} q={p.background} />
+          </>
+        )}
+        {(part === "logo" || part === "legal") && <p className="text-sm">{part === "logo" ? T.logoLocked : T.legalLocked}</p>}
+      </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 border-t pt-3">
         {p.proTools && p.onHistory ? (
           <Button type="button" variant="ghost" className="h-11" onClick={p.onHistory}>
             {T.seeHistory}
@@ -323,8 +374,6 @@ export function TweakPanelView(p: TweakPanelViewProps) {
           {T.reset}
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">{T.locked}</p>
-      <p className="text-sm text-muted-foreground">{T.footer}</p>
     </div>
   );
 }
