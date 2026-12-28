@@ -7,9 +7,13 @@ const request = vi.fn();
 vi.mock("@/lib/api", () => ({ api: { request: (...a: unknown[]) => request(...a) } }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 const params = new URLSearchParams("site=0123456789abcdef01234567&t=claimtoken123");
-vi.mock("next/navigation", () => ({ useSearchParams: () => params }));
+const push = vi.fn();
+const logout = vi.fn(async () => {});
+vi.mock("next/navigation", () => ({ useSearchParams: () => params, useRouter: () => ({ push }) }));
 let signedIn = true;
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: signedIn, isLoading: false }) }));
+const switchOrg = vi.fn(async () => {});
+const switchBusiness = vi.fn(async () => {});
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: signedIn, isLoading: false, switchOrg, switchBusiness, logout }) }));
 
 const { WordpressClaim } = await import("./wordpress-claim");
 const { safeReturnTo } = await import("@/lib/safe-return-to");
@@ -28,6 +32,8 @@ const refusal = (code: string, message: string, details?: unknown, status = 409)
   Object.assign(new Error(message), { code, details, status });
 
 let orgs = [ORG_A];
+// What an api that lists businesses adds to the candidates answer.
+let listed: { businesses?: unknown[]; store?: string } = {};
 let claim: (body: Record<string, unknown>) => Promise<unknown>;
 let bodies: Record<string, unknown>[] = [];
 let host: HTMLDivElement;
@@ -36,12 +42,17 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   orgs = [ORG_A];
+  listed = {};
   signedIn = true;
   bodies = [];
   request.mockReset();
+  switchOrg.mockClear();
+  switchBusiness.mockClear();
+  push.mockClear();
+  logout.mockClear();
   request.mockImplementation(async (path: string, opts: { body: string }) => {
     if (path === "/v1/integrations/wordpress/claim/candidates") {
-      return { site: { host: "silk.shop", siteUrl: "https://silk.shop", adminEmail: null }, signedInEmail: null, orgs };
+      return { site: { host: "silk.shop", siteUrl: "https://silk.shop", adminEmail: null }, signedInEmail: null, orgs, ...listed };
     }
     const body = JSON.parse(opts.body) as Record<string, unknown>;
     bodies.push(body);
@@ -69,6 +80,115 @@ const text = () => host.textContent ?? "";
 const unsure = () => refusal("INTEGRATION_NEEDS_CONFIRMATION", "This wordpress looks related to silk.in.", { anchor: "silk.in" });
 
 describe("the WordPress claim page", () => {
+  it("a person with no account is handed the site's own: no account is sent, and they land in it", async () => {
+    orgs = [];
+    // Today's api lists businesses for everybody: none here, and the business chooser must not take over.
+    listed = { businesses: [], store: "none" };
+    claim = async () => ({ claimed: true, orgId: ORG_A.orgId, businessId: "d".repeat(24) });
+    await open();
+    expect(text()).toContain("Create your Peakhour account from silk.shop.");
+    expect(button("Connect this site")).toBeUndefined();
+    expect(text()).not.toContain("Pick the Peakhour account");
+    await press("Create my account with this site");
+    expect(bodies).toEqual([{ site: "0123456789abcdef01234567", token: "claimtoken123" }]);
+    expect(switchOrg).toHaveBeenCalledWith(ORG_A.orgId);
+    expect(switchBusiness).toHaveBeenCalledWith("d".repeat(24));
+    expect(text()).toContain("Site connected");
+  });
+
+  const storeFirst = () => refusal("CLAIM_STORE_FIRST", "words from the api");
+  const WORDS =
+    "This website may belong to a Shopify store that already uses Peakhour. To keep both in one account, open Peakhour in your Shopify admin first, or sign in with the email you use there.";
+
+  it("a Shopify store may be theirs: the approved words, two ways on, and nothing sent by itself", async () => {
+    orgs = [];
+    claim = async () => {
+      throw storeFirst();
+    };
+    await open();
+    await press("Create my account with this site");
+    expect(text()).toContain(WORDS);
+    expect(text()).not.toContain("words from the api");
+    expect(button("Sign in with another email")).toBeDefined();
+    expect(button("Create a separate account")).toBeDefined();
+    expect(text()).toContain("A separate account may not include a free trial.");
+    expect(button("Create my account with this site")).toBeUndefined();
+    expect(bodies).toEqual([{ site: "0123456789abcdef01234567", token: "claimtoken123" }]);
+  });
+
+  it("Create a separate account sends confirmed and lands them in it", async () => {
+    orgs = [];
+    claim = async (body) => {
+      if (!body.confirmed) throw storeFirst();
+      return { claimed: true, orgId: ORG_A.orgId, businessId: "d".repeat(24) };
+    };
+    await open();
+    await press("Create my account with this site");
+    await press("Create a separate account");
+    expect(bodies.at(-1)).toEqual({ site: "0123456789abcdef01234567", token: "claimtoken123", confirmed: true });
+    expect(switchOrg).toHaveBeenCalledWith(ORG_A.orgId);
+    expect(text()).toContain("Site connected");
+  });
+
+  it("Sign in with another email signs out straight to sign-in carrying the claim link", async () => {
+    orgs = [];
+    claim = async () => {
+      throw storeFirst();
+    };
+    await open();
+    await press("Create my account with this site");
+    await press("Sign in with another email");
+    expect(logout).toHaveBeenCalledTimes(1);
+    // One step, made by sign-out itself: a second push would leave a bare /auth for Back to land on.
+    expect(push).not.toHaveBeenCalled();
+    const to = new URL((logout.mock.calls[0] as unknown[])[0] as string, "https://peakhour.ai");
+    expect(to.pathname).toBe("/auth");
+    expect(safeReturnTo(to.searchParams.get("next"))).toBe("/claim/wordpress?site=0123456789abcdef01234567&t=claimtoken123");
+    expect(bodies).toHaveLength(1);
+  });
+
+  it.each([
+    ["CLAIM_BUSY", "This site is being connected right now. Try again in a moment."],
+    ["CLAIM_SITE_UNPROVEN", "We couldn't check with your site that this link is yours. Make sure the plugin is active, then try again."],
+  ])("%s on the first account: Try again reads again and the press can be repeated", async (code, words) => {
+    orgs = [];
+    let refused = true;
+    claim = async () => {
+      if (refused) throw refusal(code, words);
+      return { claimed: true, orgId: ORG_A.orgId };
+    };
+    await open();
+    await press("Create my account with this site");
+    expect(text()).toContain(words);
+    expect(text()).not.toContain("select “Claim” again");
+    refused = false;
+    await press("Try again");
+    // Nothing is sent by Try again itself.
+    expect(bodies).toHaveLength(1);
+    await press("Create my account with this site");
+    expect(text()).toContain("Site connected");
+  });
+
+  it("a refusal that will not pass offers no Try again", async () => {
+    claim = async () => {
+      throw refusal("CLAIM_ALREADY_CLAIMED", "no");
+    };
+    await open();
+    await press("Connect this site");
+    expect(button("Try again")).toBeUndefined();
+  });
+
+  it("a site that could not be checked says what to do, once", async () => {
+    const words = "We couldn't check with your site that this link is yours. Make sure the Peakhour.ai plugin is active and your site is online, then try again.";
+    claim = async () => {
+      throw refusal("CLAIM_SITE_UNPROVEN", words);
+    };
+    await open();
+    await press("Connect this site");
+    expect(text()).toContain(words);
+    expect(text()).not.toContain("select “Claim” again");
+  });
+
   it("asks when the api is unsure, and sends confirmed only after the merchant says yes", async () => {
     claim = async (b) => {
       if (!b.confirmed) throw unsure();
@@ -106,7 +226,7 @@ describe("the WordPress claim page", () => {
     };
     await open();
     await press("Connect this site");
-    expect(text()).toContain("silk.shop looks like a different business from quests.travel, so it can't be added to Silk Co. Contact support and we'll set it up for you.");
+    expect(text()).toContain("silk.shop looks like a different business from quests.travel, so it can't be added to Silk Co. Raise a ticket and we'll set it up for you.");
     expect(button("It's the same business")).toBeUndefined();
     expect(host.querySelector('a[href="/dashboard"]')).not.toBeNull();
   });
@@ -120,7 +240,7 @@ describe("the WordPress claim page", () => {
     await open();
     await press("Silk Co");
     await press("Connect this site");
-    expect(text()).toContain("Choose another account, or contact support");
+    expect(text()).toContain("Choose another account, or raise a ticket");
     expect(button("Connect this site")!.disabled).toBe(true);
     expect(host.querySelector('a[href="/dashboard"]')).not.toBeNull();
     await press("Quests");
@@ -144,7 +264,7 @@ describe("the WordPress claim page", () => {
     await press("Connect this site");
     await press("Quests");
     await press("Connect this site");
-    expect(text()).toContain("so it can't be added to Quests. Contact support");
+    expect(text()).toContain("so it can't be added to Quests. Raise a ticket");
     expect(text()).not.toContain("Choose another account");
     expect(button("Connect this site")).toBeUndefined();
     expect(button("Silk Co")).toBeUndefined();

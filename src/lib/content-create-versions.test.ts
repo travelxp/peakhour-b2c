@@ -21,8 +21,7 @@ import {
   toPageVersions,
   versionChannel,
   versionKeyOfChannel,
-  versionProblems,
-} from "./content-create-versions";
+  versionProblems, mergeArticle } from "./content-create-versions";
 import type { CreateVersionDto } from "@/lib/api/content-create";
 
 const dto = (over: Partial<CreateVersionDto> = {}): CreateVersionDto => ({
@@ -205,18 +204,39 @@ describe("reading the api's rows", () => {
 });
 
 describe("an article is a version", () => {
-  const article = { platform: "wordpress", text: "Para one.\n\nPara <two>", blog: { title: "Tea guide", html: "<h2>Steep</h2><p>writer markup</p>" }, dirty: false, edited: false };
+  const article = { platform: "wordpress", text: "Para one.\n\nPara <two>", blog: { title: "Tea guide", html: "<h2>Steep</h2><p>writer markup</p>", htmlFor: "Para one.\n\nPara <two>" } };
   it("goes to its site's publisher with its title and body markup; the writer's markup stays until the merchant edits the words", () => {
     const [c] = blogChannelEntry(article);
     expect(c).toMatchObject({ channel: "wordpress", payload: { text: "<h2>Steep</h2><p>writer markup</p>", channelOptions: { title: "Tea guide", contentHtml: "<h2>Steep</h2><p>writer markup</p>" } } });
-    const [edited] = blogChannelEntry({ ...article, dirty: true });
-    expect(edited!.payload.channelOptions).toMatchObject({ contentHtml: "<p>Para one.</p>\n<p>Para &lt;two&gt;</p>" });
+    const [edited] = blogChannelEntry({ ...article, text: "Para one.\n\nPara <two>!" });
+    expect(edited!.payload.channelOptions).toMatchObject({ contentHtml: "<p>Para one.</p>\n<p>Para &lt;two&gt;!</p>" });
     expect(articleHtml("a\nb")).toBe("<p>a<br>b</p>");
   });
   it("needs a title and words", () => {
     expect(blogProblems(article)).toEqual([]);
     expect(blogProblems({ ...article, blog: { title: "  ", html: "" } })).toEqual(["Give the article a title."]);
     expect(blogProblems({ ...article, text: " " })).toEqual(["The article has no words."]);
+  });
+});
+
+describe("an article changed here, after another window saved the draft", () => {
+  const dtoOf = (blog: Record<string, unknown>, text = "Words") => dto({ platform: "wordpress", text, blog: blog as CreateVersionDto["blog"] });
+  const read = (blog: Record<string, unknown>, text?: string) => toPageVersions([dtoOf(blog, text)], new Date("2026-12-26T00:00:00Z"), [], "Asia/Kolkata")[0]!;
+  const start = { title: "Old title", html: "<p>Words</p>", publish: { slug: "old", seoTitle: "old", connectionId: "a", categoryId: 1, category: "One" } };
+  it("keeps what was changed here and takes everything else from the newest save", () => {
+    const mine = read(start);
+    const typed = { ...mine, dirty: true, blog: { ...mine.blog!, title: "Typed here", publish: { ...start.publish, slug: "mine" } } };
+    const theirs = read({ ...start, publish: { ...start.publish, seoTitle: "theirs", categoryId: 2, category: "Two" } }, "Their words");
+    const merged = mergeArticle(typed, theirs);
+    expect(merged.blog!.title).toBe("Typed here");
+    expect(merged.blog!.publish).toEqual({ ...start.publish, slug: "mine", seoTitle: "theirs", categoryId: 2, category: "Two" });
+    expect(merged.text).toBe("Their words");
+  });
+  it("a category chosen here brings its whole site choice with it", () => {
+    const mine = read(start);
+    const chose = { ...mine, dirty: true, blog: { ...mine.blog!, publish: { ...start.publish, categoryId: 3, category: "Three" } } };
+    const theirs = read({ ...start, publish: { ...start.publish, connectionId: "b", categoryId: 9, category: "Nine" } });
+    expect(mergeArticle(chose, theirs).blog!.publish).toMatchObject({ connectionId: "a", categoryId: 3, category: "Three" });
   });
 });
 

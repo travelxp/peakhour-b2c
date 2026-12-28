@@ -167,12 +167,12 @@ export function parseReturnCost(text: string): { ok: true; value: number | null 
   return { ok: true, value: Math.round(n * 100) / 100 };
 }
 
-/** What an api refusal means for the whole page, or null when it is an ordinary failure (shown with Try again). */
 /** The two final refusals of an on-hold read, told apart: a store that is not Shopify holds nothing; where WhatsApp isn't available, held orders cannot be checked. */
 export const nothingHeld = (error: unknown): boolean => (error as { code?: string } | null)?.code === "NOT_SHOPIFY_STORE";
 export const cannotCheck = (error: unknown): boolean => (error as { code?: string } | null)?.code === "WHATSAPP_UNAVAILABLE";
 export const blockedWords = (store: string): string => `Held orders for ${store || "your store"} can't be checked while WhatsApp isn't available.`;
 
+/** What an api refusal means for the whole page, or null when it is an ordinary failure (shown with Try again). */
 export function pageRefusal(error: unknown): { title: string; text: string; connect?: boolean } | null {
   const code = (error as { code?: string } | null)?.code;
   if (code === "WHATSAPP_UNAVAILABLE") return { title: "Not available in your country yet", text: "Peakhour's WhatsApp confirmations for cash-on-delivery orders aren't offered where your store is." };

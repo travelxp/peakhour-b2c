@@ -71,7 +71,8 @@ interface AuthContextValue extends AuthState {
   isUnreachable: boolean;
   /** Try /me again now (also retried automatically, with backoff). */
   retry: () => void;
-  logout: () => Promise<void>;
+  /** Signs out and goes to `to` (a path on this site), or /auth. Anything but a string (a click event) means /auth. */
+  logout: (to?: string) => Promise<void>;
   refreshUser: () => Promise<void>;
   switchOrg: (orgId: string, opts?: SwitchOptions) => Promise<void>;
   switchBusiness: (businessId: string, opts?: SwitchOptions) => Promise<void>;
@@ -201,7 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     queryClient,
   ]);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (to?: string) => {
     beginScopeChange(); // plan pages still open neither send nor stash from here on
     try {
       await apiLogout();
@@ -220,7 +221,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // this provider instance if the layout doesn't unmount) gets a
     // clean attempt. router.push("/auth") doesn't guarantee remount.
     autoResolveAttempted.current = false;
-    router.push("/auth");
+    router.push(typeof to === "string" ? to : "/auth");
   }, [router, queryClient]);
 
   // Cache scope: most queries (jobs, content stats, integrations, …) are

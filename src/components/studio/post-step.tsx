@@ -18,7 +18,7 @@ import { scheduler } from "@/lib/scheduler/client";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
-import { adPlatformLabel, adPlatformOf, captionLength, captionProblem, channelByKey, channelLabel, mediaFor, shortenedLines } from "@/lib/studio-publish";
+import { adPlatformLabel, adPlatformOf, captionLength, captionProblem, channelByKey, channelLabel, createDraftLink, mediaFor, shortenedLines, type ReadyVersion } from "@/lib/studio-publish";
 import { cn } from "@/lib/utils";
 
 import { formatInBusinessZone, DATETIME_MEDIUM } from "@/lib/zoned-format";
@@ -30,7 +30,18 @@ export interface PostVersion {
   label: string;
   width: number;
   height: number;
+  /** The shape the api says this size is: Create takes only a feed one. */
+  format: ReadyVersion["format"];
+  /** Already scheduled or posted from Studio. */
+  sent?: true;
 }
+
+/**
+ * ★The sizes a plan was committed for, or may have been (an answer that was lost). Kept for the page's life, not the step's: Back, or closing the sheet, unmounts the step while the scheduler still sends what is due.
+ */
+const mayBeSent = new Set<string>();
+/** Only the api's own "no" proves nothing was planned: a 5xx, a timeout or a lost answer may have been taken. */
+const refused = (e: unknown): boolean => e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408;
 
 export type PostWhen = "now" | "later";
 
@@ -54,6 +65,14 @@ export interface PostStepViewProps {
   onBack: () => void;
   onUseInAd: () => void;
   adPending: boolean;
+  /** Content › Create with the picture attached; absent for words and while no size can go. */
+  create?: { href: string; size: string; textLeftOut?: true };
+  /** The shape's name ("Story", "Reel") when that shape is why Create is not offered. */
+  createNotFor?: string;
+  /** A Story picture: Peakhour cannot publish Stories, so the captions, the time, Post it and Schedule it are not shown and a line says why. */
+  storyOnly?: boolean;
+  /** What Make's "Where will you use it?" said: that way on comes first, above the captions. */
+  chosenUse?: "post" | "ad";
   adNote?: { text: string; growthHref: string; shortened?: string[] };
   adError?: string;
   onSaveForLater: () => void;
@@ -114,8 +133,58 @@ export function PostStepView(p: PostStepViewProps) {
   // A post that was approved as a picture post never goes out as words alone: a channel with no picture holds the whole step.
   const noPicture = p.wordsOnly ? [] : p.channels.filter((c) => mediaFor(c, p.versions, p.media).length === 0);
   const anyProblem = problems.some(Boolean) || noPicture.length > 0;
+  const first = p.chosenUse === "ad" || (p.chosenUse === "post" && p.create) ? p.chosenUse : undefined;
+  const notFor = p.storyOnly ? P.noStories : !p.create && p.createNotFor ? P.createFeedOnly(p.createNotFor) : undefined;
+  const createButton = p.create && (
+    <Button asChild variant={first === "post" ? "default" : "outline"} className="h-11">
+      {/* no prefetch: the address holds the caption, so each letter typed would be a new page to fetch */}
+      <Link prefetch={false} href={p.create.href}>{P.writeInCreate}</Link>
+    </Button>
+  );
+  const adButton = (
+    <Button type="button" variant={first === "ad" ? "default" : "outline"} className="h-11" disabled={p.adPending} onClick={p.onUseInAd}>
+      {P.useInAd}
+    </Button>
+  );
+  const adResult = (
+    <>
+      {p.adNote && (
+        <div role="status" className="space-y-2 text-sm">
+          <p>{p.adNote.text}</p>
+          {p.adNote.shortened?.map((line) => (
+            <p key={line} data-slot="studio-post-shortened">
+              {line}
+            </p>
+          ))}
+          <Button asChild size="sm" variant="outline" className="h-11">
+            <Link href={p.adNote.growthHref}>{P.openGrowth}</Link>
+          </Button>
+        </div>
+      )}
+      {p.adError && (
+        <p role="alert" className="text-sm text-destructive">
+          {p.adError}
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">{P.adBudget}</p>
+    </>
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto" data-slot="studio-post-step">
+      {first && (
+        <section className="space-y-2 rounded-lg border bg-muted/40 p-3" data-slot="studio-chosen-use">
+          <p className="text-sm font-medium">{P.chose[first]}</p>
+          {first === "post" ? createButton : adButton}
+          {first === "post" && p.create && <p className="text-xs text-muted-foreground">{createNote(p.create)}</p>}
+          {first === "ad" && adResult}
+        </section>
+      )}
+      {notFor && p.chosenUse === "post" && (
+        <section className="space-y-2 rounded-lg border bg-muted/40 p-3" data-slot="studio-chosen-use">
+          <p className="text-sm font-medium">{P.chose.post}</p>
+          <p className="text-sm text-muted-foreground">{notFor}</p>
+        </section>
+      )}
       {p.channels.map((c, i) => {
         const label = channelLabel(c);
         const text = p.captions[c] ?? "";
@@ -136,22 +205,26 @@ export function PostStepView(p: PostStepViewProps) {
                 ) : null;
               })}
             </div>
-            <Label htmlFor={id} className="text-sm">
-              {P.captionFor(label)}
-            </Label>
-            <Textarea
-              id={id}
-              value={text}
-              rows={4}
-              aria-invalid={problem === "too_long"}
-              aria-describedby={`${id}-count`}
-              onChange={(e) => p.onCaption(c, e.target.value)}
-            />
-            <p id={`${id}-count`} className={cn("text-xs", problem ? "text-destructive" : "text-muted-foreground")} aria-live="polite">
-              {max !== undefined ? P.captionCount(captionLength(text), max) : null}
-              {problem === "too_long" && max !== undefined && ` ${P.captionTooLong(label, max)}`}
-              {problem === "required" && ` ${P.captionRequired}`}
-            </p>
+            {!p.storyOnly && (
+              <>
+                <Label htmlFor={id} className="text-sm">
+                  {P.captionFor(label)}
+                </Label>
+                <Textarea
+                  id={id}
+                  value={text}
+                  rows={4}
+                  aria-invalid={problem === "too_long"}
+                  aria-describedby={`${id}-count`}
+                  onChange={(e) => p.onCaption(c, e.target.value)}
+                />
+                <p id={`${id}-count`} className={cn("text-xs", problem ? "text-destructive" : "text-muted-foreground")} aria-live="polite">
+                  {max !== undefined ? P.captionCount(captionLength(text), max) : null}
+                  {problem === "too_long" && max !== undefined && ` ${P.captionTooLong(label, max)}`}
+                  {problem === "required" && ` ${P.captionRequired}`}
+                </p>
+              </>
+            )}
           </fieldset>
         );
       })}
@@ -162,56 +235,60 @@ export function PostStepView(p: PostStepViewProps) {
         </p>
       )}
 
-      <p className="text-xs text-muted-foreground">{p.disclosure}</p>
-
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">{P.when}</legend>
-        <div role="radiogroup" aria-label={P.when} className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
-          {(["now", "later"] as const).map((w) => (
-            <button
-              key={w}
-              type="button"
-              role="radio"
-              aria-checked={p.when === w}
-              onClick={() => p.onWhen(w)}
-              className={cn(
-                "h-11 rounded-md px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                p.when === w ? "bg-background shadow-sm" : "text-muted-foreground",
-              )}
-            >
-              {w === "now" ? P.now : P.later}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-
-      {p.failure && (
-        <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-          {p.failure}{" "}
-          <Link href="/dashboard/calendar" className="font-medium underline underline-offset-2">
-            {P.seeCalendar}
-          </Link>
-        </p>
-      )}
-
-      {p.when === "now" ? (
+      {/* ★Owner 2026-12-28: a Story has no way to go out (the scheduler would send it as a feed post, in a shape Instagram refuses), so nothing here offers to. */}
+      {!p.storyOnly && (
         <>
-          {p.zoneNote}
-          <Button type="button" className="h-12" disabled={anyProblem || p.posting || Boolean(p.zoneNote)} aria-busy={p.posting} onClick={p.onPostNow}>
-            {p.posting ? P.posting : P.postIt}
-          </Button>
+          <p className="text-xs text-muted-foreground">{p.disclosure}</p>
+
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">{P.when}</legend>
+            <div role="radiogroup" aria-label={P.when} className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+              {(["now", "later"] as const).map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  role="radio"
+                  aria-checked={p.when === w}
+                  onClick={() => p.onWhen(w)}
+                  className={cn(
+                    "h-11 rounded-md px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    p.when === w ? "bg-background shadow-sm" : "text-muted-foreground",
+                  )}
+                >
+                  {w === "now" ? P.now : P.later}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          {p.failure && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              {p.failure}{" "}
+              <Link href="/dashboard/calendar" className="font-medium underline underline-offset-2">
+                {P.seeCalendar}
+              </Link>
+            </p>
+          )}
+
+          {p.when === "now" ? (
+            <>
+              {p.zoneNote}
+              <Button type="button" className="h-12" disabled={anyProblem || p.posting || Boolean(p.zoneNote)} aria-busy={p.posting} onClick={p.onPostNow}>
+                {p.posting ? P.posting : P.postIt}
+              </Button>
+            </>
+          ) : anyProblem ? (
+            <p className="text-sm text-muted-foreground">{P.captionRequired}</p>
+          ) : (
+            p.schedule
+          )}
         </>
-      ) : anyProblem ? (
-        <p className="text-sm text-muted-foreground">{P.captionRequired}</p>
-      ) : (
-        p.schedule
       )}
 
       <div className="space-y-2 border-t pt-3">
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" className="h-11" disabled={p.adPending} onClick={p.onUseInAd}>
-            {P.useInAd}
-          </Button>
+          {first !== "post" && createButton}
+          {first !== "ad" && adButton}
           <Button type="button" variant="ghost" className="h-11" onClick={p.onSaveForLater}>
             {P.saveForLater}
           </Button>
@@ -219,29 +296,15 @@ export function PostStepView(p: PostStepViewProps) {
             {P.back}
           </Button>
         </div>
-        {p.adNote && (
-          <div role="status" className="space-y-2 text-sm">
-            <p>{p.adNote.text}</p>
-            {p.adNote.shortened?.map((line) => (
-              <p key={line} data-slot="studio-post-shortened">
-                {line}
-              </p>
-            ))}
-            <Button asChild size="sm" variant="outline" className="h-11">
-              <Link href={p.adNote.growthHref}>{P.openGrowth}</Link>
-            </Button>
-          </div>
-        )}
-        {p.adError && (
-          <p role="alert" className="text-sm text-destructive">
-            {p.adError}
-          </p>
-        )}
-        <p className="text-xs text-muted-foreground">{P.adBudget}</p>
+        {first !== "post" && p.create && <p className="text-xs text-muted-foreground">{createNote(p.create)}</p>}
+        {notFor && p.chosenUse !== "post" && <p className="text-xs text-muted-foreground">{notFor}</p>}
+        {first !== "ad" && adResult}
       </div>
     </div>
   );
 }
+
+const createNote = (c: { size: string; textLeftOut?: true }): string => (c.textLeftOut ? `${P.createTakes(c.size)} ${P.createNoText}` : P.createTakes(c.size));
 
 const apiMessage = (e: unknown, fallback: string): string => (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.message ? e.message : fallback);
 
@@ -255,6 +318,7 @@ export function PostStep({
   versions,
   headlineFallback,
   words,
+  chosenUse,
   onBack,
   onClose,
 }: {
@@ -263,6 +327,8 @@ export function PostStep({
   headlineFallback: string;
   /** Words only: the one option card going out and the channels chosen for it. There are no sizes, so `versions` is empty. */
   words?: { previewId: string; channels: string[] };
+  /** Make's "Where will you use it?", when the merchant answered it with a post or an ad. */
+  chosenUse?: "post" | "ad";
   onBack: () => void;
   onClose: () => void;
 }) {
@@ -288,6 +354,22 @@ export function PostStep({
   // Channels that already took the post: a retry after a partial failure sends only the ones that did not, and a plan committed
   // again after an edit leaves them out (the scheduler sends a due item on its own, so a skipped item would still post twice).
   const postedRef = useRef<Set<string>>(new Set());
+
+  // ★From the press of Post it or Schedule it, Create is not offered these sizes: a channel that went out, and one that failed (the scheduler sends a due item on its own), would both post twice.
+  // A refusal takes back only what THIS press marked: a size an earlier press may have sent stays marked.
+  const [sent, setSent] = useState<ReadonlySet<string>>(() => new Set(mayBeSent));
+  const commitPlan: typeof scheduler.commitPlan = async (body, opts) => {
+    const marked = ids.filter((id) => !mayBeSent.has(id));
+    for (const id of marked) mayBeSent.add(id);
+    setSent(new Set(mayBeSent));
+    try {
+      return await scheduler.commitPlan(body, opts);
+    } catch (e) {
+      if (refused(e)) for (const id of marked) mayBeSent.delete(id);
+      setSent(new Set(mayBeSent));
+      throw e;
+    }
+  };
 
   const captions = useMemo(() => {
     const base = handoff.data?.caption.text || headlineFallback;
@@ -325,7 +407,7 @@ export function PostStep({
       if (!planId) {
         // The words changed since the last press: the plan that was committed for the old words must not go out later as a duplicate.
         if (planRef.current) await scheduler.cancelPlan(planRef.current.planId).catch(() => undefined);
-        const plan = await scheduler.commitPlan({
+        const plan = await commitPlan({
           title,
           source,
           channels: entries.filter((e) => !postedRef.current.has(e.channel)),
@@ -397,7 +479,7 @@ export function PostStep({
       setAdError(missing.length > 0 ? P.adNotFor(missing.map(channelLabel).join(", ")) : undefined);
       const names = r.adCreatives.length > 1 ? r.adCreatives.map((a) => adPlatformLabel(a.platform)).join(", ") : "";
       const shortened = shortenedLines(r.shortenedFor ?? []);
-      setAdNote({ text: r.adCreatives.length > 1 ? P.adAddedFor(names) : P.adAdded, growthHref: "/dashboard/growth/campaigns", ...(shortened.length > 0 ? { shortened } : {}) });
+      setAdNote({ text: r.adCreatives.length > 1 ? P.adAddedFor(names) : P.adAdded, growthHref: "/dashboard/growth/campaigns/creatives", ...(shortened.length > 0 ? { shortened } : {}) });
     },
     onError: (e) => setAdError(apiMessage(e, STUDIO_COPY.refusal.wentWrong)),
   });
@@ -410,6 +492,7 @@ export function PostStep({
       channels={entries}
       submitLabel={P.scheduleIt}
       hideListingOption
+      commit={commitPlan}
       onScheduled={(r) => {
         // only the channels the plan was committed for are recorded, never every channel the sheet offered
         void confirm(ids, "scheduled", [...new Set(r.resolvedTimes.map((t) => t.channel))]);
@@ -444,6 +527,10 @@ export function PostStep({
       onBack={onBack}
       onUseInAd={() => useInAd.mutate()}
       adPending={useInAd.isPending}
+      create={words ? undefined : (createDraftLink(versions, media, captions, P.createLabel, sent) ?? undefined)}
+      createNotFor={words || versions.length === 0 || versions.some((v) => v.format === "feed") ? undefined : versions[0]!.label}
+      storyOnly={!words && versions.length > 0 && versions.every((v) => v.format === "story")}
+      chosenUse={chosenUse}
       adNote={adNote}
       adError={adError}
       onSaveForLater={() => {

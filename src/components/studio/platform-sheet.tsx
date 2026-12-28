@@ -57,9 +57,9 @@ export function PlatformSheet({
     <Sheet open={open} onOpenChange={close}>
       <SheetContent side={mobile ? "bottom" : "right"} className={cn("gap-3 p-4", mobile ? "h-[92dvh]" : "sm:max-w-lg")}>
         <SheetHeader className="p-0 text-start">
-          <SheetTitle>{step === "sizes" ? Z.title : STUDIO_COPY.post.title}</SheetTitle>
+          <SheetTitle>{step === "sizes" ? Z.title : view.brief.format === "story" ? STUDIO_COPY.post.storyTitle : STUDIO_COPY.post.title}</SheetTitle>
           <SheetDescription className="flex items-center">
-            {step === "sizes" ? Z.description : STUDIO_COPY.post.description}
+            {step === "sizes" ? Z.description : view.brief.format === "story" ? STUDIO_COPY.post.storyDescription : STUDIO_COPY.post.description}
             {step === "sizes" && <WhyTheseSizes />}
           </SheetDescription>
         </SheetHeader>
@@ -165,7 +165,7 @@ function PlatformBody({
         return;
       }
       if (r.ready.length > 0) {
-        setPostVersions(r.ready.map((v) => ({ id: v.id, channel: v.channel, label: v.label, width: v.width, height: v.height })));
+        setPostVersions(r.ready);
         setStep("post");
       } else if (!r.extendStarted) {
         // Nothing can go on and nothing was started (a size is being made by someone else, or came back in a state that cannot be posted): say so.
@@ -195,6 +195,7 @@ function PlatformBody({
         creativeId={view.id}
         versions={postVersions}
         headlineFallback={headline}
+        chosenUse={view.brief.use === "post" || view.brief.use === "ad" ? view.brief.use : undefined}
         onBack={() => setStep("sizes")}
         onClose={onClose}
       />

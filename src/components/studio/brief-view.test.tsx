@@ -129,7 +129,16 @@ describe("the plan (S3): the rows", () => {
     expect(/aria-checked="true"[^>]*>Story</.test(html)).toBe(true);
   });
 
-  it("language and the number of previews sit under Options for a novice, on the main screen with Pro tools", () => {
+  it("the number of previews is on the main screen for everyone, with a hint for pictures only", () => {
+    for (const html of [render(), render({ proTools: true }), render({ kind: "words" })]) {
+      expect(html.split('-count-label"').length).toBeGreaterThan(1);
+      expect(html.indexOf("-count-label")).toBeLessThan(html.indexOf("<details"));
+    }
+    expect(render()).toContain("Not sure? Four is a good start.");
+    expect(render({ kind: "words" })).not.toContain("Four is a good start");
+  });
+
+  it("the language sits under Options for a novice, on the main screen with Pro tools", () => {
     const novice = render();
     const pro = render({ proTools: true });
     const optionsAt = (h: string) => h.indexOf("<details");
@@ -454,7 +463,7 @@ describe("MAKE3: start from scratch fields", () => {
     const html = render({ products: [], scratch: scratch({ use: "post" }) });
     expect(/aria-checked="true"[^>]*>A new post</.test(html)).toBe(true);
     expect(/aria-checked="false"[^>]*>An ad</.test(html)).toBe(true);
-    expect(html).toContain("kept for a new post");
+    expect(html).toContain("open a new post in Content");
   });
   it("a chosen reference shows its name with Change and Remove; no reference shows neither", () => {
     const html = render({ products: [], scratch: scratch({ reference: { name: "Rasam bowl.jpg" } }) });

@@ -6,7 +6,7 @@ import { CHANNEL_CATALOGUE, channelEntry, channelName } from "./channel-catalogu
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { BRAND_COLORS } from "@/components/brand/brand-colors";
 
-const REQUIRED = ["instagram", "facebook", "messenger", "threads", "whatsapp", "whatsapp_status", "google_search", "google_shopping", "youtube", "linkedin", "x", "tiktok", "beehiiv", "email", "google_business"];
+const REQUIRED = ["wordpress", "instagram", "facebook", "messenger", "threads", "whatsapp", "whatsapp_status", "google_search", "google_shopping", "youtube", "linkedin", "x", "tiktok", "beehiiv", "email", "google_business"];
 
 describe("channel catalogue", () => {
   it("lists every app once, in the agreed set", () => {

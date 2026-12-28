@@ -76,7 +76,18 @@ export interface ProductHit {
   title: string;
   image: string | null;
   price: string | null;
-  variants: Array<{ id: string; title: string; price: string | null; available: boolean }>;
+  variants: Array<{ id: string; title: string; price: string | null; available: boolean; heldBack?: true }>;
+}
+
+/** Why an option cannot be bought. `heldBack` has stock the store will not sell (unpublished), so "sold out" would be untrue. */
+export function unavailableWord(v: { heldBack?: true }): "not available" | "sold out" {
+  return v.heldBack ? "not available" : "sold out";
+}
+
+/** What stands for the price when no option of a product can be bought; null while one can. */
+export function productUnavailableLabel(p: ProductHit): "Not available" | "Sold out" | null {
+  if (p.variants.length === 0 || defaultVariant(p)) return null;
+  return p.variants.some((v) => v.heldBack) ? "Not available" : "Sold out";
 }
 
 export const CHECKOUT_MAX_LINES = 10;
@@ -107,7 +118,7 @@ export function addCheckoutLine(
 ): { ok: true; lines: CheckoutLine[] } | { ok: false; reason: string } {
   const v = p.variants.find((x) => x.id === variantId);
   if (!v) return { ok: false, reason: "Choose an option for this product." };
-  if (!v.available) return { ok: false, reason: `${p.title} (${v.title}) is sold out, so it can't go on a checkout link.` };
+  if (!v.available) return { ok: false, reason: `${p.title} (${v.title}) is ${unavailableWord(v)}, so it can't go on a checkout link.` };
   if (!Number.isInteger(quantity) || quantity < 1) return { ok: false, reason: "The quantity must be at least 1." };
   const at = lines.findIndex((l) => l.productId === p.productId && l.variantId === variantId);
   if (at >= 0) {

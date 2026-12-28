@@ -86,6 +86,31 @@ export function useCommerceProduct(productId: string, enabled: boolean) {
   });
 }
 
+// past this many pages (2,000 products) the list is not complete, and nothing is hidden on the strength of it
+const ACTIVE_PAGES = 20;
+
+/** The store ids of the products that are on sale (the catalogue lists active ones only), for a picker that must not offer a draft or archived one. */
+export function useActiveProductIds(enabled: boolean) {
+  const store = useActiveStore();
+  const { isAuthenticated, org } = useAuth();
+  return useQuery<{ ids: string[]; complete: boolean }>({
+    queryKey: [CATALOG_KEY, "active-ids", org?._id ?? null, store.merchantId ?? null],
+    queryFn: async () => {
+      const ids: string[] = [];
+      let pages = 1;
+      for (let page = 1; page <= pages && page <= ACTIVE_PAGES; page++) {
+        const p = await api.get<CatalogPage>(store.path(`/v1/commerce/catalog?page=${page}&limit=100`));
+        for (const i of p.items) if (i.sourceProductId) ids.push(i.sourceProductId);
+        pages = p.pages;
+      }
+      return { ids, complete: pages <= ACTIVE_PAGES };
+    },
+    enabled: enabled && isAuthenticated && !!org?._id,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
 /** Human-readable label for a machine-readable listing issue. */
 export const LISTING_ISSUE_LABEL: Record<string, string> = {
   short_title: "Title too short",

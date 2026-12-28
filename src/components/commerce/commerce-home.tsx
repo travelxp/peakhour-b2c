@@ -198,7 +198,7 @@ function HomeTiles() {
   const wa = useWaOverview();
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
-  // ★ORDER VALUE IS THE ORDERS PAGE'S OWN READ, so the two never differ. An api without it keeps the Sales tiles as they were.
+  // ★ORDER VALUE IS THE ORDERS PAGE'S OWN READ, so the two never differ. A read that fails is said as one, never as zero.
   // ★NO ORDERS READ UNTIL THE BUSINESS ZONE IS KNOWN, as on the Orders page: "today" comes from it
   const ow = clampOrdersWindow(w, bz.zone);
   const orders = useOrdersSummary(ow, "all", !!bz.zone);
@@ -294,7 +294,7 @@ function StoresCard() {
   const sync = useSyncStatus(false);
   const failed = sync.data?.failedAt && (!sync.data.syncedAt || new Date(sync.data.failedAt) > new Date(sync.data.syncedAt)) ? sync.data : null;
   // "Synced": a full check has run and the last one did not fail (the card says what failed otherwise)
-  const needs = catalog.data ? catalog.data.items.filter((i) => listingBand(i.health.qualityScore) === "needs_work").length : null;
+  const needs = catalog.data ? catalog.data.items.filter((i) => listingBand(i.health) === "needs_work").length : null;
   const capped = catalog.data ? catalog.data.total > catalog.data.items.length : false;
 
   return (
@@ -346,8 +346,6 @@ function StoresCard() {
       <div className="flex flex-col gap-1 border-t pt-3">
         <b className="text-sm">Sales by owner (paid orders)</b>
         <span className="text-micro text-muted-foreground">Each paid order counts once: Growth credited it, else a post did, else it belongs to the store itself.</span>
-        {/* The shared sold rule counts a WooCommerce `processing` order as paid; Orders counts its cash only once fulfilled. */}
-        {stores.data?.some((x) => x.platform === "woocommerce") && <span className="text-micro text-muted-foreground">A WooCommerce cash-on-delivery order counts here as soon as it is processing. Orders counts its cash as collected only once it is fulfilled, so the two can differ.</span>}
         <SalesByOwner />
         <span className="flex flex-wrap gap-3 text-sm">
           <Link href="/dashboard/growth/working" className="underline-offset-2 hover:underline">Growth results</Link>

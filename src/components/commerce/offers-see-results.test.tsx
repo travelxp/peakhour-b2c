@@ -8,7 +8,7 @@ import type { RunningOffer } from "@/lib/api/commerce-offers";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-commerce-offers", () => ({ useAddOfferCode: () => ({ mutate: vi.fn(), isPending: false }), useStopOffer: () => ({ mutate: vi.fn(), isPending: false }) }));
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${m / 100}` }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDate: () => "14 Dec" }) }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDate: () => "14 Dec", formatDateOrNull: () => "14 Dec" }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: null, path: (p: string) => p }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
