@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HeaderLabels } from "./header-nav";
@@ -11,7 +13,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => route.path }));
 import { HeaderNav } from "./header-nav";
 
 const labels = {
-  navLinks: {}, signIn: "Sign in", dashboard: "Dashboard", userMenu: "User menu", openMenu: "Open menu", backToWebsite: "Back to website",
+  navLinks: {}, signIn: "Sign in", signOut: "Sign out", dashboard: "Dashboard", userMenu: "User menu", openMenu: "Open menu", backToWebsite: "Back to website",
 } as unknown as HeaderLabels;
 
 const LOADING = { user: null, isAuthenticated: false, isLoading: true, isUnreachable: false, isSessionUnknown: true };
@@ -64,5 +66,24 @@ describe("the header does not swap while the session is being read", () => {
     route.path = "/auth";
     expect(right(LOADING, true)).toMatchObject({ account: true, back: false });
     expect(right(SIGNED_OUT, true)).toMatchObject({ account: false, back: true });
+  });
+
+  it("offers Sign out in the phone menu only once the person is known", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const menu = async (state: Record<string, unknown>) => {
+      auth.value = state;
+      const host = document.createElement("div");
+      const root = createRoot(host);
+      await act(async () => root.render(<HeaderNav cta={{ label: "Join", href: "/auth" }} labels={labels} sessionHint />));
+      await act(async () => host.querySelector<HTMLButtonElement>('[aria-controls="mobile-nav"]')!.click());
+      const text = host.querySelector("#mobile-nav")!.textContent!;
+      await act(async () => root.unmount());
+      return { dashboard: text.includes("Dashboard"), signOut: text.includes("Sign out"), signIn: text.includes("Sign in") };
+    };
+    expect(await menu(LOADING)).toEqual({ dashboard: true, signOut: false, signIn: false });
+    expect(await menu(UNREACHABLE)).toEqual({ dashboard: true, signOut: false, signIn: false });
+    expect(await menu(SIGNED_IN)).toEqual({ dashboard: true, signOut: true, signIn: false });
+    expect(await menu(SIGNED_OUT)).toEqual({ dashboard: false, signOut: false, signIn: true });
+    vi.unstubAllGlobals();
   });
 });

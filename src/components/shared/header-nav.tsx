@@ -246,12 +246,15 @@ export function HeaderNav({
                   >
                     {labels.dashboard}
                   </Link>
-                  <button
-                    onClick={() => { setMenuOpen(false); logout(); }}
-                    className="text-left text-sm text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    {labels.signOut}
-                  </button>
+                  {/* ★Only once /me has named the person: a sign-out sent while the session is being read, or with the api away, may not hold. */}
+                  {signedIn && (
+                    <button
+                      onClick={() => { setMenuOpen(false); logout(); }}
+                      className="text-left text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      {labels.signOut}
+                    </button>
+                  )}
                 </>
               ) : (
                 <>
