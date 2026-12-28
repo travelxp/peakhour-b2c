@@ -60,12 +60,16 @@ export interface CartButtonStatus {
   enabled: boolean | null;
   /** null = the WhatsApp connection could not be read: "Couldn't check WhatsApp" with Try again, never "not ready". */
   whatsappReady: boolean | null;
-  /** "quiet_number": the number is set to inbox-only, so the api hides the button on the store. Absent = null. */
+  /** "quiet_number": WhatsApp is set to "Order messages only", so the api hides the button on the store. Absent = null. */
   hiddenReason?: "quiet_number" | "assistant_paused" | null;
   /** api#2747: the api's own sentence for why the button is not offered (no trailing full stop), e.g. a number shared with another business. Absent on today's api. The Console words quiet_number and assistant_paused itself. */
   notReadyReason?: string | null;
   /** The storefront embed called the proxy in the last 7 days; null = unknown. */
   embedSeen: boolean | null;
+  /** The assistant's theme block is on and carries the button, so switching on needs no theme step. null or absent = not known. */
+  viaAssistant?: boolean | null;
+  /** Shopify holds the switch, so the assistant's block loads the button. Asked only when the switch is on and `viaAssistant`; null or absent = not asked or not known. */
+  onStore?: boolean | null;
   counts: { saved: number; ordered: number; newContacts: number; windowDays: number; alreadyOptedIn?: number } | null;
 }
 
@@ -424,7 +428,7 @@ export function setupRowWords(steps: SetupStep[]): string {
 }
 
 /** The button row in Reminder settings. */
-export const QUIET_NUMBER_LINE = "Your WhatsApp number is set to inbox-only, so the button is hidden.";
+export const QUIET_NUMBER_LINE = "WhatsApp is set to Order messages only, so shoppers would not get their cart back.";
 
 /** The line for a button the api hides on the store; "" otherwise (absent is null). */
 export const ASSISTANT_PAUSED_LINE = "Your assistant is paused, so the button is hidden.";
@@ -442,6 +446,31 @@ export function buttonNotReadyWords(b: Partial<CartButtonStatus>): string {
   const why = typeof b.notReadyReason === "string" ? b.notReadyReason.trim().replace(/[.\s]+$/, "") : "";
   return why ? `${why}. The button is hidden.` : "WhatsApp is not connected, so the button is hidden. Connect or reconnect WhatsApp.";
 }
+
+/** ★ Why the button cannot work, for the card (owner 2026-12-28: a blocked state says why and offers one button that fixes it). null = not blocked, or WhatsApp could not be read (that has its own Try again). */
+export type CartButtonBlock = { kind: "quiet_number" | "assistant_paused" | "not_connected" } | { kind: "shared"; sentence: string };
+export function cartButtonBlock(b: Partial<CartButtonStatus>): CartButtonBlock | null {
+  if (b.hiddenReason === "quiet_number" || b.hiddenReason === "assistant_paused") return { kind: b.hiddenReason };
+  if (b.whatsappReady !== false) return null;
+  const why = typeof b.notReadyReason === "string" ? b.notReadyReason.trim().replace(/[.\s]+$/, "") : "";
+  return why ? { kind: "shared", sentence: `${why}.` } : { kind: "not_connected" };
+}
+
+/**
+ * ★ Is there a theme step left? (owner 2026-12-28: the Console asked for one where the assistant's block already carries the button.)
+ * "none" only on a KNOWN fact: a shopper's page has asked for the button (`embedSeen`; the api then reads no theme), or the assistant carries it and, once on, Shopify holds it. Unread or unknown is never "none".
+ */
+export type CartThemeStep = "none" | "add" | "unconfirmed" | "unknown";
+export function cartThemeStep(b: Partial<CartButtonStatus>): CartThemeStep {
+  if (b.embedSeen === true) return "none";
+  if (b.viaAssistant === false) return "add";
+  if (b.viaAssistant !== true) return "unknown";
+  return b.enabled === true && b.onStore !== true ? "unconfirmed" : "none";
+}
+
+/** The same words as the Shopify app's card. */
+export const NOT_ON_STORE_LINE = "We can't confirm your store has it yet. Turn it off and on again, or open your theme and press Save.";
+export const THEME_UNKNOWN_LINE = "We couldn't check your theme. If the button isn't on your cart, turn it on in your theme and press Save.";
 
 /** ★ three states: a failed read is "unread", never "not_ready". */
 export const buttonWhatsappState = (b: Pick<CartButtonStatus, "whatsappReady">): "ready" | "not_ready" | "unread" => (b.whatsappReady === null ? "unread" : b.whatsappReady ? "ready" : "not_ready");

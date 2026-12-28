@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach, beforeEach } from "vitest";
-import { b2cAccessCookieName, b2cRefreshCookieName } from "./auth-cookies";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import { b2cAccessCookieName, b2cRefreshCookieName, hasSessionCookie } from "./auth-cookies";
 
 /**
  * Must stay byte-identical to peakhour-api's resolution (auth/site.ts): not preview -> bare names (production),
@@ -42,5 +42,19 @@ describe("b2c auth cookie names", () => {
     process.env.VERCEL_ENV = "preview";
     expect(b2cAccessCookieName("feature-3.peakhour.ai")).toBe("feature-3_access_token");
     expect(b2cRefreshCookieName("Feature-3.peakhour.ai:443")).toBe("feature-3_refresh_token");
+  });
+});
+
+describe("hasSessionCookie", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const has = (host: string, jar: Record<string, string>) => hasSessionCookie(host, (n) => jar[n]);
+
+  it("is true for either cookie of THIS site only, and for a host with a port", () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    expect(has("dev.peakhour.ai", { dev_access_token: "x" })).toBe(true);
+    expect(has("feature-3.peakhour.ai:443", { "feature-3_refresh_token": "x" })).toBe(true);
+    expect(has("dev.peakhour.ai", { access_token: "x", "feature-3_refresh_token": "x" })).toBe(false);
+    expect(has("dev.peakhour.ai", { dev_access_token: "" })).toBe(false);
+    expect(has("dev.peakhour.ai", {})).toBe(false);
   });
 });

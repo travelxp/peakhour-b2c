@@ -6,7 +6,10 @@ import type { CartStatusExtras } from "@/lib/carts-ac";
 // Pure views: the hook module is replaced so nothing here reaches the api. ★ Every field has three outcomes (absent / null / value); these tests pin each.
 const mutate = vi.fn();
 const dry = vi.hoisted(() => ({ value: { isPending: true } as Record<string, unknown> }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }] }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }] }), useOptionalAuth: () => undefined }));
+// the card's blocked state (carts-button-block.test.tsx drives it for real)
+vi.mock("@/hooks/use-inbox-desk", () => ({ useSetAiPause: () => ({}), useSetWhatsappOrderOnly: () => ({}) }));
+vi.mock("@/hooks/use-wa-channel", () => ({ useWaConnection: () => ({ isPending: false, isError: false, data: { connected: false } }) }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useSaveWaSettings: () => ({ mutate, isPending: false, isError: false, error: null }),
   useSendCartTest: () => ({ mutate: vi.fn(), isPending: false, isError: false, isSuccess: false, error: null }),
@@ -124,7 +127,7 @@ describe("ButtonView", () => {
     expect(out).not.toContain("cb-enabled");
   });
   it("draws the preview from the store's name and sample items, tiles from the counts, and the theme editor link", () => {
-    const out = btn({ enabled: true, whatsappReady: true, embedSeen: true, counts: { saved: 64, ordered: 23, newContacts: 58, windowDays: 28, alreadyOptedIn: 6 } });
+    const out = btn({ enabled: true, whatsappReady: true, embedSeen: false, viaAssistant: false, counts: { saved: 64, ordered: 23, newContacts: 58, windowDays: 28, alreadyOptedIn: 6 } });
     expect(out).toContain("Hi Table Story, please send my cart here.");
     expect(out).toContain("(cart TS-8K2Q)");
     expect(out).toContain("last 28 days");
@@ -201,14 +204,14 @@ describe("cart button: WhatsApp unread and a quiet number", () => {
     const out = b({ whatsappReady: null });
     expect(out).toContain("Couldn&#x27;t check WhatsApp");
     expect(out).toContain("data-button-wa-unread");
-    expect(out).not.toContain("data-button-not-ready");
+    expect(out).not.toContain("data-button-blocked");
   });
   it("whatsappReady false still says WhatsApp is not connected", () => {
-    expect(b({ whatsappReady: false })).toContain("data-button-not-ready");
+    expect(b({ whatsappReady: false })).toContain('data-button-blocked="not_connected"');
   });
-  it("a quiet number shows the inbox-only line", () => {
-    expect(b({ hiddenReason: "quiet_number" })).toContain("Your WhatsApp number is set to inbox-only, so the button is hidden.");
-    expect(b({ hiddenReason: null })).not.toContain("inbox-only");
-    expect(b({})).not.toContain("inbox-only");
+  it("a quiet number names Order messages only", () => {
+    expect(b({ hiddenReason: "quiet_number" })).toContain("WhatsApp is set to Order messages only, so shoppers would not get their cart back.");
+    expect(b({ hiddenReason: null })).not.toContain("Order messages only");
+    expect(b({})).not.toContain("Order messages only");
   });
 });

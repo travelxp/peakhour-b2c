@@ -47,6 +47,7 @@ vi.mock("@/hooks/use-studio-flow", () => ({
 vi.mock("@/hooks/use-studio-library", () => ({ useLibrary: () => ({ isPending: false, isError: false, data: { items: [] } }) }));
 vi.mock("@/hooks/use-idea-not-now", () => ({ useIdeaNotNow: () => ({ hidden: new Set<string>(), announcement: "", onNotNow: vi.fn() }) }));
 vi.mock("@/hooks/use-studio", () => ({
+  useStudioPrefs: () => ({ proTools: false, loading: false }),
   usePostIdeas: () => ({ data: { ideas: ideaList, coolingDays: 7 }, isPending: false, isError: false, isFetching: false, refetch: vi.fn() }),
   usePlanIdeas: () => ({ data: { ideas: planList }, isPending: false, isError: false, isFetching: false, refetch: vi.fn() }),
 }));

@@ -340,6 +340,26 @@ describe("Website review", () => {
   });
 });
 
+// Owner, 2026-12-28: onboarding had "Not now" and "Skip for now" side by side; it keeps one way to skip. The Drive tab's own words stay as they are.
+describe("Website review, as the onboarding step shows it", () => {
+  const setup = (state: Parameters<typeof PrefillReview>[0]["state"]) =>
+    renderToStaticMarkup(<PrefillReview setup state={state} confirmLabel="Save and continue" onToggleColor={noop} onToggleLogo={noop} onConfirm={noop} onDismiss={noop} onRetry={noop} />);
+  const buttons = (out: string) => [...out.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]*>/g, "").trim());
+  const ready = (data: typeof PREFILL, colors: string[]) => ({ status: "ready" as const, data, selection: { colors, logos: [] }, applying: false });
+
+  it("offers one way to skip and one way on", () => {
+    expect(buttons(setup(ready(PREFILL, ["#1f4d3f"])))).toEqual(["Skip for now", "Save and continue"]);
+  });
+
+  it("with nothing found, the one button goes on without a kit", () => {
+    expect(buttons(setup(ready({ ...PREFILL, colors: [], logos: [], fontFamilies: [] }, [])))).toEqual(["Continue without a kit"]);
+  });
+
+  it("a failed read offers only to try again here: the page's own Skip for now is under it", () => {
+    expect(buttons(setup({ status: "error", message: "We could not read your website." }))).toEqual(["Try again"]);
+  });
+});
+
 // ── choosing a Drive file for the kit ────────────────────────────────────────
 
 const file = (over: Partial<KitFileCandidate> = {}): KitFileCandidate => ({ id: "m1", name: "Logo.png", kind: "image", visibility: "published", shared: true, mimeType: "image/png", publicUrl: "https://media.example/m1.png", sizeBytes: 2048, ...over });

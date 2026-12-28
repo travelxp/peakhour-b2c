@@ -992,10 +992,9 @@
 .cx .kit-auth-col{display:flex;flex-direction:column;min-height:0}
 /* the five products, on the homepage's dark band: beside the form from lg, under it below */
 .cx .kit-auth-side{display:flex;flex-direction:column;justify-content:center;background:var(--ink);color:var(--day);padding:44px 20px}
-.cx .kit-auth-side .kick{color:var(--peak)}
 @media(min-width:1024px){.cx .kit-auth-side{order:-1;padding:52px clamp(32px,5vw,72px)}}
 .cx .kit-auth-side-in{width:100%;max-width:590px;margin:0 auto}
-.cx .kit-auth-hl{font:600 clamp(36px,3.9vw,56px)/1.02 var(--hf);letter-spacing:-.045em;margin-top:16px}
+.cx .kit-auth-hl{font:600 clamp(36px,3.9vw,56px)/1.02 var(--hf);letter-spacing:-.045em}
 .cx .kit-auth-hl em{font-style:normal;color:var(--peak);display:block}
 .cx .kit-auth-col{background:radial-gradient(60% 50% at 70% 10%,#FFF1CC,transparent 70%)}
 .cx .kit-auth-five{display:flex;justify-content:space-between;width:100%;max-width:500px;margin:0 auto;padding:24px 20px 0;font:600 clamp(12px,3.4vw,14px) var(--hf);letter-spacing:-.02em}
@@ -1003,11 +1002,10 @@
 .cx .kit-auth-five img{height:42px;width:auto}
 @media(min-width:1024px){.cx .kit-auth-five{display:none}}
 .cx .kit-mark{background:linear-gradient(transparent 62%,var(--peak) 62%)}
-.cx .kit-auth-list{list-style:none;margin:30px 0 0;padding:0}
-.cx .kit-auth-row{display:grid;grid-template-columns:58px minmax(0,1fr);gap:20px;align-items:center;padding:14px 0;border-top:1px solid var(--line2)}
-.cx .kit-auth-row img{height:54px;width:auto;margin:0 auto}
-.cx .kit-auth-row p{font-size:15.5px;line-height:1.4;color:var(--dim)}
-.cx .kit-auth-row .kit-auth-nm{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font:600 25px/1.1 var(--hf);letter-spacing:-.035em;color:var(--day);margin-bottom:6px}
+.cx .kit-auth-list{list-style:none;margin:clamp(28px,3.4vw,48px) 0 0;padding:0;display:grid;gap:22px}
+.cx .kit-auth-row{display:grid;grid-template-columns:58px minmax(0,1fr);gap:20px;align-items:center}
+.cx .kit-auth-row img{height:60px;width:auto;margin:0 auto}
+.cx .kit-auth-row .kit-auth-nm{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font:600 28px/1.1 var(--hf);letter-spacing:-.035em;color:var(--day)}
 .cx .kit-auth-row .chip{letter-spacing:0}
 .cx .kit-auth-main{flex:1;display:flex;align-items:flex-start;justify-content:center;padding:24px 20px 32px}
 @media(min-width:640px){.cx .kit-auth-main{align-items:center;padding:48px 32px}}
@@ -1083,26 +1081,21 @@
 .flow-cx .flow-bar{background:#FBFAF7}
 
 /* ★A laptop shows 585 to 760px of page, so sign-in tightens by HEIGHT to fit without scrolling (owner, 2026-12-28): type and
-   gaps only, except that the shortest screens drop the two small labels. Beside-the-form layout only (lg); a phone scrolls by design. */
+   gaps only, except that the shortest screens drop the small label over the form. Beside-the-form layout only (lg); a phone scrolls by design. */
 @media(min-width:1024px) and (max-height:930px){
 .cx .kit-auth-side{padding-block:24px}
-.cx .kit-auth-hl{font-size:clamp(32px,3.2vw,44px);margin-top:10px}
-.cx .kit-auth-list{margin-top:18px}
-.cx .kit-auth-row{padding:9px 0}
-.cx .kit-auth-row img{height:46px}
-.cx .kit-auth-row .kit-auth-nm{font-size:22px;margin-bottom:3px}
-.cx .kit-auth-row p{font-size:15px;line-height:1.35}
+.cx .kit-auth-hl{font-size:clamp(32px,3.2vw,48px)}
+.cx .kit-auth-list{margin-top:32px;gap:18px}
+.cx .kit-auth-row img{height:54px}
+.cx .kit-auth-row .kit-auth-nm{font-size:26px}
 .cx .kit-auth-main{padding-block:20px}
 }
 @media(min-width:1024px) and (max-height:780px){
 .cx .kit-auth-side{padding-block:16px}
-.cx .kit-auth-hl{font-size:32px}
-.cx .kit-auth-hl em{display:inline}
-.cx .kit-auth-list{margin-top:12px}
-.cx .kit-auth-row{padding:7px 0}
-.cx .kit-auth-row img{height:42px}
-.cx .kit-auth-row .kit-auth-nm{font-size:20px}
-.cx .kit-auth-row p{font-size:14.5px;line-height:1.3}
+.cx .kit-auth-hl{font-size:40px}
+.cx .kit-auth-list{margin-top:26px;gap:14px}
+.cx .kit-auth-row img{height:50px}
+.cx .kit-auth-row .kit-auth-nm{font-size:24px}
 .cx .kit-auth-main{padding-block:14px}
 .cx .kit-auth-grid .kit-auth-card{padding-block:22px}
 .cx .kit-auth-grid .kit-auth-card h1{font-size:30px}
@@ -1113,12 +1106,11 @@
 }
 @media(min-width:1024px) and (max-height:690px){
 .cx .kit-auth-side{padding-block:10px}
-.cx .kit-auth-side .kick,.cx .kit-auth-grid .kit-auth-card>.kick{display:none}
-.cx .kit-auth-hl{font-size:28px;margin-top:0}
-.cx .kit-auth-list{margin-top:8px}
-.cx .kit-auth-row{padding:5px 0}
-.cx .kit-auth-row .kit-auth-nm{font-size:18px;margin-bottom:1px}
-.cx .kit-auth-row p{font-size:14px}
+.cx .kit-auth-grid .kit-auth-card>.kick{display:none}
+.cx .kit-auth-hl{font-size:36px}
+.cx .kit-auth-list{margin-top:20px;gap:10px}
+.cx .kit-auth-row img{height:46px}
+.cx .kit-auth-row .kit-auth-nm{font-size:22px}
 .cx .kit-auth-main{padding-block:8px}
 .cx .kit-auth-grid .kit-auth-card{padding-block:16px}
 .cx .kit-auth-grid .kit-auth-card h1{font-size:25px}

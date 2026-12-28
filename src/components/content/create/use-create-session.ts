@@ -343,7 +343,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     queryFn: () => within(contentCreate.wordpressOptions(), SITE_READ_LIMIT_MS),
   });
   // ★A business with two WordPress sites: the article goes to the one picked for it (the site its category or author was chosen on). With none picked, or that one gone, it is held.
-  const twoSites = wpMain.error instanceof ApiError && wpMain.error.code === "AMBIGUOUS_CONNECTION";
+  // A lost main blog (L-6) is the same case: no site is named for it, so the one picked for the article answers.
+  const twoSites = wpMain.error instanceof ApiError && (wpMain.error.code === "AMBIGUOUS_CONNECTION" || wpMain.error.code === "MAIN_BLOG_DISCONNECTED");
   const picked = wpArticle?.blog?.publish?.connectionId;
   const wpPicked = useQuery({
     queryKey: ["wp-publish-options", bizKey, picked],
@@ -619,6 +620,8 @@ export function useCreateSession({ seedText, seedPhoto, batchParam, onBatch, cha
     if (v.platform !== "wordpress" || !v.blog || !blogConnected.includes("wordpress")) return null;
     const code = wp.error instanceof ApiError ? wp.error.code : null;
     if (code === "AMBIGUOUS_CONNECTION") return TWO_SITES;
+    // the api's own words: the site was not asked, so "could not be read" would be untrue
+    if (code === "MAIN_BLOG_DISCONNECTED") return wp.error!.message;
     // ★held only while there is nothing on screen: a read in the background takes no button away, and a press made during it waits for it (`freshSite`)
     if (wp.isFetching && !wp.data) return SITE_READING;
     const o = wp.data;

@@ -486,7 +486,7 @@ export function AuthFlow({
           </div>
         ) : null}
 
-        {/* A phone shows the five faces above the form; the full panel, with their names and lines, follows it. */}
+        {/* A phone shows the five faces above the form; the panel, with each one's status, follows it. */}
         <div aria-hidden className="kit-auth-five">
           {PILLARS.map((p) => (
             <span key={p.key}>
@@ -703,7 +703,6 @@ export function AuthFlow({
          --------------------------------------------------------------- */}
       <section aria-label="What Peakhour does" className="kit-auth-side">
         <div className="kit-auth-side-in">
-          <p className="kick">Your team</p>
           {/* Deliberately not a heading: the state heading in the form column
               is the page's one h1 at every breakpoint. */}
           <p className="kit-auth-hl">
@@ -720,21 +719,20 @@ export function AuthFlow({
   );
 }
 
-const PANEL_CHIP = { live: ["chip ok", "Live"], beta: ["chip wait", "Beta"], soon: ["chip", "Coming soon"] } as const;
+/** Only a product that is not live carries a chip: five chips in a row was part of the crowding (owner, 2026-12-28). */
+const PANEL_CHIP = { live: null, beta: ["chip wait", "Beta"], soon: ["chip", "Coming soon"] } as const;
 
-/** One product: the homepage's artwork and name, its status, and what it does. */
+/** One product: the homepage's artwork and name, and its status when it is not live. */
 function PanelRow({ item }: { item: PanelItem }) {
   const pillar = PILLARS.find((p) => p.key === item.pillar)!;
-  const [chip, status] = PANEL_CHIP[item.status];
+  const chip = PANEL_CHIP[item.status];
   return (
     <li className="kit-auth-row">
       <Cimg src={pillar.img} w={52} h={63} />
-      <div>
-        <p className="kit-auth-nm">
-          {pillar.name} <span className={chip}>{status}</span>
-        </p>
-        <p>{item.line}</p>
-      </div>
+      <p className="kit-auth-nm">
+        {pillar.name}
+        {chip ? <> <span className={chip[0]}>{chip[1]}</span></> : null}
+      </p>
     </li>
   );
 }
