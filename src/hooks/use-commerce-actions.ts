@@ -110,11 +110,9 @@ export function useExecuteAction() {
 export function useRevertAction() {
   const store = useActiveStore();
   const invalidate = useInvalidateActions();
-  type Reverted = { status: string; note?: string; discountKeptLive?: boolean };
-  return useMutation<Reverted, ApiError, string>({
-    mutationFn: (id) => api.post<Reverted>(store.path(`/v1/commerce/actions/${id}/revert`), {}),
-    // ★A NOTE WITHOUT `discountKeptLive` IS THE MERCHANT'S OWN PRICE BEING KEPT: nothing went back, so the api's sentence is shown as it is.
-    onSuccess: (res) => showToast(res.note && !res.discountKeptLive ? { kind: "warning", title: res.note } : REVERT_SUCCESS_TOAST),
+  return useMutation<{ status: string }, ApiError, string>({
+    mutationFn: (id) => api.post<{ status: string }>(store.path(`/v1/commerce/actions/${id}/revert`), {}),
+    onSuccess: () => showToast(REVERT_SUCCESS_TOAST),
     // ★UNDO_SETTLING is a wait, shown as one (review round 1).
     onError: (e) => showToast(revertErrorToast(e)),
     onSettled: () => invalidate(),

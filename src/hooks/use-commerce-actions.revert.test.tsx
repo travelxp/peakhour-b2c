@@ -31,13 +31,14 @@ async function undo() {
 beforeEach(() => vi.clearAllMocks());
 
 describe("what Undo says", () => {
-  it("shows the api's own sentence when the merchant's price was kept, not that the store is back as it was", async () => {
-    h.post.mockResolvedValue({ status: "reverted", note: "This price was changed in your store after the markdown, so we left it as it is." });
+  it("shows the api's own sentence when the merchant's price was kept, as a notice and never as an undo", async () => {
+    const message = "This price was changed in your store after the markdown, so we left it as it is.";
+    h.post.mockRejectedValue(Object.assign(new Error(message), { code: "PRICES_KEPT" }));
     await undo();
-    expect(h.showToast).toHaveBeenCalledExactlyOnceWith({ kind: "warning", title: "This price was changed in your store after the markdown, so we left it as it is." });
+    expect(h.showToast).toHaveBeenCalledExactlyOnceWith({ kind: "warning", title: message });
   });
 
-  it("is the usual confirmation otherwise, a discount kept live included", async () => {
+  it("is the usual confirmation on success, a discount kept live included", async () => {
     h.post.mockResolvedValue({ status: "reverted", discountKeptLive: true, note: "still live" });
     await undo();
     expect(h.showToast).toHaveBeenCalledExactlyOnceWith(REVERT_SUCCESS_TOAST);
