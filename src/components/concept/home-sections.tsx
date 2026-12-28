@@ -150,7 +150,7 @@ export function TeamSection({ modules }: { modules: HomeModule[] }) {
             ].map(([img, name, sub, cls, chip]) => (
               <div className="cr" key={name}>
                 <div className="pimg">
-                  <Cimg src={img} w={44} h={44} />
+                  <Cimg src={img} w={56} h={56} />
                 </div>
                 <div>
                   <b>{name}</b>
@@ -187,7 +187,7 @@ export function TeamSection({ modules }: { modules: HomeModule[] }) {
                 <span className="t">Fri</span>
               </div>
               <div className="pimg">
-                <Cimg src="shirt.jpg" w={220} h={176} />
+                <Cimg src="shirt.jpg" w={240} h={192} />
               </div>
               <div className="cp">One shirt, three ways. Swipe for the third. ✨</div>
             </div>
@@ -197,7 +197,7 @@ export function TeamSection({ modules }: { modules: HomeModule[] }) {
                 <span className="t">Sat</span>
               </div>
               <div className="pimg">
-                <Cimg src="earrings.jpg" w={220} h={220} />
+                <Cimg src="earrings.jpg" w={240} h={240} />
               </div>
               <div className="cp">The December edit is here.</div>
             </div>
@@ -415,7 +415,7 @@ export function ShopifyTeaser({ shopifyHref }: { shopifyHref: string }) {
           </div>
           <div className="bd2">
             <div className="pimg">
-              <Cimg src="shirt.jpg" alt="Ivory satin shirt" w={300} h={375} />
+              <Cimg src="shirt.jpg" alt="Ivory satin shirt" w={530} h={662} />
             </div>
             <div>
               <b className="pn">Ivory satin shirt</b>
@@ -434,7 +434,7 @@ export function ShopifyTeaser({ shopifyHref }: { shopifyHref: string }) {
                 ].map(([img, label], i) => (
                   <div key={i}>
                     <div className="pimg">
-                      <Cimg src={img} w={80} h={80} />
+                      <Cimg src={img} w={130} h={130} />
                     </div>
                     <small>{label}</small>
                   </div>

@@ -1,12 +1,14 @@
 @font-face{font-family:"Instrument Sans";src:url(/concept/fonts/instrument.woff2) format("woff2");font-weight:400 700;font-display:swap}
 @font-face{font-family:"Geist Mono";src:url(/concept/fonts/geist-mono.woff2) format("woff2");font-weight:400 700;font-display:swap}
+/* ★Instrument Sans has no rupee sign. Geist Mono, already loaded, has one in every weight, so prices look the same on every device. */
+@font-face{font-family:"Rupee";src:url(/concept/fonts/geist-mono.woff2) format("woff2");font-weight:400 700;font-display:swap;unicode-range:U+20B9}
 /* Stand-ins with our fonts' measured width and height, shown until the files arrive: the swap then moves nothing. */
 @font-face{font-family:"Instrument Fallback";src:local("Arial");font-weight:400 500;size-adjust:102.24%;ascent-override:94.87%;descent-override:24.45%;line-gap-override:0%}
 @font-face{font-family:"Instrument Fallback";src:local("Arial Bold"),local("Arial-BoldMT");font-weight:600 700;size-adjust:97.06%;ascent-override:99.94%;descent-override:25.76%;line-gap-override:0%}
 @font-face{font-family:"Geist Mono Fallback";src:local("Courier New");size-adjust:99.98%;ascent-override:101.02%;descent-override:30%;line-gap-override:0%}
 .cx{--ink:#16140F;--day:#F6F5F1;--peak:#FFC21A;--stone:#E3E0D8;--night:#24221D;--ash:#5E5A52;--deep:#8A5200;--paper:#FBFAF7;
  --c-commerce:#F0533A;--c-content:#7A5CF0;--c-growth:#22A06B;--c-support:#3B7BF0;--c-presence:#E33C7E;
- --hf:"Instrument Sans","Instrument Fallback",system-ui,sans-serif;--bf:"Instrument Sans","Instrument Fallback",system-ui,sans-serif;--mf:"Geist Mono","Geist Mono Fallback",ui-monospace,monospace;
+ --hf:"Instrument Sans","Rupee","Instrument Fallback",system-ui,sans-serif;--bf:"Instrument Sans","Rupee","Instrument Fallback",system-ui,sans-serif;--mf:"Geist Mono","Geist Mono Fallback",ui-monospace,monospace;
  --r:20px;--wrap:1200px;--dim:#BEB9AD;--wa-green:#25D366;--night2:#2A2721;--glow:#FFF8E4;--line:#2c2923;--line2:#33302A}
 .cx, .cx *{box-sizing:border-box;min-width:0}
 .cx{margin:0;background:var(--day);color:var(--ink);font:400 17px/1.55 var(--bf);overflow-x:clip;-webkit-font-smoothing:antialiased}
@@ -1076,7 +1078,7 @@
  --brand:#FFC21A;--brand-strong:#8A5200;--brand-soft:#FFF8E4;--brand-ink:#8A5200;--brand-contrast:#16140F;--brand-gradient:linear-gradient(#FFC21A,#FFC21A);--brand-label:#5E5A52;
  --daylight-amber:#FFC21A;--daylight-ok:#0F6A42;--daylight-ok-soft:#E3F5EC;--daylight-ok-ink:#0B5636;--daylight-warn-soft:#FFF1CC;--daylight-warn-ink:#7A4800;--daylight-bad:#C4442B;--daylight-bad-soft:#FDE6E1;--daylight-bad-ink:#8F2A16;
  --daylight-shadow:0 24px 60px rgba(22,20,15,.10);
- font-family:"Instrument Sans","Instrument Fallback",system-ui,sans-serif}
+ font-family:"Instrument Sans","Rupee","Instrument Fallback",system-ui,sans-serif}
 .theme-daylight.flow-cx{background:radial-gradient(60% 50% at 70% 10%,#FFF1CC,transparent 70%),#F6F5F1}
 .flow-cx .flow-bar{background:#FBFAF7}
 
@@ -1150,6 +1152,8 @@
 /* the three posts sit in a grid here: fanned out, they hid each other's words and the button covered two captions */
 .cx .mem .fan{height:auto;max-width:none;display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .cx .mem .fan .ui{position:static;width:auto;margin:0;transform:none}
+/* a tap keeps :hover on a phone, which would tilt them out of the grid */
+.cx .mem .md:hover .fan .ui{transform:none}
 .cx .mem .fan .a,.cx .mem .fan .go{grid-column:1/-1}
 .cx .mem .fan .pimg{aspect-ratio:1}
 .cx .mem .fan .go{position:static;transform:none}

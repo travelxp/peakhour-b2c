@@ -16,7 +16,9 @@ export const IMG_SIZE: Record<string, readonly [number, number]> = {
   "e-support.webp": [172, 170],
 };
 
-/** Product photos also come in small copies (`<name>-160.webp`, `<name>-480.webp`): a 44px thumbnail must not decode a 1000px photo mid-scroll. */
+/** Product photos also come in small copies (`<name>-160.webp`, `<name>-480.webp`): a 44px thumbnail must not decode a 1000px photo mid-scroll.
+ * ★For a photo, `w` is the WIDEST it is drawn at any screen size, not the desktop width: the browser picks the copy from it, and too
+ * small a number looks soft. CSS sizes the box (`.pimg img` fills it), so a larger `w` moves nothing. */
 export const PHOTO_WIDTH: Record<string, number> = { shirt: 1000, bag: 900, earrings: 900, pants: 900 };
 
 function photoSources(src: string, w?: number) {
