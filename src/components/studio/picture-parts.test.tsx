@@ -4,7 +4,7 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PreviewImage } from "./preview-card";
-import { PictureParts } from "./picture-parts";
+import { PictureParts, revealPart } from "./picture-parts";
 import type { PicturePart, PreviewView, TweakOp } from "@/lib/api/creative-studio";
 import { partKeys, shownPart, wordsOverProduct, type PartKey } from "@/lib/studio-parts";
 
@@ -150,5 +150,23 @@ describe("clicking a part of the picture", () => {
     expect(host.textContent).toContain("Any change takes the heart off");
     show(preview({ lapsedBecause: "colour" }));
     expect(host.textContent).toContain("the heart is off");
+  });
+});
+
+describe("bringing the picked part's controls into view", () => {
+  it("★opens a closed panel and scrolls to the part's own controls, not to the whole panel", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const seenBy: Element[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function () { seenBy.push(this); };
+    try {
+      host.innerHTML = '<details id="studio-change-preview"><div data-slot="studio-part"></div></details>';
+      revealPart();
+      expect(host.querySelector("details")!.open).toBe(true);
+      expect(seenBy).toEqual([panel()]);
+    } finally {
+      Element.prototype.scrollIntoView = before;
+      vi.unstubAllGlobals();
+    }
   });
 });

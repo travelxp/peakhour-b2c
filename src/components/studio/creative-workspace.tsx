@@ -50,6 +50,7 @@ import type { CreativeView, PreviewView, ShortlistItem, TweakOp } from "@/lib/ap
 import { ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { shownPart, type PartKey } from "@/lib/studio-parts";
+import { revealPart } from "@/components/studio/picture-parts";
 import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
 import {
   creativePhase,
@@ -227,6 +228,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [part, setPart] = useState<PartKey | null>(null);
+  const [pickTick, setPickTick] = useState(0);
   const [changeNote, setChangeNote] = useState<string | null>(null);
   const [focusTick, setFocusTick] = useState(0);
   const [finalOpen, setFinalOpen] = useState(false);
@@ -266,6 +268,11 @@ export function CreativeWorkspace({ id }: { id: string }) {
     el?.querySelector<HTMLElement>("summary")?.focus();
   }, [focusTick]);
 
+  // After the picked part has rendered: its controls are what is measured, not the part that was there before.
+  useEffect(() => {
+    if (pickTick > 0) revealPart();
+  }, [pickTick]);
+
   // A plan with no previews yet belongs on the plan screen.
   useEffect(() => {
     if (phase === "brief") router.replace(planHref(id));
@@ -292,10 +299,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
   // A part picked on the picture: its controls are opened, and brought into view where the panel is below the picture.
   const pickPart = (k: PartKey) => {
     setPart(k);
-    const panel = document.getElementById("studio-change-preview") as HTMLDetailsElement | null;
-    if (!panel) return;
-    panel.open = true;
-    panel.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    setPickTick((n) => n + 1);
   };
   const finalQuote = useFinalQuote(1, !!selectedPreview && isActionable(selectedPreview) && canMake && availability.capabilities.final === "on" && !finalOff);
 
@@ -520,7 +524,14 @@ export function CreativeWorkspace({ id }: { id: string }) {
             <DroppedLine
               count={view.safetySummary.dropped}
               notes={view.safetySummary.notes}
-              onChangeWording={firstActionable && canMake ? () => openChange(firstActionable.id) : undefined}
+              onChangeWording={
+                firstActionable && canMake
+                  ? () => {
+                      setPart("headline");
+                      openChange(firstActionable.id);
+                    }
+                  : undefined
+              }
             />
             {phase === "ready" && landed.some(isActionable) && canMake && (
               <section className="space-y-2 rounded-lg border bg-card p-3 sm:p-4" aria-labelledby="studio-more-choices">

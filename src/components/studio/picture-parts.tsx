@@ -8,6 +8,14 @@ import { cn } from "@/lib/utils";
 const T = STUDIO_COPY.tweak;
 const pct = (v: number) => `${v * 100}%`;
 
+/** Open the change panel and bring the picked part's controls into view: below the picture on a small screen, they would otherwise be off the page. */
+export function revealPart() {
+  const panel = document.getElementById("studio-change-preview") as HTMLDetailsElement | null;
+  if (!panel) return;
+  panel.open = true;
+  panel.querySelector("[data-slot=studio-part]")?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
 /**
  * The clickable areas over a picture: one per part, in the order they are drawn, with the background behind them all. A pointer's way in only: they are out of the
  * tab order and hidden from a screen reader, because the row of part names in the panel does the same job and also reaches a part that lies under another.
