@@ -48,6 +48,13 @@ describe("every charged call is one click: a fresh Idempotency-Key and the recei
   });
 });
 
+describe("a typed change", () => {
+  it("is one click: its own key, the receipt of the price shown, and the version it was made against", async () => {
+    await studioApi.typedChange("c1", "p1", 3, "make it red", { main: "tok" });
+    expect(post).toHaveBeenCalledWith("/v1/creative/c1/previews/p1/typed-change", { baseVersion: 3, text: "make it red" }, { "Idempotency-Key": "click-1", "x-peaks-quote": "tok" });
+  });
+});
+
 describe("the free calls", () => {
   it("the quote of a press is asked of the creative", async () => {
     await studioApi.pressQuote("c1", "previews", 4);
