@@ -687,7 +687,7 @@ export const studioApi = {
   storeProducts: () => api.get<{ count: number }>("/v1/creative/studio/store-products"),
 
   /** The business's product photos with the product each belongs to. Pages by `next`. */
-  productImages: (q: { productId?: string; after?: string; limit?: number } = {}) => {
+  productImages: (q: { productId?: string; after?: string; limit?: number; search?: string } = {}) => {
     const p = new URLSearchParams();
     if (q.productId) p.set("productId", q.productId);
     if (q.after) p.set("after", q.after);

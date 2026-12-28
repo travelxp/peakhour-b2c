@@ -20,6 +20,7 @@ const push = vi.fn();
 const discardUnstarted = vi.fn();
 let pressGate: Promise<void> | undefined;
 let wholeCap = "on";
+let previewsCap = "on";
 let noAiDefault = false;
 let quoteNotReleased = false;
 let quoteValue: Props | undefined;
@@ -68,7 +69,7 @@ const readCreative = vi.fn();
 vi.mock("@/lib/api/creative-studio", async (orig) => ({ ...(await orig<object>()), studioApi: { creative: (id: string) => readCreative(id) } }));
 vi.mock("@/hooks/use-studio", () => ({
   usePostIdeas: () => ({ data: undefined, errorUpdatedAt: 0 }),
-  useStudioAvailability: () => ({ loading: availLoading, capabilities: { previews: "on", textAds: "on", reference: referenceCap, wholePicture: wholeCap }, settings: { noAiPeople: noAiDefault } }),
+  useStudioAvailability: () => ({ loading: availLoading, capabilities: { previews: previewsCap, textAds: "on", reference: referenceCap, wholePicture: wholeCap }, settings: { noAiPeople: noAiDefault } }),
   useStudioPrefs: () => ({ proTools: false }),
 }));
 vi.mock("@/hooks/use-studio-flow", () => ({
@@ -121,6 +122,7 @@ beforeEach(() => {
   readCreative.mockReset().mockResolvedValue({ status: "brief" });
   discardUnstarted.mockReset().mockResolvedValue(true);
   wholeCap = "on";
+  previewsCap = "on";
   noAiDefault = false;
   quoteNotReleased = false;
   quoteValue = undefined;
@@ -531,6 +533,43 @@ describe("a save the api settled is not 'still saving'", () => {
     await settle();
     expect(last.saveFailed).toBe(true);
     expect(last.saving).toBe(true);
+  });
+});
+
+describe("product previews off, pictures with no product on", () => {
+  /** ★The 2026-12-28 report: the cut-out step was off (no key on dev) and Start from scratch said "coming soon" though it needs no cut-out. */
+  it("a plan with no product can be made; choosing a product says coming soon; removing it opens it again", async () => {
+    previewsCap = "coming_soon";
+    await render();
+    await type("A table");
+    await settle();
+    expect(last.previews).toBe("on");
+    expect(create).toHaveBeenCalledTimes(1);
+    await act(async () => pickerProps.onChange(["p1"], [{ id: "p1", title: "Saree" }]));
+    expect(last.previews).toBe("coming_soon");
+    await act(async () => last.onRemoveProduct("p1"));
+    expect(last.previews).toBe("on");
+  });
+});
+
+describe("review of 2026-12-28", () => {
+  /** A searched-for product sits on a later page of the Library: its photo is enough, the other pages are not waited for. */
+  it("saves a plan once every chosen product has its photo, though more pages of photos remain", async () => {
+    images = { products: [{ id: "p1", title: "Saree", photo: { mediaId: "m1" } }], data: { pages: [] }, hasNextPage: true, isFetchingNextPage: false, fetchNextPage: vi.fn() };
+    await render();
+    await act(async () => pickerProps.onChange(["p1"], [{ id: "p1", title: "Saree" }]));
+    await settle();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+  it("a refused product press does not keep the no-product plan closed after the product is removed", async () => {
+    images = { products: [{ id: "p1", title: "Saree", photo: { mediaId: "m1" } }], data: { pages: [] }, hasNextPage: false, isFetchingNextPage: false, fetchNextPage: vi.fn() };
+    create.mockRejectedValueOnce(new ApiError("CREATIVE_NOT_RELEASED", "off", 409));
+    await render();
+    await act(async () => pickerProps.onChange(["p1"], [{ id: "p1", title: "Saree" }]));
+    await settle();
+    expect(last.previews).toBe("coming_soon");
+    await act(async () => last.onRemoveProduct("p1"));
+    expect(last.previews).toBe("on");
   });
 });
 

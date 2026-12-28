@@ -167,11 +167,11 @@ export function useStudioPalette(enabled = true) {
 }
 
 /** The Library's product photos, paged; the picker groups them into products. */
-export function useProductImages(enabled = true) {
+export function useProductImages(enabled = true, search = "") {
   const s = useScope();
   const q = useInfiniteQuery({
-    queryKey: [FLOW_KEYS.productImages, s.org, s.business],
-    queryFn: ({ pageParam }) => studioApi.productImages({ ...(pageParam ? { after: pageParam } : {}), limit: 100 }),
+    queryKey: [FLOW_KEYS.productImages, s.org, s.business, search],
+    queryFn: ({ pageParam }) => studioApi.productImages({ ...(pageParam ? { after: pageParam } : {}), ...(search ? { search } : {}), limit: 100 }),
     initialPageParam: "" as string,
     getNextPageParam: (last) => last.next ?? undefined,
     enabled: enabled && s.ready,

@@ -1,5 +1,6 @@
 "use client";
 
+import { canMakePictures } from "@/lib/studio-flow";
 import { StudioSteps } from "@/components/studio/studio-steps";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -143,7 +144,7 @@ function TweakContainer({
     const setOpen = isBg ? setBgOpen : setWordOpen;
     const setRefusal = isBg ? setBgRefusal : setWordRefusal;
     const setOff = isBg ? setBgOff : setWordOff;
-    const switchedOn = isBg ? availability.capabilities.previews === "on" : availability.capabilities.wordOptions === "on";
+    const switchedOn = isBg ? canMakePictures(availability.capabilities, view.brief.productIds.length === 0) : availability.capabilities.wordOptions === "on";
     return {
       available: switchedOn && !(isBg ? bgOff : wordOff) && !q.notReleased,
       open,
@@ -194,7 +195,7 @@ function TweakContainer({
           : {
               available: sayOn && !sayQuote.notReleased,
               quote: { state: sayQuote.quote ? "quote" : sayQuote.unavailable ? "unavailable" : "loading", peaks: sayQuote.quote?.totalPeaks, onRetry: () => void sayQuote.refetch() },
-              examples: sayExamples(preview, palette, availability.capabilities.previews === "on" && !bgOff),
+              examples: sayExamples(preview, palette, canMakePictures(availability.capabilities, view.brief.productIds.length === 0) && !bgOff),
               disabled: !canMake || busy,
               pending: mine.pending,
               text: mine.text,
@@ -577,8 +578,8 @@ export function CreativeWorkspace({ id }: { id: string }) {
                   {P.moreChoices.title}
                 </h2>
                 <div className="flex flex-wrap gap-4">
-                  <OneMore id={id} canMake={canMake} count={1} />
-                  <OneMore id={id} canMake={canMake} count={2} />
+                  <OneMore id={id} canMake={canMake} count={1} whole={view.brief.productIds.length === 0} />
+                  <OneMore id={id} canMake={canMake} count={2} whole={view.brief.productIds.length === 0} />
                 </div>
                 <p className="text-sm text-muted-foreground">{P.moreChoices.help}</p>
               </section>
