@@ -46,9 +46,10 @@ import {
   useTweak,
 } from "@/hooks/use-studio-flow";
 import { useStudioAvailability, useStudioPrefs } from "@/hooks/use-studio";
-import type { CreativeView, PreviewView, ShortlistItem, Swatch, TweakOp } from "@/lib/api/creative-studio";
+import type { CreativeView, PreviewView, ShortlistItem, TweakOp } from "@/lib/api/creative-studio";
 import { ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
+import { shownPart, type PartKey } from "@/lib/studio-parts";
 import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
 import {
   creativePhase,
@@ -77,6 +78,8 @@ function TweakContainer({
   canMake,
   hidePicture,
   onHistory,
+  part,
+  onPart,
 }: {
   view: CreativeView;
   preview: PreviewView;
@@ -84,6 +87,8 @@ function TweakContainer({
   canMake: boolean;
   hidePicture?: boolean;
   onHistory: () => void;
+  part: PartKey;
+  onPart: (part: PartKey) => void;
 }) {
   const creativeId = view.id;
   const tweak = useTweak(creativeId);
@@ -101,7 +106,6 @@ function TweakContainer({
   const [bgRefusal, setBgRefusal] = useState<StudioRefusal | undefined>();
   const [wordRefusal, setWordRefusal] = useState<StudioRefusal | undefined>();
   const [error, setError] = useState<StudioRefusal | undefined>();
-  const [colour, setColour] = useState<string | undefined>();
   const [announcement, setAnnouncement] = useState("");
   const bgQuote = usePressQuote(creativeId, "new_background", 1, bgOpen);
   const wordQuote = usePressQuote(creativeId, "wording", undefined, wordOpen);
@@ -115,27 +119,6 @@ function TweakContainer({
         onError: (e) => setError(studioRefusal(e)),
       },
     );
-  };
-
-  // A colour is applied to the headline and to the button plate: two changes, the second on the version the first made.
-  const onColour = async (s: Swatch) => {
-    setError(undefined);
-    let version = preview.layoutVersion;
-    try {
-      const first = await tweak.mutateAsync({ previewId: preview.id, baseVersion: version, op: { op: "colour.set", role: "headline", paletteKey: s.key } });
-      // The headline is changed: that is the colour the merchant sees chosen, whatever the button does.
-      setColour(s.key);
-      version = first.layoutVersion;
-    } catch (e) {
-      setError(studioRefusal(e));
-      return;
-    }
-    try {
-      await tweak.mutateAsync({ previewId: preview.id, baseVersion: version, op: { op: "colour.set", role: "plate", paletteKey: s.key } });
-    } catch (e) {
-      // A picture with no button plate has nothing more to colour: not an error. Anything else is said, and the headline stays changed.
-      if (!(e instanceof ApiError && e.code === "LAYER_MISSING")) setError(studioRefusal(e));
-    }
   };
 
   const quoted = (kind: "new_background" | "wording") => {
@@ -192,14 +175,14 @@ function TweakContainer({
       canMake={canMake}
       pending={tweak.isPending}
       error={error}
-      chosenColour={colour}
+      part={part}
+      onPart={onPart}
       proTools={proTools}
       hidePicture={hidePicture}
       onHistory={onHistory}
       background={quoted("new_background")}
       wording={quoted("wording")}
       onOp={run}
-      onColour={(s) => void onColour(s)}
       announcement={announcement}
     />
   );
@@ -243,6 +226,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
   const [announcement, setAnnouncement] = useState("");
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [part, setPart] = useState<PartKey | null>(null);
   const [changeNote, setChangeNote] = useState<string | null>(null);
   const [focusTick, setFocusTick] = useState(0);
   const [finalOpen, setFinalOpen] = useState(false);
@@ -304,6 +288,14 @@ export function CreativeWorkspace({ id }: { id: string }) {
     setChangeNote(null);
     setSelectedId(pid);
     setFocusTick((n) => n + 1);
+  };
+  // A part picked on the picture: its controls are opened, and brought into view where the panel is below the picture.
+  const pickPart = (k: PartKey) => {
+    setPart(k);
+    const panel = document.getElementById("studio-change-preview") as HTMLDetailsElement | null;
+    if (!panel) return;
+    panel.open = true;
+    panel.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   };
   const finalQuote = useFinalQuote(1, !!selectedPreview && isActionable(selectedPreview) && canMake && availability.capabilities.final === "on" && !finalOff);
 
@@ -483,7 +475,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
           <CreativeList previews={shown} waiting={pendingTiles} total={Math.max(progress.total, shown.length)} finals={finals} earlier={view.earlier} selectedId={selected?.id ?? null} onSelect={setSelectedId} />
           <div className="min-w-0 space-y-4">
             {selected ? (
-              <>
+              <div className="grid items-start gap-4 xl:grid-cols-2">
                 <PreviewDetail
                   preview={selected}
                   number={selectedIndex + 1}
@@ -498,6 +490,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
                   onHeart={(on) => onHeart(selected, on)}
                   onSkip={() => setSkipId(selected.id)}
                   onLook={() => setViewerId(selected.id)}
+                  picking={isActionable(selected) && canMake ? { part: shownPart(selected, part), onPick: pickPart } : undefined}
                 />
                 {isActionable(selected) && canMake && (
                   <details open id="studio-change-preview" className="scroll-mt-20 rounded-lg border px-3" data-slot="studio-change-preview">
@@ -509,13 +502,15 @@ export function CreativeWorkspace({ id }: { id: string }) {
                         preview={selected}
                         canMake={canMake}
                         hidePicture
+                        part={shownPart(selected, part)}
+                        onPart={setPart}
                         onHistory={() => setHistoryOpen(true)}
                         alt={C.previewAlt(selectedIndex + 1, landed.length, selected.headline ?? "", selected.productTitle ?? "")}
                       />
                     </div>
                   </details>
                 )}
-              </>
+              </div>
             ) : (
               <p role="status" className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
                 {P.list.making}

@@ -115,6 +115,16 @@ export interface WhyLine {
   source: "brief" | "setting" | "brand_kit";
 }
 
+/** A part of a picture that can be picked. The background is not in the api's list: it is everything behind them. */
+export interface PicturePart {
+  part: "headline" | "offer" | "cta" | "legal" | "logo" | "product";
+  /** Where it was drawn, as fractions (0..1) of the picture. */
+  box: { x: number; y: number; w: number; h: number };
+  locked: boolean;
+  color?: string;
+  plateColor?: string;
+}
+
 /** One preview as the polling read sends it. A `dropped` one never comes back as a tile. */
 export interface PreviewView {
   id: string;
@@ -141,6 +151,10 @@ export interface PreviewView {
   /** Where the product sits in the picture, as fractions (0..1) of its width and height; null for a picture drawn before the crop was kept. */
   productCrop: { x: number; y: number; w: number; h: number } | null;
   headlineBackdrop: HeadlineBackdrop | null;
+  /** The parts of the picture, bottom to top. Absent from an api that predates it. */
+  parts?: PicturePart[];
+  /** Where the headline and offer sit; null when it is none of the three. */
+  wordsPosition?: "top" | "middle" | "bottom" | null;
   /** Words only: the option card (headline, main text, description, button, hashtags without the #). Null on a picture. */
   words?: WordsCard | null;
   /** Words only: where the card went once it was used (null while nowhere). Absent from an api that predates it. */
