@@ -134,3 +134,6 @@ export function freshPriceLine(price: number | null): string | null {
 
 /** The code the api stamps on a rule when its post time came and nothing approved was waiting. It is a note about a missed post, not a failure to run. */
 export const NO_APPROVED_DRAFT = "NO_APPROVED_DRAFT";
+
+/** The code on a rule whose run went ahead with one channel left out (a main blog that cannot be published to). A note, not a failure to run. */
+export const CHANNEL_LEFT_OUT = "CHANNEL_LEFT_OUT";
