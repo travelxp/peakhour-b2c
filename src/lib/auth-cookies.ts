@@ -39,3 +39,11 @@ export function b2cAccessCookieName(host: string | null | undefined): string {
 export function b2cRefreshCookieName(host: string | null | undefined): string {
   return nsCookie(host, "refresh_token");
 }
+
+/**
+ * Whether the request carries a session cookie. ★A hint, never proof: the cookie may be expired, so it may only choose what to draw
+ * first or whether to let the app's own guard decide; /v1/auth/me gives the answer.
+ */
+export function hasSessionCookie(host: string | null | undefined, get: (name: string) => string | undefined): boolean {
+  return !!get(b2cAccessCookieName(host)) || !!get(b2cRefreshCookieName(host));
+}

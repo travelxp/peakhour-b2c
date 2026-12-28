@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/providers/auth-provider";
 import { PeakhourLogo } from "@/components/shared/peakhour-logo";
+import type { AuthUser } from "@/lib/auth";
 import { HOME_ROUTE } from "@/lib/nav-home";
 
 // The five modules are the product — each has its own page. Pricing and Peaks
@@ -80,24 +81,31 @@ export interface HeaderCta {
  * @param cta The signup CTA resolved from the platform stage.
  * @param labels The header's strings for the request's locale.
  * @param languageSwitcher The LanguageSwitcher, when more than one locale is published; it replaces the static English chip.
+ * @param sessionHint The request carried a session cookie (header.tsx): draw the account button until /me answers.
  */
 export function HeaderNav({
   minimal = false,
   cta,
   labels,
   languageSwitcher,
+  sessionHint = false,
 }: {
   minimal?: boolean;
   cta: HeaderCta;
   labels: HeaderLabels;
   languageSwitcher?: React.ReactNode;
+  sessionHint?: boolean;
 }) {
   const pathname = usePathname();
   const isAuthPage = pathname?.startsWith("/auth");
   const isDashboard = pathname?.startsWith("/dashboard");
   const isOnboarding = pathname?.startsWith("/onboarding");
   const [menuOpen, setMenuOpen] = useState(false);
-  const { user, isAuthenticated, isLoading, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, isSessionUnknown, logout } = useAuth();
+  const signedIn = !isLoading && isAuthenticated && user ? user : null;
+  // ★No "Sign in" first and avatar later (owner, 2026-12-28: the menu flickered on auto sign-in). Until /me answers, a
+  // visitor with a session cookie keeps the account button; only a real "signed out" answer swaps it.
+  const showAccount = signedIn !== null || (sessionHint && isSessionUnknown);
 
   // Close mobile menu on route change
   useEffect(() => {
@@ -137,12 +145,21 @@ export function HeaderNav({
         {/* Right side: auth-aware (suppressed in minimal mode) */}
         {!minimal && (
         <div className="flex h-10 items-center gap-3">
-          {!isLoading && isAuthenticated && user ? (
-            <UserMenu user={user} onLogout={logout} labels={labels} />
-          ) : !isAuthPage ? (
+          {isAuthPage ? (
+            showAccount ? (
+              <AccountButton user={signedIn} onLogout={logout} labels={labels} />
+            ) : (
+              // Sign-in has no nav. prefetch off: while the coming-soon gate is on, every gated URL renders the teaser.
+              <Link prefetch={false} href="/" className="text-sm font-semibold text-foreground underline-offset-4 hover:underline">
+                {labels.backToWebsite}
+              </Link>
+            )
+          ) : (
             <>
-              {/* Desktop CTA */}
-              <div className="hidden items-center gap-4 lg:flex">
+            <div className="grid items-center justify-items-end *:col-start-1 *:row-start-1">
+              {/* ★The signed-out buttons keep their place, unseen, when the account button shows: the bar spreads its three parts by
+                  width, so taking them out would slide the menu links sideways. */}
+              <div className={`hidden items-center gap-4 lg:flex ${showAccount ? "invisible" : ""}`}>
                 {languageSwitcher ?? (
                   <span
                     className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold text-muted-foreground"
@@ -164,36 +181,33 @@ export function HeaderNav({
                 )}
               </div>
 
-              {/* Mobile menu button */}
-              <button
-                type="button"
-                onClick={() => setMenuOpen(!menuOpen)}
-                className="flex h-9 w-9 items-center justify-center rounded-md border lg:hidden"
-                aria-label={menuOpen ? labels.closeMenu : labels.openMenu}
-                aria-expanded={menuOpen}
-                aria-controls="mobile-nav"
+              {showAccount && <AccountButton user={signedIn} onLogout={logout} labels={labels} />}
+            </div>
+            {/* Mobile menu button. ★Beside the account button, not instead of it: a phone has no other way to the site's pages. */}
+            <button
+              type="button"
+              onClick={() => setMenuOpen(!menuOpen)}
+              className="flex h-9 w-9 items-center justify-center rounded-md border lg:hidden"
+              aria-label={menuOpen ? labels.closeMenu : labels.openMenu}
+              aria-expanded={menuOpen}
+              aria-controls="mobile-nav"
+            >
+              <svg
+                aria-hidden="true"
+                className="h-5 w-5"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth={1.5}
+                stroke="currentColor"
               >
-                <svg
-                  aria-hidden="true"
-                  className="h-5 w-5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth={1.5}
-                  stroke="currentColor"
-                >
-                  {menuOpen ? (
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  ) : (
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 9h16.5m-16.5 6.75h16.5" />
-                  )}
-                </svg>
-              </button>
+                {menuOpen ? (
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                ) : (
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 9h16.5m-16.5 6.75h16.5" />
+                )}
+              </svg>
+            </button>
             </>
-          ) : (
-            // Sign-in has no nav. prefetch off: while the coming-soon gate is on, every gated URL renders the teaser.
-            <Link prefetch={false} href="/" className="text-sm font-semibold text-foreground underline-offset-4 hover:underline">
-              {labels.backToWebsite}
-            </Link>
           )}
         </div>
         )}
@@ -223,7 +237,7 @@ export function HeaderNav({
                   <span className="font-normal">{labels.languageMore}</span>
                 </span>
               )}
-              {!isLoading && isAuthenticated ? (
+              {showAccount ? (
                 <>
                   <Link
                     href={HOME_ROUTE}
@@ -232,12 +246,15 @@ export function HeaderNav({
                   >
                     {labels.dashboard}
                   </Link>
-                  <button
-                    onClick={() => { setMenuOpen(false); logout(); }}
-                    className="text-left text-sm text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    {labels.signOut}
-                  </button>
+                  {/* ★Only once /me has named the person: a sign-out sent while the session is being read, or with the api away, may not hold. */}
+                  {signedIn && (
+                    <button
+                      onClick={() => { setMenuOpen(false); logout(); }}
+                      className="text-left text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      {labels.signOut}
+                    </button>
+                  )}
                 </>
               ) : (
                 <>
@@ -265,6 +282,15 @@ export function HeaderNav({
       )}
     </header>
   );
+}
+
+const avatarClass =
+  "flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground transition-opacity hover:opacity-80";
+
+/** The round account button. Until /me names the person it is the same circle without initials, and it already opens the dashboard. */
+function AccountButton({ user, onLogout, labels }: { user: AuthUser | null; onLogout: () => void; labels: HeaderLabels }) {
+  if (user) return <UserMenu user={user} onLogout={onLogout} labels={labels} />;
+  return <Link prefetch={false} href={HOME_ROUTE} aria-label={labels.dashboard} className={avatarClass} />;
 }
 
 function UserMenu({
@@ -308,7 +334,7 @@ function UserMenu({
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground transition-opacity hover:opacity-80"
+        className={avatarClass}
         aria-label={labels.userMenu}
         aria-expanded={open}
       >
