@@ -6,15 +6,8 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/providers/auth-provider";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { CheckCircle2, ArrowRight, Sparkles, Loader2 } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
+import { SetupCard, SetupHead, SetupSpinner, setupMainButton } from "@/components/onboarding/setup-parts";
 import { cn } from "@/lib/utils";
 import { HOME_ROUTE } from "@/lib/nav-home";
 
@@ -36,7 +29,7 @@ const PHASES: Array<{
   {
     id: "tech_stack",
     label: "Looking up your website",
-    description: "Detecting how your site is built — WordPress, Shopify, Webflow, you name it.",
+    description: "Detecting how your site is built: WordPress, Shopify, Webflow, you name it.",
   },
   {
     id: "footprint",
@@ -145,54 +138,39 @@ export default function LaunchPage() {
   );
 
   return (
-    <div className="space-y-8">
-      <div className="space-y-3 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-          {isDone ? <CheckCircle2 className="h-6 w-6" /> : <Sparkles className="h-6 w-6" />}
-        </div>
-        <h1 className="text-4xl font-semibold tracking-tight">
-          {isDone
-            ? "You're all set"
-            : isFailed
-              ? "We hit a snag"
-              : "We're working on it"}
-        </h1>
-        <p className="text-lg text-muted-foreground max-w-md mx-auto">
-          {isDone
-            ? // ★THE NAME IS PRETTIFIED AND THE BRAND IS CAPITALISED. Onboarding
-              // saves whatever the pasted link resolved to, so this greeted
-              // people as "quests.travel" — and it spelled its own product
-              // "peakhour" while doing it. Same helper the Overview greeting
-              // uses, so the two cannot drift.
-              `Welcome to Peakhour, ${displayBusinessName(org?.name) || "friend"}. Your dashboard is ready.`
-            : isFailed
-              ? "Don't worry — you can still use the dashboard. We'll try again automatically."
-              : "Feel free to close this tab. We'll keep going in the background."}
-        </p>
-        {/* ★THE BRAND LINE, AND THIS IS THE SLOT IT WAS WRITTEN FOR. It is a
-            payoff, not a descriptor: it explains the NAME rather than the
-            offering, so it teaches a first-time owner nothing about what the
-            product does — which is why the sidebar carries "The AI business
-            platform" instead. Here it is read ONCE, at the moment setup
-            succeeds, where a flourish lands and cannot wear out. Shown only on
-            `isDone` for the same reason: it would be glib over a failure and
-            premature over a progress bar. */}
-        {isDone && (
-          <p className="text-sm font-medium text-brand-label">Every hour is Peakhour.</p>
-        )}
-      </div>
+    <div className="space-y-3.5">
+      <SetupHead
+        title={isDone ? "You're all set" : isFailed ? "We hit a snag" : "We're working on it"}
+        note={
+          // ★THE BRAND LINE, AND THIS IS THE SLOT IT WAS WRITTEN FOR. It is a
+          // payoff, not a descriptor: it explains the NAME rather than the
+          // offering, so it teaches a first-time owner nothing about what the
+          // product does — which is why the sidebar carries "The AI business
+          // platform" instead. Here it is read ONCE, at the moment setup
+          // succeeds, where a flourish lands and cannot wear out. Shown only on
+          // `isDone` for the same reason: it would be glib over a failure and
+          // premature over a progress bar.
+          isDone && <p className="text-sm font-semibold text-brand-label">Every hour is Peakhour.</p>
+        }
+      >
+        {isDone
+          ? // ★THE NAME IS PRETTIFIED AND THE BRAND IS CAPITALISED. Onboarding
+            // saves whatever the pasted link resolved to, so this greeted
+            // people as "quests.travel" — and it spelled its own product
+            // "peakhour" while doing it. Same helper the Overview greeting
+            // uses, so the two cannot drift.
+            `Welcome to Peakhour, ${displayBusinessName(org?.name) || "friend"}. Your dashboard is ready.`
+          : isFailed
+            ? "Don't worry, you can still use the dashboard. We'll try again automatically."
+            : "Feel free to close this tab. We'll keep going in the background."}
+      </SetupHead>
 
-      <Card className="border-2">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-primary" />
-            What we&apos;re doing
-          </CardTitle>
-          <CardDescription>
-            Three quick steps. They usually finish in under a minute.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-1">
+      <SetupCard>
+        <div>
+          <h2 className="font-display text-base font-semibold">What we&apos;re doing</h2>
+          <p className="text-[13px] text-muted-foreground">Three quick steps. They usually finish in under a minute.</p>
+        </div>
+        <div className="divide-y">
           {PHASES.map((phase) => {
             const isComplete = completedSet.has(phase.id);
             const isCurrent = !isComplete && status?.currentPhase === phase.id;
@@ -207,36 +185,28 @@ export default function LaunchPage() {
               />
             );
           })}
-          {pollError && (
-            <p className="text-xs text-warning-on-tint mt-2">
-              {pollError} (retrying)
-            </p>
-          )}
-        </CardContent>
-        <CardFooter className="flex flex-col items-stretch gap-3">
-          <Button
-            size="lg"
-            className="w-full"
-            onClick={() => {
-              sessionStorage.removeItem("onboarding:jobId");
-              router.push(HOME_ROUTE);
-            }}
-          >
-            <span className="flex items-center gap-2">
-              {isDone ? "Open my dashboard" : "Take me to my dashboard"}
-              <ArrowRight className="h-4 w-4" />
-            </span>
-          </Button>
-          {!isDone && !isFailed && (
-            <p className="text-center text-xs text-muted-foreground">
-              Feel free to close this tab. We&apos;ll keep going in the background.
-            </p>
-          )}
-        </CardFooter>
-      </Card>
+        </div>
+        {pollError && (
+          <p role="status" className="text-xs text-warning-on-tint">
+            {pollError} (retrying)
+          </p>
+        )}
+        <Button
+          className={cn(setupMainButton, "w-full")}
+          onClick={() => {
+            sessionStorage.removeItem("onboarding:jobId");
+            router.push(HOME_ROUTE);
+          }}
+        >
+          {isDone ? "Open my dashboard" : "Take me to my dashboard"}
+          <ArrowRight aria-hidden="true" />
+        </Button>
+      </SetupCard>
     </div>
   );
 }
+
+const PHASE_STATE_WORD = { done: "Done", running: "Working on it", pending: "Not started" } as const;
 
 function PhaseRow({
   label,
@@ -248,33 +218,23 @@ function PhaseRow({
   state: "pending" | "running" | "done";
 }) {
   return (
-    <div
-      className={cn(
-        "flex items-start gap-3 rounded-md p-3 transition-colors",
-        state === "running" && "bg-primary/5",
-      )}
-    >
-      <div
+    <div className="flex items-start gap-3 py-3 first:pt-0">
+      <span
+        aria-hidden="true"
         className={cn(
-          "flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors",
-          state === "done" && "bg-success text-white",
-          state === "running" && "border-2 border-primary text-primary",
-          state === "pending" && "border border-muted-foreground/30 text-muted-foreground",
+          "flex size-6 shrink-0 items-center justify-center rounded-full",
+          state === "done" ? "bg-success-on-tint text-background" : "border-[1.5px]",
         )}
       >
-        {state === "done" && <CheckCircle2 className="h-4 w-4" />}
-        {state === "running" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-      </div>
-      <div className="flex-1 min-w-0">
-        <p
-          className={cn(
-            "text-sm font-medium transition-colors",
-            state === "pending" && "text-muted-foreground",
-          )}
-        >
+        {state === "done" && <Check className="size-3.5" />}
+        {state === "running" && <SetupSpinner className="size-[15px] text-brand-label" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className={cn("text-sm", state === "pending" ? "font-medium text-muted-foreground" : "font-semibold")}>
           {label}
+          <span className="sr-only">: {PHASE_STATE_WORD[state]}</span>
         </p>
-        <p className="text-xs text-muted-foreground mt-0.5">{description}</p>
+        <p className="text-[13px] text-muted-foreground">{description}</p>
       </div>
     </div>
   );

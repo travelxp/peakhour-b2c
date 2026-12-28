@@ -117,7 +117,7 @@ describe("AuthProvider", () => {
     expect(Object.keys(latest.current!).sort()).toEqual(
       [
         "user", "org", "orgs", "business", "businesses", "entitlements",
-        "isLoading", "isAuthenticated", "isUnreachable", "retry",
+        "isLoading", "isAuthenticated", "isUnreachable", "isSessionUnknown", "retry",
         "logout", "refreshUser", "switchOrg", "switchBusiness",
       ].sort()
     );
@@ -134,6 +134,22 @@ describe("AuthProvider", () => {
     expect(seen.isAuthenticated).toBe(false);
     expect(seen.isUnreachable).toBe(false);
     expect(getMeMock).toHaveBeenCalledTimes(1);
+  });
+
+  // The header keeps the account button while the session is unknown, so a signed-out answer must stay an answer.
+  it("signed out stays known when a later re-check fails; an outage from the start is unknown", async () => {
+    path = "/pricing";
+    getMeMock.mockRejectedValue(new ApiError("UNAUTHORIZED", "no", 401));
+    await mount();
+    await flush();
+    expect(seen.isSessionUnknown).toBe(false);
+    getMeMock.mockRejectedValue(new ApiError("INTERNAL", "boom", 503));
+    await act(async () => {
+      await seen.refreshUser();
+    });
+    await flush();
+    expect(seen.isUnreachable).toBe(true);
+    expect(seen.isSessionUnknown).toBe(false);
   });
 
   it("a 500 is retryable: not signed out, retried, and recovers", async () => {
@@ -172,6 +188,7 @@ describe("AuthProvider", () => {
     await flush();
     await flush();
     expect(seen.isUnreachable).toBe(true);
+    expect(seen.isSessionUnknown).toBe(true);
     expect(host.querySelector("[data-testid=probe]")).not.toBeNull();
   });
 

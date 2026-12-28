@@ -69,6 +69,9 @@ interface AuthContextValue extends AuthState {
   /** The last /me attempt failed for a reason that is NOT "signed out" (5xx,
    *  timeout, offline). The last known identity, if any, is kept. */
   isUnreachable: boolean;
+  /** /me has never answered in this tab: still loading, or every attempt failed. ★Not `isUnreachable`, which is also true when a later
+   *  re-check fails after the api said "signed out". */
+  isSessionUnknown: boolean;
   /** Try /me again now (also retried automatically, with backoff). */
   retry: () => void;
   /** Signs out and goes to `to` (a path on this site), or /auth. Anything but a string (a click event) means /auth. */
@@ -313,6 +316,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         ...state,
         isUnreachable,
+        isSessionUnknown: me.data === undefined,
         retry,
         logout,
         refreshUser,

@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { cn, SITE } from "@/lib/utils";
+import { SITE } from "@/lib/utils";
 import { PeakhourLogo } from "@/components/shared/peakhour-logo";
+import { SetupSteps } from "@/components/onboarding/setup-parts";
 
 /**
- * Four-step onboarding shell. Each step has plain-English labels —
- * we never expose backend nouns ("discovery", "taxonomy") to the user.
+ * Four-step onboarding shell, in the Console's look. No sidebar: the business does not exist yet, so there is nothing to go to.
  *
  * The route slugs map: add-business is the historical first step
  * (renamed visually to "Start"), about is the AI-extracted profile
@@ -15,75 +15,19 @@ import { PeakhourLogo } from "@/components/shared/peakhour-logo";
  * (Drive B2), and launch is the friendly hand-off where the
  * background pipeline finishes while the user can already use the app.
  */
-const STEPS = [
-  { path: "/onboarding/add-business", label: "Tell us about you" },
-  { path: "/onboarding/about", label: "Confirm" },
-  { path: "/onboarding/brand-kit", label: "Your brand" },
-  { path: "/onboarding/launch", label: "We're on it" },
-];
-
-export default function OnboardingLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex min-h-screen supports-[min-height:100dvh]:min-h-dvh flex-col bg-background">
-      <header className="border-b">
-        <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center" aria-label={`${SITE.name} home`}>
-            <PeakhourLogo className="h-7 w-auto" decorative />
-          </Link>
-          <StepIndicator />
-        </div>
-      </header>
-      <main className="flex-1">
-        <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">{children}</div>
-      </main>
-    </div>
-  );
-}
-
-function StepIndicator() {
+export default function OnboardingLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const currentIndex = Math.max(0, STEPS.findIndex((s) => pathname.startsWith(s.path)));
-
   return (
-    <div className="flex items-center gap-2">
-      {STEPS.map((step, i) => (
-        <div key={step.path} className="flex items-center gap-2">
-          <div
-            className={cn(
-              "flex h-7 w-7 items-center justify-center rounded-full text-xs font-medium transition-colors",
-              i < currentIndex
-                ? "bg-primary text-primary-foreground"
-                : i === currentIndex
-                  ? "border-2 border-primary text-primary"
-                  : "border border-muted-foreground/30 text-muted-foreground"
-            )}
-          >
-            {i < currentIndex ? "✓" : i + 1}
-          </div>
-          <span
-            className={cn(
-              "hidden text-xs sm:inline transition-colors",
-              i === currentIndex
-                ? "font-medium text-foreground"
-                : "text-muted-foreground"
-            )}
-          >
-            {step.label}
-          </span>
-          {i < STEPS.length - 1 && (
-            <div
-              className={cn(
-                "h-px w-6 transition-colors",
-                i < currentIndex ? "bg-primary" : "bg-muted-foreground/30"
-              )}
-            />
-          )}
-        </div>
-      ))}
+    <div className="min-h-screen bg-background supports-[min-height:100dvh]:min-h-dvh">
+      <div className="mx-auto max-w-[712px] px-4 pb-6">
+        <header className="flex min-h-[51px] flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b py-3">
+          <Link href="/" className="flex items-center" aria-label={`${SITE.name} home`}>
+            <PeakhourLogo className="h-[26px] w-auto" decorative />
+          </Link>
+          <SetupSteps pathname={pathname} />
+        </header>
+        <main className="pt-3.5">{children}</main>
+      </div>
     </div>
   );
 }
