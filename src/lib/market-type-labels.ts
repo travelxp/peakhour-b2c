@@ -5,7 +5,7 @@
 export const MARKET_TYPE_LABEL: Record<string, string> = {
   b2b: "Businesses (B2B)",
   b2c: "People (B2C)",
-  b2b2c: "Both — you serve people, businesses pay (B2B2C)",
+  b2b2c: "Both: you serve people, businesses pay (B2B2C)",
   unknown: "Not sure yet",
 };
 
