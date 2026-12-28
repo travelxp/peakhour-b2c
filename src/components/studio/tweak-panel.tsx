@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { QuoteBlock, useStudioNoPlan, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { PreviewImage, ReadabilityHint } from "@/components/studio/preview-card";
 import { RefusalNote } from "@/components/studio/refusal-note";
+import { SayChange, type SayChangeProps } from "@/components/studio/say-change";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { PreviewView, Swatch, TweakOp } from "@/lib/api/creative-studio";
 import { shownPeaks } from "@/lib/studio-peaks";
@@ -24,6 +25,8 @@ export interface QuotedTweak {
   /** Is the use case switched on? false = shown disabled with "Coming soon", never a price. */
   available: boolean;
   open: boolean;
+  /** What the merchant asked for by typing: the press makes it, so the step says it. */
+  asked?: string;
   onOpen: () => void;
   onCancel: () => void;
   onConfirm: () => void;
@@ -55,6 +58,8 @@ export interface TweakPanelViewProps {
   background: QuotedTweak;
   wording: QuotedTweak;
   onOp: (op: TweakOp) => void;
+  /** "Say what to change"; absent until the api has said whether it is on. */
+  say?: Omit<SayChangeProps, "background" | "onUndo">;
   announcement?: string;
   /** The page already shows this picture beside the panel: leave the small copy of it out. */
   hidePicture?: boolean;
@@ -137,6 +142,7 @@ export function QuotedStep({ title, hint, q }: { title: string; hint: string; q:
   return (
     <div className="space-y-3 rounded-lg border p-3">
       <p className="text-sm font-medium">{title}</p>
+      {q.asked && <p className="text-sm">{T.say.asked(q.asked)}</p>}
       <QuoteBlock
         state={q.quote.state}
         peaks={q.quote.peaks}
@@ -249,7 +255,16 @@ export function TweakPanelView(p: TweakPanelViewProps) {
         </div>
       )}
 
-      <Group label={T.choosePart}>
+      {p.say && (
+        <SayChange
+          {...p.say}
+          onUndo={() => p.onOp({ op: "undo" })}
+          // The Background part shows the same step: one confirm on the page, not two.
+          background={part !== "scene" && (p.background.open || !p.background.available) ? <QuotedStep title={T.anotherBackground} hint={has.includes("product") ? T.anotherBackgroundHint : T.anotherBackgroundHintWords} q={p.background} /> : undefined}
+        />
+      )}
+
+      <Group label={p.say?.available ? T.orChoosePart : T.choosePart}>
         <div role="group" aria-label={T.partsLabel} className="flex flex-wrap gap-2">
           {has.map((k) => (
             <Button key={k} type="button" variant="outline" className={cn("h-11", part === k && "border-primary bg-primary/10")} aria-pressed={part === k} onClick={() => p.onPart(k)}>
