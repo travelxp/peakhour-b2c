@@ -470,27 +470,8 @@ export function AuthFlow({
   return (
     <div className="kit-auth-grid">
       {/* ---------------------------------------------------------------
-          Left: the five products (auth-copy.ts). Below lg it follows the
-          form instead of sitting beside it, so a phone opens on the form.
-         --------------------------------------------------------------- */}
-      <section aria-label="What Peakhour does" className="kit-auth-side">
-        <div className="kit-auth-side-in">
-          <p className="kick">Your team</p>
-          {/* Deliberately not a heading: the state heading in the form column
-              is the page's one h1 at every breakpoint. */}
-          <p className="kit-auth-hl">
-            {PANEL_HEADLINE.lead} <em>{PANEL_HEADLINE.mark}</em>
-          </p>
-          <ul role="list" className="kit-auth-list">
-            {PANEL.map((item) => (
-              <PanelRow key={item.pillar} item={item} />
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      {/* ---------------------------------------------------------------
-          Right — the form column.
+          The form column. ★First in the DOM: a screen reader and the tab
+          order reach the form before the panel at every width.
          --------------------------------------------------------------- */}
       <div className="kit-auth-col">
         {referralCode ? (
@@ -715,6 +696,26 @@ export function AuthFlow({
           )}
         </div>
       </div>
+
+      {/* ---------------------------------------------------------------
+          The five products (auth-copy.ts): on the left from lg (CSS order),
+          under the form below it.
+         --------------------------------------------------------------- */}
+      <section aria-label="What Peakhour does" className="kit-auth-side">
+        <div className="kit-auth-side-in">
+          <p className="kick">Your team</p>
+          {/* Deliberately not a heading: the state heading in the form column
+              is the page's one h1 at every breakpoint. */}
+          <p className="kit-auth-hl">
+            {PANEL_HEADLINE.lead} <em>{PANEL_HEADLINE.mark}</em>
+          </p>
+          <ul role="list" className="kit-auth-list">
+            {PANEL.map((item) => (
+              <PanelRow key={item.pillar} item={item} />
+            ))}
+          </ul>
+        </div>
+      </section>
     </div>
   );
 }

@@ -986,9 +986,9 @@
 @media(min-width:1024px){.cx .kit-auth-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .cx .kit-auth-col{display:flex;flex-direction:column;min-height:0}
 /* the five products, on the homepage's dark band: beside the form from lg, under it below */
-.cx .kit-auth-side{order:2;display:flex;flex-direction:column;justify-content:center;background:var(--ink);color:var(--day);padding:44px 20px}
+.cx .kit-auth-side{display:flex;flex-direction:column;justify-content:center;background:var(--ink);color:var(--day);padding:44px 20px}
 .cx .kit-auth-side .kick{color:var(--peak)}
-@media(min-width:1024px){.cx .kit-auth-side{order:0;padding:52px clamp(32px,5vw,72px)}}
+@media(min-width:1024px){.cx .kit-auth-side{order:-1;padding:52px clamp(32px,5vw,72px)}}
 .cx .kit-auth-side-in{width:100%;max-width:590px;margin:0 auto}
 .cx .kit-auth-hl{font:600 clamp(36px,3.9vw,56px)/1.02 var(--hf);letter-spacing:-.045em;margin-top:16px}
 .cx .kit-auth-hl em{font-style:normal;color:var(--peak);display:block}
@@ -1066,12 +1066,13 @@
 
 /* The flow pages (flow-kit.tsx: claim, connect, reconnect, share, approve, confirm). They are built on the Daylight tokens, so
    the website's design reaches every state of every page by re-pointing those tokens here (owner, 2026-12-28). Two classes, to
-   win over .theme-daylight whichever stylesheet loads last. */
-.theme-daylight.flow-cx{--background:#F6F5F1;--foreground:#16140F;--card:#fff;--card-foreground:#16140F;--popover:#fff;--popover-foreground:#16140F;
+   win over .theme-daylight whichever stylesheet loads last. The body too: a dialog (Add a business) portals there. */
+.theme-daylight.flow-cx,body.theme-daylight:has(.flow-cx){--background:#F6F5F1;--foreground:#16140F;--card:#fff;--card-foreground:#16140F;--popover:#fff;--popover-foreground:#16140F;
  --primary:#16140F;--primary-foreground:#F6F5F1;--secondary:#F1EEE7;--secondary-foreground:#16140F;--muted:#F1EEE7;--muted-foreground:#5E5A52;--accent:#F1EEE7;--accent-foreground:#16140F;
  --border:#E3E0D8;--input:#6B665C;--ring:#16140F;
  --brand:#FFC21A;--brand-strong:#8A5200;--brand-soft:#FFF8E4;--brand-ink:#8A5200;--brand-contrast:#16140F;--brand-gradient:linear-gradient(#FFC21A,#FFC21A);--brand-label:#5E5A52;
  --daylight-amber:#FFC21A;--daylight-ok:#0F6A42;--daylight-ok-soft:#E3F5EC;--daylight-ok-ink:#0B5636;--daylight-warn-soft:#FFF1CC;--daylight-warn-ink:#7A4800;--daylight-bad:#C4442B;--daylight-bad-soft:#FDE6E1;--daylight-bad-ink:#8F2A16;
  --daylight-shadow:0 24px 60px rgba(22,20,15,.10);
- font-family:"Instrument Sans",system-ui,sans-serif;background:radial-gradient(60% 50% at 70% 10%,#FFF1CC,transparent 70%),#F6F5F1}
+ font-family:"Instrument Sans",system-ui,sans-serif}
+.theme-daylight.flow-cx{background:radial-gradient(60% 50% at 70% 10%,#FFF1CC,transparent 70%),#F6F5F1}
 .flow-cx .flow-bar{background:#FBFAF7}

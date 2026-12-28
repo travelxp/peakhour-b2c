@@ -6,6 +6,8 @@ import { trialNote, type SignupModeInput } from "@/lib/trial-copy";
  * ★THE PANEL IS THE FIVE PRODUCTS (owner, 2026-12-28), with the homepage's names, artwork and status, so the step from the
  * website to sign-in reads as one place. It used to list areas of work ("Publish", "Sell", "Merchandise") the site no
  * longer uses.
+ * Commerce leads and its line names Shopify: that is the drawing the owner approved, and it replaces the 2026-11-16 rule
+ * that the first card name no store platform. The headline still names none.
  *
  * ★A LINE IS AN APPROVED CLAIM (`lib/seo/capabilities.ts`), SHORTENED AND NEVER WIDENED: drop detail, never add scope.
  * Each live or beta row names the claim ids it rests on, and auth-copy.test.ts fails if one is missing or not live enough.

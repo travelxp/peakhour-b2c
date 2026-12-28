@@ -85,6 +85,8 @@ describe("/auth, email step", () => {
     expect(submit.getAttribute("aria-disabled")).toBe("false");
     const panel = host.querySelectorAll('section[aria-label="What Peakhour does"]');
     expect(panel).toHaveLength(1);
+    // The form is read before the panel, whatever the CSS draws first.
+    expect(one("form").compareDocumentPosition(panel[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect([...panel[0].querySelectorAll(".kit-auth-nm")].map((n) => n.textContent)).toEqual([
       "Commerce Live",
       "Content Live",
