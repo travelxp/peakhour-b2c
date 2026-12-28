@@ -192,7 +192,7 @@ export function Suggested({ plan, query }: { plan: PricingPlan; query: string })
   const onStart = useCallback(() => {
     setOutcome(null);
     start.mutate(
-      all.map((p) => p.sourceProductId),
+      all,
       {
         onSuccess: (answer) => {
           const o = startOutcome(answer, platform);
