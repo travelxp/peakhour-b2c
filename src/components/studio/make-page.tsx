@@ -21,7 +21,8 @@ import { goodUntil, ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_PATHS } from "@/lib/studio-flow";
 import { channelLabel } from "@/lib/studio-publish";
-import { jobLine, studioJobs, workHref } from "@/lib/studio-strip";
+import { toast } from "sonner";
+import { jobLine, stoppedLine, studioJobs, workHref } from "@/lib/studio-strip";
 
 import { formatInBusinessZone } from "@/lib/zoned-format";
 // The brief (and its product picker) loads after the page paints.
@@ -130,7 +131,7 @@ export function RunningNow() {
       </div>
       <ul className="divide-y">
         {jobs.map((j) => {
-          const to = workHref(j.kind, j.creativeId, STUDIO_PATHS);
+          const to = workHref(j, STUDIO_PATHS);
           return (
             <li key={j.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
               <Loader2 aria-hidden className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
@@ -141,7 +142,7 @@ export function RunningNow() {
                 {STUDIO_COPY.strip.see}
               </Link>
               {canMake && (
-                <Button type="button" variant="ghost" size="sm" disabled={cancel.isPending && cancel.variables === j.id} onClick={() => cancel.mutate(j.id)}>
+                <Button type="button" variant="ghost" size="sm" disabled={cancel.isPending && cancel.variables === j.id} onClick={() => cancel.mutate(j.id, { onSuccess: (r) => toast(stoppedLine(j, r?.stopCharges)) })}>
                   {STUDIO_COPY.strip.stop}
                 </Button>
               )}

@@ -50,6 +50,7 @@ import { useStudioAvailability, useStudioPrefs } from "@/hooks/use-studio";
 import type { CreativeView, PreviewView, ShortlistItem, TweakOp } from "@/lib/api/creative-studio";
 import { ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
+import { stoppedLine } from "@/lib/studio-strip";
 import { sayExamples, shownPart, type PartKey } from "@/lib/studio-parts";
 import { revealPart } from "@/components/studio/picture-parts";
 import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
@@ -477,7 +478,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
           done={progress.done}
           total={progress.total}
           stopping={cancel.isPending}
-          onStop={activeJob?.id && canMake ? () => cancel.mutate(activeJob.id!, { onSuccess: () => toast(C.stopped(progress.done)) }) : undefined}
+          onStop={activeJob?.id && canMake ? () => cancel.mutate(activeJob.id!, { onSuccess: (r) => toast(stoppedLine({ stopFinishes: true }, r?.stopCharges)) }) : undefined}
         />
       )}
 
