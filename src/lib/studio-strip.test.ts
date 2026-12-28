@@ -10,6 +10,11 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("the running-jobs strip (4.4)", () => {
+  it("shows a batch of many products, counted in products", () => {
+    const [job] = studioJobs([row({ kind: "creative_batch", displayName: "Making previews for your products", progress: { totalUnits: 60, processedUnits: 12 } })]);
+    expect(job).toMatchObject({ kind: "previews", done: 12, total: 60, creativeId: null });
+  });
+
   it("keeps only Studio's jobs, with the api's own plain name for each", () => {
     const jobs = studioJobs([row(), row({ _id: "j2", kind: "content_analyse" }), row({ _id: "j3", kind: "creative_extend", displayName: "Making more background" })]);
     expect(jobs.map((j) => [j.id, j.kind])).toEqual([

@@ -18,7 +18,7 @@ export interface StudioJob {
   creativeId: string | null;
 }
 
-const JOB_KIND_OF: Record<string, StudioJobKind> = { creative_previews: "previews", creative_final: "final", creative_extend: "extend" };
+const JOB_KIND_OF: Record<string, StudioJobKind> = { creative_previews: "previews", creative_batch: "previews", creative_final: "final", creative_extend: "extend" };
 
 interface JobRowLike {
   _id: string;
