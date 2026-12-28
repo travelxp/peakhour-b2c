@@ -1,5 +1,6 @@
 "use client";
 
+import { canMakePictures } from "@/lib/studio-flow";
 import { useState } from "react";
 import { toast } from "sonner";
 import { QuotedStep, type QuotedTweak } from "@/components/studio/tweak-panel";
@@ -13,7 +14,7 @@ import { receiptsOf, studioRefusal, type StudioRefusal } from "@/lib/studio-flow
  * "Make one more preview" (UX spec S7), or "Make 2 more like this" (`count` 2: the api quotes and charges two at the same per-preview price): a quoted press of one unit, so it shows its own price and waits for a confirm. Off (with "Coming
  * soon") while previews are not available; a refusal is written inside the step and nothing is charged.
  */
-export function OneMore({ id, canMake, count = 1 }: { id: string; canMake: boolean; count?: 1 | 2 }) {
+export function OneMore({ id, canMake, count = 1, whole = false }: { id: string; canMake: boolean; count?: 1 | 2; /** A picture with no product. */ whole?: boolean }) {
   const [open, setOpen] = useState(false);
   const [off, setOff] = useState(false);
   const [refusal, setRefusal] = useState<StudioRefusal | undefined>();
@@ -23,7 +24,7 @@ export function OneMore({ id, canMake, count = 1 }: { id: string; canMake: boole
   const quote = usePressQuote(id, "more", count === 1 ? undefined : count, open);
   if (!canMake) return null;
   const q: QuotedTweak = {
-    available: availability.capabilities.previews === "on" && !off && !quote.notReleased,
+    available: canMakePictures(availability.capabilities, whole) && !off && !quote.notReleased,
     open,
     onOpen: () => setOpen(true),
     onCancel: () => {

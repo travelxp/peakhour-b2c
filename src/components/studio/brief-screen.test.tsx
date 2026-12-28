@@ -552,6 +552,27 @@ describe("product previews off, pictures with no product on", () => {
   });
 });
 
+describe("review of 2026-12-28", () => {
+  /** A searched-for product sits on a later page of the Library: its photo is enough, the other pages are not waited for. */
+  it("saves a plan once every chosen product has its photo, though more pages of photos remain", async () => {
+    images = { products: [{ id: "p1", title: "Saree", photo: { mediaId: "m1" } }], data: { pages: [] }, hasNextPage: true, isFetchingNextPage: false, fetchNextPage: vi.fn() };
+    await render();
+    await act(async () => pickerProps.onChange(["p1"], [{ id: "p1", title: "Saree" }]));
+    await settle();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+  it("a refused product press does not keep the no-product plan closed after the product is removed", async () => {
+    images = { products: [{ id: "p1", title: "Saree", photo: { mediaId: "m1" } }], data: { pages: [] }, hasNextPage: false, isFetchingNextPage: false, fetchNextPage: vi.fn() };
+    create.mockRejectedValueOnce(new ApiError("CREATIVE_NOT_RELEASED", "off", 409));
+    await render();
+    await act(async () => pickerProps.onChange(["p1"], [{ id: "p1", title: "Saree" }]));
+    await settle();
+    expect(last.previews).toBe("coming_soon");
+    await act(async () => last.onRemoveProduct("p1"));
+    expect(last.previews).toBe("on");
+  });
+});
+
 describe("products and the picker", () => {
   it("reports the products the plan holds, and a removal flows back", async () => {
     const seen: string[][] = [];

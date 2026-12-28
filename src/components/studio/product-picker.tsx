@@ -95,7 +95,7 @@ export function ProductPickerView({
       )}
       {status === "offline" && <QueryError what={P.error.what} kind="offline" />}
       {status === "error" && <QueryError what={P.error.what} onRetry={onRetry} />}
-      {status === "ready" && !q && products.length === 0 && (
+      {status === "ready" && !q && !searching && products.length === 0 && (
         <EmptyState icon={Camera} title={P.noProducts.title} description={P.noProducts.description} className="min-h-48" />
       )}
       {status === "ready" && q && !searching && shown.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{P.noMatch(query.trim())}</p>}
@@ -182,8 +182,9 @@ export function ProductPicker({
   }, [query]);
   const images = useProductImages(open, search);
   const [over, setOver] = useState(false);
+  // A search that cannot be sent (offline) keeps the old list behind it: say offline, never an empty sheet.
   const status: PickerStatus =
-    images.data !== undefined ? "ready" : images.isError ? "error" : images.fetchStatus === "paused" ? "offline" : "loading";
+    images.isPlaceholderData && images.fetchStatus === "paused" ? "offline" : images.data !== undefined ? "ready" : images.isError ? "error" : images.fetchStatus === "paused" ? "offline" : "loading";
   const stopped = images.imports.find((i) => i.status === "stopped");
   const products = useMemo(() => images.products, [images.products]);
   const toggle = (id: string) => {

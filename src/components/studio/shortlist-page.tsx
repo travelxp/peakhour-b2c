@@ -1,5 +1,6 @@
 "use client";
 
+import { canMakePictures } from "@/lib/studio-flow";
 import { StudioSteps } from "@/components/studio/studio-steps";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -134,9 +135,9 @@ export function WhyCard({ why, memory }: { why: WhyLine[]; memory: { status: Ret
  * "Make 2 more like this · up to N Peaks". The price is the quote of exactly this press (the ceiling is rounded UP to the next 5), shown on the button before it is pressed; the
  * press itself waits for a confirm that says it again. Off, with the reason, while previews are not available; a refusal is told, nothing is charged.
  */
-export function MoreLikeThis({ creativeId, canMake }: { creativeId: string; canMake: boolean }) {
+export function MoreLikeThis({ creativeId, canMake, whole = false }: { creativeId: string; canMake: boolean; whole?: boolean }) {
   const availability = useStudioAvailability();
-  const on = availability.capabilities.previews === "on";
+  const on = canMakePictures(availability.capabilities, whole);
   const quote = usePressQuote(creativeId, "more", 2, canMake && on);
   const press = usePress();
   const [open, setOpen] = useState(false);
@@ -206,7 +207,7 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
               {flow.final === "coming_soon" ? S.finalSoon : "Make final"}
             </PriceButton>
           )}
-          {item.kind !== "words" && <MoreLikeThis creativeId={item.creativeId} canMake={canMake} />}
+          {item.kind !== "words" && <MoreLikeThis creativeId={item.creativeId} canMake={canMake} whole={item.productTitle === null} />}
           <Button asChild variant="ghost">
             <Link href={STUDIO_PATHS.creative(item.creativeId)}>Open all previews</Link>
           </Button>

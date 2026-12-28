@@ -501,3 +501,11 @@ export function wordingOp(
   if (!t) return null;
   return { op: field === "headline" ? "headline.set" : field === "offer" ? "offer.set" : "cta.set", text: Array.from(t).slice(0, WORDING_MAX[field]).join("") };
 }
+
+/**
+ * Whether a picture can be made now. ★A picture with no product (`whole`) needs no cut-out, so it has its own switch beside product previews:
+ * every place that offers more pictures asks this, or one made from scratch can't be added to (owner report, 2026-12-28).
+ */
+export function canMakePictures(capabilities: { previews: string; wholePicture: string }, whole: boolean): boolean {
+  return capabilities.previews === "on" || (whole && capabilities.wholePicture === "on");
+}
