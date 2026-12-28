@@ -250,3 +250,9 @@ export function createDraftLink(versions: Array<Pick<ReadyVersion, "id" | "chann
   }
   return null;
 }
+
+/**
+ * "story" or "reel" when a picture is one, else undefined. ★Owner 2026-12-28: a Studio picture in either shape is a 9:16 still, and the scheduler would send it as a feed post, a
+ * shape Instagram refuses. So neither offers Post it or Schedule it.
+ */
+export const tallShape = (format: string | null | undefined): "story" | "reel" | undefined => (format === "story" || format === "reel" ? format : undefined);

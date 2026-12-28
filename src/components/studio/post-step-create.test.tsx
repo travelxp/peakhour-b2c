@@ -108,17 +108,17 @@ describe("Write it in Create beside Post it", () => {
     act(() => root.unmount());
     await open(() => [size("r", "instagram", "reel", "Reel")]);
     expect(createLink()).toBeUndefined();
-    expect(host.textContent).toContain("this one is a Reel");
+    expect(host.textContent).toContain("This picture is a Reel");
   });
-  it("★a Story offers no Post it, no Schedule it and no caption, and says why; it can still go to an ad (owner 2026-12-28)", async () => {
+  it.each([["story", "Story", "Stories"], ["reel", "Reel", "Reel pictures"]] as const)("★a %s offers no Post it, no Schedule it and no caption, and says why; it can still go to an ad (owner 2026-12-28)", async (format, label, plural) => {
     const buttons = () => [...host.querySelectorAll("button")].map((b) => b.textContent);
     expect(buttons()).toEqual(expect.arrayContaining(["Post it", "Pick a time"]));
     act(() => root.unmount());
-    await open(() => [size("a", "instagram", "story", "Story"), size("b", "facebook", "story", "Story")]);
+    await open(() => [size("a", "instagram", format, label), size("b", "facebook", format, label)]);
     expect(createLink()).toBeUndefined();
     for (const gone of ["Post it", "Pick a time", "Post now", "composer"]) expect(buttons()).not.toContain(gone);
     expect(host.querySelector("textarea")).toBeNull();
-    expect(host.textContent!.split("can't post or schedule Stories yet").length).toBe(2);
+    expect(host.textContent!.split(`can't post or schedule ${plural} yet`).length).toBe(2);
     expect(buttons()).toEqual(expect.arrayContaining(["Use in an ad", "Save for later"]));
   });
 });
