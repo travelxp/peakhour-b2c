@@ -19,7 +19,7 @@ const { PostStep } = await import("./post-step");
 let root: Root;
 let host: HTMLDivElement;
 let run = 0; // ids are new for each test: what may have been sent is remembered for the page's life
-const size = (id: string, channel: string, format: "feed" | "story" = "feed", label = "Feed post") => ({ id: `${id}${run}`, format, channel, label, width: 1080, height: 1350 });
+const size = (id: string, channel: string, format: "feed" | "story" | "reel" = "feed", label = "Feed post") => ({ id: `${id}${run}`, format, channel, label, width: 1080, height: 1350 });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 const createLink = () => [...host.querySelectorAll("a")].find((a) => a.textContent === "Write it in Create");
 const postIt = () => press("Post it");
