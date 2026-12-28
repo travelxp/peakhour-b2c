@@ -7,12 +7,12 @@ import { Cimg, PILLARS } from "./img";
 
 /** The home page's static sections, copied from the concept artifact (sample data stays labelled as a sample). */
 
-export function SquadLinks({ className }: { className: string }) {
+export function SquadLinks({ className, eager }: { className: string; eager?: boolean }) {
   return (
     <div className={className} role="list" aria-label="The team">
       {PILLARS.map((p) => (
         <a key={p.key} href={`#m-${p.key}`} className="wig" role="listitem">
-          <Cimg className="emo" src={p.img} w={52} h={63} />
+          <Cimg className="emo" src={p.img} w={52} eager={eager} />
           <span>{p.name}</span>
         </a>
       ))}
@@ -259,7 +259,10 @@ export function TeamSection({ modules }: { modules: HomeModule[] }) {
               जी हाँ, M साइज़ उपलब्ध है। ये ट्राउज़र इसके साथ बहुत अच्छे लगेंगे।
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginTop: 4 }}>
-              <span className="tick">✓</span>Order <span className="mono">#1043</span> confirmed on WhatsApp
+              <span className="tick">✓</span>
+              <span>
+                Order <span className="mono">#1043</span> confirmed on WhatsApp
+              </span>
             </div>
           </div>
         </Member>
@@ -281,7 +284,9 @@ export function TeamSection({ modules }: { modules: HomeModule[] }) {
               </div>
               <div className="kv">
                 <span>Hours</span>
-                <span>Mon–Sat · 10 am – 9 pm</span>
+                <span>
+                  Mon–Sat · <span style={{ whiteSpace: "nowrap" }}>10 am – 9 pm</span>
+                </span>
                 <span className="chip ok">Updated</span>
               </div>
               <div className="rv2">

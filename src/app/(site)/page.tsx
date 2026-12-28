@@ -177,7 +177,7 @@ export default async function Home({
                 Meet the team
               </a>
             </div>
-            <SquadLinks className="p5 rv" />
+            <SquadLinks className="p5 rv" eager />
           </div>
         </section>
 

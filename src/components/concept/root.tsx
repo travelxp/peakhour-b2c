@@ -5,7 +5,7 @@ import { RevealObserver } from "./reveal";
 
 /**
  * The scope of the concept design (Ink, Day and Peak, the three tokens in concept.css) on the home page and /shopify. Its tokens and
- * fonts (Bricolage Grotesque, Instrument Sans, Geist Mono, from /public/concept/fonts) live under `.cx`, so the Header
+ * fonts (Instrument Sans, Geist Mono, from /public/concept/fonts) live under `.cx`, so the Header
  * and Footer around it, and every other page, are not restyled.
  */
 export function ConceptRoot({ children, className }: { children: ReactNode; className?: string }) {
