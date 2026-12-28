@@ -72,7 +72,7 @@ function Member({
   p: (typeof PILLARS)[number];
   flip?: boolean;
   n: string;
-  /** Text after the name in the role line ("Support · the helping hand..."). */
+  /** Text after the number in the small line above the name ("04 · the helping hand..."). */
   roleNote?: string;
   title: string;
   out: string;
@@ -88,11 +88,16 @@ function Member({
       <div className="mt">
         <Cimg className="emo bob" src={p.img} w={96} h={117} />
         <p className="role">
-          {n} · {p.name}
+          {n}
           {roleNote ? ` · ${roleNote}` : ""}
-          {mod && <StatusChip status={mod.status} />}
         </p>
-        <h3>{title}</h3>
+        {/* ★The pillar's name is the heading and leads the block; the creative line sits under it (feedback 2026-12-28: the five
+            products read as labels under their own taglines). */}
+        <div className="nm">
+          <h3>{p.name}</h3>
+          {mod && <StatusChip status={mod.status} />}
+        </div>
+        <p className="say">{title}</p>
         <p className="out">{out}</p>
         <p className="c">{copy}</p>
         {/* A module the catalog has not made live says so in its own words, under the sample. */}
