@@ -14,10 +14,10 @@ vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: String,
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
 const { ButtonView } = await import("./carts-button");
-const { NOT_ON_STORE_LINE, THEME_UNKNOWN_LINE } = await import("@/lib/carts-ac");
+const { NOT_ON_STORE_LINE, THEME_UNKNOWN_LINE, THEME_UNKNOWN_SAVE_LINE, THEME_ADD_SAVE_LINE } = await import("@/lib/carts-ac");
 
-const draw = async (over: Record<string, unknown>) => {
-  const data = { supported: true, stopped: false, settings: {}, recovery: { shopHandle: "table-story", cartButton: { enabled: true, whatsappReady: true, hiddenReason: null, embedSeen: false, viaAssistant: true, onStore: true, counts: null, ...over } }, currency: "INR" } as unknown as WaOverview;
+const draw = async (over: Record<string, unknown>, recovery: Record<string, unknown> = {}) => {
+  const data = { supported: true, stopped: false, settings: {}, recovery: { shopHandle: "table-story", ...recovery, cartButton: { enabled: true, whatsappReady: true, hiddenReason: null, embedSeen: false, viaAssistant: true, onStore: true, counts: null, ...over } }, currency: "INR" } as unknown as WaOverview;
   const host = document.createElement("div");
   const root = createRoot(host);
   await act(async () => root.render(<ButtonView data={data} onRetry={() => {}} />));
@@ -68,5 +68,33 @@ describe("the theme row", () => {
     expect(r.step).toBe("unknown");
     expect(r.text).toContain(THEME_UNKNOWN_LINE);
     expect(r.href).toBe(EDITOR);
+  });
+});
+
+const ACTIVATE = "https://table-story.myshopify.com/admin/themes/current/editor?context=apps&activateAppId=cid123/cart-whatsapp";
+const PATH = "App embeds";
+
+describe("the theme link with the button switched on", () => {
+  it.each([
+    ["add", { viaAssistant: false, onStore: null }, THEME_ADD_SAVE_LINE],
+    ["unknown", { viaAssistant: null, onStore: null }, THEME_UNKNOWN_SAVE_LINE],
+    ["unconfirmed", { onStore: false }, NOT_ON_STORE_LINE],
+  ])("%s: the link activates it and no menu path is asked for", async (step, over, line) => {
+    const r = await draw(over, { cartEmbedUrl: ACTIVATE });
+    expect(r.step).toBe(step);
+    expect(r.href).toBe(ACTIVATE);
+    expect(r.text).toContain(line);
+    expect(r.text).not.toContain(PATH);
+  });
+  it.each([
+    ["an older api", undefined],
+    ["no app id", null],
+    ["a link that activates nothing", "https://table-story.myshopify.com/admin/themes/current/editor?context=apps"],
+    ["not a Shopify link", "javascript:alert(1)//?context=apps&activateAppId=x"],
+  ])("%s keeps today's link and words", async (_n, cartEmbedUrl) => {
+    const r = await draw({ viaAssistant: false, onStore: null }, { cartEmbedUrl });
+    expect(r.href).toBe(EDITOR);
+    expect(r.text).toContain(PATH);
+    expect(r.text).not.toContain(THEME_ADD_SAVE_LINE);
   });
 });

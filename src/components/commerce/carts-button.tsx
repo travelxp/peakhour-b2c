@@ -11,7 +11,7 @@ import { useActiveStore } from "@/providers/active-store-provider";
 import { useLocale } from "@/hooks/use-locale";
 import { StaleBanner } from "@/components/commerce/carts-ac-parts";
 import { CartButtonBlocked } from "@/components/commerce/carts-button-block";
-import { buttonWhatsappState, buttonHintWords, cartButtonBlock, cartThemeStep, NOT_ON_STORE_LINE, THEME_UNKNOWN_LINE, sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
+import { buttonWhatsappState, buttonHintWords, cartButtonBlock, cartThemeStep, NOT_ON_STORE_LINE, THEME_UNKNOWN_LINE, THEME_UNKNOWN_SAVE_LINE, THEME_ADD_SAVE_LINE, sampleCartCode, cartThemeLink } from "@/lib/carts-ac";
 import { BRAND_COLORS } from "@/components/brand/brand-colors";
 import { moneyMinor, type WaOverview } from "@/lib/wa-marketing";
 
@@ -47,7 +47,7 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
   const { formatNumber } = useLocale();
   const b = data.recovery.cartButton;
   const name = store?.name || "your store";
-  const links = shopifyLinks(data.recovery.shopHandle);
+  const theme = cartThemeLink(data.recovery.cartEmbedUrl, data.recovery.shopHandle);
   const blocked = b ? cartButtonBlock(b) !== null : false;
   if (!b) return <p role="note" className="text-sm text-muted-foreground" data-button="absent">The cart button is not available from this version of the service yet. Nothing was changed.</p>;
   const cur = data.currency ?? store?.currency ?? null;
@@ -75,7 +75,7 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
         )}
         {b.enabled === null && <p role="alert" className="text-sm text-destructive" data-button-unread>Couldn&apos;t read the cart button setting. <button type="button" className="underline" onClick={onRetry}>Try again</button></p>}
         {buttonWhatsappState(b) === "unread" && <p role="alert" className="text-sm text-destructive" data-button-wa-unread>Couldn&apos;t check WhatsApp. <button type="button" className="underline" onClick={onRetry}>Try again</button></p>}
-        <CartButtonBlocked key={store?.merchantId ?? ""} button={b} themeUrl={links?.embeds ?? null} onRefresh={onRetry} />
+        <CartButtonBlocked key={store?.merchantId ?? ""} button={b} theme={theme} onRefresh={onRetry} />
         {save.isError && <p role="alert" className="text-sm text-destructive">{save.error instanceof Error ? save.error.message : "We could not save that."} Nothing was changed.</p>}
         <dl className="grid gap-3 text-sm sm:grid-cols-[10rem_minmax(0,1fr)]">
           <dt className="font-semibold">Where</dt>
@@ -90,9 +90,12 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
             <>
               <dt className="font-semibold">Add it to your theme</dt>
               <dd data-theme-step={themeStep}>
-                {themeStep !== "add" && <span className="block">{themeStep === "unconfirmed" ? NOT_ON_STORE_LINE : THEME_UNKNOWN_LINE}</span>}
-                <span>Online Store › Themes › Customize › App embeds › Peakhour cart button</span>
-                {links && <> <a className="underline" href={links.embeds} target="_blank" rel="noreferrer">Open theme editor ↗</a></>}
+                {themeStep === "unconfirmed" && <span className="block">{NOT_ON_STORE_LINE}</span>}
+                {themeStep === "unknown" && <span className="block">{theme?.switchedOn ? THEME_UNKNOWN_SAVE_LINE : THEME_UNKNOWN_LINE}</span>}
+                {themeStep === "add" && theme?.switchedOn && <span className="block">{THEME_ADD_SAVE_LINE}</span>}
+                {/* the menu path is for finding the switch by hand: not needed where the link turns it on */}
+                {!theme?.switchedOn && <span>Online Store › Themes › Customize › App embeds › Peakhour cart button</span>}
+                {theme && <> <a className="underline" href={theme.url} target="_blank" rel="noreferrer">Open theme editor ↗</a></>}
               </dd>
             </>
           )}

@@ -22,6 +22,7 @@ export const WHATSAPP_PAGE = "/dashboard/content/whatsapp";
 export const ALSO_REPLIES_LINE = "The assistant will then also reply to other WhatsApp messages on your number.";
 export const ON_STORE_LINE = "It's on your store. To see it, add a product and open your cart.";
 export const THEME_STEP_LINE = "The button is turned on. One more step: add it to your theme and press Save.";
+export const THEME_SAVE_STEP_LINE = "The button is turned on. One more step: open your theme and press Save. The button is already switched on there.";
 export const UNCONFIRMED_LINE = "We couldn't confirm that change. Check this card before you try again.";
 
 const FIX = {
@@ -37,7 +38,7 @@ function refusal(e: unknown): string {
   return /nothing was changed/i.test(e.message) ? e.message : `${e.message.replace(/[.\s]+$/, "")}. Nothing was changed.`;
 }
 
-export function CartButtonBlocked({ button, themeUrl, onRefresh }: { button: CartButtonStatus; themeUrl: string | null; onRefresh: () => void }) {
+export function CartButtonBlocked({ button, theme, onRefresh }: { button: CartButtonStatus; theme: { url: string; switchedOn: boolean } | null; onRefresh: () => void }) {
   const block = cartButtonBlock(button);
   const { path } = useActiveStore();
   const save = useSaveWaSettings();
@@ -120,8 +121,8 @@ export function CartButtonBlocked({ button, themeUrl, onRefresh }: { button: Car
       {/* ★ a later read that can no longer confirm the store has it speaks in the theme row; "It's on your store" beside it would contradict it */}
       {note && !(note.text === ON_STORE_LINE && cartThemeStep(button) !== "none") && (
         <p role={note.error ? "alert" : "status"} className={note.error ? "text-sm text-destructive" : "text-sm"} data-button-note>
-          {note.text}
-          {note.theme && themeUrl && <> <a className="underline" href={themeUrl} target="_blank" rel="noreferrer">Open theme editor ↗</a></>}
+          {note.theme && theme?.switchedOn ? THEME_SAVE_STEP_LINE : note.text}
+          {note.theme && theme && <> <a className="underline" href={theme.url} target="_blank" rel="noreferrer">Open theme editor ↗</a></>}
         </p>
       )}
     </>
