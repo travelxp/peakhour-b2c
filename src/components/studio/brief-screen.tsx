@@ -397,7 +397,10 @@ export function BriefScreen({
   };
 
   // Words only follows the text writer's own switch, not the picture maker's.
-  const switchedOn = words ? availability.capabilities.textAds === "on" : availability.capabilities.previews === "on";
+  // ★A PICTURE WITH NO PRODUCT NEEDS NO CUT-OUT, so it has its own switch: it must not say "coming soon" because product previews are off
+  //  (owner report, 2026-12-28). With that switch off it still follows previews, which keeps the card that says what does work.
+  const picturesOn = availability.capabilities.previews === "on" || (form.productIds.length === 0 && availability.capabilities.wholePicture === "on");
+  const switchedOn = words ? availability.capabilities.textAds === "on" : picturesOn;
   const previewsOn = availability.loading ? "unknown" : switchedOn && !releasedOff ? "on" : "coming_soon";
   // A plan with no product has no photos to look up, so it never waits for the Library.
   const syncable = initialised && !unsavedIdea && !hydrated && !ideaGone && previewsOn === "on" && canMake && saysSomething && (words || form.productIds.length === 0 || photoLookupDone || !!creativeId);

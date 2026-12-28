@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Camera, Check, ImageOff, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,8 @@ import { cn } from "@/lib/utils";
 
 const P = STUDIO_COPY.picker;
 const B = STUDIO_COPY.batchStart;
+
+const SEARCH_PAUSE_MS = 300;
 
 export type PickerStatus = "loading" | "offline" | "error" | "ready";
 
@@ -40,6 +42,7 @@ export function ProductPickerView({
   hasMore,
   onLoadMore,
   batch,
+  searching,
 }: {
   status: PickerStatus;
   products: PickerProduct[];
@@ -57,9 +60,13 @@ export function ProductPickerView({
   onLoadMore?: () => void;
   /** Batch mode (Pro tools): "{n} chosen", up to the batch cap, no "of 3". */
   batch?: boolean;
+  /** The catalogue is still being asked about what was typed: "no match" waits for the answer. */
+  searching?: boolean;
 }) {
   const q = query.trim().toLowerCase();
-  const shown = q ? products.filter((p) => p.title.toLowerCase().includes(q)) : products;
+  // Narrows what is already here while the catalogue answers; the same rule the api uses (every word, any order).
+  const words = q.split(/\s+/).filter(Boolean);
+  const shown = words.length ? products.filter((p) => words.every((w) => p.title.toLowerCase().includes(w))) : products;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-slot="studio-product-picker">
       <div className="relative">
@@ -88,10 +95,10 @@ export function ProductPickerView({
       )}
       {status === "offline" && <QueryError what={P.error.what} kind="offline" />}
       {status === "error" && <QueryError what={P.error.what} onRetry={onRetry} />}
-      {status === "ready" && products.length === 0 && (
+      {status === "ready" && !q && products.length === 0 && (
         <EmptyState icon={Camera} title={P.noProducts.title} description={P.noProducts.description} className="min-h-48" />
       )}
-      {status === "ready" && products.length > 0 && shown.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{P.noMatch(query.trim())}</p>}
+      {status === "ready" && q && !searching && shown.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{P.noMatch(query.trim())}</p>}
       {status === "ready" && shown.length > 0 && (
         <ul aria-label={P.list} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {shown.map((p) => {
@@ -166,8 +173,14 @@ export function ProductPicker({
 }) {
   const limit = max ?? (batch ? MAX_BATCH_PRODUCTS : MAX_BRIEF_PRODUCTS);
   const mobile = useIsMobile();
-  const images = useProductImages(open);
   const [query, setQuery] = useState("");
+  // What was typed is asked of the whole catalogue, once the typing pauses.
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(query.trim()), SEARCH_PAUSE_MS);
+    return () => clearTimeout(t);
+  }, [query]);
+  const images = useProductImages(open, search);
   const [over, setOver] = useState(false);
   const status: PickerStatus =
     images.data !== undefined ? "ready" : images.isError ? "error" : images.fetchStatus === "paused" ? "offline" : "loading";
@@ -208,6 +221,7 @@ export function ProductPicker({
             max={limit}
             batch={batch}
             query={query}
+            searching={search !== query.trim() || images.isPlaceholderData}
             onQuery={setQuery}
             onToggle={toggle}
             onRetry={() => void images.refetch()}
