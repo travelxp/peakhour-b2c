@@ -44,6 +44,12 @@ const show = (p = preview()) => act(() => root.render(<Both p={p} />));
 const area = (part: string) => host.querySelector<HTMLButtonElement>(`[data-slot=studio-picture-parts] [data-part=${part}]`)!;
 const named = (text: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === text)!;
 const click = (b: HTMLElement) => act(() => b.click());
+/** What a person sees: the fields of the other parts are kept, hidden. */
+const seen = () => {
+  const c = panel().cloneNode(true) as HTMLElement;
+  c.querySelectorAll("[hidden]").forEach((e) => e.remove());
+  return c.textContent!;
+};
 const panel = () => host.querySelector<HTMLElement>("[data-slot=studio-part]")!;
 
 beforeEach(() => { ops = []; host = document.body.appendChild(document.createElement("div")); root = createRoot(host); });
@@ -62,8 +68,8 @@ describe("clicking a part of the picture", () => {
     ] as const) {
       click(area(part));
       expect(panel().dataset.part).toBe(part);
-      expect(panel().textContent).toContain(has);
-      expect(panel().textContent).not.toContain(hasNot);
+      expect(seen()).toContain(has);
+      expect(seen()).not.toContain(hasNot);
       expect(named(name).getAttribute("aria-pressed")).toBe("true");
       expect(area(part).className).toContain("border-primary");
     }
@@ -95,6 +101,22 @@ describe("clicking a part of the picture", () => {
     expect(host.textContent).toContain("sit over your product");
     click(named("Move them to the top · free"));
     expect(ops).toEqual([{ op: "position.set", position: "top" }]);
+  });
+
+  it("★words typed but not used yet survive a click on another part, and a change to something else", () => {
+    show();
+    const field = () => host.querySelector<HTMLInputElement>("#studio-tweak-headline")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(), "A new headline");
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    click(area("product"));
+    expect(seen()).not.toContain("Headline words");
+    show(preview({ layoutVersion: 3 }));
+    click(area("headline"));
+    expect(field().value).toBe("A new headline");
+    show(preview({ layoutVersion: 4, headline: "Another" }));
+    expect(field().value).toBe("Another");
   });
 
   it("a picture with no product says it is one picture, and offers no product part", () => {

@@ -195,9 +195,11 @@ export function TweakPanelView(p: TweakPanelViewProps) {
   const part = shownPart(preview, p.part);
   const layer = partOf(preview, part);
 
+  const has = partKeys(preview);
+  // ★Every field stays mounted and is only hidden: words typed but not used yet survive a click on another part. A field starts again only when ITS words change.
   const words = (field: "headline" | "offer" | "cta") => (
     <WordingField
-      key={`${field}-${preview.layoutVersion}`}
+      key={`${field}-${preview[field] ?? ""}`}
       id={`studio-tweak-${field}`}
       label={T.words[field]}
       field={field}
@@ -249,7 +251,7 @@ export function TweakPanelView(p: TweakPanelViewProps) {
 
       <Group label={T.choosePart}>
         <div role="group" aria-label={T.partsLabel} className="flex flex-wrap gap-2">
-          {partKeys(preview).map((k) => (
+          {has.map((k) => (
             <Button key={k} type="button" variant="outline" className={cn("h-11", part === k && "border-primary bg-primary/10")} aria-pressed={part === k} onClick={() => p.onPart(k)}>
               {T.parts[k]}
             </Button>
@@ -258,6 +260,11 @@ export function TweakPanelView(p: TweakPanelViewProps) {
       </Group>
 
       <div className="space-y-5" data-slot="studio-part" data-part={part}>
+        {(["headline", "offer", "cta"] as const).filter((f) => has.includes(f)).map((f) => (
+          <div key={f} hidden={part !== f}>
+            {words(f)}
+          </div>
+        ))}
         {part === "headline" && (
           <>
             {options.length > 0 && (
@@ -280,7 +287,6 @@ export function TweakPanelView(p: TweakPanelViewProps) {
                 ))}
               </div>
             )}
-            {words("headline")}
             <div className="flex gap-2">
               <Button type="button" variant="outline" className="h-11 flex-1" disabled={off} onClick={() => p.onOp({ op: "text.shorter" })}>
                 {T.shorter}
@@ -297,7 +303,6 @@ export function TweakPanelView(p: TweakPanelViewProps) {
         )}
         {part === "offer" && (
           <>
-            {words("offer")}
             {colour("offer", T.colour)}
             {place}
             {free}
@@ -305,7 +310,6 @@ export function TweakPanelView(p: TweakPanelViewProps) {
         )}
         {part === "cta" && (
           <>
-            {words("cta")}
             {colour("plate", T.plateColour)}
             {colour("cta", T.wordColour)}
             {free}
@@ -349,8 +353,8 @@ export function TweakPanelView(p: TweakPanelViewProps) {
         )}
         {part === "scene" && (
           <>
-            {!partKeys(preview).includes("product") && <p className="text-sm">{T.wholePicture}</p>}
-            <QuotedStep title={T.anotherBackground} hint={partKeys(preview).includes("product") ? T.anotherBackgroundHint : T.anotherBackgroundHintWords} q={p.background} />
+            {!has.includes("product") && <p className="text-sm">{T.wholePicture}</p>}
+            <QuotedStep title={T.anotherBackground} hint={has.includes("product") ? T.anotherBackgroundHint : T.anotherBackgroundHintWords} q={p.background} />
           </>
         )}
         {(part === "logo" || part === "legal") && <p className="text-sm">{part === "logo" ? T.logoLocked : T.legalLocked}</p>}
