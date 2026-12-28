@@ -22,6 +22,7 @@ import {
   makeSizes,
   sizeRows,
   STUDIO_CHANNELS,
+  tallShape,
 } from "@/lib/studio-publish";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +50,7 @@ export function PlatformSheet({
 }) {
   const mobile = useIsMobile();
   const [step, setStep] = useState<"sizes" | "post">("sizes");
+  const tall = tallShape(view.brief.format);
   const close = (o: boolean) => {
     if (!o) setStep("sizes");
     onOpenChange(o);
@@ -57,9 +59,9 @@ export function PlatformSheet({
     <Sheet open={open} onOpenChange={close}>
       <SheetContent side={mobile ? "bottom" : "right"} className={cn("gap-3 p-4", mobile ? "h-[92dvh]" : "sm:max-w-lg")}>
         <SheetHeader className="p-0 text-start">
-          <SheetTitle>{step === "sizes" ? Z.title : view.brief.format === "story" ? STUDIO_COPY.post.storyTitle : STUDIO_COPY.post.title}</SheetTitle>
+          <SheetTitle>{step === "sizes" ? Z.title : tall ? STUDIO_COPY.post.tallTitle[tall] : STUDIO_COPY.post.title}</SheetTitle>
           <SheetDescription className="flex items-center">
-            {step === "sizes" ? Z.description : view.brief.format === "story" ? STUDIO_COPY.post.storyDescription : STUDIO_COPY.post.description}
+            {step === "sizes" ? Z.description : tall ? STUDIO_COPY.post.tallDescription : STUDIO_COPY.post.description}
             {step === "sizes" && <WhyTheseSizes />}
           </SheetDescription>
         </SheetHeader>

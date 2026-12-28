@@ -18,7 +18,7 @@ import { scheduler } from "@/lib/scheduler/client";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
-import { adPlatformLabel, adPlatformOf, captionLength, captionProblem, channelByKey, channelLabel, createDraftLink, mediaFor, shortenedLines, type ReadyVersion } from "@/lib/studio-publish";
+import { adPlatformLabel, adPlatformOf, captionLength, captionProblem, channelByKey, channelLabel, createDraftLink, mediaFor, shortenedLines, tallShape, type ReadyVersion } from "@/lib/studio-publish";
 import { cn } from "@/lib/utils";
 
 import { formatInBusinessZone, DATETIME_MEDIUM } from "@/lib/zoned-format";
@@ -69,8 +69,8 @@ export interface PostStepViewProps {
   create?: { href: string; size: string; textLeftOut?: true };
   /** The shape's name ("Story", "Reel") when that shape is why Create is not offered. */
   createNotFor?: string;
-  /** A Story picture: Peakhour cannot publish Stories, so the captions, the time, Post it and Schedule it are not shown and a line says why. */
-  storyOnly?: boolean;
+  /** A Story or Reel picture: Peakhour cannot publish either, so the captions, the time, Post it and Schedule it are not shown and a line says why. */
+  tallOnly?: "story" | "reel";
   /** What Make's "Where will you use it?" said: that way on comes first, above the captions. */
   chosenUse?: "post" | "ad";
   adNote?: { text: string; growthHref: string; shortened?: string[] };
@@ -134,7 +134,7 @@ export function PostStepView(p: PostStepViewProps) {
   const noPicture = p.wordsOnly ? [] : p.channels.filter((c) => mediaFor(c, p.versions, p.media).length === 0);
   const anyProblem = problems.some(Boolean) || noPicture.length > 0;
   const first = p.chosenUse === "ad" || (p.chosenUse === "post" && p.create) ? p.chosenUse : undefined;
-  const notFor = p.storyOnly ? P.noStories : !p.create && p.createNotFor ? P.createFeedOnly(p.createNotFor) : undefined;
+  const notFor = p.tallOnly ? P.noTall[p.tallOnly] : !p.create && p.createNotFor ? P.createFeedOnly(p.createNotFor) : undefined;
   const createButton = p.create && (
     <Button asChild variant={first === "post" ? "default" : "outline"} className="h-11">
       {/* no prefetch: the address holds the caption, so each letter typed would be a new page to fetch */}
@@ -205,7 +205,7 @@ export function PostStepView(p: PostStepViewProps) {
                 ) : null;
               })}
             </div>
-            {!p.storyOnly && (
+            {!p.tallOnly && (
               <>
                 <Label htmlFor={id} className="text-sm">
                   {P.captionFor(label)}
@@ -235,8 +235,8 @@ export function PostStepView(p: PostStepViewProps) {
         </p>
       )}
 
-      {/* ★Owner 2026-12-28: a Story has no way to go out (the scheduler would send it as a feed post, in a shape Instagram refuses), so nothing here offers to. */}
-      {!p.storyOnly && (
+      {/* ★Owner 2026-12-28: a Story or Reel picture has no way to go out (the scheduler would send it as a feed post, in a shape Instagram refuses), so nothing here offers to. */}
+      {!p.tallOnly && (
         <>
           <p className="text-xs text-muted-foreground">{p.disclosure}</p>
 
@@ -529,7 +529,7 @@ export function PostStep({
       adPending={useInAd.isPending}
       create={words ? undefined : (createDraftLink(versions, media, captions, P.createLabel, sent) ?? undefined)}
       createNotFor={words || versions.length === 0 || versions.some((v) => v.format === "feed") ? undefined : versions[0]!.label}
-      storyOnly={!words && versions.length > 0 && versions.every((v) => v.format === "story")}
+      tallOnly={!words && versions.every((v) => tallShape(v.format)) ? tallShape(versions[0]?.format) : undefined}
       chosenUse={chosenUse}
       adNote={adNote}
       adError={adError}
