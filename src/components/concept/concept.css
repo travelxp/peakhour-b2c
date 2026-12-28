@@ -908,8 +908,10 @@
 .cx .kit-chans{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin-top:28px;list-style:none;padding:0}
 .cx .kit-chans li{font:600 14px var(--bf);background:#F1EEE7;border-radius:999px;padding:6px 14px}
 .cx .kit-chans li.kit-soon{background:transparent;border:1px dashed #6B665C;color:var(--ash)}
-.cx .kit-nf{min-height:60vh;display:flex;align-items:center;padding:clamp(56px,10vw,128px) 0}
-.cx .kit-nf h1{font-size:clamp(40px,6vw,84px);margin-top:18px}
+/* ★.cx.kit-nf, not ".cx .kit-nf": both classes sit on the one <main>, so the descendant form never matched and the 404 had no padding. */
+.cx.kit-nf{flex:1;min-height:60vh;display:flex;align-items:center;padding:clamp(56px,10vw,128px) 0}
+.cx.kit-nf>.wrap{width:100%}
+.cx.kit-nf h1{font-size:clamp(40px,6vw,84px);margin-top:18px}
 .cx .kit-field{display:grid;gap:8px}
 .cx .kit-brk{overflow-wrap:anywhere}
 .cx .kit-logo{height:30px;width:auto}
@@ -959,7 +961,6 @@
 .cx .kit-lpband .kit-lsteps{margin-bottom:32px}
 .cx .ink h2 em{font-style:normal;color:var(--peak)}
 .cx .kit-lpcol{display:flex;flex-direction:column;justify-content:center;gap:8px;align-items:flex-start}
-.cx.kit-nf{flex:1}
 .cx .kit-mini .kick{margin-bottom:0}
 .cx .kit-works{margin-top:32px;font-weight:700;font-size:15px}
 .cx .kit-works+.kit-chans{margin-top:12px}
@@ -984,21 +985,25 @@
 .cx .kit-auth-grid{flex:1;display:grid;grid-template-columns:minmax(0,1fr)}
 @media(min-width:1024px){.cx .kit-auth-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .cx .kit-auth-col{display:flex;flex-direction:column;min-height:0}
-.cx .kit-auth-side{display:none;flex-direction:column;justify-content:center;background:var(--paper);border-right:1px solid var(--stone);padding:56px clamp(32px,5vw,72px)}
-@media(min-width:1024px){.cx .kit-auth-side{display:flex}}
-.cx .kit-auth-side-in{width:100%;max-width:560px;margin:0 auto}
-.cx .kit-auth-hl{font:600 clamp(32px,3.4vw,48px)/1.04 var(--hf);letter-spacing:-.045em;margin-top:16px;text-wrap:balance}
+/* the five products, on the homepage's dark band: beside the form from lg, under it below */
+.cx .kit-auth-side{display:flex;flex-direction:column;justify-content:center;background:var(--ink);color:var(--day);padding:44px 20px}
+.cx .kit-auth-side .kick{color:var(--peak)}
+@media(min-width:1024px){.cx .kit-auth-side{order:-1;padding:52px clamp(32px,5vw,72px)}}
+.cx .kit-auth-side-in{width:100%;max-width:590px;margin:0 auto}
+.cx .kit-auth-hl{font:600 clamp(36px,3.9vw,56px)/1.02 var(--hf);letter-spacing:-.045em;margin-top:16px}
+.cx .kit-auth-hl em{font-style:normal;color:var(--peak);display:block}
+.cx .kit-auth-col{background:radial-gradient(60% 50% at 70% 10%,#FFF1CC,transparent 70%)}
+.cx .kit-auth-five{display:flex;justify-content:space-between;width:100%;max-width:500px;margin:0 auto;padding:24px 20px 0;font:600 clamp(12px,3.4vw,14px) var(--hf);letter-spacing:-.02em}
+.cx .kit-auth-five span{display:grid;justify-items:center;gap:6px}
+.cx .kit-auth-five img{height:42px;width:auto}
+@media(min-width:1024px){.cx .kit-auth-five{display:none}}
 .cx .kit-mark{background:linear-gradient(transparent 62%,var(--peak) 62%)}
-.cx .kit-auth-list{list-style:none;margin:28px 0 0;padding:0;display:grid;gap:12px}
-.cx .kit-auth-sub-k{margin-top:32px}
-.cx .kit-auth-row{display:flex;gap:14px;background:#fff;border:1px solid var(--stone);border-radius:16px;padding:16px}
-.cx .kit-auth-row p{font-size:15.5px;color:var(--ash)}
-.cx .kit-auth-row b,.cx .kit-auth-row .kit-auth-nm{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font:600 17px var(--hf);color:var(--ink);letter-spacing:-.02em}
-.cx .kit-dot{width:10px;height:10px;border-radius:50%;flex:none;margin-top:7px}
-.cx .kit-dot[data-p=commerce]{background:var(--c-commerce)}
-.cx .kit-dot[data-p=content]{background:var(--c-content)}
-.cx .kit-dot[data-p=growth]{background:var(--c-growth)}
-.cx .kit-dot[data-p=presence]{background:var(--c-presence)}
+.cx .kit-auth-list{list-style:none;margin:30px 0 0;padding:0}
+.cx .kit-auth-row{display:grid;grid-template-columns:58px minmax(0,1fr);gap:20px;align-items:center;padding:14px 0;border-top:1px solid var(--line2)}
+.cx .kit-auth-row img{height:54px;width:auto;margin:0 auto}
+.cx .kit-auth-row p{font-size:15.5px;line-height:1.4;color:var(--dim)}
+.cx .kit-auth-row .kit-auth-nm{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font:600 25px/1.1 var(--hf);letter-spacing:-.035em;color:var(--day);margin-bottom:6px}
+.cx .kit-auth-row .chip{letter-spacing:0}
 .cx .kit-auth-main{flex:1;display:flex;align-items:flex-start;justify-content:center;padding:24px 20px 32px}
 @media(min-width:640px){.cx .kit-auth-main{align-items:center;padding:48px 32px}}
 .cx .kit-auth-stack{width:100%;max-width:460px;display:grid;gap:16px}
@@ -1028,7 +1033,6 @@
 .cx .kit-auth-card .kit-form .kit-notice{margin-top:0}
 .cx.kit-auth .btn{width:100%;min-height:52px}
 .cx.kit-auth .btn:focus-visible{outline-color:var(--ink)}
-.cx.kit-auth .btn.dk:hover{box-shadow:0 10px 30px rgba(22,20,15,.25)}
 .cx.kit-auth .btn.q{background:transparent;color:var(--ash);min-height:44px}
 .cx.kit-auth .btn.q:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .cx.kit-auth .btn.kit-inline{width:auto;padding:0 16px}
@@ -1045,12 +1049,6 @@
 .cx .kit-auth-legal a{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration-color:var(--peak);text-decoration-thickness:2px;text-underline-offset:4px}
 .cx .kit-auth-note{text-align:center;font-size:14.5px;color:var(--ash)}
 .cx .kit-auth-note strong{color:var(--ink)}
-.cx .kit-auth-compact{margin-top:28px;border-top:1px solid var(--stone);padding-top:24px}
-@media(min-width:1024px){.cx .kit-auth-compact{display:none}}
-.cx .kit-auth-compact ul{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:12px}
-.cx .kit-auth-compact li{display:flex;gap:12px;font-size:15px;color:var(--ash)}
-.cx .kit-auth-compact b{color:var(--ink)}
-.cx .kit-auth-compact .kit-beta{color:var(--deep);font-weight:700}
 .cx .kit-auth-ref{background:var(--glow);border-bottom:1px solid var(--stone);padding:10px 20px;font-size:14.5px;font-weight:600}
 .cx .kit-auth-ref div{max-width:460px;margin:0 auto;display:flex;align-items:center;gap:8px}
 .cx .kit-auth-ref svg{flex:none}
@@ -1065,3 +1063,16 @@
 .cx .kit-pw .kit-form{margin:0;padding:14px;border-top:1px solid var(--stone);gap:14px}
 .cx .kit-pw .kit-form label{font-size:14.5px}
 .cx .kit-auth-legal a:focus-visible{outline-color:var(--ink)}
+
+/* The flow pages (flow-kit.tsx: claim, connect, reconnect, share, approve, confirm). They are built on the Daylight tokens, so
+   the website's design reaches every state of every page by re-pointing those tokens here (owner, 2026-12-28). Two classes, to
+   win over .theme-daylight whichever stylesheet loads last. The body too: a dialog (Add a business) portals there. */
+.theme-daylight.flow-cx,body.theme-daylight:has(.flow-cx){--background:#F6F5F1;--foreground:#16140F;--card:#fff;--card-foreground:#16140F;--popover:#fff;--popover-foreground:#16140F;
+ --primary:#16140F;--primary-foreground:#F6F5F1;--secondary:#F1EEE7;--secondary-foreground:#16140F;--muted:#F1EEE7;--muted-foreground:#5E5A52;--accent:#F1EEE7;--accent-foreground:#16140F;
+ --border:#E3E0D8;--input:#6B665C;--ring:#16140F;
+ --brand:#FFC21A;--brand-strong:#8A5200;--brand-soft:#FFF8E4;--brand-ink:#8A5200;--brand-contrast:#16140F;--brand-gradient:linear-gradient(#FFC21A,#FFC21A);--brand-label:#5E5A52;
+ --daylight-amber:#FFC21A;--daylight-ok:#0F6A42;--daylight-ok-soft:#E3F5EC;--daylight-ok-ink:#0B5636;--daylight-warn-soft:#FFF1CC;--daylight-warn-ink:#7A4800;--daylight-bad:#C4442B;--daylight-bad-soft:#FDE6E1;--daylight-bad-ink:#8F2A16;
+ --daylight-shadow:0 24px 60px rgba(22,20,15,.10);
+ font-family:"Instrument Sans",system-ui,sans-serif}
+.theme-daylight.flow-cx{background:radial-gradient(60% 50% at 70% 10%,#FFF1CC,transparent 70%),#F6F5F1}
+.flow-cx .flow-bar{background:#FBFAF7}

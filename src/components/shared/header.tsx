@@ -32,6 +32,7 @@ export function headerLabels(nav: Translate, common: Translate): HeaderLabels {
     userMenu: nav("userMenu"),
     openMenu: nav("openMenu"),
     closeMenu: nav("closeMenu"),
+    backToWebsite: nav("backToWebsite"),
     languageChip: common("languageChip"),
     languageChipShort: common("languageChipShort"),
     languageMore: common("languageMore"),

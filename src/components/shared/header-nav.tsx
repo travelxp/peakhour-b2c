@@ -53,6 +53,7 @@ export interface HeaderLabels {
   userMenu: string;
   openMenu: string;
   closeMenu: string;
+  backToWebsite: string;
   languageChip: string;
   languageChipShort: string;
   languageMore: string;
@@ -187,7 +188,12 @@ export function HeaderNav({
                 </svg>
               </button>
             </>
-          ) : null}
+          ) : (
+            // Sign-in has no nav. prefetch off: while the coming-soon gate is on, every gated URL renders the teaser.
+            <Link prefetch={false} href="/" className="text-sm font-semibold text-foreground underline-offset-4 hover:underline">
+              {labels.backToWebsite}
+            </Link>
+          )}
         </div>
         )}
       </div>

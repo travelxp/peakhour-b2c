@@ -79,6 +79,7 @@ describe("the strings the static render cannot show (the open mobile menu and th
       userMenu: "User menu",
       openMenu: "Open menu",
       closeMenu: "Close menu",
+      backToWebsite: "Back to website",
       languageChip: "English",
       languageChipShort: "EN",
       languageMore: "· more soon",
