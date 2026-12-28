@@ -99,6 +99,43 @@ describe("Site moved", () => {
     expect(text()).toContain("Your Shopify store is not affected.");
   });
 
+  it("★a site with a WooCommerce store: says the store follows, and where it finishes", async () => {
+    answers.lookup = () => ({ ...view, store: true });
+    answers.approve = () => ({ moved: true, store: true, moveBackUntil: "2027-03-05T10:00:00Z" });
+    await enter();
+    expect(text()).toContain("Orders and products follow your store.");
+    expect(text()).toContain("Links already sent to shoppers.");
+    expect(text()).toContain("Your site map and product links, until Peakhour has read them again.");
+    await press(`Move to ${NEW}`);
+    expect(text()).toContain("Peakhour is reading your posts and products again.");
+    expect(text()).toContain(`Open Peakhour in WordPress at ${NEW} and press "Check now". Your store finishes there. Until then, orders are not read.`);
+  });
+
+  it("★a store that needs no new key is not asked to \"Check now\", nor told orders are not read", async () => {
+    answers.lookup = () => ({ ...view, store: true });
+    answers.approve = () => ({ moved: true, store: true, storeReady: true });
+    await enter();
+    await press(`Move to ${NEW}`);
+    expect(text()).toContain("Peakhour is reading your posts and products again.");
+    expect(text()).not.toContain("Check now");
+    expect(text()).not.toContain("orders are not read");
+  });
+
+  it("without a store nothing is said of orders or products", async () => {
+    await enter();
+    expect(text()).not.toContain("Orders and products follow your store.");
+    expect(text()).not.toContain("shoppers");
+    await press(`Move to ${NEW}`);
+    expect(text()).toContain("Peakhour is reading your posts again.");
+    expect(text()).not.toContain("Your store finishes there.");
+  });
+
+  it("★a store site whose old address could not be checked names its orders too", async () => {
+    answers.lookup = () => ({ ...view, check: "unchecked", store: true });
+    await enter();
+    expect(text()).toContain("Peakhour stops getting its posts, products and orders.");
+  });
+
   it("★an old address that could not be checked needs the tick, and the approval says it was given", async () => {
     answers.lookup = () => ({ ...view, check: "unchecked" });
     await enter();
@@ -179,6 +216,23 @@ describe("Site moved", () => {
     expect(text()).toContain(title);
     expect(button("Move to")).toBeUndefined();
     expect(text()).not.toContain("Raise a ticket. Raise a ticket");
+  });
+
+  it.each([
+    ["MOVE_STORE_TAKEN", "This address already has a store", `Peakhour already has a store at ${NEW}.`],
+    ["MOVE_STORE_THERE", "Your store is already connected there", `${NEW} already has its own connection for this store.`],
+    ["MOVE_TWO_STORES", "This site has two stores linked", "We can't tell which one should move."],
+  ])("★%s shows its drawn screen", async (code, title, sentence) => {
+    answers.lookup = () => {
+      throw refusal(code, named);
+    };
+    await enter();
+    expect(text()).toContain(title);
+    expect(text()).toContain(sentence);
+    expect(text()).toContain("Raise a ticket and we'll help you.");
+    expect(text()).toContain("Nothing was changed.");
+    expect(button("Move to")).toBeUndefined();
+    expect(button("Try again")).toBeUndefined();
   });
 
   it.each([
