@@ -71,7 +71,7 @@ const flow = (extra: Partial<React.ComponentProps<typeof AuthFlow>> = {}) => (
 );
 
 describe("/auth, email step", () => {
-  it("has one h1, a labelled required email field with the same autocomplete, and the claims panel", async () => {
+  it("has one h1, a labelled required email field with the same autocomplete, and the panel of five products", async () => {
     await render(flow());
     expect(host.querySelectorAll("h1")).toHaveLength(1);
     expect(one("h1").textContent).toBe("Sign in with a link to your email.");
@@ -88,9 +88,9 @@ describe("/auth, email step", () => {
     // The form is read before the panel, whatever the CSS draws first.
     expect(one("form").compareDocumentPosition(panel[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect([...panel[0].querySelectorAll(".kit-auth-nm")].map((n) => n.textContent)).toEqual([
-      "Commerce Live",
-      "Content Live",
-      "Growth Live",
+      "Commerce",
+      "Content",
+      "Growth",
       "Support Coming soon",
       "Presence Beta",
     ]);
