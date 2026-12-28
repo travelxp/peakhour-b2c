@@ -192,7 +192,7 @@ export function Suggested({ plan, query }: { plan: PricingPlan; query: string })
   const onStart = useCallback(() => {
     setOutcome(null);
     start.mutate(
-      all.map((p) => p.sourceProductId),
+      all,
       {
         onSuccess: (answer) => {
           const o = startOutcome(answer, platform);
@@ -341,6 +341,12 @@ function Waiting({ facts }: { facts: ReturnType<typeof planFacts> }) {
   );
 }
 
+// ★`PRICES_KEPT` IS A STOP THAT HAPPENED: the merchant's own prices were kept, and the api's sentence says which
+const stopRefused = (e: unknown) =>
+  (e as { code?: string }).code === "PRICES_KEPT"
+    ? toast.warning("Test stopped", { description: (e as Error).message })
+    : toast.error("Couldn't stop the test", { description: refusalSentence(e as Parameters<typeof refusalSentence>[0], "Open Activity to see what is still live.") });
+
 export function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsOf>; kind: "running" | "finished" }) {
   const stop = useStopTest();
   // The api's stop route needs an owner or admin, which is what canDecide means.
@@ -406,7 +412,7 @@ export function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsO
         confirmLabel="Stop test"
         destructive
         pending={stop.isPending}
-        onConfirm={() => stopping && stop.mutate(stopping, { onSuccess: () => toast.success("Test stopped", { description: "Prices are back to normal." }), onError: (e) => toast.error("Couldn't stop the test", { description: refusalSentence(e, "Open Activity to see what is still live.") }) })}
+        onConfirm={() => stopping && stop.mutate(stopping, { onSuccess: () => toast.success("Test stopped", { description: "Prices are back to normal." }), onError: (e) => stopRefused(e) })}
       />
       {kind === "running" && <p className="text-micro text-muted-foreground">A running test is judged each week by Peakhour. Undo a price change from Activity.</p>}
     </div>

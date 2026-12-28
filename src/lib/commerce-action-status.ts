@@ -159,6 +159,8 @@ export function revertErrorToast(e: { code?: string; message?: string }): ToastS
     //  applying the write; the server's message says when to try again.
     return { kind: "warning", title: "Not yet", description: e.message };
   }
+  // ★THE MERCHANT'S OWN PRICE WAS KEPT (409): the markdown is over and nothing failed, so the api's sentence is shown as it is.
+  if (e.code === "PRICES_KEPT" && e.message) return { kind: "warning", title: e.message };
   return { kind: "error", title: e.message || "Couldn't revert this action" };
 }
 

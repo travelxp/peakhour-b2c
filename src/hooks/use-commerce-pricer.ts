@@ -151,14 +151,22 @@ export function useMarkdownTests() {
  * from an answer that may have reached the store (a thrown request is `null`). ★A 409 MOVED or a start that may have run reloads the plan
  * and the tests either way.
  */
+export function startBody(shown: PricingProposal[]) {
+  return {
+    expectedSourceProductIds: shown.map((p) => p.sourceProductId),
+    // the prices on the page go with the press: the api refuses a start whose prices moved
+    expectedPrices: shown.map((p) => ({ sourceProductId: p.sourceProductId, currentPriceMinor: p.currentPriceMinor, newPriceMinor: p.newPriceMinor })),
+  };
+}
+
 export function useStartMarkdownTest() {
   const store = useActiveStore();
   const qc = useQueryClient();
   const { org } = useAuth();
-  return useMutation<StartAnswer | null, never, string[]>({
-    mutationFn: async (expectedSourceProductIds) => {
+  return useMutation<StartAnswer | null, never, PricingProposal[]>({
+    mutationFn: async (shown) => {
       try {
-        const data = await api.post<unknown>(store.path("/v1/commerce/pricer/test"), { expectedSourceProductIds });
+        const data = await api.post<unknown>(store.path("/v1/commerce/pricer/test"), startBody(shown));
         return { ok: true, status: 200, data };
       } catch (e) {
         if (e instanceof ApiError) return { ok: false, status: e.status, data: { code: e.code, error: e.message } };
