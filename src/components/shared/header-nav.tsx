@@ -101,11 +101,11 @@ export function HeaderNav({
   const isDashboard = pathname?.startsWith("/dashboard");
   const isOnboarding = pathname?.startsWith("/onboarding");
   const [menuOpen, setMenuOpen] = useState(false);
-  const { user, isAuthenticated, isLoading, isUnreachable, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, isSessionUnknown, logout } = useAuth();
   const signedIn = !isLoading && isAuthenticated && user ? user : null;
-  // ★No "Sign in" first and avatar later (owner, 2026-12-28: the menu flickered on auto sign-in). While /me has not answered, or
-  // could not, a visitor with a session cookie keeps the account button; only a real "signed out" answer swaps it.
-  const showAccount = signedIn !== null || (sessionHint && (isLoading || isUnreachable));
+  // ★No "Sign in" first and avatar later (owner, 2026-12-28: the menu flickered on auto sign-in). Until /me answers, a
+  // visitor with a session cookie keeps the account button; only a real "signed out" answer swaps it.
+  const showAccount = signedIn !== null || (sessionHint && isSessionUnknown);
 
   // Close mobile menu on route change
   useEffect(() => {
@@ -155,6 +155,7 @@ export function HeaderNav({
               </Link>
             )
           ) : (
+            <>
             <div className="grid items-center justify-items-end *:col-start-1 *:row-start-1">
               {/* ★The signed-out buttons keep their place, unseen, when the account button shows: the bar spreads its three parts by
                   width, so taking them out would slide the menu links sideways. */}
@@ -180,35 +181,33 @@ export function HeaderNav({
                 )}
               </div>
 
-              {showAccount ? (
-                <AccountButton user={signedIn} onLogout={logout} labels={labels} />
-              ) : (
-                // Mobile menu button
-                <button
-                  type="button"
-                  onClick={() => setMenuOpen(!menuOpen)}
-                  className="flex h-9 w-9 items-center justify-center rounded-md border lg:hidden"
-                  aria-label={menuOpen ? labels.closeMenu : labels.openMenu}
-                  aria-expanded={menuOpen}
-                  aria-controls="mobile-nav"
-                >
-                  <svg
-                    aria-hidden="true"
-                    className="h-5 w-5"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    strokeWidth={1.5}
-                    stroke="currentColor"
-                  >
-                    {menuOpen ? (
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                    ) : (
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 9h16.5m-16.5 6.75h16.5" />
-                    )}
-                  </svg>
-                </button>
-              )}
+              {showAccount && <AccountButton user={signedIn} onLogout={logout} labels={labels} />}
             </div>
+            {/* Mobile menu button. ★Beside the account button, not instead of it: a phone has no other way to the site's pages. */}
+            <button
+              type="button"
+              onClick={() => setMenuOpen(!menuOpen)}
+              className="flex h-9 w-9 items-center justify-center rounded-md border lg:hidden"
+              aria-label={menuOpen ? labels.closeMenu : labels.openMenu}
+              aria-expanded={menuOpen}
+              aria-controls="mobile-nav"
+            >
+              <svg
+                aria-hidden="true"
+                className="h-5 w-5"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth={1.5}
+                stroke="currentColor"
+              >
+                {menuOpen ? (
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                ) : (
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 9h16.5m-16.5 6.75h16.5" />
+                )}
+              </svg>
+            </button>
+            </>
           )}
         </div>
         )}
@@ -238,7 +237,7 @@ export function HeaderNav({
                   <span className="font-normal">{labels.languageMore}</span>
                 </span>
               )}
-              {!isLoading && isAuthenticated ? (
+              {showAccount ? (
                 <>
                   <Link
                     href={HOME_ROUTE}

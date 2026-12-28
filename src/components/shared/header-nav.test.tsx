@@ -14,10 +14,12 @@ const labels = {
   navLinks: {}, signIn: "Sign in", dashboard: "Dashboard", userMenu: "User menu", openMenu: "Open menu", backToWebsite: "Back to website",
 } as unknown as HeaderLabels;
 
-const LOADING = { user: null, isAuthenticated: false, isLoading: true, isUnreachable: false };
-const SIGNED_OUT = { ...LOADING, isLoading: false };
-const UNREACHABLE = { ...SIGNED_OUT, isUnreachable: true };
-const SIGNED_IN = { user: { name: "Test Person", email: "t@example.com" }, isAuthenticated: true, isLoading: false, isUnreachable: false };
+const LOADING = { user: null, isAuthenticated: false, isLoading: true, isUnreachable: false, isSessionUnknown: true };
+const SIGNED_OUT = { ...LOADING, isLoading: false, isSessionUnknown: false };
+const UNREACHABLE = { ...LOADING, isLoading: false, isUnreachable: true };
+/** Told "signed out", then a later re-check failed. */
+const SIGNED_OUT_THEN_UNREACHABLE = { ...SIGNED_OUT, isUnreachable: true };
+const SIGNED_IN = { user: { name: "Test Person", email: "t@example.com" }, isAuthenticated: true, isLoading: false, isUnreachable: false, isSessionUnknown: false };
 
 /** What a visitor sees on the right of the bar. `reserved`: the signed-out buttons are in the page (seen or not), holding their width. */
 function right(state: Record<string, unknown>, sessionHint: boolean) {
@@ -34,7 +36,7 @@ function right(state: Record<string, unknown>, sessionHint: boolean) {
   };
 }
 
-const ACCOUNT = { signIn: false, reserved: true, account: true, menu: false, back: false };
+const ACCOUNT = { signIn: false, reserved: true, account: true, menu: true, back: false }; // menu: a phone keeps its way to the site's pages
 const VISITOR = { signIn: true, reserved: true, account: false, menu: true, back: false };
 
 // Owner, 2026-12-28: the menu flickered on auto sign-in ("Sign in", then the avatar, and the links slid sideways).
@@ -55,6 +57,7 @@ describe("the header does not swap while the session is being read", () => {
     expect(right(SIGNED_OUT, false)).toEqual(VISITOR);
     expect(right(UNREACHABLE, false)).toEqual(VISITOR);
     expect(right(SIGNED_OUT, true)).toEqual(VISITOR);
+    expect(right(SIGNED_OUT_THEN_UNREACHABLE, true)).toEqual(VISITOR);
   });
 
   it("does the same on the sign-in page, where the other choice is Back to website", () => {
