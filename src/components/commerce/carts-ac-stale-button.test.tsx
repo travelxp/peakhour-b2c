@@ -6,7 +6,10 @@ import { createRoot } from "react-dom/client";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const q = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }] }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }] }), useOptionalAuth: () => undefined }));
+// the card's blocked state (carts-button-block.test.tsx drives it for real)
+vi.mock("@/hooks/use-inbox-desk", () => ({ useSetAiPause: () => ({}), useSetWhatsappOrderOnly: () => ({}) }));
+vi.mock("@/hooks/use-wa-channel", () => ({ useWaConnection: () => ({ isPending: false, isError: false, data: { connected: false } }) }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useWaOverview: () => q.value,
   useSaveWaSettings: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
