@@ -4,9 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth-provider";
-import { Button } from "@/components/ui/button";
 import { BRAND_KIT_QUERY_KEY, getBrandKit, saveBrandKit } from "@/lib/api/brand-kit";
 import { draftFromView, draftIsEmpty, kitErrorMessage, kitPermissions, payloadFromDraft } from "@/lib/brand-kit";
+import { SetupAlert, SetupCard, SetupHead, SetupSpinner, setupTextLink } from "@/components/onboarding/setup-parts";
 import { PrefillReview } from "@/components/brand-kit/prefill-review";
 import { useWebsitePrefill } from "@/components/brand-kit/use-website-prefill";
 
@@ -17,7 +17,7 @@ import { useWebsitePrefill } from "@/components/brand-kit/use-website-prefill";
  * what it found, and saves only what the person keeps. It is never in the way:
  *   - no website on file, or a kit that already has something in it (another business of the same organisation), and the step is skipped;
  *   - someone who may not edit a kit (a viewer) skips it too;
- *   - "Not now" and a failed read both go straight on. The discovery job is already running behind this page.
+ *   - "Skip for now" goes straight on, and a failed read leaves it in reach. The discovery job is already running behind this page.
  * The first business's kit is saved for the whole organisation, so a business added later starts from it.
  */
 export default function BrandKitStepPage() {
@@ -88,21 +88,25 @@ export default function BrandKitStepPage() {
     }
   }
 
+  // The review carries its own way on ("Skip for now", or "Continue without a kit"), so the page shows this one only until the review is up.
+  const reviewing = prefill.state.status === "ready";
+
   return (
-    <div className="space-y-6">
-      <div className="space-y-3 text-center">
-        <h1 className="text-4xl font-semibold tracking-tight">Set up your Brand Kit</h1>
-        <p className="text-lg text-muted-foreground">
-          Every creative and ad Peakhour makes reads from it. We looked at your website. Keep what looks right and nothing is saved until you do.
-        </p>
-      </div>
+    <div className="space-y-3.5">
+      <SetupHead title="Set up your Brand Kit">
+        Every creative and ad Peakhour makes reads from it. We looked at your website. Keep what looks right. Nothing is saved until you do.
+      </SetupHead>
 
       {prefill.state.status === "idle" ? (
-        <div role="status" className="text-center text-sm text-muted-foreground">
-          One moment…
-        </div>
+        <SetupCard>
+          <p role="status" className="flex items-center gap-2.5 text-sm">
+            <SetupSpinner className="text-brand-label" />
+            One moment…
+          </p>
+        </SetupCard>
       ) : (
         <PrefillReview
+          setup
           state={prefill.state}
           confirmLabel={saving ? "Saving…" : "Save and continue"}
           onToggleColor={prefill.toggleColor}
@@ -114,17 +118,15 @@ export default function BrandKitStepPage() {
         />
       )}
 
-      {error && (
-        <p role="alert" className="text-center text-sm text-destructive">
-          {error}
+      {error && <SetupAlert>{error}</SetupAlert>}
+
+      {!reviewing && (
+        <p className="text-center text-[13.5px]">
+          <button type="button" className={setupTextLink} onClick={goOn}>
+            Skip for now
+          </button>
         </p>
       )}
-
-      <div className="text-center">
-        <Button variant="link" onClick={goOn} disabled={saving}>
-          Skip for now
-        </Button>
-      </div>
     </div>
   );
 }
