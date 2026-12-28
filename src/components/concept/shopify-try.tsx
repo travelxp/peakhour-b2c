@@ -300,7 +300,7 @@ export function ShopifyTry() {
           </div>
           <div className="pp">
             <div className="pimg">
-              <Cimg src="shirt.jpg" alt="Ivory satin shirt" w={300} h={375} />
+              <Cimg src="shirt.jpg" alt="Ivory satin shirt" w={530} h={662} />
             </div>
             <div className={`zone${k === "catalog" ? " lit" : ""}`}>
               <p className="mono" style={{ fontSize: 11, color: "var(--ash)" }}>NEEL &amp; CO. · WOMENSWEAR</p>
@@ -325,7 +325,7 @@ export function ShopifyTry() {
               {RAIL.map(([img, n, p, w]) => (
                 <button key={n} type="button" className="ri" onClick={() => setK("rails")}>
                   <div className="pimg">
-                    <Cimg src={`${img}.jpg`} w={100} h={100} />
+                    <Cimg src={`${img}.jpg`} w={290} h={290} />
                   </div>
                   <b>{n}</b>
                   <small>{p}</small>
