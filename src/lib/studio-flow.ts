@@ -124,6 +124,9 @@ export function studioRefusal(error: unknown, what = "That", words = false): Stu
     case "FONT_MISSING_GLYPH":
       return { code: error.code, tone: "error", text: C.fontMissingGlyph };
     case "REQUEST_NOT_READ":
+    case "STUDIO_BUSY":
+    case "ACTION_NOT_PRICED":
+    case "LOCK_UNAVAILABLE":
       return { code: error.code, tone: "error", text: error.message, action: "retry" };
     // The api's own words for a change it cannot make: each is a plain sentence written for the merchant ("There's no shorter wording. Type your own.").
     case "TEXT_EMPTY":
@@ -149,10 +152,13 @@ export function studioRefusal(error: unknown, what = "That", words = false): Stu
   }
 }
 
-/** A typed change is answered in the request. ★An answer that never arrived may still have been read and charged, so an unknown failure must not say "You weren't charged". */
+/** Refusals the api sends with a 5xx status after making sure nothing was charged. */
+const TYPED_NOT_STARTED = new Set(["REQUEST_NOT_READ", "STUDIO_BUSY", "ACTION_NOT_PRICED", "LOCK_UNAVAILABLE"]);
+
+/** A typed change is answered in the request. ★An answer that never arrived may still have been read and charged, so that failure must not say "You weren't charged". */
 export function typedRefusal(error: unknown): StudioRefusal {
   const r = studioRefusal(error, "Typing a change");
-  return r.action === "retry" && r.code !== "REQUEST_NOT_READ" ? { code: r.code, tone: "error", text: STUDIO_COPY.tweak.say.lost } : r;
+  return r.action === "retry" && gotNoAnswer(error) && !TYPED_NOT_STARTED.has(r.code) ? { code: r.code, tone: "error", text: STUDIO_COPY.tweak.say.lost } : r;
 }
 
 /** True for the one refusal that means "this use case is switched off": the screen falls into its coming-soon state, with no toast. */

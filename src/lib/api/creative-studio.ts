@@ -313,6 +313,8 @@ export interface TypedChangeResult {
   left: string[];
   /** A new background was asked for: nothing was made, the page shows its price. */
   background: boolean;
+  /** The place they asked for, in their words, to send with that press. null (or absent, from an older api) when none was named. */
+  backgroundScene?: string | null;
   charged: number;
   /** null when nothing changed, or when the new look could not be read back (then `changed` is not empty). */
   look: TweakResult | null;
@@ -581,8 +583,8 @@ export const studioApi = {
   makePreviews: (id: string, count: number | undefined, receipts: PressReceipts) =>
     api.post<PressStarted>(`/v1/creative/${id}/previews`, count === undefined ? undefined : { count }, pressHeaders(receipts)),
 
-  newBackground: (id: string, previewId: string, receipts: PressReceipts) =>
-    api.post<PressStarted>(`/v1/creative/${id}/previews/${previewId}/new-background`, undefined, pressHeaders(receipts)),
+  newBackground: (id: string, previewId: string, receipts: PressReceipts, scene?: string) =>
+    api.post<PressStarted>(`/v1/creative/${id}/previews/${previewId}/new-background`, scene ? { scene } : undefined, pressHeaders(receipts)),
 
   newWording: (id: string, receipts: PressReceipts) =>
     api.post<PressStarted>(`/v1/creative/${id}/wording`, undefined, pressHeaders(receipts)),

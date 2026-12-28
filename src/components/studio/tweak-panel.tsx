@@ -25,6 +25,8 @@ export interface QuotedTweak {
   /** Is the use case switched on? false = shown disabled with "Coming soon", never a price. */
   available: boolean;
   open: boolean;
+  /** What the merchant asked for by typing: the press makes it, so the step says it. */
+  asked?: string;
   onOpen: () => void;
   onCancel: () => void;
   onConfirm: () => void;
@@ -140,6 +142,7 @@ export function QuotedStep({ title, hint, q }: { title: string; hint: string; q:
   return (
     <div className="space-y-3 rounded-lg border p-3">
       <p className="text-sm font-medium">{title}</p>
+      {q.asked && <p className="text-sm">{T.say.asked(q.asked)}</p>}
       <QuoteBlock
         state={q.quote.state}
         peaks={q.quote.peaks}

@@ -44,15 +44,14 @@ import {
   useStudioAbilities,
   useStudioPalette,
   useTweak,
-  useTypedChange,
 } from "@/hooks/use-studio-flow";
+import { useSayChange, type SayChangeApi } from "@/hooks/use-say-change";
 import { useStudioAvailability, useStudioPrefs } from "@/hooks/use-studio";
 import type { CreativeView, PreviewView, ShortlistItem, TweakOp } from "@/lib/api/creative-studio";
 import { ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { sayExamples, shownPart, type PartKey } from "@/lib/studio-parts";
 import { revealPart } from "@/components/studio/picture-parts";
-import type { SayAnswer } from "@/components/studio/say-change";
 import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
 import {
   creativePhase,
@@ -64,7 +63,6 @@ import {
   receiptsOf,
   STUDIO_PATHS,
   studioRefusal,
-  typedRefusal,
   type StudioRefusal,
 } from "@/lib/studio-flow";
 
@@ -84,6 +82,7 @@ function TweakContainer({
   onHistory,
   part,
   onPart,
+  say,
 }: {
   view: CreativeView;
   preview: PreviewView;
@@ -93,10 +92,10 @@ function TweakContainer({
   onHistory: () => void;
   part: PartKey;
   onPart: (part: PartKey) => void;
+  say: SayChangeApi;
 }) {
   const creativeId = view.id;
   const tweak = useTweak(creativeId);
-  const typed = useTypedChange(creativeId);
   const press = usePress();
   // The api's own list is the palette (the keys the tweak resolves). The brand kit is asked for only by an api that predates the field.
   const kitPalette = useStudioPalette(!view.palette?.length).data;
@@ -104,7 +103,8 @@ function TweakContainer({
   const availability = useStudioAvailability();
   const { proTools } = useStudioPrefs();
   const left = usePeaksLeft();
-  const [bgOpen, setBgOpen] = useState(false);
+  const { bgOpen, bgScene } = say.of(preview.id);
+  const setBgOpen = (open: boolean) => say.patch(preview.id, { bgOpen: open, bgScene: undefined });
   const [wordOpen, setWordOpen] = useState(false);
   const [bgOff, setBgOff] = useState(false);
   const [wordOff, setWordOff] = useState(false);
@@ -115,32 +115,14 @@ function TweakContainer({
   const bgQuote = usePressQuote(creativeId, "new_background", 1, bgOpen);
   const wordQuote = usePressQuote(creativeId, "wording", undefined, wordOpen);
 
-  const [sayOff, setSayOff] = useState(false);
-  const [sayRefusal, setSayRefusal] = useState<StudioRefusal | undefined>();
-  const [answer, setAnswer] = useState<SayAnswer | undefined>();
-  const sayOn = availability.capabilities.typedChange === "on" && !sayOff;
+  const mine = say.of(preview.id);
+  const sayOn = availability.capabilities.typedChange === "on" && !say.off;
   const sayQuote = usePressQuote(creativeId, "typed_change", undefined, sayOn && canMake);
-
-  const say = async (text: string): Promise<boolean> => {
-    setSayRefusal(undefined);
-    setError(undefined);
-    setAnnouncement("");
-    try {
-      const r = await typed.mutateAsync({ previewId: preview.id, baseVersion: preview.layoutVersion, text, receipts: receiptsOf(sayQuote.quote) });
-      setAnswer({ changed: r.changed, left: r.left, background: r.background, layoutVersion: r.look?.layoutVersion ?? preview.layoutVersion + (r.changed.length > 0 ? 1 : 0) });
-      if (r.background) setBgOpen(true);
-      return true;
-    } catch (e) {
-      const r = typedRefusal(e);
-      if (r.tone === "not_released") setSayOff(true);
-      else setSayRefusal(r);
-      return false;
-    }
-  };
+  const busy = tweak.isPending || mine.pending;
 
   const run = (op: TweakOp) => {
     setError(undefined);
-    setSayRefusal(undefined);
+    say.patch(preview.id, { refusal: undefined });
     tweak.mutate(
       { previewId: preview.id, baseVersion: preview.layoutVersion, op },
       {
@@ -161,6 +143,7 @@ function TweakContainer({
     return {
       available: switchedOn && !(isBg ? bgOff : wordOff) && !q.notReleased,
       open,
+      ...(isBg && bgScene ? { asked: bgScene } : {}),
       onOpen: () => setOpen(true),
       onCancel: () => {
         setOpen(false);
@@ -170,7 +153,7 @@ function TweakContainer({
       onConfirm: () => {
         setRefusal(undefined);
         press.mutate(
-          { id: creativeId, kind, previewId: preview.id, receipts: receiptsOf(q.quote) },
+          { id: creativeId, kind, previewId: preview.id, ...(isBg && bgScene ? { scene: bgScene } : {}), receipts: receiptsOf(q.quote) },
           {
             onSuccess: () => {
               setOpen(false);
@@ -190,7 +173,7 @@ function TweakContainer({
         onRetry: () => void q.refetch(),
       },
       left,
-      pending: press.isPending,
+      pending: press.isPending || mine.pending,
       refusal: isBg ? bgRefusal : wordRefusal,
     };
   };
@@ -202,7 +185,7 @@ function TweakContainer({
       palette={palette}
       products={view.brief.productIds.map((id) => ({ id, title: view.previews.find((p) => p.productId === id)?.productTitle ?? "Product" }))}
       canMake={canMake}
-      pending={tweak.isPending || typed.isPending}
+      pending={busy}
       say={
         availability.loading
           ? undefined
@@ -210,12 +193,18 @@ function TweakContainer({
               available: sayOn && !sayQuote.notReleased,
               quote: { state: sayQuote.quote ? "quote" : sayQuote.unavailable ? "unavailable" : "loading", peaks: sayQuote.quote?.totalPeaks, onRetry: () => void sayQuote.refetch() },
               examples: sayExamples(preview, palette, availability.capabilities.previews === "on" && !bgOff),
-              disabled: !canMake || tweak.isPending || typed.isPending,
-              pending: typed.isPending,
-              onSay: say,
-              refusal: sayRefusal,
-              onClearRefusal: () => setSayRefusal(undefined),
-              answer: answer?.layoutVersion === preview.layoutVersion ? answer : undefined,
+              disabled: !canMake || busy,
+              pending: mine.pending,
+              text: mine.text,
+              onText: (text) => say.patch(preview.id, { text }),
+              onSay: (text) => {
+                setError(undefined);
+                setAnnouncement("");
+                void say.say(preview, text, receiptsOf(sayQuote.quote));
+              },
+              refusal: mine.refusal,
+              onClearRefusal: () => say.patch(preview.id, { refusal: undefined }),
+              answer: mine.answer?.layoutVersion === preview.layoutVersion ? mine.answer : undefined,
             }
       }
       error={error}
@@ -266,6 +255,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
   const heart = useHeart(id);
   const skip = useSkip(id);
   const press = usePress();
+  const say = useSayChange(id);
   const cancel = useCancelJob();
   const [announcement, setAnnouncement] = useState("");
   const [viewerId, setViewerId] = useState<string | null>(null);
@@ -530,7 +520,8 @@ export function CreativeWorkspace({ id }: { id: string }) {
                   canMake={canMake}
                   final={finalOn}
                   finalQuote={{ state: finalQuote.quote ? "quote" : finalQuote.unavailable ? "unavailable" : "loading", peaks: finalQuote.quote?.peaks, free: finalQuote.quote?.free }}
-                  pending={heart.isPending || skip.isPending}
+                  // A heart, a skip or a final while a typed change is being read would make that change fail as "changed by someone else".
+                  pending={heart.isPending || skip.isPending || say.of(selected.id).pending}
                   onPrev={selectedIndex > 0 ? () => setSelectedId(landed[selectedIndex - 1]!.id) : undefined}
                   onNext={selectedIndex < landed.length - 1 ? () => setSelectedId(landed[selectedIndex + 1]!.id) : undefined}
                   onMakeFinal={makeSelectedFinal}
@@ -551,6 +542,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
                         hidePicture
                         part={shownPart(selected, part)}
                         onPart={setPart}
+                        say={say}
                         onHistory={() => setHistoryOpen(true)}
                         alt={C.previewAlt(selectedIndex + 1, landed.length, selected.headline ?? "", selected.productTitle ?? "")}
                       />
@@ -606,7 +598,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
                 <FinalTile
                   final={f}
                   alt={photoAlt(f.previewId)}
-                  canMake={canMake}
+                  canMake={canMake && !say.of(f.previewId).pending}
                   picture={
                     f.state === "ready" ? (
                       <FinalReview
@@ -657,7 +649,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
         previews={landed}
         index={viewerIndex}
         open={viewerId !== null && landed.length > 0}
-        canMake={canMake}
+        canMake={canMake && !say.anyPending}
         onIndex={(i) => setViewerId(landed[i]?.id ?? null)}
         onClose={() => setViewerId(null)}
         onHeart={onHeart}
@@ -671,7 +663,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
         }}
       />
 
-      <VersionHistorySheet creativeId={id} open={historyOpen} onOpenChange={setHistoryOpen} previews={landed} canMake={canMake} />
+      <VersionHistorySheet creativeId={id} open={historyOpen} onOpenChange={setHistoryOpen} previews={landed} canMake={canMake && !say.anyPending} />
 
       <NotForMeDialog
         open={skipId !== null}

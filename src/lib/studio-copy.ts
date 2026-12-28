@@ -470,6 +470,7 @@ export const STUDIO_COPY = {
       reading: "Reading your request…",
       changed: "Changed",
       undo: (n: number) => (n > 1 ? `Undo all ${n}` : "Undo it"),
+      asked: (scene: string) => `You asked for: "${scene}"`,
       lost: "We lost the connection, so we can't tell if that went through. Check the picture before you try again.",
     },
     partsLabel: "Parts of this picture",

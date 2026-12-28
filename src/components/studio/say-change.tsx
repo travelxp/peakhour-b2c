@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,8 +26,10 @@ export interface SayChangeProps {
   disabled: boolean;
   /** Only this request, for its own "Reading…" line. */
   pending: boolean;
-  /** Resolves true when the request was read, so the box empties; on a refusal the words stay. */
-  onSay: (text: string) => Promise<boolean>;
+  /** What is in the box. The page keeps it: it empties when the request was read, and stays on a refusal. */
+  text: string;
+  onText: (text: string) => void;
+  onSay: (text: string) => void;
   refusal?: StudioRefusal;
   onClearRefusal: () => void;
   answer?: SayAnswer;
@@ -42,7 +43,7 @@ export interface SayChangeProps {
  * even one that asks for a locked part, and the line under it says so. The answer lists what changed and what was left, and one press takes all of it back.
  */
 export function SayChange(p: SayChangeProps) {
-  const [text, setText] = useState("");
+  const { text } = p;
   const noPlan = useStudioNoPlan();
   if (!p.available) {
     return (
@@ -57,8 +58,8 @@ export function SayChange(p: SayChangeProps) {
   }
   const priced = p.quote.state === "quote" && p.quote.peaks !== undefined && !noPlan;
   const ready = priced && !p.disabled && text.trim() !== "";
-  const submit = async () => {
-    if (ready && (await p.onSay(text.trim()))) setText("");
+  const submit = () => {
+    if (ready) p.onSay(text.trim());
   };
   const a = p.answer;
   return (
@@ -67,11 +68,11 @@ export function SayChange(p: SayChangeProps) {
         className="space-y-2"
         onSubmit={(e) => {
           e.preventDefault();
-          void submit();
+          submit();
         }}
       >
         <Label htmlFor="studio-say">{S.label}</Label>
-        <Input id="studio-say" value={text} maxLength={SAY_MAX} autoComplete="off" placeholder={p.examples[0]} aria-describedby="studio-say-hint" className="h-11" disabled={p.disabled} onChange={(e) => setText(e.target.value)} />
+        <Input id="studio-say" value={text} maxLength={SAY_MAX} autoComplete="off" placeholder={p.examples[0]} aria-describedby="studio-say-hint" className="h-11" disabled={p.disabled} onChange={(e) => p.onText(e.target.value)} />
         <Button type="submit" className="h-11 w-full" disabled={!ready}>
           {priced ? S.go(shownPeaks(p.quote.peaks!)) : S.goNoPrice}
         </Button>
@@ -90,7 +91,7 @@ export function SayChange(p: SayChangeProps) {
               className="h-auto min-h-11 whitespace-normal text-start"
               disabled={p.disabled}
               onClick={() => {
-                setText(x);
+                p.onText(x);
                 document.getElementById("studio-say")?.focus();
               }}
             >
@@ -99,7 +100,7 @@ export function SayChange(p: SayChangeProps) {
           ))}
         </div>
       )}
-      {p.refusal && <RefusalNote refusal={p.refusal} onRetry={() => void submit()} onRequote={p.onClearRefusal} />}
+      {p.refusal && <RefusalNote refusal={p.refusal} onRetry={submit} onRequote={p.onClearRefusal} />}
       <div aria-live="polite" data-slot="studio-say-answer" className="space-y-2 text-sm empty:hidden">
         {p.pending && <p className="text-muted-foreground">{S.reading}</p>}
         {!p.pending && a && a.changed.length > 0 && (

@@ -237,6 +237,8 @@ export interface PressVars {
   kind: PressKind;
   count?: number;
   previewId?: string;
+  /** For new_background: the place the merchant asked for, in their words. */
+  scene?: string;
   receipts: PressReceipts;
 }
 
@@ -248,7 +250,7 @@ export function usePress() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: PressVars) => {
-      if (v.kind === "new_background") return studioApi.newBackground(v.id, v.previewId!, v.receipts);
+      if (v.kind === "new_background") return studioApi.newBackground(v.id, v.previewId!, v.receipts, v.scene);
       if (v.kind === "wording") return studioApi.newWording(v.id, v.receipts);
       // "One more" (kind "more") sends no count (the api makes one); "2 more like this" sends 2, the same count the quote was asked for (a words press sends none).
       return studioApi.makePreviews(v.id, v.kind === "more" ? v.count : (v.count ?? 4), v.receipts);
@@ -295,10 +297,12 @@ export function useTypedChange(creativeId: string) {
     onMutate: async () => {
       await qc.cancelQueries({ queryKey: [FLOW_KEYS.creative] });
     },
-    onSuccess: (r, v) => {
+    onSuccess: async (r, v) => {
+      // The reading takes seconds: a read that began meanwhile may hold the old look, and must not land on top of the new one.
+      await qc.cancelQueries({ queryKey: [FLOW_KEYS.creative] });
       if (r.look) showLook(qc, creativeId, v.previewId, r.look);
       // changed, but the api could not read the new look back: ask for it
-      else if (r.changed.length > 0) void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
+      else void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
     },
     onError: () => {
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });

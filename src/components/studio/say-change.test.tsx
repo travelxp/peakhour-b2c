@@ -27,9 +27,12 @@ let root: Root;
 let host: HTMLDivElement;
 let said: string[];
 let ops: TweakOp[];
-let accept = true;
-const show = (say: Partial<Say> = {}, over: { part?: "headline" | "scene"; bg?: object } = {}) => {
-  const props: Say = { available: true, quote: { state: "quote", peaks: 5, onRetry: () => {} }, examples: ["Bigger product"], disabled: false, pending: false, onSay: async (t) => (said.push(t), accept), onClearRefusal: () => {}, ...say };
+let text = "";
+let last: Parameters<typeof draw> = [];
+/** The box is the page's to keep: what is typed comes back in as a prop. */
+const show = (...a: Parameters<typeof draw>) => ((last = a), draw(...a));
+const draw = (say: Partial<Say> = {}, over: { part?: "headline" | "scene"; bg?: object } = {}) => {
+  const props: Say = { available: true, quote: { state: "quote", peaks: 5, onRetry: () => {} }, examples: ["Bigger product"], disabled: false, pending: false, text, onText: (t) => ((text = t), draw(...last)), onSay: (t) => void said.push(t), onClearRefusal: () => {}, ...say };
   act(() => root.render(<TweakPanelView preview={preview()} alt="" palette={palette} products={[]} canMake pending={false} proTools={false} hidePicture background={quoted(over.bg)} wording={quoted()} part={over.part ?? "headline"} onPart={() => {}} onOp={(o) => ops.push(o)} say={props} />));
 };
 const input = () => host.querySelector<HTMLInputElement>("#studio-say")!;
@@ -45,7 +48,7 @@ const press = (b: HTMLElement) => act(async () => b.click());
 beforeEach(() => {
   said = [];
   ops = [];
-  accept = true;
+  text = "";
   plan.none = false;
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -64,7 +67,6 @@ describe("asking", () => {
     type("  make it red ");
     await press(go());
     expect(said).toEqual(["make it red"]);
-    expect(input().value).toBe("");
   });
 
   it("★nothing can be sent before its price is known, without a plan, or while a change is on its way", async () => {
@@ -77,14 +79,6 @@ describe("asking", () => {
       await act(async () => void input().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     }
     expect(said).toEqual([]);
-  });
-
-  it("a refusal keeps the words", async () => {
-    accept = false;
-    show();
-    type("make it red");
-    await press(go());
-    expect(input().value).toBe("make it red");
   });
 
   it("an example fills the box and sends nothing", async () => {
@@ -124,6 +118,8 @@ describe("the answer", () => {
     expect(confirms()).toBe(1);
     show({ answer }, { bg: { open: true }, part: "scene" });
     expect(confirms()).toBe(1);
+    show({ answer }, { bg: { open: true, asked: "on a beach" } });
+    expect(host.textContent).toContain('You asked for: "on a beach"');
     show({ answer }, { bg: { open: false } });
     expect(confirms()).toBe(0);
   });
@@ -136,12 +132,18 @@ describe("★the examples only ask for what this picture has, because a request 
   it("leaves out a product, a shorter headline, a background and a colour that are not there", () => {
     const bare = preview({ parts: [{ part: "headline", box, locked: false, color: "#ffffff" }], wordingOptions: ["Diwali sale"], wordsPosition: "bottom" });
     expect(sayExamples(bare, palette, false)).toEqual(["Make the headline gold and move the words up"]);
+    // their own headline, longer than both options, but the shortest option is the one picked: the api has nothing to step down to
+    const own = preview({ headline: "The big Diwali sale starts today", wordingOptions: ["Sale now", "Diwali sale is here"], chosenOption: 0 });
+    expect(sayExamples(own, [], false)).toEqual(["Bigger product"]);
+    expect(sayExamples({ ...own, chosenOption: 1 }, [], false)).toEqual(["Shorter headline, bigger product"]);
     expect(sayExamples(bare, [{ key: "x", name: "#112233", hex: "#112233" }], false)).toEqual([]);
   });
 });
 
 it("★an answer that never came back does not claim nothing was charged; one the api refused does say so", () => {
   expect(typedRefusal(new TypeError("Failed to fetch")).text).toBe("We lost the connection, so we can't tell if that went through. Check the picture before you try again.");
-  const refused = Object.assign(Object.create(ApiError.prototype), { status: 502, code: "REQUEST_NOT_READ", message: "I couldn't read that just now. Nothing was changed and you weren't charged. Try again in a moment." });
-  expect(typedRefusal(refused)).toMatchObject({ text: refused.message, action: "retry" });
+  const api = (status: number, code: string, message = code) => Object.assign(Object.create(ApiError.prototype), { status, code, message }) as ApiError;
+  expect(typedRefusal(api(504, "GATEWAY_TIMEOUT")).text).toContain("We lost the connection");
+  for (const e of [api(502, "REQUEST_NOT_READ"), api(503, "STUDIO_BUSY"), api(502, "ACTION_NOT_PRICED"), api(503, "LOCK_UNAVAILABLE")]) expect(typedRefusal(e)).toMatchObject({ text: e.message, action: "retry" });
+  for (const e of [api(429, "RATE_LIMITED"), api(404, "NOT_FOUND")]) expect(typedRefusal(e)).toMatchObject({ text: "Something went wrong. You weren't charged.", action: "retry" });
 });
