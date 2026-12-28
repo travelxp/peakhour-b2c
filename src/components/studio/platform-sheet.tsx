@@ -57,9 +57,9 @@ export function PlatformSheet({
     <Sheet open={open} onOpenChange={close}>
       <SheetContent side={mobile ? "bottom" : "right"} className={cn("gap-3 p-4", mobile ? "h-[92dvh]" : "sm:max-w-lg")}>
         <SheetHeader className="p-0 text-start">
-          <SheetTitle>{step === "sizes" ? Z.title : STUDIO_COPY.post.title}</SheetTitle>
+          <SheetTitle>{step === "sizes" ? Z.title : view.brief.format === "story" ? STUDIO_COPY.post.storyTitle : STUDIO_COPY.post.title}</SheetTitle>
           <SheetDescription className="flex items-center">
-            {step === "sizes" ? Z.description : STUDIO_COPY.post.description}
+            {step === "sizes" ? Z.description : view.brief.format === "story" ? STUDIO_COPY.post.storyDescription : STUDIO_COPY.post.description}
             {step === "sizes" && <WhyTheseSizes />}
           </SheetDescription>
         </SheetHeader>
