@@ -68,6 +68,8 @@ export interface CartButtonStatus {
   embedSeen: boolean | null;
   /** The assistant's theme block is on and carries the button, so switching on needs no theme step. null or absent = not known. */
   viaAssistant?: boolean | null;
+  /** Shopify holds the switch, so the assistant's block loads the button. Asked only when the switch is on and `viaAssistant`; null or absent = not asked or not known. */
+  onStore?: boolean | null;
   counts: { saved: number; ordered: number; newContacts: number; windowDays: number; alreadyOptedIn?: number } | null;
 }
 
@@ -453,6 +455,22 @@ export function cartButtonBlock(b: Partial<CartButtonStatus>): CartButtonBlock |
   const why = typeof b.notReadyReason === "string" ? b.notReadyReason.trim().replace(/[.\s]+$/, "") : "";
   return why ? { kind: "shared", sentence: `${why}.` } : { kind: "not_connected" };
 }
+
+/**
+ * ★ Is there a theme step left? (owner 2026-12-28: the Console asked for one where the assistant's block already carries the button.)
+ * "none" only on a KNOWN fact: a shopper's page has asked for the button (`embedSeen`; the api then reads no theme), or the assistant carries it and, once on, Shopify holds it. Unread or unknown is never "none".
+ */
+export type CartThemeStep = "none" | "add" | "unconfirmed" | "unknown";
+export function cartThemeStep(b: Partial<CartButtonStatus>): CartThemeStep {
+  if (b.embedSeen === true) return "none";
+  if (b.viaAssistant === false) return "add";
+  if (b.viaAssistant !== true) return "unknown";
+  return b.enabled === true && b.onStore !== true ? "unconfirmed" : "none";
+}
+
+/** The same words as the Shopify app's card. */
+export const NOT_ON_STORE_LINE = "We can't confirm your store has it yet. Turn it off and on again, or open your theme and press Save.";
+export const THEME_UNKNOWN_LINE = "We couldn't check your theme. If the button isn't on your cart, turn it on in your theme and press Save.";
 
 /** ★ three states: a failed read is "unread", never "not_ready". */
 export const buttonWhatsappState = (b: Pick<CartButtonStatus, "whatsappReady">): "ready" | "not_ready" | "unread" => (b.whatsappReady === null ? "unread" : b.whatsappReady ? "ready" : "not_ready");

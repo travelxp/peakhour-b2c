@@ -72,7 +72,7 @@ const { OPEN_FEEDBACK_EVENT } = await import("@/lib/dashboard-events");
 const base = { enabled: false, whatsappReady: false, notReadyReason: null, hiddenReason: null, embedSeen: null, viaAssistant: true, counts: null };
 const QUIET = { ...base, hiddenReason: "quiet_number" };
 const PAUSED = { ...base, hiddenReason: "assistant_paused" };
-const OPEN = { whatsappReady: true, hiddenReason: null, notReadyReason: null };
+const OPEN = { whatsappReady: true, hiddenReason: null, notReadyReason: null, onStore: true };
 
 let host: HTMLDivElement;
 let root: Root;
@@ -232,4 +232,11 @@ describe("WhatsApp not usable", () => {
 it.each([["ready", { ...base, ...OPEN }], ["WhatsApp unread", { ...base, whatsappReady: null }]])("%s: nothing is drawn", async (_n, state) => {
   await show(state);
   expect(host.innerHTML).toBe("");
+});
+
+it("a later read that cannot confirm the store has it takes back \"It's on your store\"", async () => {
+  h.after = { ...OPEN, onStore: null };
+  await show(QUIET);
+  await press("Turn on replies and add to my store");
+  expect(text()).not.toContain(ON_STORE_LINE);
 });

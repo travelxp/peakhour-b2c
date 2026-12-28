@@ -11,7 +11,7 @@ import { useActiveStore } from "@/providers/active-store-provider";
 import { useLocale } from "@/hooks/use-locale";
 import { StaleBanner } from "@/components/commerce/carts-ac-parts";
 import { CartButtonBlocked } from "@/components/commerce/carts-button-block";
-import { buttonWhatsappState, buttonHintWords, cartButtonBlock, sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
+import { buttonWhatsappState, buttonHintWords, cartButtonBlock, cartThemeStep, NOT_ON_STORE_LINE, THEME_UNKNOWN_LINE, sampleCartCode, shopifyLinks } from "@/lib/carts-ac";
 import { BRAND_COLORS } from "@/components/brand/brand-colors";
 import { moneyMinor, type WaOverview } from "@/lib/wa-marketing";
 
@@ -55,6 +55,7 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
   const code = sampleCartCode(store?.name);
   const line = `You'll get your cart and offers from ${name} on WhatsApp. Reply STOP anytime.`;
   const msg = `Hi ${name}, please send my cart here. Offers on WhatsApp are fine too. (cart ${code})`;
+  const themeStep = cartThemeStep(b);
   // ★ `== null`: an api that sends no counts at all (undefined) hides the tiles like a failed read does, never a crash or zeros
   const c = b.counts;
   return (
@@ -85,11 +86,16 @@ export function ButtonView({ data, onRetry }: { data: WaOverview; onRetry: () =>
           <dd>{line} <span className="block text-micro text-muted-foreground">Fixed wording: it tells the shopper what they agree to.</span></dd>
           <dt className="font-semibold">Message the shopper sends</dt>
           <dd>{msg} <span className="block text-micro text-muted-foreground">The cart code is added for you. The shopper can edit the message before sending; if they remove the cart code, Peakhour still replies but cannot restore the cart.</span></dd>
-          <dt className="font-semibold">Add it to your theme</dt>
-          <dd>
-            <span>Online Store › Themes › Customize › App embeds › Peakhour cart button</span>
-            {links && <> <a className="underline" href={links.embeds} target="_blank" rel="noreferrer">Open theme editor ↗</a></>}
-          </dd>
+          {themeStep !== "none" && (
+            <>
+              <dt className="font-semibold">Add it to your theme</dt>
+              <dd data-theme-step={themeStep}>
+                {themeStep !== "add" && <span className="block">{themeStep === "unconfirmed" ? NOT_ON_STORE_LINE : THEME_UNKNOWN_LINE}</span>}
+                <span>Online Store › Themes › Customize › App embeds › Peakhour cart button</span>
+                {links && <> <a className="underline" href={links.embeds} target="_blank" rel="noreferrer">Open theme editor ↗</a></>}
+              </dd>
+            </>
+          )}
         </dl>
         <p className="text-micro text-muted-foreground">Free. Peakhour&apos;s reply goes inside WhatsApp&apos;s 24-hour window after the shopper writes, so Meta does not charge for it. No Peaks are used.</p>
       </section>

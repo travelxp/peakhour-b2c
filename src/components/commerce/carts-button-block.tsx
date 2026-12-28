@@ -10,7 +10,7 @@ import { useWaConnection } from "@/hooks/use-wa-channel";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { api, ApiError } from "@/lib/api";
 import { openFeedback } from "@/lib/dashboard-events";
-import { cartButtonBlock, QUIET_NUMBER_LINE, ASSISTANT_PAUSED_LINE, type CartButtonStatus } from "@/lib/carts-ac";
+import { cartButtonBlock, cartThemeStep, QUIET_NUMBER_LINE, ASSISTANT_PAUSED_LINE, type CartButtonStatus } from "@/lib/carts-ac";
 import type { WaOverview } from "@/lib/wa-marketing";
 
 /**
@@ -117,7 +117,8 @@ export function CartButtonBlocked({ button, themeUrl, onRefresh }: { button: Car
           )}
         </div>
       )}
-      {note && (
+      {/* ★ a later read that can no longer confirm the store has it speaks in the theme row; "It's on your store" beside it would contradict it */}
+      {note && !(note.text === ON_STORE_LINE && cartThemeStep(button) !== "none") && (
         <p role={note.error ? "alert" : "status"} className={note.error ? "text-sm text-destructive" : "text-sm"} data-button-note>
           {note.text}
           {note.theme && themeUrl && <> <a className="underline" href={themeUrl} target="_blank" rel="noreferrer">Open theme editor ↗</a></>}
