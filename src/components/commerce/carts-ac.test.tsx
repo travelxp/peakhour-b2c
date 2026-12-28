@@ -127,7 +127,7 @@ describe("ButtonView", () => {
     expect(out).not.toContain("cb-enabled");
   });
   it("draws the preview from the store's name and sample items, tiles from the counts, and the theme editor link", () => {
-    const out = btn({ enabled: true, whatsappReady: true, embedSeen: true, counts: { saved: 64, ordered: 23, newContacts: 58, windowDays: 28, alreadyOptedIn: 6 } });
+    const out = btn({ enabled: true, whatsappReady: true, embedSeen: false, viaAssistant: false, counts: { saved: 64, ordered: 23, newContacts: 58, windowDays: 28, alreadyOptedIn: 6 } });
     expect(out).toContain("Hi Table Story, please send my cart here.");
     expect(out).toContain("(cart TS-8K2Q)");
     expect(out).toContain("last 28 days");
