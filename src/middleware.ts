@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { b2cAccessCookieName, b2cRefreshCookieName } from "@/lib/auth-cookies";
+import { hasSessionCookie } from "@/lib/auth-cookies";
 import { isAppRoute } from "@/lib/route-theme";
 import { gatedVerdict, isGateOn, isPublicPath } from "@/lib/seo/gate";
 import { NOINDEX_HEADER, isIndexableDeployment } from "@/lib/seo/indexable";
@@ -159,9 +159,7 @@ export function middleware(req: NextRequest) {
   // while the gate is on. Soft gate: presence ≠ validity — the app's own auth
   // guard (AuthProvider → /v1/auth/me) bounces an invalid session back to /auth.
   // The app-route list is shared with the ThemeProvider (lib/route-theme.ts).
-  const hasSession =
-    !!req.cookies.get(b2cAccessCookieName(req.nextUrl.hostname))?.value ||
-    !!req.cookies.get(b2cRefreshCookieName(req.nextUrl.hostname))?.value;
+  const hasSession = hasSessionCookie(req.nextUrl.hostname, (name) => req.cookies.get(name)?.value);
   const sessionBypass = hasSession && isAppRoute(pathname);
   const gated =
     comingSoon &&
