@@ -13,6 +13,12 @@ export interface Job {
   displayHint?: string;
   /** The creative a Creative Studio job works on (api `GET /v1/jobs`); absent on other jobs and on older Studio rows. */
   creativeId?: string;
+  /** A Studio batch of many products: its page. */
+  batchId?: string;
+  /** A Studio job that only prepares a batch's product photos: nothing to look at when it ends. */
+  photosOnly?: boolean;
+  /** A Studio job that finished with nothing made. */
+  madeNothing?: boolean;
   progress?: {
     totalUnits: number;
     processedUnits: number;
@@ -187,13 +193,14 @@ export function useRetryJob() {
 export function useCancelJob() {
   const queryClient = useQueryClient();
   return useMutation<
-    { jobId: string; status: string },
+    /** `stopCharges`: the Peaks this Stop costs; absent for a job with no price (and from an api that does not say). */
+    { jobId: string; status: string; stopCharges?: number },
     Error,
     string,
     { prevList?: { rows: Job[] }; prevDetail?: JobDetail }
   >({
     mutationFn: (id: string) =>
-      api.post<{ jobId: string; status: string }>(`/v1/jobs/${id}/cancel`),
+      api.post<{ jobId: string; status: string; stopCharges?: number }>(`/v1/jobs/${id}/cancel`),
     onMutate: async (id: string) => {
       // Cancel any in-flight refetch so it can't overwrite our optimistic write.
       await queryClient.cancelQueries({ queryKey: jobsKeys.all });

@@ -7,8 +7,11 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useQueryClient } from "@tanstack/react-query";
-import { jobsListQuery, useCancelJob, useJobs } from "@/hooks/use-jobs";
+import { jobsListQuery, useJobs } from "@/hooks/use-jobs";
+import { STUDIO_KEYS, useStudioPrefs } from "@/hooks/use-studio";
 import { useStudioAbilities } from "@/hooks/use-studio-flow";
+import type { StudioAvailability } from "@/lib/api/creative";
+import { useStudioStop } from "@/components/studio/use-studio-stop";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_PATHS } from "@/lib/studio-flow";
 import { finishedJobs, jobLine, studioJobs, workHref, type StudioJob } from "@/lib/studio-strip";
@@ -55,8 +58,8 @@ export function StudioStripView({ jobs, href, canStop, stoppingId, onStop }: Stu
               </Link>
             )}
             {canStop && (
-              <Button type="button" variant="ghost" size="sm" className="h-11 px-2" disabled={stoppingId === j.id} onClick={() => onStop(j)}>
-                {stoppingId === j.id ? S.stopping : S.stop}
+              <Button type="button" variant="ghost" size="sm" className="h-11 px-2" disabled={j.stopping || stoppingId === j.id} onClick={() => onStop(j)}>
+                {j.stopping || stoppingId === j.id ? S.stopping : S.stop}
               </Button>
             )}
           </div>
@@ -70,24 +73,24 @@ export function StudioStripView({ jobs, href, canStop, stoppingId, onStop }: Stu
 export function StudioStrip() {
   const { jobs } = useStudioJobs();
   const { canMake } = useStudioAbilities();
-  const cancel = useCancelJob();
+  const { proTools } = useStudioPrefs();
+  const { press, stoppingId, box } = useStudioStop(jobs);
   const pathname = usePathname();
   return (
-    <StudioStripView
-      jobs={jobs}
-      href={(j) => {
-        const to = workHref(j.kind, j.creativeId, STUDIO_PATHS);
-        // No link to the page the merchant is already on.
-        return to !== pathname ? to : null;
-      }}
-      canStop={canMake}
-      stoppingId={cancel.isPending ? cancel.variables : undefined}
-      onStop={(j) =>
-        cancel.mutate(j.id, {
-          onSuccess: () => toast(S.stopped(j.done ?? 0)),
-        })
-      }
-    />
+    <>
+      <StudioStripView
+        jobs={jobs}
+        href={(j) => {
+          const to = workHref(j, proTools, STUDIO_PATHS);
+          // No link to the page the merchant is already on.
+          return to !== pathname ? to : null;
+        }}
+        canStop={canMake}
+        stoppingId={stoppingId}
+        onStop={press}
+      />
+      {box}
+    </>
   );
 }
 
@@ -112,11 +115,13 @@ export function StudioReadyToaster() {
     void qc
       .fetchQuery({ ...jobsListQuery("recent"), staleTime: 0 })
       .then((r) => {
-        const done = new Set(r.rows.filter((x) => x.status === "done").map((x) => x._id));
+        const done = new Set(r.rows.filter((x) => x.status === "done" && !x.madeNothing).map((x) => x._id));
+        // Read, not asked for: this runs on every dashboard page, and whoever can open a batch has been in Studio.
+        const proTools = qc.getQueriesData<StudioAvailability>({ queryKey: [STUDIO_KEYS.availability] }).some(([, d]) => d?.proTools === true);
         // One toast per place the finished work is seen (two previews presses on one creative are one toast).
         const seen = new Map<string, { kind: StudioJob["kind"]; to: string }>();
-        for (const j of gone.filter((g) => done.has(g.id))) {
-          const to = workHref(j.kind, j.creativeId, STUDIO_PATHS);
+        for (const j of gone.filter((g) => done.has(g.id) && !g.photosOnly)) {
+          const to = workHref(j, proTools, STUDIO_PATHS);
           seen.set(`${j.kind}:${to}`, { kind: j.kind, to });
         }
         for (const { kind, to } of seen.values()) toast.success(S.readyToast[kind], { action: { label: S.seeThem, onClick: () => router.push(to) } });

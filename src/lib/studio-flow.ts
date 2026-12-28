@@ -37,6 +37,7 @@ export const STUDIO_PATHS = {
   home: "/dashboard/studio",
   shortlist: "/dashboard/studio/shortlist",
   creative: (id: string) => `/dashboard/studio/c/${encodeURIComponent(id)}`,
+  batch: (id: string) => `/dashboard/studio/batches/${encodeURIComponent(id)}`,
   buyPeaks: "/dashboard/peaks",
   brandKit: "/dashboard/drive?tab=brand",
   library: "/dashboard/studio/library",
