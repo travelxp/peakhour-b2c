@@ -188,6 +188,8 @@ export interface FinalRow {
 }
 
 export type PressKind = "previews" | "more" | "new_background" | "wording";
+/** What can be priced for a creative: the presses, and a typed change, which is answered in the request and is never a job. */
+export type QuoteKind = PressKind | "typed_change";
 
 export interface JobRow {
   id: string | null;
@@ -303,6 +305,17 @@ export interface TweakResult {
   lapsed: boolean;
   approval: { lookApproved: boolean; lapsedBecause?: LapseReason };
   preview: PreviewView;
+}
+
+/** The answer to "Say what to change". Every sentence is the api's own. */
+export interface TypedChangeResult {
+  changed: string[];
+  left: string[];
+  /** A new background was asked for: nothing was made, the page shows its price. */
+  background: boolean;
+  charged: number;
+  /** null when nothing changed, or when the new look could not be read back (then `changed` is not empty). */
+  look: TweakResult | null;
 }
 
 export interface ShortlistItem {
@@ -558,7 +571,7 @@ export const studioApi = {
   creative: (id: string) => api.get<CreativeView>(`/v1/creative/${id}`),
 
   /** The price of one press and the receipts for it. 409 CREATIVE_NOT_RELEASED while the use case is off. */
-  pressQuote: (id: string, kind: PressKind, count?: number) =>
+  pressQuote: (id: string, kind: QuoteKind, count?: number) =>
     api.get<PressQuote>(`/v1/creative/${id}/quote?kind=${kind}${count !== undefined ? `&count=${count}` : ""}`),
 
   /**
@@ -576,6 +589,10 @@ export const studioApi = {
 
   tweak: (id: string, previewId: string, baseVersion: number, op: TweakOp) =>
     api.patch<TweakResult>(`/v1/creative/${id}/previews/${previewId}/tweak`, { baseVersion, op }),
+
+  /** One typed request, charged for being read. */
+  typedChange: (id: string, previewId: string, baseVersion: number, text: string, receipts: PressReceipts) =>
+    api.post<TypedChangeResult>(`/v1/creative/${id}/previews/${previewId}/typed-change`, { baseVersion, text }, pressHeaders(receipts)),
 
   heart: (id: string, previewId: string, on: boolean) =>
     api.post<{ liked: boolean; shortlistCount: number }>(`/v1/creative/${id}/previews/${previewId}/shortlist`, { on }),

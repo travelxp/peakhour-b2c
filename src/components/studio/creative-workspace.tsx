@@ -44,13 +44,15 @@ import {
   useStudioAbilities,
   useStudioPalette,
   useTweak,
+  useTypedChange,
 } from "@/hooks/use-studio-flow";
 import { useStudioAvailability, useStudioPrefs } from "@/hooks/use-studio";
 import type { CreativeView, PreviewView, ShortlistItem, TweakOp } from "@/lib/api/creative-studio";
 import { ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
-import { shownPart, type PartKey } from "@/lib/studio-parts";
+import { sayExamples, shownPart, type PartKey } from "@/lib/studio-parts";
 import { revealPart } from "@/components/studio/picture-parts";
+import type { SayAnswer } from "@/components/studio/say-change";
 import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
 import {
   creativePhase,
@@ -62,6 +64,7 @@ import {
   receiptsOf,
   STUDIO_PATHS,
   studioRefusal,
+  typedRefusal,
   type StudioRefusal,
 } from "@/lib/studio-flow";
 
@@ -93,6 +96,7 @@ function TweakContainer({
 }) {
   const creativeId = view.id;
   const tweak = useTweak(creativeId);
+  const typed = useTypedChange(creativeId);
   const press = usePress();
   // The api's own list is the palette (the keys the tweak resolves). The brand kit is asked for only by an api that predates the field.
   const kitPalette = useStudioPalette(!view.palette?.length).data;
@@ -111,8 +115,32 @@ function TweakContainer({
   const bgQuote = usePressQuote(creativeId, "new_background", 1, bgOpen);
   const wordQuote = usePressQuote(creativeId, "wording", undefined, wordOpen);
 
+  const [sayOff, setSayOff] = useState(false);
+  const [sayRefusal, setSayRefusal] = useState<StudioRefusal | undefined>();
+  const [answer, setAnswer] = useState<SayAnswer | undefined>();
+  const sayOn = availability.capabilities.typedChange === "on" && !sayOff;
+  const sayQuote = usePressQuote(creativeId, "typed_change", undefined, sayOn && canMake);
+
+  const say = async (text: string): Promise<boolean> => {
+    setSayRefusal(undefined);
+    setError(undefined);
+    setAnnouncement("");
+    try {
+      const r = await typed.mutateAsync({ previewId: preview.id, baseVersion: preview.layoutVersion, text, receipts: receiptsOf(sayQuote.quote) });
+      setAnswer({ changed: r.changed, left: r.left, background: r.background, layoutVersion: r.look?.layoutVersion ?? preview.layoutVersion + (r.changed.length > 0 ? 1 : 0) });
+      if (r.background) setBgOpen(true);
+      return true;
+    } catch (e) {
+      const r = typedRefusal(e);
+      if (r.tone === "not_released") setSayOff(true);
+      else setSayRefusal(r);
+      return false;
+    }
+  };
+
   const run = (op: TweakOp) => {
     setError(undefined);
+    setSayRefusal(undefined);
     tweak.mutate(
       { previewId: preview.id, baseVersion: preview.layoutVersion, op },
       {
@@ -174,7 +202,22 @@ function TweakContainer({
       palette={palette}
       products={view.brief.productIds.map((id) => ({ id, title: view.previews.find((p) => p.productId === id)?.productTitle ?? "Product" }))}
       canMake={canMake}
-      pending={tweak.isPending}
+      pending={tweak.isPending || typed.isPending}
+      say={
+        availability.loading
+          ? undefined
+          : {
+              available: sayOn && !sayQuote.notReleased,
+              quote: { state: sayQuote.quote ? "quote" : sayQuote.unavailable ? "unavailable" : "loading", peaks: sayQuote.quote?.totalPeaks, onRetry: () => void sayQuote.refetch() },
+              examples: sayExamples(preview, palette, availability.capabilities.previews === "on" && !bgOff),
+              disabled: !canMake || tweak.isPending || typed.isPending,
+              pending: typed.isPending,
+              onSay: say,
+              refusal: sayRefusal,
+              onClearRefusal: () => setSayRefusal(undefined),
+              answer: answer?.layoutVersion === preview.layoutVersion ? answer : undefined,
+            }
+      }
       error={error}
       part={part}
       onPart={onPart}

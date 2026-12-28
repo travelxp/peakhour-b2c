@@ -41,3 +41,20 @@ export function wordsOverProduct(p: PreviewView): boolean {
     return w > 0 && h > 0 && (w * h) / (b.w * b.h) > OVER;
   });
 }
+
+/** Requests that fit THIS picture, for "Say what to change". Every request is charged, so none of them may ask for something the picture or the palette does not have. */
+export function sayExamples(p: PreviewView, palette: Swatch[], background: boolean): string[] {
+  const has = partKeys(p);
+  const words = has.includes("offer") ? "offer" : has.includes("headline") ? "headline" : null;
+  const now = words && partOf(p, words)?.color;
+  const colour = palette.find((s) => s.hex.toLowerCase() !== now?.toLowerCase() && !s.name.startsWith("#"));
+  const move = p.wordsPosition === "bottom" ? "up" : "down";
+  const length = (t: string) => Array.from(t).length;
+  const shorter = !!p.headline && p.wordingOptions.some((o) => length(o) < length(p.headline!));
+  const second = [...(shorter ? ["shorter headline"] : []), ...(has.includes("product") ? ["bigger product"] : [])].join(", ");
+  return [
+    ...(words && colour ? [`Make the ${words} ${colour.name.toLowerCase()} and move the words ${move}`] : []),
+    ...(second ? [second[0]!.toUpperCase() + second.slice(1)] : []),
+    ...(background ? ["Put it on a beach"] : []),
+  ];
+}
