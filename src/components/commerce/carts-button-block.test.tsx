@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   addFails: false,
   readFails: false,
   published: true,
+  theme: { url: "https://admin.shopify.com/store/s/themes/current/editor?context=apps", switchedOn: false },
   conn: { connected: false } as Record<string, unknown>,
 }));
 
@@ -66,7 +67,7 @@ vi.mock("@/providers/auth-provider", () => {
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: { merchantId: "m", name: "Table Story" }, merchantId: "m", path: (p: string) => `${p}?merchantId=m` }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
-const { CartButtonBlocked, ALSO_REPLIES_LINE, ON_STORE_LINE, THEME_STEP_LINE, UNCONFIRMED_LINE } = await import("./carts-button-block");
+const { CartButtonBlocked, ALSO_REPLIES_LINE, ON_STORE_LINE, THEME_STEP_LINE, UNCONFIRMED_LINE, THEME_SAVE_STEP_LINE } = await import("./carts-button-block");
 const { OPEN_FEEDBACK_EVENT } = await import("@/lib/dashboard-events");
 
 const base = { enabled: false, whatsappReady: false, notReadyReason: null, hiddenReason: null, embedSeen: null, viaAssistant: true, counts: null };
@@ -83,7 +84,7 @@ async function show(button: Record<string, unknown>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const draw = () => root.render(
     <QueryClientProvider client={client}>
-      <CartButtonBlocked button={h.button as unknown as CartButtonStatus} themeUrl="https://admin.shopify.com/store/s/themes/current/editor?context=apps" onRefresh={() => void draw()} />
+      <CartButtonBlocked button={h.button as unknown as CartButtonStatus} theme={h.theme} onRefresh={() => void draw()} />
     </QueryClientProvider>,
   );
   await act(async () => { draw(); });
@@ -100,7 +101,7 @@ const press = async (label: string) => {
 const writes = () => h.calls.filter((c) => !c.startsWith("GET"));
 
 beforeEach(() => {
-  Object.assign(h, { role: "owner", calls: [], button: {}, after: OPEN, fixFails: null, addFails: false, readFails: false, published: true, conn: { connected: false } });
+  Object.assign(h, { role: "owner", calls: [], button: {}, after: OPEN, fixFails: null, addFails: false, readFails: false, published: true, conn: { connected: false }, theme: { url: "https://admin.shopify.com/store/s/themes/current/editor?context=apps", switchedOn: false } });
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -239,4 +240,14 @@ it("a later read that cannot confirm the store has it takes back \"It's on your 
   await show(QUIET);
   await press("Turn on replies and add to my store");
   expect(text()).not.toContain(ON_STORE_LINE);
+});
+
+it("where the link switches the button on, the one-press add says only Save is left", async () => {
+  h.published = false;
+  h.theme = { url: "https://s.myshopify.com/admin/themes/current/editor?context=apps&activateAppId=cid/cart-whatsapp", switchedOn: true };
+  await show(QUIET);
+  await press("Turn on replies and add to my store");
+  expect(text()).toContain(THEME_SAVE_STEP_LINE);
+  expect(text()).not.toContain("add it to your theme");
+  expect(host.querySelector("a")?.getAttribute("href")).toBe(h.theme.url);
 });
