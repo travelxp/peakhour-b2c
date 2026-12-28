@@ -245,10 +245,10 @@ describe("saving settings does not refetch the dry run", () => {
 describe("cart button: whatsappReady null and a quiet number", () => {
   const base = { enabled: true as boolean | null, whatsappReady: true as boolean | null, embedSeen: null, counts: null };
   it("a quiet number says the button is hidden, in the row and on the page", () => {
-    expect(buttonHiddenWords({ ...base, hiddenReason: "quiet_number" })).toBe("Your WhatsApp number is set to inbox-only, so the button is hidden.");
+    expect(buttonHiddenWords({ ...base, hiddenReason: "quiet_number" })).toBe("WhatsApp is set to Order messages only, so shoppers would not get their cart back.");
     expect(buttonHiddenWords({ ...base, hiddenReason: null })).toBe("");
     expect(buttonHiddenWords(base)).toBe(""); // absent = null
-    expect(buttonRowWords({ ...base, hiddenReason: "quiet_number" }).text).toContain("inbox-only");
+    expect(buttonRowWords({ ...base, hiddenReason: "quiet_number" }).text).toContain("Order messages only");
   });
   it("whatsappReady null is a failed read of WhatsApp: its own words, never 'not ready'", () => {
     expect(buttonWhatsappState({ ...base, whatsappReady: null })).toBe("unread");

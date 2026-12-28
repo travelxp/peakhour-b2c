@@ -5,7 +5,10 @@ import type { WaOverview } from "@/lib/wa-marketing";
 import type { CartStatusExtras } from "@/lib/carts-ac";
 
 const mutate = vi.fn();
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }] }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, orgs: [{ _id: "o", role: "owner" }] }), useOptionalAuth: () => undefined }));
+// the card's blocked state (carts-button-block.test.tsx drives it for real)
+vi.mock("@/hooks/use-inbox-desk", () => ({ useSetAiPause: () => ({}), useSetWhatsappOrderOnly: () => ({}) }));
+vi.mock("@/hooks/use-wa-channel", () => ({ useWaConnection: () => ({ isPending: false, isError: false, data: { connected: false } }) }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useSaveWaSettings: () => ({ mutate, isPending: false, isError: false, error: null }),
   useSendCartTest: () => ({ mutate: () => {}, isPending: false, isError: false, isSuccess: false, error: null }),
@@ -39,35 +42,45 @@ const button = (over: object) => clean(renderToStaticMarkup(<ButtonView data={da
 const BTN = "/dashboard/commerce/carts/button";
 
 describe("the cart button page, for every value of the api's cartButton status", () => {
-  it("hiddenReason: only that line, never 'not connected'", () => {
+  it("hiddenReason: only that sentence, never 'not connected'", () => {
     for (const hiddenReason of ["assistant_paused", "quiet_number"] as const) {
       const out = button({ whatsappReady: false, hiddenReason, notReadyReason: "api words" });
-      expect(out).toContain("data-button-hidden");
-      expect(out).not.toContain("data-button-not-ready");
+      expect(out).toContain(`data-button-blocked="${hiddenReason}"`);
+      expect(out).not.toContain("to use this");
       expect(out).not.toContain("api words");
     }
     expect(button({ whatsappReady: false, hiddenReason: "assistant_paused" })).toContain("Your assistant is paused, so the button is hidden.");
   });
-  it("hiddenReason null and not ready: not connected, with how to fix it", () => {
+  it("hiddenReason null and not ready: not connected, with the button that connects", () => {
     const out = button({ whatsappReady: false, hiddenReason: null, notReadyReason: null });
-    expect(out).toContain("Connect or reconnect WhatsApp");
-    expect(out).not.toContain("data-button-hidden");
+    expect(out).toContain("Connect WhatsApp to use this.");
   });
-  it("a long notReadyReason is shown whole, in place of 'not connected'", () => {
+  it("a long notReadyReason is shown whole, in place of 'not connected', with Raise a ticket", () => {
     const out = button({ whatsappReady: false, hiddenReason: null, notReadyReason: SHARED });
-    expect(out).toContain(`${SHARED}. The button is hidden.`);
-    expect(out).not.toContain("Connect or reconnect WhatsApp");
+    expect(out).toContain(`${SHARED}.`);
+    expect(out).toContain("Raise a ticket");
+    expect(out).not.toContain("to use this");
+  });
+  it("blocked and not added: no switch at all; added: the switch stays so it can be turned off, without claiming it is on the cart page", () => {
+    const blocked: object[] = [{ hiddenReason: "quiet_number" }, { hiddenReason: "assistant_paused" }, { whatsappReady: false }, { whatsappReady: false, notReadyReason: SHARED }];
+    for (const over of blocked) {
+      expect(button({ ...over, enabled: false }), JSON.stringify(over)).not.toContain('role="switch"');
+      const on = button({ ...over, enabled: true });
+      expect(on, JSON.stringify(over)).toContain('role="switch"');
+      expect(on).not.toMatch(/<button[^>]*disabled[^>]*role="switch"|<button[^>]*role="switch"[^>]*disabled=""/);
+      expect(on).not.toContain("On, in the cart page");
+    }
+    expect(button({ enabled: false })).toContain('role="switch"');
+    expect(button({})).toContain("On, in the cart page");
   });
   it("whatsappReady null: couldn't check with Try again, no not-ready line; enabled null: couldn't read with Try again", () => {
     const out = button({ whatsappReady: null, notReadyReason: null });
     expect(out).toContain("data-button-wa-unread");
-    expect(out).not.toContain("data-button-not-ready");
+    expect(out).not.toContain("data-button-blocked");
     expect(button({ enabled: null })).toContain("data-button-unread");
   });
-  it("ready: no hidden or not-ready line", () => {
-    const out = button({});
-    expect(out).not.toContain("data-button-hidden");
-    expect(out).not.toContain("data-button-not-ready");
+  it("ready: not blocked", () => {
+    expect(button({})).not.toContain("data-button-blocked");
   });
 });
 
