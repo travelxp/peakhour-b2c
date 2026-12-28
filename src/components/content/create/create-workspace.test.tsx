@@ -1694,6 +1694,30 @@ describe("round 2 review: an article is a tab of the draft", () => {
     expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  const lostMain = "Peakhour cannot publish to your main blog right now.";
+
+  it("publish settings: a lost main blog is said in the api's words, not as a site that could not be read", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.wpOptions.mockRejectedValue(new ApiError("MAIN_BLOG_DISCONNECTED", lostMain, 409));
+    await openArticle();
+    expect(document.body.textContent).toContain(lostMain);
+    expect(document.body.textContent).not.toContain("could not be read");
+    expect(button(/^Try again$/)).toBeFalsy();
+    expect((button(/^Publish$/) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("publish settings: with the main blog lost, the site picked for the article is still read", async () => {
+    const { ApiError } = await import("@/lib/api");
+    const picked = "b".repeat(24);
+    h.wpOptions.mockImplementation(async (id?: string) => {
+      if (id === picked) return { ...site, connectionId: picked, siteName: "Second" };
+      throw new ApiError("MAIN_BLOG_DISCONNECTED", lostMain, 409);
+    });
+    await openArticle(richArticle({ publish: { connectionId: picked, categoryId: 5, category: "News" } }));
+    expect(document.body.textContent).toContain("Goes to Second on WordPress");
+    expect(document.body.textContent).not.toContain(lostMain);
+  });
+
   it("publish settings: page-level Schedule takes the article only with a date chosen on its tab, and never with an older plugin", async () => {
     h.wpOptions.mockResolvedValue(site);
     await openArticle();
