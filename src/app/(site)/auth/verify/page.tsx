@@ -74,7 +74,7 @@ function VerifyContent() {
         {error}
       </KitNotice>
       <div className="kit-auth-actions">
-        <button type="button" className="btn dk" onClick={() => router.push("/auth")}>
+        <button type="button" className="btn pk" onClick={() => router.push("/auth")}>
           Request a new link
         </button>
       </div>

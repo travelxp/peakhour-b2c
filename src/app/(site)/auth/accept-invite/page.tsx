@@ -124,7 +124,7 @@ function AcceptInviteContent() {
               </KitNotice>
             )}
             <div className="kit-auth-actions">
-              <button type="button" className="btn dk" onClick={handleSignup}>
+              <button type="button" className="btn pk" onClick={handleSignup}>
                 Send sign-in link
               </button>
             </div>

@@ -1,28 +1,24 @@
 import Link from "next/link";
 import { Slot } from "radix-ui";
+import { preload } from "react-dom";
+import "@/components/concept/concept.css";
 import type { ComponentProps, ReactNode } from "react";
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, type LucideIcon } from "lucide-react";
 import { PeakhourLogo } from "@/components/shared/peakhour-logo";
 import { SITE, cn } from "@/lib/utils";
 
 /**
- * The Daylight pieces for the pages a person reaches mid-flow (sign-in, claim, reconnect, share, plan
- * confirmation): one calm card on the marketing ground, the same buttons as /shopify, and four notice tones.
- * Every colour is a token, so the pieces follow `.theme-daylight` (globals.css) and nothing here is a hex.
+ * The pieces for the pages a person reaches mid-flow (claim, connect, reconnect, share, plan confirmation): one calm
+ * card on the website's ground, the website's yellow button, and four notice tones. Every colour is a token, so the
+ * pieces follow `.flow-cx` (concept.css), which points the Daylight tokens at the website's palette; nothing here is a hex.
  *
  * Behaviour never lives here: these are frames and styles. The pages keep their own state, calls and redirects.
  */
 
-/** The marketing ground the flow pages sit on: the pale coral hero tint fading to white. */
-const FLOW_GROUND = "bg-[linear-gradient(180deg,var(--daylight-hero)_0%,var(--background)_85%)]";
-
 const FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
-/** The stage for a flow card inside a layout that already has its own chrome (the auth layout): centred, on the Daylight ground. */
-export const flowStage = `flex flex-1 items-start justify-center px-4 py-6 sm:items-center sm:py-12 ${FLOW_GROUND}`;
-
-/** A link inside flow prose: the kit's underline, with the coral stroke. */
+/** A link inside flow prose: the kit's underline, with the yellow stroke. */
 export const flowLink = `rounded-sm font-semibold text-foreground underline decoration-brand decoration-2 underline-offset-4 hover:text-brand-strong ${FOCUS}`;
 
 /**
@@ -80,19 +76,23 @@ export function FlowLegalStrip({ className, help = "Trouble signing in?", helpHr
 }
 
 /**
- * A whole flow page that has no site chrome of its own (claim, reconnect, share, confirm): the Daylight wrapper, the
+ * A whole flow page that has no site chrome of its own (claim, reconnect, share, confirm): the website's ground, the
  * logo, one centred column and the legal strip. The logo is `PeakhourLogo` and nothing else.
  */
 export function FlowPage({ children, width = "max-w-lg", helpHref }: { children: ReactNode; width?: string; helpHref?: string }) {
+  // The website's face (the same preload the auth layout does).
+  preload("/concept/fonts/instrument.woff2", { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
   return (
-    <div className={cn("theme-daylight overflow-x-clip", flowScreen, FLOW_GROUND)}>
-      <header className="mx-auto flex w-full max-w-6xl items-center px-4 py-4 sm:px-6 sm:py-5">
-        {/* prefetch off: a flow page is often opened from an email or another app, and every gated URL renders the teaser. */}
-        <Link prefetch={false} href="/" className={cn("flex items-center rounded-sm", FOCUS)} aria-label={`${SITE.name} home`}>
-          <PeakhourLogo className="h-7 w-auto sm:h-8" decorative />
-        </Link>
+    <div className={cn("theme-daylight flow-cx overflow-x-clip", flowScreen)}>
+      <header className="flow-bar border-b">
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center px-4 sm:px-6">
+          {/* prefetch off: a flow page is often opened from an email or another app, and every gated URL renders the teaser. */}
+          <Link prefetch={false} href="/" className={cn("flex items-center rounded-sm", FOCUS)} aria-label={`${SITE.name} home`}>
+            <PeakhourLogo className="h-8 w-auto" decorative />
+          </Link>
+        </div>
       </header>
-      <main className="flex flex-1 items-start justify-center px-4 pb-8 pt-2 sm:items-center sm:pb-12">
+      <main className="flex flex-1 items-start justify-center px-4 py-8 sm:items-center sm:py-12">
         <div className={cn("w-full", width)}>{children}</div>
       </main>
       <FlowLegalStrip help="Need help?" helpHref={helpHref} />
@@ -103,7 +103,7 @@ export function FlowPage({ children, width = "max-w-lg", helpHref }: { children:
 /** The one raised card every flow state sits on. */
 export function FlowCard({ children, className, ...rest }: ComponentProps<"div">) {
   return (
-    <div className={cn("w-full rounded-3xl border bg-card p-5 shadow-[var(--daylight-shadow)] sm:p-8", className)} {...rest}>
+    <div className={cn("w-full rounded-[28px] border bg-card p-5 shadow-[var(--daylight-shadow)] sm:p-8", className)} {...rest}>
       {children}
     </div>
   );
@@ -154,7 +154,7 @@ export function FlowHead({
         <Heading
           ref={headingRef}
           tabIndex={tabIndex}
-          className="text-[1.6rem] font-extrabold leading-[1.1] tracking-[-0.03em] text-balance focus-visible:outline-none sm:text-3xl"
+          className="text-[1.7rem] font-semibold leading-[1.06] tracking-[-0.045em] text-balance focus-visible:outline-none sm:text-[2rem]"
         >
           {title}
         </Heading>
@@ -182,16 +182,16 @@ export function FlowNotice({ tone, children, className, ...rest }: { tone: keyof
   );
 }
 
-const BTN_BASE = `inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-6 py-2.5 text-center text-[15px] font-bold transition-[transform,background-color] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${FOCUS}`;
+const BTN_BASE = `inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-6 py-2.5 text-center text-base font-semibold transition-[transform,background-color] motion-reduce:transition-none motion-reduce:hover:translate-y-0 ${FOCUS}`;
 const BTN_VARIANT = {
   primary:
-    "bg-brand-gradient text-brand-contrast shadow-[0_8px_20px_-8px_var(--brand)] hover:-translate-y-0.5 focus-visible:-translate-y-0.5 disabled:pointer-events-none disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:translate-y-0 aria-disabled:pointer-events-none",
+    "bg-brand-gradient text-brand-contrast hover:shadow-[0_10px_30px_-6px_var(--brand)] hover:-translate-y-0.5 focus-visible:-translate-y-0.5 disabled:pointer-events-none disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:translate-y-0 aria-disabled:pointer-events-none",
   ghost:
-    "shadow-[inset_0_0_0_2px_var(--foreground)] hover:bg-muted disabled:pointer-events-none disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:pointer-events-none",
+    "shadow-[inset_0_0_0_1.5px_var(--foreground)] hover:bg-muted disabled:pointer-events-none disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:pointer-events-none",
   quiet: "text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-60",
 } as const;
 
-/** The flow's button: a coral pill, an outlined pill, or a quiet text one. `asChild` styles a link. Full width unless `inline`. */
+/** The flow's button: a yellow pill, an outlined pill, or a quiet text one. `asChild` styles a link. Full width unless `inline`. */
 export function FlowButton({
   variant = "primary",
   inline = false,
@@ -205,12 +205,12 @@ export function FlowButton({
   return <Comp {...typeProps} className={cn(BTN_BASE, BTN_VARIANT[variant], inline ? "w-auto" : "w-full", className)} {...props} />;
 }
 
-/** A choice in a "which one?" list: a selectable card, coral when picked. */
+/** A choice in a "which one?" list: a selectable card with an ink edge when picked (yellow on white is too faint to be the only sign). */
 export function flowOption(selected: boolean, blocked = false, row = false) {
   return cn(
     "flex w-full gap-0.5 rounded-2xl border-2 bg-card p-3.5 text-left text-sm transition-colors",
     FOCUS,
-    selected ? "border-brand bg-brand-soft" : "border-border hover:border-foreground/40 hover:bg-muted",
+    selected ? "border-foreground bg-brand-soft" : "border-border hover:border-foreground/40 hover:bg-muted",
     row ? "flex-row items-center justify-between" : "flex-col items-start",
     blocked && "cursor-not-allowed opacity-60 hover:border-border hover:bg-card",
   );
@@ -219,14 +219,14 @@ export function flowOption(selected: boolean, blocked = false, row = false) {
 /** A quiet panel for facts ("Signed in as ..."), on the mist ground. */
 export const flowFacts = "rounded-2xl bg-muted p-3.5 text-sm text-muted-foreground";
 
-/** The spinner, in coral, for an inline wait. Reduced motion stops the spin. */
+/** The spinner, for an inline wait. Reduced motion stops the spin. */
 export function FlowSpinner({ className, onBrand = false }: { className?: string; onBrand?: boolean }) {
   return (
     <span
       aria-hidden
       className={cn(
         "inline-block size-5 shrink-0 animate-spin rounded-full border-2 motion-reduce:animate-none",
-        onBrand ? "border-brand-contrast/40 border-t-brand-contrast" : "border-border border-t-brand",
+        onBrand ? "border-brand-contrast/40 border-t-brand-contrast" : "border-border border-t-foreground",
         className,
       )}
     />

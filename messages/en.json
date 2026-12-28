@@ -22,7 +22,8 @@
     "settings": "Settings",
     "userMenu": "User menu",
     "openMenu": "Open menu",
-    "closeMenu": "Close menu"
+    "closeMenu": "Close menu",
+    "backToWebsite": "Back to website"
   },
   "Footer": {
     "tagline": "The AI business platform for growing brands. You approve what goes out.",

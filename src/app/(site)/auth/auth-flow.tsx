@@ -12,7 +12,8 @@ import { api, ApiError } from "@/lib/api";
 import { SITE } from "@/lib/utils";
 import type { PlatformSignupMode } from "@/lib/catalog";
 import { KitAuthCard, KitAuthHead, KitNotice } from "@/components/concept/kit/kit-auth";
-import { PANEL_BETA, PANEL_HEADLINE, PANEL_LIVE, signupTicks, type PanelItem } from "./auth-copy";
+import { Cimg, PILLARS } from "@/components/concept/img";
+import { PANEL, PANEL_HEADLINE, signupTicks, type PanelItem } from "./auth-copy";
 
 // Bounded length + char set so a tampered link can't smuggle arbitrary strings
 // into the waitlist payload. Mirrors the referredByCode validator on
@@ -469,34 +470,20 @@ export function AuthFlow({
   return (
     <div className="kit-auth-grid">
       {/* ---------------------------------------------------------------
-          Left — what Peakhour does. Every line is an approved claim
-          (auth-copy.ts), the beta ones say so, and nothing here is a number
-          or a made-up status.
-          Hidden below lg, where the form column is the whole page; there
-          the same cards follow the form in a compact section.
+          Left: the five products (auth-copy.ts). Below lg it follows the
+          form instead of sitting beside it, so a phone opens on the form.
          --------------------------------------------------------------- */}
       <section aria-label="What Peakhour does" className="kit-auth-side">
         <div className="kit-auth-side-in">
-          <p className="kick">What Peakhour does</p>
-          {/* Deliberately not a heading: this panel disappears below lg, so an
-              h1 here would leave small screens with no h1 at all. The state
-              heading in the form column is the h1 at every breakpoint. */}
+          <p className="kick">Your team</p>
+          {/* Deliberately not a heading: the state heading in the form column
+              is the page's one h1 at every breakpoint. */}
           <p className="kit-auth-hl">
-            {PANEL_HEADLINE.lead}
-            <span className="kit-mark">{PANEL_HEADLINE.mark}</span>
-            {PANEL_HEADLINE.tail}
+            {PANEL_HEADLINE.lead} <em>{PANEL_HEADLINE.mark}</em>
           </p>
-
           <ul role="list" className="kit-auth-list">
-            {PANEL_LIVE.map((item) => (
-              <PanelRow key={item.name} item={item} />
-            ))}
-          </ul>
-
-          <p className="kick kit-auth-sub-k">In beta</p>
-          <ul role="list" className="kit-auth-list">
-            {PANEL_BETA.map((item) => (
-              <PanelRow key={item.name} item={item} />
+            {PANEL.map((item) => (
+              <PanelRow key={item.pillar} item={item} />
             ))}
           </ul>
         </div>
@@ -517,6 +504,16 @@ export function AuthFlow({
             </div>
           </div>
         ) : null}
+
+        {/* A phone shows the five faces above the form; the full panel, with their names and lines, follows it. */}
+        <div aria-hidden className="kit-auth-five">
+          {PILLARS.map((p) => (
+            <span key={p.key}>
+              <Cimg src={p.img} w={52} h={63} eager />
+              {p.name}
+            </span>
+          ))}
+        </div>
 
         <div className="kit-auth-main">
           {status.kind === "waitlisted" ? (
@@ -541,7 +538,7 @@ export function AuthFlow({
               </KitAuthHead>
               <EmailChip email={status.email} />
               <div className="kit-auth-actions">
-                <Link href="/launch-partner" className="btn dk">
+                <Link href="/launch-partner" className="btn pk">
                   Apply as a launch partner
                   <ArrowRight aria-hidden width={16} height={16} />
                 </Link>
@@ -565,7 +562,7 @@ export function AuthFlow({
                 <div className="kit-auth-actions">
                   <button
                     type="button"
-                    className="btn dk"
+                    className="btn pk"
                     // aria-disabled, not disabled: a disabled element is blurred
                     // by the browser, so pressing Resend would throw focus to
                     // <body> and the live region below would announce into
@@ -669,7 +666,7 @@ export function AuthFlow({
                 </div>
                 <button
                   type="submit"
-                  className="btn dk"
+                  className="btn pk"
                   // aria-disabled for the same reason as Resend above: a real
                   // `disabled` is blurred by the browser, so the primary path —
                   // which every visitor takes and few ever leave — would throw
@@ -714,25 +711,6 @@ export function AuthFlow({
                 By continuing, you agree to our <Link href="/terms">Terms of Service</Link> and{" "}
                 <Link href="/privacy-policy">Privacy Policy</Link>.
               </p>
-
-              {/* The panel beside the form is hidden below lg; its claims (the same approved ones) follow the form here,
-                  compact, so a phone does not end in an empty band. */}
-              <section aria-label="What Peakhour does" className="kit-auth-compact">
-                <p className="kick">What Peakhour does</p>
-                <ul role="list">
-                  {[...PANEL_LIVE, ...PANEL_BETA].map((item) => (
-                    <li key={item.name}>
-                      <span aria-hidden className="kit-dot" data-p={item.dot} />
-                      <p>
-                        <b>{item.name}</b>
-                        {item.beta ? <b className="kit-beta"> (beta)</b> : null}
-                        {". "}
-                        {item.line}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              </section>
             </KitAuthCard>
           )}
         </div>
@@ -741,15 +719,18 @@ export function AuthFlow({
   );
 }
 
-/** One line of the panel: the pillar's dot, the capability's name, and what it does. A beta one carries the word. */
+const PANEL_CHIP = { live: ["chip ok", "Live"], beta: ["chip wait", "Beta"], soon: ["chip", "Coming soon"] } as const;
+
+/** One product: the homepage's artwork and name, its status, and what it does. */
 function PanelRow({ item }: { item: PanelItem }) {
+  const pillar = PILLARS.find((p) => p.key === item.pillar)!;
+  const [chip, status] = PANEL_CHIP[item.status];
   return (
     <li className="kit-auth-row">
-      <span aria-hidden className="kit-dot" data-p={item.dot} />
+      <Cimg src={pillar.img} w={52} h={63} />
       <div>
         <p className="kit-auth-nm">
-          {item.name}
-          {item.beta ? <span className="chip wait">Beta</span> : null}
+          {pillar.name} <span className={chip}>{status}</span>
         </p>
         <p>{item.line}</p>
       </div>
