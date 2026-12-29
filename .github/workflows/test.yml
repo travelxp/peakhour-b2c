@@ -5,15 +5,31 @@ name: Tests
 #
 # Tests that read a sibling repo (../peakhour-api) skip here when it is absent;
 # run them locally with the sibling checked out.
+#
+# A DRAFT runs type-check and lint only (2026-12-29). 172 of 215 sampled PR
+# runs were on drafts, and each paid for the whole suite. Marking the PR ready
+# fires `ready_for_review`, which runs everything.
+#
+# ★The draft job has a DIFFERENT NAME on purpose. `test` is a required check on
+# master; a draft run that reported `test` as green would let the PR merge on
+# a commit whose suite never ran, in the gap before the ready run starts.
+#
+# This repo is PUBLIC: GitHub-hosted minutes are free here and do not use the
+# org's included minutes. Never move it to the self-hosted (Celesto) runners,
+# see build-checks.yml.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [master]
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
+permissions:
+  contents: read
 jobs:
   test:
+    name: ${{ github.event.pull_request.draft && 'draft - type-check and lint' || 'test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -28,4 +44,5 @@ jobs:
       - name: Lint
         run: npm run lint
       - name: Unit tests
+        if: ${{ !github.event.pull_request.draft }}
         run: npm test
