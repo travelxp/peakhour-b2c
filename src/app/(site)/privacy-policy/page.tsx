@@ -829,7 +829,8 @@ export default function PrivacyPolicyPage() {
               Meta, Google, TikTok, LinkedIn or X advertisement in a cookie on your site for up
               to 90 days and adds it to the order that visitor places. Where you have chosen a
               Meta dataset, a Google conversion action or a TikTok pixel in {SITE.name}, we
-              report the sale to that company using the click identifier, the order&apos;s
+              report the sale to that company using the click identifier (for Meta, also the
+              time of the click), the order&apos;s
               value, currency and time, an order reference, your store&apos;s address and a
               scrambled form of the country, as each platform requires. We do not include the
               shopper&apos;s name, email address or phone number.
