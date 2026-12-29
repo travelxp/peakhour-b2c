@@ -12,6 +12,10 @@ import { Badge } from "@/components/ui/badge";
 import { MediaImage } from "@/components/shared/media-image";
 import { ComingSoon } from "@/components/studio/coming-soon";
 import { PriceButton } from "@/components/console/price-button";
+import { priceLabel } from "@/components/console/price";
+import { PeaksText } from "@/components/peaks/peaks-text";
+import { ceilToFive } from "@/lib/studio-shortlist";
+import { roundToFive } from "@/lib/studio-peaks";
 import { QuoteBlock, useStudioNoPlan, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import type { PostFormat } from "@/lib/api/creative";
@@ -98,6 +102,8 @@ export interface BriefViewProps {
   onLanguage: (v: string) => void;
   onFormat: (v: PostFormat) => void;
   onCount: (v: PreviewCount) => void;
+  /** What each number of previews costs ("up to", in Peaks; 0 is free), from the same quote as the Make button. A count that is missing has not been read. */
+  countPrices?: Partial<Record<PreviewCount, number>>;
   onKind: (v: "image" | "words") => void;
   onNoAiPeople: (v: boolean) => void;
   onPlatform: (v: string | null) => void;
@@ -269,8 +275,10 @@ function PlatformField({ uid, value, platforms, onChange, onRetry }: { uid: stri
   );
 }
 
-function CountField({ uid, value, onChange, words = false }: { uid: string; value: PreviewCount; onChange: (v: PreviewCount) => void; words?: boolean }) {
+function CountField({ uid, value, onChange, words = false, prices }: { uid: string; value: PreviewCount; onChange: (v: PreviewCount) => void; words?: boolean; prices?: BriefViewProps["countPrices"] }) {
   const choices = countChoices(value, words);
+  // As the Make button: no figure for a business with no plan (the quote line says why), and none for words (one price whatever the count).
+  const noPlan = useStudioNoPlan();
   return (
     <div className="space-y-1.5">
       <p id={`${uid}-count-label`} className="text-sm font-medium">
@@ -285,16 +293,41 @@ function CountField({ uid, value, onChange, words = false }: { uid: string; valu
             aria-checked={value === k}
             onClick={() => onChange(k)}
             className={cn(
-              "h-11 flex-1 rounded-md border px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "min-h-11 flex-1 rounded-md border px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
               value === k ? "border-primary bg-primary/10 font-medium" : "bg-background",
             )}
           >
-            {words ? B.wordsPlan.countOption(k) : B.options.countOption(k)}
+            {words ? (
+              B.wordsPlan.countOption(k)
+            ) : (
+              <CountTab count={k} price={noPlan ? undefined : prices?.[k]} />
+            )}
           </button>
         ))}
       </div>
       {!words && <p className="text-xs text-muted-foreground">{B.options.countHint}</p>}
     </div>
+  );
+}
+
+/** "4" over "up to 240 Peaks" (design approved 2026-12-29). A price that has not been read leaves the number alone: never a 0. */
+function CountTab({ count, price }: { count: PreviewCount; price: number | undefined }) {
+  const label = price === undefined ? "" : price === 0 ? STUDIO_COPY.quote.free.toLowerCase() : priceLabel({ upTo: price });
+  return (
+    <span className="flex flex-col items-center gap-0.5">
+      <span className="font-semibold">
+        {count}
+        <span className="sr-only"> previews</span>
+      </span>
+      {label && (
+        <>
+          {" "}
+          <span className="text-xs font-normal text-muted-foreground" data-slot="count-price">
+            <PeaksText>{label}</PeaksText>
+          </span>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -512,7 +545,7 @@ export function BriefView(p: BriefViewProps) {
 
       {/* How many: always on the main screen (the approved Make page), because it sets the price on the button. */}
       <section>
-        <CountField uid={uid} value={p.count} onChange={p.onCount} words={words} />
+        <CountField uid={uid} value={p.count} onChange={p.onCount} words={words} prices={p.countPrices} />
       </section>
 
       {/* Pro tools: the language is on the main screen; otherwise it sits under Options. */}
@@ -627,6 +660,7 @@ export function BriefView(p: BriefViewProps) {
               disabled={!canPress}
               onClick={p.onMake}
               quote={p.starting ? undefined : p.quote}
+              words={words}
               label={p.starting ? (words ? B.wordsPlan.starting : B.starting) : words ? B.wordsPlan.make(p.count) : B.make(p.count)}
             />
           </div>
@@ -642,14 +676,14 @@ export function BriefView(p: BriefViewProps) {
 }
 
 /**
- * The Make button carries its price (rule E3): "up to N Peaks" from the quote of the saved plan, "free" for a free step, nothing while the quote is
+ * The Make button carries its price (rule E3): "up to N Peaks" from the quote of the saved plan, rounded as its quote line is (up for previews, to the nearest 5 for words), "free" for a free step, nothing while the quote is
  * not in or the business has no active plan (the quote line says why). The figure is the quote's, never ours.
  */
-function MakeButton({ label, disabled, onClick, quote }: { label: string; disabled: boolean; onClick: () => void; quote: BriefViewProps["quote"] | undefined }) {
+function MakeButton({ label, disabled, onClick, quote, words }: { label: string; disabled: boolean; onClick: () => void; quote: BriefViewProps["quote"] | undefined; words: boolean }) {
   const noPlan = useStudioNoPlan();
-  const price = !quote || quote.state !== "quote" ? undefined : quote.free ? 0 : noPlan || quote.peaks === undefined ? undefined : { upTo: quote.peaks };
+  const price = !quote || quote.state !== "quote" ? undefined : quote.free ? 0 : noPlan || quote.peaks === undefined ? undefined : { upTo: (words ? roundToFive : ceilToFive)(quote.peaks) };
   return (
-    <PriceButton type="button" className="h-12 w-full sm:w-auto sm:min-w-44" disabled={disabled} onClick={onClick} price={price}>
+    <PriceButton peaksIcon type="button" className="h-12 w-full sm:w-auto sm:min-w-44" disabled={disabled} onClick={onClick} price={price}>
       {label}
     </PriceButton>
   );

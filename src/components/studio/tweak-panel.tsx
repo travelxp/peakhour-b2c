@@ -17,6 +17,7 @@ import { WORDING_MAX, wordingOp, type StudioRefusal } from "@/lib/studio-flow";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { partKeys, partOf, shownPart, swatchOf, wordsOverProduct, type PartKey } from "@/lib/studio-parts";
 import { cn } from "@/lib/utils";
+import { PeaksText } from "@/components/peaks/peaks-text";
 
 const T = STUDIO_COPY.tweak;
 
@@ -153,7 +154,7 @@ export function QuotedStep({ title, hint, q }: { title: string; hint: string; q:
       {q.refusal && <RefusalNote refusal={q.refusal} onRetry={q.onConfirm} onRequote={q.onClearRefusal} />}
       <div className="flex gap-2">
         <Button type="button" className="h-11 flex-1" disabled={q.quote.state !== "quote" || q.pending || noPlan} onClick={q.onConfirm}>
-          {q.quote.peaks !== undefined && !noPlan ? T.confirm(shownPeaks(q.quote.peaks)) : title}
+          <PeaksText>{q.quote.peaks !== undefined && !noPlan ? T.confirm(shownPeaks(q.quote.peaks)) : title}</PeaksText>
         </Button>
         <Button type="button" variant="ghost" className="h-11" onClick={q.onCancel}>
           {T.cancel}

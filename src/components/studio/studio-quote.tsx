@@ -13,6 +13,7 @@ import { formatPeaks } from "@/lib/pricing";
 import { shownPeaks, shownPeaksUp } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { cn } from "@/lib/utils";
+import { PeaksAmount, PeaksText } from "@/components/peaks/peaks-text";
 
 const Q = STUDIO_COPY.quote;
 
@@ -103,8 +104,10 @@ export function QuoteBlock({ state, peaks = 0, kind = "total", units, free, left
       )}
       {state === "quote" && !(noPlan && !free) && (
         <>
-          <p className="text-base font-semibold">{headline}</p>
-          {left !== null && <p className="text-sm text-muted-foreground">{Q.left(formatPeaks(left))}</p>}
+          <p className="text-base font-semibold"><PeaksText>{headline}</PeaksText></p>
+          {left !== null && <p className="text-sm text-muted-foreground">
+              <PeaksAmount>{Q.left(formatPeaks(left))}</PeaksAmount>
+            </p>}
           <p className="flex items-center gap-1 text-sm text-muted-foreground">
             {Q.chargedOnlyIfItWorks}
             {help && <WhyTheseSizes />}

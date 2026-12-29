@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "@/components/peaks/static-markup-without-icons";
 import type { BatchQuote } from "@/lib/api/creative-studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 

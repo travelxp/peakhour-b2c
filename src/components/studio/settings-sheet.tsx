@@ -21,6 +21,7 @@ import { formatPeaks } from "@/lib/pricing";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { parseCap } from "@/lib/studio-publish";
 import { cn } from "@/lib/utils";
+import { PeaksText } from "@/components/peaks/peaks-text";
 
 const T = STUDIO_COPY.settings;
 
@@ -143,7 +144,7 @@ export function SettingsView({ settings, proTools, whatsappConnected, canChange,
           </div>
         )}
         <p className="text-sm text-muted-foreground" aria-live="polite">
-          {cap === null ? T.cap.usedNoLimit(formatPeaks(settings.usedThisMonthPeaks)) : T.cap.used(formatPeaks(settings.usedThisMonthPeaks), formatPeaks(cap))}
+          <PeaksText>{cap === null ? T.cap.usedNoLimit(formatPeaks(settings.usedThisMonthPeaks)) : T.cap.used(formatPeaks(settings.usedThisMonthPeaks), formatPeaks(cap))}</PeaksText>
         </p>
       </div>
 
