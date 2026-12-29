@@ -246,8 +246,9 @@ export default function TermsPage() {
             <h3 className="mt-4 font-medium text-foreground">8.3 Plan Changes</h3>
             <ul className="mt-2 list-disc space-y-1 pl-6">
               <li>
-                You may change your plan at any time. Changes take effect at the start of
-                your next billing cycle.
+                You may change your plan at any time. Some changes take effect at once and
+                others at the start of your next billing cycle. Something you add during a
+                cycle may be charged at once, in proportion to the time left in it.
               </li>
             </ul>
           </section>
