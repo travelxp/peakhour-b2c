@@ -102,4 +102,11 @@ export const EASY_COPY = {
   savedLink: "Made in Studio, in Drive",
   backToMake: "Back to Make",
   loading: "Loading Make",
+  resumedTitle: "Your post",
+  noPhotoFor: (title: string) => `${title} has no photo Studio can use yet.`,
+  addPhoto: "Add a photo",
+  otherProduct: "Choose another product",
+  postFor: (title: string) => `A post for ${title}`,
+  cantPost: (channel: string) => `Studio can't post to ${channel}. Choose where to post.`,
+  whereToPost: "Choose where to post.",
 } as const;

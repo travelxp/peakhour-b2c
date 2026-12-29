@@ -372,9 +372,7 @@ export function BriefScreen({
       ? { ideaId: planIdea.id, ideaKind: PLAN_IDEA_KIND }
       : idea
         ? { ideaId: idea.id, ideaKind: idea.kind }
-        : free && startPlan?.plan.ideaId
-          ? { ideaId: startPlan.plan.ideaId, ...(startPlan.plan.ideaKind ? { ideaKind: startPlan.plan.ideaKind } : {}) }
-          : {}),
+        : {}),
     productIds: form.productIds,
     line: form.line.trim(),
     // Picture only, and only when there is something: a create leaves an empty one off; a patch sends `""` to clear it (`scenePatch`).
@@ -596,6 +594,13 @@ export function BriefScreen({
     }
   };
 
+  // ★The simple page's suggestion is linked only once previews are bought: opening it here saves nothing about its idea.
+  // (`patch` is of the plan on screen, which is the one pressed: it is saved before there is a price to press.)
+  const linkIdea = async () => {
+    const from = free ? startPlan?.plan : undefined;
+    if (from?.ideaId) await patch.mutateAsync({ ideaId: from.ideaId, ...(from.ideaKind ? { ideaKind: from.ideaKind } : {}) }).catch(() => undefined);
+  };
+
   const onMake = async () => {
     setRefusal(undefined);
     // ★NEVER A PRESS WITHOUT A PRICE ON SCREEN: with no receipt the api would charge the live rate. "Try again" lands here too, so it asks for the price instead.
@@ -653,6 +658,7 @@ export function BriefScreen({
       if (pressLost.current === id) {
         try {
           if (await alreadyBought(id, { kind: "previews" })) {
+            await linkIdea();
             open(id);
             return;
           }
@@ -665,6 +671,7 @@ export function BriefScreen({
       }
       try {
         await press.mutateAsync({ id, kind: "previews", count: form.count, receipts: receiptsOf(shown) });
+        await linkIdea();
         open(id);
       } catch (e) {
         if (gotNoAnswer(e)) {

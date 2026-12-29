@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { PeaksText } from "@/components/peaks/peaks-text";
 import { RefusalNote } from "@/components/studio/refusal-note";
+import { NO_PLAN_ACTION, NO_PLAN_COPY, NO_PLAN_HREF } from "@/lib/no-plan";
 import { CARD, Picture } from "@/components/studio/easy/easy-start";
 import type { PreviewView } from "@/lib/api/creative-studio";
 import { EASY_COPY as C } from "@/lib/studio-easy-copy";
@@ -31,7 +32,7 @@ export function WorkingCard({ title, line, note, done, total, onBack }: { title:
   );
 }
 
-export type ActPrice = { state: "loading" } | { state: "failed"; retry: () => void } | { state: "ready"; peaks: number; free?: boolean } | { state: "short" } | { state: "off" };
+export type ActPrice = { state: "loading" } | { state: "failed"; retry: () => void } | { state: "ready"; peaks: number; free?: boolean } | { state: "short" } | { state: "off" } | { state: "noplan" };
 
 export interface PickCardProps {
   options: PreviewView[];
@@ -50,6 +51,8 @@ export interface PickCardProps {
   refusal?: StudioRefusal;
   onUse: () => void;
   onMore: () => void;
+  /** "Try again" after a refusal: the press that failed, and no other. */
+  onRetry: () => void;
   onRequote: () => void;
 }
 
@@ -93,7 +96,11 @@ export function PickCard(p: PickCardProps) {
           </div>
           {p.canMake ? (
             <div className="flex flex-wrap items-center gap-2">
-              {p.use.state === "short" ? (
+              {p.use.state === "noplan" ? (
+                <Button asChild className="h-11">
+                  <Link href={NO_PLAN_HREF}>{NO_PLAN_ACTION}</Link>
+                </Button>
+              ) : p.use.state === "short" ? (
                 <Button asChild className="h-11">
                   <Link href={STUDIO_PATHS.buyPeaks}>{C.addPeaks}</Link>
                 </Button>
@@ -120,7 +127,8 @@ export function PickCard(p: PickCardProps) {
           ) : (
             <p className="text-sm text-muted-foreground">{C.askEditorNote}</p>
           )}
-          {p.refusal && <RefusalNote refusal={p.refusal} onRetry={p.onUse} onRequote={p.onRequote} />}
+          {p.canMake && p.use.state === "noplan" && <p className="text-sm text-muted-foreground">{NO_PLAN_COPY}</p>}
+          {p.refusal && <RefusalNote refusal={p.refusal} onRetry={p.onRetry} onRequote={p.onRequote} />}
           {p.canMake && <p className="text-sm text-muted-foreground">{C.takeNote(p.channel)}</p>}
         </div>
       </div>

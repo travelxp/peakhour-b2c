@@ -29,6 +29,9 @@ import { ApiError } from "@/lib/api";
 import { easyApi, type EasyPlan } from "@/lib/api/studio-easy";
 import {
   alreadyBought,
+  handOff,
+  markDone,
+  workToResume,
   EASY_COUNT,
   EASY_FEWER,
   easyStage,
@@ -94,6 +97,21 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   );
   const patchSession = useCallback((p: Partial<EasySession>) => sessionRef.current && setSession({ ...sessionRef.current, ...p }), [setSession]);
 
+  // Once, before anything is offered or saved: what was started on another device is picked up.
+  const resume = useQuery({
+    queryKey: ["studio-easy-resume", userId, businessId],
+    queryFn: async () => {
+      const found = await workToResume(userId, businessId, sessionRef.current, C.resumedTitle);
+      if (found) setSession(found);
+      return !!found;
+    },
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
   const creativeId = session?.creativeId;
   const q = useCreative(creativeId);
   const view = creativeId ? q.data : undefined;
@@ -114,6 +132,8 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   const showPlan = useCallback(
     (next: EasyPlan | null, asked = false) => {
       const s = sessionRef.current;
+      // What is left behind with pictures made is not picked up again here.
+      if (s?.creativeId && qc.getQueriesData<{ id: string; status: string }>({ queryKey: [FLOW_KEYS.creative] }).some(([, d]) => d?.id === s.creativeId && d?.status !== "brief")) markDone(userId, businessId, s.creativeId);
       const keep = s?.creativeId && qc.getQueriesData<{ id: string; status: string }>({ queryKey: [FLOW_KEYS.creative] }).some(([, d]) => d?.id === s.creativeId && d?.status === "brief");
       setRefusal(undefined);
       setChosen(null);
@@ -121,7 +141,7 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
       setOutcome(null);
       setSession(next ? { plan: next, ...(asked ? { asked } : {}), ...(keep ? { creativeId: s.creativeId } : {}) } : null);
     },
-    [qc, setSession],
+    [qc, setSession, userId, businessId],
   );
 
   const planning = usePlanning(useCallback((p: EasyPlan) => showPlan(p, true), [showPlan]));
@@ -135,25 +155,46 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
 
   // Posted or scheduled on an earlier visit: forgotten, so Make opens on a suggestion.
   useEffect(() => {
-    if (viewStage === "sent") setSession(null);
-  }, [viewStage, setSession]);
+    if (viewStage !== "sent") return;
+    if (creativeId) markDone(userId, businessId, creativeId);
+    setSession(null);
+  }, [viewStage, creativeId, userId, businessId, setSession]);
 
   const draft = useEasyDraft({
     plan,
     creativeId,
-    enabled: canMake && !!plan && !started && !outcome && !planning.planning && !noPlan && !availability.loading && picturesOn && (!creativeId || !!view || gone),
+    enabled: !resume.isPending && canMake && !!plan && !started && !outcome && !planning.planning && !noPlan && !availability.loading && picturesOn && (!creativeId || !!view || gone),
     onCreated: (id) => setSession({ plan: plan!, ...(sessionRef.current?.asked ? { asked: true } : {}), creativeId: id }),
   });
   const quoteOn = canMake && !!creativeId && ((stage === "start" && draft.synced) || stage === "failed") && !noPlan;
-  const count = stage === "failed" ? (view?.brief.count ?? EASY_COUNT) : EASY_COUNT;
+  // ★One number for the quote, the label and the press.
+  const count: number = stage === "failed" ? (view?.brief.count ?? EASY_COUNT) : EASY_COUNT;
   const quote = usePressQuote(creativeId, "previews", count, quoteOn, draft.snapshot);
   const short = quoteOn && left !== null && !!quote.quote && quote.quote.totalPeaks > left;
-  const fewer = usePressQuote(creativeId, "previews", EASY_FEWER, short, draft.snapshot);
+  const fewer = usePressQuote(creativeId, "previews", EASY_FEWER, short && count > EASY_FEWER, draft.snapshot);
 
   const press = usePress();
   const patch = usePatchBrief(creativeId);
   const heart = useHeart(creativeId ?? "");
   const finals = useMakeFinals();
+
+  // The idea is linked only once the api is seen to have accepted the press: a refused press must not leave it on a draft the next plan reuses.
+  const idea = session?.idea;
+  useEffect(() => {
+    if (!idea || !started) return;
+    void patch.mutateAsync(idea).then(
+      () => patchSession({ idea: undefined }),
+      () => undefined,
+    );
+    // Once per idea and creative: `patch` is a new object on every draw.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idea?.ideaId, creativeId, started]);
+
+  // What "Advanced" opens is what is on the screen now.
+  const handed = plan ? JSON.stringify({ plan, ...(creativeId && draft.synced && !started ? { creativeId } : {}) }) : "";
+  useEffect(() => {
+    if (!resume.isPending) handOff(businessId, handed ? (JSON.parse(handed) as { plan: EasyPlan; creativeId?: string }) : null);
+  }, [handed, businessId, resume.isPending]);
 
   /**
    * One priced press. ★A lost answer never buys twice: what the press was for is kept, and the next press first reads what is really there; when that can't be read,
@@ -195,22 +236,23 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
     }
   };
 
-  const make = (n: 2 | 4) => {
-    const shown = n === 2 ? fewer.quote : quote.quote;
+  const make = (n: number) => {
+    const from = n === count ? quote : fewer;
+    const shown = from.quote;
     // ★Never a press without its price: with no receipt the api would charge the live rate.
-    if (!shown) return void (n === 2 ? fewer : quote).refetch();
+    if (!shown) return void from.refetch();
     void buy(
       { kind: "previews" },
       async () => {
         // What was bought is what a later visit shows.
-        patchSession({ plan });
-        // The idea is linked only now: looking at it saved nothing about it.
-        if (plan?.ideaId && stage === "start") await patch.mutateAsync({ ideaId: plan.ideaId, ...(plan.ideaKind ? { ideaKind: plan.ideaKind } : {}) });
+        patchSession({ plan, ...(stage === "start" ? { idea: plan?.ideaId ? { ideaId: plan.ideaId, ...(plan.ideaKind ? { ideaKind: plan.ideaKind } : {}) } : undefined } : {}) });
         await press.mutateAsync({ id: creativeId!, kind: "previews", count: n, receipts: receiptsOf(shown) });
       },
       "Making previews",
     );
   };
+  // Kept for "Try again": the handlers are made new each draw, so the newest price is the one sent.
+  const pressed = useRef<{ kind: "make"; n: number } | { kind: "use"; previewId: string } | { kind: "more" }>(undefined);
 
   const landed = useMemo(() => (view ? pickable(view) : []), [view]);
   const pick = useQuery({
@@ -224,12 +266,13 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   const selectedId = (chosen && landed.some((p) => p.id === chosen) ? chosen : null) ?? pickId ?? landed[0]?.id ?? "";
 
   const finalOn = availability.capabilities.final === "on";
-  const finalQuote = useFinalQuote(1, stage === "pick" && canMake && finalOn && !noPlan);
+  // A free final needs no plan, so its price is read either way.
+  const finalQuote = useFinalQuote(1, stage === "pick" && canMake && finalOn);
   const moreQuote = usePressQuote(creativeId, "more", EASY_FEWER, stage === "pick" && canMake && picturesOn && !noPlan);
 
-  const use = () => {
+  const takeOne = (previewId: string) => {
     const shown = finalQuote.quote;
-    const preview = landed.find((p) => p.id === selectedId);
+    const preview = landed.find((p) => p.id === previewId);
     if (!preview || !creativeId) return;
     if (!shown) return;
     void buy(
@@ -257,6 +300,12 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   };
 
   const onRequote = () => setRefusal(undefined);
+  const press_ = (what: NonNullable<typeof pressed.current>) => {
+    pressed.current = what;
+    if (what.kind === "make") make(what.n);
+    else if (what.kind === "use") takeOne(what.previewId);
+    else more();
+  };
 
   if (outcome?.kind === "saved") {
     return (
@@ -316,6 +365,8 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
     );
   }
 
+  if (resume.isPending) return <LoadingState shape="split" label={C.loading} />;
+
   if (planning.planning) {
     const p = planning.planning;
     return (
@@ -357,14 +408,16 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
     const lost = (last?.failed ?? 0) + (last?.dropped ?? 0);
     const use_: ActPrice = !finalOn
       ? { state: "off" }
-      : finalQuote.quote
+      : noPlan && !finalQuote.quote?.free
+        ? { state: "noplan" }
+        : finalQuote.quote
         ? left !== null && finalQuote.quote.peaks > left
           ? { state: "short" }
           : { state: "ready", peaks: finalQuote.quote.peaks, free: finalQuote.quote.free }
         : finalQuote.unavailable
           ? { state: "failed", retry: () => void qc.invalidateQueries({ queryKey: ["peaks-quote"] }) }
           : { state: "loading" };
-    const more_: ActPrice = !picturesOn
+    const more_: ActPrice = !picturesOn || noPlan
       ? { state: "off" }
       : moreQuote.quote
         ? { state: "ready", peaks: moreQuote.quote.totalPeaks }
@@ -386,8 +439,9 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
         note={finalsSummary(view.finals) ?? undefined}
         pending={busy}
         refusal={refusal}
-        onUse={use}
-        onMore={more}
+        onUse={() => press_({ kind: "use", previewId: selectedId })}
+        onMore={() => press_({ kind: "more" })}
+        onRetry={() => pressed.current && press_(pressed.current)}
         onRequote={onRequote}
       />
     );
@@ -400,12 +454,16 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
         final={done}
         plan={plan}
         canMake={canMake}
+        saved={session?.post}
+        onSaved={(post) => patchSession({ post })}
         onScheduled={(when, channel) => {
+          markDone(userId, businessId, view.id);
           setSession(null);
           setOutcome({ kind: "done", when, channel, plan });
           void suggestions.refetch();
         }}
         onKeep={() => {
+          markDone(userId, businessId, view.id);
           setSession(null);
           setOutcome({ kind: "saved" });
         }}
@@ -414,11 +472,14 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   }
 
   const failedMade = stage === "failed" && !back;
+  const missing = quote.quote?.missingPhoto?.[0];
   const price: PlanPrice = draft.failed
     ? { state: "failed", text: C.saveFailed, retry: draft.retry }
-    : quote.quote
+    : missing
+      ? { state: "nophoto", productId: missing.productId, title: missing.title }
+      : quote.quote
       ? short && left !== null
-        ? { state: "short", need: quote.quote.totalPeaks, have: left, ...(fewer.quote && fewer.quote.totalPeaks <= left ? { fewer: fewer.quote.totalPeaks } : {}) }
+        ? { state: "short", need: quote.quote.totalPeaks, have: left, ...(count > EASY_FEWER && fewer.quote && fewer.quote.totalPeaks <= left ? { fewer: fewer.quote.totalPeaks } : {}) }
         : { state: "ready", peaks: quote.quote.totalPeaks }
       : quote.unavailable
         ? { state: "failed", text: C.priceFailed, retry: () => void quote.refetch() }
@@ -445,7 +506,18 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
           price={price}
           pending={busy}
           refusal={refusal}
-          onMake={make}
+          count={count}
+          onMake={(n) => press_({ kind: "make", n })}
+          onRetry={() => pressed.current && press_(pressed.current)}
+          onPhoto={(productId, photo) =>
+            showPlan({ ...plan, products: plan.products.map((x) => (x.id === productId ? { ...x, mediaId: photo.mediaId, ...(photo.url ? { photoUrl: photo.url } : {}) } : x)) }, true)
+          }
+          onOtherProduct={(product) => {
+            // The words and setting were about the other product.
+            const { ideaId: _i, ideaKind: _k, scene: _s, line: _l, ...rest } = plan;
+            void [_i, _k, _s, _l];
+            showPlan({ ...rest, title: C.postFor(product.title), why: "", products: [product] }, true);
+          }}
           onShow={() => setBack(false)}
           onRequote={onRequote}
           onAnother={

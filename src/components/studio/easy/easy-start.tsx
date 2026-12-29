@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { PeaksText } from "@/components/peaks/peaks-text";
+import { DrivePicker } from "@/components/drive/drive-picker";
+import { ProductPicker } from "@/components/studio/product-picker";
 import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import { EASY_TEXT_MAX, type EasyPlan } from "@/lib/api/studio-easy";
 import { NO_PLAN_ACTION, NO_PLAN_COPY, NO_PLAN_HREF } from "@/lib/no-plan";
@@ -37,7 +39,9 @@ export type PlanPrice =
   | { state: "failed"; text: string; retry: () => void }
   | { state: "ready"; peaks: number }
   /** The balance is short: what is needed and held, and the price of two when the balance covers two. */
-  | { state: "short"; need: number; have: number; fewer?: number };
+  | { state: "short"; need: number; have: number; fewer?: number }
+  /** A product of the plan has no usable photo: nothing can be made until it has one, or another product is chosen. */
+  | { state: "nophoto"; productId: string; title: string };
 
 export interface PlanCardProps {
   plan: EasyPlan;
@@ -52,7 +56,13 @@ export interface PlanCardProps {
   price: PlanPrice;
   pending: boolean;
   refusal?: StudioRefusal;
-  onMake: (count: 2 | 4) => void;
+  /** How many options the price button asks for: the same number is quoted, shown and pressed. */
+  count: number;
+  onMake: (count: number) => void;
+  /** "Try again" after a refusal: the press that failed, and no other. */
+  onRetry: () => void;
+  onPhoto: (productId: string, photo: { mediaId: string; url?: string }) => void;
+  onOtherProduct: (product: { id: string; title: string; mediaId?: string; photoUrl?: string }) => void;
   onShow: () => void;
   onRequote: () => void;
   /** Absent while there is only one suggestion. */
@@ -68,6 +78,7 @@ export function PlanCard(p: PlanCardProps) {
   const [change, setChange] = useState("");
   const [note, setNote] = useState("");
   const [asked, setAsked] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const boxId = useId();
   const zone = useBusinessZoneState().zone;
   const when = plan.suggestedAt ? formatInBusinessZone(plan.suggestedAt, undefined, WHEN, plan.timeZone || zone) : "";
@@ -101,7 +112,7 @@ export function PlanCard(p: PlanCardProps) {
           {p.comingSoon && <ComingSoon title={STUDIO_COPY.comingSoon.previews.title} description={STUDIO_COPY.comingSoon.previews.description} />}
           {p.canMake && !p.comingSoon && !p.made && p.price.state === "short" && !p.noPlan && (
             <p role="status" className="text-sm">
-              <PeaksText>{C.shortOf(4, shownPeaksUp(p.price.need), formatPeaks(p.price.have))}</PeaksText>
+              <PeaksText>{C.shortOf(p.count, shownPeaksUp(p.price.need), formatPeaks(p.price.have))}</PeaksText>
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">
@@ -118,6 +129,38 @@ export function PlanCard(p: PlanCardProps) {
               <Button asChild className="h-11">
                 <Link href={NO_PLAN_HREF}>{NO_PLAN_ACTION}</Link>
               </Button>
+            ) : p.price.state === "nophoto" ? (
+              <>
+                <DrivePicker
+                  destination={{ kind: "page", use: "photo" }}
+                  tabs={["drive", "upload"]}
+                  requirePublicUrl={false}
+                  addLabel={C.addPhoto}
+                  trigger={
+                    <Button type="button" className="h-11">
+                      {C.addPhoto}
+                    </Button>
+                  }
+                  onSelect={(assets) => {
+                    const a = assets[0];
+                    const id = p.price.state === "nophoto" ? p.price.productId : "";
+                    if (a && id) p.onPhoto(id, { mediaId: a.id, url: a.url || undefined });
+                  }}
+                />
+                <Button type="button" variant="outline" className="h-11" onClick={() => setChoosing(true)}>
+                  {C.otherProduct}
+                </Button>
+                <ProductPicker
+                  open={choosing}
+                  onOpenChange={setChoosing}
+                  selected={[]}
+                  max={1}
+                  onChange={(_ids, picked) => {
+                    const x = picked[0];
+                    if (x) p.onOtherProduct({ id: x.id, title: x.title, ...(x.photo ? { mediaId: x.photo.mediaId, photoUrl: x.photo.url } : {}) });
+                  }}
+                />
+              </>
             ) : p.price.state === "short" ? (
               <>
                 <Button asChild className="h-11">
@@ -134,8 +177,8 @@ export function PlanCard(p: PlanCardProps) {
                 {C.tryAgain}
               </Button>
             ) : (
-              <Button type="button" className="h-11" disabled={p.pending || p.price.state !== "ready"} aria-busy={p.pending || p.price.state === "loading"} onClick={() => p.onMake(4)}>
-                {p.price.state !== "ready" ? C.pricing : p.price.peaks === 0 ? C.makeFree(4) : <PeaksText>{C.make(4, shownPeaksUp(p.price.peaks))}</PeaksText>}
+              <Button type="button" className="h-11" disabled={p.pending || p.price.state !== "ready"} aria-busy={p.pending || p.price.state === "loading"} onClick={() => p.onMake(p.count)}>
+                {p.price.state !== "ready" ? C.pricing : p.price.peaks === 0 ? C.makeFree(p.count) : <PeaksText>{C.make(p.count, shownPeaksUp(p.price.peaks))}</PeaksText>}
               </Button>
             )}
             {p.canMake && p.onChange && (
@@ -150,9 +193,10 @@ export function PlanCard(p: PlanCardProps) {
             )}
           </div>
           {p.canMake && p.noPlan && !p.made && <p className="text-sm text-muted-foreground">{NO_PLAN_COPY}</p>}
+          {p.canMake && !p.made && !p.comingSoon && p.price.state === "nophoto" && <p role="status" className="text-sm">{C.noPhotoFor(p.price.title)}</p>}
           {p.canMake && !p.made && p.price.state === "failed" && <p role="alert" className="text-sm">{p.price.text}</p>}
           {asked && <p role="status" className="text-sm">{C.askEditorNote}</p>}
-          {p.refusal && <RefusalNote refusal={p.refusal} onRetry={() => p.onMake(4)} onRequote={p.onRequote} />}
+          {p.refusal && <RefusalNote refusal={p.refusal} onRetry={p.onRetry} onRequote={p.onRequote} />}
           {p.canMake && p.onChange && (
             <form
               id={boxId}

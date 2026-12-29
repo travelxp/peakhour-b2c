@@ -929,3 +929,17 @@ describe("MAKE3 round 2: a saved plan shows its reference", () => {
     expect(last.scratch.reference).toEqual({ mediaId: "m1" });
   });
 });
+
+describe("a suggestion opened from the simple page", () => {
+  const startPlan = { plan: { ideaId: "i9", ideaKind: "festival", title: "T", why: "", products: [], scene: "A table", language: "en", format: "feed", timeZone: "UTC" } };
+  it("★saves no idea until previews are bought", async () => {
+    quoteValue = { main: { token: "t", peaks: 240, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks: 240 };
+    await render({ startPlan });
+    await settle();
+    expect(create.mock.calls[0]![0]).not.toHaveProperty("ideaId");
+    expect(patch).not.toHaveBeenCalled();
+    await act(async () => void last.onMake());
+    expect(pressCalls).toHaveLength(1);
+    expect(patch).toHaveBeenCalledWith({ ideaId: "i9", ideaKind: "festival" });
+  });
+});

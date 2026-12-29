@@ -28,6 +28,7 @@ vi.mock("@/providers/auth-provider", () => ({
   useOptionalAuth: () => null,
 }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(query), usePathname: () => "/dashboard/studio", useRouter: () => ({ push: vi.fn(), replace }) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn() } }));
 vi.mock("next/dynamic", () => ({ default: () => () => <div>simple page</div> }));
 vi.mock("next/link", () => ({
   default: ({ children, onClick, href, ...rest }: { children: React.ReactNode; href: string; onClick?: () => void }) => (
@@ -36,29 +37,40 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
 vi.mock("@/components/studio/batch-start", () => ({ BatchStartEntry: () => null, LatestBatchLink: () => null }));
-vi.mock("@/components/studio/make-page", () => ({ MakeHeaderActions: () => null, MakePage: () => <div>four steps</div> }));
+let started: unknown[] = [];
+vi.mock("@/components/studio/make-page", () => ({
+  MakeHeaderActions: () => null,
+  MakePage: (p: { startPlan: unknown }) => {
+    started.push(p.startPlan);
+    return <div>four steps</div>;
+  },
+}));
 
-const { SimpleMakeRoute } = await import("./routes");
+const { SimpleMakeRoute, AdvancedMakeRoute } = await import("./routes");
 
 let root: Root;
 let host: HTMLDivElement;
 const tick = async () => {
   for (let i = 0; i < 10; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 };
-const mount = async () => {
-  host = document.createElement("div");
-  document.body.appendChild(host);
-  root = createRoot(host);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  await act(async () =>
+let client: QueryClient;
+let Route: () => React.ReactNode = SimpleMakeRoute;
+const draw = () =>
+  act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <SimpleMakeRoute />
+        <Route />
       </QueryClientProvider>,
     ),
   );
+const mount = async (route: () => React.ReactNode = SimpleMakeRoute) => {
+  Route = route;
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await draw();
   await tick();
 };
 
@@ -69,6 +81,7 @@ beforeEach(() => {
   query = "";
   patches.length = 0;
   replace.mockReset();
+  started = [];
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -106,11 +119,30 @@ describe("which Make page opens", () => {
     expect(replace).toHaveBeenCalledWith("/dashboard/studio/advanced?start=drive&media=m1");
   });
 
-  it("a return from connecting an account stays on the simple page", async () => {
+  it("★a return from connecting stays on the simple page, also once the address is cleared", async () => {
     advancedMake = true;
-    query = "integration=facebook";
+    query = "integration=connected&provider=facebook";
     await mount();
     expect(host.textContent).toContain("simple page");
-    expect(replace).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith("/dashboard/studio", { scroll: false });
+    query = "";
+    await draw();
+    await tick();
+    expect(host.textContent).toContain("simple page");
+    expect(replace).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("what Advanced is handed", () => {
+  it("★is used once: a reload opens without it", async () => {
+    window.sessionStorage.setItem("studio.easy.handoff", JSON.stringify({ businessId: "b1", plan: { title: "T" }, creativeId: "c1" }));
+    query = "from=simple";
+    await mount(AdvancedMakeRoute);
+    expect(started.at(-1)).toEqual({ plan: { title: "T" }, creativeId: "c1" });
+    await act(async () => root.unmount());
+    host.remove();
+    started = [];
+    await mount(AdvancedMakeRoute);
+    expect(started.at(-1)).toBeNull();
   });
 });

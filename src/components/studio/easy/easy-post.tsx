@@ -14,13 +14,15 @@ import { FLOW_KEYS, useConnectedChannels } from "@/hooks/use-studio-flow";
 import { API_BASE_URL, ApiError } from "@/lib/api";
 import { studioApi, type CreativeView, type FinalRow } from "@/lib/api/creative-studio";
 import type { EasyPlan } from "@/lib/api/studio-easy";
+import type { CommitPlanRequest, CommitPlanResponse } from "@/lib/scheduler/types";
+import type { PostAttempt } from "@/lib/studio-easy";
 import { withMetaLoginPurpose } from "@/lib/integrations-meta";
 import { scheduler } from "@/lib/scheduler/client";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { EASY_COPY as C } from "@/lib/studio-easy-copy";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_PATHS } from "@/lib/studio-flow";
-import { captionProblem, channelByKey, channelLabel, mediaFor, readyVersions, sizeRows, tallShape } from "@/lib/studio-publish";
+import { captionProblem, channelByKey, channelLabel, mediaFor, readyVersions, sizeRows, STUDIO_CHANNELS, tallShape } from "@/lib/studio-publish";
 import { formatInBusinessZone } from "@/lib/zoned-format";
 
 const RETURN_TO = "/dashboard/studio";
@@ -44,6 +46,8 @@ export function EasyPost({
   final,
   plan,
   canMake,
+  saved,
+  onSaved,
   onScheduled,
   onKeep,
 }: {
@@ -51,15 +55,21 @@ export function EasyPost({
   final: FinalRow;
   plan: EasyPlan;
   canMake: boolean;
+  /** What is known of an earlier schedule of this picture, kept over a reload. */
+  saved?: PostAttempt;
+  onSaved: (post: PostAttempt | undefined) => void;
   onScheduled: (when: string, channel: string) => void;
   onKeep: () => void;
 }) {
   const qc = useQueryClient();
   const connected = useConnectedChannels();
   const keys = connected.data ?? [];
-  // The plan's channel; with none suggested, the first connected one (Instagram is offered when nothing is connected).
-  const channel = plan.channel && channelByKey(plan.channel.key) ? plan.channel.key : (keys[0] ?? "instagram");
-  const label = channelLabel(channel);
+  const unsettled = saved?.finalId === final.id && saved.bodies.length > 0;
+  // ★Never a channel other than the plan's by itself. When the plan's cannot be used, or it named none and there is not exactly one, the merchant chooses.
+  const [choice, setChoice] = useState<string | null>(unsettled ? saved!.bodies[0]!.channels[0]!.channel : null);
+  const planned = plan.channel?.key;
+  const channel = choice ?? (planned ? (channelByKey(planned) ? planned : "") : keys.length === 1 ? keys[0]! : "");
+  const label = channel ? channelLabel(channel) : "";
   const isConnected = keys.includes(channel);
   const headline = view.previews.find((p) => p.id === final.previewId)?.headline ?? "";
 
@@ -68,7 +78,7 @@ export function EasyPost({
   // Free and repeatable: the channel's size that needs nothing more, then its published copy and the caption.
   const ready = useQuery({
     queryKey: ["studio-easy-post", view.id, final.id, channel],
-    enabled: canMake && isConnected && !tallShape(view.brief.format),
+    enabled: canMake && !!channel && isConnected && !tallShape(view.brief.format),
     retry: false,
     staleTime: Infinity,
     gcTime: 0,
@@ -104,8 +114,12 @@ export function EasyPost({
 
   const [busy, setBusy] = useState(false);
   const pressing = useRef(false);
-  const attempt = useRef(0);
-  const [failure, setFailure] = useState<{ text: string; calendar: boolean } | null>(null);
+  const post = useRef<PostAttempt>(saved?.finalId === final.id ? saved : { finalId: final.id, attempt: 0, bodies: [] });
+  const keep = (next: PostAttempt) => {
+    post.current = next;
+    onSaved(next);
+  };
+  const [failure, setFailure] = useState<{ text: string; calendar: boolean } | null>(unsettled ? { text: C.scheduleUnsure, calendar: true } : null);
   const [connecting, setConnecting] = useState(false);
   const problem = captionProblem(text, channel);
 
@@ -124,34 +138,70 @@ export function EasyPost({
     }
     pressing.current = true;
     setBusy(true);
+    const body: CommitPlanRequest = {
+      title: (plan.title || headline).slice(0, 120),
+      source: { sourceType: "ad_hoc", sourceTextHash: sourceTextHash(`${view.id}|${version.id}|${channel}:${text.trim()}`) },
+      channels: [{ channel: channel as CommitPlanRequest["channels"][number]["channel"], payload: { text: text.trim(), mediaUrls: mediaFor(channel, [version], ready.data!.media) } }],
+      staggerStrategy: "synchronized",
+      canonicalScheduledAtUtc: when.toISOString(),
+      timezone,
+    };
     try {
-      await scheduler.commitPlan(
-        {
-          title: (plan.title || headline).slice(0, 120),
-          source: { sourceType: "ad_hoc", sourceTextHash: sourceTextHash(`${view.id}|${version.id}|${channel}:${text.trim()}`) },
-          channels: [{ channel, payload: { text: text.trim(), mediaUrls: mediaFor(channel, [version], ready.data!.media) } }],
-          staggerStrategy: "synchronized",
-          canonicalScheduledAtUtc: when.toISOString(),
-          timezone,
-        },
-        { idempotencyKey: `studio-easy-${final.id}-${attempt.current}` },
-      );
+      const went = await commit(body);
       // Recording where it went is a courtesy: its failure never undoes the plan.
-      await studioApi.confirmHandoff(view.id, [version.id], "scheduled").catch(() => undefined);
+      if (went === body) await studioApi.confirmHandoff(view.id, [version.id], "scheduled").catch(() => undefined);
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
       void qc.invalidateQueries({ queryKey: ["scheduler:items"] });
-      onScheduled(whenText, label);
+      onScheduled(formatInBusinessZone(went.canonicalScheduledAtUtc, undefined, WHEN, went.timezone), channelLabel(went.channels[0]!.channel));
     } catch (e) {
-      // A refusal planned nothing, so the next press is a new ask; anything else keeps its key, so the next press cannot make a second post.
-      if (refused(e) && !(e instanceof ApiError && e.status === 409)) {
-        attempt.current += 1;
-        setFailure({ text: (e as ApiError).message, calendar: false });
-      } else setFailure({ text: C.scheduleUnsure, calendar: true });
+      if (refused(e) && !(e instanceof ApiError && e.status === 409)) setFailure({ text: (e as ApiError).message, calendar: false });
+      else setFailure({ text: C.scheduleUnsure, calendar: true });
     } finally {
       pressing.current = false;
       setBusy(false);
     }
   };
+
+  /**
+   * One post per picture, over reloads and devices. The key holds the picture and the attempt, and the attempt moves only once the earlier post is KNOWN cancelled (a
+   * refusal made nothing, so its key is free). A repeat answers with the first commit even when that post has since been cancelled, so the items are read before
+   * anything is called scheduled. Returns the body that is really scheduled.
+   */
+  async function commit(body: CommitPlanRequest): Promise<CommitPlanRequest> {
+    for (let turn = 0; turn < 5; turn++) {
+      const { attempt, bodies } = post.current;
+      const key = `studio-easy-${final.id}-${attempt}`;
+      const known = bodies.some((b) => JSON.stringify(b) === JSON.stringify(body));
+      keep({ finalId: final.id, attempt, bodies: known ? bodies : [...bodies, body].slice(-5) });
+      let sent = body;
+      let made: CommitPlanResponse | undefined;
+      try {
+        made = await scheduler.commitPlan(body, { idempotencyKey: key });
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "IDEMPOTENCY_KEY_REUSED") {
+          // This key already made a post, from something sent earlier: that one is asked for again.
+          for (const earlier of bodies) {
+            made = await scheduler.commitPlan(earlier, { idempotencyKey: key }).catch(() => undefined);
+            if (made) {
+              sent = earlier;
+              break;
+            }
+          }
+          if (!made) throw e;
+        } else {
+          if (refused(e) && !(e instanceof ApiError && e.status === 409) && !known) keep({ finalId: final.id, attempt, bodies });
+          throw e;
+        }
+      }
+      // A read that fails is not "scheduled": it ends as unconfirmed, and the next press asks again under the same key.
+      const items = await Promise.all(made.scheduledItemIds.map((id) => scheduler.getItem(id))).catch(() => {
+        throw new Error("unconfirmed");
+      });
+      if (items.length === 0 || !items.every((i) => i.item.status === "cancelled")) return sent;
+      keep({ finalId: final.id, attempt: attempt + 1, bodies: [] });
+    }
+    throw new Error("unconfirmed");
+  }
 
   const url = ready.data?.media[0]?.url ?? picture.data?.imageUrl;
   return (
@@ -175,6 +225,20 @@ export function EasyPost({
             <p role="status" className="text-sm text-muted-foreground">
               {C.preparing}
             </p>
+          ) : !channel ? (
+            <div role="group" aria-label={C.whereToPost} className="space-y-2 text-sm">
+              <p>{planned ? C.cantPost(channelLabel(planned)) : C.whereToPost}</p>
+              <div className="flex flex-wrap gap-2">
+                {STUDIO_CHANNELS.map((c) => (
+                  <Button key={c.key} type="button" variant="outline" className="h-11" onClick={() => setChoice(c.key)}>
+                    {c.label}
+                  </Button>
+                ))}
+                <Button type="button" variant="ghost" className="h-11" onClick={onKeep}>
+                  {C.keepShort}
+                </Button>
+              </div>
+            </div>
           ) : !isConnected ? (
             <>
               <p className="text-sm">{C.notConnected(label)}</p>

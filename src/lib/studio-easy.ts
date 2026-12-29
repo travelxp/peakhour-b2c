@@ -1,6 +1,9 @@
 import type { BriefBody, BriefPatch, CreativeView, FinalRow, PreviewView } from "@/lib/api/creative-studio";
 import { studioApi } from "@/lib/api/creative-studio";
 import type { EasyPlan } from "@/lib/api/studio-easy";
+import { ApiError } from "@/lib/api";
+import { creativeApi } from "@/lib/api/creative";
+import type { CommitPlanRequest } from "@/lib/scheduler/types";
 import { isLandedTile, LINE_MAX, MAX_BRIEF_PRODUCTS, photoMediaIdsFor, SCENE_MAX } from "@/lib/studio-flow";
 
 /** Pure helpers and the small browser memory of the simple Make page. No React. */
@@ -35,7 +38,8 @@ export function briefFromPlan(plan: EasyPlan, withIdea = false): BriefBody {
 export function patchFromPlan(plan: EasyPlan): BriefPatch {
   const { kind: _kind, ...rest } = briefFromPlan(plan);
   void _kind;
-  return { ...rest, scene: rest.scene ?? "" };
+  // ★The draft is shared with Advanced, which can give it a reference and a use. A plan from here has neither, and the api refuses a reference beside a product.
+  return { ...rest, scene: rest.scene ?? "", referenceMediaId: null, use: null };
 }
 
 /** "Christmas hamper · Large, in warm morning light". */
@@ -96,6 +100,16 @@ export interface EasySession {
   creativeId?: string;
   /** A press whose answer never arrived. */
   lost?: Bought;
+  /** The idea of a plan that was pressed, waiting to be linked once the api is seen to have accepted the press. */
+  idea?: { ideaId: string; ideaKind?: string };
+  post?: PostAttempt;
+}
+
+/** A schedule that may or may not have been made. `attempt` is part of its Idempotency-Key; `bodies` are what was sent under that key and never answered. */
+export interface PostAttempt {
+  finalId: string;
+  attempt: number;
+  bodies: CommitPlanRequest[];
 }
 
 const sessionKey = (userId: string, businessId: string) => `studio.easy.${userId}.${businessId}`;
@@ -129,6 +143,77 @@ export function readSession(userId: string, businessId: string): EasySession | n
 }
 
 export const writeSession = (userId: string, businessId: string, s: EasySession | null): void => write(sessionKey(userId, businessId), s ? JSON.stringify(s) : null);
+
+// ── Finishing on another device ─────────────────────────────
+
+const doneKey = (userId: string, businessId: string) => `studio.easy.done.${userId}.${businessId}`;
+function doneList(userId: string, businessId: string): string[] {
+  try {
+    const v = JSON.parse(read(doneKey(userId, businessId)) ?? "[]") as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+/** Posted, kept or left behind here: not offered again in this browser. */
+export const markDone = (userId: string, businessId: string, creativeId: string): void =>
+  write(doneKey(userId, businessId), JSON.stringify([creativeId, ...doneList(userId, businessId).filter((x) => x !== creativeId)].slice(0, 30)));
+
+export const RESUME_DAYS = 3;
+
+/** The plan as a saved creative still tells it: what it showed and said. Why it was suggested and where it was going are not kept, so neither is claimed. */
+export function planFromCreative(view: CreativeView, title: string): EasyPlan {
+  const titles = new Map(view.previews.map((p) => [p.productId, p.productTitle]));
+  const headline = view.previews.find((p) => p.headline)?.headline;
+  return {
+    title: headline || title,
+    why: "",
+    products: view.brief.productIds.map((id) => ({ id, title: titles.get(id) ?? "" })).filter((p) => p.title),
+    ...(view.brief.scene ? { scene: view.brief.scene } : {}),
+    ...(view.brief.line ? { line: view.brief.line } : {}),
+    language: view.brief.language,
+    format: view.brief.format,
+    timeZone: "",
+  };
+}
+
+/** The newest recent picture with options or a final still waiting, from the routes Studio already has; null when there is none. */
+async function findWaiting(userId: string, businessId: string, title: string, now: number): Promise<EasySession | null> {
+  const pages = await Promise.all((["making_previews", "previews_ready", "has_final"] as const).map((status) => creativeApi.library({ view: "made", status })));
+  const done = new Set(doneList(userId, businessId));
+  const recent = pages
+    .flatMap((p) => p.items ?? [])
+    .filter((i) => i.kind === "image" && i.publish.state === "none" && !i.publish.inAd && !done.has(i.id) && Date.parse(i.updatedAt) > now - RESUME_DAYS * 86_400_000)
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    .slice(0, 3);
+  for (const item of recent) {
+    const view = await studioApi.creative(item.id);
+    const stage = easyStage(view);
+    // "Just save to Drive" (chosen in Advanced) is finished already.
+    if (stage !== "start" && stage !== "sent" && stage !== "failed" && view.brief.use !== "drive") return { plan: planFromCreative(view, title), creativeId: view.id };
+  }
+  return null;
+}
+
+/**
+ * What to pick up when this browser has no work of its own (a plan asked for in words, a press still unanswered, or pictures being made). Started on a phone, finished on a
+ * laptop. A read that fails changes nothing.
+ */
+export async function workToResume(userId: string, businessId: string, local: EasySession | null, title: string, now = Date.now()): Promise<EasySession | null> {
+  if (local?.asked || local?.lost) return null;
+  try {
+    if (local?.creativeId) {
+      try {
+        if (easyStage(await studioApi.creative(local.creativeId)) !== "start") return null;
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 404)) return null;
+      }
+    }
+    return await findWaiting(userId, businessId, title, now);
+  } catch {
+    return null;
+  }
+}
 
 /** What "Advanced" hands over: the plan on screen, and the draft it is saved as (used only while nothing has been made from it). */
 export interface HandOff {
