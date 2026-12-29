@@ -16,7 +16,7 @@ import { usePeaksLeft } from "@/components/studio/studio-quote";
 import { BRAND_KIT_QUERY_KEY, getBrandKit } from "@/lib/api/brand-kit";
 import { ApiError } from "@/lib/api";
 import type { PlanIdea, PostFormat, PostIdea } from "@/lib/api/creative";
-import { PREVIEW_COUNTS, studioApi } from "@/lib/api/creative-studio";
+import { PREVIEW_COUNTS } from "@/lib/api/creative-studio";
 import type { BriefBody, BriefPatch, BriefUse, BriefWarning, PressQuote, PreviewCount } from "@/lib/api/creative-studio";
 import {
   useCreateBrief,
@@ -52,6 +52,7 @@ import {
   studioRefusal,
   type StudioRefusal,
 } from "@/lib/studio-flow";
+import { alreadyBought, briefFromPlan, type HandOff } from "@/lib/studio-easy";
 
 const B = STUDIO_COPY.brief;
 
@@ -108,6 +109,7 @@ export function BriefScreen({
   onActionDone,
   onProductsChange,
   startReference = null,
+  startPlan = null,
 }: {
   embeddedIdeaId?: string;
   planIdea?: PlanIdea;
@@ -127,6 +129,8 @@ export function BriefScreen({
   onProductsChange?: (ids: string[]) => void;
   /** A Drive photo the blank plan starts with as its reference (Drive's "Make variations"). Only Make's "Start from scratch" takes it. */
   startReference?: { mediaId: string; name?: string } | null;
+  /** The plan of the simple Make page, for the blank plan opened from its "Advanced". Its draft, while nothing is made from it, is the one this plan saves to. */
+  startPlan?: HandOff | null;
 } = {}) {
   const router = useRouter();
   const pathname = usePathname();
@@ -167,7 +171,7 @@ export function BriefScreen({
   const [filledIn, setFilledIn] = useState<{ line: string; scene: string } | null>(null);
   /** The price a first press was made at, kept until the saved plan has its own: a press that got no answer is tried again at the price that was shown. */
   const [pressedAt, setPressedAt] = useState<{ quote: PressQuote; snapshot: string } | null>(null);
-  const [creativeId, setCreativeId] = useState<string | null>(savedId);
+  const [creativeId, setCreativeId] = useState<string | null>(savedId ?? (free ? (startPlan?.creativeId ?? null) : null));
   const [synced, setSynced] = useState<string | null>(null);
   /** A saved plan was just read into the form: what the api holds is that form, so it is adopted as saved before anything is sent. */
   const [hydrated, setHydrated] = useState(false);
@@ -278,6 +282,22 @@ export function BriefScreen({
       setInitialised(true);
       return;
     }
+    if (free && startPlan) {
+      const b = briefFromPlan(startPlan.plan);
+      setForm({
+        ...emptyForm(),
+        productIds: b.productIds,
+        titles: Object.fromEntries(startPlan.plan.products.flatMap((p) => (p.title ? [[p.id, p.title]] : []))),
+        // The photo chosen (or found) there is the photo used here.
+        photos: Object.fromEntries(startPlan.plan.products.flatMap((p) => (p.mediaId ? [[p.id, { mediaId: p.mediaId, ...(p.photoUrl ? { url: p.photoUrl } : {}) }]] : []))),
+        line: b.line,
+        scene: b.scene ?? "",
+        language: b.language,
+        format: b.format,
+      });
+      setInitialised(true);
+      return;
+    }
     setForm({
       ...emptyForm(kindParam === "words" ? "words" : "image"),
       productIds: (productsParam ?? "").split(",").filter(Boolean).slice(0, 3),
@@ -350,7 +370,11 @@ export function BriefScreen({
   const body: BriefBody = {
     kind: form.kind,
     ...(planId ? { planId } : {}),
-    ...(planIdea ? { ideaId: planIdea.id, ideaKind: PLAN_IDEA_KIND } : idea ? { ideaId: idea.id, ideaKind: idea.kind } : {}),
+    ...(planIdea
+      ? { ideaId: planIdea.id, ideaKind: PLAN_IDEA_KIND }
+      : idea
+        ? { ideaId: idea.id, ideaKind: idea.kind }
+        : {}),
     productIds: form.productIds,
     line: form.line.trim(),
     // Picture only, and only when there is something: a create leaves an empty one off; a patch sends `""` to clear it (`scenePatch`).
@@ -572,6 +596,17 @@ export function BriefScreen({
     }
   };
 
+  // ★The simple page's suggestion is linked only once previews are bought: opening it here saves nothing about its idea.
+  // (`patch` is of the plan on screen, which is the one pressed: it is saved before there is a price to press.)
+  const linkIdea = async () => {
+    const from = free ? startPlan?.plan : undefined;
+    if (!from?.ideaId) return;
+    // ★Only while the plan is still that suggestion: another product, or words instead of a picture, is not the idea that was suggested.
+    const suggested = [...briefFromPlan(from).productIds].sort().join();
+    if (form.kind !== "image" || [...form.productIds].sort().join() !== suggested) return;
+    await patch.mutateAsync({ ideaId: from.ideaId, ...(from.ideaKind ? { ideaKind: from.ideaKind } : {}) }).catch(() => undefined);
+  };
+
   const onMake = async () => {
     setRefusal(undefined);
     // ★NEVER A PRESS WITHOUT A PRICE ON SCREEN: with no receipt the api would charge the live rate. "Try again" lands here too, so it asks for the price instead.
@@ -628,8 +663,8 @@ export function BriefScreen({
       // "more" and charge for it). When that can't be read either, nothing is pressed.
       if (pressLost.current === id) {
         try {
-          const now = (await studioApi.creative(id)).status;
-          if (now !== "brief" && now !== "previews_failed") {
+          if (await alreadyBought(id, { kind: "previews" })) {
+            await linkIdea();
             open(id);
             return;
           }
@@ -642,6 +677,7 @@ export function BriefScreen({
       }
       try {
         await press.mutateAsync({ id, kind: "previews", count: form.count, receipts: receiptsOf(shown) });
+        await linkIdea();
         open(id);
       } catch (e) {
         if (gotNoAnswer(e)) {

@@ -211,7 +211,7 @@ export const PILLAR_NAV: NavGroup[] = [
         badge: "studio",
         matches: ["/dashboard/studio/library"],
         subItems: [
-          sub("/dashboard/studio", "Make", { matches: ["/dashboard/studio/library"] }),
+          sub("/dashboard/studio", "Make", { matches: ["/dashboard/studio/advanced", "/dashboard/studio/library"] }),
           sub("/dashboard/studio/shortlist", "Shortlist", { badge: "studio-shortlist" }),
           sub("/dashboard/studio/learned", "What we've learned"),
         ],

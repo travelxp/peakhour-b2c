@@ -73,6 +73,9 @@ export const DELEGATES: Record<string, string> = {
   "presence/reviews/page.tsx": "components/presence/reviews-page.tsx",
   "presence/requests/page.tsx": "components/presence/requests-page.tsx",
   "presence/setup/page.tsx": "components/presence/presence-setup-screen.tsx",
+  // Studio > Make: one file holds both Make pages' frames, so each route stays a Suspense around it.
+  "studio/page.tsx": "components/studio/easy/routes.tsx",
+  "studio/advanced/page.tsx": "components/studio/easy/routes.tsx",
   // Website.
   "website/traffic/page.tsx": "components/website/traffic-view.tsx",
   "website/search/page.tsx": "components/website/search-view.tsx",
