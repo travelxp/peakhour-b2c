@@ -11,9 +11,10 @@ vi.setConfig({ testTimeout: 90_000 });
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/api", () => ({ ApiError: class extends Error {}, newActionKey: () => ({}), api: { get: async () => ({}), post: async () => ({}), put: async () => ({}), delete: async () => ({}) } }));
-const reads = vi.hoisted(() => ({ audiences: { data: { sets: [] }, isError: false }, products: { data: [] } }));
+const reads = vi.hoisted(() => ({ audiences: { data: { sets: [] }, isError: false }, names: {} }));
 vi.mock("@/hooks/use-audience-library", () => ({ useAudienceSets: () => reads.audiences }));
-vi.mock("@/hooks/use-wa-marketing", () => ({ useWaProducts: () => reads.products }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" } }) }));
+vi.mock("@/hooks/use-product-search", () => ({ useProductNames: () => ({ names: reads.names, loading: false, failed: false, retry: () => {} }), rememberChosen: () => {}, useProductSearch: () => ({}), useProductChoices: () => [], useProductStore: () => ({ ready: true, failed: false }) }));
 
 const row = (over: Record<string, unknown>) => ({ group: "Ad set", default: null, startText: "From the plan", availability: "read_only", flags: [], editableLive: false, ...over });
 const SPEC = {

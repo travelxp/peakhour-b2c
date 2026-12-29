@@ -704,11 +704,14 @@ export function BriefScreen({
   const festival = idea?.kind === "festival" && typeof idea.facts.festival === "string" ? idea.facts.festival : null;
   const firstTitle = form.productIds[0] ? titleOf(form.productIds[0]) : null;
 
-  const picked = (ids: string[], list: { id: string; title: string }[]) => {
+  const picked = (ids: string[], list: { id: string; title: string; photo?: { mediaId: string; url?: string } }[]) => {
     setWholeOff(null);
     // a refusal was of the plan as it was: with other products the other switch may apply
     setReleasedOff(false);
-    setForm((f) => ({ ...f, productIds: ids, titles: { ...f.titles, ...Object.fromEntries(list.map((p) => [p.id, p.title])) } }));
+    // ★The photo shown in the picker is the one the brief uses (a linked Library photo is not in the store's photo list). A product already on the plan keeps the photo it has.
+    const shown = Object.fromEntries(list.flatMap((p) => (p.photo ? [[p.id, { mediaId: p.photo.mediaId, url: p.photo.url }]] : [])));
+    const keeps = (f: Form, id: string) => f.productIds.includes(id) && !!(f.photos[id] ?? libraryPhoto.get(id)?.photo);
+    setForm((f) => ({ ...f, productIds: ids, photos: { ...f.photos, ...Object.fromEntries(Object.entries(shown).filter(([id]) => !keeps(f, id))) }, titles: { ...f.titles, ...Object.fromEntries(list.map((p) => [p.id, p.title])) } }));
   };
 
   const notFound = saved.error instanceof ApiError && saved.error.status === 404;
