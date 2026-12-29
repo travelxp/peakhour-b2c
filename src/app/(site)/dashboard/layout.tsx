@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/sidebar";
 import { PeakhourMark, PeakhourWordmark } from "@/components/shared/peakhour-logo";
 import { TrialExpiryBanner } from "@/components/dashboard/trial-expiry-banner";
+import { PauseStrip } from "@/components/dashboard/pause-strip";
 import { CreditCapBanner } from "@/components/dashboard/credits-cap-banner";
 import { CommandMenu } from "@/components/molecules/command-menu";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
@@ -308,6 +309,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       {/* ── Main Content ──────────────────────────────────── */}
       <SidebarInset className="min-w-0">
         <ConsoleHeader crumb={crumb} />
+        <PauseStrip />
         {/* The shell is the SINGLE owner of dashboard page padding — routes
             must not re-declare `p-*` on their root (see
             @/components/dashboard/page-shell). Steps down to 16px on mobile:
