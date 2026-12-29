@@ -88,6 +88,14 @@ describe("the plan (S3): the price on the 2 / 4 / 6 tabs", () => {
     const html = render({ countPrices: { 2: 0 } });
     expect(tabs(html)[0]!.text).toBe("2 previews free");
   });
+  it.each([
+    ["words", "words" as const, "50"],
+    ["pictures", "image" as const, "55"],
+  ])("the %s button rounds as its quote line does", (_, kind, want) => {
+    const html = render({ kind, quote: { state: "quote", peaks: 52, units: 4, onRetry: noop } });
+    expect(html).toContain(`up to ${want} Peaks`);
+    expect(html).toMatch(new RegExp(`(Uses ${want} Peaks|Up to ${want} Peaks for)`));
+  });
   it("words only has no figures on its counts", () => {
     expect(render({ kind: "words", count: 4, countPrices: { 3: 30, 4: 40 } })).not.toContain('data-slot="count-price"');
   });

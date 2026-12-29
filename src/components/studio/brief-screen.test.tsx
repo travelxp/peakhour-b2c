@@ -480,6 +480,16 @@ describe("the price on the 2 / 4 / 6 tabs", () => {
     expect(last.quote.peaks).toBe(178);
   });
 
+  it("a plan with a count outside 2 / 4 / 6 has the button's price on its own tab", async () => {
+    tabQuoteValues = { 2: priced(120), 3: priced(178) };
+    await render();
+    await type("A table");
+    await settle();
+    await act(async () => void last.onCount(3));
+    await settle();
+    expect(last.countPrices).toEqual({ 2: 120, 3: 180 });
+  });
+
   it("asks every count of the same saved plan, so switching the count does not ask a new one", async () => {
     await render();
     await type("A table");

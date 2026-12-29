@@ -155,6 +155,7 @@ export function MoreLikeThis({ creativeId, canMake, whole = false }: { creativeI
         title={S.moreConfirm.title}
         what={`${S.moreConfirm.what} ${S.moreConfirm.charged}`}
         cost={upTo !== undefined ? { upTo } : undefined}
+        peaksIcon
         confirmLabel={S.moreConfirm.go}
         pending={press.isPending}
         onConfirm={() =>

@@ -8,6 +8,12 @@ const words = (s: string) => html(s).replace(/<[^>]+>/g, "");
 /** The text of each amount that got the icon. */
 const amounts = (s: string) => [...html(s).matchAll(/data-slot="peaks-amount"><span aria-hidden="true".*?<\/svg><\/span>([^<]*)</g)].map((m) => m[1]);
 
+describe("PeaksGlyph in a button", () => {
+  it("sizes its svg inline, so Button's 16px svg rule cannot overflow the coin", () => {
+    expect(html("5 Peaks")).toContain('style="width:9px;height:9px"');
+  });
+});
+
 describe("PeaksText: the icon on every Peaks amount (owner, 2026-12-28)", () => {
   it.each([
     ["Up to 240 Peaks for 4 previews.", ["240 Peaks"]],

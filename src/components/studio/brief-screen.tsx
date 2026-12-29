@@ -675,6 +675,8 @@ export function BriefScreen({
       const q = k === form.count ? quote.quote : tabQuotes[k]?.quote;
       if (q) countPrices[k] = ceilToFive(q.totalPeaks);
     }
+    // a plan saved with 3 or 5 has its own tab too, outside 2 / 4 / 6
+    if (quote.quote) countPrices[form.count] = ceilToFive(quote.quote.totalPeaks);
   }
   const requoteAll = () => {
     void quote.refetch();

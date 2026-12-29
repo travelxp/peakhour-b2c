@@ -15,6 +15,7 @@ import { PriceButton } from "@/components/console/price-button";
 import { priceLabel } from "@/components/console/price";
 import { PeaksText } from "@/components/peaks/peaks-text";
 import { ceilToFive } from "@/lib/studio-shortlist";
+import { roundToFive } from "@/lib/studio-peaks";
 import { QuoteBlock, useStudioNoPlan, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import type { PostFormat } from "@/lib/api/creative";
@@ -659,6 +660,7 @@ export function BriefView(p: BriefViewProps) {
               disabled={!canPress}
               onClick={p.onMake}
               quote={p.starting ? undefined : p.quote}
+              words={words}
               label={p.starting ? (words ? B.wordsPlan.starting : B.starting) : words ? B.wordsPlan.make(p.count) : B.make(p.count)}
             />
           </div>
@@ -674,12 +676,12 @@ export function BriefView(p: BriefViewProps) {
 }
 
 /**
- * The Make button carries its price (rule E3): "up to N Peaks" from the quote of the saved plan, "free" for a free step, nothing while the quote is
+ * The Make button carries its price (rule E3): "up to N Peaks" from the quote of the saved plan, rounded as its quote line is (up for previews, to the nearest 5 for words), "free" for a free step, nothing while the quote is
  * not in or the business has no active plan (the quote line says why). The figure is the quote's, never ours.
  */
-function MakeButton({ label, disabled, onClick, quote }: { label: string; disabled: boolean; onClick: () => void; quote: BriefViewProps["quote"] | undefined }) {
+function MakeButton({ label, disabled, onClick, quote, words }: { label: string; disabled: boolean; onClick: () => void; quote: BriefViewProps["quote"] | undefined; words: boolean }) {
   const noPlan = useStudioNoPlan();
-  const price = !quote || quote.state !== "quote" ? undefined : quote.free ? 0 : noPlan || quote.peaks === undefined ? undefined : { upTo: ceilToFive(quote.peaks) };
+  const price = !quote || quote.state !== "quote" ? undefined : quote.free ? 0 : noPlan || quote.peaks === undefined ? undefined : { upTo: (words ? roundToFive : ceilToFive)(quote.peaks) };
   return (
     <PriceButton peaksIcon type="button" className="h-12 w-full sm:w-auto sm:min-w-44" disabled={disabled} onClick={onClick} price={price}>
       {label}
