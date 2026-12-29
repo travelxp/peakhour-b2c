@@ -16,6 +16,7 @@ import { channelLabel, isTickable, type SizeRowModel, type StudioChannel } from 
 import { cn } from "@/lib/utils";
 
 import { formatInBusinessZone, DATE_FULL } from "@/lib/zoned-format";
+import { PeaksText } from "@/components/peaks/peaks-text";
 const Z = STUDIO_COPY.sizes;
 
 export interface SizesStepViewProps {
@@ -158,7 +159,7 @@ export function SizesStepView(p: SizesStepViewProps) {
                                 <span className="block text-sm font-medium">{label}</span>
                                 <span className="block text-xs text-muted-foreground" aria-live={r.state === "extending" ? "polite" : undefined}>
                                   {described}
-                                  {price && ` · ${price}`}
+                                  {price && <PeaksText>{` · ${price}`}</PeaksText>}
                                 </span>
                                 {r.state === "extend_failed" && <span className="block text-xs text-muted-foreground">{Z.extendFailed}</span>}
                                 {p.proTools && r.placement.width && r.placement.height && (
@@ -193,11 +194,13 @@ export function SizesStepView(p: SizesStepViewProps) {
             {p.refusal && <RefusalNote refusal={p.refusal} onRetry={p.onContinue} onRequote={p.onRequote} makeInstead={p.makeInstead} />}
             {nTicked === 0 && p.status === "ready" && <p className="text-sm text-muted-foreground">{Z.pickOne}</p>}
             <Button type="button" className="h-12 w-full" disabled={!canGo} aria-busy={p.working} onClick={p.onContinue}>
-              {p.working
-                ? Z.working
-                : p.extendTicked > 0 && p.quote.state === "quote" && p.quote.peaks !== undefined
-                  ? Z.continueMake(p.extendTicked, shownPeaks(p.quote.peaks))
-                  : Z.continue}
+              <PeaksText>
+                {p.working
+                  ? Z.working
+                  : p.extendTicked > 0 && p.quote.state === "quote" && p.quote.peaks !== undefined
+                    ? Z.continueMake(p.extendTicked, shownPeaks(p.quote.peaks))
+                    : Z.continue}
+              </PeaksText>
             </Button>
           </div>
         </>

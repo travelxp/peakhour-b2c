@@ -23,6 +23,7 @@ import { greeting, homeLoading, onlyPending, quickActions, selectTiles, setupPla
 import type { BusinessApp } from "@/lib/api/business-apps";
 import { AskBox } from "./_components/ask-box";
 import { DidCard } from "./_components/did-card";
+import { PauseNotice } from "./_components/pause-notice";
 import { Performance } from "./_components/performance";
 import { QuickActions } from "./_components/quick-actions";
 import { Recommends } from "./_components/recommends";
@@ -91,6 +92,8 @@ function HomePage() {
         title={greetingReady ? greeting({ firstName: first, hour: hour ?? 12, fresh }) : "Home"}
         description={!greetingReady ? undefined : fresh ? `Connect your store and Peakhour can start working for ${name}.` : `Here is ${name}.`}
       />
+
+      <PauseNotice />
 
       {pending?.activeJob && <DiscoveryProgressStrip jobId={pending.activeJob.jobId} />}
 

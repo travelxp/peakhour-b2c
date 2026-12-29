@@ -340,20 +340,10 @@ export const STUDIO_COPY = {
   },
 
   picker: {
-    title: "Choose products",
     description: "Pick the real products. Their photos come from your Library.",
-    search: "Search products",
-    done: "Done",
-    counter: (n: number, max: number) => `${n} of ${max} chosen`,
+    forThisPicture: "for this picture",
     over: (max: number) => `You can pick up to ${max} for one post.`,
-    noProducts: { title: "No products yet", description: "Your store photos are added here automatically. You can also upload your own." },
-    noMatch: (q: string) => `No products match "${q}".`,
-    importing: "Getting photos from your store…",
     importStopped: "Photos from your store stopped coming in.",
-    loadMore: "Show more",
-    loading: "Loading your product photos",
-    error: { what: "your product photos" },
-    list: "Products",
   },
 
   /** S4 batch mode and S16: "Make previews for several" (Pro tools). */
@@ -362,7 +352,6 @@ export const STUDIO_COPY = {
     latest: "Approve many at once",
     pickerTitle: "Choose products",
     pickerDescription: "Pick the products to make previews for. Their photos come from your Library.",
-    counter: (n: number) => `${n} chosen`,
     over: (max: number) => `You can pick up to ${max} at once.`,
     next: (n: number) => (n === 1 ? "Continue with 1 product" : `Continue with ${n} products`),
     needOne: "Choose at least one product.",

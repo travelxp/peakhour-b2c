@@ -5,6 +5,7 @@ import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_PATHS, type StudioRefusal } from "@/lib/studio-flow";
 import { cn } from "@/lib/utils";
+import { PeaksText } from "@/components/peaks/peaks-text";
 
 const R = STUDIO_COPY.refusal;
 
@@ -29,7 +30,9 @@ export function RefusalNote({
 }) {
   return (
     <div role="alert" data-slot="studio-refusal" data-code={refusal.code} className={cn("space-y-2 rounded-lg border p-3 text-sm", className)}>
-      <p>{refusal.text}</p>
+      <p>
+        <PeaksText>{refusal.text}</PeaksText>
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         {refusal.action === "choose_plan" && (
           <Button asChild size="sm" variant="outline" className="h-11 sm:h-8">
