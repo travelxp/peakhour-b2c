@@ -54,6 +54,7 @@ import { BATCH_COPY } from "@/lib/studio-batch-copy";
 import { cn } from "@/lib/utils";
 
 import { formatInBusinessZone } from "@/lib/zoned-format";
+import { PeaksAmount, PeaksText } from "@/components/peaks/peaks-text";
 const B = BATCH_COPY;
 
 const tileName = (p: BatchPreview) => p.productTitle ?? p.headline ?? `Preview ${p.index + 1}`;
@@ -141,7 +142,7 @@ function SummaryTiles({ batch, peaks, cap }: { batch: BatchView; peaks: number |
         <dd className="text-2xl font-semibold tabular-nums">{s.approved}</dd>
         <dd className="text-xs text-muted-foreground">
           {T.approved.hint}
-          {peaks !== undefined && s.approved > 0 ? ` · ${s.approved > cap ? T.approved.forFirst(shownPeaks(peaks), cap, s.approved) : T.approved.forAll(shownPeaks(peaks), s.approved)}` : ""}
+          {peaks !== undefined && s.approved > 0 ? <PeaksText>{` · ${s.approved > cap ? T.approved.forFirst(shownPeaks(peaks), cap, s.approved) : T.approved.forAll(shownPeaks(peaks), s.approved)}`}</PeaksText> : ""}
         </dd>
       </div>
       <div className="rounded-lg border bg-card p-3">
@@ -434,7 +435,7 @@ export function BatchGridView(p: BatchGridViewProps) {
           </div>
           <Button type="button" className="h-11" disabled={p.final !== "on" || !p.canMake || approved.length === 0 || p.finalQuote.state !== "quote"} onClick={p.onMakeFinal}>
             {p.final === "coming_soon" ? B.soon : B.makeFinals(batchOfFinals.length)}
-            {finalPrice && <span className="opacity-80"> · {finalPrice}</span>}
+            {finalPrice && <span className="opacity-80"> · <PeaksText>{finalPrice}</PeaksText></span>}
           </Button>
         </div>
         {p.final === "on" && p.canMake && approved.length > 0 && (
@@ -512,7 +513,7 @@ export function FailedProductRow({ creativeId, name, count, canMake }: { creativ
         </span>
         <Button type="button" size="sm" variant="outline" className="h-11 sm:h-8" disabled={!canMake || started || quote.notReleased || press.isPending || !quote.quote} aria-busy={press.isPending} onClick={retry}>
           {B.failedTry}
-          {peaks !== undefined && <span className="opacity-80"> · up to {shownPeaksUp(peaks)} Peaks</span>}
+          {peaks !== undefined && <span className="opacity-80"> · up to <PeaksAmount>{shownPeaksUp(peaks)} Peaks</PeaksAmount></span>}
         </Button>
       </div>
       {canMake && !started && !quote.notReleased && <QuoteBlock state={qState} peaks={quote.quote?.totalPeaks} kind="previews" units={count} left={left} onRetry={() => void quote.refetch()} />}

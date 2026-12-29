@@ -26,6 +26,7 @@ import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
 import { isActionable } from "@/lib/studio-flow";
 import type { PartKey } from "@/lib/studio-parts";
 import { cn } from "@/lib/utils";
+import { PeaksText } from "@/components/peaks/peaks-text";
 
 const P = CREATIVE_PAGE_COPY;
 
@@ -195,7 +196,7 @@ export function PreviewDetail(p: PreviewDetailProps) {
       <div className="flex flex-wrap gap-2">
         <Button type="button" className="h-11" disabled={!actionable || !p.canMake || p.pending || p.final !== "on" || p.finalQuote.state !== "quote"} onClick={p.onMakeFinal}>
           {p.final === "coming_soon" ? BATCH_COPY.soon : P.detail.makeFinal}
-          {price && <span className="opacity-80"> · {price}</span>}
+          {price && <span className="opacity-80"> · <PeaksText>{price}</PeaksText></span>}
         </Button>
         <Button type="button" variant="outline" className="h-11" aria-pressed={preview.liked} disabled={!actionable || !p.canMake || p.pending} onClick={() => p.onHeart(!preview.liked)}>
           <Heart aria-hidden="true" className={cn("size-4", preview.liked && "fill-current")} />

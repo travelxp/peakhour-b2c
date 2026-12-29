@@ -5,6 +5,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { priceLabel, type ConsolePrice } from "./price";
+import { PeaksText } from "@/components/peaks/peaks-text";
 
 // Loaded only when a dialog asks for typing, so the ui-sdk input is not in every page that has a confirm.
 const TypeToConfirmInput = React.lazy(() => import("./type-to-confirm-input"));
@@ -30,6 +31,8 @@ export interface ConfirmActionProps {
   stops?: string;
   /** What it costs: a Peaks price (number, 0, `{upTo}`) or your own string for ad spend or provider fees. Omit only when nothing is spent. */
   cost?: ConsolePrice | string;
+  /** Studio: put the Peaks icon before the amounts in the cost line. */
+  peaksIcon?: boolean;
   /** The primary verb ("Yes, spend ₹2,500", "Publish", "Stop everything"). */
   confirmLabel: string;
   cancelLabel?: string;
@@ -48,14 +51,14 @@ export interface ConfirmActionProps {
   onCloseFocus?: () => void;
 }
 
-function Facts({ what, where, stops, cost }: Pick<ConfirmActionProps, "what" | "where" | "stops" | "cost">) {
+function Facts({ what, where, stops, cost, peaksIcon }: Pick<ConfirmActionProps, "what" | "where" | "stops" | "cost" | "peaksIcon">) {
   const c = costText(cost);
   return (
     <dl className="grid gap-1 text-sm">
       <div><dt className="inline font-semibold">What happens: </dt><dd className="inline">{what}</dd></div>
       {where && <div><dt className="inline font-semibold">Where: </dt><dd className="inline">{where}</dd></div>}
       {stops && <div><dt className="inline font-semibold">When it stops: </dt><dd className="inline">{stops}</dd></div>}
-      {c && <div><dt className="inline font-semibold">Cost: </dt><dd className="inline">{c}</dd></div>}
+      {c && <div><dt className="inline font-semibold">Cost: </dt><dd className="inline">{peaksIcon ? <PeaksText>{c}</PeaksText> : c}</dd></div>}
     </dl>
   );
 }
@@ -85,7 +88,7 @@ export function ConfirmAction(props: ConfirmActionProps) {
     return (
       <div role="group" aria-label={title} data-slot="confirm-action" className="flex flex-col gap-2 rounded-lg border border-primary bg-card px-4 py-3.5 shadow-lg">
         <h3 className="font-display text-[0.9375rem] font-semibold">{title}</h3>
-        <Facts what={what} where={where} stops={stops} cost={cost} />
+        <Facts what={what} where={where} stops={stops} cost={cost} peaksIcon={props.peaksIcon} />
         {typing}
         {props.extra}
         <div className="flex flex-wrap gap-1.5">
@@ -101,7 +104,7 @@ export function ConfirmAction(props: ConfirmActionProps) {
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription asChild>
-            <div><Facts what={what} where={where} stops={stops} cost={cost} />{typing}</div>
+            <div><Facts what={what} where={where} stops={stops} cost={cost} peaksIcon={props.peaksIcon} />{typing}</div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         {/* a choice is a control with its own label, not part of the description a screen reader reads as one sentence */}

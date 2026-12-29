@@ -57,7 +57,7 @@ export function ShortlistHeaderActions() {
         <Link href={STUDIO_ROUTES.home}>Make more</Link>
       </Button>
       {flow.eligible.length > 0 && (
-        <PriceButton
+        <PriceButton peaksIcon
           type="button"
           disabled={flow.final !== "on" || !flow.canMake || !q}
           price={q ? (q.free ? 0 : q.peaks) : undefined}
@@ -146,7 +146,7 @@ export function MoreLikeThis({ creativeId, canMake, whole = false }: { creativeI
   const upTo = peaks !== undefined ? ceilToFive(peaks) : undefined;
   return (
     <>
-      <PriceButton type="button" variant="outline" disabled={!on || quote.notReleased || peaks === undefined || press.isPending} price={upTo !== undefined ? { upTo } : undefined} onClick={() => setOpen(true)}>
+      <PriceButton peaksIcon type="button" variant="outline" disabled={!on || quote.notReleased || peaks === undefined || press.isPending} price={upTo !== undefined ? { upTo } : undefined} onClick={() => setOpen(true)}>
         {S.moreLikeThis}
       </PriceButton>
       <ConfirmAction
@@ -198,7 +198,7 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
           {item.kind === "words" ? (
             <p className="text-sm text-muted-foreground">Words have no final to make. Open it to use them in a post.</p>
           ) : (
-            <PriceButton
+            <PriceButton peaksIcon
               type="button"
               disabled={!eligible || flow.final !== "on" || !canMake || !q}
               price={q ? (q.free ? 0 : q.peaks) : undefined}

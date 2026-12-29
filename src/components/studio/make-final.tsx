@@ -28,6 +28,7 @@ import {
   type StudioRefusal,
 } from "@/lib/studio-flow";
 import { cn } from "@/lib/utils";
+import { PeaksAmount, PeaksText } from "@/components/peaks/peaks-text";
 
 const S = STUDIO_COPY.shortlist;
 
@@ -71,7 +72,7 @@ export function MakeFinalBarView({ count, final, quote, canMake, onMake }: MakeF
           </Link>
           {final === "on" && quote.state === "quote" && !noPlan && (
             <p className="flex items-center text-sm text-muted-foreground">
-              {quote.free ? STUDIO_COPY.quote.free : `${shownPeaks(quote.peaks ?? 0)} Peaks`}
+              {quote.free ? STUDIO_COPY.quote.free : <PeaksAmount>{`${shownPeaks(quote.peaks ?? 0)} Peaks`}</PeaksAmount>}
               <WhyTheseSizes />
             </p>
           )}
@@ -160,7 +161,7 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
               disabled={n === 0 || n > MAX_FINALS_PER_PRESS || p.pending || p.quote.state !== "quote" || sheetNoPlan}
               onClick={p.onConfirm}
             >
-              {n > 0 && n <= MAX_FINALS_PER_PRESS && p.quote.state === "quote" && p.quote.peaks !== undefined && !sheetNoPlan ? S.confirm(shownPeaks(p.quote.peaks)) : S.chooseTitle}
+              <PeaksText>{n > 0 && n <= MAX_FINALS_PER_PRESS && p.quote.state === "quote" && p.quote.peaks !== undefined && !sheetNoPlan ? S.confirm(shownPeaks(p.quote.peaks)) : S.chooseTitle}</PeaksText>
             </Button>
             <Button type="button" variant="ghost" className="h-12" onClick={p.onCancel}>
               {S.cancel}

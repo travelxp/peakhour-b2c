@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as rawMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "@/components/peaks/static-markup-without-icons";
 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -62,7 +63,35 @@ const base = (over: Partial<BriefViewProps> = {}): BriefViewProps => ({
 });
 const render = (over: Partial<BriefViewProps> = {}) => renderToStaticMarkup(<BriefView {...base(over)} />);
 /** The primary button's tag, to read whether it is disabled. */
-const makeButton = (html: string, label: string) => new RegExp(`<button[^>]*>${label}(?:<span[^>]*>[^<]*</span>)?</button>`).exec(html)?.[0] ?? "";
+const makeButton = (html: string, label: string) => new RegExp(`<button[^>]*>${label}(?:<span[^>]*data-slot="price"[^>]*>(?:(?!</button>).)*</span>)?</button>`).exec(html)?.[0] ?? "";
+
+/** Each count tab: whether it is chosen, and its words with the icon's markup gone. */
+const tabs = (html: string) =>
+  [...html.matchAll(/<button type="button" role="radio" aria-checked="(true|false)"[^>]*>(.*?)<\/button>/g)]
+    .map((m) => ({ checked: m[1] === "true", text: m[2]!.replace(/<[^>]+>/g, "") }))
+    .filter((t) => /^\d previews/.test(t.text));
+
+describe("the plan (S3): the price on the 2 / 4 / 6 tabs", () => {
+  it("shows each count's own figure under it, with the Peaks icon", () => {
+    const html = rawMarkup(<BriefView {...base({ countPrices: { 2: 340, 4: 680, 6: 1020 } })} />);
+    expect(tabs(html).map((t) => t.text)).toEqual(["2 previews up to 340 Peaks", "4 previews up to 680 Peaks", "6 previews up to 1,020 Peaks"]);
+    expect(html.match(/data-slot="count-price"/g)).toHaveLength(3);
+    // three tabs and the button
+    expect(html.match(/data-slot="peaks-amount"/g)!.length).toBeGreaterThanOrEqual(4);
+  });
+  it("a figure that was not read leaves the number alone, never a 0", () => {
+    const html = render({ countPrices: { 4: 680 }, quote: { state: "unavailable", onRetry: noop } });
+    expect(tabs(html).map((t) => t.text)).toEqual(["2 previews", "4 previews up to 680 Peaks", "6 previews"]);
+    expect(tabs(render()).map((t) => t.text)).toEqual(["2 previews", "4 previews", "6 previews"]);
+  });
+  it("free says free, with no icon", () => {
+    const html = render({ countPrices: { 2: 0 } });
+    expect(tabs(html)[0]!.text).toBe("2 previews free");
+  });
+  it("words only has no figures on its counts", () => {
+    expect(render({ kind: "words", count: 4, countPrices: { 3: 30, 4: 40 } })).not.toContain('data-slot="count-price"');
+  });
+});
 
 describe("the plan (S3): the rows", () => {
   it("shows the plan with every row, the idea's placeholder and the sticky price bar", () => {
@@ -184,8 +213,7 @@ describe("the plan: states", () => {
 
   it("the count offers 2, 4 and 6 previews, and words only still 3 or 4 options", () => {
     const html = render({ count: 4 });
-    for (const k of [2, 4, 6]) expect(html).toContain(`${k} previews`);
-    expect(html).not.toMatch(/>3 previews</);
+    expect(tabs(html).map((t) => t.text)).toEqual(["2 previews", "4 previews", "6 previews"]);
     const words = render({ kind: "words", count: 4 });
     expect(words).toContain("3 options");
     expect(words).not.toContain("6 options");
@@ -194,7 +222,7 @@ describe("the plan: states", () => {
   });
   it("a plan saved with a count the page no longer offers still shows it, selected", () => {
     const html = render({ count: 3 });
-    expect(html).toMatch(/aria-checked="true"[^>]*>3 previews</);
+    expect(tabs(html)).toContainEqual({ checked: true, text: "3 previews" });
   });
   it("the button says how many previews the segmented count chose", () => {
     expect(render({ count: 3 })).toContain("Make 3 previews");

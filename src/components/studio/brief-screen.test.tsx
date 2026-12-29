@@ -24,6 +24,7 @@ let previewsCap = "on";
 let noAiDefault = false;
 let quoteNotReleased = false;
 let quoteValue: Props | undefined;
+let tabQuoteValues: Record<number, Props | undefined> | undefined;
 let pressError: unknown;
 let images: Props = {};
 let referenceCap = "on";
@@ -81,7 +82,7 @@ vi.mock("@/hooks/use-studio-flow", () => ({
   useUnsavedPreviewsQuote: (count: number, enabled: boolean) => ({ quote: enabled ? { main: { token: `unsaved-${count}`, peaks: count * 60, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks: count * 60 } : undefined, loading: false, unavailable: false, notReleased: false, refetch: vi.fn() }),
   usePressQuote: (...a: unknown[]) => {
     quoteCalls.push(a);
-    return { quote: quoteValue, loading: false, unavailable: true, notReleased: quoteNotReleased, refetch: vi.fn() };
+    return { quote: tabQuoteValues ? tabQuoteValues[a[2] as number] : quoteValue, loading: false, unavailable: true, notReleased: quoteNotReleased, refetch: vi.fn() };
   },
   useProductImages: () => images,
   useStudioAbilities: () => ({ canMake: true }),
@@ -126,6 +127,7 @@ beforeEach(() => {
   noAiDefault = false;
   quoteNotReleased = false;
   quoteValue = undefined;
+  tabQuoteValues = undefined;
   pressError = undefined;
   images = { products: [], data: { pages: [] }, hasNextPage: false, isFetchingNextPage: false, fetchNextPage: vi.fn() };
   create.mockReset().mockResolvedValue(created);
@@ -458,6 +460,36 @@ describe("the price is asked of the plan as saved", () => {
     const second = quoteCalls.at(-1)![4];
     expect(second).toEqual(expect.any(String));
     expect(second).not.toBe(first);
+  });
+});
+
+describe("the price on the 2 / 4 / 6 tabs", () => {
+  // the cut-out is part of the total: a tab reading the previews' own figure would be 30 short
+  const priced = (totalPeaks: number) => ({ main: { token: `t${totalPeaks}`, peaks: totalPeaks - 30, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks });
+
+  it("each tab is that count's own quote with the cut-out in it, the chosen one is the button's, and one not read is left out", async () => {
+    tabQuoteValues = { 2: priced(178), 4: priced(300) };
+    await render();
+    await type("A table");
+    await settle();
+    expect(last.countPrices).toEqual({ 2: 180, 4: 300 });
+    expect(last.quote.peaks).toBe(300);
+    await act(async () => void last.onCount(2));
+    await settle();
+    expect(last.countPrices[2]).toBe(180);
+    expect(last.quote.peaks).toBe(178);
+  });
+
+  it("asks every count of the same saved plan, so switching the count does not ask a new one", async () => {
+    await render();
+    await type("A table");
+    await settle();
+    const versions = (n: number) => quoteCalls.filter((c) => c[2] === n && c[3]).map((c) => c[4]);
+    const before = versions(4).at(-1);
+    expect([versions(2).at(-1), versions(6).at(-1)]).toEqual([before, before]);
+    await act(async () => void last.onCount(6));
+    await settle();
+    expect(versions(6).at(-1)).toBe(before);
   });
 });
 

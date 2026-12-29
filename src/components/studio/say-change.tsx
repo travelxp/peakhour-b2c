@@ -10,6 +10,7 @@ import type { TypedChangeResult } from "@/lib/api/creative-studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import type { StudioRefusal } from "@/lib/studio-flow";
 import { shownPeaks } from "@/lib/studio-peaks";
+import { PeaksText } from "@/components/peaks/peaks-text";
 
 const S = STUDIO_COPY.tweak.say;
 export const SAY_MAX = 200;
@@ -74,7 +75,7 @@ export function SayChange(p: SayChangeProps) {
         <Label htmlFor="studio-say">{S.label}</Label>
         <Input id="studio-say" value={text} maxLength={SAY_MAX} autoComplete="off" placeholder={p.examples[0]} aria-describedby="studio-say-hint" className="h-11" disabled={p.disabled} onChange={(e) => p.onText(e.target.value)} />
         <Button type="submit" className="h-11 w-full" disabled={!ready}>
-          {priced ? S.go(shownPeaks(p.quote.peaks!)) : S.goNoPrice}
+          <PeaksText>{priced ? S.go(shownPeaks(p.quote.peaks!)) : S.goNoPrice}</PeaksText>
         </Button>
         <p id="studio-say-hint" className="text-xs text-muted-foreground">
           {S.charged}
