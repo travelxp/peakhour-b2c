@@ -11,7 +11,8 @@ vi.setConfig({ testTimeout: 30_000 });
 
 vi.mock("@/lib/api", () => ({ ApiError: class extends Error {}, newActionKey: () => ({}), api: { get: async () => ({}) } }));
 vi.mock("@/hooks/use-audience-library", () => ({ useAudienceSets: () => ({ data: { sets: [{ id: "s1", name: "Past buyers" }] }, isError: false }) }));
-vi.mock("@/hooks/use-wa-marketing", () => ({ useWaProducts: () => ({ data: [{ sourceProductId: "p1", title: "Hamper" }] }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" } }) }));
+vi.mock("@/hooks/use-product-search", () => ({ useProductNames: () => ({ names: { p1: "Hamper" }, loading: false, failed: false, retry: () => {} }), rememberChosen: () => {}, useProductSearch: () => ({}), useProductChoices: () => [], useProductStore: () => ({ ready: true, failed: false }) }));
 
 const { createAgent } = await import("@ui-sdk/react/agent");
 const { SettingEditor } = await import("./index");

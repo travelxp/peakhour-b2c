@@ -156,6 +156,23 @@ describe("a plan with no product saves on its own", () => {
     await settle();
     expect(create).toHaveBeenCalledTimes(1);
   });
+  it("★a product picked with a linked photo (not in the store's photo list) is made with that photo, never blocked", async () => {
+    await render();
+    await act(async () => pickerProps.onChange?.(["p9"], [{ id: "p9", title: "Lamp", photo: { mediaId: "m9", url: "https://x/9.jpg" } }]));
+    await settle();
+    expect(last.block ?? null).toBeNull();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ productIds: ["p9"], photoMediaIds: ["m9"] }));
+    expect(last.products[0]).toEqual(expect.objectContaining({ hasPhoto: true, photoUrl: "https://x/9.jpg" }));
+  });
+  it("a product already on the plan keeps the Library photo it had when the picker is used again", async () => {
+    images = { ...images, products: [{ id: "p1", title: "Saree", photo: { mediaId: "lib1", url: "https://x/lib.jpg" } }] };
+    await render();
+    await act(async () => pickerProps.onChange?.(["p1"], [{ id: "p1", title: "Saree" }]));
+    await act(async () => pickerProps.onChange?.(["p1"], [{ id: "p1", title: "Saree", photo: { mediaId: "other", url: "https://x/other.jpg" } }]));
+    await settle();
+    expect(last.products[0].photoUrl).toBe("https://x/lib.jpg");
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ photoMediaIds: ["lib1"] }));
+  });
   it("a plan with a product still waits for the photo lookup", async () => {
     images = { ...images, data: undefined };
     await render();
