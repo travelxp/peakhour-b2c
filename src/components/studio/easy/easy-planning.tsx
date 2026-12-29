@@ -36,7 +36,7 @@ export function PlanningCard({ planning, onAnswer, onRetry, onCancel }: { planni
             ))}
           </div>
           <p className="text-sm text-muted-foreground">{C.questionNote}</p>
-          <ProductPicker open={picking} onOpenChange={setPicking} selected={[]} onChange={(ids) => ids[0] && onAnswer(ids[0])} />
+          <ProductPicker open={picking} onOpenChange={setPicking} selected={[]} max={1} onChange={(ids) => ids[0] && onAnswer(ids[0])} />
         </div>
       )}
       {planning.error && (
