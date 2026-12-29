@@ -1,5 +1,7 @@
 "use client";
 
+import { AllowedLooks } from "@/components/support-look/allowed-looks";
+import { isLooking } from "@/lib/support-look";
 import { useCallback, useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -162,6 +164,7 @@ export function SupportView() {
           )}
         </div>
       )}
+      {!isLooking() && <AllowedLooks />}
       {(view === "ready" && total !== 0) || ticket !== null ? (
         <Toolbar chips={chips.map((c) => ({ ...c, count: c.count }))} value={tab} onChange={(k) => setParams({ tab: k, ticket: null })} />
       ) : null}

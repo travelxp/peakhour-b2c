@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/sidebar";
 import { PeakhourMark, PeakhourWordmark } from "@/components/shared/peakhour-logo";
 import { TrialExpiryBanner } from "@/components/dashboard/trial-expiry-banner";
+import { LookBar, LookOver, LookPage } from "@/components/support-look/look-shell";
+import { useLookState } from "@/hooks/use-support-look";
 import { PauseStrip } from "@/components/dashboard/pause-strip";
 import { CreditCapBanner } from "@/components/dashboard/credits-cap-banner";
 import { CommandMenu } from "@/components/molecules/command-menu";
@@ -31,6 +33,7 @@ import { useNumberLocale } from "@/hooks/use-number-locale";
 import { useQueryClient } from "@tanstack/react-query";
 import { chunkOrNothing } from "@/lib/lazy-chunk";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { isLooking } from "@/lib/support-look";
 import { HOME_ROUTE } from "@/lib/nav-home";
 import { mandateStateOf } from "@/lib/growth-v2-nav";
 import { forgetPendingPlan } from "@/lib/growth-v2-pending";
@@ -160,7 +163,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const isMobile = useIsMobile();
   useEffect(() => {
     // The meter shows on desktop only (on a phone it sits inside the drawer), so a phone does not ask for it up front.
-    if (!isAuthenticated || isMobile || !planBusinessId) return;
+    if (!isAuthenticated || isMobile || !planBusinessId || isLooking()) return;
     void queryClient.prefetchQuery({
       queryKey: ["storage-usage"],
       queryFn: async () => (await import("@/lib/api/media")).getStorageUsage(),
@@ -170,6 +173,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (mandateState === "present") forgetPendingPlan(planBusinessId);
   }, [mandateState, planBusinessId]);
+  const look = useLookState();
+  const looking = look.phase !== "off";
+  if (look.phase === "over") return <LookOver />;
   if (isLoading) {
     return <DashboardShellSkeleton />;
   }
@@ -289,11 +295,11 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         </SidebarHeader>
 
         {/* ── Navigation: four groups, sub-items for the active pillar only ── */}
-        <SidebarNav groups={navGroups} pathname={pathname ?? ""} features={entitlements?.features} intentProps={intentProps} />
+        <SidebarNav look={look.phase === "on" ? look.info : undefined} groups={navGroups} pathname={pathname ?? ""} features={entitlements?.features} intentProps={intentProps} />
 
         {/* ── Footer: storage meter. The account chip lives in the header now. ── */}
         <SidebarFooter>
-          <SidebarStorageMeter />
+          {!looking && <SidebarStorageMeter />}
         </SidebarFooter>
         </aside>
 
@@ -301,13 +307,19 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       </Sidebar>
 
       {/* ── Cmd+K Command Menu ─────────────────────────────── */}
-      <CommandMenu />
-      <AskLauncher />
-      <PageAgentHost />
-      <UploadTrayHost />
+      {/* Ask and uploads are closed while Peakhour support looks. */}
+      {!looking && (
+        <>
+          <CommandMenu />
+          <AskLauncher />
+          <PageAgentHost />
+          <UploadTrayHost />
+        </>
+      )}
 
       {/* ── Main Content ──────────────────────────────────── */}
       <SidebarInset className="min-w-0">
+        <LookBar />
         <ConsoleHeader crumb={crumb} />
         <PauseStrip />
         {/* The shell is the SINGLE owner of dashboard page padding — routes
@@ -375,7 +387,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             <CreditCapBanner />
             <AdvertisingDeclarationBanner />
           </div>
-          <Fragment key={numberLocaleKey}>{children}</Fragment>
+          <Fragment key={numberLocaleKey}>
+            <LookPage>{children}</LookPage>
+          </Fragment>
           {/* Room for the fixed bottom bar (h-14 plus the home-indicator inset), so the last card's actions clear it. */}
           <div aria-hidden className="h-[calc(4.5rem+env(safe-area-inset-bottom))] shrink-0 md:hidden" />
           </div>

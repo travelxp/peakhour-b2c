@@ -27,6 +27,8 @@ describe("the coming-soon gate's allowlist", () => {
       "/claim",
       "/reconnect",
       "/growth/confirm",
+      "/look",
+      "/support-access",
       "/share",
     ]);
   });
