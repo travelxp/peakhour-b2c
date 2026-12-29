@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-
 import { useStudioNoPlan, usePeaksLeft } from "@/components/studio/studio-quote";
 import { CARD, PlanCard, SayBox, type PlanPrice } from "@/components/studio/easy/easy-start";
 import { PlanningCard } from "@/components/studio/easy/easy-planning";
+import { useFirstLight } from "@/components/studio/easy/first-light";
 import { AsideCard, DriveLink, PickCard, WorkingCard, type ActPrice } from "@/components/studio/easy/easy-options";
 import { EasyPost } from "@/components/studio/easy/easy-post";
 import { useEasyDraft } from "@/components/studio/easy/use-easy-draft";
@@ -27,6 +28,7 @@ import { useStudioAvailability } from "@/hooks/use-studio";
 import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/lib/api";
 import { easyApi, type EasyPlan } from "@/lib/api/studio-easy";
+import { lightBoxes, readyCount, unknownBoxes } from "@/lib/studio-first-light";
 import { alreadyBought, handOff, markDone, workToResume, EASY_COUNT, EASY_FEWER, easyStage, pickable, readSession, readyFinal, writeSession, type Bought, type EasySession, wasBought } from "@/lib/studio-easy";
 import { EASY_COPY as C } from "@/lib/studio-easy-copy";
 import { STUDIO_COPY } from "@/lib/studio-copy";
@@ -141,6 +143,10 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   const comingSoon = !availability.loading && !picturesOn;
   // Posted or scheduled already (seen on a later visit): there is nothing left to do with it.
   const stage = viewStage === "sent" || !viewStage ? "start" : viewStage;
+  const making = view && stage === "making" ? lightBoxes(view) : null;
+  const makingTotal = view ? makingProgress(view).total : 0;
+  const makingTitle = (view?.jobs.some((j) => j.kind === "more") ? C.makingMore : C.makingTitle)(making?.length ?? makingTotal, plan?.products[0]?.title || plan?.title || "");
+  const light = useFirstLight(making && view ? { creativeId: view.id, title: makingTitle, boxes: making } : null, stage === "making" || stage === "pick" ? view : undefined, stage === "pick");
 
   // Posted or scheduled on an earlier visit: forgotten, so Make opens on a suggestion.
   useEffect(() => {
@@ -433,21 +439,13 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
         ? { state: "failed", retry: () => void moreQuote.refetch() }
         : { state: "loading" };
 
-  if (view && plan && !back && stage === "making") {
-    const progress = makingProgress(view);
-    const isMore = view.jobs.some((j) => j.kind === "more");
-    const name = plan.products[0]?.title || plan.title;
-    return (
-      <WorkingCard
-        title={(isMore ? C.makingMore : C.makingTitle)(progress.total, name)}
-        line={C.makingLine(progress.done, progress.total)}
-        note={C.makingNote}
-        done={progress.done}
-        total={progress.total}
-        onBack={() => setBack(true)}
-      />
-    );
+  if (light.waiting && !back) {
+    const { boxes, title } = light.waiting;
+    const line = stage === "making" ? C.makingLine(readyCount(boxes), boxes.length) : C.madeLine(readyCount(boxes), boxes.length);
+    return <WorkingCard title={title} line={line} note={C.makingNote} boxes={boxes} onShown={light.onShown} onBack={() => setBack(true)} />;
   }
+  // Making, and nothing known of the pictures yet.
+  if (view && !back && stage === "making") return <WorkingCard title={makingTitle} line={C.makingLine(0, makingTotal)} note={C.makingNote} boxes={unknownBoxes(makingTotal)} onBack={() => setBack(true)} />;
   if (view && !back && stage === "finalizing") return <WorkingCard title={C.finalizing} line={C.finalizingNote} note={STUDIO_COPY.quote.chargedOnlyIfItWorks} onBack={() => setBack(true)} />;
   if (view && !back && stage === "pick" && landed.length > 0) {
     const last = view.lastPress;
