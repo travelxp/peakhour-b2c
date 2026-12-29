@@ -95,12 +95,16 @@ export async function endLook(): Promise<void> {
   lookIsOver("staff");
 }
 
+/** Reads an answer nobody needs to its end: a browser holds the connection until then, and it has few. */
+const finish = (res: Response): Promise<unknown> => res.text().catch(() => "");
+
 /** ★"Stop access" means at once: a tab left open asks for nothing by itself, so it asks whether it may still look (LookBar, every 10 seconds). A 401 ends it in `lookFetch`. */
-export const checkLook = (): void => void fetch(`${apiUrl()}/v1/look/me`).catch(() => undefined);
+export const checkLook = (): void => void fetch(`${apiUrl()}/v1/look/me`).then(finish, () => undefined);
 
 /** Asks the server to put a page on the record before it is shown. */
 export async function openLookPage(): Promise<"open" | "closed" | "failed"> {
   const res = await fetch(`${apiUrl()}/v1/look/page`, { method: "POST" }).catch(() => null);
+  if (res) void finish(res);
   if (res?.ok) return "open";
   return res?.status === 403 ? "closed" : "failed";
 }
