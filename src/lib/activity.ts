@@ -74,7 +74,7 @@ export function isRunning(job: Pick<Job, "status">): boolean {
 /** "Peakhour", the person's name, or "Your team" when the name could not be read. A row whose author the api could not read says nothing (never a guess). */
 export function whoWord(by: ActivityByWire | undefined, byName: string | undefined): string | undefined {
   if (by === "person") return byName ?? "Your team";
-  return by === "peakhour" ? "Peakhour" : undefined;
+  return by === "peakhour" ? (byName ?? "Peakhour") : undefined;
 }
 
 /** A Peaks figure as a person reads it: the nearest 5, whole, grouped. The ONE helper every Peaks figure on this page goes through (rows, running rows, the Stop box). */

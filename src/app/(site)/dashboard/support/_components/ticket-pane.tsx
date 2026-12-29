@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
+import { TicketLook } from "@/components/support-look/ticket-look";
 import { AttachmentGallery } from "@/components/support/attachment-gallery";
 import { useReopenTicket, useSupportDetail } from "@/hooks/use-support";
 import { useLocale } from "@/hooks/use-locale";
@@ -112,6 +113,8 @@ export function TicketPane({ id, onBack }: { id: string; onBack: () => void }) {
             )}
           </ol>
         )}
+
+        <TicketLook id={t._id} ticketNumber={t.ticketNumber} />
 
         {t.status === "done" ? (
           <div className="space-y-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm">

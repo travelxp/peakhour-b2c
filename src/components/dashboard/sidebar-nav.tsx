@@ -17,6 +17,7 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
+import { isLookPage, type LookInfo } from "@/lib/support-look";
 import { LockedNavItem } from "@/components/dashboard/locked-nav-item";
 import { activeSubHref } from "@/lib/growth-v2-nav";
 import { isPillarActive, navBadgeAtLeast, navBadgeCount, navBadgeUnreadable, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
@@ -27,6 +28,8 @@ import { useGrowthSetupLeft } from "@/hooks/use-growth-setup";
 import { useRunningJobCount } from "@/hooks/use-jobs";
 import type { NavIntentProps } from "@/hooks/use-nav-intent";
 
+// Only Peakhour support looking at a merchant sees these ("See as merchant").
+const ClosedNavItem = dynamic(() => import("@/components/support-look/closed-nav-item").then((m) => m.ClosedNavItem), { ssr: false });
 // The channel logos pull the whole channel catalogue (brand marks and icons); they load after first paint so the dashboard floor does not carry them.
 const ChannelLogo = dynamic(() => import("@/components/console/channel-logo").then((m) => m.ChannelLogo), {
   ssr: false,
@@ -155,7 +158,10 @@ export function SidebarNav({
   features,
   intentProps,
   connectedProviders,
+  look,
 }: {
+  /** Peakhour support is looking: which pages open. Null while that is not known yet, so nothing opens. Left out for everyone else. */
+  look?: LookInfo | null;
   groups: NavGroup[];
   pathname: string;
   /** cfg_features keys the org holds. */
@@ -204,16 +210,18 @@ export function SidebarNav({
                     />
                   );
                 }
+                const subItems = look === undefined ? item.subItems : item.subItems?.filter((s) => isLookPage(look, s.href));
+                if (look !== undefined && !isLookPage(look, item.href) && !subItems?.length) return <ClosedNavItem key={item.href} icon={item.icon} label={item.label} />;
                 const Icon = item.icon;
                 const active = isPillarActive(pathname, item);
-                const activeSub = item.subItems ? activeSubHref(pathname, pageSubs(item.subItems)) : undefined;
-                const open = !!item.subItems && (picked[item.href] ?? active);
+                const activeSub = subItems ? activeSubHref(pathname, pageSubs(subItems)) : undefined;
+                const open = !!subItems && (picked[item.href] ?? active);
                 const subId = `${baseId}${item.href}`;
                 return (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton
                       asChild
-                      isActive={active && !item.subItems}
+                      isActive={active && !subItems}
                       tooltip={item.description ? `${item.label}: ${item.description}` : item.label}
                       className={active ? "font-semibold" : undefined}
                     >
@@ -223,15 +231,15 @@ export function SidebarNav({
                         {...intentProps(item.href)}
                         title={item.description}
                         onClick={() => reopen(item.href)}
-                        aria-current={active && (!item.subItems || activeSub === item.href) ? "page" : undefined}
+                        aria-current={active && (!subItems || activeSub === item.href) ? "page" : undefined}
                       >
                         <Icon aria-hidden />
                         <span>{item.label}</span>
                         {/* The pillar's count is hidden on its own page and while its pages show theirs. */}
-                        {item.badge && !open && (!active || !!item.subItems) && renderBadge(item.badge)}
+                        {item.badge && !open && (!active || !!subItems) && renderBadge(item.badge)}
                       </Link>
                     </SidebarMenuButton>
-                    {item.subItems && (
+                    {subItems && (
                       <SidebarMenuAction
                         type="button"
                         aria-expanded={open}
@@ -244,14 +252,14 @@ export function SidebarNav({
                         <ChevronRight aria-hidden className={open ? "rotate-90 transition-transform motion-reduce:transition-none" : "transition-transform motion-reduce:transition-none"} />
                       </SidebarMenuAction>
                     )}
-                    {open && item.subItems && (
+                    {open && subItems && (
                       <SidebarMenuSub id={subId}>
-                        {item.subItems.filter((s) => !s.group).map((s) => (
+                        {subItems.filter((s) => !s.group).map((s) => (
                           <SubLink key={s.href} s={s} activeSub={activeSub} intentProps={intentProps} />
                         ))}
-                        {[...new Set(item.subItems.flatMap((s) => (s.group ? [s.group] : [])))].map((name) => {
+                        {[...new Set(subItems.flatMap((s) => (s.group ? [s.group] : [])))].map((name) => {
                           const groupId = `${subId}-${name}`;
-                          const members = item.subItems!.filter((s) => s.group === name);
+                          const members = subItems!.filter((s) => s.group === name);
                           const groupOpen = !closedGroups[`${item.href}:${name}`];
                           return (
                             <SidebarMenuSubItem key={`group-${name}`}>

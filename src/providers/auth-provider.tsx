@@ -37,6 +37,7 @@ import {
   broadcastScopeChange,
   listenScopeChange,
 } from "@/lib/auth-session";
+import { installSupportLook, isLooking } from "@/lib/support-look";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_NUMBER_LOCALE, setNumberLocale } from "@/lib/number-format";
 import { numberLocaleForCountry } from "@/lib/locale";
@@ -45,6 +46,8 @@ import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "@/lib/p
 // Start /me as soon as this chunk is evaluated -- before React hydrates and
 // before the QueryClient exists. fetchMe() hands the in-flight request to the
 // query. No-op on the server.
+// ★BEFORE it: when this tab is Peakhour support looking at a merchant (lib/support-look.ts), no request may leave with this browser's own session.
+installSupportLook();
 primeMe();
 
 interface AuthState {
@@ -206,6 +209,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   const logout = useCallback(async (to?: string) => {
+    // a look has no session to sign out of, and the staff member's own one in other tabs stays
+    if (isLooking()) return (await import("@/lib/support-look-run")).endLook();
     beginScopeChange(); // plan pages still open neither send nor stash from here on
     try {
       await apiLogout();

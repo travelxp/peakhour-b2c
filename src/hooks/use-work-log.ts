@@ -52,6 +52,7 @@ const SOURCE_WORDS: Record<WorkLogKindWire, string> = {
   review_ask: "review requests",
   plan_change: "budget changes",
   presence_change: "listing changes",
+  support_look: "when Peakhour support looked",
 };
 
 export function rowOf(e: WorkLogEntryWire): WorkLogRow {

@@ -6,6 +6,8 @@ import { usePathname } from "next/navigation";
 import { CircleAlert, CircleHelp, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
+import { LOOK_LIMITS } from "@/components/support-look/words";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -82,6 +84,9 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   /** The question text Peakhour was last asked about (once, when the person moves on from the question; never while they type). */
   const [asked, setAsked] = useState("");
   const [knownHidden, setKnownHidden] = useState(false);
+  /** "Let Peakhour support look" (owners and admins). ★Never ticked for them, and never kept in a draft. */
+  const [letLook, setLetLook] = useState(false);
+  const mayLetLook = role === "owner" || role === "admin";
   const [done, setDone] = useState<{ created: CreatedTicket; added?: string } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   /** The daily ticket limit: waiting will not help, so no Try again; the way on is to reply on an open ticket. */
@@ -129,6 +134,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     setAsked("");
     setAnswerHidden(false);
     setKnownHidden(false);
+    setLetLook(false);
     lastMatched.current = "";
     setCtx(captureFeedbackContext(pathname));
     // Files stay with their draft: closing and reopening the same problem keeps them; a different kind, or no draft, starts clean.
@@ -291,9 +297,10 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
         ...(joinKnownIssueId ? { joinKnownIssueId } : {}),
         // the team reads the question knowing Peakhour's answer was put in front of the person first
         ...(answerWasShown ? { answerShown: true } : {}),
+        ...(mayLetLook && letLook ? { letSupportLook: true as const } : {}),
       };
     },
-    [ctx, role, lastError, removed, rows, copy.category, trimmed, kind, blocking, wantsFiles, filesState.readyIds, answerWasShown],
+    [ctx, role, lastError, removed, rows, copy.category, trimmed, kind, blocking, wantsFiles, filesState.readyIds, answerWasShown, mayLetLook, letLook],
   );
 
   const send = (joinKnownIssueId?: string, addedTitle?: string) => {
@@ -486,6 +493,18 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
 
             {wantsFiles && <DropArea files={filesState} />}
 
+            {mayLetLook && (
+              <div className="flex gap-2.5 text-sm">
+                <Checkbox id="raise-look" className="mt-0.5" checked={letLook} onCheckedChange={(v) => setLetLook(v === true)} aria-describedby="raise-look-limits" />
+                <span>
+                  <Label htmlFor="raise-look">Let Peakhour support look at {business?.name ?? "this business"}</Label>
+                  <span id="raise-look-limits" className="mt-1 block text-muted-foreground">
+                    {LOOK_LIMITS}
+                  </span>
+                </span>
+              </div>
+            )}
+
             <details className="rounded-lg border bg-muted/30 text-sm">
               <summary className="cursor-pointer px-3 py-2 font-medium">
                 Sent with your ticket · {sentCount} {sentCount === 1 ? "thing" : "things"}
@@ -580,6 +599,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
                   ? "We'll tell you here, by email and on WhatsApp the moment it's fixed. Nothing else to do."
                   : `We'll answer in Support${email ? ` and email you at ${email}` : ""}. ${kind === "idea" ? "We'll tell you what we decide." : done.created.replyTimeLabel ? `You'll usually hear from us ${done.created.replyTimeLabel}.` : ""}`}
               </span>
+              {done.created.supportCanLook === true && <span className="text-muted-foreground">Peakhour support can look at {business?.name ?? "this business"}. You can stop it on the ticket.</span>}
+              {done.created.supportCanLook === false && <span className="text-muted-foreground">Peakhour support can’t look yet: that part didn’t work. You can let them on the ticket.</span>}
             </div>
             <div className="flex flex-wrap justify-end gap-2">
               <Button asChild variant="outline">

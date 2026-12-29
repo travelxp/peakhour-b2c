@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { hasSessionCookie } from "@/lib/auth-cookies";
+import { LOOK_MARKER_COOKIE } from "@/lib/support-look";
 import { isAppRoute } from "@/lib/route-theme";
 import { gatedVerdict, isGateOn, isPublicPath } from "@/lib/seo/gate";
 import { NOINDEX_HEADER, isIndexableDeployment } from "@/lib/seo/indexable";
@@ -160,7 +161,9 @@ export function middleware(req: NextRequest) {
   // guard (AuthProvider → /v1/auth/me) bounces an invalid session back to /auth.
   // The app-route list is shared with the ThemeProvider (lib/route-theme.ts).
   const hasSession = hasSessionCookie(req.nextUrl.hostname, (name) => req.cookies.get(name)?.value);
-  const sessionBypass = hasSession && isAppRoute(pathname);
+  // Peakhour support looking at a merchant (lib/support-look.ts) has no session here; the same soft rule holds, for /dashboard alone (the cookie's own path).
+  const lookBypass = pathname.startsWith("/dashboard") && req.cookies.has(LOOK_MARKER_COOKIE);
+  const sessionBypass = (hasSession && isAppRoute(pathname)) || lookBypass;
   const gated =
     comingSoon &&
     pathname !== "/coming-soon" &&

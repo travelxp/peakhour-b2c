@@ -1,5 +1,7 @@
 "use client";
 
+import { AllowedLooks } from "@/components/support-look/allowed-looks";
+import { isLooking } from "@/lib/support-look";
 import { useCallback, useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -31,7 +33,8 @@ const EMPTY_TEXT: Record<MerchantTab, { title: string; text: string }> = {
  */
 export function SupportView() {
   const { org, orgs } = useAuth();
-  const role = orgs.find((o) => o._id === org?._id)?.role ?? null;
+  // Peakhour support looking at a merchant raised none of these tickets: every one they may see is under Open and Done
+  const role = isLooking() ? null : (orgs.find((o) => o._id === org?._id)?.role ?? null);
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname() ?? "";
@@ -162,6 +165,7 @@ export function SupportView() {
           )}
         </div>
       )}
+      {!isLooking() && <AllowedLooks />}
       {(view === "ready" && total !== 0) || ticket !== null ? (
         <Toolbar chips={chips.map((c) => ({ ...c, count: c.count }))} value={tab} onChange={(k) => setParams({ tab: k, ticket: null })} />
       ) : null}
