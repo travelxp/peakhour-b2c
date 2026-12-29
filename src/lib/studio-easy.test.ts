@@ -32,6 +32,13 @@ describe("the plan as a brief", () => {
   });
 });
 
+describe("all set aside", () => {
+  it("is the merchant's choice, not a failure", () => {
+    expect(easyStage(view({ previews: [p("a", "skipped"), p("b", "skipped")] }))).toBe("aside");
+    expect(easyStage(view({ previews: [p("a", "failed")] }))).toBe("failed");
+  });
+});
+
 describe("where a creative stands", () => {
   it("walks brief, making, pick, finalizing, post and sent", () => {
     expect(easyStage(view({ status: "brief" }))).toBe("start");

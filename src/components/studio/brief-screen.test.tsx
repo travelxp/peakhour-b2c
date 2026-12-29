@@ -942,4 +942,10 @@ describe("a suggestion opened from the simple page", () => {
     expect(pressCalls).toHaveLength(1);
     expect(patch).toHaveBeenCalledWith({ ideaId: "i9", ideaKind: "festival" });
   });
+  it("★carries the photo chosen there", async () => {
+    quoteValue = { main: { token: "t", peaks: 240, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks: 240 };
+    await render({ startPlan: { plan: { ...startPlan.plan, products: [{ id: "p1", title: "P", mediaId: "m-chosen", photoUrl: "https://x/c.jpg" }] } } });
+    await settle();
+    expect(create.mock.calls[0]![0]).toMatchObject({ productIds: ["p1"], photoMediaIds: ["m-chosen"] });
+  });
 });

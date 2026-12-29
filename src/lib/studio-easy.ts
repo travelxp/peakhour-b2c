@@ -4,7 +4,7 @@ import type { EasyPlan } from "@/lib/api/studio-easy";
 import { ApiError } from "@/lib/api";
 import { creativeApi } from "@/lib/api/creative";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
-import { isLandedTile, LINE_MAX, MAX_BRIEF_PRODUCTS, photoMediaIdsFor, SCENE_MAX } from "@/lib/studio-flow";
+import { isLandedTile, LINE_MAX, MAX_BRIEF_PRODUCTS, SCENE_MAX } from "@/lib/studio-flow";
 
 /** Pure helpers and the small browser memory of the simple Make page. No React. */
 
@@ -18,8 +18,8 @@ const cut = (s: string | undefined, max: number): string => Array.from((s ?? "")
  * It is added by the press. A plan with no product must still say something, so the title stands in for a missing description.
  */
 export function briefFromPlan(plan: EasyPlan, withIdea = false): BriefBody {
-  const products = plan.products.slice(0, MAX_BRIEF_PRODUCTS);
-  const media = new Map(products.map((p) => [p.id, p.mediaId]));
+  // ★The api pairs photos with products by position, so products with a chosen photo go first: then no chosen photo is ever dropped while another product has none.
+  const products = plan.products.slice(0, MAX_BRIEF_PRODUCTS).sort((a, b) => Number(!a.mediaId) - Number(!b.mediaId));
   const scene = cut(plan.scene, SCENE_MAX) || (products.length === 0 ? cut(plan.line || plan.title, SCENE_MAX) : "");
   return {
     kind: "image",
@@ -29,7 +29,7 @@ export function briefFromPlan(plan: EasyPlan, withIdea = false): BriefBody {
     ...(scene ? { scene } : {}),
     language: plan.language,
     format: plan.format,
-    photoMediaIds: photoMediaIdsFor(products.map((p) => p.id), (id) => media.get(id)),
+    photoMediaIds: products.flatMap((p) => (p.mediaId ? [p.mediaId] : [])),
     count: EASY_COUNT,
   };
 }
@@ -44,7 +44,7 @@ export function patchFromPlan(plan: EasyPlan): BriefPatch {
 
 /** "Christmas hamper · Large, in warm morning light". */
 export function showsLine(plan: EasyPlan): string {
-  return [plan.products.map((p) => p.title).join(", "), plan.scene ?? ""].filter(Boolean).join(", ");
+  return [plan.products.map((p) => p.title).filter(Boolean).join(", "), plan.scene ?? ""].filter(Boolean).join(", ");
 }
 
 /** The newest final of each preview (the api lists the newest first). */
@@ -55,7 +55,7 @@ function latestByPreview(finals: FinalRow[]): Map<string, FinalRow> {
 }
 
 /** Where the previews and finals of one creative stand, for the simple page. */
-export type EasyStage = "start" | "making" | "failed" | "pick" | "finalizing" | "post" | "sent";
+export type EasyStage = "start" | "making" | "failed" | "pick" | "aside" | "finalizing" | "post" | "sent";
 
 export function easyStage(view: CreativeView): EasyStage {
   if (view.status === "brief") return "start";
@@ -64,7 +64,9 @@ export function easyStage(view: CreativeView): EasyStage {
   if (finals.some((f) => f.state === "queued" || f.state === "making" || f.state === "checking")) return "finalizing";
   const ready = readyFinal(view);
   if (ready) return view.versions.some((v) => v.finalId === ready.id && (v.state === "scheduled" || v.state === "published")) ? "sent" : "post";
-  return pickable(view).length > 0 ? "pick" : "failed";
+  if (pickable(view).length > 0) return "pick";
+  // "Not for me" on every one (in Advanced, or elsewhere) is the merchant's choice, not a failure.
+  return view.previews.some((p) => p.state === "skipped") ? "aside" : "failed";
 }
 
 /** The pictures a merchant can still take to a final: one whose final did not come through is offered again. */
@@ -105,11 +107,11 @@ export interface EasySession {
   post?: PostAttempt;
 }
 
-/** A schedule that may or may not have been made. `attempt` is part of its Idempotency-Key; `bodies` are what was sent under that key and never answered. */
+/** A schedule that may or may not have been made. `attempt` is part of its Idempotency-Key; `bodies` are what was sent under that key, each with the picture size it carried. */
 export interface PostAttempt {
   finalId: string;
   attempt: number;
-  bodies: CommitPlanRequest[];
+  bodies: Array<{ body: CommitPlanRequest; versionId: string }>;
 }
 
 const sessionKey = (userId: string, businessId: string) => `studio.easy.${userId}.${businessId}`;
@@ -161,20 +163,40 @@ export const markDone = (userId: string, businessId: string, creativeId: string)
 
 export const RESUME_DAYS = 3;
 
-/** The plan as a saved creative still tells it: what it showed and said. Why it was suggested and where it was going are not kept, so neither is claimed. */
-export function planFromCreative(view: CreativeView, title: string): EasyPlan {
+/**
+ * The plan as a saved creative still tells it: what it showed and said. Why it was suggested and where it was going are not kept, so neither is claimed. EVERY product of
+ * the brief stays, whether or not its name is known; `names` holds names looked up beyond the previews'.
+ */
+export function planFromCreative(view: CreativeView, title: string, names: ReadonlyMap<string, string> = new Map()): EasyPlan {
   const titles = new Map(view.previews.map((p) => [p.productId, p.productTitle]));
   const headline = view.previews.find((p) => p.headline)?.headline;
   return {
     title: headline || title,
     why: "",
-    products: view.brief.productIds.map((id) => ({ id, title: titles.get(id) ?? "" })).filter((p) => p.title),
+    products: view.brief.productIds.map((id, i) => {
+      const mediaId = view.brief.photoMediaIds?.[i];
+      return { id, title: titles.get(id) || names.get(id) || "", ...(mediaId ? { mediaId } : {}) };
+    }),
     ...(view.brief.scene ? { scene: view.brief.scene } : {}),
     ...(view.brief.line ? { line: view.brief.line } : {}),
     language: view.brief.language,
     format: view.brief.format,
     timeZone: "",
   };
+}
+
+/** Names of the brief's products the previews do not carry. A lookup that fails leaves the name unknown and the product in place. */
+async function productNames(view: CreativeView): Promise<Map<string, string>> {
+  const known = new Set(view.previews.filter((p) => p.productTitle).map((p) => p.productId));
+  const found = await Promise.all(
+    view.brief.productIds
+      .filter((id) => !known.has(id))
+      .map(async (id) => {
+        const title = await studioApi.productImages({ productId: id, limit: 1 }).then((r) => r.items?.[0]?.productTitle, () => undefined);
+        return [id, title ?? ""] as const;
+      }),
+  );
+  return new Map(found);
 }
 
 /** The newest recent picture with options or a final still waiting, from the routes Studio already has; null when there is none. */
@@ -190,14 +212,15 @@ async function findWaiting(userId: string, businessId: string, title: string, no
     const view = await studioApi.creative(item.id);
     const stage = easyStage(view);
     // "Just save to Drive" (chosen in Advanced) is finished already.
-    if (stage !== "start" && stage !== "sent" && stage !== "failed" && view.brief.use !== "drive") return { plan: planFromCreative(view, title), creativeId: view.id };
+    if (stage !== "start" && stage !== "sent" && stage !== "failed" && stage !== "aside" && view.brief.use !== "drive") return { plan: planFromCreative(view, title, await productNames(view)), creativeId: view.id };
   }
   return null;
 }
 
 /**
- * What to pick up when this browser has no work of its own (a plan asked for in words, a press still unanswered, or pictures being made). Started on a phone, finished on a
- * laptop. A read that fails changes nothing.
+ * What to OFFER when this browser has no work of its own (a plan asked for in words, a press still unanswered, or pictures being made): started on a phone, finished on a
+ * laptop. ★Offered, never taken up by itself: the api does not say who made a picture or from which page, so it may be a teammate's or Advanced's. A read that fails
+ * changes nothing.
  */
 export async function workToResume(userId: string, businessId: string, local: EasySession | null, title: string, now = Date.now()): Promise<EasySession | null> {
   if (local?.asked || local?.lost) return null;

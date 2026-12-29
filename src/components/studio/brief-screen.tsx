@@ -287,7 +287,9 @@ export function BriefScreen({
       setForm({
         ...emptyForm(),
         productIds: b.productIds,
-        titles: Object.fromEntries(startPlan.plan.products.map((p) => [p.id, p.title])),
+        titles: Object.fromEntries(startPlan.plan.products.flatMap((p) => (p.title ? [[p.id, p.title]] : []))),
+        // The photo chosen (or found) there is the photo used here.
+        photos: Object.fromEntries(startPlan.plan.products.flatMap((p) => (p.mediaId ? [[p.id, { mediaId: p.mediaId, ...(p.photoUrl ? { url: p.photoUrl } : {}) }]] : []))),
         line: b.line,
         scene: b.scene ?? "",
         language: b.language,

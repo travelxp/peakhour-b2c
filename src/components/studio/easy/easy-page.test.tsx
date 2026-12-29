@@ -41,6 +41,15 @@ let itemStatus: Record<string, string> = {};
 let drive: { onSelect?: (a: Array<{ id: string; url: string }>) => void } = {};
 let picker: { onChange?: (ids: string[], p: unknown[]) => void; max?: number } = {};
 let noPlanNow = false;
+/** Presses whose work is DONE but whose answer is lost. */
+const loseAnswer = new Set<"previews" | "final" | "commit">();
+/** Holds the answer to a route until the test lets it go. */
+let holdBrief: Promise<void> | null = null;
+let failRead = false;
+let languageUnread = false;
+/** A picture made elsewhere (another device, a teammate, Advanced): not this browser's draft. */
+let elsewhere: Record<string, unknown> | null = null;
+const lost = () => new ApiError("NETWORK", "no answer", 0);
 /** Plans the fake scheduler holds, by Idempotency-Key: the body it was made from and the item's id. */
 const plans = new Map<string, { body: string; id: string }>();
 
@@ -58,7 +67,7 @@ const PLAN = {
   timeZone: "Asia/Kolkata",
 };
 
-const preview = (id: string, state = "ready") => ({ id, index: 0, state, imageUrl: null, thumbUrl: null, headline: "Head", productTitle: "Christmas hamper", liked: false });
+const preview = (id: string, state = "ready") => ({ id, index: 0, state, imageUrl: null, thumbUrl: null, headline: "Head", productId: "p1", productTitle: "Christmas hamper", liked: false });
 const creative = (over: Record<string, unknown> = {}) => ({
   id: "c1",
   kind: "image",
@@ -78,13 +87,21 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   calls.push({ method, path, body, headers });
   const p = path.split("?")[0]!;
   if (p === "/v1/creative/studio/easy/suggestions") {
+    if (languageUnread) throw new ApiError("LANGUAGE_NOT_READ", "I couldn't read your shop's language just now. Nothing was made or charged. Try again.", 503);
     if (failSuggestions) throw new ApiError("INTERNAL", "boom", 500);
     return { suggestions };
   }
   if (p === "/v1/creative") return { items: library[new URLSearchParams(path.split("?")[1]).get("status") ?? ""] ?? [] };
   if (p === "/v1/creative/c1/finals/f1") return { imageUrl: null };
-  if (p === "/v1/creative/placements") return { placements: [{ key: "ig", channel: path.includes("facebook") ? "facebook" : "instagram", label: "Square", format: "feed", kind: "ready", width: 1080, height: 1080 }] };
-  if (p === "/v1/creative/c1/finals/f1/versions/render") return { versions: [{ id: "ver1", finalId: "f1", key: "ig", channel: "instagram", label: "Square", width: 1080, height: 1080, state: "ready" }] };
+  if (p === "/v1/creative/placements") {
+    const channel = path.includes("facebook") ? "facebook" : "instagram";
+    return { placements: [{ key: channel, channel, label: "Square", format: "feed", kind: "ready", width: 1080, height: 1080 }] };
+  }
+  if (p === "/v1/creative/c1/finals/f1/versions/render") {
+    const channel = JSON.stringify(body).includes("facebook") ? "facebook" : "instagram";
+    return { versions: [{ id: `ver-${channel}`, finalId: "f1", key: channel, channel, label: "Square", width: 1080, height: 1080, state: "ready" }] };
+  }
+  if (p.startsWith("/v1/media/product-images")) return { items: path.includes("productId=p2") ? [{ productId: "p2", productTitle: "Gift box" }] : [], imports: [] };
   if (p === "/v1/creative/c1/handoff") return { media: [{ versionId: "ver1", url: "https://x/1.jpg" }], caption: { text: "Our caption" } };
   if (p === "/v1/creative/c1/handoff/confirm") return { versions: [] };
   if (p === "/v1/scheduler/plans") {
@@ -93,6 +110,7 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
     if (held && held.body !== JSON.stringify(body)) throw new ApiError("IDEMPOTENCY_KEY_REUSED", "used", 409);
     const made = held ?? { body: JSON.stringify(body), id: `item-${plans.size + 1}` };
     plans.set(key, made);
+    if (loseAnswer.delete("commit")) throw lost();
     if (commitFails) {
       commitFails = false;
       throw new ApiError("NETWORK", "no answer", 0);
@@ -102,11 +120,16 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   if (p.startsWith("/v1/scheduler/items/")) return { item: { status: itemStatus[p.split("/").pop()!] ?? "queued" } };
   if (p === "/v1/creative/studio/availability") return { capabilities: { previews: "on", wholePicture: "on", final: finalCapability, easyPlan: planCapability }, proTools: false, settings: {} };
   if (p === "/v1/creative/briefs") {
+    if (holdBrief) await holdBrief;
     view = creative();
     return { creativeId: "c1", brief: { productIds: ["p1"] }, warnings: [] };
   }
   if (p === "/v1/creative/c1/brief") return { brief: {}, warnings: [] };
+  if (p === "/v1/creative/c9") return elsewhere;
+  if (p === "/v1/creative/c9/quote") return { totalPeaks: 120, main: { action: "x", peaks: 120, token: "q9", expiresAt: Date.now() + 900_000 }, cutout: null };
+  if (p === "/v1/creative/studio/c9/pick") return { previewId: null };
   if (p === "/v1/creative/c1") {
+    if (failRead) throw new ApiError("INTERNAL", "boom", 500);
     if (!view) throw new ApiError("NOT_FOUND", "gone", 404);
     return view;
   }
@@ -124,12 +147,20 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
       // no answer: whether the api did the work is for the test to say
       throw new ApiError("NETWORK", "no answer", 0);
     }
-    view = creative({ status: "making_previews", jobs: [{ id: "j", kind: "previews", state: "running", done: 0, total: 4 }] });
+    const more = !!view && view.status === "previews_ready";
+    view = more
+      ? creative({ ...view, jobs: [{ id: "j2", kind: "more", state: "running", done: 0, total: 2 }] })
+      : creative({ status: "making_previews", jobs: [{ id: "j", kind: "previews", state: "running", done: 0, total: 4 }] });
+    if (loseAnswer.delete("previews")) throw lost();
     return { creativeId: "c1", jobId: "j", setId: "s", previewIds: [], repeated: false };
   }
   if (p === "/v1/creative/studio/c1/pick") return pickAnswer;
   if (p === "/v1/creative/c1/previews/v2/shortlist") return { liked: true, shortlistCount: 1 };
   if (p === "/v1/creative/finals" && loseFinals) throw new ApiError("NETWORK", "no answer", 0);
+  if (p === "/v1/creative/finals" && loseAnswer.delete("final")) {
+    view = creative({ ...view, previews: [preview("v2", "finalizing")], finals: [{ id: "f1", previewId: "v2", state: "making" }] });
+    throw lost();
+  }
   if (p === "/v1/creative/finals") return { jobId: "f", jobIds: ["f"], finals: [{ id: "f1", creativeId: "c1", previewId: "v2" }] };
   if (p.startsWith("/v1/peaks/quote")) return { action: "creative.make_final", peaks: 150, token: "final-1", expiresAt: Date.now() + 900_000, units: 1, free: false };
   if (p === "/v1/dashboard/credits") return balance;
@@ -223,6 +254,10 @@ beforeEach(() => {
   plans.clear();
   picker = {};
   drive = {};
+  loseAnswer.clear();
+  holdBrief = null;
+  failRead = languageUnread = false;
+  elsewhere = null;
 });
 afterEach(async () => {
   await unmount();
@@ -570,19 +605,302 @@ describe("review round one", () => {
     expect(text()).toContain("Scheduled for");
   });
 
-  it("★no local work: options waiting from another device are picked up", async () => {
-    library = { previews_ready: [{ id: "c1", kind: "image", updatedAt: new Date().toISOString(), publish: { state: "none", inAd: false } }] };
-    view = optionsView({ brief: { productIds: ["p1"], count: 4, format: "feed", language: "en" } });
-    await mount();
-    expect(text()).toContain("Your options are ready.");
-    expect(sent("POST", /briefs$/)).toHaveLength(0);
-  });
-
   it("old work is not picked up", async () => {
     library = { previews_ready: [{ id: "c1", kind: "image", updatedAt: new Date(Date.now() - 9 * 86_400_000).toISOString(), publish: { state: "none", inAd: false } }] };
     view = optionsView();
     await mount();
     expect(text()).toContain("A first look at your Christmas hamper");
     expect(text()).not.toContain("Your options are ready.");
+  });
+});
+
+const typeInto = async (box: HTMLTextAreaElement, words: string) => {
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+  await act(async () => {
+    set.call(box, words);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const sayBox = () => [...host.querySelectorAll("textarea")].at(-1)!;
+const session = (s: Record<string, unknown>) => window.localStorage.setItem("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", ...s }));
+const recent = () => ({ previews_ready: [{ id: "c9", kind: "image", updatedAt: new Date().toISOString(), publish: { state: "none", inAd: false } }] });
+const options = (over: Record<string, unknown> = {}) =>
+  creative({ status: "previews_ready", brief: { productIds: ["p1"], count: 4, format: "feed", language: "en" }, previews: [preview("v1"), preview("v2")], ...over });
+const made = () => creative({ status: "has_final", previews: [preview("v2", "final_ready")], finals: [{ id: "f1", previewId: "v2", state: "ready" }] });
+const inADay = () => new Date(Date.now() + 86_400_000).toISOString();
+const commits = () => sent("POST", /^\/v1\/scheduler\/plans$/);
+const confirms = () => sent("POST", /handoff\/confirm$/).map((c) => c.body);
+const posting = async (over: Record<string, unknown> = {}) => {
+  session({ plan: { ...PLAN, suggestedAt: inADay(), ...over } });
+  view = made();
+  await mount();
+};
+
+describe("review round two", () => {
+  it("★saving the first draft never takes the typed words away", async () => {
+    let release = () => {};
+    holdBrief = new Promise<void>((r) => (release = r));
+    await mount();
+    await typeInto(sayBox(), "my own words");
+    await act(async () => release());
+    await tick(12);
+    expect(sayBox().value).toBe("my own words");
+  });
+
+  it("★a draft that cannot be read back leaves the page, with a retry", async () => {
+    failRead = true;
+    await mount();
+    expect(text()).toContain("A first look at your Christmas hamper");
+    expect(text()).toContain("We couldn't read what you were making.");
+    await typeInto(sayBox(), "kept");
+    failRead = false;
+    await press(/Try again/);
+    expect(sayBox().value).toBe("kept");
+    expect(button(/Make 4 options/)).toBeTruthy();
+  });
+
+  it("★the options have a free way out, and what was left is not offered again", async () => {
+    suggestions = [PLAN, { ...PLAN, ideaId: "i2", title: "Another idea" }];
+    session({});
+    view = options();
+    await mount();
+    await press(/^Back$/);
+    expect(button(/Show the options/)).toBeTruthy();
+    await press(/Show the options/);
+    await press(/Suggest something else/);
+    expect(text()).toContain("Another idea");
+    expect(spends()).toHaveLength(0);
+    await unmount();
+    window.localStorage.removeItem("studio.easy.u1.b1");
+    library = { previews_ready: [{ id: "c1", kind: "image", updatedAt: new Date().toISOString(), publish: { state: "none", inAd: false } }] };
+    view = options();
+    await mount();
+    expect(button(/Continue your/)).toBeUndefined();
+  });
+
+  it("★work found elsewhere is offered as a line, never put over the page", async () => {
+    library = recent();
+    elsewhere = options({ id: "c9" });
+    await mount();
+    expect(text()).toContain("A first look at your Christmas hamper");
+    expect(text()).not.toContain("Your options are ready.");
+    await press(/Continue your Christmas hamper post/);
+    expect(text()).toContain("Your options are ready.");
+  });
+
+  it("★every product of resumed work is kept, with names looked up", async () => {
+    library = recent();
+    elsewhere = options({ id: "c9", brief: { productIds: ["p1", "p2"], photoMediaIds: ["m1"], count: 4, format: "feed", language: "en" }, previews: [{ ...preview("v1"), productId: "p1" }] });
+    await mount();
+    await press(/Continue your Christmas hamper post/);
+    const handed = JSON.parse(window.sessionStorage.getItem("studio.easy.handoff")!) as { plan: { products: unknown[] } };
+    expect(handed.plan.products).toEqual([
+      { id: "p1", title: "Christmas hamper", mediaId: "m1" },
+      { id: "p2", title: "Gift box" },
+    ]);
+  });
+
+  it("★two products without a photo are asked for in turn, and the first photo stays", async () => {
+    suggestions = [{ ...PLAN, products: [{ id: "p1", title: "Christmas hamper" }, { id: "p2", title: "Gift box" }] }];
+    quoteExtra = { missingPhoto: [{ productId: "p1", title: "Christmas hamper" }, { productId: "p2", title: "Gift box" }] };
+    await mount();
+    quoteExtra = { missingPhoto: [{ productId: "p2", title: "Gift box" }] };
+    await act(async () => drive.onSelect!([{ id: "ph1", url: "https://x/1.jpg" }]));
+    await tick(12);
+    expect(sent("PATCH", /brief$/).at(-1)!.body).toMatchObject({ productIds: ["p1", "p2"], photoMediaIds: ["ph1"] });
+    expect(text()).toContain("Gift box has no photo Studio can use yet.");
+    quoteExtra = {};
+    await act(async () => drive.onSelect!([{ id: "ph2", url: "https://x/2.jpg" }]));
+    await tick(12);
+    expect(sent("PATCH", /brief$/).at(-1)!.body).toMatchObject({ productIds: ["p1", "p2"], photoMediaIds: ["ph1", "ph2"] });
+  });
+
+  it("★a photo chosen for the second product is sent even while the first has none", async () => {
+    suggestions = [{ ...PLAN, products: [{ id: "p1", title: "Christmas hamper" }, { id: "p2", title: "Gift box", mediaId: "ph2" }] }];
+    await mount();
+    expect(sent("POST", /briefs$/)[0]!.body).toMatchObject({ productIds: ["p2", "p1"], photoMediaIds: ["ph2"] });
+  });
+
+  it("★all set aside is not a failure: two more at their price, or a new plan", async () => {
+    session({});
+    view = options({ previews: [preview("v1", "skipped"), preview("v2", "skipped")] });
+    await mount();
+    expect(text()).toContain("You set all of these aside");
+    expect(text()).not.toContain("None of the options came through");
+    expect(button(/Start a new plan/)).toBeTruthy();
+    await press(/Make 2 more · up to 120 Peaks/);
+    expect(spends()).toHaveLength(1);
+    expect(spends()[0]).toMatchObject({ body: { count: 2 }, headers: { "x-peaks-quote": "q-more-2" } });
+  });
+
+  it("★the time shown in the picker is the time that is scheduled", async () => {
+    session({ plan: PLAN });
+    view = made();
+    await mount();
+    await press(/Choose a time/);
+    const shown = `${host.querySelector<HTMLInputElement>("#schedule-date")!.value}T${host.querySelector<HTMLInputElement>("#schedule-time")!.value}`;
+    await press(/Approve and schedule/);
+    const at = (commits()[0]!.body as { canonicalScheduledAtUtc: string }).canonicalScheduledAtUtc;
+    const local = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" }).format(new Date(at));
+    expect(local.replace(" ", "T")).toBe(shown);
+  });
+
+  it("★the channel can be changed wherever it is set", async () => {
+    connected = false;
+    await posting();
+    expect(text()).toContain("isn't connected");
+    await press(/Post somewhere else/);
+    expect(text()).toContain("Choose where to post.");
+    expect(text()).not.toContain("can't post to");
+    connected = true;
+    await unmount();
+    await mount();
+    await press(/Post somewhere else/);
+    await press(/^Facebook$/);
+    await press(/Approve and schedule/);
+    expect((commits()[0]!.body as { channels: Array<{ channel: string }> }).channels[0]!.channel).toBe("facebook");
+  });
+
+  it("★a post that is already out says posted", async () => {
+    await posting();
+    itemStatus = { "item-1": "published" };
+    await press(/Approve and schedule/);
+    expect(text()).toContain("Posted to Instagram");
+    expect(text()).not.toContain("Scheduled for");
+    expect(confirms()).toEqual([{ versionIds: ["ver-instagram"], state: "published" }]);
+  });
+
+  it.each([
+    ["failed", "didn't go out"],
+    ["skipped", "was skipped"],
+    ["needs_action", "waiting for you in the calendar"],
+  ])("★a %s post is not called scheduled, and can be tried again", async (status, said) => {
+    await posting();
+    itemStatus = { "item-1": status };
+    await press(/Approve and schedule/);
+    expect(text()).toContain(said);
+    expect(text()).not.toContain("Scheduled for");
+    expect(confirms()).toHaveLength(0);
+    await press(/Approve and schedule/);
+    expect(commits().map((c) => c.headers!["Idempotency-Key"])).toEqual(["studio-easy-f1-0", "studio-easy-f1-1"]);
+    expect(text()).toContain("Scheduled for");
+  });
+
+  it("★an earlier press that was the one scheduled is said so, shown, and recorded for its own size", async () => {
+    await posting();
+    loseAnswer.add("commit");
+    await press(/Approve and schedule/);
+    await press(/Post somewhere else/);
+    await press(/^Facebook$/);
+    await press(/Approve and schedule/);
+    expect(text()).toContain("An earlier press had scheduled this for Instagram");
+    expect(text()).toContain("Our caption");
+    expect(button(/Change it in the calendar/)?.getAttribute("href")).toBe("/dashboard/calendar");
+    expect(plans.size).toBe(1);
+    expect(confirms()).toEqual([{ versionIds: ["ver-instagram"], state: "scheduled" }]);
+  });
+
+  it("★after a lost press that did go through, the next press is not swallowed", async () => {
+    await mount();
+    loseAnswer.add("previews");
+    await press(/Make 4 options/);
+    view = options();
+    await unmount();
+    await mount();
+    await press(/Make 2 more/);
+    expect(spends()).toHaveLength(2);
+  });
+
+  it("★a plan goes back exactly as it came", async () => {
+    suggestions = [{ ...PLAN, timeAsked: true, addedLater: "kept" }];
+    const fetch_ = vi.fn(async (_u: string, init: RequestInit) => {
+      calls.push({ method: "STREAM", path: _u, body: JSON.parse(init.body as string) });
+      return new Response("", { headers: { "content-type": "text/event-stream" } });
+    });
+    vi.stubGlobal("fetch", fetch_);
+    await mount();
+    await press(/^Change something$/);
+    await typeInto(host.querySelector("textarea")!, "shorter");
+    await press(/Update the plan · free/);
+    expect((calls.find((c) => c.method === "STREAM")!.body as { base: unknown }).base).toMatchObject({ timeAsked: true, addedLater: "kept" });
+  });
+
+  it("★a shop language that could not be read is said plainly, with a retry", async () => {
+    languageUnread = true;
+    await mount();
+    expect(text()).toContain("I couldn't read your shop's language just now.");
+    languageUnread = false;
+    await press(/Try again|Retry/);
+    expect(text()).toContain("A first look at your Christmas hamper");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ ok: false, error: { code: "LANGUAGE_NOT_READ", message: "I couldn't read your shop's language just now. Try again." } }), { status: 503, headers: { "content-type": "application/json" } })),
+    );
+    await typeInto(sayBox(), "A post");
+    await press(/Plan it for me · free/);
+    expect(text()).toContain("I couldn't read your shop's language just now.");
+    expect(button(/Try again/)).toBeTruthy();
+  });
+});
+
+describe("the whole page, end to end", () => {
+  it("★suggestion, make, two more, pick, final and schedule, losing every answer once: nothing is bought or posted twice", async () => {
+    suggestions = [{ ...PLAN, suggestedAt: inADay() }];
+    const reopen = async () => {
+      await unmount();
+      await mount();
+    };
+
+    await mount();
+    expect(spends()).toHaveLength(0);
+    // Each priced press twice: lost before the api took it (pressed again), then lost after (never pressed again).
+    loseNextPreviews = "lost";
+    await press(/Make 4 options · up to 240 Peaks/);
+    expect(text()).toContain("didn't");
+    loseAnswer.add("previews");
+    await press(/Try again/);
+    expect(spends()).toHaveLength(2);
+    expect(text()).toContain("Making 4 options");
+    expect(button(/Try again/)).toBeUndefined();
+
+    view = options();
+    await reopen();
+    loseMore = true;
+    await press(/Make 2 more · up to 120 Peaks/);
+    expect(spends()).toHaveLength(3);
+    loseMore = false;
+    loseAnswer.add("previews");
+    await press(/Try again/);
+    expect(spends()).toHaveLength(4);
+    expect(text()).toContain("Making 2 more options");
+    expect(button(/Try again/)).toBeUndefined();
+
+    view = options({ previews: [preview("v1"), preview("v2"), preview("v3"), preview("v4")] });
+    pickAnswer = { previewId: "v2", why: "Like the ones you kept." };
+    await reopen();
+    const finalPresses = () => sent("POST", /^\/v1\/creative\/finals$/);
+    loseFinals = true;
+    await press(/Use this one · 150 Peaks/);
+    expect(finalPresses()).toHaveLength(1);
+    loseFinals = false;
+    loseAnswer.add("final");
+    await press(/Try again/);
+    expect(finalPresses()).toHaveLength(2);
+    expect(text()).toContain("Making the full-quality picture");
+
+    view = made();
+    await reopen();
+    expect(text()).toContain("Ready to post. Is this right?");
+    expect(commits()).toHaveLength(0);
+    loseAnswer.add("commit");
+    await press(/Approve and schedule/);
+    expect(text()).toContain("We couldn't confirm it was scheduled.");
+    await press(/Approve and schedule/);
+    expect(commits().map((c) => c.headers!["Idempotency-Key"])).toEqual(["studio-easy-f1-0", "studio-easy-f1-0"]);
+    expect(plans.size).toBe(1);
+    expect(text()).toContain("Scheduled for");
+    expect(confirms()).toEqual([{ versionIds: ["ver-instagram"], state: "scheduled" }]);
+    expect(spends()).toHaveLength(6);
+    expect(sent("POST", /briefs$/)).toHaveLength(1);
   });
 });

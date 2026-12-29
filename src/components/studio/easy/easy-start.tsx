@@ -92,7 +92,7 @@ export function PlanCard(p: PlanCardProps) {
   return (
     <section className={CARD} aria-labelledby={`${boxId}-title`} data-slot="studio-easy-plan">
       <div className="grid items-start gap-5 md:grid-cols-[300px_minmax(0,1fr)]">
-        <Picture src={plan.products[0]?.photoUrl} alt={plan.products[0]?.title ?? plan.title} className="max-h-96 min-h-44" />
+        <Picture src={plan.products[0]?.photoUrl} alt={plan.products[0]?.title || plan.title} className="max-h-96 min-h-44" />
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">{p.asked ? C.yourPlan : C.suggests}</p>
           <h2 id={`${boxId}-title`} className="font-display text-xl font-semibold leading-tight">

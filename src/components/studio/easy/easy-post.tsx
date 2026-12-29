@@ -14,7 +14,7 @@ import { FLOW_KEYS, useConnectedChannels } from "@/hooks/use-studio-flow";
 import { API_BASE_URL, ApiError } from "@/lib/api";
 import { studioApi, type CreativeView, type FinalRow } from "@/lib/api/creative-studio";
 import type { EasyPlan } from "@/lib/api/studio-easy";
-import type { CommitPlanRequest, CommitPlanResponse } from "@/lib/scheduler/types";
+import type { CommitPlanRequest, CommitPlanResponse, ScheduledItemStatus } from "@/lib/scheduler/types";
 import type { PostAttempt } from "@/lib/studio-easy";
 import { withMetaLoginPurpose } from "@/lib/integrations-meta";
 import { scheduler } from "@/lib/scheduler/client";
@@ -33,6 +33,10 @@ export const connectUrl = (channel: string): string => {
   const provider = PROVIDER[channel] ?? channel;
   return withMetaLoginPurpose(`${API_BASE_URL}/v1/integrations/${provider}/authorize?returnTo=${encodeURIComponent(RETURN_TO)}`, provider === "facebook" ? "content" : undefined);
 };
+
+/** The only states in which a post is still on its way. */
+const LIVE: ScheduledItemStatus[] = ["queued", "awaiting_retry", "ready", "in_flight"];
+type Sent = PostAttempt["bodies"][number];
 
 /** Only the api's own "no" proves nothing was planned: a 5xx, a timeout or a lost answer may have been taken. */
 const refused = (e: unknown): boolean => e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408;
@@ -58,7 +62,8 @@ export function EasyPost({
   /** What is known of an earlier schedule of this picture, kept over a reload. */
   saved?: PostAttempt;
   onSaved: (post: PostAttempt | undefined) => void;
-  onScheduled: (when: string, channel: string) => void;
+  /** `earlier`: an earlier press's words are what is scheduled. `posted`: it is already out. */
+  onScheduled: (when: string, channel: string, how?: { earlier?: string; posted?: true }) => void;
   onKeep: () => void;
 }) {
   const qc = useQueryClient();
@@ -66,7 +71,7 @@ export function EasyPost({
   const keys = connected.data ?? [];
   const unsettled = saved?.finalId === final.id && saved.bodies.length > 0;
   // ★Never a channel the plan did not name. When the plan's cannot be used, or it named none (nothing suggested, or a wish Studio can't post to), the merchant chooses.
-  const [choice, setChoice] = useState<string | null>(unsettled ? saved!.bodies[0]!.channels[0]!.channel : null);
+  const [choice, setChoice] = useState<string | null>(unsettled ? saved!.bodies[0]!.body.channels[0]!.channel : null);
   const planned = plan.channel?.key;
   const channel = choice ?? (planned && channelByKey(planned) ? planned : "");
   const label = channel ? channelLabel(channel) : "";
@@ -111,6 +116,11 @@ export function EasyPost({
   const when = picked ?? suggested;
   const timezone = zone ?? zoneState.zone;
   const whenText = when ? formatInBusinessZone(when, undefined, WHEN, timezone) : "";
+  /** ★The time the picker shows is the time selected: with none suggested it is fixed once, here, and is what gets scheduled. */
+  const openPicker = () => {
+    setPicked((p) => p ?? suggested ?? new Date(Date.now() + 60 * 60 * 1000));
+    setPicking(true);
+  };
 
   const [busy, setBusy] = useState(false);
   const pressing = useRef(false);
@@ -128,7 +138,7 @@ export function EasyPost({
     const version = ready.data?.version;
     if (!version || pressing.current || !timezone) return;
     if (!when || when.getTime() <= Date.now()) {
-      setPicking(true);
+      openPicker();
       setFailure({ text: C.pickTime, calendar: false });
       return;
     }
@@ -147,12 +157,20 @@ export function EasyPost({
       timezone,
     };
     try {
-      const went = await commit(body);
-      // Recording where it went is a courtesy: its failure never undoes the plan.
-      if (went === body) await studioApi.confirmHandoff(view.id, [version.id], "scheduled").catch(() => undefined);
+      const { went, end } = await commit({ body, versionId: version.id });
+      if (end !== "scheduled" && end !== "published") {
+        setFailure({ text: C.didNotGo[end], calendar: true });
+        return;
+      }
+      // Recording where it went is a courtesy: its failure never undoes the plan. It is the size that WENT that is recorded.
+      await studioApi.confirmHandoff(view.id, [went.versionId], end).catch(() => undefined);
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
       void qc.invalidateQueries({ queryKey: ["scheduler:items"] });
-      onScheduled(formatInBusinessZone(went.canonicalScheduledAtUtc, undefined, WHEN, went.timezone), channelLabel(went.channels[0]!.channel));
+      onScheduled(
+        formatInBusinessZone(went.body.canonicalScheduledAtUtc, undefined, WHEN, went.body.timezone),
+        channelLabel(went.body.channels[0]!.channel),
+        end === "published" ? { posted: true } : JSON.stringify(went.body) !== JSON.stringify(body) ? { earlier: String(went.body.channels[0]!.payload.text ?? "") } : undefined,
+      );
     } catch (e) {
       if (refused(e) && !(e instanceof ApiError && e.status === 409)) setFailure({ text: (e as ApiError).message, calendar: false });
       else setFailure({ text: C.scheduleUnsure, calendar: true });
@@ -163,25 +181,25 @@ export function EasyPost({
   };
 
   /**
-   * One post per picture, over reloads and devices. The key holds the picture and the attempt, and the attempt moves only once the earlier post is KNOWN cancelled (a
-   * refusal made nothing, so its key is free). A repeat answers with the first commit even when that post has since been cancelled, so the items are read before
-   * anything is called scheduled. Returns the body that is really scheduled.
+   * One post per picture, over reloads and devices. The key holds the picture and the attempt, and the attempt moves only once the earlier post is KNOWN not to be going
+   * out (a refusal made nothing, so its key is free). A repeat answers with the first commit even when that post has since been cancelled or has failed, so the items are
+   * read before anything is called scheduled. Returns what really went under the key and where it stands.
    */
-  async function commit(body: CommitPlanRequest): Promise<CommitPlanRequest> {
+  async function commit(next: Sent): Promise<{ went: Sent; end: "scheduled" | "published" | "failed" | "skipped" | "needs_action" }> {
     for (let turn = 0; turn < 5; turn++) {
       const { attempt, bodies } = post.current;
       const key = `studio-easy-${final.id}-${attempt}`;
-      const known = bodies.some((b) => JSON.stringify(b) === JSON.stringify(body));
-      keep({ finalId: final.id, attempt, bodies: known ? bodies : [...bodies, body].slice(-5) });
-      let sent = body;
+      const known = bodies.some((b) => JSON.stringify(b.body) === JSON.stringify(next.body));
+      keep({ finalId: final.id, attempt, bodies: known ? bodies : [...bodies, next].slice(-5) });
+      let sent = next;
       let made: CommitPlanResponse | undefined;
       try {
-        made = await scheduler.commitPlan(body, { idempotencyKey: key });
+        made = await scheduler.commitPlan(next.body, { idempotencyKey: key });
       } catch (e) {
         if (e instanceof ApiError && e.code === "IDEMPOTENCY_KEY_REUSED") {
           // This key already made a post, from something sent earlier: that one is asked for again.
           for (const earlier of bodies) {
-            made = await scheduler.commitPlan(earlier, { idempotencyKey: key }).catch(() => undefined);
+            made = await scheduler.commitPlan(earlier.body, { idempotencyKey: key }).catch(() => undefined);
             if (made) {
               sent = earlier;
               break;
@@ -197,8 +215,14 @@ export function EasyPost({
       const items = await Promise.all(made.scheduledItemIds.map((id) => scheduler.getItem(id))).catch(() => {
         throw new Error("unconfirmed");
       });
-      if (items.length === 0 || !items.every((i) => i.item.status === "cancelled")) return sent;
+      const states = items.map((i) => i.item.status);
+      if (states.length === 0) throw new Error("unconfirmed");
+      if (states.some((s) => LIVE.includes(s))) return { went: sent, end: "scheduled" };
+      if (states.includes("published")) return { went: sent, end: "published" };
+      // Nothing of it is going out: the next attempt is a new post.
       keep({ finalId: final.id, attempt: attempt + 1, bodies: [] });
+      const stopped = (["needs_action", "failed", "skipped"] as const).find((s) => states.includes(s));
+      if (stopped) return { went: sent, end: stopped };
     }
     throw new Error("unconfirmed");
   }
@@ -227,7 +251,7 @@ export function EasyPost({
             </p>
           ) : !channel ? (
             <div role="group" aria-label={C.whereToPost} className="space-y-2 text-sm">
-              <p>{planned ? C.cantPost(channelLabel(planned)) : C.whereToPost}</p>
+              <p>{planned && choice === null ? C.cantPost(channelLabel(planned)) : C.whereToPost}</p>
               <div className="flex flex-wrap gap-2">
                 {STUDIO_CHANNELS.map((c) => (
                   <Button key={c.key} type="button" variant="outline" className="h-11" onClick={() => setChoice(c.key)}>
@@ -308,9 +332,9 @@ export function EasyPost({
                 }}
               />
               {!zoneState.ready && <ZoneGateNote zone={zoneState} />}
-              {picking && timezone && (
+              {picking && timezone && when && (
                 <ScheduleTimePicker
-                  value={when ?? new Date(Date.now() + 60 * 60 * 1000)}
+                  value={when!}
                   timezone={timezone}
                   onChange={({ date, timezone: tz }) => {
                     setPicked(date);
@@ -323,7 +347,7 @@ export function EasyPost({
                 <Button type="button" className="h-11" disabled={busy || !zoneState.ready} aria-busy={busy} onClick={() => void approve()}>
                   {busy ? C.scheduling : C.approve}
                 </Button>
-                <Button type="button" variant="outline" className="h-11" aria-expanded={picking} onClick={() => setPicking((v) => !v)}>
+                <Button type="button" variant="outline" className="h-11" aria-expanded={picking} onClick={() => (picking ? setPicking(false) : openPicker())}>
                   {when ? C.changeTime : C.chooseTime}
                 </Button>
                 <Button type="button" variant="ghost" className="h-11" onClick={onKeep}>
@@ -332,6 +356,20 @@ export function EasyPost({
               </div>
               <p className="text-xs text-muted-foreground">{STUDIO_COPY.post.disclosure}</p>
             </>
+          )}
+          {canMake && channel && connected.data && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-11"
+              disabled={busy}
+              onClick={() => {
+                setChoice("");
+                setFailure(null);
+              }}
+            >
+              {C.elsewhere}
+            </Button>
           )}
           {failure && (
             <p role="alert" className="text-sm text-destructive">

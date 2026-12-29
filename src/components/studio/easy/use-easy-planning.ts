@@ -71,7 +71,7 @@ export function usePlanning(onPlan: (p: EasyPlan) => void) {
           if (e instanceof ApiError && e.code === "CREATIVE_NOT_RELEASED") {
             setUnavailable(true);
             cancel();
-          } else set((p) => ({ ...p, error: e instanceof ApiError && e.status < 500 && e.message ? e.message : C.planUnfinished }));
+          } else set((p) => ({ ...p, error: e instanceof ApiError && (e.status < 500 || e.code === "LANGUAGE_NOT_READ") && e.message ? e.message : C.planUnfinished }));
         });
     },
     [onPlan, cancel],

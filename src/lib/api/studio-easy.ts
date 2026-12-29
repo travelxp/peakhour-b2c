@@ -27,6 +27,8 @@ export interface EasyPlan {
   format: PostFormat;
   /** ISO; absent when no good time is known. */
   suggestedAt?: string;
+  /** The merchant named this time. A plan goes back to the api exactly as it came, with any field this page does not know. */
+  timeAsked?: true;
   timeZone: string;
 }
 

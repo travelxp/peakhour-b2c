@@ -54,6 +54,10 @@ export interface PickCardProps {
   /** "Try again" after a refusal: the press that failed, and no other. */
   onRetry: () => void;
   onRequote: () => void;
+  /** Free ways out. */
+  onBack: () => void;
+  /** Absent while there is only one suggestion. */
+  onAnother?: () => void;
 }
 
 /** The options: the big picture, the choice, and the two priced acts. */
@@ -113,16 +117,7 @@ export function PickCard(p: PickCardProps) {
                   {p.use.state !== "ready" ? C.pricing : p.use.free ? C.takeThisFree : <PeaksText>{C.takeThis(shownPeaks(p.use.peaks))}</PeaksText>}
                 </Button>
               )}
-              {p.more.state === "ready" && (
-                <Button type="button" variant="outline" className="h-11" disabled={p.pending} onClick={p.onMore}>
-                  <PeaksText>{C.more(shownPeaksUp(p.more.peaks))}</PeaksText>
-                </Button>
-              )}
-              {p.more.state === "failed" && (
-                <Button type="button" variant="outline" className="h-11" onClick={p.more.retry}>
-                  {C.tryAgain}
-                </Button>
-              )}
+              <MoreButton more={p.more} pending={p.pending} onMore={p.onMore} />
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">{C.askEditorNote}</p>
@@ -130,8 +125,59 @@ export function PickCard(p: PickCardProps) {
           {p.canMake && p.use.state === "noplan" && <p className="text-sm text-muted-foreground">{NO_PLAN_COPY}</p>}
           {p.refusal && <RefusalNote refusal={p.refusal} onRetry={p.onRetry} onRequote={p.onRequote} />}
           {p.canMake && <p className="text-sm text-muted-foreground">{C.takeNote(p.channel)}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="ghost" className="h-11" onClick={p.onBack}>
+              {C.back}
+            </Button>
+            {p.onAnother && (
+              <Button type="button" variant="ghost" className="h-11" onClick={p.onAnother}>
+                {C.another}
+              </Button>
+            )}
+          </div>
         </div>
       </div>
+    </section>
+  );
+}
+
+function MoreButton({ more, pending, onMore }: { more: ActPrice; pending: boolean; onMore: () => void }) {
+  if (more.state === "ready")
+    return (
+      <Button type="button" variant="outline" className="h-11" disabled={pending} onClick={onMore}>
+        <PeaksText>{C.more(shownPeaksUp(more.peaks))}</PeaksText>
+      </Button>
+    );
+  if (more.state === "failed")
+    return (
+      <Button type="button" variant="outline" className="h-11" onClick={more.retry}>
+        {C.tryAgain}
+      </Button>
+    );
+  return null;
+}
+
+/** Every option was set aside: two more at their price, or a new plan. */
+export function AsideCard(p: { more: ActPrice; noPlan: boolean; canMake: boolean; pending: boolean; refusal?: StudioRefusal; onMore: () => void; onRetry: () => void; onRequote: () => void; onNewPlan: () => void }) {
+  return (
+    <section className={CARD} aria-labelledby="studio-easy-aside" data-slot="studio-easy-aside">
+      <h2 id="studio-easy-aside" className="font-display text-xl font-semibold">
+        {C.asideTitle}
+      </h2>
+      <p className="text-sm">{C.asideText}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {p.canMake && p.noPlan && (
+          <Button asChild className="h-11">
+            <Link href={NO_PLAN_HREF}>{NO_PLAN_ACTION}</Link>
+          </Button>
+        )}
+        {p.canMake && !p.noPlan && <MoreButton more={p.more} pending={p.pending} onMore={p.onMore} />}
+        <Button type="button" variant="ghost" className="h-11" onClick={p.onNewPlan}>
+          {C.newPlan}
+        </Button>
+      </div>
+      {!p.canMake && <p className="text-sm text-muted-foreground">{C.askEditorNote}</p>}
+      {p.refusal && <RefusalNote refusal={p.refusal} onRetry={p.onRetry} onRequote={p.onRequote} />}
     </section>
   );
 }
