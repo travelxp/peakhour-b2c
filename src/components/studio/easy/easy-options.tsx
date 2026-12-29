@@ -2,23 +2,24 @@
 
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { PeaksText } from "@/components/peaks/peaks-text";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { NO_PLAN_ACTION, NO_PLAN_COPY, NO_PLAN_HREF } from "@/lib/no-plan";
+import { FirstLight } from "@/components/studio/easy/first-light";
 import { CARD, Picture } from "@/components/studio/easy/easy-start";
 import type { PreviewView } from "@/lib/api/creative-studio";
 import { EASY_COPY as C } from "@/lib/studio-easy-copy";
+import type { LightBox } from "@/lib/studio-first-light";
 import { STUDIO_PATHS, type StudioRefusal } from "@/lib/studio-flow";
 import { shownPeaks, shownPeaksUp } from "@/lib/studio-peaks";
 
-export function WorkingCard({ title, line, note, done, total, onBack }: { title: string; line: string; note: string; done?: number; total?: number; onBack?: () => void }) {
+export function WorkingCard({ title, line, note, boxes, onShown, onBack }: { title: string; line: string; note: string; boxes?: LightBox[]; onShown?: () => void; onBack?: () => void }) {
   return (
     <section className={CARD} aria-labelledby="studio-easy-working" data-slot="studio-easy-working">
       <h2 id="studio-easy-working" className="font-display text-xl font-semibold">
         {title}
       </h2>
-      {total !== undefined && <Progress value={Math.round(((done ?? 0) / Math.max(total, 1)) * 100)} aria-label={title} />}
+      {boxes && <FirstLight boxes={boxes} onShown={onShown} />}
       <p role="status" className="text-sm">
         {line}
       </p>
