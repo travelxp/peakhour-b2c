@@ -29,7 +29,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/lib/api";
 import { easyApi, type EasyPlan } from "@/lib/api/studio-easy";
 import { lightBoxes, readyCount, unknownBoxes } from "@/lib/studio-first-light";
-import { alreadyBought, handOff, markDone, workToResume, EASY_COUNT, EASY_FEWER, easyStage, pickable, readSession, readyFinal, writeSession, type Bought, type EasySession, wasBought } from "@/lib/studio-easy";
+import { alreadyBought, handOff, markDone, workToResume, EASY_COUNT, EASY_FEWER, easyStage, latestByPreview, pickable, readSession, readyFinal, writeSession, type Bought, type EasySession, wasBought } from "@/lib/studio-easy";
 import { EASY_COPY as C } from "@/lib/studio-easy-copy";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
@@ -464,6 +464,7 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
     return (
       <PickCard
         options={landed}
+        story={view.brief.format !== "feed"}
         selectedId={selectedId}
         onSelect={setChosen}
         pickId={pickId}
@@ -473,7 +474,7 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
         use={use_}
         more={more_}
         cameThrough={last && lost > 0 && last.delivered !== null ? C.cameThrough(last.delivered, last.delivered + lost, last.charged?.units ?? null) : undefined}
-        note={finalsSummary(view.finals) ?? undefined}
+        note={finalsSummary([...latestByPreview(view.finals).values()]) ?? undefined}
         pending={busy}
         refusal={refusal}
         onUse={() => press_({ kind: "use", previewId: selectedId })}
@@ -603,7 +604,7 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
         ) : suggestions.isPending ? (
           <LoadingState shape="split" label={C.loading} />
         ) : (
-          <EmptyState title={C.noSuggestion.title} text={C.noSuggestion.text} />
+          <EmptyState title={C.noSuggestion.title} text={canMake && canPlan ? C.noSuggestion.text : C.noSuggestion.noBox} />
         ))}
     </div>
   );

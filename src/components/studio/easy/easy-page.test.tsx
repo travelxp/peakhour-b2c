@@ -399,6 +399,17 @@ describe("the suggestion and its price", () => {
     expect(spends()[0]!.headers).toMatchObject({ "x-peaks-quote": "q-previews-2" });
   });
 
+  it("with no suggestion, it speaks of the box above only when there is one", async () => {
+    suggestions = [];
+    await mount();
+    expect(text()).toContain("Say what you want above");
+    act(() => root.unmount());
+    planCapability = "coming_soon";
+    await mount();
+    expect(text()).toContain("No suggestion today");
+    expect(text()).not.toContain("above");
+  });
+
   it("a failed read offers a retry, never 'no suggestion'", async () => {
     failSuggestions = true;
     await mount();
@@ -421,6 +432,13 @@ describe("the options", () => {
     expect(text()).not.toContain("Our pick");
     expect(text()).toContain("2 of 3 came through. You were charged for 2.");
     expect(spends()).toHaveLength(0);
+  });
+
+  it("one picture tried twice is one picture that failed, not two", async () => {
+    window.localStorage.setItem("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1" }));
+    view = creative({ ...ready(), previews: [preview("v1"), preview("v2", "final_failed")], finals: [{ id: "f2", previewId: "v2", state: "failed" }, { id: "f1", previewId: "v2", state: "failed" }] });
+    await mount();
+    expect(text()).toContain("We couldn't make the full-quality picture.");
   });
 
   it("our pick is chosen with its reason; Use this one hearts it and makes one final at the price shown", async () => {

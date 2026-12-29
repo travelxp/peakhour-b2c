@@ -57,6 +57,8 @@ export interface PickCardProps {
   onRequote: () => void;
   /** Free ways out. */
   onBack: () => void;
+  /** A story or reel: the options keep the picture's own shape, so its words are never cropped away. */
+  story?: boolean;
   /** Absent while there is only one suggestion. */
   onAnother?: () => void;
 }
@@ -94,7 +96,7 @@ export function PickCard(p: PickCardProps) {
                 onClick={() => p.onSelect(o.id)}
                 className="rounded-xl border-2 border-transparent text-start aria-pressed:border-foreground"
               >
-                <Picture src={o.thumbUrl ?? o.imageUrl} alt={alt(o, i)} className="aspect-square" />
+                <Picture src={o.thumbUrl ?? o.imageUrl} alt={alt(o, i)} className={p.story ? "aspect-[9/16]" : "aspect-[4/5]"} />
                 <span className="block px-1.5 py-1 text-xs">{o.id === p.pickId ? C.ourPick : C.option(i + 1)}</span>
               </button>
             ))}

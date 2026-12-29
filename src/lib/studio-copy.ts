@@ -565,7 +565,7 @@ export const STUDIO_COPY = {
     tryAgain: "Try again",
     tweakPreview: "Tweak the preview",
     alt: (headline: string, product: string) => `Final${[headline, product].filter(Boolean).length ? `: ${[headline, product].filter(Boolean).join(", ")}` : ""}`,
-    summary: (k: number, n: number) => `${k} of ${n} are ready. You're charged for the ${k} that came through.`,
+    summary: (k: number, n: number) => (k === 0 ? `We couldn't make the full-quality ${n === 1 ? "picture" : "pictures"}. You weren't charged.` : `${k} of ${n} are ready. You're charged for the ${k} that came through.`),
     loadFailed: "Couldn't load the final",
   },
 
