@@ -11,7 +11,8 @@ import { useAuth } from "@/providers/auth-provider";
  * that was ticked withdraws, so the box never says something the ledger does not.
  *
  * ★THE LABEL IS THE CONSENT TEXT THE API SERVES, under the version the answer is recorded with (the api's one table of
- * consent texts), never a copy kept here. ★ADMIN OR OWNER ONLY, like the api: for anyone else the box is off with the
+ * consent texts), never a copy kept here. Its first line is the box's label; any further line (which data is used, owner
+ * 2026-12-29) is shown under it and read out with the box. ★ADMIN OR OWNER ONLY, like the api: for anyone else the box is off with the
  * reason, as SUM-5's Ask button is for a viewer.
  */
 
@@ -33,6 +34,8 @@ export interface ShareResultsViewProps {
 
 export function ShareResultsView(p: ShareResultsViewProps) {
   const off = p.busy || p.blockedReason !== undefined || p.label === undefined;
+  const [title, ...terms] = (p.label ?? "").split("\n");
+  const describedBy = [terms.length ? "first-run-share-terms" : "", p.blockedReason ? "first-run-share-admin-only" : ""].filter(Boolean).join(" ");
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 py-3">
       {/* A disabled control shows no tooltip of its own, so the reason sits on a wrapper (hover) and is read out by the box. */}
@@ -42,15 +45,20 @@ export function ShareResultsView(p: ShareResultsViewProps) {
           checked={p.checked}
           disabled={off}
           onCheckedChange={(v) => p.onChange(v === true)}
-          aria-describedby={p.blockedReason ? "first-run-share-admin-only" : undefined}
+          aria-describedby={describedBy || undefined}
           className="mt-0.5"
         />
       </span>
       <div className="min-w-0">
         {/* Until the api's words load the box is off and shows none: a placeholder would be words nobody consents to. */}
         <label htmlFor="first-run-share" className="text-sm font-medium">
-          {p.label ?? ""}
+          {title}
         </label>
+        {terms.length ? (
+          <p id="first-run-share-terms" className="text-xs text-muted-foreground">
+            {terms.join(" ")}
+          </p>
+        ) : null}
         <p className="text-xs text-muted-foreground">{SHARE_EXPLAINER}</p>
         {p.blockedReason ? (
           <p id="first-run-share-admin-only" className="text-xs text-muted-foreground">
