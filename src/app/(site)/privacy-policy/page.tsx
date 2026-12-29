@@ -206,8 +206,9 @@ export default function PrivacyPolicyPage() {
               with those of other businesses, so that you can compare yourself with similar
               businesses. The figures come from your store catalogue and policies, your
               published content, your search results and, where you run advertising through
-              the Service, your advertising spend and results, including on platforms such as
-              Meta, Google and LinkedIn. A figure is published only when at least 20
+              the Service, your advertising spend and results on Google, X and TikTok. Results
+              from Meta (Facebook, Instagram and WhatsApp) and LinkedIn are not included, and a
+              combined figure that contains them is left out. A figure is published only when at least 20
               businesses stand behind it and none of them supplies more than a quarter of
               it. These are statistics, not model training. Nothing is shared unless you opt
               in. You can withdraw at any time; we then take no new figures from you, although
