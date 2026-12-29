@@ -164,18 +164,17 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2 id="ai-processing" className="text-lg font-semibold text-foreground scroll-mt-24">4. AI Processing</h2>
             <p className="mt-2">
-              Our Service uses artificial intelligence — including our proprietary AI/ML
-              models and third-party AI providers — to analyze your content, generate ad
+              Our Service uses artificial intelligence from third-party AI providers to analyze your content, generate ad
               creatives, and optimize campaigns. When processing your content through AI:
             </p>
             <ul className="mt-2 list-disc space-y-1 pl-6">
               <li>
-                Content may be processed by our proprietary models and/or third-party AI
+                Content may be processed by third-party AI
                 providers solely for the purpose of delivering the Service to you.
               </li>
               <li>
-                Where third-party AI providers are used, we select providers that do not
-                train their models on customer data submitted through their API.
+                We do not send your content to these providers for them to train their
+                models on it. Each provider handles what we send under its own API terms.
               </li>
               <li>AI-generated outputs (tags, creatives, recommendations) are stored in your account.</li>
               <li>You retain ownership of your original content and AI-generated outputs.</li>
@@ -185,128 +184,37 @@ export default function PrivacyPolicyPage() {
                 member profiles, Company Page content, comments, reactions, engagement and
                 analytics — is processed only to deliver the LinkedIn features you enabled,
                 in your account and for your organization. It is never used to train,
-                fine-tune, evaluate or otherwise improve our proprietary models or any
-                shared platform model, and it is never submitted to a third-party AI
-                provider for training purposes. This applies on every plan tier, including
-                Community and free trial accounts.
+                fine-tune, evaluate or otherwise improve any AI model, and it is never
+                submitted to a third-party AI provider for training purposes.
               </li>
             </ul>
 
-            <h3 id="how-anonymized-data-improves-the-platform-for-everyone" className="mt-6 font-medium text-foreground scroll-mt-24">
-              4.1 How Anonymized Data Improves the Platform for Everyone
+            <h3 id="no-model-training" className="mt-6 font-medium text-foreground scroll-mt-24">
+              4.1 We Do Not Train AI Models
             </h3>
             <p className="mt-2">
-              Peakhour.ai gets smarter over time. As more campaigns run across the platform,
-              our AI learns which ad angles perform best for different industries, which
-              headlines drive higher engagement, and which optimization patterns deliver
-              the best results. This means every user benefits from the collective
-              intelligence of the platform — better ad scoring, smarter creative
-              suggestions, and more accurate performance predictions from day one.
+              We do not train or fine-tune AI models, and we do not use your content, your
+              personal information or data from the platforms you connect to do so. This
+              applies on every plan, including free trials.
             </p>
-            <p className="mt-2">
-              To make this possible, we use aggregated, anonymized, and de-identified
-              data to train and improve our proprietary models. Here is exactly what that
-              means and what protections are in place:
-            </p>
-            <ul className="mt-2 list-disc space-y-1 pl-6">
-              <li>
-                <strong>All PII is permanently removed.</strong> Before any data enters
-                our training pipeline, all personally identifiable information — including
-                names, email addresses, account identifiers, organization names, and any
-                other data that could identify an individual or business — is
-                irreversibly stripped.
-              </li>
-              <li>
-                <strong>Data is aggregated across the platform.</strong> We work with
-                patterns and trends across many accounts, not individual content. For
-                example, we may learn that &quot;question-based headlines outperform
-                statement headlines in B2B SaaS ads&quot; — but we never know which
-                specific account that insight came from.
-              </li>
-              <li>
-                <strong>No reverse-engineering is possible.</strong> The anonymization
-                process is one-way. The resulting dataset cannot be used to recover
-                original content, identify its source, or link it back to any user or
-                organization.
-              </li>
-              <li>
-                <strong>Your content is never shared.</strong> Raw customer content,
-                PII, or organization-identifiable data is never used to train any model.
-                Your individual content is never shown to other customers, used in
-                outputs for other accounts, or made publicly available.
-              </li>
-              <li>
-                <strong>LinkedIn data is excluded entirely.</strong> Data obtained through
-                the LinkedIn APIs is out of scope for everything described in this section.
-                It does not enter the training pipeline in any form — not raw, not
-                aggregated, and not anonymized or de-identified — and it does not contribute
-                to the shared platform model on any plan tier. Nothing in this section, and
-                nothing in the plan-tier terms in Section 4.2, permits LinkedIn member or
-                Company Page data to be used to train or improve our models. See Section
-                12.4.
-              </li>
-            </ul>
 
-            <h3 id="plan-tiers-and-data-processing" className="mt-6 font-medium text-foreground scroll-mt-24">
-              4.2 Plan Tiers and Data Processing
+            <h3 id="benchmarks" className="mt-6 font-medium text-foreground scroll-mt-24">
+              4.2 Optional Benchmarks
             </h3>
             <p className="mt-2">
-              How your data is processed depends on your chosen plan tier. We offer three
-              tiers, each with different data handling and AI model access:
-            </p>
-
-            <p className="mt-4 font-medium text-foreground">Community</p>
-            <p className="mt-1">
-              Community plans are offered at the lowest price point. By choosing a
-              Community plan, you agree that your anonymized, de-identified usage patterns
-              will be included in aggregate training data for the shared platform model.
-              This is what enables Community pricing — your participation directly
-              improves the platform for everyone. Data contribution is a condition of
-              Community pricing and cannot be disabled while on a Community plan. You
-              receive access to the shared platform model, which benefits from the
-              collective intelligence of all Community users.
-            </p>
-
-            <p className="mt-4 font-medium text-foreground">Professional</p>
-            <p className="mt-1">
-              Professional plans are offered at standard pricing and exclude data
-              contribution entirely. Your anonymized usage patterns will not be included
-              in any aggregate training data. You still receive access to the shared
-              platform model (trained on Community tier data), but your own data remains
-              completely private.
-            </p>
-
-            <p className="mt-4 font-medium text-foreground">Enterprise</p>
-            <p className="mt-1">
-              Enterprise plans provide the highest level of data privacy and AI
-              customization. Your data does not contribute to the shared model. In
-              addition, you receive a dedicated private AI model that is trained
-              exclusively on your organization&apos;s own data. This private model learns
-              your specific industry patterns, audience behaviors, brand voice, and
-              campaign performance over time — delivering increasingly personalized and
-              accurate results. Your private model data is fully isolated and never
-              mixed with data from other organizations or the shared platform model.
-            </p>
-
-            <p className="mt-4 font-medium text-foreground">Free Trial</p>
-            <p className="mt-1">
-              Free trial accounts include data contribution as a condition of the trial.
-              By activating a free trial, you agree that your anonymized, de-identified
-              usage patterns will be included in aggregate training data during the trial
-              period. This allows us to offer the trial at no cost while improving the
-              platform for all users. Trial accounts are subject to usage limits as
-              described on our pricing page. At the end of your trial, you may choose any
-              paid plan tier.
-            </p>
-
-            <p className="mt-4">
-              You can upgrade or change your plan at any time from your account settings.
-              Plan changes take effect at your next billing cycle. If you switch from
-              Community or a free trial to Professional or Enterprise, data contribution
-              ceases at the plan change date; previously contributed anonymized data
-              remains part of the aggregate dataset as it cannot be individually
-              identified or extracted. If you downgrade from Enterprise, your private
-              model is decommissioned at the end of your billing cycle.
+              If you choose to share your results, we combine banded, de-identified figures
+              with those of other businesses, so that you can compare yourself with similar
+              businesses. The figures come only from your store, website and published content, and from
+              Google Ads, Google Search Console and Google Analytics where you connect them. Data
+              from Meta (Facebook, Instagram, WhatsApp, Messenger and Threads), LinkedIn, X,
+              TikTok and Google Business Profile is not included, and a combined figure that would
+              contain it is left out. A figure is published only when at least 20
+              businesses stand behind it and none of them supplies more than a quarter of
+              it. These are statistics, not model training. Nothing is shared unless you opt
+              in. You can withdraw at any time; we then take no new figures from you, although
+              figures already combined may remain in the de-identified totals.
+              Comments, messages, member profiles and your shoppers&apos; personal details are
+              not part of these benchmarks.
             </p>
           </section>
 
@@ -325,18 +233,24 @@ export default function PrivacyPolicyPage() {
                 sub-processors are:
                 <ul className="mt-2 list-disc space-y-1 pl-6">
                   <li><strong>Vercel</strong> — application hosting and serverless compute</li>
-                  <li><strong>MongoDB Atlas</strong> — database hosting and search</li>
+                  <li><strong>MongoDB Atlas</strong> — database hosting, search and text embeddings (Voyage AI models)</li>
                   <li><strong>Cloudflare R2</strong> — object storage for uploaded media</li>
                   <li>
                     <strong>Vercel AI Gateway</strong> — routing to AI model providers,
-                    currently <strong>Anthropic</strong> and <strong>Google</strong>
+                    currently <strong>Anthropic</strong>, <strong>Google</strong>,{" "}
+                    <strong>OpenAI</strong>, <strong>Black Forest Labs</strong>,{" "}
+                    <strong>Microsoft</strong> and <strong>Topaz Labs</strong>, for text, images
+                    and voice transcription
                   </li>
                   <li><strong>ZeptoMail (Zoho)</strong> — transactional email delivery</li>
                   <li>
                     <strong>Meta (WhatsApp Business Platform)</strong> — delivering and
                     receiving WhatsApp messages where you enable that channel
                   </li>
-                  <li><strong>Upstash</strong> — managed Redis for caching and rate limiting</li>
+                  <li>
+                    <strong>fal</strong> — image processing for some creative features, such as
+                    removing the background from a product photo
+                  </li>
                   <li>
                     <strong>Tavily</strong> — web search and page extraction used by research
                     and onboarding features
@@ -558,7 +472,10 @@ export default function PrivacyPolicyPage() {
               and Developer Policies. Meta Platform Data is used solely to provide the
               publishing, analytics, advertising and WhatsApp Business features you enable; it
               is never sold, and it is not used for any purpose other than delivering those
-              features to you. You may revoke our access at any time from your Meta account
+              features to you. Some of those features use AI, for example drafting or sending
+              replies to messages, transcribing voice notes, repurposing posts and analysing
+              campaign results. For these, the relevant Meta Platform Data is processed by
+              the AI providers listed in Section 5, acting as our sub-processors. You may revoke our access at any time from your Meta account
               settings, and you may request deletion of data we hold via our{" "}
               <Link href="/data-deletion" className="text-foreground underline">
                 Data Deletion
@@ -759,10 +676,7 @@ export default function PrivacyPolicyPage() {
               as your processor. We use it only to deliver the features you switched on — for
               example, sending a cash-on-delivery confirmation about that order. We do not sell
               it, we do not use it for our own advertising, we do not build independent
-              profiles of your shoppers, and we do not use it to train AI models. In particular,
-              your shoppers&apos; personal details are never part of the aggregate training data
-              described in Section 4 — that contribution is anonymised usage patterns, never
-              customer contact details.
+              profiles of your shoppers, and we do not use it to train AI models.
             </p>
             <p className="mt-2">
               <strong>Why we need the postcode, and what we do with it.</strong> We use the
@@ -855,6 +769,94 @@ export default function PrivacyPolicyPage() {
               You can disconnect any integration at any time from your account settings or
               from the relevant platform&apos;s app/connected-apps settings. On disconnection we
               revoke the stored access tokens and stop accessing that platform&apos;s data.
+            </p>
+
+            <h3 id="wordpress-and-woocommerce" className="mt-4 font-medium text-foreground scroll-mt-24">12.8 WordPress and WooCommerce</h3>
+            <p className="mt-2">
+              If you install our plugin on a WordPress website and press Connect, your site
+              sends us data as described here. A new site sends nothing before that. This
+              describes the current version of the plugin.
+            </p>
+            <p className="mt-2">
+              <strong>What a connected site sends by itself.</strong> Your site address, the
+              administrator&apos;s email address and software version numbers; a map of your
+              published posts and pages (addresses, titles, headings, links, word counts and
+              dates, but not the body text); a summary of how your content is organised and how
+              the site is set up; details that help us suggest which business the site belongs
+              to, such as its name, languages, time zone and the other websites your home page
+              and menus link to; changes of address, so that old links can redirect; notice
+              that a post or page is no longer public; and whether a draft we wrote was
+              published or discarded.
+            </p>
+            <p className="mt-2">
+              <strong>What is sent only when you switch something on or use it.</strong> The
+              text of your published posts and pages, through a switch that is off until you
+              turn it on (drafts, private and password-protected posts are not sent by it); a
+              draft, page or product when you use a tool on it; what you enter on a {SITE.name}{" "}
+              screen in your site; and enquiries from the contact forms you switch on (name,
+              email address, phone number, message and page address). The {SITE.name} site tag
+              and product suggestion counts report what visitors do, such as pages or products
+              viewed and orders completed, under a random identifier and only for visitors who
+              have agreed to analytics. A LinkedIn Insight Tag that you choose to add loads
+              only for visitors who have agreed to advertising.
+            </p>
+            <p className="mt-2">
+              <strong>WooCommerce.</strong> We receive your products, orders and reviews only
+              after you press Enable Commerce. The plugin then creates a WooCommerce API key
+              that can read and change your store. Reviews come with the reviewer&apos;s name,
+              and orders with the customer&apos;s details: name, email address, phone number,
+              postcode, state or region and country, never the street address or city. We write to your site only what you
+              ask for, approve or schedule, such as posts, pages and images, search titles and
+              descriptions, product text, sale prices, review replies and your policy pages.
+              We also set up order updates from your store. We do not change your orders or
+              customer records.
+            </p>
+            <p className="mt-2">
+              <strong>Storefront assistant.</strong> Where you add the assistant, we receive
+              what a visitor types, answer it using AI and keep the conversation, which is
+              deleted 180 days after its last message unless it is under a legal hold. For a
+              signed-in shopper we also receive their account number on your store and a
+              scrambled copy of their email address, which we do not keep, so that we can
+              answer questions about their own recent orders; a coded reference to the account
+              stays with the conversation. A visitor may also leave an email address for your
+              team to reply to. The plugin does not send us the visitor&apos;s name, IP address
+              or browser details with these messages; on a site used alongside a Shopify store
+              it may send a code derived from the IP address, which we cannot turn back into the
+              address, to limit how many messages are sent.
+            </p>
+            <p className="mt-2">
+              <strong>Ad click identifiers and reporting a sale.</strong> Only where a visitor
+              has consented to marketing cookies, the plugin keeps the click identifier from a
+              Meta, Google, TikTok, LinkedIn or X advertisement in a cookie on your site for up
+              to 90 days and adds it to the order that visitor places. Where you have chosen a
+              Meta dataset, a Google conversion action or a TikTok pixel in {SITE.name}, we
+              report the sale to that company using the click identifier (for Meta, also the
+              time of the click), the order&apos;s
+              value, currency and time, an order reference, your store&apos;s address and a
+              scrambled form of the country, as each platform requires. We do not include the
+              shopper&apos;s name, email address or phone number.
+            </p>
+            <p className="mt-2">
+              <strong>Your customers&apos; data, and keeping it.</strong> For your
+              shoppers&apos; personal data you are the controller / Data Fiduciary and we act as
+              your processor; we do not use it to train AI models. The contact details,
+              postcode and click identifiers held on each order are erased after 90 days, while
+              a customer record is kept so that repeat orders are recognised. When you run
+              WordPress&apos;s Erase Personal Data tool for a shopper, we are told and erase
+              their details.
+            </p>
+            <p className="mt-2">
+              <strong>Disconnecting.</strong> Pressing Disconnect removes the copies of your
+              posts and pages that we can match to your site and, if it is your business&apos;s
+              only site, its redirect rules and the brand voice learned from it. The plugin also
+              removes the WooCommerce API key it created. Unlike the general rule at the start
+              of this Section, products, orders, customer records, drafts and other data stay in
+              your {SITE.name} account until you close the account (Section 8) or ask us to
+              delete them.
+            </p>
+            <p className="mt-2">
+              If you sell on Shopify and your website runs on WordPress, you connect both to one{" "}
+              {SITE.name} account; no second account or second plan is needed.
             </p>
           </section>
 
