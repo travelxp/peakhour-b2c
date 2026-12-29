@@ -464,6 +464,7 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
     return (
       <PickCard
         options={landed}
+        story={view.brief.format !== "feed"}
         selectedId={selectedId}
         onSelect={setChosen}
         pickId={pickId}
@@ -603,7 +604,7 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
         ) : suggestions.isPending ? (
           <LoadingState shape="split" label={C.loading} />
         ) : (
-          <EmptyState title={C.noSuggestion.title} text={C.noSuggestion.text} />
+          <EmptyState title={C.noSuggestion.title} text={canMake && canPlan ? C.noSuggestion.text : C.noSuggestion.noBox} />
         ))}
     </div>
   );

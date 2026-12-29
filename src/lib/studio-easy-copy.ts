@@ -43,7 +43,7 @@ export const EASY_COPY = {
   planUnfinished: "We couldn't finish the plan.",
   questionTitle: "We need one answer",
   questionNote: "Answering is free.",
-  noSuggestion: { title: "No suggestion today", text: "Say what you want above, or connect your store so Peakhour can suggest from your products." },
+  noSuggestion: { title: "No suggestion today", text: "Say what you want above, or connect your store so Peakhour can suggest from your products.", noBox: "Connect your store so Peakhour can suggest from your products, or open Advanced to describe a picture yourself." },
   suggestionsFailed: "We couldn't read your suggestions.",
   shortOf: (n: number, need: string, have: string) => `${n} options need up to ${need} Peaks. You have ${have} Peaks.`,
   addPeaks: "Add Peaks",

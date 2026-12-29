@@ -399,6 +399,17 @@ describe("the suggestion and its price", () => {
     expect(spends()[0]!.headers).toMatchObject({ "x-peaks-quote": "q-previews-2" });
   });
 
+  it("with no suggestion, it speaks of the box above only when there is one", async () => {
+    suggestions = [];
+    await mount();
+    expect(text()).toContain("Say what you want above");
+    act(() => root.unmount());
+    planCapability = "coming_soon";
+    await mount();
+    expect(text()).toContain("No suggestion today");
+    expect(text()).not.toContain("above");
+  });
+
   it("a failed read offers a retry, never 'no suggestion'", async () => {
     failSuggestions = true;
     await mount();
