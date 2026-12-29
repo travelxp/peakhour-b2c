@@ -3,6 +3,7 @@
 import { useRef, useCallback } from "react";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
+import type { MetaLoginInfo } from "@/lib/integrations-meta";
 import { getBrandKit, BRAND_KIT_QUERY_KEY } from "@/lib/api/brand-kit";
 import {
   studioApi,
@@ -426,17 +427,34 @@ export function useShortlistCount(enabled = true) {
   });
 }
 
-/** Which Studio channels are connected right now (the integrations list, as every other channel surface reads it). */
-export function useConnectedChannels(enabled = true) {
+type IntegrationsAnswer = {
+  integrations: Array<{ provider: string; connected?: boolean; account?: { extra?: Record<string, unknown> } } & MetaLoginInfo>;
+  metaPublish?: MetaPublishAnswer;
+};
+
+function useIntegrations<T>(select: (r: IntegrationsAnswer) => T, enabled: boolean) {
   const s = useScope();
   return useQuery({
     queryKey: ["content-hub-integrations", s.org, s.business],
-    queryFn: () => api.get<{ integrations: Array<{ provider: string; connected?: boolean; account?: { extra?: Record<string, unknown> } }>; metaPublish?: MetaPublishAnswer }>("/v1/integrations"),
-    select: (r) => studioConnectedChannels(r.integrations, r.metaPublish),
+    queryFn: () => api.get<IntegrationsAnswer>("/v1/integrations"),
+    select,
     enabled: enabled && s.ready,
     retry: false,
     staleTime: 30_000,
   });
+}
+
+/** Which Studio channels are connected right now (the integrations list, as every other channel surface reads it). */
+export function useConnectedChannels(enabled = true) {
+  return useIntegrations((r) => studioConnectedChannels(r.integrations, r.metaPublish), enabled);
+}
+
+/** What the `facebook` row says about the Meta logins, for a connect link. */
+export function useMetaLogin() {
+  return useIntegrations((r): MetaLoginInfo => {
+    const row = r.integrations.find((i) => i.provider === "facebook");
+    return { metaLogin: row?.metaLogin, metaConnections: row?.metaConnections };
+  }, true);
 }
 
 /** The sizes the chosen channels offer, for one final. */

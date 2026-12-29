@@ -10,13 +10,13 @@ import { ScheduleTimePicker } from "@/components/scheduler/schedule-time-picker"
 import { ZoneGateNote } from "@/components/shared/zone-gate-note";
 import { CARD, Picture, WHEN } from "@/components/studio/easy/easy-start";
 import { useBusinessZoneState } from "@/hooks/use-business-zone";
-import { FLOW_KEYS, useConnectedChannels } from "@/hooks/use-studio-flow";
+import { FLOW_KEYS, useConnectedChannels, useMetaLogin } from "@/hooks/use-studio-flow";
 import { API_BASE_URL, ApiError } from "@/lib/api";
 import { studioApi, type CreativeView, type FinalRow } from "@/lib/api/creative-studio";
 import type { EasyPlan } from "@/lib/api/studio-easy";
-import type { CommitPlanRequest, CommitPlanResponse, ScheduledItemStatus } from "@/lib/scheduler/types";
+import type { CommitPlanRequest, CommitPlanResponse, PlanDetailResponse, ScheduledItemDto, ScheduledItemStatus } from "@/lib/scheduler/types";
 import type { PostAttempt } from "@/lib/studio-easy";
-import { withMetaLoginPurpose } from "@/lib/integrations-meta";
+import { metaActionPurpose, withMetaLoginPurpose, type MetaLoginInfo } from "@/lib/integrations-meta";
 import { scheduler } from "@/lib/scheduler/client";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { EASY_COPY as C } from "@/lib/studio-easy-copy";
@@ -29,14 +29,46 @@ const RETURN_TO = "/dashboard/studio";
 /** The api's provider slug for each channel Studio posts to (Facebook and Instagram are one Meta login). */
 const PROVIDER: Record<string, string> = { facebook: "facebook", instagram: "facebook", linkedin: "linkedin_content", threads: "threads" };
 
-export const connectUrl = (channel: string): string => {
+/** The same address the Integrations page builds: a broken shared Meta login is replaced, not left behind a new content-only one. */
+export const connectUrl = (channel: string, meta: MetaLoginInfo): string => {
   const provider = PROVIDER[channel] ?? channel;
-  return withMetaLoginPurpose(`${API_BASE_URL}/v1/integrations/${provider}/authorize?returnTo=${encodeURIComponent(RETURN_TO)}`, provider === "facebook" ? "content" : undefined);
+  return withMetaLoginPurpose(
+    `${API_BASE_URL}/v1/integrations/${provider}/authorize?returnTo=${encodeURIComponent(RETURN_TO)}`,
+    provider === "facebook" ? metaActionPurpose(meta, channel === "facebook" ? "facebook_pages" : channel) : undefined,
+  );
 };
 
 /** The only states in which a post is still on its way. */
 const LIVE: ScheduledItemStatus[] = ["queued", "awaiting_retry", "ready", "in_flight"];
 type Sent = PostAttempt["bodies"][number];
+/** What is really held by the scheduler for this picture. */
+interface Went {
+  channel: string;
+  text: string;
+  at: string;
+  timezone: string;
+  versionId?: string;
+}
+const wentOf = ({ body, versionId }: Sent): Went => ({ channel: body.channels[0]!.channel, text: String(body.channels[0]!.payload.text ?? ""), at: body.canonicalScheduledAtUtc, timezone: body.timezone, versionId });
+
+/**
+ * Every plan of this picture, on whatever device it was scheduled: each commit is tagged `meta.studio.finalId` and the api gives `meta` back. Read to the end or not at all:
+ * a plan missed here could be live, so a list too long to finish throws.
+ */
+async function plansOf(finalId: string): Promise<PlanDetailResponse[]> {
+  const day = 86_400_000;
+  const from = new Date(Date.now() - 400 * day);
+  const to = new Date(Date.now() + 800 * day);
+  const ids: string[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 25; page++) {
+    const r = await scheduler.listPlans({ from, to, limit: 200, ...(cursor ? { cursor } : {}) });
+    ids.push(...r.plans.filter((p) => (p.meta?.studio as { finalId?: string } | undefined)?.finalId === finalId).map((p) => p._id));
+    cursor = r.nextCursor ?? undefined;
+    if (!cursor) return Promise.all(ids.map((id) => scheduler.getPlan(id)));
+  }
+  throw new Error("unconfirmed");
+}
 
 /** Only the api's own "no" proves nothing was planned: a 5xx, a timeout or a lost answer may have been taken. */
 const refused = (e: unknown): boolean => e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408;
@@ -68,6 +100,7 @@ export function EasyPost({
 }) {
   const qc = useQueryClient();
   const connected = useConnectedChannels();
+  const metaLogin = useMetaLogin();
   const keys = connected.data ?? [];
   const unsettled = saved?.finalId === final.id && saved.bodies.length > 0;
   // ★Never a channel the plan did not name. When the plan's cannot be used, or it named none (nothing suggested, or a wish Studio can't post to), the merchant chooses.
@@ -155,6 +188,8 @@ export function EasyPost({
       staggerStrategy: "synchronized",
       canonicalScheduledAtUtc: when.toISOString(),
       timezone,
+      // How this post is found again from a device that never saw it being made.
+      meta: { studio: { creativeId: view.id, finalId: final.id, versionId: version.id } },
     };
     try {
       const { went, end } = await commit({ body, versionId: version.id });
@@ -163,13 +198,15 @@ export function EasyPost({
         return;
       }
       // Recording where it went is a courtesy: its failure never undoes the plan. It is the size that WENT that is recorded.
-      await studioApi.confirmHandoff(view.id, [went.versionId], end).catch(() => undefined);
+      if (went.versionId) await studioApi.confirmHandoff(view.id, [went.versionId], end).catch(() => undefined);
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
       void qc.invalidateQueries({ queryKey: ["scheduler:items"] });
+      const asked = wentOf({ body, versionId: version.id });
+      const same = went.channel === asked.channel && went.text === asked.text && new Date(went.at).getTime() === new Date(asked.at).getTime();
       onScheduled(
-        formatInBusinessZone(went.body.canonicalScheduledAtUtc, undefined, WHEN, went.body.timezone),
-        channelLabel(went.body.channels[0]!.channel),
-        end === "published" ? { posted: true } : JSON.stringify(went.body) !== JSON.stringify(body) ? { earlier: String(went.body.channels[0]!.payload.text ?? "") } : undefined,
+        formatInBusinessZone(went.at, undefined, WHEN, went.timezone),
+        channelLabel(went.channel),
+        end === "published" ? { posted: true } : same ? undefined : { earlier: went.text },
       );
     } catch (e) {
       if (refused(e) && !(e instanceof ApiError && e.status === 409)) setFailure({ text: (e as ApiError).message, calendar: false });
@@ -185,7 +222,7 @@ export function EasyPost({
    * out (a refusal made nothing, so its key is free). A repeat answers with the first commit even when that post has since been cancelled or has failed, so the items are
    * read before anything is called scheduled. Returns what really went under the key and where it stands.
    */
-  async function commit(next: Sent): Promise<{ went: Sent; end: "scheduled" | "published" | "failed" | "skipped" | "needs_action" }> {
+  async function commit(next: Sent): Promise<{ went: Went; end: "scheduled" | "published" | "failed" | "skipped" | "needs_action" }> {
     for (let turn = 0; turn < 5; turn++) {
       const { attempt, bodies } = post.current;
       const key = `studio-easy-${final.id}-${attempt}`;
@@ -205,7 +242,12 @@ export function EasyPost({
               break;
             }
           }
-          if (!made) throw e;
+          if (!made) {
+            // Sent from another device, or longer ago than this browser remembers: the scheduler is asked what it holds for this picture.
+            const found = await settled(next);
+            if (found) return found;
+            continue;
+          }
         } else {
           if (refused(e) && !(e instanceof ApiError && e.status === 409) && !known) keep({ finalId: final.id, attempt, bodies });
           throw e;
@@ -217,14 +259,43 @@ export function EasyPost({
       });
       const states = items.map((i) => i.item.status);
       if (states.length === 0) throw new Error("unconfirmed");
-      if (states.some((s) => LIVE.includes(s))) return { went: sent, end: "scheduled" };
-      if (states.includes("published")) return { went: sent, end: "published" };
+      if (states.some((s) => LIVE.includes(s))) return { went: wentOf(sent), end: "scheduled" };
+      if (states.includes("published")) return { went: wentOf(sent), end: "published" };
       // Nothing of it is going out: the next attempt is a new post.
       keep({ finalId: final.id, attempt: attempt + 1, bodies: [] });
       const stopped = (["needs_action", "failed", "skipped"] as const).find((s) => states.includes(s));
-      if (stopped) return { went: sent, end: stopped };
+      if (stopped) return { went: wentOf(sent), end: stopped };
     }
     throw new Error("unconfirmed");
+  }
+
+  /**
+   * The key is taken by a post this browser cannot repeat. A live or published one is the answer. When every one is dead the next attempt is opened (null). ★Anything that
+   * can't be read, including a key that is taken with no plan found, throws: it ends as unconfirmed, and never as a second post.
+   */
+  async function settled(next: Sent): Promise<Awaited<ReturnType<typeof commit>> | null> {
+    const held = await plansOf(final.id).catch(() => {
+      throw new Error("unconfirmed");
+    });
+    if (held.length === 0 || held.some((h) => h.items.length === 0 && h.plan.status !== "cancelled")) throw new Error("unconfirmed");
+    const rows = held.flatMap(({ plan: p, items }) => items.map((item: ScheduledItemDto) => ({ p, item })));
+    const answer = (r: (typeof rows)[number]): Went => ({
+      channel: r.item.channel,
+      text: r.item.payload.text ?? "",
+      at: r.item.scheduledAtUtc,
+      timezone: r.p.timezone,
+      versionId: (r.p.meta?.studio as { versionId?: string } | undefined)?.versionId,
+    });
+    const live = rows.find((r) => LIVE.includes(r.item.status));
+    if (live) return { went: answer(live), end: "scheduled" };
+    const out = rows.find((r) => r.item.status === "published");
+    if (out) return { went: answer(out), end: "published" };
+    keep({ finalId: final.id, attempt: post.current.attempt + 1, bodies: [] });
+    for (const s of ["needs_action", "failed", "skipped"] as const) {
+      const r = rows.find((x) => x.item.status === s);
+      if (r) return { went: { ...wentOf(next), ...answer(r) }, end: s };
+    }
+    return null;
   }
 
   const url = ready.data?.media[0]?.url ?? picture.data?.imageUrl;
@@ -280,7 +351,7 @@ export function EasyPost({
                 onCancel={() => setConnecting(false)}
                 onConfirm={() => {
                   setConnecting(false);
-                  window.location.href = connectUrl(channel);
+                  window.location.href = connectUrl(channel, metaLogin.data ?? {});
                 }}
               />
             </>
@@ -380,6 +451,11 @@ export function EasyPost({
                 </Link>
               )}
             </p>
+          )}
+          {canMake && failure?.text === C.scheduleUnsure && ready.data?.version && (
+            <Button type="button" variant="outline" className="h-11" disabled={busy} onClick={() => void approve()}>
+              {C.tryAgain}
+            </Button>
           )}
         </div>
       </div>

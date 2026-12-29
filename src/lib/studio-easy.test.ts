@@ -34,8 +34,9 @@ describe("the plan as a brief", () => {
 
 describe("all set aside", () => {
   it("is the merchant's choice, not a failure", () => {
-    expect(easyStage(view({ previews: [p("a", "skipped"), p("b", "skipped")] }))).toBe("aside");
-    expect(easyStage(view({ previews: [p("a", "failed")] }))).toBe("failed");
+    expect(easyStage(view({ previews: [], earlier: [p("a", "skipped")] }))).toBe("aside");
+    expect(easyStage(view({ status: "has_final", previews: [], earlier: [] }))).toBe("aside");
+    expect(easyStage(view({ status: "previews_failed", previews: [p("a", "failed")] }))).toBe("failed");
   });
 });
 

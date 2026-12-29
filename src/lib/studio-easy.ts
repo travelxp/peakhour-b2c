@@ -65,8 +65,9 @@ export function easyStage(view: CreativeView): EasyStage {
   const ready = readyFinal(view);
   if (ready) return view.versions.some((v) => v.finalId === ready.id && (v.state === "scheduled" || v.state === "published")) ? "sent" : "post";
   if (pickable(view).length > 0) return "pick";
-  // "Not for me" on every one (in Advanced, or elsewhere) is the merchant's choice, not a failure.
-  return view.previews.some((p) => p.state === "skipped") ? "aside" : "failed";
+  // Options came through and none is left to take: each was "Not for me" (the api moves those to `earlier`, and drops the old ones from the view). The status says so; it
+  // is not a failure, and the api takes only "more" here.
+  return view.status === "previews_ready" || view.status === "has_final" ? "aside" : "failed";
 }
 
 /** The pictures a merchant can still take to a final: one whose final did not come through is offered again. */
@@ -168,8 +169,9 @@ export const RESUME_DAYS = 3;
  * the brief stays, whether or not its name is known; `names` holds names looked up beyond the previews'.
  */
 export function planFromCreative(view: CreativeView, title: string, names: ReadonlyMap<string, string> = new Map()): EasyPlan {
-  const titles = new Map(view.previews.map((p) => [p.productId, p.productTitle]));
-  const headline = view.previews.find((p) => p.headline)?.headline;
+  const seen = [...view.previews, ...(view.earlier ?? [])];
+  const titles = new Map(seen.map((p) => [p.productId, p.productTitle]));
+  const headline = seen.find((p) => p.headline)?.headline;
   return {
     title: headline || title,
     why: "",
