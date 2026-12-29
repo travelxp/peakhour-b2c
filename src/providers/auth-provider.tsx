@@ -37,7 +37,7 @@ import {
   broadcastScopeChange,
   listenScopeChange,
 } from "@/lib/auth-session";
-import { endLook, installSupportLook, isLooking } from "@/lib/support-look";
+import { installSupportLook, isLooking } from "@/lib/support-look";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_NUMBER_LOCALE, setNumberLocale } from "@/lib/number-format";
 import { numberLocaleForCountry } from "@/lib/locale";
@@ -210,7 +210,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async (to?: string) => {
     // a look has no session to sign out of, and the staff member's own one in other tabs stays
-    if (isLooking()) return endLook();
+    if (isLooking()) return (await import("@/lib/support-look-run")).endLook();
     beginScopeChange(); // plan pages still open neither send nor stash from here on
     try {
       await apiLogout();

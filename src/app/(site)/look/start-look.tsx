@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { API_BASE_URL } from "@/lib/api";
 import { HOME_ROUTE } from "@/lib/nav-home";
-import { cmsAddress, keepLook } from "@/lib/support-look";
+import { cmsAddress, keepLook } from "@/lib/support-look-run";
 
 const USED = "This link was already used, or it is too old. Open it again from the CMS.";
 

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cmsAddress, isLookPage, lookFetch, lookIsOver, lookState, resetSupportLook } from "./support-look";
+import { installSupportLook, isLookPage, lookState, resetSupportLook } from "./support-look";
+import { cmsAddress, lookFetch, lookIsOver } from "./support-look-run";
 
 const API = "https://api.example.test";
 vi.stubEnv("NEXT_PUBLIC_API_URL", API);
@@ -73,5 +74,32 @@ describe("the way back to the CMS", () => {
   it("★is only ever our own address", () => {
     expect(cmsAddress("https://dev-cms.peakhour.ai/x")).toBe("https://dev-cms.peakhour.ai");
     for (const bad of ["http://cms.peakhour.ai", "https://peakhour.ai.evil.test", "https://evilpeakhour.ai", "javascript:alert(1)", "", null]) expect(cmsAddress(bad)).toBe("");
+  });
+});
+
+describe("the tab, from its first moment", () => {
+  it("★nothing leaves as the person's own, also before the rest of the look has loaded", async () => {
+    const kept = window.fetch;
+    const xhr = XMLHttpRequest.prototype.open;
+    window.fetch = real;
+    resetSupportLook();
+    sessionStorage.setItem("ph_support_look", JSON.stringify({ token: "tok2" }));
+    installSupportLook();
+    expect(lookState()).toEqual({ phase: "on", info: null });
+    const first = window.fetch(`${API}/v1/needs-you`, { credentials: "include" });
+    expect(real).not.toHaveBeenCalled();
+    expect(() => new XMLHttpRequest().open("PUT", "https://x.r2.cloudflarestorage.com/a")).toThrow();
+    await first;
+    expect(sent().init.credentials).toBe("omit");
+    expect(sent().headers.get("X-Support-Look")).toBe("tok2");
+    window.fetch = kept;
+    XMLHttpRequest.prototype.open = xhr;
+  });
+  it("does nothing in any other tab", () => {
+    resetSupportLook();
+    const kept = window.fetch;
+    installSupportLook();
+    expect(window.fetch).toBe(kept);
+    expect(lookState()).toEqual({ phase: "off" });
   });
 });

@@ -1,13 +1,8 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supportLookApi } from "@/lib/api/support-look";
-import { lookState, serverLookState, subscribeLook, type LookState } from "@/lib/support-look";
 import { useAuth } from "@/providers/auth-provider";
-
-/** Whether this tab is Peakhour support looking at a merchant's Dashboard. */
-export const useLookState = (): LookState => useSyncExternalStore(subscribeLook, lookState, serverLookState);
 
 /** Only an owner or admin lets support look, or stops it. The api checks it again. */
 export function useMayAnswerLook(): boolean {

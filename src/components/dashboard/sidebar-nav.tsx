@@ -17,7 +17,6 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
-import { ClosedNavItem } from "@/components/support-look/closed-nav-item";
 import { isLookPage, type LookInfo } from "@/lib/support-look";
 import { LockedNavItem } from "@/components/dashboard/locked-nav-item";
 import { activeSubHref } from "@/lib/growth-v2-nav";
@@ -29,6 +28,8 @@ import { useGrowthSetupLeft } from "@/hooks/use-growth-setup";
 import { useRunningJobCount } from "@/hooks/use-jobs";
 import type { NavIntentProps } from "@/hooks/use-nav-intent";
 
+// Only Peakhour support looking at a merchant sees these ("See as merchant").
+const ClosedNavItem = dynamic(() => import("@/components/support-look/closed-nav-item").then((m) => m.ClosedNavItem), { ssr: false });
 // The channel logos pull the whole channel catalogue (brand marks and icons); they load after first paint so the dashboard floor does not carry them.
 const ChannelLogo = dynamic(() => import("@/components/console/channel-logo").then((m) => m.ChannelLogo), {
   ssr: false,

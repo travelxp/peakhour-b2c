@@ -18,8 +18,7 @@ import {
 } from "@/components/ui/sidebar";
 import { PeakhourMark, PeakhourWordmark } from "@/components/shared/peakhour-logo";
 import { TrialExpiryBanner } from "@/components/dashboard/trial-expiry-banner";
-import { LookBar, LookOver, LookPage } from "@/components/support-look/look-shell";
-import { useLookState } from "@/hooks/use-support-look";
+import { useLookState } from "@/hooks/use-look-state";
 import { PauseStrip } from "@/components/dashboard/pause-strip";
 import { CreditCapBanner } from "@/components/dashboard/credits-cap-banner";
 import { CommandMenu } from "@/components/molecules/command-menu";
@@ -47,6 +46,11 @@ import { useNavIntent } from "@/hooks/use-nav-intent";
 // chunk, fetched after hydration, so the dashboard's shared first-load JS does
 // not carry them (AI SDK, upload machinery, Stripe-adjacent dialogs). They
 // render nothing until loaded, so layout does not shift.
+// "See as merchant" (Peakhour support looking): loaded in that tab alone. ★A failed load shows nothing, never the page unrecorded.
+const lookShell = () => import("@/components/support-look/look-shell");
+const LookBar = dynamic(chunkOrNothing(() => lookShell().then((m) => m.LookBar)), { ssr: false });
+const LookOver = dynamic(chunkOrNothing(() => lookShell().then((m) => m.LookOver)), { ssr: false });
+const LookPage = dynamic(chunkOrNothing<{ children: React.ReactNode }>(() => lookShell().then((m) => m.LookPage)), { ssr: false });
 // DC-2: the declaration banner pulls the declaration dialog, the ads-channel helpers and the gate into the layout's import path; it needs a query before it shows anything, so it loads after first paint (FX-1b).
 const AdvertisingDeclarationBanner = dynamic(
   () => import("@/components/dashboard/advertising-declaration-banner").then((m) => m.AdvertisingDeclarationBanner),
@@ -319,7 +323,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
       {/* ── Main Content ──────────────────────────────────── */}
       <SidebarInset className="min-w-0">
-        <LookBar />
+        {looking && <LookBar />}
         <ConsoleHeader crumb={crumb} />
         <PauseStrip />
         {/* The shell is the SINGLE owner of dashboard page padding — routes
@@ -388,7 +392,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             <AdvertisingDeclarationBanner />
           </div>
           <Fragment key={numberLocaleKey}>
-            <LookPage>{children}</LookPage>
+            {looking ? <LookPage>{children}</LookPage> : children}
           </Fragment>
           {/* Room for the fixed bottom bar (h-14 plus the home-indicator inset), so the last card's actions clear it. */}
           <div aria-hidden className="h-[calc(4.5rem+env(safe-area-inset-bottom))] shrink-0 md:hidden" />
