@@ -32,6 +32,9 @@ export const SELECTOR_COPY = {
   unreadable: "Your products couldn't be read.",
   tryAgain: "Try again",
   importing: "Getting photos from your store…",
+  searching: "Searching your products",
+  noneAllowed: "None of these products can be added here.",
+  noneAllowedYet: (n: number) => `None of the first ${fmtNum(n)} products can be added here. Search by name to narrow it.`,
 } as const;
 
 export function formatMinor(minor: number, currency: string | undefined): string {
@@ -60,13 +63,14 @@ export const itemMeta = (item: ProductSearchItem): string => [priceText(item), s
 export const isSmallPhoto = (photo: ProductSearchItem["photo"]): boolean =>
   !!photo?.width && !!photo.height && Math.max(photo.width, photo.height) < SMALL_PHOTO_PX;
 
-export type FilterChip = { key: "words" | "price" | "inStock"; label: string; without: ProductFilters };
+export type FilterChip = { key: "words" | "exclude" | "price" | "inStock"; label: string; without: ProductFilters };
 
 /** The removable "Understood as" chips. `without` is what is left when that chip is pressed. */
 export function filterChips(f: ProductFilters, currency: string | undefined): FilterChip[] {
   const chips: FilterChip[] = [];
-  const { words, priceMin, priceMax, inStock } = f;
+  const { words, exclude, priceMin, priceMax, inStock } = f;
   if (words?.length) chips.push({ key: "words", label: `Name: ${words.join(", ")}`, without: { ...f, words: undefined } });
+  if (exclude?.length) chips.push({ key: "exclude", label: `Not: ${exclude.join(", ")}`, without: { ...f, exclude: undefined } });
   if (priceMin !== undefined || priceMax !== undefined) {
     const label =
       priceMin !== undefined && priceMax !== undefined
@@ -76,16 +80,18 @@ export function filterChips(f: ProductFilters, currency: string | undefined): Fi
           : `Over ${formatMinor(priceMin!, currency)}`;
     chips.push({ key: "price", label, without: { ...f, priceMin: undefined, priceMax: undefined } });
   }
-  if (inStock) chips.push({ key: "inStock", label: "In stock", without: { ...f, inStock: undefined } });
+  if (inStock !== undefined) chips.push({ key: "inStock", label: inStock ? "In stock" : "Out of stock", without: { ...f, inStock: undefined } });
   return chips;
 }
 
-export const hasFilters = (f: ProductFilters): boolean => !!(f.words?.length || f.priceMin !== undefined || f.priceMax !== undefined || f.inStock);
+export const hasFilters = (f: ProductFilters): boolean => !!(f.words?.length || f.exclude?.length || f.priceMin !== undefined || f.priceMax !== undefined || f.inStock !== undefined);
 
 /** The sentence under "No product matches". */
 export function noMatchText(f: ProductFilters, currency: string | undefined): string {
   const chips = filterChips(f, currency);
-  const limits = chips.filter((c) => c.key !== "words").map((c) => (c.key === "inStock" ? "in stock" : c.label.replace(/^(Under|Over)/, (w) => w.toLowerCase())));
+  const limits = chips
+    .filter((c) => c.key !== "words" && c.key !== "exclude")
+    .map((c) => (c.key === "inStock" ? c.label.toLowerCase() : c.label.replace(/^(Under|Over)/, (w) => w.toLowerCase())));
   const named = chips.some((c) => c.key === "words");
   if (!limits.length) return "Nothing has that name. Try other words.";
   return `Nothing is ${limits.join(" and ")}${named ? " with that name" : ""}. Remove a filter above to widen the search.`;

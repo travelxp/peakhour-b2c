@@ -11,10 +11,10 @@ import type { ProductSearchItem, ProductSearchResult } from "@/lib/api/product-s
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const calls = vi.hoisted(() => ({ get: [] as string[], post: [] as Array<{ path: string; body: unknown; headers?: Record<string, string> }>, answer: null as null | ((path: string) => unknown), understood: {} as object, fail: null as Error | null }));
+const calls = vi.hoisted(() => ({ get: [] as string[], post: [] as Array<{ path: string; body: unknown; headers?: Record<string, string> }>, answer: null as null | ((path: string) => unknown), understood: {} as object, fail: null as Error | null, keys: 0, wait: undefined as Promise<void> | undefined }));
 vi.mock("@/lib/api", () => ({
   ApiError: class extends Error { constructor(public code: string, message: string, public status: number) { super(message); } },
-  newActionKey: () => ({ "Idempotency-Key": "click-1" }),
+  newActionKey: () => ({ "Idempotency-Key": `click-${++calls.keys}` }),
   api: {
     get: async (path: string) => {
       calls.get.push(path);
@@ -22,16 +22,21 @@ vi.mock("@/lib/api", () => ({
     },
     post: async (path: string, body: unknown, headers?: Record<string, string>) => {
       calls.post.push({ path, body, headers });
+      await calls.wait;
       if (calls.fail) throw calls.fail;
       return { understood: calls.understood };
     },
   },
 }));
+let stores: Array<{ merchantId: string; primary?: boolean }> = [];
+vi.mock("@/hooks/use-commerce-stores", () => ({ useCommerceStores: () => ({ data: stores, isError: false, refetch: () => {} }) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, org: { _id: "o1" }, business: { _id: "b1" } }) }));
 vi.mock("@/hooks/use-credits", () => ({ CREDITS_KEY: ["credits"] }));
 vi.mock("@/components/shared/media-image", () => ({ MediaImage: () => <span data-img /> }));
 
 const { ProductSelectorBody } = await import("./product-selector");
+const { forgetPresses } = await import("@/hooks/use-product-search");
+const { createAgent } = await import("@ui-sdk/react/agent");
 const { ProductPicker } = await import("@/components/growth-campaign/setting-editors/products-editor");
 
 const item = (id: string, over: Partial<ProductSearchItem> = {}): ProductSearchItem => ({ productId: `p-${id}`, sourceProductId: `s-${id}`, title: `Gift ${id}`, priceMinor: 79900, currency: "INR", stock: { state: "in", quantity: 42 }, ...over });
@@ -85,6 +90,10 @@ beforeEach(() => {
   calls.post = [];
   calls.understood = {};
   calls.fail = null;
+  calls.keys = 0;
+  calls.wait = undefined;
+  forgetPresses();
+  stores = [];
   calls.answer = () => result();
   used = [];
   cancelled = 0;
@@ -115,7 +124,7 @@ describe("the product selector", () => {
     expect(text()).toContain("Name: cardamom, gift");
     expect(text()).toContain("Under ₹1,000");
     await press("Remove filter: Under ₹1,000");
-    expect(calls.get.at(-1)).toBe("/v1/commerce/product-search?read=0&words=cardamom+gift&inStock=1&limit=50");
+    expect(calls.get.at(-1)).toBe("/v1/commerce/product-search?read=0&words=cardamom+gift&inStock=1&currency=INR&limit=50");
     expect(text()).not.toContain("Under ₹1,000");
     await press("Clear all");
     expect(text()).not.toContain("Understood as:");
@@ -132,7 +141,7 @@ describe("the product selector", () => {
     expect(calls.post).toEqual([]);
     await press(/Understand this for me/);
     expect(calls.post).toEqual([{ path: "/v1/commerce/product-search/understand", body: { q: "something for a housewarming" }, headers: { "Idempotency-Key": "click-1", "x-peaks-quote": "signed" } }]);
-    expect(calls.get.at(-1)).toBe("/v1/commerce/product-search?read=0&priceMax=50000&limit=50");
+    expect(calls.get.at(-1)).toBe("/v1/commerce/product-search?read=0&priceMax=50000&currency=INR&limit=50");
     expect(text()).toContain("Under ₹500");
   });
 
@@ -226,14 +235,180 @@ describe("the field offers, campaigns and Ask use", () => {
     root = createRoot(host);
     await act(async () => { root.render(<QueryClientProvider client={new QueryClient()}><Field /></QueryClientProvider>); });
     await wait();
-    expect(calls.get).toEqual([]);
+    // the field reads its first choices for the page agent; the selector itself is not opened yet
+    expect(calls.get).toEqual(["/v1/commerce/product-search?limit=100"]);
     const at = (name: RegExp | string) => [...document.querySelectorAll("button")].find((b) => { const n = b.getAttribute("aria-label") ?? b.textContent ?? ""; return typeof name === "string" ? n === name : name.test(n); })!;
     const click = async (name: RegExp | string) => { await act(async () => { at(name).click(); }); await wait(50); };
-    await click("Products for this campaign");
+    await click("Choose products: Products for this campaign");
     await click(/Gift b/);
     await click("Use 1 product");
     expect(chosen).toEqual([["s-b"]]);
     expect(host.textContent).toContain("Gift b");
     expect(at("Remove product Gift b")).toBeTruthy();
+  });
+});
+
+const shim = () => {
+  HTMLElement.prototype.showPopover ??= function () {};
+  HTMLElement.prototype.hidePopover ??= function () {};
+  Element.prototype.getAnimations ??= () => [];
+};
+const hold = () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  return { gate, release };
+};
+
+describe("review round on b2c#1196", () => {
+  const leftOver = () => (calls.answer = () => result({ leftOver: true, understood: { words: ["odd"] } }));
+
+  it("a retry after a lost answer sends the same key and price; the next new press does not", async () => {
+    leftOver();
+    calls.fail = new TypeError("Failed to fetch");
+    await mount();
+    await type("odd thing");
+    await press(/Understand this for me/);
+    calls.answer = () => result({ leftOver: true, understand: { available: true, peaks: 5, token: "newer" } });
+    calls.fail = null;
+    calls.understood = { priceMax: 500 };
+    await press(/Understand this for me/);
+    expect(calls.post.map((p) => p.headers)).toEqual([
+      { "Idempotency-Key": "click-1", "x-peaks-quote": "signed" },
+      { "Idempotency-Key": "click-1", "x-peaks-quote": "signed" },
+    ]);
+    await type("another thing");
+    await press(/Understand this for me/);
+    expect(calls.post[2]!.headers).toEqual({ "Idempotency-Key": "click-2", "x-peaks-quote": "newer" });
+  });
+
+  it("holds the box, chips and Clear all while the paid read is out", async () => {
+    leftOver();
+    await mount();
+    await type("odd thing");
+    const { gate, release } = hold();
+    calls.wait = gate;
+    await press(/Understand this for me/);
+    expect(host.querySelector("input")!.readOnly).toBe(true);
+    expect(button("Remove filter: Name: odd")!.disabled).toBe(true);
+    expect(button("Clear all")!.disabled).toBe(true);
+    await act(async () => release());
+    await wait();
+    expect(host.querySelector("input")!.readOnly).toBe(false);
+  });
+
+  it("names the store on the read and on the paid read", async () => {
+    leftOver();
+    await mount({ merchantId: "m2" });
+    expect(calls.get[0]).toBe("/v1/commerce/product-search?merchantId=m2&limit=50");
+    await type("odd thing");
+    await press(/Understand this for me/);
+    expect(calls.post[0]!.path).toBe("/v1/commerce/product-search/understand?merchantId=m2");
+  });
+
+  it("after a chip is removed it says searching, never a false no match", async () => {
+    calls.answer = () => result({ items: [], matched: 0, understood: { words: ["x"], inStock: true } });
+    await mount();
+    await type("x in stock");
+    const { gate, release } = hold();
+    calls.answer = async () => (await gate, result());
+    await press("Remove filter: In stock");
+    expect(text()).not.toContain("No product matches");
+    expect(host.querySelector('[aria-label="Searching your products"]')).not.toBeNull();
+    await act(async () => release());
+    await wait();
+    expect(text()).toContain("Gift a");
+  });
+
+  it("chips cannot be pressed while the text differs from the answer shown", async () => {
+    calls.answer = () => result({ understood: { words: ["gift"] } });
+    await mount();
+    await type("gift");
+    const input = host.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "gifts for");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(button("Remove filter: Name: gift")!.disabled).toBe(true);
+    expect(button("Clear all")!.disabled).toBe(true);
+  });
+
+  it("shows Not and Out of stock chips, and sends them back", async () => {
+    calls.answer = () => result({ understood: { words: ["gift"], exclude: ["hamper"], inStock: false } });
+    await mount();
+    await type("gift not hamper out of stock");
+    expect(text()).toContain("Not: hamper");
+    expect(text()).toContain("Out of stock");
+    await press("Remove filter: Name: gift");
+    expect(calls.get.at(-1)).toBe("/v1/commerce/product-search?read=0&exclude=hamper&inStock=0&currency=INR&limit=50");
+  });
+
+  it("an allow list reads on until it finds one", async () => {
+    calls.answer = (p) => (p.includes("after=2") ? result({ items: [item("z")] }) : result({ next: p.includes("after=1") ? "2" : "1" }));
+    await mount({ allow: (id) => id === "s-z" });
+    await wait(100);
+    expect(text()).toContain("Gift z");
+  });
+
+  it("an allow list that hides everything is never a blank list: it stops after ten pages and says so, or says none can be added", async () => {
+    calls.answer = () => result({ next: "more" });
+    await mount({ allow: () => false });
+    await wait(400);
+    expect(calls.get.length).toBe(10);
+    expect(text()).toContain("products can be added here. Search by name to narrow it.");
+    act(() => root.unmount());
+    host.remove();
+    calls.answer = () => result();
+    await mount({ allow: () => false });
+    expect(text()).toContain("None of these products can be added here.");
+  });
+
+  it("looks once more when a store import finishes", async () => {
+    let set!: (v: boolean) => void;
+    function Host() {
+      const [importing, setImporting] = React.useState(true);
+      set = setImporting;
+      return <ProductSelectorBody idOf={(i) => i.productId} selected={[]} onUse={() => {}} onCancel={() => {}} importing={importing} />;
+    }
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><Host /></QueryClientProvider>));
+    await wait();
+    expect(calls.get.length).toBe(1);
+    await act(async () => set(false));
+    await wait();
+    expect(calls.get.length).toBe(2);
+  });
+
+  it("the page agent searches the field and picks a product by name; saved choices are named by ids", async () => {
+    shim();
+    stores = [{ merchantId: "m1", primary: true }, { merchantId: "m2" }];
+    calls.answer = (p) => (p.includes("ids=") ? result({ items: [item("saved", { title: "Saved hamper" })] }) : p.includes("q=brass") ? result({ items: [item("brass", { title: "Brass lamp" })] }) : result());
+    const chosen: string[][] = [];
+    function Field() {
+      const [v, setV] = React.useState<string[]>(["s-saved"]);
+      return <ProductPicker label="Meta products" removeName={(n) => `Remove ${n}`} value={v} onChange={(n) => { chosen.push(n); setV(n); }} max={2} />;
+    }
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><Field /></QueryClientProvider>));
+    await wait(50);
+    expect(calls.get).toContain("/v1/commerce/product-search?ids=s-saved&merchantId=m1&limit=100");
+    expect(host.textContent).toContain("Saved hamper");
+    const agent = createAgent();
+    const step = async (action: string, ...args: unknown[]) => {
+      let out!: Awaited<ReturnType<typeof agent.act>>;
+      await act(async () => { out = await agent.act({ steps: [{ ref: "Meta products", action, args }] }); });
+      await wait(50);
+      return out;
+    };
+    expect((await step("setQuery", "brass")).ok).toBe(true);
+    expect(calls.get).toContain("/v1/commerce/product-search?q=brass&merchantId=m1&limit=100");
+    const set = await step("setValue", ["Saved hamper", "Brass lamp"]);
+    expect(set.ok, JSON.stringify(set)).toBe(true);
+    expect(chosen.at(-1)).toEqual(["s-saved", "s-brass"]);
+    expect((await step("setValue", ["Saved hamper", "Brass lamp", "Gift a"])).ok).toBe(false);
+    expect(chosen).toHaveLength(1);
   });
 });

@@ -5,7 +5,7 @@
  * The view is drawn from what it is told so every state can be rendered and tested on its own; `ProductSelectorBody` joins it to the search and holds the
  * picks until "Use N products". Plain words become filters the merchant can see and remove. Nothing is charged unless "Understand this for me" is pressed.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, ImageOff, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +33,11 @@ export interface ProductSelectorViewProps {
   query: string;
   onQuery: (q: string) => void;
   searching?: boolean;
+  /** A paid read is in flight: the box and chips are held. */
+  locked?: boolean;
+  /** Pages read so far (for the words when an `allow` list hides them all). */
+  pages?: number;
+  fetchingMore?: boolean;
   matched?: number;
   total?: number;
   understood: ProductFilters;
@@ -71,8 +76,12 @@ export function ProductSelectorView(p: ProductSelectorViewProps) {
   const chips = filterChips(p.understood, p.currency);
   const filtered = hasFilters(p.understood) || !!p.query.trim();
   const ready = p.status === "ready";
-  const nothing = ready && !p.searching && rows.length === 0 && !p.hasMore;
-  const counts = !p.allow && ready && p.matched !== undefined && p.total !== undefined ? C.matchLine(p.matched, p.total) : null;
+  // With an allow list, a page it hides entirely is read past (the body does that); what is left to say is why there is still nothing.
+  const hidden = !!p.allow && ready && !p.searching && rows.length === 0 && (p.items.length > 0 || !!p.hasMore);
+  const reading = ready && rows.length === 0 && (!!p.searching || (hidden && !!p.hasMore && !p.moreFailed && (p.pages ?? 0) < ALLOW_PAGES));
+  const nothing = ready && !p.searching && rows.length === 0 && !p.hasMore && !hidden;
+  const held = !!p.searching || !!p.locked;
+  const counts = !p.allow && ready && !p.searching && p.matched !== undefined && p.total !== undefined ? C.matchLine(p.matched, p.total) : null;
   const refusal = p.understandError ? readingRefusal(p.understandError) : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-slot="product-selector">
@@ -80,7 +89,7 @@ export function ProductSelectorView(p: ProductSelectorViewProps) {
         <p className="text-sm font-medium" aria-hidden="true">{C.searchLabel(p.total)}</p>
         <div className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input type="search" value={p.query} maxLength={200} onChange={(e) => p.onQuery(e.target.value)} aria-label={C.searchLabel(p.total)} className="h-11 ps-9" />
+          <Input type="search" value={p.query} maxLength={200} readOnly={p.locked} aria-busy={p.locked || undefined} onChange={(e) => p.onQuery(e.target.value)} aria-label={C.searchLabel(p.total)} className="h-11 ps-9" />
         </div>
         <p className="text-xs text-muted-foreground">{C.help}</p>
       </div>
@@ -88,11 +97,11 @@ export function ProductSelectorView(p: ProductSelectorViewProps) {
         <div role="group" aria-label="What was understood" className="flex flex-wrap items-center gap-1.5 text-sm">
           <span className="text-muted-foreground">{C.understoodAs}</span>
           {chips.map((c) => (
-            <Button key={c.key} type="button" size="sm" variant="secondary" className="rounded-full" aria-label={C.removeFilter(c.label)} onClick={() => p.onRemoveFilter(c.without)}>
+            <Button key={c.key} type="button" size="sm" variant="secondary" className="rounded-full" aria-label={C.removeFilter(c.label)} disabled={held} onClick={() => p.onRemoveFilter(c.without)}>
               {c.label} <span aria-hidden="true">×</span>
             </Button>
           ))}
-          <Button type="button" size="sm" variant="ghost" className="rounded-full" onClick={p.onClearAll}>
+          <Button type="button" size="sm" variant="ghost" className="rounded-full" disabled={held} onClick={p.onClearAll}>
             {C.clearAll}
           </Button>
         </div>
@@ -105,6 +114,15 @@ export function ProductSelectorView(p: ProductSelectorViewProps) {
             <Skeleton key={i} className="h-14 rounded-lg" />
           ))}
         </div>
+      )}
+      {reading && (
+        <div role="status" aria-label={C.searching} className="space-y-2">
+          <Skeleton className="h-14 rounded-lg" />
+          <Skeleton className="h-14 rounded-lg" />
+        </div>
+      )}
+      {hidden && !reading && !p.moreFailed && (
+        <p className="rounded-lg border border-dashed p-4 text-center text-sm">{p.hasMore ? C.noneAllowedYet(p.items.length) : C.noneAllowed}</p>
       )}
       {p.status === "offline" && <QueryError what={p.offlineWhat ?? "your products"} kind="offline" />}
       {p.status === "error" && (
@@ -166,7 +184,7 @@ export function ProductSelectorView(p: ProductSelectorViewProps) {
           <p className="text-muted-foreground">{p.studio ? C.noProductsStudio : C.noProductsOther}</p>
         </div>
       )}
-      {ready && p.hasMore && p.onLoadMore && (
+      {ready && !reading && p.hasMore && p.onLoadMore && (
         <Button type="button" variant="outline" className="h-11 self-center" onClick={p.onLoadMore}>
           {p.moreFailed ? C.tryAgain : C.showMore}
         </Button>
@@ -212,14 +230,27 @@ export interface ProductSelectorBodyProps {
   requireOne?: boolean;
   importing?: boolean;
   importStopped?: string;
+  /** The store whose products are listed (Offers, Campaigns, Ask); Studio names none. */
+  merchantId?: string;
 }
+
+/** The most pages read by itself while an allow list hides every row. */
+export const ALLOW_PAGES = 10;
 
 /** The search joined to the view. Mounted only while the selector is open, so the picks start from `selected` and Cancel drops them. */
 export function ProductSelectorBody(p: ProductSelectorBodyProps) {
-  const search = useProductSearch({ withPhoto: p.withPhoto, watching: p.importing });
+  const search = useProductSearch({ withPhoto: p.withPhoto, watching: p.importing, merchantId: p.merchantId, limit: p.allow ? 100 : undefined });
   const [picks, setPicks] = useState<string[]>(p.selected);
   const [over, setOver] = useState(false);
   const [seen, setSeen] = useState<Record<string, ProductSearchItem>>({});
+
+  const { allow, idOf } = p;
+  const allHidden = !!allow && search.status === "ready" && !search.searching && !search.items.some((i) => allow(idOf(i)));
+  const readOn = allHidden && search.hasMore && !search.fetchingMore && !search.moreFailed && search.pages < ALLOW_PAGES;
+  const { loadMore } = search;
+  useEffect(() => {
+    if (readOn) loadMore();
+  });
 
   const toggle = (item: ProductSearchItem) => {
     const id = p.idOf(item);
@@ -254,6 +285,9 @@ export function ProductSelectorBody(p: ProductSelectorBodyProps) {
           query={search.query}
           onQuery={search.setQuery}
           searching={search.searching}
+          locked={search.locked}
+          pages={search.pages}
+          fetchingMore={search.fetchingMore}
           matched={search.matched}
           total={search.total}
           understood={search.understood}
