@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useCallback } from "react";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { getBrandKit, BRAND_KIT_QUERY_KEY } from "@/lib/api/brand-kit";
@@ -505,4 +505,20 @@ export function useSaveStudioSettings() {
       void qc.invalidateQueries({ queryKey: [STUDIO_KEYS.availability] });
     },
   });
+}
+
+/**
+ * Remember which Make page this person chose (owner approved 2026-12-29). ★The cache is changed at the press, so the page being left never sends them back. A save that
+ * fails says nothing: they are already on the page they asked for, and the next visit shows the earlier choice.
+ */
+export function useRememberMakeView() {
+  const qc = useQueryClient();
+  const { mutate } = useMutation({ mutationFn: (advancedMake: boolean) => studioApi.saveSettings({ advancedMake }) });
+  return useCallback(
+    (advancedMake: boolean) => {
+      qc.setQueriesData<StudioAvailability>({ queryKey: [STUDIO_KEYS.availability] }, (old) => (old ? { ...old, advancedMake } : old));
+      mutate(advancedMake);
+    },
+    [qc, mutate],
+  );
 }

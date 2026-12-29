@@ -16,7 +16,7 @@ import { usePeaksLeft } from "@/components/studio/studio-quote";
 import { BRAND_KIT_QUERY_KEY, getBrandKit } from "@/lib/api/brand-kit";
 import { ApiError } from "@/lib/api";
 import type { PlanIdea, PostFormat, PostIdea } from "@/lib/api/creative";
-import { PREVIEW_COUNTS, studioApi } from "@/lib/api/creative-studio";
+import { PREVIEW_COUNTS } from "@/lib/api/creative-studio";
 import type { BriefBody, BriefPatch, BriefUse, BriefWarning, PressQuote, PreviewCount } from "@/lib/api/creative-studio";
 import {
   useCreateBrief,
@@ -52,6 +52,7 @@ import {
   studioRefusal,
   type StudioRefusal,
 } from "@/lib/studio-flow";
+import { alreadyBought, briefFromPlan, type HandOff } from "@/lib/studio-easy";
 
 const B = STUDIO_COPY.brief;
 
@@ -108,6 +109,7 @@ export function BriefScreen({
   onActionDone,
   onProductsChange,
   startReference = null,
+  startPlan = null,
 }: {
   embeddedIdeaId?: string;
   planIdea?: PlanIdea;
@@ -127,6 +129,8 @@ export function BriefScreen({
   onProductsChange?: (ids: string[]) => void;
   /** A Drive photo the blank plan starts with as its reference (Drive's "Make variations"). Only Make's "Start from scratch" takes it. */
   startReference?: { mediaId: string; name?: string } | null;
+  /** The plan of the simple Make page, for the blank plan opened from its "Advanced". Its draft, while nothing is made from it, is the one this plan saves to. */
+  startPlan?: HandOff | null;
 } = {}) {
   const router = useRouter();
   const pathname = usePathname();
@@ -167,7 +171,7 @@ export function BriefScreen({
   const [filledIn, setFilledIn] = useState<{ line: string; scene: string } | null>(null);
   /** The price a first press was made at, kept until the saved plan has its own: a press that got no answer is tried again at the price that was shown. */
   const [pressedAt, setPressedAt] = useState<{ quote: PressQuote; snapshot: string } | null>(null);
-  const [creativeId, setCreativeId] = useState<string | null>(savedId);
+  const [creativeId, setCreativeId] = useState<string | null>(savedId ?? (free ? (startPlan?.creativeId ?? null) : null));
   const [synced, setSynced] = useState<string | null>(null);
   /** A saved plan was just read into the form: what the api holds is that form, so it is adopted as saved before anything is sent. */
   const [hydrated, setHydrated] = useState(false);
@@ -278,6 +282,20 @@ export function BriefScreen({
       setInitialised(true);
       return;
     }
+    if (free && startPlan) {
+      const b = briefFromPlan(startPlan.plan);
+      setForm({
+        ...emptyForm(),
+        productIds: b.productIds,
+        titles: Object.fromEntries(startPlan.plan.products.map((p) => [p.id, p.title])),
+        line: b.line,
+        scene: b.scene ?? "",
+        language: b.language,
+        format: b.format,
+      });
+      setInitialised(true);
+      return;
+    }
     setForm({
       ...emptyForm(kindParam === "words" ? "words" : "image"),
       productIds: (productsParam ?? "").split(",").filter(Boolean).slice(0, 3),
@@ -350,7 +368,13 @@ export function BriefScreen({
   const body: BriefBody = {
     kind: form.kind,
     ...(planId ? { planId } : {}),
-    ...(planIdea ? { ideaId: planIdea.id, ideaKind: PLAN_IDEA_KIND } : idea ? { ideaId: idea.id, ideaKind: idea.kind } : {}),
+    ...(planIdea
+      ? { ideaId: planIdea.id, ideaKind: PLAN_IDEA_KIND }
+      : idea
+        ? { ideaId: idea.id, ideaKind: idea.kind }
+        : free && startPlan?.plan.ideaId
+          ? { ideaId: startPlan.plan.ideaId, ...(startPlan.plan.ideaKind ? { ideaKind: startPlan.plan.ideaKind } : {}) }
+          : {}),
     productIds: form.productIds,
     line: form.line.trim(),
     // Picture only, and only when there is something: a create leaves an empty one off; a patch sends `""` to clear it (`scenePatch`).
@@ -628,8 +652,7 @@ export function BriefScreen({
       // "more" and charge for it). When that can't be read either, nothing is pressed.
       if (pressLost.current === id) {
         try {
-          const now = (await studioApi.creative(id)).status;
-          if (now !== "brief" && now !== "previews_failed") {
+          if (await alreadyBought(id, { kind: "previews" })) {
             open(id);
             return;
           }
