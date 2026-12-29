@@ -929,3 +929,52 @@ describe("MAKE3 round 2: a saved plan shows its reference", () => {
     expect(last.scratch.reference).toEqual({ mediaId: "m1" });
   });
 });
+
+describe("a suggestion opened from the simple page", () => {
+  const startPlan = { plan: { ideaId: "i9", ideaKind: "festival", title: "T", why: "", products: [], scene: "A table", language: "en", format: "feed", timeZone: "UTC" } };
+  it("★saves no idea until previews are bought", async () => {
+    quoteValue = { main: { token: "t", peaks: 240, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks: 240 };
+    await render({ startPlan });
+    await settle();
+    expect(create.mock.calls[0]![0]).not.toHaveProperty("ideaId");
+    expect(patch).not.toHaveBeenCalled();
+    await act(async () => void last.onMake());
+    expect(pressCalls).toHaveLength(1);
+    expect(patch).toHaveBeenCalledWith({ ideaId: "i9", ideaKind: "festival" });
+  });
+  it("★carries the photo chosen there", async () => {
+    quoteValue = { main: { token: "t", peaks: 240, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks: 240 };
+    await render({ startPlan: { plan: { ...startPlan.plan, products: [{ id: "p1", title: "P", mediaId: "m-chosen", photoUrl: "https://x/c.jpg" }] } } });
+    await settle();
+    expect(create.mock.calls[0]![0]).toMatchObject({ productIds: ["p1"], photoMediaIds: ["m-chosen"] });
+  });
+  const withProduct = { plan: { ...startPlan.plan, products: [{ id: "p1", title: "Saree", mediaId: "m1" }] } };
+  const priced = () => (quoteValue = { main: { token: "t", peaks: 240, expiresAt: Date.now() + 15 * 60_000 }, cutout: null, totalPeaks: 240 });
+  const linked = () => patch.mock.calls.filter((c) => "ideaId" in (c[0] as object));
+
+  it("★links the idea while the plan is still that suggestion", async () => {
+    priced();
+    await render({ startPlan: withProduct });
+    await settle();
+    await act(async () => void last.onMake());
+    expect(linked()).toHaveLength(1);
+  });
+
+  it("★another product, or words instead of a picture, links no idea", async () => {
+    for (const change of [() => pickerProps.onChange(["p9"], [{ id: "p9", title: "Lamp", photo: { mediaId: "m9", url: "https://x/9.jpg" } }]), () => last.onKind("words")]) {
+      priced();
+      pressCalls.length = 0;
+      await render({ startPlan: withProduct });
+      await settle();
+      await act(async () => void change());
+      await settle();
+      await settle();
+      await act(async () => void last.onMake());
+      expect(pressCalls).toHaveLength(1);
+      expect(linked()).toHaveLength(0);
+      await act(async () => root.unmount());
+      host.remove();
+      await render({});
+    }
+  });
+});

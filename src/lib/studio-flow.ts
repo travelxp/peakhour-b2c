@@ -35,6 +35,8 @@ export const WORDING_MAX = { headline: 60, offer: 40, cta: 24 } as const;
 
 export const STUDIO_PATHS = {
   home: "/dashboard/studio",
+  /** The four-step Make page; the home address is the simple one. */
+  advanced: "/dashboard/studio/advanced",
   shortlist: "/dashboard/studio/shortlist",
   creative: (id: string) => `/dashboard/studio/c/${encodeURIComponent(id)}`,
   batch: (id: string) => `/dashboard/studio/batches/${encodeURIComponent(id)}`,

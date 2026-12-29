@@ -315,7 +315,9 @@ export function MakeFinalBar() {
   const onPlan = pathname.startsWith("/dashboard/studio/new") || pathname.startsWith("/dashboard/studio/batches");
   // The Shortlist page carries its own "Make final" with its price, so a second bar would be the "two make-final bars" the redesign removes.
   const onShortlist = pathname.startsWith("/dashboard/studio/shortlist");
-  if (onPlan || onShortlist || flow.eligible.length === 0) return null;
+  // The simple Make page has its own two priced buttons and no third.
+  const onSimple = pathname === "/dashboard/studio";
+  if (onPlan || onShortlist || onSimple || flow.eligible.length === 0) return null;
   const quote = flow.barQuote;
   return (
     <>

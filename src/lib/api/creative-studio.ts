@@ -470,6 +470,8 @@ export interface SettingsPatch {
   remindShortlist?: boolean;
   whatsappUpdates?: boolean;
   proTools?: boolean;
+  /** Per person, like Pro tools: "Advanced" instead of the simple Make page. */
+  advancedMake?: boolean;
 }
 
 /** One tile of a batch (S16), as `GET /v1/creative/batches/:id` gives it: the small picture, the product and the headline come with it. */

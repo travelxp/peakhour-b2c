@@ -93,6 +93,30 @@ describe("the share-results box", () => {
   });
 });
 
+describe("which data is used (owner, 2026-12-29)", () => {
+  const SENTENCES =
+    "We use figures from your store, website and content, and from Google Ads, Google Search Console and Google Analytics if you connect them. We never use your Meta, LinkedIn, X, TikTok or Google Business Profile data for this.";
+
+  it("the served text's further line is shown under the label, word for word, and read out with the box", async () => {
+    h.status = { data: { pin: null, consent: { ...V2, version: "pin-v5", text: `${V2.text}\n${SENTENCES}` } }, isPending: false, isError: false };
+    await render();
+    expect(host.querySelector("label")?.textContent).toBe(V2.text);
+    expect(host.querySelector("#first-run-share-terms")?.textContent).toBe(SENTENCES);
+    expect(box().getAttribute("aria-describedby")).toBe("first-run-share-terms");
+  });
+
+  it("someone who may not answer hears both the terms and the reason", async () => {
+    h.status = { data: { pin: null, consent: { ...V2, text: `${V2.text}\n${SENTENCES}`, canAnswer: false } }, isPending: false, isError: false };
+    await render();
+    expect(box().getAttribute("aria-describedby")).toBe("first-run-share-terms first-run-share-admin-only");
+  });
+
+  it("an api serving one line shows no extra words, so the record matches what was shown", async () => {
+    await render();
+    expect(host.querySelector("#first-run-share-terms")).toBeNull();
+  });
+});
+
 describe("admin or owner only", () => {
   for (const role of ["editor", "viewer", undefined]) {
     it(`${role ?? "no role"}: the box is off with the reason, and a click sends nothing`, async () => {

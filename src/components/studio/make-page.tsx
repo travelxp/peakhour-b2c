@@ -25,6 +25,7 @@ import { useStudioStop } from "@/components/studio/use-studio-stop";
 import { jobLine, studioJobs, workHref } from "@/lib/studio-strip";
 
 import { formatInBusinessZone } from "@/lib/zoned-format";
+import type { HandOff } from "@/lib/studio-easy";
 // The brief (and its product picker) loads after the page paints.
 // The previews of the picked idea (step 3) load only once an idea with previews is picked.
 const HeartStepPreviews = dynamic(() => import("@/components/studio/make-heart-step").then((m) => m.HeartStepPreviews), { ssr: false });
@@ -456,7 +457,7 @@ export function HowItWorks({ running }: { running: number }) {
 const CARD_SECTION = "space-y-3 rounded-lg border bg-card p-4";
 
 /** Studio › Make: four steps on one page. Step 1 chooses what to make, step 2 is the brief, steps 3 and 4 say where hearts and the final happen. */
-export function MakePage() {
+export function MakePage({ startPlan = null }: { /** Opened from the simple page: its plan fills the blank brief. */ startPlan?: HandOff | null } = {}) {
   const params = useSearchParams();
   const urlStart = params.get("start");
   // Drive's "Make variations" opens "Start from scratch" with that file as the reference (`?reference=<file id>&referenceName=`).
@@ -480,7 +481,7 @@ export function MakePage() {
   // The merchant's own pick wins; until then Make opens where the address or this browser's last pick says, and on nothing for a first visit.
   const stored = useSyncExternalStore(subscribeNever, readStoredStart, () => null);
   const [userStart, setUserStart] = useState<MakeStart | null>(null);
-  const start = userStart ?? initialStart(urlStart, stored);
+  const start = userStart ?? (startPlan ? (startPlan.plan.products.length > 0 ? "product" : "scratch") : initialStart(urlStart, stored));
   const [products, setProducts] = useState<string[]>([]);
   const [ideaId, setIdeaId] = useState<string | null>(null);
   // What a real press asked of the one brief that holds "A product" and "Start from scratch": open its picker, or focus its description box. Only a press
@@ -513,7 +514,7 @@ export function MakePage() {
   // The free brief (product and scratch) stays mounted, hidden, while an idea is shown, so going back keeps the typed plan and its saved copy.
   const free = start !== null && (
     <div hidden={start === "idea"} data-slot="studio-free-brief">
-      <BriefScreen key="free" free scratchFields={start === "scratch"} scratchGone={start === "product"} pendingAction={pending} onActionDone={() => setPending(null)} onProductsChange={setProducts} startReference={startReference} />
+      <BriefScreen key="free" free scratchFields={start === "scratch"} scratchGone={start === "product"} pendingAction={pending} onActionDone={() => setPending(null)} onProductsChange={setProducts} startReference={startReference} startPlan={startPlan} />
     </div>
   );
   let describe: React.ReactNode;

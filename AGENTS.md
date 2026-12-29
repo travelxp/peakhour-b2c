@@ -19,8 +19,8 @@ npm run budget:update      # only when a size increase is a decision you state i
 
 CI:
 
-- **`test.yml`** runs tsc, lint and the suite. A red PR run is usually the bundle budget (a route grew past its limit) or a repo-wide guard test (colours, type floor, locale) that scans the whole tree, so `vitest --changed` never selects it: `npm run precheck` runs the guards by name, and `--budget` the build and the budget.
-- **`build-checks.yml`** runs the build, the bundle budget, and an accessibility smoke (`scripts/a11y-smoke.mjs`) against the started app.
+- **`test.yml`** runs tsc, lint and the suite; on a draft it runs only tsc and lint. A red PR run is usually the bundle budget (a route grew past its limit) or a repo-wide guard test (colours, type floor, locale) that scans the whole tree, so `vitest --changed` never selects it: `npm run precheck` runs the guards by name, and `--budget` the build and the budget.
+- **`build-checks.yml`** runs the build, the bundle budget, and an accessibility smoke (`scripts/a11y-smoke.mjs`) against the started app. It is skipped on a draft: `gh pr ready` runs it.
 - **`blocks-drift.yml`** runs weekly.
 
 ## Rules specific to this repo
