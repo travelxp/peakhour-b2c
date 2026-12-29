@@ -710,7 +710,8 @@ export function BriefScreen({
     setReleasedOff(false);
     // ★The photo shown in the picker is the one the brief uses (a linked Library photo is not in the store's photo list). A product already on the plan keeps the photo it has.
     const shown = Object.fromEntries(list.flatMap((p) => (p.photo ? [[p.id, { mediaId: p.photo.mediaId, url: p.photo.url }]] : [])));
-    setForm((f) => ({ ...f, productIds: ids, photos: { ...f.photos, ...shown, ...Object.fromEntries(f.productIds.flatMap((id) => (f.photos[id] ? [[id, f.photos[id]]] : []))) }, titles: { ...f.titles, ...Object.fromEntries(list.map((p) => [p.id, p.title])) } }));
+    const keeps = (f: Form, id: string) => f.productIds.includes(id) && !!(f.photos[id] ?? libraryPhoto.get(id)?.photo);
+    setForm((f) => ({ ...f, productIds: ids, photos: { ...f.photos, ...Object.fromEntries(Object.entries(shown).filter(([id]) => !keeps(f, id))) }, titles: { ...f.titles, ...Object.fromEntries(list.map((p) => [p.id, p.title])) } }));
   };
 
   const notFound = saved.error instanceof ApiError && saved.error.status === 404;

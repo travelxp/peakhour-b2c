@@ -84,7 +84,7 @@ export const productSearchApi = {
   search: (params: ProductSearchParams) => api.get<ProductSearchResult>(productSearchPath(params)),
   /** CHARGED. `headers` are the press's own (`understandHeaders`): a retry of the same press sends them again, so it is never charged twice. */
   understand: (q: string, headers: Record<string, string>, merchantId?: string) =>
-    api.post<{ understood: ProductFilters }>(`${PATH}/understand${merchantId ? `?merchantId=${encodeURIComponent(merchantId)}` : ""}`, { q: q.slice(0, 200) }, headers),
+    api.post<{ understood: ProductFilters; currency?: string }>(`${PATH}/understand${merchantId ? `?merchantId=${encodeURIComponent(merchantId)}` : ""}`, { q: q.slice(0, 200) }, headers),
 };
 
 /** One press: its Idempotency-Key and the signed price the merchant saw when there is one. */

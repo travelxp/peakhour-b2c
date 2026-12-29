@@ -14,7 +14,7 @@ import { QueryError } from "@/components/dashboard/query-error";
 import { MediaImage } from "@/components/shared/media-image";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { PeaksGlyph } from "@/components/peaks/peaks-glyph";
-import { useProductSearch, type ProductSearchStatus } from "@/hooks/use-product-search";
+import { mayHaveRun, useProductSearch, type ProductSearchStatus } from "@/hooks/use-product-search";
 import type { ProductFilters, ProductSearchItem } from "@/lib/api/product-search";
 import { ApiError } from "@/lib/api";
 import { studioRefusal, type StudioRefusal } from "@/lib/studio-flow";
@@ -63,11 +63,16 @@ export interface ProductSelectorViewProps {
   importing?: boolean;
   importStopped?: string;
   offlineWhat?: string;
+  /** The store whose products these are, when the business has more than one. */
+  storeName?: string;
 }
 
-/** The api writes these two for the merchant; the rest have Studio's own words and next step (Add Peaks, Choose a plan, Try again). */
+/** The api writes these for the merchant; the rest have Studio's own words and next step (Add Peaks, Choose a plan, Try again). */
 function readingRefusal(error: unknown): StudioRefusal {
-  if (error instanceof ApiError && (error.code === "NOT_RELEASED" || error.code === "NOT_AUTHORISED")) return { code: error.code, tone: "error", text: error.message };
+  const code = error instanceof ApiError ? error.code : "NETWORK";
+  if (error instanceof ApiError && (code === "NOT_RELEASED" || code === "NOT_AUTHORISED" || code === "ALREADY_DONE")) return { code, tone: "error", text: error.message };
+  // ★The press may have been read and charged (no answer, a server fault, still running): never "you weren't charged". Pressing again sends the same key.
+  if (mayHaveRun(error)) return { code, tone: "error", text: C.lost, action: "retry" };
   return studioRefusal(error);
 }
 
@@ -86,6 +91,7 @@ export function ProductSelectorView(p: ProductSelectorViewProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-slot="product-selector">
       <div className="space-y-1">
+        {p.storeName && <p className="text-sm text-muted-foreground">{C.fromStore(p.storeName)}</p>}
         <p className="text-sm font-medium" aria-hidden="true">{C.searchLabel(p.total)}</p>
         <div className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -202,7 +208,8 @@ export function ProductSelectorView(p: ProductSelectorViewProps) {
           )}
         </Button>
       )}
-      {refusal && <RefusalNote refusal={refusal} onRetry={p.onUnderstand} />}
+      {/* Try again is a charged press: only beside the priced button. */}
+      {refusal && <RefusalNote refusal={refusal} onRetry={p.understandOffer ? p.onUnderstand : undefined} />}
       {p.readNothing && <p role="status" className="text-sm text-muted-foreground">{C.nothingRead}</p>}
       <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
         {[counts, `${C.chosenOf(p.selected.length, p.max)}${p.chosenSuffix ? ` ${p.chosenSuffix}` : ""}`].filter(Boolean).join(" · ")}
@@ -232,6 +239,7 @@ export interface ProductSelectorBodyProps {
   importStopped?: string;
   /** The store whose products are listed (Offers, Campaigns, Ask); Studio names none. */
   merchantId?: string;
+  storeName?: string;
 }
 
 /** The most pages read by itself while an allow list hides every row. */
@@ -306,6 +314,7 @@ export function ProductSelectorBody(p: ProductSelectorBodyProps) {
           chosenSuffix={p.chosenSuffix}
           overLine={over && p.max !== undefined ? (p.overText ?? ((n) => `You can pick up to ${n}.`))(p.max) : undefined}
           studio={p.studio}
+          storeName={p.storeName}
           importing={p.importing}
           importStopped={p.importStopped}
         />

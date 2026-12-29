@@ -11,7 +11,7 @@ import type { ProductSearchItem, ProductSearchResult } from "@/lib/api/product-s
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const calls = vi.hoisted(() => ({ get: [] as string[], post: [] as Array<{ path: string; body: unknown; headers?: Record<string, string> }>, answer: null as null | ((path: string) => unknown), understood: {} as object, fail: null as Error | null, keys: 0, wait: undefined as Promise<void> | undefined }));
+const calls = vi.hoisted(() => ({ get: [] as string[], post: [] as Array<{ path: string; body: unknown; headers?: Record<string, string> }>, answer: null as null | ((path: string) => unknown), understood: {} as object, fail: null as Error | null, keys: 0, postCurrency: "", wait: undefined as Promise<void> | undefined }));
 vi.mock("@/lib/api", () => ({
   ApiError: class extends Error { constructor(public code: string, message: string, public status: number) { super(message); } },
   newActionKey: () => ({ "Idempotency-Key": `click-${++calls.keys}` }),
@@ -24,7 +24,7 @@ vi.mock("@/lib/api", () => ({
       calls.post.push({ path, body, headers });
       await calls.wait;
       if (calls.fail) throw calls.fail;
-      return { understood: calls.understood };
+      return { understood: calls.understood, ...(calls.postCurrency ? { currency: calls.postCurrency } : {}) };
     },
   },
 }));
@@ -35,7 +35,7 @@ vi.mock("@/hooks/use-credits", () => ({ CREDITS_KEY: ["credits"] }));
 vi.mock("@/components/shared/media-image", () => ({ MediaImage: () => <span data-img /> }));
 
 const { ProductSelectorBody } = await import("./product-selector");
-const { forgetPresses } = await import("@/hooks/use-product-search");
+const { forgetChosen, forgetPresses } = await import("@/hooks/use-product-search");
 const { createAgent } = await import("@ui-sdk/react/agent");
 const { ProductPicker } = await import("@/components/growth-campaign/setting-editors/products-editor");
 
@@ -91,8 +91,10 @@ beforeEach(() => {
   calls.understood = {};
   calls.fail = null;
   calls.keys = 0;
+  calls.postCurrency = "";
   calls.wait = undefined;
   forgetPresses();
+  forgetChosen();
   stores = [];
   calls.answer = () => result();
   used = [];
@@ -396,7 +398,7 @@ describe("review round on b2c#1196", () => {
     root = createRoot(host);
     await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><Field /></QueryClientProvider>));
     await wait(50);
-    expect(calls.get).toContain("/v1/commerce/product-search?ids=s-saved&merchantId=m1&limit=100");
+    expect(calls.get).toContain("/v1/commerce/product-search?ids=s-saved&limit=100");
     expect(host.textContent).toContain("Saved hamper");
     const agent = createAgent();
     const step = async (action: string, ...args: unknown[]) => {
@@ -412,5 +414,121 @@ describe("review round on b2c#1196", () => {
     expect(chosen.at(-1)).toEqual(["s-saved", "s-brass"]);
     expect((await step("setValue", ["Saved hamper", "Brass lamp", "Gift a"])).ok).toBe(false);
     expect(chosen).toHaveLength(1);
+  });
+});
+
+describe("second review round on b2c#1196", () => {
+  const leftOver = (offer = true) => (calls.answer = () => result({ leftOver: true, understood: { words: ["odd"] }, understand: offer ? { available: true, peaks: 5, token: "signed" } : { available: false } }));
+  const fieldAt = async (initial: string[]) => {
+    let set!: (v: string[]) => void;
+    const holder = { set: (v: string[]) => set(v) };
+    function Field() {
+      const [v, setV] = React.useState<string[]>(initial);
+      // eslint-disable-next-line react-hooks/globals
+      set = setV;
+      return <ProductPicker label="Meta products" removeName={(n) => `Remove ${n}`} value={v} onChange={setV} />;
+    }
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const client = new QueryClient();
+    await act(async () => root.render(<QueryClientProvider client={client}><Field /></QueryClientProvider>));
+    await wait(50);
+    return holder;
+  };
+  const two = [{ merchantId: "m1", primary: true, name: "Main shop" }, { merchantId: "m2", name: "Second shop" }];
+
+  it.each([
+    ["no answer", () => new TypeError("Failed to fetch")],
+    ["an unknown server error", async () => new (await import("@/lib/api")).ApiError("INTERNAL", "boom", 500)],
+  ])("after %s the paid read never says it was not charged", async (_n, make) => {
+    leftOver();
+    calls.fail = (await make()) as Error;
+    await mount();
+    await type("odd thing");
+    await press(/Understand this for me/);
+    expect(text()).toContain("we can't tell if that went through");
+    expect(text()).not.toMatch(/weren.t charged/i);
+    expect(button("Try again")).toBeTruthy();
+  });
+
+  it("removing a chip drops the failed read and its Try again", async () => {
+    leftOver();
+    calls.fail = new TypeError("Failed to fetch");
+    await mount();
+    await type("odd thing");
+    await press(/Understand this for me/);
+    await press("Remove filter: Name: odd");
+    expect(text()).not.toContain("we can't tell");
+    expect(button("Try again")).toBeUndefined();
+  });
+
+  it("Try again is not offered without the priced button", async () => {
+    leftOver();
+    calls.fail = new TypeError("Failed to fetch");
+    await mount();
+    await type("odd thing");
+    leftOver(false);
+    await press(/Understand this for me/);
+    expect(text()).toContain("we can't tell");
+    expect(button("Try again")).toBeUndefined();
+  });
+
+  it("sends back the currency the paid read answered in", async () => {
+    leftOver();
+    calls.understood = { priceMax: 500 };
+    calls.postCurrency = "USD";
+    await mount();
+    await type("odd thing");
+    await press(/Understand this for me/);
+    expect(calls.get.at(-1)).toContain("priceMax=500&currency=USD");
+  });
+
+  it("keeps names already read when the selection changes, and asks only for the new one", async () => {
+    shim();
+    calls.answer = (p) => (p.includes("ids=s-one") ? result({ items: [item("one")] }) : p.includes("ids=s-two") ? new Promise(() => {}) : result({ items: [] }));
+    const field = await fieldAt(["s-one"]);
+    await act(async () => field.set(["s-one", "s-two"]));
+    await wait(50);
+    expect(host.textContent).toContain("Gift one");
+    expect(host.textContent).not.toContain("s-two");
+    expect(calls.get.filter((p) => p.includes("ids=")).at(-1)).toBe("/v1/commerce/product-search?ids=s-two&limit=100");
+  });
+
+  it("names that cannot be read offer a retry, never bare ids", async () => {
+    shim();
+    let broken = true;
+    calls.answer = (p) => {
+      if (p.includes("ids=") && broken) throw new Error("down");
+      return result({ items: p.includes("ids=") ? [item("one")] : [] });
+    };
+    await fieldAt(["s-one"]);
+    expect(host.textContent).toContain("Product names couldn't be read.");
+    expect(host.textContent).not.toContain("s-one");
+    broken = false;
+    await press("Try again");
+    await wait(50);
+    expect(host.textContent).toContain("Gift one");
+  });
+
+  it("with no store picker: the primary store, named in the selector; saved ids read across all stores; a pick is read from its own store again", async () => {
+    shim();
+    stores = two;
+    vi.stubGlobal("localStorage", { getItem: () => "m2", setItem: () => {} });
+    calls.answer = (p) => result({ items: p.includes("ids=") ? [item("saved")] : [item("a"), item("b")] });
+    await fieldAt(["s-saved"]);
+    expect(calls.get).toContain("/v1/commerce/product-search?ids=s-saved&limit=100");
+    expect(calls.get).toContain("/v1/commerce/product-search?merchantId=m1&limit=100");
+    await press("Choose products: Meta products");
+    await wait(50);
+    expect(document.body.textContent).toContain("Products from Main shop");
+    await act(async () => { [...document.querySelectorAll("button")].find((x) => /Gift b/.test(x.textContent ?? ""))!.click(); });
+    await act(async () => { [...document.querySelectorAll("button")].find((x) => x.textContent === "Use 2 products")!.click(); });
+    act(() => root.unmount());
+    host.remove();
+    calls.get = [];
+    await fieldAt(["s-b"]);
+    expect(calls.get).toContain("/v1/commerce/product-search?ids=s-b&merchantId=m1&limit=100");
+    vi.unstubAllGlobals();
   });
 });

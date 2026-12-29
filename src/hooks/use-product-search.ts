@@ -5,7 +5,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
-import { resolveActiveStore, storeKeyFor } from "@/lib/commerce-store";
+import { resolveActiveStore } from "@/lib/commerce-store";
 import { ApiError } from "@/lib/api";
 import { productSearchApi, understandHeaders, type ProductFilters, type ProductSearchItem } from "@/lib/api/product-search";
 import { CREDITS_KEY } from "@/hooks/use-credits";
@@ -17,28 +17,36 @@ export const SEARCH_PAUSE_MS = 300;
 
 function useScope() {
   const { isAuthenticated, org, business } = useAuth();
-  return { ready: isAuthenticated && !!org?._id && !!business?._id, businessId: business?._id, key: [org?._id ?? null, business?._id ?? null] as const };
+  return { ready: isAuthenticated && !!org?._id && !!business?._id, key: [org?._id ?? null, business?._id ?? null] as const };
 }
 
 /**
- * The store a store-scoped selector (Offers, Campaigns, Ask) reads: they keep `sourceProductId`, which is unique only within a store, so it is always named.
- * Outside the commerce pages there is no picker, so the business's saved (else primary) store is it.
+ * The store a store-scoped selector (Offers, Campaigns, Ask) reads: they keep `sourceProductId`, which is unique only within a store.
+ * On the commerce pages it is the picked store. Campaigns and Ask have no picker, so it is the primary store, as the old picker there read.
  */
-export function useProductStore(): { merchantId?: string; ready: boolean; failed: boolean; retry: () => void } {
-  const { businessId } = useScope();
+export function useProductStore(): { merchantId?: string; /** The store saved ids are read from; undefined means all the business's stores. */ namesFrom?: string; /** Said in the selector when there is more than one store. */ name?: string; ready: boolean; failed: boolean; retry: () => void } {
   const active = useActiveStore();
   const stores = useCommerceStores();
   const retry = () => void stores.refetch();
-  if (active.store) return { merchantId: active.store.merchantId, ready: true, failed: false, retry };
-  let saved: string | null = null;
-  try {
-    saved = businessId ? localStorage.getItem(storeKeyFor(businessId)) : null;
-  } catch {
-    /* the primary store is then the answer */
-  }
-  const { store } = resolveActiveStore(stores.data ?? [], saved);
-  return { merchantId: store?.merchantId, ready: stores.data !== undefined, failed: stores.data === undefined && stores.isError, retry };
+  if (active.store) return { merchantId: active.store.merchantId, namesFrom: active.store.merchantId, ...(active.stores.length > 1 ? { name: active.store.name } : {}), ready: true, failed: false, retry };
+  const all = stores.data ?? [];
+  const { store } = resolveActiveStore(all, null);
+  return {
+    merchantId: store?.merchantId,
+    namesFrom: all.length === 1 ? store?.merchantId : undefined,
+    ...(all.length > 1 ? { name: store?.name } : {}),
+    ready: stores.data !== undefined,
+    failed: stores.data === undefined && stores.isError,
+    retry,
+  };
 }
+
+/** Which store each product was chosen from on this page, so its name is read there again (ids alone do not say). */
+const chosenFrom = new Map<string, string>();
+export const rememberChosen = (businessId: string | undefined, ids: string[], merchantId: string | undefined): void => {
+  if (merchantId) for (const id of ids) chosenFrom.set(`${businessId}:${id}`, merchantId);
+};
+export const forgetChosen = (): void => chosenFrom.clear();
 
 /** A paid press that may have run, by business, store and sentence: pressing again sends the SAME key and price, and an answer nobody saw is used, not bought again. */
 const presses = new Map<string, { headers: Record<string, string>; answer?: ProductFilters }>();
@@ -47,7 +55,7 @@ export const forgetPresses = (): void => presses.clear();
 /** Refusals the api sends with a 5xx after making sure nothing was charged. */
 const NOT_STARTED = new Set(["REQUEST_NOT_READ", "ACTION_NOT_PRICED", "LOCK_UNAVAILABLE", "CREDITS_CHECK_FAILED", "NOT_PRICED"]);
 /** The press may still be running or may have been charged: its key is kept. */
-const mayHaveRun = (e: unknown): boolean =>
+export const mayHaveRun = (e: unknown): boolean =>
   e instanceof ApiError && (e.code === "DUPLICATE_REQUEST" || e.code === "ACT_ALREADY_RUNNING") ? true : gotNoAnswer(e) && !(e instanceof ApiError && NOT_STARTED.has(e.code));
 
 export type ProductSearchStatus = "loading" | "offline" | "error" | "ready";
@@ -118,7 +126,8 @@ export function useProductSearch({
       if (press.answer) return press.answer;
       try {
         // Kept until a screen takes it: a selector closed before the answer came shows it next time, free.
-        press.answer = (await productSearchApi.understand(q, press.headers, merchantId)).understood ?? {};
+        const answer = await productSearchApi.understand(q, press.headers, merchantId);
+        press.answer = { ...(answer.understood ?? {}), ...(answer.currency ? { currency: answer.currency } : {}) };
         return press.answer;
       } catch (e) {
         if (!mayHaveRun(e)) presses.delete(id);
@@ -145,7 +154,7 @@ export function useProductSearch({
       {
         onSuccess: (understood) => {
           presses.delete(pressId(q));
-          if (hasFilters(understood)) setFilters({ ...understood, currency });
+          if (hasFilters(understood)) setFilters({ ...understood, currency: understood.currency ?? currency });
           else setReadNothing(q);
         },
         // A lapsed or changed price: the search is read again, and with it the price.
@@ -170,7 +179,11 @@ export function useProductSearch({
     total: first?.total,
     understood,
     currency,
-    removeFilter: (without: ProductFilters) => setFilters({ ...without, currency }),
+    removeFilter: (without: ProductFilters) => {
+      // A failed paid read was of the sentence as it stood: it goes with the chip.
+      reading.reset();
+      setFilters({ ...without, currency: without.currency ?? currency });
+    },
     clearAll: () => {
       setQueryText("");
       setAsked("");
@@ -188,21 +201,34 @@ export function useProductSearch({
   };
 }
 
-/** Names for saved choices (`ids`), and the first page of choices for the page agent, searched by `q`. */
-export function useProductNames(ids: string[], merchantId: string | undefined, ready: boolean): Record<string, string> {
+/**
+ * Names for saved choices (`ids`). Each is read from the store it was chosen from, else from `from` (undefined: all the business's stores).
+ * A name once read is kept when the selection changes, and a failed read is reported, never papered over with the id.
+ */
+export function useProductNames(ids: string[], from: string | undefined, ready: boolean): { names: Record<string, string>; loading: boolean; failed: boolean; retry: () => void } {
   const s = useScope();
+  const scope = JSON.stringify(s.key);
+  const [kept, setKept] = useState<{ scope: string; names: Record<string, string> }>({ scope, names: {} });
+  const read = kept.scope === scope ? kept.names : {};
+  const groups: Record<string, string[]> = {};
+  for (const id of ids) if (!(id in read)) (groups[chosenFrom.get(`${s.key[1]}:${id}`) ?? from ?? ""] ??= []).push(id);
   const q = useQuery({
-    queryKey: [PRODUCT_SEARCH_KEY, "names", ...s.key, merchantId ?? null, ids],
+    queryKey: [PRODUCT_SEARCH_KEY, "names", ...s.key, groups],
     queryFn: async () => {
-      const chunks: string[][] = [];
-      for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
-      return (await Promise.all(chunks.map((c) => productSearchApi.search({ ids: c, merchantId, limit: 100 })))).flatMap((r) => r.items ?? []);
+      const asks = Object.entries(groups).flatMap(([merchantId, list]) =>
+        Array.from({ length: Math.ceil(list.length / 100) }, (_, i) => productSearchApi.search({ ids: list.slice(i * 100, (i + 1) * 100), merchantId: merchantId || undefined, limit: 100 })),
+      );
+      return (await Promise.all(asks)).flatMap((r) => r.items ?? []);
     },
-    enabled: s.ready && ready && ids.length > 0,
+    enabled: s.ready && ready && Object.keys(groups).length > 0,
     retry: false,
     staleTime: 60_000,
   });
-  return Object.fromEntries((q.data ?? []).map((p) => [p.sourceProductId, p.title]));
+  const fresh = (q.data ?? []).filter((p) => read[p.sourceProductId] === undefined);
+  const names = fresh.length ? { ...read, ...Object.fromEntries(fresh.map((p) => [p.sourceProductId, p.title])) } : read;
+  // Kept during render (not in an effect): the next selection asks only for what is not already named.
+  if (fresh.length) setKept({ scope, names });
+  return { names, loading: q.isFetching || !ready, failed: q.isError, retry: () => void q.refetch() };
 }
 
 export function useProductChoices(query: string, merchantId: string | undefined, ready: boolean): ProductSearchItem[] {

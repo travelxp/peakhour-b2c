@@ -33,6 +33,10 @@ export const SELECTOR_COPY = {
   tryAgain: "Try again",
   importing: "Getting photos from your store…",
   searching: "Searching your products",
+  lost: "We lost the connection, so we can't tell if that went through. Try again: the same press is never charged twice.",
+  fromStore: (name: string) => `Products from ${name}`,
+  namesUnreadable: "Product names couldn't be read.",
+  unnamed: (n: number, why: "reading name" | "name not read" | "no longer listed") => `Product ${n} (${why})`,
   noneAllowed: "None of these products can be added here.",
   noneAllowedYet: (n: number) => `None of the first ${fmtNum(n)} products can be added here. Search by name to narrow it.`,
 } as const;
