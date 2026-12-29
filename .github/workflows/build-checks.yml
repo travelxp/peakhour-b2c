@@ -8,8 +8,13 @@ name: Build checks
 # This repo is PUBLIC: GitHub-hosted minutes are free here, and self-hosted
 # (Celesto) runners must NOT be used, because a fork's pull request would run
 # its own code on them.
+#
+# Skipped on a DRAFT (2026-12-29); marking the PR ready runs it. The name below
+# changes on a draft so that a skipped job can never satisfy the required check
+# `bundle budget + a11y smoke` (GitHub counts "skipped" as a pass).
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 concurrency:
   # A newer push to the same PR replaces the in-flight run.
   group: build-checks-${{ github.ref }}
@@ -18,7 +23,8 @@ permissions:
   contents: read
 jobs:
   build-checks:
-    name: bundle budget + a11y smoke
+    name: ${{ github.event.pull_request.draft && 'draft - build checks wait for ready' || 'bundle budget + a11y smoke' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
