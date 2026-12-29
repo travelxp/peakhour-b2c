@@ -214,6 +214,7 @@ describe("Make 2 more like this", () => {
     expect(pressMutate).not.toHaveBeenCalled();
     const dialog = document.body.querySelector('[data-slot="confirm-action"]')!;
     expect(dialog.textContent).toContain("up to 120 Peaks");
+    expect(dialog.querySelector('[data-slot="peaks-amount"]')?.textContent).toBe("120 Peaks");
     expect(dialog.textContent).toContain("charged only for the previews that come through");
     await click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Make 2 previews")!);
     expect(pressMutate).toHaveBeenCalledTimes(1);

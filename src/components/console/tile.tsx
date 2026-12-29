@@ -6,7 +6,8 @@ export type DeltaTone = "good" | "bad" | "flat";
 
 export interface TileDelta {
   /** "22%" or "6": the change, without arrow. */
-  value: string;
+  /** A string, or a node where the figure carries an icon. */
+  value: React.ReactNode;
   tone: DeltaTone;
   /** Words after it, usually the window's `compareLabel` ("vs prior 28 days"). */
   vs?: string;

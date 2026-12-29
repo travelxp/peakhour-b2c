@@ -35,6 +35,7 @@ export function useStudioStop(jobs: ReadonlyArray<StudioJob>): { press: (job: St
           title={`Stop “${asking.name}”?`}
           what={copy.what}
           cost={copy.cost}
+          peaksIcon
           confirmLabel="Stop it"
           cancelLabel="Keep running"
           destructive
