@@ -19,7 +19,8 @@ permissions:
 jobs:
   build-checks:
     name: bundle budget + a11y smoke
-    runs-on: ubuntu-latest
+    # Our own runners, as peakhour-api: GitHub-hosted jobs stopped starting on 2026-12-29 (account billing), and the owner chose not to raise it.
+    runs-on: [self-hosted, celesto-memory]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
