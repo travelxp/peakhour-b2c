@@ -65,10 +65,10 @@ export function EasyPost({
   const connected = useConnectedChannels();
   const keys = connected.data ?? [];
   const unsettled = saved?.finalId === final.id && saved.bodies.length > 0;
-  // ★Never a channel other than the plan's by itself. When the plan's cannot be used, or it named none and there is not exactly one, the merchant chooses.
+  // ★Never a channel the plan did not name. When the plan's cannot be used, or it named none (nothing suggested, or a wish Studio can't post to), the merchant chooses.
   const [choice, setChoice] = useState<string | null>(unsettled ? saved!.bodies[0]!.channels[0]!.channel : null);
   const planned = plan.channel?.key;
-  const channel = choice ?? (planned ? (channelByKey(planned) ? planned : "") : keys.length === 1 ? keys[0]! : "");
+  const channel = choice ?? (planned && channelByKey(planned) ? planned : "");
   const label = channel ? channelLabel(channel) : "";
   const isConnected = keys.includes(channel);
   const headline = view.previews.find((p) => p.id === final.previewId)?.headline ?? "";

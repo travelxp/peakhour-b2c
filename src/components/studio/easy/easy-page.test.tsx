@@ -531,6 +531,14 @@ describe("review round one", () => {
     expect((commits()[0]!.body as { channels: Array<{ channel: string }> }).channels[0]!.channel).toBe("facebook");
   });
 
+  it("★a plan with no channel posts nowhere until the merchant chooses", async () => {
+    await withSession(final(), { plan: { ...timed, channel: undefined } });
+    expect(text()).toContain("Choose where to post.");
+    expect(button(/Approve and schedule/)).toBeUndefined();
+    await press(/^Instagram$/);
+    expect(button(/Approve and schedule/)).toBeTruthy();
+  });
+
   it("★an unconfirmed schedule survives a reload and is asked again under the same key", async () => {
     commitFails = true;
     await withSession(final(), { plan: timed });

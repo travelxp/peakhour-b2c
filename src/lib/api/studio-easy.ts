@@ -22,7 +22,8 @@ export interface EasyPlan {
   scene?: string;
   line?: string;
   language: string;
-  channel?: { key: string; label: string; connected: boolean };
+  /** Absent when none is suggested, or the merchant asked for one Studio can't post to. `connected` absent = it could not be read, which is never "not connected". */
+  channel?: { key: string; label: string; connected?: boolean };
   format: PostFormat;
   /** ISO; absent when no good time is known. */
   suggestedAt?: string;
