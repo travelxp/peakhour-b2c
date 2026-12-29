@@ -33,6 +33,8 @@ export function useEasyDraft({ plan, creativeId, enabled, onCreated }: { plan: E
     if (!enabled || !plan || saving || synced || failed?.snapshot === snapshot) return;
     void (async () => {
       setSaving(true);
+      // ★From the moment a save is sent, what the api holds is unknown: nothing counts as saved (so nothing is priced or pressed) until it answers, however the plan moves meanwhile.
+      setSaved(null);
       try {
         let id = creativeId;
         if (id) {

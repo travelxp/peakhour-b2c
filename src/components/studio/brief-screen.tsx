@@ -600,7 +600,11 @@ export function BriefScreen({
   // (`patch` is of the plan on screen, which is the one pressed: it is saved before there is a price to press.)
   const linkIdea = async () => {
     const from = free ? startPlan?.plan : undefined;
-    if (from?.ideaId) await patch.mutateAsync({ ideaId: from.ideaId, ...(from.ideaKind ? { ideaKind: from.ideaKind } : {}) }).catch(() => undefined);
+    if (!from?.ideaId) return;
+    // ★Only while the plan is still that suggestion: another product, or words instead of a picture, is not the idea that was suggested.
+    const suggested = [...briefFromPlan(from).productIds].sort().join();
+    if (form.kind !== "image" || [...form.productIds].sort().join() !== suggested) return;
+    await patch.mutateAsync({ ideaId: from.ideaId, ...(from.ideaKind ? { ideaKind: from.ideaKind } : {}) }).catch(() => undefined);
   };
 
   const onMake = async () => {

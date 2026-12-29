@@ -49,6 +49,12 @@ let failRead = false;
 let languageUnread = false;
 /** A picture made elsewhere (another device, a teammate, Advanced): not this browser's draft. */
 let elsewhere: Record<string, unknown> | null = null;
+/** Holds a save of the draft, and what the api's draft really holds. */
+let holdPatch: Promise<void> | null = null;
+let apiHolds: string[] = [];
+let failPlanList = false;
+let integrationRows: unknown[] | null = null;
+const purposes: Array<string | undefined> = [];
 const lost = () => new ApiError("NETWORK", "no answer", 0);
 /** Plans the fake scheduler holds, by Idempotency-Key: the body it was made from and the item's id. */
 const plans = new Map<string, { body: string; id: string }>();
@@ -83,6 +89,12 @@ const creative = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** The plan as GET /v1/scheduler/plans gives it back: `meta` verbatim. */
+function planDto(made: { body: string; id: string }) {
+  const b = JSON.parse(made.body) as { meta?: unknown; timezone: string; canonicalScheduledAtUtc: string; source: unknown };
+  return { _id: `plan-${made.id}`, status: "active", source: b.source, meta: b.meta, timezone: b.timezone, canonicalScheduledAtUtc: b.canonicalScheduledAtUtc };
+}
+
 async function route(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<unknown> {
   calls.push({ method, path, body, headers });
   const p = path.split("?")[0]!;
@@ -104,6 +116,15 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   if (p.startsWith("/v1/media/product-images")) return { items: path.includes("productId=p2") ? [{ productId: "p2", productTitle: "Gift box" }] : [], imports: [] };
   if (p === "/v1/creative/c1/handoff") return { media: [{ versionId: "ver1", url: "https://x/1.jpg" }], caption: { text: "Our caption" } };
   if (p === "/v1/creative/c1/handoff/confirm") return { versions: [] };
+  if (p === "/v1/scheduler/plans" && method === "GET") {
+    if (failPlanList) throw new ApiError("INTERNAL", "boom", 500);
+    return { plans: [...plans.values()].map(planDto), nextCursor: null };
+  }
+  if (p.startsWith("/v1/scheduler/plans/")) {
+    const made = [...plans.values()].find((x) => p.endsWith(`plan-${x.id}`))!;
+    const b = JSON.parse(made.body) as { channels: Array<{ channel: string; payload: unknown }>; canonicalScheduledAtUtc: string };
+    return { plan: planDto(made), items: [{ _id: made.id, planId: `plan-${made.id}`, channel: b.channels[0]!.channel, status: itemStatus[made.id] ?? "queued", payload: b.channels[0]!.payload, scheduledAtUtc: b.canonicalScheduledAtUtc }] };
+  }
   if (p === "/v1/scheduler/plans") {
     const key = headers!["Idempotency-Key"]!;
     const held = plans.get(key);
@@ -121,8 +142,13 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   if (p === "/v1/creative/studio/availability") return { capabilities: { previews: "on", wholePicture: "on", final: finalCapability, easyPlan: planCapability }, proTools: false, settings: {} };
   if (p === "/v1/creative/briefs") {
     if (holdBrief) await holdBrief;
+    apiHolds = (body as { productIds: string[] }).productIds;
     view = creative();
     return { creativeId: "c1", brief: { productIds: ["p1"] }, warnings: [] };
+  }
+  if (p === "/v1/creative/c1/brief" && (body as { productIds?: string[] }).productIds) {
+    if (holdPatch) await holdPatch;
+    apiHolds = (body as { productIds: string[] }).productIds;
   }
   if (p === "/v1/creative/c1/brief") return { brief: {}, warnings: [] };
   if (p === "/v1/creative/c9") return elsewhere;
@@ -164,6 +190,7 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   if (p === "/v1/creative/finals") return { jobId: "f", jobIds: ["f"], finals: [{ id: "f1", creativeId: "c1", previewId: "v2" }] };
   if (p.startsWith("/v1/peaks/quote")) return { action: "creative.make_final", peaks: 150, token: "final-1", expiresAt: Date.now() + 900_000, units: 1, free: false };
   if (p === "/v1/dashboard/credits") return balance;
+  if (p === "/v1/integrations" && integrationRows) return { integrations: integrationRows };
   if (p === "/v1/integrations") return { integrations: connected ? [{ provider: "instagram", connected: true }, { provider: "facebook_pages", connected: true }] : [] };
   if (p === "/v1/inbox-desk/team-zone") return { businessTimeZone: "Asia/Kolkata", hoursTimeZone: null };
   return {};
@@ -198,6 +225,20 @@ vi.mock("@/components/drive/drive-picker", () => ({
   },
 }));
 vi.mock("@/components/studio/studio-quote", async (orig) => ({ ...(await orig<object>()), useStudioNoPlan: () => noPlanNow }));
+
+vi.mock("@/lib/integrations-meta", async (orig) => {
+  const actual = await orig<typeof import("@/lib/integrations-meta")>();
+  return {
+    ...actual,
+    withMetaLoginPurpose: (path: string, purpose: "content" | "ads" | undefined) => {
+      purposes.push(purpose);
+      return actual.withMetaLoginPurpose(path, purpose);
+    },
+  };
+});
+vi.mock("@/components/integrations/connect-target-dialog", () => ({
+  ConnectTargetDialog: (p: { open: boolean; onConfirm: () => void }) => (p.open ? <button onClick={p.onConfirm}>confirm-connect</button> : null),
+}));
 
 const { EasyMake } = await import("./easy-page");
 
@@ -258,6 +299,11 @@ beforeEach(() => {
   holdBrief = null;
   failRead = languageUnread = false;
   elsewhere = null;
+  holdPatch = null;
+  apiHolds = [];
+  failPlanList = false;
+  integrationRows = null;
+  purposes.length = 0;
 });
 afterEach(async () => {
   await unmount();
@@ -739,7 +785,7 @@ describe("review round two", () => {
 
   it("★all set aside is not a failure: two more at their price, or a new plan", async () => {
     session({});
-    view = options({ previews: [preview("v1", "skipped"), preview("v2", "skipped")] });
+    view = options({ previews: [], earlier: [preview("v1", "skipped"), preview("v2", "skipped")] });
     await mount();
     expect(text()).toContain("You set all of these aside");
     expect(text()).not.toContain("None of the options came through");
@@ -918,5 +964,92 @@ describe("the whole page, end to end", () => {
     expect(confirms()).toEqual([{ versionIds: ["ver-instagram"], state: "scheduled" }]);
     expect(spends()).toHaveLength(6);
     expect(sent("POST", /briefs$/)).toHaveLength(1);
+  });
+});
+
+describe("final review", () => {
+  const other = { ...PLAN, ideaId: "i2", title: "A gift box post", products: [{ id: "p2", title: "Gift box", mediaId: "m2" }] };
+
+  it.each([
+    ["while the save of this one is still going", false],
+    ["while the save of the other one is still going", true],
+  ])("★never presses a plan the api is not holding: %s", async (_name, holdTheOther) => {
+    suggestions = [PLAN, other];
+    await mount();
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    if (holdTheOther) holdPatch = gate;
+    await press(/Suggest something else/);
+    if (!holdTheOther) holdPatch = gate;
+    await press(/Suggest something else/);
+    expect(text()).toContain(PLAN.title);
+    const early = button(/Make 4 options/);
+    if (early) await press(/Make 4 options/);
+    expect(spends()).toHaveLength(0);
+    holdPatch = null;
+    await act(async () => release());
+    await tick(24);
+    await press(/Make 4 options · up to 240 Peaks/);
+    expect(spends()).toHaveLength(1);
+    expect(apiHolds).toEqual(["p1"]);
+  });
+
+  it("★nothing left to take because it is older than the view keeps is set aside too", async () => {
+    session({});
+    view = options({ previews: [], earlier: [] });
+    await mount();
+    expect(text()).toContain("You set all of these aside");
+    expect(text()).not.toContain("None of the options came through");
+  });
+
+  const otherDevice = async () => {
+    await posting();
+    await press(/Approve and schedule/);
+    await unmount();
+    window.localStorage.clear();
+    await posting();
+    await typeInto(host.querySelector<HTMLTextAreaElement>("#studio-easy-caption")!, "Different words here");
+  };
+
+  it("★scheduled on another device: the post that exists is shown, never a second one", async () => {
+    await otherDevice();
+    await press(/Approve and schedule/);
+    expect(text()).toContain("An earlier press had scheduled this for Instagram");
+    expect(text()).toContain("Our caption");
+    expect(plans.size).toBe(1);
+    expect(confirms().at(-1)).toEqual({ versionIds: ["ver-instagram"], state: "scheduled" });
+  });
+
+  it("★a post from another device that was cancelled lets the next attempt go", async () => {
+    await otherDevice();
+    itemStatus = { "item-1": "cancelled" };
+    await press(/Approve and schedule/);
+    expect(commits().at(-1)!.headers!["Idempotency-Key"]).toBe("studio-easy-f1-1");
+    expect(plans.size).toBe(2);
+    expect(text()).toContain("Scheduled for");
+  });
+
+  it("★what can't be read is said, with Try again, and nothing new is sent", async () => {
+    await otherDevice();
+    failPlanList = true;
+    await press(/Approve and schedule/);
+    expect(text()).toContain("We couldn't confirm it was scheduled.");
+    expect(plans.size).toBe(1);
+    failPlanList = false;
+    await press(/Try again/);
+    expect(text()).toContain("An earlier press had scheduled this");
+    expect(plans.size).toBe(1);
+  });
+
+  it.each([
+    ["a dead shared login is replaced by an all-purpose one", "expired", undefined],
+    ["a working shared login connects for content", "active", "content"],
+  ])("★connect: %s", async (_name, status, purpose) => {
+    // The api's own row: one `facebook` connection serving Pages and Instagram.
+    integrationRows = [{ provider: "facebook", connected: false, status, metaLogin: { content: true, ads: true }, metaConnections: [{ purpose: null, status }], account: { extra: {} } }];
+    await posting();
+    await press(/Connect Instagram/);
+    await press(/confirm-connect/);
+    expect(purposes.at(-1)).toBe(purpose);
   });
 });

@@ -119,11 +119,12 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   const plan = session && (session.asked || started) ? session.plan : (list[at % Math.max(1, list.length)] ?? session?.plan);
   const gone = q.error instanceof ApiError && q.error.status === 404;
   // "Back" shows the plan again while the options stay where they are.
+  /** A priced press is on its way: the plan it is for is not saved over meanwhile. */
+  const [busy, setBusy] = useState(false);
   const [back, setBack] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [refusal, setRefusal] = useState<StudioRefusal | undefined>();
   const [chosen, setChosen] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const pressing = useRef(false);
 
   /** A plan that is not the one being worked on: its draft is kept only while nothing has been made from it. */
@@ -163,7 +164,7 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   const draft = useEasyDraft({
     plan,
     creativeId,
-    enabled: canMake && !!plan && !started && !outcome && !planning.planning && !noPlan && !availability.loading && picturesOn && (!creativeId || !!view || gone),
+    enabled: canMake && !busy && !!plan && !started && !outcome && !planning.planning && !noPlan && !availability.loading && picturesOn && (!creativeId || !!view || gone),
     onCreated: (id) => {
       setCreatedHere(id);
       setSession({ plan: plan!, ...(sessionRef.current?.asked ? { asked: true } : {}), creativeId: id });
@@ -173,7 +174,9 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   // ★One number for the quote, the label and the press.
   const count: number = stage === "failed" ? (view?.brief.count ?? EASY_COUNT) : EASY_COUNT;
   const quote = usePressQuote(creativeId, "previews", count, quoteOn, draft.snapshot);
-  const short = quoteOn && left !== null && !!quote.quote && quote.quote.totalPeaks > left;
+  // ★A price kept from an earlier look at this plan is not one the api can be pressed at: the press carries only a count, so it would make whatever plan the api holds now.
+  const priced = quoteOn ? quote.quote : undefined;
+  const short = left !== null && !!priced && priced.totalPeaks > left;
   const fewer = usePressQuote(creativeId, "previews", EASY_FEWER, short && count > EASY_FEWER, draft.snapshot);
 
   const press = usePress();
@@ -248,6 +251,8 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   };
 
   const make = (n: number) => {
+    // ★Never a press of a plan the api is not known to hold.
+    if (!quoteOn) return;
     const from = n === count ? quote : fewer;
     const shown = from.quote;
     // ★Never a press without its price: with no receipt the api would charge the live rate.
@@ -526,18 +531,18 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   }
 
   const failedMade = stage === "failed" && !back;
-  const missing = quote.quote?.missingPhoto?.[0];
+  const missing = priced?.missingPhoto?.[0];
   const price: PlanPrice = creativeId && !view && !gone && q.isError
     ? { state: "failed", text: C.readFailed, retry: () => void q.refetch() }
     : draft.failed
     ? { state: "failed", text: C.saveFailed, retry: draft.retry }
     : missing
       ? { state: "nophoto", productId: missing.productId, title: missing.title }
-      : quote.quote
+      : priced
       ? short && left !== null
-        ? { state: "short", need: quote.quote.totalPeaks, have: left, ...(count > EASY_FEWER && fewer.quote && fewer.quote.totalPeaks <= left ? { fewer: fewer.quote.totalPeaks } : {}) }
-        : { state: "ready", peaks: quote.quote.totalPeaks }
-      : quote.unavailable
+        ? { state: "short", need: priced.totalPeaks, have: left, ...(count > EASY_FEWER && fewer.quote && fewer.quote.totalPeaks <= left ? { fewer: fewer.quote.totalPeaks } : {}) }
+        : { state: "ready", peaks: priced.totalPeaks }
+      : quoteOn && quote.unavailable
         ? { state: "failed", text: C.priceFailed, retry: () => void quote.refetch() }
         : { state: "loading" };
 
