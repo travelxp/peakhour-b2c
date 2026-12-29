@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const h = vi.hoisted(() => ({ path: "/dashboard", role: "owner", ticket: vi.fn(), answer: vi.fn(), allowed: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => h.path }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { name: "Kora Living" }, org: { _id: "o" }, orgs: [{ _id: "o", role: h.role }] }) }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDateTime: (d: string) => `at ${d.slice(11, 16)}` }) }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d.slice(11, 16), formatDateTime: (d: string) => `at ${d.slice(11, 16)}` }) }));
 vi.mock("@/lib/api/support-look", () => ({ supportLookApi: { ticket: h.ticket, answer: h.answer, allowed: h.allowed } }));
 
 const { LookBar, LookOver, LookPage } = await import("./look-shell");
@@ -40,7 +40,7 @@ async function press(name: string) {
   await flush();
 }
 
-const info = (left = 761_000) => ({ orgId: "o", businessName: "Kora Living", ticketNumber: "1182", allowedByName: "Priya", endsAt: Date.now() + left, pages: [/^\/$/] });
+const info = (left = 761_000) => ({ orgId: "o", businessName: "Kora Living", ticketNumber: "1182", allowedByName: "Priya", linkedinLeftOut: true, endsAt: Date.now() + left, pages: [/^\/$/] });
 const base = { ticketOpen: true, looks: [] };
 const YES = { ...base, state: "allowed", allowedByName: "Priya", allowedAt: "2026-12-29T14:20:00Z", allowedUntil: "2027-01-01T14:20:00Z" };
 
@@ -146,7 +146,7 @@ describe("the merchant's side", () => {
     h.ticket.mockResolvedValue({ ...base, state: "none", looks: [{ from: "2026-12-29T14:50:00Z", to: null, pages: [] }, { from: "2026-12-29T14:32:00Z", to: "2026-12-29T14:44:00Z", pages: ["Home", "Content"] }] });
     h.answer.mockRejectedValue(new Error("x"));
     await show(<TicketLook id="t1" ticketNumber="1182" />);
-    expect(text()).toContain("Support looked at 14:32 to at 14:44");
+    expect(text()).toContain("Support looked at 14:32 to 14:44");
     expect(text()).toContain("Home, Content · nothing was changed");
     expect(text()).toContain("Support is looking now");
     await press("Let support look");

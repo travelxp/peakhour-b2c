@@ -21,7 +21,7 @@ function Mine({ id, ticketNumber }: { id: string; ticketNumber: string | null })
   const answer = useAnswerLook(id);
   const may = useMayAnswerLook();
   const { business } = useAuth();
-  const { formatDateTime } = useLocale();
+  const { formatDate, formatDateTime } = useLocale();
   const name = business?.name ?? "this business";
   const label = ticketLabel(ticketNumber);
 
@@ -95,7 +95,7 @@ function Mine({ id, ticketNumber }: { id: string; ticketNumber: string | null })
           {v.looks.map((l) => (
             <li key={l.from}>
               <b className="font-medium">
-                {l.to ? `Support looked ${formatDateTime(l.from)} to ${formatDateTime(l.to)}` : `Support is looking now, since ${formatDateTime(l.from)}`}
+                {l.to ? `Support looked ${formatDateTime(l.from)} to ${formatDate(l.to, { hour: "numeric", minute: "2-digit" })}` : `Support is looking now, since ${formatDateTime(l.from)}`}
               </b>
               <span className="block text-muted-foreground">{l.pages.length ? `${l.pages.join(", ")} · nothing was changed` : "No page was opened"}</span>
             </li>

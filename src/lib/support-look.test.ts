@@ -10,7 +10,7 @@ const sent = () => {
   const [url, init] = real.mock.calls[0]!;
   return { url: String(url), init: init!, headers: new Headers(init!.headers) };
 };
-const info = { orgId: "o", businessName: "Kora Living", ticketNumber: "PH-1182", allowedByName: "Priya", endsAt: Date.now() + 60_000, pages: [/^\/$/, /^\/growth$/] };
+const info = { orgId: "o", businessName: "Kora Living", ticketNumber: "PH-1182", allowedByName: "Priya", linkedinLeftOut: true, endsAt: Date.now() + 60_000, pages: [/^\/$/, /^\/growth$/] };
 
 beforeEach(() => {
   real.mockReset().mockImplementation(async () => json(200, { ok: true, data: {} }));

@@ -22,6 +22,8 @@ export interface LookInfo {
   allowedByName: string | null;
   /** This browser's own clock when the look ends. */
   endsAt: number;
+  /** This business uses LinkedIn, which is left out of everything shown: without a word of it an empty day would read as a fact. */
+  linkedinLeftOut: boolean;
   /** Which pages open, as the server's own patterns (without /dashboard). */
   pages: RegExp[];
 }
@@ -93,6 +95,9 @@ export async function endLook(): Promise<void> {
   lookIsOver("staff");
 }
 
+/** ★"Stop access" means at once: a tab left open asks for nothing by itself, so it asks whether it may still look (LookBar, every 10 seconds). A 401 ends it in `lookFetch`. */
+export const checkLook = (): void => void fetch(`${apiUrl()}/v1/look/me`).catch(() => undefined);
+
 /** Asks the server to put a page on the record before it is shown. */
 export async function openLookPage(): Promise<"open" | "closed" | "failed"> {
   const res = await fetch(`${apiUrl()}/v1/look/page`, { method: "POST" }).catch(() => null);
@@ -114,7 +119,7 @@ const OWN_POST = new Set(["/v1/look/end", "/v1/look/page"]);
 
 interface MeAnswer {
   me: { business?: { name?: string } };
-  look: { orgId: string; ticketNumber: string | null; allowedByName: string | null; secondsLeft: number; pages: Array<{ path: string }> };
+  look: { orgId: string; ticketNumber: string | null; allowedByName: string | null; secondsLeft: number; linkedinLeftOut: boolean; pages: Array<{ path: string }> };
 }
 
 /** Exported for tests: what one request of this tab becomes. */
@@ -158,6 +163,7 @@ export async function lookFetch(real: typeof fetch, input: RequestInfo | URL, in
         businessName: data.me.business?.name ?? "This business",
         ticketNumber: data.look.ticketNumber,
         allowedByName: data.look.allowedByName,
+        linkedinLeftOut: data.look.linkedinLeftOut !== false,
         endsAt: Date.now() + data.look.secondsLeft * 1000,
         pages: data.look.pages.map((p) => new RegExp(p.path)),
       },

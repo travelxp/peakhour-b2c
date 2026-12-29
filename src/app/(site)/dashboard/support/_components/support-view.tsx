@@ -33,7 +33,8 @@ const EMPTY_TEXT: Record<MerchantTab, { title: string; text: string }> = {
  */
 export function SupportView() {
   const { org, orgs } = useAuth();
-  const role = orgs.find((o) => o._id === org?._id)?.role ?? null;
+  // Peakhour support looking at a merchant raised none of these tickets: every one they may see is under Open and Done
+  const role = isLooking() ? null : (orgs.find((o) => o._id === org?._id)?.role ?? null);
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname() ?? "";

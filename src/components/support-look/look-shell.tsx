@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useLookState } from "@/hooks/use-support-look";
 import { HOME_ROUTE } from "@/lib/nav-home";
-import { LOOK_ONLY_MESSAGE, endLook, isLookPage, lookIsOver, onLookPress, openLookPage, type LookEnded } from "@/lib/support-look";
+import { checkLook, LOOK_ONLY_MESSAGE, endLook, isLookPage, lookIsOver, onLookPress, openLookPage, type LookEnded } from "@/lib/support-look";
 import { ticketLabel } from "@/lib/support/words";
 
 /** What Peakhour support sees around a merchant's Dashboard (See as merchant, approved 2026-12-29). In every other tab these draw nothing. */
@@ -35,8 +35,12 @@ export function LookBar() {
   const active = look.phase === "on";
   useEffect(() => {
     if (!active) return;
+    const check = setInterval(checkLook, 10_000);
     onLookPress(() => toast(LOOK_ONLY_MESSAGE, { id: "look-only" }));
-    return () => onLookPress(null);
+    return () => {
+      clearInterval(check);
+      onLookPress(null);
+    };
   }, [active]);
   if (!info || !endsAt) return null;
   return (
@@ -44,7 +48,7 @@ export function LookBar() {
       <Eye aria-hidden className="size-4 shrink-0" />
       <span className="min-w-0 flex-1 basis-56">
         <b>{info.businessName}, as the merchant sees it.</b> You can only look. {info.allowedByName ? `Allowed by ${info.allowedByName}, ` : ""}
-        ticket {ticketLabel(info.ticketNumber)}.
+        ticket {ticketLabel(info.ticketNumber)}.{info.linkedinLeftOut ? " LinkedIn is not shown." : ""}
       </span>
       <b className="tabular-nums">{clock(endsAt - now)} left</b>
       <Button size="sm" variant="secondary" onClick={() => void endLook()}>
