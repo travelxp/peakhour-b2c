@@ -363,11 +363,14 @@ describe("review round on b2c#1196", () => {
   });
 
   it("looks once more when a store import finishes", async () => {
-    let set!: (v: boolean) => void;
     function Host() {
       const [importing, setImporting] = React.useState(true);
-      set = setImporting;
-      return <ProductSelectorBody idOf={(i) => i.productId} selected={[]} onUse={() => {}} onCancel={() => {}} importing={importing} />;
+      return (
+        <>
+          <button type="button" onClick={() => setImporting(false)}>import done</button>
+          <ProductSelectorBody idOf={(i) => i.productId} selected={[]} onUse={() => {}} onCancel={() => {}} importing={importing} />
+        </>
+      );
     }
     host = document.createElement("div");
     document.body.append(host);
@@ -375,8 +378,7 @@ describe("review round on b2c#1196", () => {
     await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><Host /></QueryClientProvider>));
     await wait();
     expect(calls.get.length).toBe(1);
-    await act(async () => set(false));
-    await wait();
+    await press("import done");
     expect(calls.get.length).toBe(2);
   });
 
