@@ -10,9 +10,9 @@ vi.setConfig({ testTimeout: 30_000 });
 
 vi.mock("@/lib/api", () => ({ ApiError: class extends Error {}, newActionKey: () => ({}), api: { get: async () => ({}) } }));
 // Stable results, like a query cache: a mock that returns a new array on every render would loop the products picker.
-const reads = vi.hoisted(() => ({ audiences: { data: { sets: [{ id: "s1", name: "Past buyers" }] }, isError: false }, products: { data: [{ sourceProductId: "p1", title: "Hamper" }] } }));
+const reads = vi.hoisted(() => ({ audiences: { data: { sets: [{ id: "s1", name: "Past buyers" }] }, isError: false }, names: { p1: "Hamper" } }));
 vi.mock("@/hooks/use-audience-library", () => ({ useAudienceSets: () => reads.audiences }));
-vi.mock("@/hooks/use-wa-marketing", () => ({ useWaProducts: () => reads.products }));
+vi.mock("@/hooks/use-product-search", () => ({ useProductNames: () => reads.names, useProductSearch: () => ({}) }));
 
 const { createAgent } = await import("@ui-sdk/react/agent");
 const { SettingEditor, EDITOR_FOR_TYPE } = await import("./index");

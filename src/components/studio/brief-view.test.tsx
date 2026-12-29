@@ -10,7 +10,6 @@ vi.mock("next/link", () => ({
 }));
 
 const { BriefView } = await import("./brief-view");
-const { ProductPickerView } = await import("./product-picker");
 const { QuoteBlock } = await import("./studio-quote");
 
 import type { BriefViewProps } from "./brief-view";
@@ -374,63 +373,6 @@ describe("ids are unique per brief (SM)", () => {
     expect(new Set(all).size).toBe(all.length);
     expect(all.some((i) => i!.startsWith("studio-"))).toBe(false);
     for (const [, target] of a.matchAll(/(?:for|aria-labelledby|aria-describedby)="([^"]+)"/g)) expect(all).toContain(target);
-  });
-});
-
-describe("the product picker (S4)", () => {
-  const products = [
-    { id: "p1", title: "Silk saree", photo: { mediaId: "m1", url: "https://x/1.jpg", width: 800, height: 1000 } },
-    { id: "p2", title: "Cotton scarf" },
-    { id: "p3", title: "Brass lamp" },
-  ];
-  const pick = (over: Partial<Parameters<typeof ProductPickerView>[0]> = {}) =>
-    renderToStaticMarkup(
-      <ProductPickerView status="ready" products={products} selected={[]} query="" onQuery={noop} onToggle={noop} onRetry={noop} {...over} />,
-    );
-
-  it("tiles are checkboxes named by the product, and the counter says how many of three", () => {
-    const html = pick({ selected: ["p1"] });
-    expect(html).toContain('role="checkbox"');
-    expect(/aria-checked="true"[^>]*>(?:(?!<\/button>).)*Silk saree/.test(html)).toBe(true);
-    expect(html).toContain("1 of 3 chosen");
-    expect(html).toContain('aria-live="polite"');
-  });
-
-  it("a product with no usable photo address shows its title in a tile, never a broken image", () => {
-    const html = pick();
-    expect(html.split("<img").length - 1).toBe(1);
-    expect(html).toContain("Cotton scarf");
-  });
-
-  it("a fourth tick is refused inline, with the limit named", () => {
-    expect(pick({ selected: ["p1", "p2", "p3"], overLimit: true })).toContain("You can pick up to 3 for one post.");
-  });
-
-  it("loading draws skeletons; an error has Retry and never reads as an empty list; offline has no retry", () => {
-    expect(pick({ status: "loading", products: [] })).toContain('aria-busy="true"');
-    const err = pick({ status: "error", products: [] });
-    expect(err).toContain("Retry");
-    expect(err).not.toContain("No products yet");
-    const off = pick({ status: "offline", products: [] });
-    expect(off).toContain("offline");
-    expect(off).not.toContain("Retry");
-  });
-
-  it("no products: the empty state; a search with no match names the search", () => {
-    expect(pick({ products: [] })).toContain("No products yet");
-    const html = pick({ query: "zzz" });
-    expect(html).toContain("No products match &quot;zzz&quot;.");
-  });
-
-  it("a search narrows the tiles", () => {
-    const html = pick({ query: "lamp" });
-    expect(html).toContain("Brass lamp");
-    expect(html).not.toContain("Silk saree");
-  });
-
-  it("says photos are still coming in while the store import runs, and when it stopped", () => {
-    expect(pick({ importing: true })).toContain("Getting photos from your store…");
-    expect(pick({ importStopped: "Shopify stopped sharing photos." })).toContain("Shopify stopped sharing photos.");
   });
 });
 

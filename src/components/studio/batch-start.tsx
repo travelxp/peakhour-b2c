@@ -186,7 +186,7 @@ export function BatchStartFlow({ open, onClose, initialIds }: { open: boolean; o
         }}
         selected={ids}
         onChange={(next) => setPicked(next)}
-        doneLabel={ids.length > 0 ? B.next(ids.length) : B.needOne}
+        doneLabel={(n) => (n > 0 ? B.next(n) : B.needOne)}
         onDone={() => setStep("confirm")}
       />
     );

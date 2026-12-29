@@ -1,56 +1,62 @@
 "use client";
 
 import * as React from "react";
-import { CheckIcon, XIcon } from "lucide-react";
-import { Combobox, ComboboxChip, ComboboxChipRemove, ComboboxChips, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxList, ComboboxValue } from "@ui-sdk/react/combobox";
-import { Field, FieldLabel } from "@ui-sdk/react/field";
-import { useWaProducts } from "@/hooks/use-wa-marketing";
-import { CHIP_CLS, ICON_BTN_CLS, INPUT_CLS, ITEM_CLS, POPUP_CLS, controlName } from "./parts";
+import { ChevronDownIcon, XIcon } from "lucide-react";
+import { Dialog, DialogBackdrop, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog";
+import { ProductSelectorBody } from "@/components/shared/product-selector";
+import { useProductNames } from "@/hooks/use-product-search";
+import { SELECTOR_COPY } from "@/lib/product-selector-view";
+import { CHIP_CLS, ICON_BTN_CLS, SMALL_BTN_CLS, controlName } from "./parts";
 import type { EditorProps } from "./types";
 
-/** Products from the store's catalogue. `ProductPicker` is the same control for the plan's own product list (the "+ Product" chip). */
+/**
+ * Products from the store's catalogue, chosen in the one product selector (`shared/product-selector`). `ProductPicker` is the same control for the plan's own
+ * product list (the "+ Product" chip), Offers and Ask. It stores `sourceProductId`.
+ * ★A ui-sdk Dialog, not the Radix sheet: the "+ Product" chip sits in a ui-sdk popover (the browser's top layer), where a sheet would open behind it and a press in it would close it.
+ */
 export function ProductPicker({ label, removeName, value, onChange, disabled, max, onLabels, allow }: { label: string; removeName: (n: string) => string; value: string[]; onChange: (v: string[]) => void; disabled?: boolean; max?: number; /** Hears the names of the products it has seen (Ask answers say the name, not only the id). */ onLabels?: (names: Record<string, string>) => void; /** Lists only the products this says yes to. */ allow?: (id: string) => boolean }) {
-  const [q, setQ] = React.useState("");
-  const found = useWaProducts(q, true);
-  // A chosen product keeps its name after a later search no longer lists it.
-  const [known, setKnown] = React.useState<Record<string, string>>({});
-  React.useEffect(() => {
-    if (found.data?.length) setKnown((k) => ({ ...k, ...Object.fromEntries(found.data!.map((p) => [p.sourceProductId, p.title])) }));
-  }, [found.data]);
-  React.useEffect(() => { onLabels?.(known); }, [known, onLabels]);
-  const options = (found.data ?? []).filter((p) => !allow || allow(p.sourceProductId)).map((p) => ({ value: p.sourceProductId, label: p.title }));
-  for (const id of value) if (!options.some((o) => o.value === id)) options.push({ value: id, label: known[id] ?? id });
-  const nameOf = (id: string) => known[id] ?? options.find((o) => o.value === id)?.label ?? id;
+  const [open, setOpen] = React.useState(false);
+  // A chosen product keeps its name after the selector is closed.
+  const [picked, setPicked] = React.useState<Record<string, string>>({});
+  const listed = useProductNames(value.filter((id) => !picked[id]));
+  const known = { ...listed, ...picked };
+  const labels = JSON.stringify(known);
+  React.useEffect(() => { onLabels?.(JSON.parse(labels) as Record<string, string>); }, [labels, onLabels]);
+  const nameOf = (id: string) => known[id] ?? id;
   return (
-    <Combobox multiple filter={false} items={options} value={value} itemToLabel={nameOf} disabled={disabled} onQueryChange={(s) => setQ(s)}
-      onValueChange={(v) => { const next = v as string[]; if (max === undefined || next.length <= max) onChange(next); }}>
-      <Field className="grid gap-1">
-        <FieldLabel className="sr-only">{label}</FieldLabel>
-        <ComboboxChips className="flex flex-wrap items-center gap-1.5 rounded-md border bg-background p-1">
-          <ComboboxValue>
-            {(s) => (s.value as string[]).map((id, i) => (
-              <ComboboxChip key={id} value={id} className={CHIP_CLS}>
-                {s.labels[i]}
-                <ComboboxChipRemove aria-label={removeName(s.labels[i] as string)} className={ICON_BTN_CLS}><XIcon aria-hidden="true" className="size-3" /></ComboboxChipRemove>
-              </ComboboxChip>
-            ))}
-          </ComboboxValue>
-          <ComboboxInput placeholder="Search your products" className={`${INPUT_CLS} h-6 min-w-32 flex-1 border-0`} />
-        </ComboboxChips>
-      </Field>
-      <ComboboxContent className={POPUP_CLS}>
-        {/* a failed read is never "no match" */}
-        <ComboboxEmpty>{found.isError ? "Your products couldn't be read. Try again in a moment." : "No product matches."}</ComboboxEmpty>
-        <ComboboxList>
-          {options.map((o) => (
-            <ComboboxItem key={o.value} value={o.value} label={o.label} className={ITEM_CLS}>
-              {o.label}
-              <ComboboxItemIndicator><CheckIcon aria-hidden="true" className="size-4" /></ComboboxItemIndicator>
-            </ComboboxItem>
-          ))}
-        </ComboboxList>
-      </ComboboxContent>
-    </Combobox>
+    <div className="flex flex-wrap items-center gap-1.5">
+      {value.map((id) => (
+        <span key={id} className={CHIP_CLS}>
+          {nameOf(id)}
+          <button type="button" aria-label={removeName(nameOf(id))} className={ICON_BTN_CLS} disabled={disabled} onClick={() => onChange(value.filter((x) => x !== id))}><XIcon aria-hidden="true" className="size-3" /></button>
+        </span>
+      ))}
+      <Dialog open={open} onOpenChange={(o) => setOpen(o)}>
+        <DialogTrigger className={`${SMALL_BTN_CLS} gap-1`} aria-label={label} disabled={disabled}>
+          {SELECTOR_COPY.title}
+          <ChevronDownIcon aria-hidden="true" className="size-4 opacity-60" />
+        </DialogTrigger>
+        <DialogBackdrop className="fixed inset-0 z-50 bg-black/40" />
+        <DialogContent className="fixed top-1/2 left-1/2 z-50 flex max-h-[92dvh] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border bg-background p-4 text-foreground shadow-lg">
+          <DialogTitle className="text-base font-semibold">{SELECTOR_COPY.title}</DialogTitle>
+          <DialogDescription className="sr-only">{label}</DialogDescription>
+          {open && (
+            <ProductSelectorBody
+              idOf={(i) => i.sourceProductId}
+              selected={value}
+              max={max}
+              allow={allow}
+              onCancel={() => setOpen(false)}
+              onUse={(ids, seen) => {
+                setPicked((k) => ({ ...k, ...Object.fromEntries(seen.map((s) => [s.sourceProductId, s.title])) }));
+                onChange(ids);
+                setOpen(false);
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 

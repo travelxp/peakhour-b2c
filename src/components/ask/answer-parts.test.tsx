@@ -15,7 +15,7 @@ vi.mock("@/lib/api", () => {
   }
   return { api: { get: h.get, post: h.post, put: h.put, patch: h.patch, delete: vi.fn() }, ApiError, newActionKey: () => ({}), API_BASE_URL: "https://api.test" };
 });
-vi.mock("@/hooks/use-wa-marketing", () => ({ useWaProducts: () => ({ data: [{ sourceProductId: "p1", title: "Diwali hamper" }] }) }));
+vi.mock("@/hooks/use-product-search", () => ({ useProductNames: () => ({ p1: "Diwali hamper" }), useProductSearch: () => ({}) }));
 vi.mock("@/hooks/use-audience-library", () => ({ useAudienceSets: () => ({ data: { sets: [] }, isError: false }) }));
 
 const { AnswerParts } = await import("./answer-parts");
