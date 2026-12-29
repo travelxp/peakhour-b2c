@@ -56,11 +56,8 @@ export const EASY_COPY = {
   madeLine: (ready: number, total: number) => (ready === total ? `All ${total} are ready.` : `${ready} of ${total} came through.`),
   makingNote: "Only options that come through are charged.",
   lightGroup: "Your options",
-  lightBox: {
-    making: (n: number) => `Option ${n} · being made`,
-    ready: (n: number) => `Option ${n} · ready`,
-    failed: (n: number) => `Option ${n} · didn't come through, not charged`,
-  },
+  // No number (the options that follow are numbered without those that failed), and no word on the charge (a stopped press is charged in full; the options page has the figure).
+  lightBox: { making: "Being made", ready: "Ready", failed: "Didn't come through" },
   back: "Back",
   pickOurs: "Your options are ready. We'd use this one.",
   pickYours: "Your options are ready. Pick the one you like.",

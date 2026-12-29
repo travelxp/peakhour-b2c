@@ -13,13 +13,13 @@ import type { LightBox } from "@/lib/studio-first-light";
 import { STUDIO_PATHS, type StudioRefusal } from "@/lib/studio-flow";
 import { shownPeaks, shownPeaksUp } from "@/lib/studio-peaks";
 
-export function WorkingCard({ title, line, note, boxes, onBack }: { title: string; line: string; note: string; boxes?: LightBox[]; onBack?: () => void }) {
+export function WorkingCard({ title, line, note, boxes, onShown, onBack }: { title: string; line: string; note: string; boxes?: LightBox[]; onShown?: () => void; onBack?: () => void }) {
   return (
     <section className={CARD} aria-labelledby="studio-easy-working" data-slot="studio-easy-working">
       <h2 id="studio-easy-working" className="font-display text-xl font-semibold">
         {title}
       </h2>
-      {boxes && <FirstLight boxes={boxes} />}
+      {boxes && <FirstLight boxes={boxes} onShown={onShown} />}
       <p role="status" className="text-sm">
         {line}
       </p>

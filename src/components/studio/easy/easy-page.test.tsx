@@ -342,18 +342,18 @@ describe("the suggestion and its price", () => {
     expect(text()).toContain("Making 4 options for your Christmas hamper post");
   });
 
-  it("★First light: one box per picture, and the last sunrise is seen before the options", async () => {
+  it("★First light: one box per picture, a line that agrees with them, and the options once it is over", async () => {
     await mount();
     await press(/Make 4 options/);
     const ids = ["v1", "v2", "v3", "v4"];
     const job = (states: string[]) => [{ id: "j", kind: "previews", state: "running", done: states.filter((x) => x !== "rendering").length, total: 4, pictures: ids.map((id, i) => ({ id, state: states[i] })) }];
+    const boxes = () => [...host.querySelectorAll('[data-slot="first-light"] li')].map((b) => b.getAttribute("data-state"));
     view = creative({ status: "making_previews", previews: [preview("v1"), preview("v3", "rendering"), preview("v4", "rendering")], jobs: job(["ready", "dropped", "rendering", "rendering"]) });
-    await vi.waitFor(() => expect(text()).toContain("Option 1 · ready"), { timeout: 4000 });
-    expect(text()).toContain("Option 2 · didn't come through, not charged");
-    expect(text()).toContain("Option 3 · being made");
+    await vi.waitFor(() => expect(boxes()).toEqual(["ready", "failed", "making", "making"]), { timeout: 4000 });
+    expect(text()).toContain("1 of 4 ready");
     view = creative({ status: "previews_ready", previews: [preview("v1"), preview("v3"), preview("v4")], jobs: [] });
     await vi.waitFor(() => expect(text()).toContain("3 of 4 came through."), { timeout: 4000 });
-    expect(text()).toContain("Option 4 · ready");
+    expect(boxes()).toEqual(["ready", "failed", "ready", "ready"]);
     await vi.waitFor(() => expect(host.querySelector('[data-slot="studio-easy-pick"]')).toBeTruthy(), { timeout: 4000 });
     expect(host.querySelector('[data-slot="first-light"]')).toBeNull();
   }, 15_000);
