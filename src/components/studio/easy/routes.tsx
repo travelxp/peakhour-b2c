@@ -85,7 +85,7 @@ export function SimpleMakeRoute() {
 
 export function AdvancedMakeRoute() {
   const params = useSearchParams();
-  const { user, business } = useAuth();
+  const { business } = useAuth();
   const fromSimple = params.get("from") === "simple";
   const remember = useRememberMakeView();
   // Read in the browser only, once the business is known: `undefined` until then, so the brief never starts blank and is filled afterwards.

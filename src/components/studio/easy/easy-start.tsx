@@ -71,7 +71,7 @@ export function PlanCard(p: PlanCardProps) {
   const boxId = useId();
   const zone = useBusinessZoneState().zone;
   const when = plan.suggestedAt ? formatInBusinessZone(plan.suggestedAt, undefined, WHEN, plan.timeZone || zone) : "";
-  const goes = plan.channel ? `${plan.channel.label}, ${C.postKind[plan.format]}` : C.aPost;
+  const goes = plan.channel ? `${plan.channel.label}, ${C.postKind[plan.format]}` : "";
   const rows: Array<[string, string]> = [
     [C.shows, showsLine(plan)],
     [C.says, plan.line ?? ""],

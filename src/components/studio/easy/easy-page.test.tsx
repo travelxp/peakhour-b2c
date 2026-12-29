@@ -191,6 +191,12 @@ describe("the suggestion and its price", () => {
     expect(host.querySelectorAll('[data-slot="peaks-amount"]')).toHaveLength(1);
   });
 
+  it("★a suggestion with no words, setting, channel or time shows no row for them", async () => {
+    suggestions = [{ ...PLAN, scene: undefined, line: undefined, channel: undefined }];
+    await mount();
+    expect([...host.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Shows"]);
+  });
+
   it("the press links the idea, sends the price that was shown with one Idempotency-Key, and moves to making", async () => {
     await mount();
     await press(/Make 4 options/);

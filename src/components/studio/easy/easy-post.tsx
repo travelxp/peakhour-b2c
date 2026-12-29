@@ -93,7 +93,6 @@ export function EasyPost({
   // A suggested time that has passed is no time at all: the merchant chooses one.
   const suggested = useMemo(() => {
     const d = plan.suggestedAt ? new Date(plan.suggestedAt) : null;
-    // eslint-disable-next-line react-hooks/purity -- whether the time is still ahead is read when the page is drawn
     return d && d.getTime() > Date.now() ? d : null;
   }, [plan.suggestedAt]);
   const [picked, setPicked] = useState<Date | null>(null);

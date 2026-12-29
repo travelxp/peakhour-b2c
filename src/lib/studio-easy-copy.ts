@@ -14,7 +14,6 @@ export const EASY_COPY = {
   goesTo: "Goes to",
   when: "Suggested time",
   postKind: { feed: "square post", story: "story", reel: "reel" },
-  aPost: "A square post",
   noPhoto: "No photo yet",
   make: (n: number, peaks: string) => `Make ${n} options · up to ${peaks} Peaks`,
   makeFree: (n: number) => `Make ${n} options · free`,
