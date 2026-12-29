@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-
 import { useStudioNoPlan, usePeaksLeft } from "@/components/studio/studio-quote";
 import { CARD, PlanCard, SayBox, type PlanPrice } from "@/components/studio/easy/easy-start";
 import { PlanningCard } from "@/components/studio/easy/easy-planning";
+import { useLastLight } from "@/components/studio/easy/first-light";
 import { AsideCard, DriveLink, PickCard, WorkingCard, type ActPrice } from "@/components/studio/easy/easy-options";
 import { EasyPost } from "@/components/studio/easy/easy-post";
 import { useEasyDraft } from "@/components/studio/easy/use-easy-draft";
@@ -26,7 +27,9 @@ import {
 import { useStudioAvailability } from "@/hooks/use-studio";
 import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/lib/api";
+import type { CreativeView } from "@/lib/api/creative-studio";
 import { easyApi, type EasyPlan } from "@/lib/api/studio-easy";
+import { lightBoxes, settledBoxes } from "@/lib/studio-first-light";
 import { alreadyBought, handOff, markDone, workToResume, EASY_COUNT, EASY_FEWER, easyStage, pickable, readSession, readyFinal, writeSession, type Bought, type EasySession, wasBought } from "@/lib/studio-easy";
 import { EASY_COPY as C } from "@/lib/studio-easy-copy";
 import { STUDIO_COPY } from "@/lib/studio-copy";
@@ -45,6 +48,13 @@ const subscribeNever = () => () => {};
 const NO_ANSWER: StudioRefusal = { code: "NETWORK", tone: "error", text: STUDIO_COPY.refusal.noAnswer, action: "retry" };
 
 /** The simple Make page (owner approved 2026-12-29). It is drawn once the person and business are known: what it remembers is theirs. */
+/** The waiting screen of the press being made. */
+function makingCard(view: CreativeView, name: string) {
+  const { done, total } = makingProgress(view);
+  const isMore = view.jobs.some((j) => j.kind === "more");
+  return { title: (isMore ? C.makingMore : C.makingTitle)(total, name), line: C.makingLine(done, total), boxes: lightBoxes(view, total) };
+}
+
 export function EasyMake() {
   const { user, business } = useAuth();
   const mounted = useSyncExternalStore(subscribeNever, () => true, () => false);
@@ -140,6 +150,8 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   const comingSoon = !availability.loading && !picturesOn;
   // Posted or scheduled already (seen on a later visit): there is nothing left to do with it.
   const stage = viewStage === "sent" || !viewStage ? "start" : viewStage;
+  const makingNow = view && plan && stage === "making" ? makingCard(view, plan.products[0]?.title || plan.title) : null;
+  const lastLight = useLastLight(makingNow);
 
   // Posted or scheduled on an earlier visit: forgotten, so Make opens on a suggestion.
   useEffect(() => {
@@ -428,20 +440,11 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
         ? { state: "failed", retry: () => void moreQuote.refetch() }
         : { state: "loading" };
 
-  if (view && plan && !back && stage === "making") {
-    const progress = makingProgress(view);
-    const isMore = view.jobs.some((j) => j.kind === "more");
-    const name = plan.products[0]?.title || plan.title;
-    return (
-      <WorkingCard
-        title={(isMore ? C.makingMore : C.makingTitle)(progress.total, name)}
-        line={C.makingLine(progress.done, progress.total)}
-        note={C.makingNote}
-        done={progress.done}
-        total={progress.total}
-        onBack={() => setBack(true)}
-      />
-    );
+  if (makingNow && !back) return <WorkingCard title={makingNow.title} line={makingNow.line} note={C.makingNote} boxes={makingNow.boxes} onBack={() => setBack(true)} />;
+  // The press has ended: its last sunrise, then the options.
+  const ended = lastLight && view && stage === "pick" ? settledBoxes(lastLight.boxes, view) : null;
+  if (ended && lastLight && !back) {
+    return <WorkingCard title={lastLight.title} line={C.madeLine(ended.filter((b) => b.state === "ready").length, ended.length)} note={C.makingNote} boxes={ended} onBack={() => setBack(true)} />;
   }
   if (view && !back && stage === "finalizing") return <WorkingCard title={C.finalizing} line={C.finalizingNote} note={STUDIO_COPY.quote.chargedOnlyIfItWorks} onBack={() => setBack(true)} />;
   if (view && !back && stage === "pick" && landed.length > 0) {

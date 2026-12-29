@@ -198,6 +198,8 @@ export interface JobRow {
   state: "queued" | "running";
   done: number;
   total: number;
+  /** Every picture of this press, in order, also one the safety check stopped (`previews` leaves those out). Absent from an api that predates it. */
+  pictures?: { id: string; state: PreviewState }[];
 }
 
 export interface LastPress {
