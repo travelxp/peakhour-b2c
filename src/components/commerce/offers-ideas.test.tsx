@@ -385,15 +385,24 @@ describe("the detail, round 2", () => {
   });
 
   it("run dates start at the idea's planned start while it is ahead, and at now when it has passed", () => {
-    h.check = { ...h.check, data: checkOf(), isPending: false };
-    show([idea({ startsAt: "2099-03-05T00:00:00.000Z" })]);
-    expect(container.textContent).toMatch(/Mar/);
-    expect(container.textContent).toMatch(/\b5\b/);
-    act(() => root.unmount());
-    root = createRoot(container);
-    show([idea({ startsAt: "2001-03-05T00:00:00.000Z" })]);
-    expect(container.textContent).not.toMatch(/2001/);
-    expect(container.textContent).not.toMatch(/\b5\b.*Mar/);
+    // ★the clock is pinned: on the real one, today's own run dates could read like the planned ones and fail the build for everyone
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-15T12:00:00.000Z"));
+    try {
+      h.check = { ...h.check, data: checkOf(), isPending: false };
+      // a run is written "5 – 11 Mar": the start day, then the end day and the month
+      const fromFifthMarch = /(?<!\d)5\s*–\s*\d+\s*Mar(?![a-z])/;
+      show([idea({ startsAt: "2099-03-05T00:00:00.000Z" })]);
+      expect(container.textContent).toMatch(fromFifthMarch);
+      act(() => root.unmount());
+      root = createRoot(container);
+      show([idea({ startsAt: "2001-03-05T00:00:00.000Z" })]);
+      expect(container.textContent).not.toMatch(/2001/);
+      expect(container.textContent).not.toMatch(fromFifthMarch);
+      expect(container.textContent).toMatch(/15\s*–\s*\d+\s*Jun/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a refusal offers Check again, which asks the api again; a lapse does not", () => {
