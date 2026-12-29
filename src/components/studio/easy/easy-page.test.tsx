@@ -434,6 +434,13 @@ describe("the options", () => {
     expect(spends()).toHaveLength(0);
   });
 
+  it("one picture tried twice is one picture that failed, not two", async () => {
+    window.localStorage.setItem("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1" }));
+    view = creative({ ...ready(), previews: [preview("v1"), preview("v2", "final_failed")], finals: [{ id: "f2", previewId: "v2", state: "failed" }, { id: "f1", previewId: "v2", state: "failed" }] });
+    await mount();
+    expect(text()).toContain("We couldn't make the full-quality picture.");
+  });
+
   it("our pick is chosen with its reason; Use this one hearts it and makes one final at the price shown", async () => {
     pickAnswer = { previewId: "v2", why: "It is like the pictures you kept before." };
     await resume();

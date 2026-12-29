@@ -48,7 +48,7 @@ export function showsLine(plan: EasyPlan): string {
 }
 
 /** The newest final of each preview (the api lists the newest first). */
-function latestByPreview(finals: FinalRow[]): Map<string, FinalRow> {
+export function latestByPreview(finals: FinalRow[]): Map<string, FinalRow> {
   const out = new Map<string, FinalRow>();
   for (const f of finals) if (!out.has(f.previewId)) out.set(f.previewId, f);
   return out;
