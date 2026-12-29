@@ -18,11 +18,15 @@ describe("site video registry", () => {
 // ★Full screen did nothing on the home page film (2026-12-29): the site's Permissions-Policy said fullscreen=(self), which
 // beats the iframe's own allowFullScreen for a player on another origin.
 describe("site video headers", () => {
-  it("lets the player's origin go full screen", () => {
+  it("lets the player's origin autoplay, go full screen and use picture-in-picture", () => {
     const config = JSON.parse(readFileSync("vercel.json", "utf8")) as { headers: { headers: { key: string; value: string }[] }[] };
     const policies = config.headers.flatMap((h) => h.headers).filter((h) => h.key === "Permissions-Policy");
     const origin = new URL(gumletEmbedUrl(SITE_VIDEOS["launch-film"].gumletId)!).origin;
     expect(policies.length).toBeGreaterThan(0);
-    for (const { value } of policies) expect(/fullscreen=\(([^)]*)\)/.exec(value)?.[1]).toContain(`"${origin}"`);
+    for (const { value } of policies) {
+      for (const feature of ["autoplay", "fullscreen", "picture-in-picture"]) {
+        expect(new RegExp(`${feature}=\\(([^)]*)\\)`).exec(value)?.[1], feature).toContain(`"${origin}"`);
+      }
+    }
   });
 });
