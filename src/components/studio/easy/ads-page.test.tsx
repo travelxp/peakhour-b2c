@@ -828,6 +828,8 @@ describe("what happens next", () => {
     await mount();
     expect(text()).toContain("Your ads are ready");
     expect(text()).toContain("“Christmas has landed” didn’t come through.");
+    // Each missing ad says what was charged: no second line says nothing was.
+    expect(text()).not.toContain("You weren't charged.");
   });
 
   it("still knows a lift failed when the press was never answered", async () => {

@@ -781,7 +781,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
           reset={resetIds.length > 0}
           more={more_}
           cameThrough={cameThrough}
-          note={note}
+          note={missed.length > 0 ? undefined : note}
           pending={busy}
           useWaiting={waitingForReceipt}
           refusal={refusal}
