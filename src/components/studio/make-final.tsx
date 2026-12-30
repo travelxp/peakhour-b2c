@@ -19,7 +19,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { FLOW_KEYS, useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import { ApiError } from "@/lib/api";
-import { studioApi, type ShortlistItem } from "@/lib/api/creative-studio";
+import { studioApi, type CreativeView, type ShortlistItem } from "@/lib/api/creative-studio";
 import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
@@ -118,6 +118,12 @@ export function MakeFinalBarView({ count, final, quote, canMake, onMake }: MakeF
 export interface Stopped {
   item?: ShortlistItem;
   line: string;
+}
+
+/** One creative as read just before a press: what is there now, or why it could not be read. */
+interface Read {
+  view?: CreativeView;
+  error?: unknown;
 }
 
 export interface MakeFinalSheetViewProps {
@@ -317,11 +323,11 @@ export function MakeFinalSheet({
     // ★Each creative is read on its own: one that is not there names its ad, and does not fail the others without a word.
     const reads = new Map(
       await Promise.all(
-        [...new Set(ads.map((i) => i.creativeId))].map(async (id) => {
+        [...new Set(ads.map((i) => i.creativeId))].map(async (id): Promise<[string, Read]> => {
           try {
-            return [id, { view: await studioApi.creative(id) }] as const;
+            return [id, { view: await studioApi.creative(id) }];
           } catch (error) {
-            return [id, { error }] as const;
+            return [id, { error }];
           }
         }),
       ),
