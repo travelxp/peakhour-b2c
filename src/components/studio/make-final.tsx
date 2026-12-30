@@ -14,14 +14,14 @@ import { QuoteBlock, usePeaksLeft, useStudioNoPlan, WhyTheseSizes, type QuoteBlo
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { ComingSoon } from "@/components/studio/coming-soon";
 import { useFinalPrice, type PriceItem } from "@/hooks/use-final-price";
+import type { Stopped } from "@/lib/studio-final-check";
 import { wordsStuck } from "@/lib/studio-stuck";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuth } from "@/providers/auth-provider";
 import { isOnItsWay, useOnItsWay } from "@/lib/studio-on-the-way";
 import { FLOW_KEYS, useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
-import { ApiError } from "@/lib/api";
-import { studioApi, type CreativeView, type ShortlistItem } from "@/lib/api/creative-studio";
+import type { ShortlistItem } from "@/lib/api/creative-studio";
 import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
@@ -117,16 +117,6 @@ export function MakeFinalBarView({ count, final, quote, canMake, onMake }: MakeF
   );
 }
 
-export interface Stopped {
-  item?: ShortlistItem;
-  line: string;
-}
-
-/** One creative as read just before a press: what is there now, or why it could not be read. */
-interface Read {
-  view?: CreativeView;
-  error?: unknown;
-}
 
 /** ★WHETHER A PRESS MAY GO, asked in one place by the button, every "Try again" and the press itself: nothing is bought without the whole price on show. */
 export function mayPress(p: { count: number; state: QuoteBlockState; noPlan: boolean; pending: boolean; wordsMissing: boolean }): boolean {
@@ -324,50 +314,9 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
   const wordsMissing = reset.count > 0 && !reset.token;
   const pending = make.isPending || checking !== undefined;
 
-  /**
-   * ★NOTHING IS BOUGHT PAST A CHANGE, from wherever it is pressed: a designed ad's unsaved edits are saved, then each look is read again. Any one that is not as it was
-   * shown stops the whole press and is named, so one changed ad never fails the others without saying why. (Loaded when pressed, not with the page.)
-   */
-  const check = async (): Promise<Stopped | undefined> => {
-    const ads = chosen.filter((i) => i.ad);
-    if (ads.length === 0) return undefined;
-    const { editorFor } = await import("@/hooks/use-ad-edits");
-    const saved = await Promise.all(ads.map((i) => editorFor(qc, i.creativeId, i.previewId).flush()));
-    const unsaved = ads.find((_, k) => !saved[k]);
-    if (unsaved) {
-      const { ADS_COPY } = await import("@/lib/studio-easy-copy");
-      return { item: unsaved, line: ADS_COPY.blockedUnsaved(unsaved.headline || S.untitled) };
-    }
-    // ★Each creative is read on its own: one that is not there names its ad, and does not fail the others without a word.
-    const reads = new Map(
-      await Promise.all(
-        [...new Set(ads.map((i) => i.creativeId))].map(async (id): Promise<[string, Read]> => {
-          try {
-            return [id, { view: await studioApi.creative(id) }];
-          } catch (error) {
-            return [id, { error }];
-          }
-        }),
-      ),
-    );
-    const isGone = (e: unknown) => e instanceof ApiError && e.status === 404;
-    const missing = ads.find((i) => isGone(reads.get(i.creativeId)!.error));
-    if (missing) return { line: `${missing.headline || S.untitled}: ${STUDIO_COPY.refusal.gone}` };
-    // Any other read that failed: nothing is known, so it is tried again.
-    for (const r of reads.values()) if (r.error) throw r.error;
-    let priceChanged = false;
-    for (const item of ads) {
-      const look = reads.get(item.creativeId)!.view?.previews.find((x) => x.id === item.previewId);
-      const named = (why: string) => `${item.headline || S.untitled}: ${why}`;
-      // The heart lapsed (a link approval ended): it is the merchant's to give again.
-      if (look && (look.state === "ready" || (look.state === "shortlisted" && !look.liked))) return { line: named(STUDIO_COPY.refusal.notApproved) };
-      if (look?.state !== "shortlisted") return { line: named(look?.state === "finalizing" ? STUDIO_COPY.refusal.alreadyRunning : STUDIO_COPY.refusal.conflict) };
-      if (wordsStuck(look.ad)) return { item, line: named(look.ad!.finalRefused!.message) };
-      // The words are set again, at their price, for an ad that did not need it when the price was shown (or the other way round).
-      if (!!look.ad?.needsReset !== (!!item.ad?.needsReset && !wordsStuck(item.ad))) priceChanged = true;
-    }
-    return priceChanged ? { line: STUDIO_COPY.refusal.priceChangedNoFigure } : undefined;
-  };
+  /** A designed ad is checked before it is bought. ★Loaded when pressed, not with the page: the bar is on every Studio screen. */
+  const check = async (): Promise<Stopped | undefined> =>
+    chosen.some((i) => i.ad) ? (await import("@/lib/studio-final-check")).checkBeforeBuying(qc, chosen) : undefined;
 
   const confirm = async () => {
     if (!mayPress({ count: chosen.length, state, noPlan, pending, wordsMissing })) return;
