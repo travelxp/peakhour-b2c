@@ -217,7 +217,7 @@ export function PreviewDetail(p: PreviewDetailProps) {
       </div>
       {!p.made && p.final === "on" && p.finalQuote.state === "unavailable" && <p className="text-sm text-muted-foreground">{STUDIO_COPY.quote.unavailable}</p>}
       {!p.made && p.final === "on" && p.finalQuote.state === "loading" && <p className="text-sm text-muted-foreground">{STUDIO_COPY.quote.loading}</p>}
-      <p className="text-sm text-muted-foreground">{P.detail.promise}</p>
+      {!p.made && <p className="text-sm text-muted-foreground">{P.detail.promise}</p>}
     </section>
   );
 }

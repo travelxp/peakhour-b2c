@@ -1037,6 +1037,8 @@ describe("the creative page with a look that has its final", () => {
     expect(text()).toContain("Already made");
     expect(button(/^Make this final/)).toBeUndefined();
     expect(priced()).toEqual([]);
+    // Nothing to buy, so nothing about what happens if you do.
+    expect(text()).not.toContain("you pay nothing");
   });
 
   it("is offered again once the look has changed", async () => {
@@ -1044,5 +1046,6 @@ describe("the creative page with a look that has its final", () => {
     await mount(<CreativeWorkspace id="c1" />);
     expect(button(/^Make this final/)).toBeTruthy();
     expect(text()).not.toContain("Already made");
+    expect(text()).toContain("you pay nothing");
   });
 });
