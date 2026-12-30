@@ -16,7 +16,7 @@ import { studioApi, type AdPart, type PreviewView, type Swatch } from "@/lib/api
 import { NO_PLAN_ACTION, NO_PLAN_COPY, NO_PLAN_HREF } from "@/lib/no-plan";
 import { formatPeaks } from "@/lib/pricing";
 import { ADS_COPY as A, EASY_COPY as C } from "@/lib/studio-easy-copy";
-import { wordsStuck } from "@/lib/studio-ads";
+import { wordsStuck } from "@/lib/studio-stuck";
 import { receiptsOf, STUDIO_PATHS, type StudioRefusal } from "@/lib/studio-flow";
 import { shownPeaks } from "@/lib/studio-peaks";
 

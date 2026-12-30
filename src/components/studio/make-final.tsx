@@ -13,7 +13,7 @@ import { QuoteBlock, usePeaksLeft, useStudioNoPlan, WhyTheseSizes, type QuoteBlo
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { ComingSoon } from "@/components/studio/coming-soon";
 import { useFinalPrice, type PriceItem } from "@/hooks/use-final-price";
-import { wordsStuck } from "@/lib/studio-ads";
+import { wordsStuck } from "@/lib/studio-stuck";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";

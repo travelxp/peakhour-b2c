@@ -2,7 +2,7 @@
 
 import { useFinalQuote, usePressQuote } from "@/hooks/use-studio-flow";
 import type { ShortlistItem } from "@/lib/api/creative-studio";
-import { wordsStuck } from "@/lib/studio-ads";
+import { wordsStuck } from "@/lib/studio-stuck";
 
 export type PriceItem = Pick<ShortlistItem, "creativeId" | "previewId" | "ad">;
 
