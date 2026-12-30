@@ -128,6 +128,9 @@ afterEach(async () => {
   host.remove();
 });
 
+// Whole sheets are mounted and pressed: on a loaded machine a test passes 5 s, and one that times out fails those after it.
+vi.setConfig({ testTimeout: 20_000 });
+
 describe("making a designed ad final away from Make", () => {
   it("shows the price with the words set again, and sends both receipts", async () => {
     const item = { creativeId: "c1", previewId: "v1", state: "shortlisted" as const, headline: "H", productTitle: null, thumbUrl: null, likedAt: null, lapsed: false, waitingLong: false, ad: { needsReset: true } };
