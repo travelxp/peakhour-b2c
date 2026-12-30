@@ -57,8 +57,8 @@ describe("the charge record", () => {
     ]);
     const out = html();
     expect(out).toContain("Refund: Brand voice");
+    expect(out).toContain(">+150<");
     expect(out).toContain(">-150<");
-    expect(out).toContain(">150<");
     expect(out).toContain(`Given back for the charge of ${chargeWhen("2026-11-04T09:00:00.000Z")}: Charged twice.`);
     expect(out).toContain("Refunded: Charged twice.");
     expect(out).toContain('data-line-kind="refund"');
@@ -68,8 +68,8 @@ describe("the charge record", () => {
   it("groups thousands the way every Peaks figure does, charge and refund alike", () => {
     h.charges.data = pages([refundLine({ credits: -1500 }), line({ credits: 2500 })]);
     const out = html();
-    expect(out).toContain(">-1,500<");
-    expect(out).toContain(">2,500<");
+    expect(out).toContain(">+1,500<");
+    expect(out).toContain(">-2,500<");
   });
 
   it("says what is happening when there is nothing yet, or it could not load", () => {
@@ -119,8 +119,8 @@ describe("bonus Peaks in the record", () => {
     const out = html();
     expect(out).toMatch(/data-slot="badge"[^>]*>Added</);
     expect(out).toMatch(/data-slot="badge"[^>]*>Taken back</);
+    expect(out).toContain(">+500<");
     expect(out).toContain(">-500<");
-    expect(out).toContain(">500<");
     expect(out).not.toContain(">Charged<");
     expect(out).not.toContain("Refunded:");
     expect(out).toContain("2 bonus lines shown");
@@ -128,7 +128,7 @@ describe("bonus Peaks in the record", () => {
 
   it("puts the Peaks icon on each amount", () => {
     h.charges.data = pages([added]);
-    expect(renderRaw(<ChargeRecordCard />)).toMatch(/data-slot="peaks-amount"><span aria-hidden="true"[^>]*><svg.*?-500<\/span>/);
+    expect(renderRaw(<ChargeRecordCard />)).toMatch(/data-slot="peaks-amount"><span aria-hidden="true"[^>]*><svg.*?\+500<\/span><span class="sr-only">500 Peaks in<\/span>/);
   });
 
   it("says nothing in Status for a kind it does not know", () => {
@@ -136,5 +136,14 @@ describe("bonus Peaks in the record", () => {
     const out = html();
     expect(out).not.toContain(">Charged<");
     expect(out).not.toContain('data-slot="badge"');
+  });
+});
+
+describe("which way the Peaks went", () => {
+  it("shows a sign, hidden from a screen reader, and says it in words", () => {
+    h.charges.data = pages([line({ credits: 25 }), refundLine()]);
+    const out = html();
+    expect(out).toContain('<span aria-hidden="true">-25</span><span class="sr-only">25 Peaks out</span>');
+    expect(out).toContain('<span aria-hidden="true">+150</span><span class="sr-only">150 Peaks in</span>');
   });
 });
