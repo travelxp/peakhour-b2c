@@ -15,7 +15,18 @@ import { PeaksAmount } from "@/components/peaks/peaks-text";
 
 const S = STUDIO_COPY.shortlist;
 
-const MakeFinalSheet = lazy(() => import("@/components/studio/make-final-sheet").then((m) => ({ default: m.MakeFinalSheet })));
+const Sheet = lazy(() => import("@/components/studio/make-final-sheet").then((m) => ({ default: m.MakeFinalSheet })));
+
+/** The choose sheet as every screen mounts it: loaded at its first opening, and left mounted so that closing it is drawn. */
+export function MakeFinalSheet(props: React.ComponentProps<typeof Sheet>) {
+  const [opened, setOpened] = useState(props.open);
+  if (props.open && !opened) setOpened(true);
+  return opened ? (
+    <Suspense fallback={null}>
+      <Sheet {...props} />
+    </Suspense>
+  ) : null;
+}
 
 /** A value that follows `value` after it has held still for `ms` (the bar's price is asked 300 ms after the count settles). */
 function useDebounced<T>(value: T, ms: number): T {
@@ -105,8 +116,6 @@ export function MakeFinalBar() {
   const pathname = usePathname();
   const flow = useMakeFinalFlow();
   const [open, setOpen] = useState(false);
-  // Mounted from the first press on, so that closing it is drawn.
-  const [opened, setOpened] = useState(false);
   // The plan screen has its own price and button, and the batch grid has its own bar for its approved ones.
   const onPlan = pathname.startsWith("/dashboard/studio/new") || pathname.startsWith("/dashboard/studio/batches");
   // The Shortlist page carries its own "Make final" with its price, so a second bar would be the "two make-final bars" the redesign removes.
@@ -131,18 +140,11 @@ export function MakeFinalBar() {
               free: quote.quote?.free,
             }}
             canMake={flow.canMake}
-            onMake={() => {
-              setOpened(true);
-              setOpen(true);
-            }}
+            onMake={() => setOpen(true)}
           />
         </>
       )}
-      {opened && (
-        <Suspense fallback={null}>
-          <MakeFinalSheet open={open} onOpenChange={setOpen} items={flow.eligible} onNotReleased={() => flow.setOffNow(true)} />
-        </Suspense>
-      )}
+      <MakeFinalSheet open={open} onOpenChange={setOpen} items={flow.eligible} onNotReleased={() => flow.setOffNow(true)} />
     </>
   );
 }

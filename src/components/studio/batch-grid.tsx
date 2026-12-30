@@ -15,7 +15,7 @@ import { EmptyState } from "@/components/molecules/empty-state";
 import { QueryError } from "@/components/dashboard/query-error";
 import { PreviewSkeletonTile } from "@/components/studio/preview-card";
 import { NotForMeDialog } from "@/components/studio/creative-sections";
-import { MakeFinalSheet } from "@/components/studio/make-final-sheet";
+import { MakeFinalSheet } from "@/components/studio/make-final";
 import { BatchStartFlow, MakeForSeveralButton } from "@/components/studio/batch-start";
 import { QuoteBlock, usePeaksLeft, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { MediaImage } from "@/components/shared/media-image";

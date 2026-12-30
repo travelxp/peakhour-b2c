@@ -31,7 +31,7 @@ import { PlatformSheet } from "@/components/studio/platform-sheet";
 import { OneMore } from "@/components/studio/one-more";
 import { usePeaksLeft } from "@/components/studio/studio-quote";
 import { TweakPanelView } from "@/components/studio/tweak-panel";
-import { MakeFinalSheet } from "@/components/studio/make-final-sheet";
+import { MakeFinalSheet } from "@/components/studio/make-final";
 import { BriefSummary, CreativeList, CreativeMore, PreviewDetail, stepLabels } from "@/components/studio/creative-split";
 import { VersionHistorySheet } from "@/components/studio/version-history";
 import { useFinalPrice } from "@/hooks/use-final-price";

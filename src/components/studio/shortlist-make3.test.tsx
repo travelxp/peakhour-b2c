@@ -40,8 +40,8 @@ vi.mock("@/hooks/use-inbox-desk", () => ({ useTeamClock: () => clock }));
 vi.mock("@/hooks/use-studio-library", () => ({ useLibrary: () => finals }));
 vi.mock("@/hooks/use-studio-memory", () => ({ useMemory: () => ({ data: { pages: [] }, isPending: false, isError: false, isFetching: false, refetch: vi.fn() }) }));
 vi.mock("@/lib/studio", async (orig) => ({ ...(await orig<typeof import("@/lib/studio")>()), ideasFeedStatus: (q: { isPending?: boolean }) => (q.isPending ? "loading" : "ready") }));
-vi.mock("@/components/studio/make-final-sheet", () => ({ MakeFinalSheet: () => null }));
 vi.mock("@/components/studio/make-final", () => ({
+  MakeFinalSheet: () => null,
   useMakeFinalFlow: () => ({ eligible: [], final: "on", canMake, setOffNow: vi.fn(), barQuote: { quote: undefined } }),
 }));
 
