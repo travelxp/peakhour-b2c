@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 import { NO_PLAN_COPY } from "@/lib/no-plan";
 import { formatPeaks } from "@/lib/pricing";
@@ -37,6 +38,8 @@ export const STUDIO_PATHS = {
   home: "/dashboard/studio",
   /** The four-step Make page; the home address is the simple one. */
   advanced: "/dashboard/studio/advanced",
+  /** The Edit screen of one designed ad, on the simple page. */
+  editAd: (creativeId: string, previewId: string) => `/dashboard/studio?edit=${encodeURIComponent(creativeId)}&ad=${encodeURIComponent(previewId)}`,
   shortlist: "/dashboard/studio/shortlist",
   creative: (id: string) => `/dashboard/studio/c/${encodeURIComponent(id)}`,
   batch: (id: string) => `/dashboard/studio/batches/${encodeURIComponent(id)}`,
@@ -65,8 +68,35 @@ export interface StudioRefusal {
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
+/** Refusals the api sends with a 5xx status after making sure nothing was charged. */
+const TYPED_NOT_STARTED = new Set(["REQUEST_NOT_READ", "STUDIO_BUSY", "ACTION_NOT_PRICED", "LOCK_UNAVAILABLE", "CREDITS_CHECK_FAILED", "NOT_PRICED"]);
+
 /** The call got no answer from the api itself (a dropped connection, a gateway page, a server error): what it asked for may still have happened. */
-export const gotNoAnswer = (error: unknown): boolean => !(error instanceof ApiError) || error.code === "PARSE_ERROR" || error.status === 0 || error.status === 408 || error.status >= 500;
+export const gotNoAnswer = (error: unknown): boolean =>
+  !(error instanceof ApiError) || (!TYPED_NOT_STARTED.has(error.code) && (error.code === "PARSE_ERROR" || error.status === 0 || error.status === 408 || error.status >= 500));
+
+/** ★RIGHT BEFORE ANYTHING IS BOUGHT: offline nothing is sent, so it is refused as not charged, never parked or left unanswered. */
+export function assertOnline(): void {
+  if (!onlineManager.isOnline()) throw new ApiError("OFFLINE", "You're offline.", 400);
+}
+
+/** A paid press that got no answer: said as such, and it can be tried again. */
+export const NO_ANSWER: StudioRefusal = { code: "NETWORK", tone: "error", text: STUDIO_COPY.refusal.noAnswer, action: "retry" };
+
+/** The ad the api says is already being made, of the ones pressed. */
+export const runningIn = (error: unknown, pressed: string[]): string | undefined => {
+  if (!(error instanceof ApiError) || error.code !== "ACT_ALREADY_RUNNING") return undefined;
+  const id = (error.details as { previewId?: unknown } | undefined)?.previewId;
+  return typeof id === "string" && pressed.includes(id) ? id : pressed.length === 1 ? pressed[0] : undefined;
+};
+
+/** The ads pressed that the api refused because their final has ended. The first is the one its code and sentence are about. */
+export const endedIds = (error: unknown, pressed: string[]): string[] => {
+  if (!(error instanceof ApiError) || !/^FINAL_(EXISTS|BLOCKED|FAILED)$/.test(error.code)) return [];
+  const d = (error.details ?? {}) as { previewId?: unknown; previewIds?: unknown };
+  const ids = [d.previewId, ...(Array.isArray(d.previewIds) ? d.previewIds : [])];
+  return [...new Set(ids.filter((id): id is string => typeof id === "string" && pressed.includes(id)))];
+};
 
 /**
  * What a refused or failed call says. Unknown failures say "Something went wrong. You weren't charged." and offer Try again.
@@ -98,6 +128,8 @@ export function studioRefusal(error: unknown, what = "That", words = false): Stu
       return { code: error.code, tone: "error", text: C.alreadyRunning, action: "see_progress" };
     case "QUOTE_NOT_HONOURED":
       return { code: error.code, tone: "error", text: C.priceChangedNoFigure, action: "requote" };
+    case "SCRIPT_NOT_SUPPORTED":
+      return { code: error.code, tone: "error", text: C.scriptNotSupported };
     case "FORBIDDEN":
       return { code: error.code, tone: "error", text: C.askAnEditor };
     case "STUDIO_CAP_REACHED": {
@@ -148,6 +180,22 @@ export function studioRefusal(error: unknown, what = "That", words = false): Stu
     case "CUTOUT_MISSING":
     case "NEEDS_EXTEND":
     case "RENDER_FAILED":
+    // A final that has ended: the api says which way, and that nothing was charged.
+    case "FINAL_EXISTS":
+    case "FINAL_BLOCKED":
+    case "FINAL_FAILED":
+    // Designed ads.
+    case "NOT_FOR_DESIGNED":
+    case "NOT_FOR_THIS_PICTURE":
+    case "NOT_DESIGNED":
+    case "NOT_OPEN":
+    case "ALREADY_OPEN":
+    case "NO_PRODUCT":
+    case "OPEN_FAILED":
+    case "AD_WORDS_TOO_LONG":
+    case "OFFER_NOT_IN_PLAN":
+    case "AVOIDED_WORD":
+    case "CLAIM_NOT_ALLOWED":
       return { code: error.code, tone: "error", text: error.message };
     case "VALIDATION_ERROR":
       // The plan says nothing yet: the screen's own words, in the kind the merchant is making.
@@ -158,13 +206,11 @@ export function studioRefusal(error: unknown, what = "That", words = false): Stu
   }
 }
 
-/** Refusals the api sends with a 5xx status after making sure nothing was charged. */
-const TYPED_NOT_STARTED = new Set(["REQUEST_NOT_READ", "STUDIO_BUSY", "ACTION_NOT_PRICED", "LOCK_UNAVAILABLE", "CREDITS_CHECK_FAILED", "NOT_PRICED"]);
 
 /** A typed change is answered in the request. ★An answer that never arrived may still have been read and charged, so that failure must not say "You weren't charged". */
 export function typedRefusal(error: unknown): StudioRefusal {
   const r = studioRefusal(error, "Typing a change");
-  return r.action === "retry" && gotNoAnswer(error) && !TYPED_NOT_STARTED.has(r.code) ? { code: r.code, tone: "error", text: STUDIO_COPY.tweak.say.lost } : r;
+  return r.action === "retry" && gotNoAnswer(error) ? { code: r.code, tone: "error", text: STUDIO_COPY.tweak.say.lost } : r;
 }
 
 /** True for the one refusal that means "this use case is switched off": the screen falls into its coming-soon state, with no toast. */
@@ -308,7 +354,7 @@ export const isLandedTile = (p: PreviewView): boolean => LANDED_PREVIEW_STATES.i
 // ── Finals ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** A shortlist row the Make final bar can make final: hearted, and not already on its way or made. */
-export const isEligibleForFinal = (i: ShortlistItem): boolean => i.state === "shortlisted" && !i.lapsed && i.kind !== "words";
+export const isEligibleForFinal = (i: ShortlistItem): boolean => i.state === "shortlisted" && !i.lapsed && i.kind !== "words" && !i.finalEnded;
 
 /**
  * The previews the choose sheet will make final: all of them by default (up to one press), or the ones the merchant left ticked. Only what is
@@ -320,7 +366,7 @@ export function chosenForFinal<T extends { previewId: string }>(items: T[], pick
   return picked ? items.filter((i) => picked.has(i.previewId)) : items.slice(0, max);
 }
 
-export type ShortlistChip = "waiting" | "making" | "ready" | "blocked" | "failed" | "changed" | "posted" | "scheduled";
+export type ShortlistChip = "waiting" | "making" | "ready" | "blocked" | "failed" | "changed" | "made" | "posted" | "scheduled";
 
 /** What a words option's send makes it: "posted" once any channel took it, else "scheduled", else null (unused; an ad row alone is not a post). One rule for the chip, the badge and the ask. */
 export function sentState(sent: WordsSent | null | undefined): "posted" | "scheduled" | null {
@@ -344,7 +390,7 @@ export function shortlistChip(i: ShortlistItem): ShortlistChip {
     case "final_failed":
       return "failed";
     default:
-      return "waiting";
+      return i.finalEnded ? "made" : "waiting";
   }
 }
 
@@ -510,4 +556,18 @@ export function wordingOp(
  */
 export function canMakePictures(capabilities: { previews: string; wholePicture: string }, whole: boolean): boolean {
   return capabilities.previews === "on" || (whole && capabilities.wholePicture === "on");
+}
+
+/**
+ * ★ONE FINAL PER LOOK, as the screens know it: what the final of this look came to, or null while it can still be made. "exists" is the list saying so
+ * (`finalEnded`), the picture's own state, or a ready final of the same `layoutVersion` (where the api sends it on a final).
+ */
+export function finalEndedOf(
+  p: { id: string; state: string; layoutVersion?: number; finalEnded?: boolean },
+  finals: Array<{ previewId: string; state: string; layoutVersion?: number }> = [],
+): "exists" | "blocked" | "failed" | null {
+  if (p.state === "final_blocked") return "blocked";
+  if (p.state === "final_failed") return "failed";
+  if (p.finalEnded || p.state === "final_ready") return "exists";
+  return finals.some((f) => f.previewId === p.id && f.state === "ready" && f.layoutVersion !== undefined && f.layoutVersion === p.layoutVersion) ? "exists" : null;
 }

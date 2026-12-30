@@ -65,7 +65,7 @@ export function toggleAll(visible: BatchPreview[], selected: ReadonlySet<string>
 }
 
 /** The hearted ones that can be made final: liked, not lapsed, not already being made. */
-export const approvedForFinal = (tiles: BatchPreview[]): BatchPreview[] => tiles.filter((p) => p.liked && p.state === "shortlisted");
+export const approvedForFinal = (tiles: BatchPreview[]): BatchPreview[] => tiles.filter((p) => p.liked && p.state === "shortlisted" && !p.finalEnded);
 
 export type GridKey = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown";
 

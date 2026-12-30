@@ -22,7 +22,15 @@ const RIDGES = [
  * "First light" (owner, 2026-12-29): one dawn per picture being made. The sun waits behind the peak and rises only when that picture is really there.
  * The scene is Peakhour's idea of a peak, not the logo: the logo is official artwork and is never redrawn or animated.
  */
-export function FirstLight({ boxes, onShown }: { boxes: LightBox[]; onShown?: () => void }) {
+export interface LightOptions {
+  /** The line under each box; the plain "Being made" / "Ready" without it. */
+  caption?: (box: LightBox, i: number) => string;
+  /** Boxes in the shape of a feed post (4:5), for designed ads. */
+  portrait?: boolean;
+  label?: string;
+}
+
+export function FirstLight({ boxes, onShown, caption, portrait, label }: { boxes: LightBox[]; onShown?: () => void } & LightOptions) {
   /** Pictures that have loaded, or could not be. */
   const [settled, setSettled] = useState<ReadonlySet<string>>(new Set());
   const settle = useCallback((id: string) => setSettled((s) => (s.has(id) ? s : new Set(s).add(id))), []);
@@ -31,15 +39,15 @@ export function FirstLight({ boxes, onShown }: { boxes: LightBox[]; onShown?: ()
     if (all) onShown?.();
   }, [all, onShown]);
   return (
-    <ul className={`grid list-none grid-cols-2 gap-3 p-0 ${boxes.length > 2 ? "md:grid-cols-4" : "max-w-xl"}`} aria-label={C.lightGroup} data-slot="first-light">
+    <ul className={`grid list-none grid-cols-2 gap-3 p-0 ${boxes.length > 2 ? "md:grid-cols-4" : "max-w-xl"}`} aria-label={label ?? C.lightGroup} data-slot="first-light">
       {boxes.map((b, i) => (
-        <Dawn key={i} box={b} at={i} onSettled={settle} />
+        <Dawn key={i} box={b} at={i} onSettled={settle} caption={caption ? caption(b, i) : C.lightBox[b.state]} portrait={portrait} />
       ))}
     </ul>
   );
 }
 
-function Dawn({ box, at, onSettled }: { box: LightBox; at: number; onSettled: (id: string) => void }) {
+function Dawn({ box, at, onSettled, caption, portrait }: { box: LightBox; at: number; onSettled: (id: string) => void; caption: string; portrait?: boolean }) {
   const id = useId();
   // ★ The api signs a new address for the same picture on every read. The first one is kept, or each poll would download it again and replay the sunrise.
   const [pic, setPic] = useState<{ id: string; src: string; is: "loading" | "loaded" | "broken" } | null>(null);
@@ -55,7 +63,7 @@ function Dawn({ box, at, onSettled }: { box: LightBox; at: number; onSettled: (i
   const [back, front] = RIDGES[at % RIDGES.length]!;
   return (
     <li data-state={box.state}>
-      <div className="first-light" data-light={light} style={{ "--first-light-delay": `${-1.2 * at}s` } as React.CSSProperties}>
+      <div className="first-light" data-light={light} data-shape={portrait ? "portrait" : undefined} style={{ "--first-light-delay": `${-1.2 * at}s` } as React.CSSProperties}>
         <svg viewBox="0 0 200 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
           <defs>
             <linearGradient id={`${id}-sky`} x1="0" y1="0" x2="0" y2="1">
@@ -87,7 +95,7 @@ function Dawn({ box, at, onSettled }: { box: LightBox; at: number; onSettled: (i
           <img src={mine.src} alt="" className="first-light-picture" onLoad={() => end("loaded")} onError={() => end("broken")} />
         )}
       </div>
-      <span className="block px-0.5 pt-1.5 text-xs text-muted-foreground">{C.lightBox[box.state]}</span>
+      <span className="block px-0.5 pt-1.5 text-xs text-muted-foreground">{caption}</span>
     </li>
   );
 }

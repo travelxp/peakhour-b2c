@@ -12,7 +12,7 @@ import { EASY_TEXT_MAX, type EasyPlan } from "@/lib/api/studio-easy";
 import { NO_PLAN_ACTION, NO_PLAN_COPY, NO_PLAN_HREF } from "@/lib/no-plan";
 import { formatPeaks } from "@/lib/pricing";
 import { showsLine } from "@/lib/studio-easy";
-import { EASY_COPY as C } from "@/lib/studio-easy-copy";
+import { ADS_COPY as A, EASY_COPY as C } from "@/lib/studio-easy-copy";
 import { STUDIO_PATHS } from "@/lib/studio-flow";
 import { shownPeaksUp } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
@@ -58,6 +58,8 @@ export interface PlanCardProps {
   refusal?: StudioRefusal;
   /** How many options the price button asks for: the same number is quoted, shown and pressed. */
   count: number;
+  /** Designed ads: the drawn button and line. */
+  ads?: boolean;
   onMake: (count: number) => void;
   /** "Try again" after a refusal: the press that failed, and no other. */
   onRetry: () => void;
@@ -82,7 +84,7 @@ export function PlanCard(p: PlanCardProps) {
   const boxId = useId();
   const zone = useBusinessZoneState().zone;
   const when = plan.suggestedAt ? formatInBusinessZone(plan.suggestedAt, undefined, WHEN, plan.timeZone || zone) : "";
-  const goes = plan.channel ? `${plan.channel.label}, ${C.postKind[plan.format]}` : "";
+  const goes = plan.channel ? `${plan.channel.label}, ${p.ads && plan.format === "feed" ? A.postKind : C.postKind[plan.format]}` : "";
   const rows: Array<[string, string]> = [
     [C.shows, showsLine(plan)],
     [C.says, plan.line ?? ""],
@@ -112,9 +114,10 @@ export function PlanCard(p: PlanCardProps) {
           {p.comingSoon && <ComingSoon title={STUDIO_COPY.comingSoon.previews.title} description={STUDIO_COPY.comingSoon.previews.description} />}
           {p.canMake && !p.comingSoon && !p.made && p.price.state === "short" && !p.noPlan && (
             <p role="status" className="text-sm">
-              <PeaksText>{C.shortOf(p.count, shownPeaksUp(p.price.need), formatPeaks(p.price.have))}</PeaksText>
+              <PeaksText>{(p.ads ? A.shortOf : C.shortOf)(p.count, shownPeaksUp(p.price.need), formatPeaks(p.price.have))}</PeaksText>
             </p>
           )}
+          {p.ads && !p.made && !p.comingSoon && <p className="text-sm text-muted-foreground">{A.different}</p>}
           <div className="flex flex-wrap items-center gap-2">
             {!p.canMake ? (
               // ★Never a greyed button: a viewer's press says who can.
@@ -123,7 +126,7 @@ export function PlanCard(p: PlanCardProps) {
               </Button>
             ) : p.made ? (
               <Button type="button" className="h-11" onClick={p.onShow}>
-                {C.show}
+                {p.ads ? A.show : C.show}
               </Button>
             ) : p.comingSoon ? null : p.noPlan ? (
               <Button asChild className="h-11">
@@ -168,7 +171,7 @@ export function PlanCard(p: PlanCardProps) {
                 </Button>
                 {p.price.fewer !== undefined && (
                   <Button type="button" variant="outline" className="h-11" disabled={p.pending} onClick={() => p.onMake(2)}>
-                    <PeaksText>{C.make(2, shownPeaksUp(p.price.fewer))}</PeaksText>
+                    <PeaksText>{(p.ads ? A.make : C.make)(2, shownPeaksUp(p.price.fewer))}</PeaksText>
                   </Button>
                 )}
               </>
@@ -178,7 +181,7 @@ export function PlanCard(p: PlanCardProps) {
               </Button>
             ) : (
               <Button type="button" className="h-11" disabled={p.pending || p.price.state !== "ready"} aria-busy={p.pending || p.price.state === "loading"} onClick={() => p.onMake(p.count)}>
-                {p.price.state !== "ready" ? C.pricing : p.price.peaks === 0 ? C.makeFree(p.count) : <PeaksText>{C.make(p.count, shownPeaksUp(p.price.peaks))}</PeaksText>}
+                {p.price.state !== "ready" ? C.pricing : p.price.peaks === 0 ? (p.ads ? A.makeFree : C.makeFree)(p.count) : <PeaksText>{(p.ads ? A.make : C.make)(p.count, shownPeaksUp(p.price.peaks))}</PeaksText>}
               </Button>
             )}
             {p.canMake && p.onChange && (

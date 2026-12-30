@@ -202,6 +202,7 @@ export const STUDIO_COPY = {
     priceChanged: (peaks: string) => `The price changed. It's now ${peaks} Peaks.`,
     priceChangedNoFigure: "The price changed. Check the new price, then press again.",
     askAnEditor: "Ask an editor to do this.",
+    scriptNotSupported: "We can't set words in this language yet, so this can't be done. You weren't charged.",
     askAnEditorToMake: "Ask an editor to make this.",
     askAnEditorToShortlist: "Ask an editor to shortlist.",
     capReached: (cap: string) => `You've reached your Studio limit for this month (${cap} Peaks).`,
@@ -216,6 +217,7 @@ export const STUDIO_COPY = {
     wordsOnly: "That is for pictures. For words only, write more options instead.",
     photoMissing: (title: string) => `Add a photo of ${title} so the picture shows the real one.`,
     notApproved: "Tap the heart on a preview to approve its look first.",
+    gone: "This preview is gone or not yours.",
     conflict: "This was just changed by someone else. Showing the latest.",
     textDoesNotFit: "That wording doesn't fit this layout. Try something shorter.",
     fontMissingGlyph: "This font can't show one of those letters. Try another word.",
@@ -505,6 +507,9 @@ export const STUDIO_COPY = {
 
   /** S9 and S10: the Shortlist, the Make final bar and the choose sheet. */
   shortlist: {
+    /** A designed ad away from Make: the words-set-again price is in the total, and its one Edit screen. */
+    resetNote: "Includes setting your words in a real font. You can edit them for free after that.",
+    editAd: "Edit this one",
     barCount: (n: number) => `${n} shortlisted`,
     makeFinal: "Make final",
     finalSoon: "Final opens soon",
@@ -514,6 +519,7 @@ export const STUDIO_COPY = {
     confirm: (peaks: string) => `Make final · ${peaks} Peaks`,
     cancel: "Cancel",
     selectNone: "Choose at least one preview.",
+    nothingLeft: "Nothing here is waiting to be made final.",
     tooMany: (max: number) => `You can make up to ${max} at a time. Untick some.`,
     reminder: "These have been waiting a while. Make them final or remove them.",
     moreLikeThis: "Make 2 more like this",
@@ -543,11 +549,16 @@ export const STUDIO_COPY = {
       blocked: "Didn't match. Not charged.",
       failed: "Didn't work. Not charged.",
       changed: "Changed. Tap the heart again.",
+      made: "Already made",
       posted: "Posted",
       scheduled: "Scheduled",
     },
     started: (n: number) => `${n} ${n === 1 ? "final is" : "finals are"} on the way. They're made one after another.`,
     shortSome: (k: number) => `Your Peaks cover ${k} of these. The rest were not started.`,
+    /** Some started and the rest were not, for another reason than Peaks: the api's own sentence follows. */
+    restNotStarted: "The rest were not started.",
+    /** One of several is already being made: the api starts none of the others. */
+    alreadyOne: (name: string) => `${name} is already being made. You'll be charged for it once. The rest were not started.`,
     list: "Shortlisted previews",
   },
 

@@ -14,10 +14,23 @@ const gone = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.cod
  * The plan on screen, saved as ONE draft brief (free), because the price of a press is asked of a saved plan: changing the plan changes that draft, so looking through
  * suggestions leaves one draft and not one per suggestion. One save at a time; the newest plan is sent next. `synced` is true when the api holds this plan.
  */
-export function useEasyDraft({ plan, creativeId, enabled, onCreated }: { plan: EasyPlan | undefined; creativeId: string | undefined; enabled: boolean; onCreated: (id: string) => void }) {
+export function useEasyDraft({
+  plan,
+  creativeId,
+  enabled,
+  onCreated,
+  ads = false,
+}: {
+  plan: EasyPlan | undefined;
+  creativeId: string | undefined;
+  enabled: boolean;
+  onCreated: (id: string) => void;
+  /** Designed ads are on: the draft says which style it is. */
+  ads?: boolean;
+}) {
   const create = useCreateBrief();
   const patch = usePatchBrief(creativeId);
-  const snapshot = plan ? JSON.stringify(briefFromPlan(plan)) : "";
+  const snapshot = plan ? JSON.stringify(briefFromPlan(plan, false, ads)) : "";
   const [saved, setSaved] = useState<{ id: string; snapshot: string } | null>(null);
   const [failed, setFailed] = useState<{ snapshot: string; notReleased: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -39,14 +52,14 @@ export function useEasyDraft({ plan, creativeId, enabled, onCreated }: { plan: E
         let id = creativeId;
         if (id) {
           try {
-            await patch.mutateAsync(patchFromPlan(plan));
+            await patch.mutateAsync(patchFromPlan(plan, ads));
           } catch (e) {
             if (!gone(e)) throw e;
             id = undefined;
           }
         }
         if (!id) {
-          id = (await create.mutateAsync(briefFromPlan(plan))).creativeId;
+          id = (await create.mutateAsync(briefFromPlan(plan, false, ads))).creativeId;
           created.current(id);
         }
         setSaved({ id, snapshot });

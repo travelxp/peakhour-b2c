@@ -1,6 +1,6 @@
 "use client";
 
-import { canMakePictures } from "@/lib/studio-flow";
+import { finalEndedOf, canMakePictures } from "@/lib/studio-flow";
 import { StudioSteps } from "@/components/studio/studio-steps";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -34,10 +34,10 @@ import { TweakPanelView } from "@/components/studio/tweak-panel";
 import { MakeFinalSheet } from "@/components/studio/make-final";
 import { BriefSummary, CreativeList, CreativeMore, PreviewDetail, stepLabels } from "@/components/studio/creative-split";
 import { VersionHistorySheet } from "@/components/studio/version-history";
+import { useFinalPrice } from "@/hooks/use-final-price";
 import { useCancelJob } from "@/hooks/use-jobs";
 import {
   useCreative,
-  useFinalQuote,
   useHeart,
   usePress,
   usePressQuote,
@@ -301,7 +301,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
     if (focusTick === 0) return;
     const el = document.getElementById("studio-change-preview");
     el?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    el?.querySelector<HTMLElement>("summary")?.focus();
+    el?.querySelector<HTMLElement>("summary, a")?.focus();
   }, [focusTick]);
 
   // After the picked part has rendered: its controls are what is measured, not the part that was there before.
@@ -337,7 +337,10 @@ export function CreativeWorkspace({ id }: { id: string }) {
     setPart(k);
     setPickTick((n) => n + 1);
   };
-  const finalQuote = useFinalQuote(1, !!selectedPreview && isActionable(selectedPreview) && canMake && availability.capabilities.final === "on" && !finalOff);
+  const finalQuote = useFinalPrice(
+    selectedPreview ? [{ creativeId: id, previewId: selectedPreview.id, ad: selectedPreview.ad ? { needsReset: selectedPreview.ad.needsReset, finalRefused: selectedPreview.ad.finalRefused } : null }] : [],
+    !!selectedPreview && isActionable(selectedPreview) && !finalEndedOf(selectedPreview, view?.finals) && canMake && availability.capabilities.final === "on" && !finalOff,
+  );
 
   if (status === "loading" || phase === "brief") {
     return <Skeleton aria-busy="true" aria-label={C.loading} className="h-80 rounded-lg" />;
@@ -434,7 +437,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
     );
   };
   const finalItems: ShortlistItem[] = selected
-    ? [{ creativeId: id, previewId: selected.id, state: "shortlisted", headline: selected.headline ?? "", productTitle: selected.productTitle, thumbUrl: selected.thumbUrl, likedAt: null, lapsed: false, waitingLong: false }]
+    ? [{ creativeId: id, previewId: selected.id, state: "shortlisted", headline: selected.headline ?? "", productTitle: selected.productTitle, thumbUrl: selected.thumbUrl, likedAt: null, lapsed: false, waitingLong: false, ad: selected.ad ? { needsReset: selected.ad.needsReset, finalRefused: selected.ad.finalRefused } : null }]
     : [];
 
   return (
@@ -527,13 +530,22 @@ export function CreativeWorkspace({ id }: { id: string }) {
                   pending={heart.isPending || skip.isPending || say.of(selected.id).pending}
                   onPrev={selectedIndex > 0 ? () => setSelectedId(landed[selectedIndex - 1]!.id) : undefined}
                   onNext={selectedIndex < landed.length - 1 ? () => setSelectedId(landed[selectedIndex + 1]!.id) : undefined}
+                  made={finalEndedOf(selected, view.finals) === "exists"}
                   onMakeFinal={makeSelectedFinal}
                   onHeart={(on) => onHeart(selected, on)}
                   onSkip={() => setSkipId(selected.id)}
                   onLook={() => setViewerId(selected.id)}
-                  picking={isActionable(selected) && canMake ? { part: shownPart(selected, part), onPick: pickPart } : undefined}
+                  picking={isActionable(selected) && canMake && !selected.ad ? { part: shownPart(selected, part), onPick: pickPart } : undefined}
                 />
-                {isActionable(selected) && canMake && (
+                {isActionable(selected) && canMake && selected.ad && (
+                  // A designed ad takes none of the classic changes: its own Edit screen is the one place.
+                  <div id="studio-change-preview" className="scroll-mt-20 rounded-lg border p-3" data-slot="studio-change-preview">
+                    <Button asChild variant="outline" className="h-11">
+                      <Link href={STUDIO_PATHS.editAd(id, selected.id)}>{STUDIO_COPY.shortlist.editAd}</Link>
+                    </Button>
+                  </div>
+                )}
+                {isActionable(selected) && canMake && !selected.ad && (
                   <details open id="studio-change-preview" className="scroll-mt-20 rounded-lg border px-3" data-slot="studio-change-preview">
                     <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{P.change.summary}</summary>
                     <div className="pb-3">

@@ -113,6 +113,8 @@ export interface StudioAvailability {
   advancedMake: boolean;
   /** Planning from the merchant's own words is switched on (`capabilities.easyPlan`); only the exact "on" counts. */
   easyPlan: boolean;
+  /** Designed ads are released (`designedAds`); only the exact "on" counts. */
+  designedAds: boolean;
   settings: StudioSettings;
   /** False when the api gave no usable answer (not built yet, failed, unreadable): everything AI is then "coming soon". */
   known: boolean;
@@ -122,7 +124,7 @@ const allComingSoon = (): Record<StudioCapability, CapabilityState> =>
   Object.fromEntries(STUDIO_CAPABILITIES.map((c) => [c, "coming_soon" as const])) as Record<StudioCapability, CapabilityState>;
 
 /** What every screen assumes until the api has said otherwise. */
-export const UNAVAILABLE: StudioAvailability = { capabilities: allComingSoon(), proTools: false, advancedMake: false, easyPlan: false, settings: DEFAULT_STUDIO_SETTINGS, known: false };
+export const UNAVAILABLE: StudioAvailability = { capabilities: allComingSoon(), proTools: false, advancedMake: false, easyPlan: false, designedAds: false, settings: DEFAULT_STUDIO_SETTINGS, known: false };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -136,7 +138,7 @@ export function parseAvailability(raw: unknown): StudioAvailability {
   const map = isRecord(raw.capabilities) ? raw.capabilities : raw;
   const capabilities = allComingSoon();
   for (const c of STUDIO_CAPABILITIES) if (map[c] === "on") capabilities[c] = "on";
-  return { capabilities, proTools: raw.proTools === true, advancedMake: raw.advancedMake === true, easyPlan: map.easyPlan === "on", settings: parseSettings(raw.settings), known: true };
+  return { capabilities, proTools: raw.proTools === true, advancedMake: raw.advancedMake === true, easyPlan: map.easyPlan === "on", designedAds: raw.designedAds === "on" || map.designedAds === "on", settings: parseSettings(raw.settings), known: true };
 }
 
 /** The settings after one change: what the api's answer names replaces what was held, and what it does not name stays. */

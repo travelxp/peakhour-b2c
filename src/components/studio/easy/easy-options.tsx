@@ -1,11 +1,12 @@
 "use client";
 
+import { STUDIO_COPY } from "@/lib/studio-copy";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { PeaksText } from "@/components/peaks/peaks-text";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { NO_PLAN_ACTION, NO_PLAN_COPY, NO_PLAN_HREF } from "@/lib/no-plan";
-import { FirstLight } from "@/components/studio/easy/first-light";
+import { FirstLight, type LightOptions } from "@/components/studio/easy/first-light";
 import { CARD, Picture } from "@/components/studio/easy/easy-start";
 import type { PreviewView } from "@/lib/api/creative-studio";
 import { EASY_COPY as C } from "@/lib/studio-easy-copy";
@@ -13,22 +14,23 @@ import type { LightBox } from "@/lib/studio-first-light";
 import { STUDIO_PATHS, type StudioRefusal } from "@/lib/studio-flow";
 import { shownPeaks, shownPeaksUp } from "@/lib/studio-peaks";
 
-export function WorkingCard({ title, line, note, boxes, onShown, onBack }: { title: string; line: string; note: string; boxes?: LightBox[]; onShown?: () => void; onBack?: () => void }) {
+export function WorkingCard({ title, line, note, boxes, onShown, onBack, light }: { title: string; line: string; note: string; boxes?: LightBox[]; onShown?: () => void; onBack?: () => void; /** Designed ads: their captions and shape, and the drawn order (the note, then Back). */ light?: LightOptions }) {
   return (
     <section className={CARD} aria-labelledby="studio-easy-working" data-slot="studio-easy-working">
       <h2 id="studio-easy-working" className="font-display text-xl font-semibold">
         {title}
       </h2>
-      {boxes && <FirstLight boxes={boxes} onShown={onShown} />}
+      {boxes && <FirstLight boxes={boxes} onShown={onShown} {...light} />}
       <p role="status" className="text-sm">
         {line}
       </p>
+      {light && <p className="text-sm text-muted-foreground">{note}</p>}
       {onBack && (
         <Button type="button" variant="ghost" className="h-11" onClick={onBack}>
           {C.back}
         </Button>
       )}
-      <p className="text-sm text-muted-foreground">{note}</p>
+      {!light && <p className="text-sm text-muted-foreground">{note}</p>}
     </section>
   );
 }
@@ -37,6 +39,8 @@ export type ActPrice = { state: "loading" } | { state: "failed"; retry: () => vo
 
 export interface PickCardProps {
   options: PreviewView[];
+  /** The one shown already has its final. */
+  made?: boolean;
   selectedId: string;
   onSelect: (id: string) => void;
   /** The rule's choice, or null when the business has too little history: then nothing is claimed. */
@@ -101,6 +105,7 @@ export function PickCard(p: PickCardProps) {
               </button>
             ))}
           </div>
+          {p.made && <p className="text-sm font-medium">{STUDIO_COPY.shortlist.chip.made}</p>}
           {p.canMake ? (
             <div className="flex flex-wrap items-center gap-2">
               {p.use.state === "noplan" ? (

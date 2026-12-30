@@ -1,36 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { toast } from "sonner";
+import { ChunkFailedDialog, chunkOr } from "@/lib/lazy-chunk";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { MediaImage } from "@/components/shared/media-image";
-import { QuoteBlock, usePeaksLeft, useStudioNoPlan, WhyTheseSizes, type QuoteBlockState } from "@/components/studio/studio-quote";
-import { RefusalNote } from "@/components/studio/refusal-note";
-import { ComingSoon } from "@/components/studio/coming-soon";
-import { useIsMobile } from "@/hooks/use-mobile";
-import { useFinalQuote, useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
+import { useStudioNoPlan, WhyTheseSizes, type QuoteBlockState } from "@/components/studio/studio-quote";
+import { useFinalPrice } from "@/hooks/use-final-price";
+import { useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
-import type { ShortlistItem } from "@/lib/api/creative-studio";
 import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
-import {
-  affordableUnits,
-  chosenForFinal,
-  isEligibleForFinal,
-  MAX_FINALS_PER_PRESS,
-  STUDIO_PATHS,
-  studioRefusal,
-  type StudioRefusal,
-} from "@/lib/studio-flow";
-import { cn } from "@/lib/utils";
-import { PeaksAmount, PeaksText } from "@/components/peaks/peaks-text";
+import { isEligibleForFinal, MAX_FINALS_PER_PRESS, STUDIO_PATHS } from "@/lib/studio-flow";
+import { PeaksAmount } from "@/components/peaks/peaks-text";
 
 const S = STUDIO_COPY.shortlist;
+
+// ★A chunk that is gone (a deploy under an open tab) never takes the dashboard down: the press says so.
+const Sheet = dynamic(chunkOr(() => import("@/components/studio/make-final-sheet").then((m) => m.MakeFinalSheet), ChunkFailedDialog), { ssr: false });
+
+/** The choose sheet as every screen mounts it: loaded at its first opening, and left mounted so that closing it is drawn. */
+export function MakeFinalSheet(props: React.ComponentProps<typeof import("@/components/studio/make-final-sheet").MakeFinalSheet>) {
+  const [opened, setOpened] = useState(props.open);
+  if (props.open && !opened) setOpened(true);
+  return opened ? <Sheet {...props} /> : null;
+}
 
 /** A value that follows `value` after it has held still for `ms` (the bar's price is asked 300 ms after the count settles). */
 function useDebounced<T>(value: T, ms: number): T {
@@ -92,86 +87,6 @@ export function MakeFinalBarView({ count, final, quote, canMake, onMake }: MakeF
   );
 }
 
-export interface MakeFinalSheetViewProps {
-  items: ShortlistItem[];
-  selected: ReadonlySet<string>;
-  onToggle: (previewId: string) => void;
-  /** "off": Make final switched off while the sheet was open: the designed card, no price, no error. */
-  final: "on" | "off";
-  quote: { state: QuoteBlockState; peaks?: number; free?: boolean };
-  left: number | null;
-  pending: boolean;
-  refusal?: StudioRefusal;
-  makeInstead?: { label: string; onPress: () => void };
-  /** The Peaks ran short part way: how many were started, and the rest were not. */
-  startedShort?: number;
-  onConfirm: () => void;
-  onCancel: () => void;
-  /** After "the price changed": drop the sentence; the price is already being asked again. */
-  onClearRefusal: () => void;
-}
-
-/**
- * The choose sheet (UX spec S9, S10): the shortlisted previews, all ticked, untick to leave one out; the price for the ticked count with
- * the contract stated once (made from the exact preview, a final that doesn't match is not shown and not charged). Finals from one press are
- * made one after another.
- */
-export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
-  const n = p.selected.size;
-  // A1: no active plan: no figure on the confirm button and the confirm is held (a free step keeps its word and its button).
-  const sheetNoPlan = useStudioNoPlan() && !p.quote.free;
-  const items = p.items;
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3" data-slot="studio-make-final-sheet">
-      {p.final === "off" ? (
-        <ComingSoon
-          title={STUDIO_COPY.refusal.notAvailable("Making a final")}
-          description={STUDIO_COPY.comingSoon.previews.description}
-          actions={<Button type="button" variant="outline" className="h-11" onClick={p.onCancel}>{S.cancel}</Button>}
-        />
-      ) : (
-        <>
-          <ul aria-label={S.list} className="min-h-0 flex-1 space-y-2 overflow-y-auto">
-            {items.map((it) => (
-              <li key={it.previewId} className="flex items-center gap-3 rounded-lg border p-2">
-                <Checkbox id={`studio-final-${it.previewId}`} checked={p.selected.has(it.previewId)} onCheckedChange={() => p.onToggle(it.previewId)} />
-                <Label htmlFor={`studio-final-${it.previewId}`} className="flex min-w-0 flex-1 items-center gap-3 py-1">
-                  <span className="size-14 shrink-0 overflow-hidden rounded-md bg-muted">
-                    {it.thumbUrl && <MediaImage src={it.thumbUrl} alt="" width={56} height={56} className="size-full object-cover" />}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium">{it.headline || S.untitled}</span>
-                    {it.productTitle && <span className="block truncate text-xs text-muted-foreground">{it.productTitle}</span>}
-                  </span>
-                </Label>
-              </li>
-            ))}
-          </ul>
-          {n === 0 && <p className="text-sm text-muted-foreground">{S.selectNone}</p>}
-          {n > MAX_FINALS_PER_PRESS && <p className="text-sm text-muted-foreground">{S.tooMany(MAX_FINALS_PER_PRESS)}</p>}
-          {n > 0 && n <= MAX_FINALS_PER_PRESS && (
-            <QuoteBlock state={p.quote.state} peaks={p.quote.peaks} units={n} kind="finals" free={p.quote.free} left={p.left} help />
-          )}
-          {p.startedShort !== undefined && <p role="status" className="text-sm">{S.shortSome(p.startedShort)}</p>}
-          {p.refusal && <RefusalNote refusal={p.refusal} onRetry={p.onConfirm} onRequote={p.onClearRefusal} makeInstead={p.makeInstead} />}
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              className="h-12 flex-1"
-              disabled={n === 0 || n > MAX_FINALS_PER_PRESS || p.pending || p.quote.state !== "quote" || sheetNoPlan}
-              onClick={p.onConfirm}
-            >
-              <PeaksText>{n > 0 && n <= MAX_FINALS_PER_PRESS && p.quote.state === "quote" && p.quote.peaks !== undefined && !sheetNoPlan ? S.confirm(shownPeaks(p.quote.peaks)) : S.chooseTitle}</PeaksText>
-            </Button>
-            <Button type="button" variant="ghost" className="h-12" onClick={p.onCancel}>
-              {S.cancel}
-            </Button>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
 
 /**
  * Everything the Make final bar and its choose sheet need: the shortlist, the capability, the quotes and the press. One component so the bar
@@ -187,120 +102,9 @@ export function useMakeFinalFlow() {
   const final: "on" | "coming_soon" | "unknown" = availability.loading ? "unknown" : caps === "on" && !offNow ? "on" : "coming_soon";
   // The bar's price: asked once the count has settled, only while the bar is on screen.
   const settled = useDebounced(eligible.length, 300);
-  const barQuote = useFinalQuote(Math.min(settled, MAX_FINALS_PER_PRESS), final === "on" && canMake && eligible.length > 0 && settled === eligible.length);
+  const barOn = final === "on" && canMake && eligible.length > 0 && settled === eligible.length;
+  const barQuote = useFinalPrice(eligible.slice(0, MAX_FINALS_PER_PRESS), barOn);
   return { shortlist, eligible, final, canMake, setOffNow, barQuote, loadingAvailability: availability.loading };
-}
-
-export function MakeFinalSheet({
-  open,
-  onOpenChange,
-  items,
-  onNotReleased,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  items: ShortlistItem[];
-  onNotReleased: () => void;
-}) {
-  const mobile = useIsMobile();
-  const left = usePeaksLeft();
-  const make = useMakeFinals();
-  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
-  const [refusal, setRefusal] = useState<StudioRefusal | undefined>();
-  const [short, setShort] = useState<number | undefined>();
-  const [off, setOff] = useState(false);
-  // All ticked by default; unticking is remembered until the sheet closes. The first MAX_FINALS_PER_PRESS fit one press.
-  // Only what is still waiting counts: a preview that left the shortlist since it was ticked (a teammate, a press that started) drops out of the count and the price.
-  const chosen = chosenForFinal(items, picked);
-  const selected = new Set(chosen.map((i) => i.previewId));
-  const quote = useFinalQuote(chosen.length, open && chosen.length > 0 && !off);
-  const unitPeaks = quote.quote && chosen.length > 0 ? quote.quote.peaks / chosen.length : undefined;
-  const instead = refusal?.code === "CREDITS_EXHAUSTED" ? affordableUnits(refusal.left, unitPeaks, chosen.length) : undefined;
-
-  const reset = () => {
-    setPicked(null);
-    setRefusal(undefined);
-    setShort(undefined);
-  };
-
-  const confirm = () => {
-    setRefusal(undefined);
-    make.mutate(
-      { items: chosen.map((i) => ({ creativeId: i.creativeId, previewId: i.previewId })), quoteToken: quote.quote?.token },
-      {
-        onSuccess: (r) => {
-          if (r.refused) {
-            setShort(r.finals.length);
-            toast(S.started(r.finals.length));
-            return;
-          }
-          toast.success(S.started(r.finals.length));
-          reset();
-          onOpenChange(false);
-        },
-        onError: (e) => {
-          const r = studioRefusal(e, "Making a final");
-          if (r.tone === "not_released") {
-            setOff(true);
-            onNotReleased();
-          } else setRefusal(r);
-        },
-      },
-    );
-  };
-
-  return (
-    <Sheet
-      open={open}
-      onOpenChange={(o) => {
-        if (!o) reset();
-        onOpenChange(o);
-      }}
-    >
-      <SheetContent side={mobile ? "bottom" : "right"} className={cn("gap-3 p-4", mobile ? "h-[92dvh]" : "sm:max-w-lg")}>
-        <SheetHeader className="p-0">
-          <SheetTitle>{S.chooseTitle}</SheetTitle>
-          <SheetDescription>{S.chooseDescription}</SheetDescription>
-        </SheetHeader>
-        <MakeFinalSheetView
-          items={items}
-          selected={selected}
-          onToggle={(id) => {
-            const next = new Set(selected);
-            if (next.has(id)) next.delete(id);
-            else next.add(id);
-            setPicked(next);
-            setRefusal(undefined);
-          }}
-          final={off ? "off" : "on"}
-          quote={{
-            state: quote.quote ? "quote" : quote.unavailable ? "unavailable" : "loading",
-            peaks: quote.quote?.peaks,
-            free: quote.quote?.free,
-          }}
-          left={left}
-          pending={make.isPending}
-          refusal={refusal}
-          makeInstead={
-            instead !== undefined
-              ? {
-                  label: STUDIO_COPY.refusal.makeInstead(instead, instead === 1 ? "final" : "finals"),
-                  onPress: () => {
-                    setPicked(new Set(chosen.slice(0, instead).map((i) => i.previewId)));
-                    setRefusal(undefined);
-                  },
-                }
-              : undefined
-          }
-          startedShort={short}
-          onConfirm={confirm}
-          onCancel={() => onOpenChange(false)}
-          onClearRefusal={() => setRefusal(undefined)}
-        />
-        <SheetFooter className="p-0 pb-[env(safe-area-inset-bottom)]" />
-      </SheetContent>
-    </Sheet>
-  );
 }
 
 /**
@@ -317,22 +121,28 @@ export function MakeFinalBar() {
   const onShortlist = pathname.startsWith("/dashboard/studio/shortlist");
   // The simple Make page has its own two priced buttons and no third.
   const onSimple = pathname === "/dashboard/studio";
-  if (onPlan || onShortlist || onSimple || flow.eligible.length === 0) return null;
+  // ★An open sheet stays when nothing is left to make: it is saying why.
+  const waiting = flow.eligible.length > 0;
+  if (onPlan || onShortlist || onSimple || (!waiting && !open)) return null;
   const quote = flow.barQuote;
   return (
     <>
-      <div aria-hidden="true" className="h-24 md:h-20" />
-      <MakeFinalBarView
-        count={flow.eligible.length}
-        final={flow.final}
-        quote={{
-          state: quote.quote ? "quote" : quote.unavailable ? "unavailable" : "loading",
-          peaks: quote.quote?.peaks,
-          free: quote.quote?.free,
-        }}
-        canMake={flow.canMake}
-        onMake={() => setOpen(true)}
-      />
+      {waiting && (
+        <>
+          <div aria-hidden="true" className="h-24 md:h-20" />
+          <MakeFinalBarView
+            count={flow.eligible.length}
+            final={flow.final}
+            quote={{
+              state: quote.quote ? "quote" : quote.unavailable ? "unavailable" : "loading",
+              peaks: quote.quote?.peaks,
+              free: quote.quote?.free,
+            }}
+            canMake={flow.canMake}
+            onMake={() => setOpen(true)}
+          />
+        </>
+      )}
       <MakeFinalSheet open={open} onOpenChange={setOpen} items={flow.eligible} onNotReleased={() => flow.setOffNow(true)} />
     </>
   );

@@ -25,6 +25,7 @@ const CHIP_TEXT: Record<ShortlistChip, string> = {
   blocked: S.chip.blocked,
   failed: S.chip.failed,
   changed: S.chip.changed,
+  made: S.chip.made,
   posted: S.chip.posted,
   scheduled: S.chip.scheduled,
 };

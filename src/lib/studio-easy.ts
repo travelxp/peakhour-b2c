@@ -17,7 +17,7 @@ const cut = (s: string | undefined, max: number): string => Array.from((s ?? "")
  * The plan as a brief. The idea it came from is NOT part of the draft (`withIdea` false): Content Plan would say "Plan started" about an idea the merchant only looked at.
  * It is added by the press. A plan with no product must still say something, so the title stands in for a missing description.
  */
-export function briefFromPlan(plan: EasyPlan, withIdea = false): BriefBody {
+export function briefFromPlan(plan: EasyPlan, withIdea = false, ads = false): BriefBody {
   // ★The api pairs photos with products by position, so products with a chosen photo go first: then no chosen photo is ever dropped while another product has none.
   const products = plan.products.slice(0, MAX_BRIEF_PRODUCTS).sort((a, b) => Number(!a.mediaId) - Number(!b.mediaId));
   const scene = cut(plan.scene, SCENE_MAX) || (products.length === 0 ? cut(plan.line || plan.title, SCENE_MAX) : "");
@@ -31,15 +31,16 @@ export function briefFromPlan(plan: EasyPlan, withIdea = false): BriefBody {
     format: plan.format,
     photoMediaIds: products.flatMap((p) => (p.mediaId ? [p.mediaId] : [])),
     count: EASY_COUNT,
+    ...(ads && plan.format === "feed" ? { style: "ad" as const } : {}),
   };
 }
 
-/** The same brief as a change to the draft already saved: an emptied description is cleared, not kept. */
-export function patchFromPlan(plan: EasyPlan): BriefPatch {
-  const { kind: _kind, ...rest } = briefFromPlan(plan);
+/** The same brief as a change to the draft already saved: an emptied description is cleared, not kept. `ads`: designed ads are on, so the style is said either way. */
+export function patchFromPlan(plan: EasyPlan, ads = false): BriefPatch {
+  const { kind: _kind, style, ...rest } = briefFromPlan(plan, false, ads);
   void _kind;
   // ★The draft is shared with Advanced, which can give it a reference and a use. A plan from here has neither, and the api refuses a reference beside a product.
-  return { ...rest, scene: rest.scene ?? "", referenceMediaId: null, use: null };
+  return { ...rest, scene: rest.scene ?? "", referenceMediaId: null, use: null, ...(ads ? { style: style ?? null } : {}) };
 }
 
 /** "Christmas hamper · Large, in warm morning light". */
@@ -63,6 +64,8 @@ export function easyStage(view: CreativeView): EasyStage {
   const finals = [...latestByPreview(view.finals).values()];
   if (finals.some((f) => f.state === "queued" || f.state === "making" || f.state === "checking")) return "finalizing";
   const ready = readyFinal(view);
+  // Designed ads are posted one each: the creative is done with only when no ready one is left to post.
+  if (ready && hasAds(view)) return unsentFinals(view).length > 0 ? "post" : "sent";
   if (ready) return view.versions.some((v) => v.finalId === ready.id && (v.state === "scheduled" || v.state === "published")) ? "sent" : "post";
   if (pickable(view).length > 0) return "pick";
   // Options came through and none is left to take: each was "Not for me" (the api moves those to `earlier`, and drops the old ones from the view). The status says so; it
@@ -72,7 +75,196 @@ export function easyStage(view: CreativeView): EasyStage {
 
 /** The pictures a merchant can still take to a final: one whose final did not come through is offered again. */
 export function pickable(view: CreativeView): PreviewView[] {
-  return view.previews.filter((p) => isLandedTile(p) && p.state !== "finalizing" && p.state !== "final_ready");
+  // A designed ad whose words or product are being lifted is still the same ad: it stays where it is.
+  return view.previews.filter((p) => (isLandedTile(p) && p.state !== "finalizing" && p.state !== "final_ready") || isOpening(p));
+}
+
+export const hasAds = (view: CreativeView): boolean => view.previews.some((p) => !!p.ad);
+export const isOpening = (p: PreviewView): boolean => p.state === "rendering" && p.ad?.stage === "done";
+
+/** A used ad still on its way to its full-quality picture: its words or product being set, or its final being made. */
+export function isOnTheWay(view: CreativeView, previewId: string): boolean {
+  const p = view.previews.find((x) => x.id === previewId);
+  const f = latestByPreview(view.finals).get(previewId);
+  if (p && (isOpening(p) || p.state === "finalizing")) return true;
+  if (f && (f.state === "queued" || f.state === "making" || f.state === "checking")) return true;
+  return view.jobs.some((j) => j.then === "final" && !!j.pictures?.some((x) => x.id === previewId));
+}
+
+export interface MissedAd {
+  id: string;
+  /**
+   * final: it did not come through. refused: it was never started (`message`). finalRefused: its words were set and the final then could not start (`message`).
+   * lift: its words could not be set first. never: no final and nothing on the way.
+   */
+  why: "final" | "refused" | "finalRefused" | "lift" | "never";
+  message?: string;
+  /** Its words were set in a real font and charged: only the full-quality picture was not made. */
+  wordsSet?: true;
+}
+
+/** ★A used ad is never just gone: the ones with no full-quality picture and none on the way. */
+export function missedAds(view: CreativeView, using: readonly string[], refused?: { ids: string[]; message: string }): MissedAd[] {
+  const finals = latestByPreview(view.finals);
+  const failed = [...finals.values()].filter((f) => f.state === "failed" || f.state === "blocked").map((f) => f.previewId);
+  const notStarted = view.previews.filter((p) => p.ad?.finalRefused).map((p) => p.id);
+  return [...new Set([...using, ...(refused?.ids ?? []), ...failed, ...notStarted])].flatMap((id): MissedAd[] => {
+    const p = view.previews.find((x) => x.id === id);
+    const f = finals.get(id);
+    if (!p || p.state === "final_ready" || f?.state === "ready" || isOnTheWay(view, id)) return [];
+    const wordsSet = p.ad?.opened.words ? { wordsSet: true as const } : {};
+    if (f && (f.state === "failed" || f.state === "blocked")) return [{ id, why: "final", ...wordsSet }];
+    if (refused?.ids.includes(id)) return [{ id, why: "refused", message: refused.message }];
+    const after = p.ad?.finalRefused;
+    if (after) return [{ id, why: "finalRefused", message: after.message, ...wordsSet }];
+    return [{ id, why: view.lastPress?.kind === "open_words" && !!view.lastPress.failed && p.ad?.needsReset ? "lift" : "never", ...wordsSet }];
+  });
+}
+
+/** What the merchant has set on the post screens, by final, so that leaving them (to make an ad again) loses none of it. */
+export interface PostDrafts {
+  channel?: string | null;
+  text: Record<string, string>;
+  times: Record<string, { date: Date; timezone?: string }>;
+  dropped?: string[];
+}
+export const NO_DRAFTS: PostDrafts = { text: {}, times: {} };
+export const withDraft = (d: PostDrafts, p: Partial<PostDrafts>): PostDrafts => ({
+  channel: p.channel ?? d.channel,
+  text: { ...d.text, ...p.text },
+  times: { ...d.times, ...p.times },
+  dropped: p.dropped ?? d.dropped,
+});
+
+/** The ads that go on the post screen: the used ones when that is known, else every one not sent; in the order they were shown. */
+export function postable(view: CreativeView, using: readonly string[] = []): FinalRow[] {
+  const unsent = unsentFinals(view);
+  const mine = unsent.filter((f) => using.includes(f.previewId));
+  const order = view.previews.map((p) => p.id);
+  return [...(mine.length > 0 ? mine : unsent)].sort((a, b) => order.indexOf(a.previewId) - order.indexOf(b.previewId));
+}
+
+/** How long an ad whose words have just been set is waited for before its final is called missing: the api starts it right after. */
+export const GAP_GRACE_MS = 90_000;
+
+/** The ads picked to go on with, kept per creative: the step left at, which are marked ready and the one being looked at. */
+export interface Round {
+  step: "pick" | "edit";
+  picked: string[];
+  ready: string[];
+  current: string | null;
+}
+
+export interface EasyNextInput {
+  view?: CreativeView;
+  /** From the session: what was pressed for, what the last press did not start, when each gap was first seen. */
+  using?: readonly string[];
+  refused?: { ids: string[]; message: string };
+  gapSince?: Record<string, number>;
+  fromCreative?: boolean;
+  /** The creative the session names is not there. */
+  gone?: boolean;
+  round?: Round;
+  /** Back was pressed on this visit: Pick is shown though posts are waiting. A new visit goes to them. */
+  backed?: boolean;
+  /** The ticks on Pick as this browser has them; absent: the hearted ads are ticked. */
+  ticks?: string[];
+  /** The finals on the post screen. */
+  posting: string[] | null;
+  /** A priced press is on its way: what was read may be from before it. */
+  busy: boolean;
+  adsOn: boolean;
+  now: number;
+}
+
+export interface EasyNext {
+  stage: Exclude<EasyStage, "sent"> | "edit";
+  /** Where the step bar stands; null on every other screen. */
+  step: "pick" | "edit" | "post" | null;
+  isAds: boolean;
+  /** The ads of the round that can still be edited, in the order shown. */
+  picked: string[];
+  ready: string[];
+  current: string | null;
+  ticks: string[];
+  /** The finals being posted (the same list while it holds). */
+  posting: string[] | null;
+  missed: MissedAd[];
+  /** On Pick: how many ready ads wait to be posted, so the screen can lead back to them. */
+  toPost: number;
+  /** Read the creative again although nothing in it says it is being worked on. */
+  poll: boolean;
+  /** Ads whose gap starts now: their time is to be kept. */
+  stamp: string[];
+  /** ★The work is finished with: it may be forgotten. */
+  clearSession: boolean;
+}
+
+/**
+ * ★WHAT HAPPENS NEXT is decided here and only here, from what the api says, what this browser remembers and what is open. Money hangs on it: an ad paid for must never
+ * drop off the page, and a finished one must never be offered again.
+ */
+export function easyNext(i: EasyNextInput): EasyNext {
+  const { view, using = [], refused, round } = i;
+  if (!view) {
+    const picked = round?.picked ?? [];
+    return { stage: "start", step: null, isAds: false, picked, ready: round?.ready ?? [], current: round?.current ?? null, ticks: i.ticks ?? [], posting: i.posting, missed: [], toPost: 0, poll: false, stamp: [], clearSession: !!(i.gone && i.fromCreative) };
+  }
+  const raw = easyStage(view);
+  const isAds = hasAds(view) || (view.brief.style === "ad" && i.adsOn && view.previews.length === 0);
+  const ads = pickable(view).filter((p) => p.ad);
+  const order = view.previews.map((p) => p.id);
+  const known = i.busy ? order : ads.map((p) => p.id);
+  const picked = order.filter((id) => known.includes(id) && !!round?.picked.includes(id));
+  const ready = picked.filter((id) => round?.ready.includes(id));
+  const current = round?.current && picked.includes(round.current) ? round.current : (picked.find((id) => !ready.includes(id)) ?? picked[0] ?? null);
+  const ticks = (i.ticks ?? view.previews.filter((p) => p.liked || p.state === "shortlisted").map((p) => p.id)).filter((id) => ads.some((p) => p.id === id));
+
+  const finals = latestByPreview(view.finals);
+  const gap = !isAds
+    ? []
+    : using.filter((id) => {
+        const p = view.previews.find((x) => x.id === id);
+        return !!p?.ad?.opened.words && p.state !== "final_ready" && !finals.has(id) && !refused?.ids.includes(id) && !isOnTheWay(view, id);
+      });
+  const waiting = gap.filter((id) => {
+    // ★A final the api says it could not start is not waited for.
+    if (view.previews.find((p) => p.id === id)?.ad?.finalRefused) return false;
+    const since = i.gapSince?.[id];
+    return since === undefined || i.now - since < GAP_GRACE_MS;
+  });
+  const setting = isAds && (view.jobs.some((j) => j.then === "final") || using.some((id) => isOnTheWay(view, id)) || waiting.length > 0);
+
+  const editing = isAds && round?.step === "edit" && picked.length > 0 && raw !== "start" && raw !== "making";
+  let stage: EasyNext["stage"] = raw === "sent" ? (i.posting || i.busy || editing ? "post" : "start") : raw;
+  if (setting && raw !== "start" && raw !== "making") stage = "finalizing";
+  else if (editing) stage = "edit";
+  // Left on Pick with ads to choose from: Pick while this visit went Back to it, or once nothing is waiting to be posted.
+  else if (round?.step === "pick" && ads.length > 0 && ((i.backed && (raw === "post" || raw === "sent")) || (raw === "sent" && !i.posting))) stage = "pick";
+
+  const list = stage === "post" && isAds && !i.posting ? postable(view, using).map((f) => f.id) : null;
+  const posting = setting ? null : (i.posting ?? (list && list.length > 0 ? list : null));
+  const step = !isAds ? null : stage === "edit" || stage === "post" ? stage : stage === "pick" && ads.length > 0 ? "pick" : null;
+  return {
+    stage,
+    step,
+    isAds,
+    picked,
+    ready,
+    current,
+    ticks,
+    posting,
+    missed: isAds ? missedAds(view, using, refused).filter((m) => !waiting.includes(m.id)) : [],
+    toPost: isAds && stage === "pick" && raw === "post" ? postable(view, using).length : 0,
+    poll: waiting.length > 0,
+    stamp: waiting.filter((id) => i.gapSince?.[id] === undefined),
+    clearSession: raw === "sent" && !i.busy && !posting && !setting && stage !== "edit" && stage !== "pick",
+  };
+}
+
+/** Ready finals nothing has been scheduled or posted from. */
+export function unsentFinals(view: CreativeView): FinalRow[] {
+  return [...latestByPreview(view.finals).values()].filter((f) => f.state === "ready" && !view.versions.some((v) => v.finalId === f.id && (v.state === "scheduled" || v.state === "published")));
 }
 
 export function readyFinal(view: CreativeView): FinalRow | undefined {
@@ -80,13 +272,25 @@ export function readyFinal(view: CreativeView): FinalRow | undefined {
 }
 
 /** What a press is for, so a lost answer can be checked against what is really there before anything is pressed again. */
-export type Bought = { kind: "previews" } | { kind: "more"; had: number } | { kind: "final"; previewId: string };
+export type Bought =
+  | { kind: "previews" }
+  | { kind: "more"; had: number }
+  | { kind: "final"; previewId: string }
+  /** Several ads in one press. */
+  | { kind: "finals"; previewIds: string[] }
+  | { kind: "open"; previewId: string; part: "words" | "product" };
 
 export function wasBought(view: CreativeView, b: Bought): boolean {
   if (b.kind === "previews") return view.status !== "brief" && view.status !== "previews_failed";
   if (b.kind === "more") return view.jobs.some((j) => j.kind === "more" || j.kind === "previews") || view.previews.length > b.had;
-  const f = latestByPreview(view.finals).get(b.previewId);
-  return (!!f && f.state !== "failed" && f.state !== "blocked") || view.previews.some((p) => p.id === b.previewId && (p.state === "finalizing" || p.state === "final_ready"));
+  if (b.kind === "open") return view.previews.some((p) => p.id === b.previewId && (isOpening(p) || !!p.ad?.opened[b.part]));
+  const finals = latestByPreview(view.finals);
+  const bought = (id: string) => {
+    const f = finals.get(id);
+    // A designed ad being set in a real font first has no final yet: it is being worked on.
+    return (!!f && f.state !== "failed" && f.state !== "blocked") || view.previews.some((p) => p.id === id && (p.state === "finalizing" || p.state === "final_ready" || isOpening(p)));
+  };
+  return (b.kind === "final" ? [b.previewId] : b.previewIds).some(bought);
 }
 
 /** ★NEVER BUY IT TWICE. Reads the creative; a read that fails throws, and then nothing is pressed. */
@@ -106,6 +310,19 @@ export interface EasySession {
   /** The idea of a plan that was pressed, waiting to be linked once the api is seen to have accepted the press. */
   idea?: { ideaId: string; ideaKind?: string };
   post?: PostAttempt;
+  /** Designed ads: what is ticked on Pick, and the round gone on with. */
+  ticks?: string[];
+  round?: Round;
+  /** Designed ads: the ones pressed for, so their words being set again reads as "being made", and only they are offered to post. */
+  using?: string[];
+  /** Designed ads: the ones the last press did not start, and what it said. */
+  refused?: { ids: string[]; message: string };
+  /** Designed ads: when each was first seen with its words set and no final yet (`easyNext`). */
+  gapSince?: Record<string, number>;
+  /** Opened from a link to one ad: the plan is read from the saved creative. */
+  fromCreative?: boolean;
+  /** Designed ads: what is known of each ad's own schedule, by final. */
+  posts?: Record<string, PostAttempt>;
 }
 
 /** A schedule that may or may not have been made. `attempt` is part of its Idempotency-Key; `bodies` are what was sent under that key, each with the picture size it carried. */
