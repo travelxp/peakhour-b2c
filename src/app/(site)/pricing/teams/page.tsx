@@ -113,6 +113,7 @@ export default async function TeamsPricingPage() {
                 {agencyPrice && <p className="kit-plan-d">{agencyPrice.per}</p>}
                 {/* The campaign behind the struck-through price: its own name beside its percent, as the Suite badge says it. */}
                 {agencyPrice?.offer && <p className="kit-plan-off">{agencyPrice.offer}</p>}
+                {agencyPrice?.ends && <p className="kit-plan-d">{agencyPrice.ends}</p>}
                 <p className="kit-plan-d">Every product, for one business — one unit per client. Add units as your roster grows.</p>
                 <ul role="list" className="kit-bul">
                   <li>

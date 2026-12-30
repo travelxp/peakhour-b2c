@@ -93,7 +93,7 @@ describe("the Suite CTA names the trial it starts", () => {
 describe("agencyCardPrice: Agency is sold quarterly and yearly, never monthly (D5)", () => {
   it("quotes the year, never the monthly figure", () => {
     const p = agencyCardPrice(AGENCY);
-    expect(p).toEqual({ price: "₹249,999", list: null, offer: null, per: "/ year per business, or billed quarterly" });
+    expect(p).toEqual({ price: "₹249,999", list: null, offer: null, ends: null, per: "/ year per business, or billed quarterly" });
     expect(JSON.stringify(p)).not.toContain("24,999");
   });
 

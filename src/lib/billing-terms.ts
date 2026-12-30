@@ -26,6 +26,10 @@ export interface TermPrice {
   /** The list price when a campaign discounts `amount`. */
   listAmount?: number;
   discountPct?: number;
+  /** How many terms the discount holds; null = for life; absent with none. */
+  discountDurationTerms?: number | null;
+  /** A discount that ends: the first day `listAmount` is charged, as the api dates it. */
+  discountFullPriceAt?: string;
 }
 
 /** A held line's interval as a price suffix. An absent or unknown interval is

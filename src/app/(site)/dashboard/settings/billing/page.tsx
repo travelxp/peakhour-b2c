@@ -25,6 +25,7 @@ import { FALLBACK_COUNTRY_RULES, normalizeTaxNumber, ruleFor, useGeneralRules } 
 import { intervalSuffix, periodTotals } from "@/lib/billing-terms";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SubscriptionCard } from "./_components/subscription-card";
+import { DiscountEndingCards } from "./_components/discount-ending-card";
 import { PaymentMethodCard } from "./_components/payment-method-card";
 import { InvoiceDetailsCard, checkInvoiceDetails, detailsOf, type InvoiceDetailsValues } from "./_components/invoice-details-card";
 import { InvoicesCard } from "./_components/invoices-card";
@@ -237,6 +238,7 @@ function BillingPageBody() {
         ) : null}
         {card ? (
           <>
+            <DiscountEndingCards summary={summaryQ.data} />
             <SubscriptionCard card={card} summary={summaryQ.data} selfServeExtensionUsed={!orgQ.data || orgQ.data.subscription?.selfServeExtensionUsed === true /* ★UNKNOWN UNTIL THE ORG READ LOADS: the button stays hidden rather than offering an extension that may already be used */} onChange={() => setUpgradeOpen(true)} onChanged={refreshBilling} />
             <PaymentMethodCard fallbackGateway={summaryQ.data?.paymentMethod?.gateway ?? null} fallbackStatus={summaryQ.data?.paymentMethod?.status ?? null} shopify={card.billedBy === "shopify"} />
           </>

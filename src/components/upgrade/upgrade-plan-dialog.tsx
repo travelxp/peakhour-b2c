@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check, Loader2, Sparkles } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import {
   Dialog,
   DialogContent,
@@ -20,6 +20,7 @@ import type { CheckoutResult } from "./payment-modal";
 import { PaymentModal } from "./payment-modal-lazy";
 import { checkoutAction, type CheckoutPreview } from "@/lib/checkout-preview";
 import { onePress } from "@/lib/one-press";
+import { endingSentence } from "@/lib/discount-ending";
 import {
   TERM_LABEL,
   currentOnTerm,
@@ -153,7 +154,8 @@ export function UpgradePlanDialog({
   // top-up was charged off-session against the saved mandate.
   //   • "invoice_required" — India RBI, total above the auto-mandate cap.
   const checkoutMut = useMutation({
-    mutationFn: ({ tier, term }: { tier: string; term: BillingTerm }) =>
+    // `shownAmount`: the price on the card. The api starts nothing when it would charge another one.
+    mutationFn: ({ tier, term, shownAmount }: { tier: string; term: BillingTerm; shownAmount: number }) =>
       api.post<
         | CheckoutResult
         | { mode: "added"; tier: string; tierLabel?: string }
@@ -165,7 +167,7 @@ export function UpgradePlanDialog({
             trialEndsAt: string;
           }
         | { mode: "invoice_required"; tier: string; tierLabel?: string }
-      >("/v1/billing/checkout", { tier, term }),
+      >("/v1/billing/checkout", { tier, term, shownAmount }),
     onSuccess: (res) => {
       if (res && "mode" in res && res.mode === "trial_started") {
         toast.success(`${res.tierLabel || res.tier} added to your subscription`, {
@@ -191,12 +193,16 @@ export function UpgradePlanDialog({
       // Holds the button (state) until the overlay closes.
       setCheckout(res as CheckoutResult);
     },
-    onError: (e: Error) => toast.error(e.message ?? "Couldn't start checkout"),
+    onError: (e: Error) => {
+      toast.error(e.message ?? "Couldn't start checkout");
+      // The price moved since the cards were drawn: draw them again.
+      if (e instanceof ApiError && e.code === "PRICE_CHANGED") void queryClient.invalidateQueries({ queryKey: ["billing-plans"] });
+    },
     onSettled: () => press.release(),
   });
-  const startCheckout = (tier: string, term: BillingTerm) => {
+  const startCheckout = (tier: string, term: BillingTerm, shownAmount: number) => {
     if (checkout || !press.take()) return;
-    checkoutMut.mutate({ tier, term });
+    checkoutMut.mutate({ tier, term, shownAmount });
   };
 
   // NOTE: there is deliberately no separate "start trial" mutation. The old
@@ -418,6 +424,9 @@ export function UpgradePlanDialog({
                                   <span className="text-base">Not available</span>
                                 )}
                               </div>
+                              {price && endingSentence(price, p.currency, price.term) && (
+                                <div className="text-xs text-muted-foreground">{endingSentence(price, p.currency, price.term)}</div>
+                              )}
                               {/* Not sold on the picked term (Agency is quarterly
                                   and yearly only): say which term this price is. */}
                               {price?.fallback && (
@@ -465,7 +474,7 @@ export function UpgradePlanDialog({
             <Button
               disabled={!selected || !selectedPrice || !purchasable || busy || !!checkout || selectedCurrent || previewWaiting || action.refused || roleNote !== null}
               title={roleNote ?? undefined}
-              onClick={() => selected && selectedPrice && startCheckout(selected, selectedPrice.term)}
+              onClick={() => selected && selectedPrice && startCheckout(selected, selectedPrice.term, selectedPrice.amount)}
             >
               {checkoutMut.isPending ? "Starting…" : action.label}
             </Button>

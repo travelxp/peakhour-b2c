@@ -5,6 +5,7 @@ import {
   offerBadge,
   offerLabels,
   yearlyPrice,
+  endingLine,
   offerMonthly,
   offerYearly,
   formatOfferMonthly,
@@ -150,13 +151,13 @@ describe("offerLabels: a term's label is said only beside its own offer", () => 
 
 describe("yearlyPrice: the line every card renders", () => {
   it("the yearly price with the list struck through and its campaign named beside its percent when the yearly term has an offer", () => {
-    expect(yearlyPrice(entry({ yearlyDiscountPct: 50 }))).toEqual({ price: "₹24,999", list: "₹49,999", offer: `${FOUNDING} · 50% off yearly` });
+    expect(yearlyPrice(entry({ yearlyDiscountPct: 50 }))).toEqual({ price: "₹24,999", list: "₹49,999", offer: `${FOUNDING} · 50% off yearly`, ends: null });
   });
   it("the list price alone, unnamed, under a MONTHLY-only campaign", () => {
-    expect(yearlyPrice(entry({ monthlyDiscountPct: 50, yearlyDiscountPct: 0 }))).toEqual({ price: "₹49,999", list: null, offer: null });
+    expect(yearlyPrice(entry({ monthlyDiscountPct: 50, yearlyDiscountPct: 0 }))).toEqual({ price: "₹49,999", list: null, offer: null, ends: null });
   });
   it("a yearly offer whose campaign has no label still strikes the list through, and says its percent alone", () => {
-    expect(yearlyPrice(entry({ yearlyCampaignLabel: null }))).toEqual({ price: "₹24,999", list: "₹49,999", offer: "50% off yearly" });
+    expect(yearlyPrice(entry({ yearlyCampaignLabel: null }))).toEqual({ price: "₹24,999", list: "₹49,999", offer: "50% off yearly", ends: null });
   });
   it("nothing without a yearly price", () => {
     expect(yearlyPrice(entry({ yearly: 0 }))).toBeNull();
@@ -197,5 +198,16 @@ describe("offerBadge: the campaign's own label and each term's percent", () => {
   });
   it("no badge without an offer", () => {
     expect(offerBadge(entry({ monthlyDiscountPct: 0, yearlyDiscountPct: 0 }))).toBeNull();
+  });
+});
+
+describe("a discount that ends", () => {
+  it("is said with its length and the price after it; one for life says nothing", () => {
+    const ends = entry({ monthlyDiscountDurationTerms: 3, yearlyDiscountDurationTerms: 1 });
+    expect(endingLine(ends, "monthly")).toBe("For your first 3 months, then ₹4,999 a month.");
+    expect(yearlyPrice(ends)?.ends).toBe("For your first year, then ₹49,999 a year.");
+    expect(endingLine(entry(), "monthly")).toBeNull();
+    expect(yearlyPrice(entry())?.ends).toBeNull();
+    expect(endingLine(entry({ monthlyDiscountDurationTerms: 3, monthlyDiscountPct: 0 }), "monthly")).toBeNull();
   });
 });
