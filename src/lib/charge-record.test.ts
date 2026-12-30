@@ -26,6 +26,11 @@ describe("chargeWhen", () => {
 describe("chargeStatusText", () => {
   it("says Charged for a charge", () => {
     expect(chargeStatusText({ status: "charged" })).toBe("Charged");
+    expect(chargeStatusText({ kind: "bonus", status: "added" })).toBe("Added");
+    expect(chargeStatusText({ kind: "bonus", status: "taken_back" })).toBe("Taken back");
+    expect(chargeStatusText({ kind: "bonus", status: "charged" })).toBe("");
+    expect(chargeStatusText({ kind: "grant" as never, status: "charged" })).toBe("");
+    expect(chargeStatusText({ status: "expired" as never })).toBe("");
   });
   it("says Refunded with the reason it was given back with", () => {
     expect(chargeStatusText({ status: "refunded", refund: { at: "x", reason: "The draft never arrived.", automatic: false } })).toBe("Refunded: The draft never arrived.");
@@ -44,6 +49,9 @@ describe("chargeCount", () => {
     expect(chargeCount(1200)).toBe("1,200 charges");
     expect(chargeCount(3, 1)).toBe("3 charges and 1 refund");
     expect(chargeCount(1, 2)).toBe("1 charge and 2 refunds");
+    expect(chargeCount(0)).toBe("0 charges");
+    expect(chargeCount(0, 0, 1)).toBe("1 bonus line");
+    expect(chargeCount(3, 1, 2)).toBe("3 charges, 1 refund and 2 bonus lines");
   });
 
   it("writes credits given back with a minus sign and a charge as a plain figure", () => {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as renderRaw } from "react-dom/server";
+import { renderToStaticMarkup } from "@/components/peaks/static-markup-without-icons";
 import { chargeWhen, type ChargeLine } from "@/lib/charge-record";
 
 // Markup only: the hooks are replaced, so nothing here reaches the api, the router or the auth provider.
@@ -106,5 +107,34 @@ describe("the charge record", () => {
     h.charges.data = pages([]);
     const out = html();
     expect(out).toContain("each reply it sends uses Peaks.");
+  });
+});
+
+describe("bonus Peaks in the record", () => {
+  const added = line({ id: "bonus:b1", task: "500 bonus Peaks, Winter bonus", credits: -500, kind: "bonus", status: "added" });
+  const back = line({ id: "bonus-back:b1", task: "Bonus Peaks taken back, Winter bonus", credits: 500, kind: "bonus", status: "taken_back" });
+
+  it("reads Added and Taken back, never Charged or a refund, and is counted as bonus lines", () => {
+    h.charges.data = pages([back, added]);
+    const out = html();
+    expect(out).toMatch(/data-slot="badge"[^>]*>Added</);
+    expect(out).toMatch(/data-slot="badge"[^>]*>Taken back</);
+    expect(out).toContain(">-500<");
+    expect(out).toContain(">500<");
+    expect(out).not.toContain(">Charged<");
+    expect(out).not.toContain("Refunded:");
+    expect(out).toContain("2 bonus lines shown");
+  });
+
+  it("puts the Peaks icon on each amount", () => {
+    h.charges.data = pages([added]);
+    expect(renderRaw(<ChargeRecordCard />)).toMatch(/data-slot="peaks-amount"><span aria-hidden="true"[^>]*><svg.*?-500<\/span>/);
+  });
+
+  it("says nothing in Status for a kind it does not know", () => {
+    h.charges.data = pages([line({ kind: "grant" as ChargeLine["kind"] })]);
+    const out = html();
+    expect(out).not.toContain(">Charged<");
+    expect(out).not.toContain('data-slot="badge"');
   });
 });
