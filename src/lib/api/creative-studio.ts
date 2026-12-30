@@ -169,6 +169,8 @@ export interface AdLayers {
 
 /** One preview as the polling read sends it. A `dropped` one never comes back as a tile. */
 export interface PreviewView {
+  /** This look already has its final. Not sent on this view by the api yet. */
+  finalEnded?: boolean;
   id: string;
   index: number;
   state: PreviewState;
@@ -228,6 +230,8 @@ export interface FinalRow {
   width: number | null;
   height: number | null;
   match: { passed: boolean } | null;
+  /** The look it was made from. Not sent by the api yet. */
+  layoutVersion?: number;
 }
 
 export type PressKind = "previews" | "more" | "new_background" | "wording" | "open_words" | "open_product";

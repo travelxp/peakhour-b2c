@@ -1,8 +1,10 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ChunkFailedDialog, chunkOr } from "@/lib/lazy-chunk";
 import { Button } from "@/components/ui/button";
 import { useStudioNoPlan, WhyTheseSizes, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { useFinalPrice } from "@/hooks/use-final-price";
@@ -15,17 +17,14 @@ import { PeaksAmount } from "@/components/peaks/peaks-text";
 
 const S = STUDIO_COPY.shortlist;
 
-const Sheet = lazy(() => import("@/components/studio/make-final-sheet").then((m) => ({ default: m.MakeFinalSheet })));
+// ★A chunk that is gone (a deploy under an open tab) never takes the dashboard down: the press says so.
+const Sheet = dynamic(chunkOr(() => import("@/components/studio/make-final-sheet").then((m) => m.MakeFinalSheet), ChunkFailedDialog), { ssr: false });
 
 /** The choose sheet as every screen mounts it: loaded at its first opening, and left mounted so that closing it is drawn. */
-export function MakeFinalSheet(props: React.ComponentProps<typeof Sheet>) {
+export function MakeFinalSheet(props: React.ComponentProps<typeof import("@/components/studio/make-final-sheet").MakeFinalSheet>) {
   const [opened, setOpened] = useState(props.open);
   if (props.open && !opened) setOpened(true);
-  return opened ? (
-    <Suspense fallback={null}>
-      <Sheet {...props} />
-    </Suspense>
-  ) : null;
+  return opened ? <Sheet {...props} /> : null;
 }
 
 /** A value that follows `value` after it has held still for `ms` (the bar's price is asked 300 ms after the count settles). */

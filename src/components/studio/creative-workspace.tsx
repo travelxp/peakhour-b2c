@@ -1,6 +1,6 @@
 "use client";
 
-import { canMakePictures } from "@/lib/studio-flow";
+import { finalEndedOf, canMakePictures } from "@/lib/studio-flow";
 import { StudioSteps } from "@/components/studio/studio-steps";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -339,7 +339,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
   };
   const finalQuote = useFinalPrice(
     selectedPreview ? [{ creativeId: id, previewId: selectedPreview.id, ad: selectedPreview.ad ? { needsReset: selectedPreview.ad.needsReset, finalRefused: selectedPreview.ad.finalRefused } : null }] : [],
-    !!selectedPreview && isActionable(selectedPreview) && canMake && availability.capabilities.final === "on" && !finalOff,
+    !!selectedPreview && isActionable(selectedPreview) && !finalEndedOf(selectedPreview, view?.finals) && canMake && availability.capabilities.final === "on" && !finalOff,
   );
 
   if (status === "loading" || phase === "brief") {
@@ -530,6 +530,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
                   pending={heart.isPending || skip.isPending || say.of(selected.id).pending}
                   onPrev={selectedIndex > 0 ? () => setSelectedId(landed[selectedIndex - 1]!.id) : undefined}
                   onNext={selectedIndex < landed.length - 1 ? () => setSelectedId(landed[selectedIndex + 1]!.id) : undefined}
+                  made={finalEndedOf(selected, view.finals) === "exists"}
                   onMakeFinal={makeSelectedFinal}
                   onHeart={(on) => onHeart(selected, on)}
                   onSkip={() => setSkipId(selected.id)}

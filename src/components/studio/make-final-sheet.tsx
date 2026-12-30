@@ -89,6 +89,8 @@ export interface MakeFinalSheetViewProps {
   resets?: boolean;
   /** The ads already being bought: shown as on their way, and not to be ticked. */
   onItsWay?: (previewId: string) => boolean;
+  /** The looks that already have their final: said on the row, and not to be ticked. */
+  made?: (previewId: string) => boolean;
   /** ...and the receipt for that price is not in hand. */
   wordsMissing?: boolean;
   /** Why nothing was bought: a ticked designed ad with a change that was not saved, or one that is not as it was shown. `item`: the one to open. */
@@ -131,7 +133,7 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
           <ul aria-label={S.list} className="min-h-0 flex-1 space-y-2 overflow-y-auto">
             {items.map((it) => (
               <li key={it.previewId} className="flex items-center gap-3 rounded-lg border p-2">
-                <Checkbox id={`studio-final-${it.previewId}`} checked={p.selected.has(it.previewId)} disabled={p.pending || p.onItsWay?.(it.previewId)} onCheckedChange={() => p.onToggle(it.previewId)} />
+                <Checkbox id={`studio-final-${it.previewId}`} checked={p.selected.has(it.previewId)} disabled={p.pending || p.onItsWay?.(it.previewId) || p.made?.(it.previewId)} onCheckedChange={() => p.onToggle(it.previewId)} />
                 {/* ★An ad that is not ticked, or cannot be just now, is never faded (owner). */}
                 <Label htmlFor={`studio-final-${it.previewId}`} className="flex min-w-0 flex-1 items-center gap-3 py-1 peer-disabled:opacity-100">
                   <span className="size-14 shrink-0 overflow-hidden rounded-md bg-muted">
@@ -141,12 +143,13 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
                     <span className="block truncate text-sm font-medium">{it.headline || S.untitled}</span>
                     {it.productTitle && <span className="block truncate text-xs text-muted-foreground">{it.productTitle}</span>}
                     {p.onItsWay?.(it.previewId) && <span className="block text-xs font-medium">{S.chip.making}</span>}
+                    {p.made?.(it.previewId) && <span className="block text-xs font-medium">{S.chip.made}</span>}
                   </span>
                 </Label>
               </li>
             ))}
           </ul>
-          {n === 0 && !p.pending && items.some((i) => !p.onItsWay?.(i.previewId)) && <p className="text-sm text-muted-foreground">{S.selectNone}</p>}
+          {n === 0 && !p.pending && items.some((i) => !p.onItsWay?.(i.previewId) && !p.made?.(i.previewId)) && <p className="text-sm text-muted-foreground">{S.selectNone}</p>}
           {nothing && !p.stopped && !p.refusal && p.startedShort === undefined && <p className="text-sm text-muted-foreground">{S.nothingLeft}</p>}
           {n > MAX_FINALS_PER_PRESS && <p className="text-sm text-muted-foreground">{S.tooMany(MAX_FINALS_PER_PRESS)}</p>}
           {n > 0 && n <= MAX_FINALS_PER_PRESS && (
@@ -233,8 +236,13 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
   // Only what is still waiting counts: a preview that left the shortlist since it was ticked (a teammate, a press that started) drops out of the count and the price.
   // An ad already being bought, from this screen or another, is shown as on its way and is not among them.
   const businessId = useAuth().business?._id ?? "";
-  const onItsWay = useOnItsWay(qc, businessId);
-  const waiting = items.filter((i) => !onItsWay(i.previewId));
+  const held = useOnItsWay(qc, businessId);
+  // ★What this sheet was told stays told, whatever the lists say next: the one already being made, and the looks that have their final.
+  const [running, setRunning] = useState<readonly string[]>([]);
+  const [had, setHad] = useState<readonly string[]>([]);
+  const onItsWay = (id: string) => held(id) || running.includes(id);
+  const made = (id: string) => had.includes(id) || !!items.find((i) => i.previewId === id)?.finalEnded;
+  const waiting = items.filter((i) => !onItsWay(i.previewId) && !made(i.previewId));
   const chosen = chosenForFinal(waiting, picked);
   const selected = new Set(chosen.map((i) => i.previewId));
   const price = useFinalPrice(chosen, open && !off);
@@ -291,6 +299,7 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
     const taken = chosen.find((i) => isOnItsWay(qc, businessId, i.previewId));
     if (!stop && taken) stop = { line: runningLine(taken.previewId) };
     if (stop) {
+      if (stop.running) setRunning((r) => [...r, stop.running!]);
       reread();
       return setStopped(stop);
     }
@@ -331,7 +340,12 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
           else if (already) setStopped({ line: text });
           else setRefusal(ended ? { ...r, text } : r);
           // ★Those alone are unticked (the lists are read again with every answer), so the next press can go.
-          if (!gone() && stop.length > 0) setPicked(new Set(ids.filter((id) => !stop.includes(id))));
+          if (!gone() && stop.length > 0) {
+            setPicked(new Set(ids.filter((id) => !stop.includes(id))));
+            if (r.code === "FINAL_EXISTS") setHad((h) => [...h, ...stop]);
+          }
+          const taking = runningIn(e, ids);
+          if (!gone() && taking) setRunning((x) => [...x, taking]);
         },
       );
   };
@@ -359,6 +373,7 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
           }}
           final={off ? "off" : "on"}
           onItsWay={onItsWay}
+          made={made}
           quote={{ state, peaks: quote.quote?.peaks, free: quote.quote?.free }}
           left={left}
           pending={pending}

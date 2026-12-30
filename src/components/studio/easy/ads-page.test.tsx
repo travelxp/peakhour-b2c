@@ -278,6 +278,7 @@ vi.mock("next/dynamic", async () => {
 
 const { EasyMake } = await import("./easy-page");
 const { holdOnItsWay, isOnItsWay } = await import("@/lib/studio-on-the-way");
+const { editorFor } = await import("@/hooks/use-ad-edits");
 
 let root: Root;
 let host: HTMLDivElement;
@@ -1552,5 +1553,78 @@ describe("a press refused for a look that already has its final", () => {
     await press(/in full quality/);
     await tick(40);
     expect((finalsMade()[1]!.body as { items: Obj[] }).items.map((i) => i.previewId)).toEqual(["v1"]);
+  });
+});
+
+describe("a line that drops after the press", () => {
+  afterEach(() => onlineManager.setOnline(true));
+  const dropThenReturn = async (release: () => Promise<void>) => {
+    onlineManager.setOnline(false);
+    await release();
+    await tick(60);
+    expect(finalsMade()).toHaveLength(0);
+    await act(async () => onlineManager.setOnline(true));
+    await tick(60);
+    expect(finalsMade()).toHaveLength(0);
+  };
+
+  it("buys nothing later when it drops before the ad is read again", async () => {
+    await atPick();
+    const slow = held();
+    const flush = vi.spyOn(editorFor(shared, "c1", "v1"), "flush").mockImplementationOnce(() => slow.promise.then(() => true));
+    await press(/^Skip editing/);
+    await tick(10);
+    await dropThenReturn(slow.go);
+    flush.mockRestore();
+  });
+
+  it("buys nothing later when it drops while the ad is hearted", async () => {
+    await atPick();
+    const slow = held();
+    holdHeart = slow.promise;
+    await press(/^Skip editing/);
+    await tick(10);
+    await dropThenReturn(slow.go);
+  });
+});
+
+describe("Pick with a look that already has its final", () => {
+  const exists = () => new ApiError("FINAL_EXISTS", "This picture already has its final.", 409, undefined, { previewId: "v1", previewIds: ["v1"] });
+
+  it("after the refusal does not offer the same ad again", async () => {
+    await atPick();
+    finalsError = exists();
+    await press(/^Skip editing/);
+    await tick(40);
+    expect(text()).toContain("Already made");
+    await press(/^Skip editing/);
+    await tick(40);
+    expect((finalsMade()[1]!.body as { items: Obj[] }).items.map((i) => i.previewId)).not.toContain("v1");
+  });
+
+  it("neither prices nor offers one the list says is made, ticked or shown", async () => {
+    view = ready();
+    setPreview("v1", { finalEnded: true });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true, ticks: ["v1", "v2"] }));
+    await mount();
+    await tick(30);
+    expect(text()).toContain("Already made");
+    await press(/^Skip editing/);
+    await tick(40);
+    expect((finalsMade()[0]!.body as { items: Obj[] }).items.map((i) => i.previewId)).toEqual(["v2"]);
+  });
+
+  it("on the classic page takes the one press off a made picture", async () => {
+    designed = false;
+    view = creative({ brief: { productIds: ["p1"], count: 4, format: "feed" }, status: "previews_ready", previews: [0, 1].map((i) => preview(i, { ad: null })) });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+    await mount();
+    await tick(30);
+    finalsError = exists();
+    await press(/^Use this/);
+    await tick(40);
+    await press(/^Use this/);
+    await tick(40);
+    expect((finalsMade()[1]!.body as { items: Obj[] }).items.map((i) => i.previewId)).toEqual(["v2"]);
   });
 });

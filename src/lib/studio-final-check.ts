@@ -10,6 +10,8 @@ import { wordsStuck } from "@/lib/studio-stuck";
 export interface Stopped {
   item?: ShortlistItem;
   line: string;
+  /** The ad found to be being made already. */
+  running?: string;
 }
 
 /** One creative as read just before a press: what is there now, or why it could not be read. */
@@ -52,7 +54,7 @@ export async function checkBeforeBuying(qc: QueryClient, chosen: ShortlistItem[]
     // The heart lapsed (a link approval ended): it is the merchant's to give again.
     if (look && (look.state === "ready" || (look.state === "shortlisted" && !look.liked))) return { line: named(STUDIO_COPY.refusal.notApproved) };
     // One of several being made stops them all, and it is said so.
-    if (look?.state === "finalizing" && chosen.length > 1) return { line: STUDIO_COPY.shortlist.alreadyOne(item.headline || untitled) };
+    if (look?.state === "finalizing" && chosen.length > 1) return { line: STUDIO_COPY.shortlist.alreadyOne(item.headline || untitled), running: item.previewId };
     if (look?.state !== "shortlisted") return { line: named(look?.state === "finalizing" ? STUDIO_COPY.refusal.alreadyRunning : STUDIO_COPY.refusal.conflict) };
     if (wordsStuck(look.ad)) return { item, line: named(look.ad!.finalRefused!.message) };
     // The words are set again, at their price, for an ad that did not need it when the price was shown (or the other way round).

@@ -46,7 +46,9 @@ import { studioApi, type PreviewView } from "@/lib/api/creative-studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
   canMakePictures,
+  assertOnline,
   endedIds,
+  finalEndedOf,
   finalsSummary,
   gotNoAnswer,
   makingProgress,
@@ -392,7 +394,8 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
       } else {
         const r = studioRefusal(e, what);
         const running = bought.kind === "finals" && bought.previewIds.length > 1 ? runningIn(e, bought.previewIds) : undefined;
-        const stop = bought.kind === "finals" ? endedIds(e, bought.previewIds) : [];
+        const stop = endedIds(e, bought.kind === "finals" ? bought.previewIds : bought.kind === "final" ? [bought.previewId] : []);
+        if (r.code === "FINAL_EXISTS" && stop.length > 0) setNamed((n) => new Set([...n, ...landed.filter((p) => stop.includes(p.id)).map((p) => `${p.id}:${p.layoutVersion}`)]));
         const ended = bought.kind === "finals" && bought.previewIds.length > 1 ? stop[0] : undefined;
         const text = running ? STUDIO_COPY.shortlist.alreadyOne(label(running)) : ended ? `${label(ended)}: ${r.text} ${STUDIO_COPY.shortlist.restNotStarted}` : r.text;
         if (bought.kind === "finals" && stop.length > 0) untick(bought.previewIds, stop);
@@ -442,7 +445,11 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
     staleTime: Infinity,
   });
   const pickId = pick.data?.previewId && landed.some((p) => p.id === pick.data.previewId) ? pick.data.previewId : null;
-  const selectedId = (chosen && landed.some((p) => p.id === chosen) ? chosen : null) ?? pickId ?? landed[0]?.id ?? "";
+  /** The looks a refusal said have their final, by id and version: a changed look is a new one. */
+  const [named, setNamed] = useState<ReadonlySet<string>>(() => new Set());
+  const made = new Set(landed.filter((p) => named.has(`${p.id}:${p.layoutVersion}`) || finalEndedOf(p, view?.finals) === "exists").map((p) => p.id));
+  const open = landed.filter((p) => !made.has(p.id));
+  const selectedId = (chosen && landed.some((p) => p.id === chosen) ? chosen : null) ?? open.find((p) => p.id === pickId)?.id ?? open[0]?.id ?? landed[0]?.id ?? "";
 
   // A plan read back from a saved creative has no photo address: it is looked up for "Compare with your photo".
   const productId = plan?.products[0]?.id;
@@ -460,7 +467,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   const editPreview = stage === "edit" ? view?.previews.find((p) => p.id === next.current && p.ad) : undefined;
   // On the way to posting, what can be pressed for is the used ads that have no picture.
   const again = stage === "post" ? missed.map((m) => m.id) : [];
-  const useIds = stage === "edit" ? next.picked : stage === "post" ? again : ticks.length > 0 ? ticks : selectedId ? [selectedId] : [];
+  const useIds = (stage === "edit" ? next.picked : stage === "post" ? again : ticks.length > 0 ? ticks : selectedId ? [selectedId] : []).filter((id) => !made.has(id));
   const pricing = stage === "pick" || stage === "edit" || again.length > 0;
   const units = isAds ? Math.max(1, useIds.length) : 1;
   // A free final needs no plan, so its price is read either way.
@@ -481,14 +488,14 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   const takeOne = (previewId: string) => {
     const shown = finalQuote.quote;
     const preview = landed.find((p) => p.id === previewId);
-    if (!preview || !creativeId) return;
+    if (!preview || !creativeId || made.has(previewId)) return;
     if (!shown) return;
     void buy(
       { kind: "final", previewId: preview.id },
       async (gone) => {
         notAlready([preview.id]);
         // The heart is the merchant's yes to this picture; the final is made from it.
-        if (preview.state !== "shortlisted") await heart.mutateAsync({ previewId: preview.id, on: true });
+        if (preview.state !== "shortlisted") await (assertOnline(), heart.mutateAsync({ previewId: preview.id, on: true }));
         if (gone()) return;
         const r = await finals.mutateAsync({ items: [{ creativeId, previewId: preview.id }], quoteToken: shown.token });
         if (r.refused) throw new ApiError(r.refused.code, r.refused.message, 402);
@@ -525,7 +532,9 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
         const round = sessionRef.current?.round;
         if (stage === "edit" && (round?.step !== "edit" || ids.some((id) => !round.picked.includes(id)))) return;
         // Read fresh: an edit just saved moves the look on.
-        const now = (await q.refetch()).data;
+        // ★Outright, not through the query: a parked read would carry this press on, and buy, when the line came back.
+        const now = (await studioApi.creative(creativeId).catch(() => undefined)) ?? view;
+        if (now) qc.setQueriesData<typeof now>({ queryKey: [FLOW_KEYS.creative] }, (old) => (old?.id === now.id ? now : old));
         if (gone()) return;
         // ★NOTHING IS BOUGHT PAST A CHANGE THAT IS NOT SAVED: a failed save, a question not answered, words too long. (One with a picture already cannot be opened.)
         const unsaved = ids.find((id, k) => !saved[k] && (now ? pickable(now) : landed).some((p) => p.id === id));
@@ -538,7 +547,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
         // the merchant did choose to buy that ad.
         for (const id of ids) {
           const look = now?.previews.find((p) => p.id === id);
-          if (look?.state !== "shortlisted" || !look.liked) await heart.mutateAsync({ previewId: id, on: true });
+          if (look?.state !== "shortlisted" || !look.liked) await (assertOnline(), heart.mutateAsync({ previewId: id, on: true }));
           if (gone()) return;
         }
         const before = sessionRef.current?.using;
@@ -811,7 +820,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   const resetPeaks = resetIds.length === 0 ? 0 : resetQuote.quote ? resetQuote.quote.totalPeaks * resetIds.length : undefined;
   const free = !!(finalQuote.quote ?? unit)?.free && resetIds.length === 0;
   const peaks = finalPeaks !== undefined && resetPeaks !== undefined ? ((finalQuote.quote ?? unit)?.free ? 0 : finalPeaks) + resetPeaks : undefined;
-  const adUse: ActPrice = !finalOn
+  const adUse: ActPrice = !finalOn || useIds.length === 0
     ? { state: "off" }
     : noPlan && !free
       ? { state: "noplan" }
@@ -925,7 +934,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   if (view && !back && stage === "pick" && landed.length > 0) {
     const last = view.lastPress;
     const lost = (last?.failed ?? 0) + (last?.dropped ?? 0);
-    const use_: ActPrice = !finalOn
+    const use_: ActPrice = !finalOn || made.has(selectedId)
       ? { state: "off" }
       : noPlan && !finalQuote.quote?.free
         ? { state: "noplan" }
@@ -956,6 +965,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
           options={landed}
           currentId={selectedId}
           ticked={new Set(ticks)}
+          made={made}
           onShow={setChosen}
           onTick={(id, on) => {
             setChosen(id);
@@ -993,6 +1003,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
         options={landed}
         story={view.brief.format !== "feed"}
         selectedId={selectedId}
+        made={made.has(selectedId)}
         onSelect={setChosen}
         pickId={pickId}
         why={pick.data?.why}

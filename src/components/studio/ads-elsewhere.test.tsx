@@ -125,6 +125,7 @@ beforeEach(() => {
   view = looks(["v1", true]);
 });
 afterEach(async () => {
+  onlineManager.setOnline(true);
   await act(async () => root.unmount());
   host.remove();
 });
@@ -767,7 +768,7 @@ describe("every outcome of a press says what is true of the money", () => {
     ]),
     ["no answer", fails(new ApiError("NETWORK", "gone", 0)), NO_ANSWER_LINE, ["", ""], "", ["error", NO_ANSWER_LINE]],
     ["a gateway error", fails(new ApiError("PARSE_ERROR", "html", 502)), NO_ANSWER_LINE, ["", ""], "", ["error", NO_ANSWER_LINE]],
-    ["offline", () => (onlineManager.setOnline(false), void (refuse = new TypeError("Failed to fetch"))), NO_ANSWER_LINE, ["", ""], "", ["error", NO_ANSWER_LINE]],
+    ["offline", () => onlineManager.setOnline(false), "Something went wrong. You weren't charged.", ["", ""], "", ["", ""]],
     [
       "switched off",
       fails(new ApiError("CREATIVE_NOT_RELEASED", "off", 409)),
@@ -798,8 +799,8 @@ describe("every outcome of a press says what is true of the money", () => {
         if (openSheet) expect(shown).toContain(openSheet);
         if (name === "started") expect(shut).toBe(1);
         expect(heard()).toEqual(openToast[0] ? [openToast] : []);
-      } else expect(heard()).toEqual([closedToast]);
-      if (name === "no answer" || name === "a gateway error" || name === "offline") expect(shown + JSON.stringify(heard())).not.toContain("weren't charged");
+      } else expect(heard()).toEqual(closedToast[0] ? [closedToast] : []);
+      if (name === "no answer" || name === "a gateway error") expect(shown + JSON.stringify(heard())).not.toContain("weren't charged");
       if (closed === false) {
         await act(async () => root.unmount());
         host.remove();
@@ -908,8 +909,10 @@ describe("what a press that failed leaves held, and what Try again buys", () => 
     onlineManager.setOnline(false);
     await act(async () => saved());
     await tick(60);
-    expect(finalsSent()).toHaveLength(1);
-    onlineManager.setOnline(true);
+    expect(finalsSent()).toHaveLength(0);
+    await act(async () => onlineManager.setOnline(true));
+    await tick(60);
+    expect(finalsSent()).toHaveLength(0);
     flush.mockRestore();
   });
 });
@@ -957,5 +960,89 @@ describe("a look that already has its final", () => {
     expect([...sheetNow()!.querySelectorAll('[role="checkbox"]')].map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
     await confirm(/400 Peaks/);
     expect(sentIds()[1]).toEqual(["v1"]);
+  });
+});
+
+describe("a refusal sent with a server status", () => {
+  it.each(["ACTION_NOT_PRICED", "STUDIO_BUSY", "REQUEST_NOT_READ"])("%s is said as a refusal, and holds nothing", async (code) => {
+    view = looks(["v1", false]);
+    refuse = new ApiError(code, "Nothing was started. Try again.", code === "STUDIO_BUSY" ? 503 : 502);
+    const client = freshClient();
+    await mount(
+      <>
+        <HungRead />
+        {sheet()}
+      </>,
+      client,
+    );
+    await confirm(/400 Peaks/);
+    expect(sheetNow()!.textContent).toContain("Nothing was started. Try again.");
+    expect(sheetNow()!.textContent).not.toContain(NO_ANSWER_LINE);
+    expect(isOnItsWay(client, "b1", "v1")).toBe(false);
+  });
+});
+
+describe("the ad the api says is already being made", () => {
+  it("is unticked, says Making final and leaves the price at once, whatever the lists say", async () => {
+    view = looks(["v1", false], ["v2", false]);
+    refuse = new ApiError("ACT_ALREADY_RUNNING", "x", 409, undefined, { previewId: "v2" });
+    await mount(sheet({ items: pair() }));
+    await confirm(/800 Peaks/);
+    await tick(40);
+    const rows = [...sheetNow()!.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')].map((b) => [b.disabled, b.getAttribute("aria-checked")]);
+    expect(rows).toEqual([[false, "true"], [true, "false"]]);
+    expect(sheetNow()!.textContent).toContain("Making final");
+    expect(button(/400 Peaks/)).toBeTruthy();
+    expect(button(/800 Peaks/)).toBeUndefined();
+  });
+
+  it("says Already made on the row of one refused for having its final", async () => {
+    view = looks(["v1", false], ["v2", false]);
+    refuse = new ApiError("FINAL_EXISTS", "This picture already has its final.", 409, undefined, { previewId: "v2", previewIds: ["v2"] });
+    await mount(sheet({ items: pair() }));
+    await confirm(/800 Peaks/);
+    await tick(40);
+    expect(sheetNow()!.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')[1]!.disabled).toBe(true);
+    expect(sheetNow()!.textContent).toContain("Already made");
+    expect(button(/400 Peaks/)).toBeTruthy();
+  });
+});
+
+describe("the creative page with a look that has its final", () => {
+  const aView = (preview: Obj, finals: Obj[]) => ({
+    id: "c1",
+    kind: "image",
+    status: "has_final",
+    brief: { productIds: ["p1"], count: 4, format: "feed", style: "ad" },
+    approval: { lookApproved: false },
+    palette: [],
+    languages: ["en"],
+    previews: [{ id: "v1", index: 0, state: "shortlisted", imageUrl: "https://x/1.jpg", thumbUrl: "https://x/1t.jpg", headline: "H", offer: null, cta: null, productId: "p1", productTitle: "Hamper", layoutVersion: 2, liked: true, canUndo: false, wordingOptions: [], chosenOption: 0, safety: null, lapsedBecause: null, productCrop: null, headlineBackdrop: null, ad: { stage: "done", needsReset: false }, ...preview }],
+    earlier: [],
+    finals,
+    versions: [],
+    jobs: [],
+    safetySummary: { dropped: 0, notes: [] },
+    lastPress: null,
+  });
+  const aFinal = (over: Obj) => ({ id: "f1", previewId: "v1", state: "ready", width: 1080, height: 1350, match: null, ...over });
+  const priced = () => calls.filter((c) => c.path.startsWith("/v1/peaks/quote"));
+
+  it.each<[string, Obj, Obj[]]>([
+    ["the list says so", { finalEnded: true }, []],
+    ["its ready final is of this look", {}, [aFinal({ layoutVersion: 2 })]],
+  ])("is neither priced nor offered when %s", async (_, preview, finals) => {
+    view = aView(preview, finals);
+    await mount(<CreativeWorkspace id="c1" />);
+    expect(text()).toContain("Already made");
+    expect(button(/^Make this final/)).toBeUndefined();
+    expect(priced()).toEqual([]);
+  });
+
+  it("is offered again once the look has changed", async () => {
+    view = aView({}, [aFinal({ layoutVersion: 1 })]);
+    await mount(<CreativeWorkspace id="c1" />);
+    expect(button(/^Make this final/)).toBeTruthy();
+    expect(text()).not.toContain("Already made");
   });
 });

@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 import { NO_PLAN_COPY } from "@/lib/no-plan";
 import { formatPeaks } from "@/lib/pricing";
@@ -67,8 +68,17 @@ export interface StudioRefusal {
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
+/** Refusals the api sends with a 5xx status after making sure nothing was charged. */
+const TYPED_NOT_STARTED = new Set(["REQUEST_NOT_READ", "STUDIO_BUSY", "ACTION_NOT_PRICED", "LOCK_UNAVAILABLE", "CREDITS_CHECK_FAILED", "NOT_PRICED"]);
+
 /** The call got no answer from the api itself (a dropped connection, a gateway page, a server error): what it asked for may still have happened. */
-export const gotNoAnswer = (error: unknown): boolean => !(error instanceof ApiError) || error.code === "PARSE_ERROR" || error.status === 0 || error.status === 408 || error.status >= 500;
+export const gotNoAnswer = (error: unknown): boolean =>
+  !(error instanceof ApiError) || (!TYPED_NOT_STARTED.has(error.code) && (error.code === "PARSE_ERROR" || error.status === 0 || error.status === 408 || error.status >= 500));
+
+/** ★RIGHT BEFORE ANYTHING IS BOUGHT: offline nothing is sent, so it is refused as not charged, never parked or left unanswered. */
+export function assertOnline(): void {
+  if (!onlineManager.isOnline()) throw new ApiError("OFFLINE", "You're offline.", 400);
+}
 
 /** A paid press that got no answer: said as such, and it can be tried again. */
 export const NO_ANSWER: StudioRefusal = { code: "NETWORK", tone: "error", text: STUDIO_COPY.refusal.noAnswer, action: "retry" };
@@ -196,13 +206,11 @@ export function studioRefusal(error: unknown, what = "That", words = false): Stu
   }
 }
 
-/** Refusals the api sends with a 5xx status after making sure nothing was charged. */
-const TYPED_NOT_STARTED = new Set(["REQUEST_NOT_READ", "STUDIO_BUSY", "ACTION_NOT_PRICED", "LOCK_UNAVAILABLE", "CREDITS_CHECK_FAILED", "NOT_PRICED"]);
 
 /** A typed change is answered in the request. ★An answer that never arrived may still have been read and charged, so that failure must not say "You weren't charged". */
 export function typedRefusal(error: unknown): StudioRefusal {
   const r = studioRefusal(error, "Typing a change");
-  return r.action === "retry" && gotNoAnswer(error) && !TYPED_NOT_STARTED.has(r.code) ? { code: r.code, tone: "error", text: STUDIO_COPY.tweak.say.lost } : r;
+  return r.action === "retry" && gotNoAnswer(error) ? { code: r.code, tone: "error", text: STUDIO_COPY.tweak.say.lost } : r;
 }
 
 /** True for the one refusal that means "this use case is switched off": the screen falls into its coming-soon state, with no toast. */
@@ -548,4 +556,18 @@ export function wordingOp(
  */
 export function canMakePictures(capabilities: { previews: string; wholePicture: string }, whole: boolean): boolean {
   return capabilities.previews === "on" || (whole && capabilities.wholePicture === "on");
+}
+
+/**
+ * ★ONE FINAL PER LOOK, as the screens know it: what the final of this look came to, or null while it can still be made. "exists" is the list saying so
+ * (`finalEnded`), the picture's own state, or a ready final of the same `layoutVersion` (where the api sends it on a final).
+ */
+export function finalEndedOf(
+  p: { id: string; state: string; layoutVersion?: number; finalEnded?: boolean },
+  finals: Array<{ previewId: string; state: string; layoutVersion?: number }> = [],
+): "exists" | "blocked" | "failed" | null {
+  if (p.state === "final_blocked") return "blocked";
+  if (p.state === "final_failed") return "failed";
+  if (p.finalEnded || p.state === "final_ready") return "exists";
+  return finals.some((f) => f.previewId === p.id && f.state === "ready" && f.layoutVersion !== undefined && f.layoutVersion === p.layoutVersion) ? "exists" : null;
 }

@@ -26,7 +26,7 @@ import { CREDITS_KEY } from "@/hooks/use-credits";
 import { usePeaksQuote } from "@/hooks/use-peaks-quote";
 import { STUDIO_ACTIONS } from "@/lib/api/peaks";
 import { driveAbilities } from "@/lib/drive/files-state";
-import { derivePressQuote, gotNoAnswer, groupProducts, isWorking, paletteFromKit, pollInterval, runningIn, type PressQuoteState } from "@/lib/studio-flow";
+import { assertOnline, derivePressQuote, gotNoAnswer, groupProducts, isWorking, paletteFromKit, pollInterval, runningIn, type PressQuoteState } from "@/lib/studio-flow";
 import { holdOnItsWay, withTimeLimit } from "@/lib/studio-on-the-way";
 import { studioConnectedChannels } from "@/lib/studio-publish";
 import type { MetaPublishAnswer } from "@/lib/channel-connection";
@@ -251,7 +251,9 @@ export interface PressVars {
 export function usePress() {
   const qc = useQueryClient();
   return useMutation({
+    networkMode: "always",
     mutationFn: (v: PressVars) => {
+      assertOnline();
       if (v.kind === "new_background") return studioApi.newBackground(v.id, v.previewId!, v.receipts, v.scene);
       if (v.kind === "wording") return studioApi.newWording(v.id, v.receipts);
       // "One more" (kind "more") sends no count (the api makes one); "2 more like this" sends 2, the same count the quote was asked for (a words press sends none).
@@ -298,7 +300,11 @@ export const TYPED_LATE_READS_MS = [5_000, 15_000, 30_000, 60_000, 75_000];
 export function useTypedChange(creativeId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { previewId: string; baseVersion: number; text: string; receipts: PressReceipts }) => studioApi.typedChange(creativeId, v.previewId, v.baseVersion, v.text, v.receipts),
+    networkMode: "always",
+    mutationFn: async (v: { previewId: string; baseVersion: number; text: string; receipts: PressReceipts }) => {
+      assertOnline();
+      return studioApi.typedChange(creativeId, v.previewId, v.baseVersion, v.text, v.receipts);
+    },
     onMutate: async () => {
       await qc.cancelQueries({ queryKey: [FLOW_KEYS.creative] });
     },
@@ -344,6 +350,8 @@ export function useTweak(creativeId: string) {
 export function useHeart(creativeId: string) {
   const qc = useQueryClient();
   return useMutation({
+    // ★A heart is part of a paid press: parked for later, the press would go on and buy when the line came back.
+    networkMode: "always",
     mutationFn: (v: { previewId: string; on: boolean }) => studioApi.heart(creativeId, v.previewId, v.on),
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey: [FLOW_KEYS.creative] });
@@ -410,6 +418,7 @@ export function useMakeFinals() {
     // ★NEVER PARKED FOR LATER: offline a press fails at once. Queued, it would buy by itself when the line came back.
     networkMode: "always",
     mutationFn: async (v: { items: Array<{ creativeId: string; previewId: string }>; quoteToken: string | undefined; wordsToken?: string }) => {
+      assertOnline();
       const sent = studioApi.makeFinals(v.items, v.quoteToken, v.wordsToken);
       let answered = false;
       const done = () => void (answered = true);
@@ -450,7 +459,11 @@ export function useMakeFinals() {
 export function useOpenPart(creativeId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { previewId: string; part: "words" | "product"; receipts: PressReceipts }) => studioApi.openPart(creativeId, v.previewId, v.part, v.receipts),
+    networkMode: "always",
+    mutationFn: async (v: { previewId: string; part: "words" | "product"; receipts: PressReceipts }) => {
+      assertOnline();
+      return studioApi.openPart(creativeId, v.previewId, v.part, v.receipts);
+    },
     onSettled: (_data, error) => {
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
       void qc.invalidateQueries({ queryKey: [CREDITS_KEY] });
@@ -538,7 +551,9 @@ export function useRenderVersions(creativeId: string, finalId: string) {
 export function useExtendVersions(creativeId: string, finalId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { placementKeys: string[]; quoteToken: string | undefined }) =>
+    networkMode: "always",
+    mutationFn: async (v: { placementKeys: string[]; quoteToken: string | undefined }) =>
+      (assertOnline(), true) &&
       studioApi.extendVersions(creativeId, finalId, v.placementKeys, v.quoteToken),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: jobsKeys.all });

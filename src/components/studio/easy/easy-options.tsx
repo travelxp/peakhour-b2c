@@ -1,5 +1,6 @@
 "use client";
 
+import { STUDIO_COPY } from "@/lib/studio-copy";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { PeaksText } from "@/components/peaks/peaks-text";
@@ -38,6 +39,8 @@ export type ActPrice = { state: "loading" } | { state: "failed"; retry: () => vo
 
 export interface PickCardProps {
   options: PreviewView[];
+  /** The one shown already has its final. */
+  made?: boolean;
   selectedId: string;
   onSelect: (id: string) => void;
   /** The rule's choice, or null when the business has too little history: then nothing is claimed. */
@@ -102,6 +105,7 @@ export function PickCard(p: PickCardProps) {
               </button>
             ))}
           </div>
+          {p.made && <p className="text-sm font-medium">{STUDIO_COPY.shortlist.chip.made}</p>}
           {p.canMake ? (
             <div className="flex flex-wrap items-center gap-2">
               {p.use.state === "noplan" ? (

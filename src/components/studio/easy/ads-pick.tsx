@@ -1,5 +1,6 @@
 "use client";
 
+import { STUDIO_COPY } from "@/lib/studio-copy";
 import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,8 @@ export interface AdsPickProps {
   /** The one shown large. */
   currentId: string;
   ticked: ReadonlySet<string>;
+  /** The ads whose look already has its final: said under each, and not in the price. */
+  made?: ReadonlySet<string>;
   onShow: (id: string) => void;
   onTick: (id: string, on: boolean) => void;
   pickId: string | null;
@@ -141,6 +144,7 @@ export function AdsPick(p: AdsPickProps) {
                   ) : (
                     <span className="flex min-h-11 items-center text-[13px]">{name}</span>
                   )}
+                  {p.made?.has(o.id) && <p className="text-xs text-muted-foreground">{STUDIO_COPY.shortlist.chip.made}</p>}
                 </div>
               );
             })}
