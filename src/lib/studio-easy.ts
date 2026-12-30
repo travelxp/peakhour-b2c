@@ -96,6 +96,8 @@ export interface MissedAd {
   /** final: it did not come through. refused: it was never started (`message`). lift: its words could not be set first. never: no final and nothing on the way. */
   why: "final" | "refused" | "lift" | "never";
   message?: string;
+  /** Its words were set in a real font and charged: only the full-quality picture was not made. */
+  wordsSet?: true;
 }
 
 /** ★A used ad is never just gone: the ones with no full-quality picture and none on the way. */
@@ -106,10 +108,116 @@ export function missedAds(view: CreativeView, using: readonly string[], refused?
     const p = view.previews.find((x) => x.id === id);
     const f = finals.get(id);
     if (!p || p.state === "final_ready" || f?.state === "ready" || isOnTheWay(view, id)) return [];
-    if (f && (f.state === "failed" || f.state === "blocked")) return [{ id, why: "final" }];
+    const wordsSet = p.ad?.opened.words ? { wordsSet: true as const } : {};
+    if (f && (f.state === "failed" || f.state === "blocked")) return [{ id, why: "final", ...wordsSet }];
     if (refused?.ids.includes(id)) return [{ id, why: "refused", message: refused.message }];
-    return [{ id, why: view.lastPress?.kind === "open_words" && !!view.lastPress.failed && p.ad?.needsReset ? "lift" : "never" }];
+    return [{ id, why: view.lastPress?.kind === "open_words" && !!view.lastPress.failed && p.ad?.needsReset ? "lift" : "never", ...wordsSet }];
   });
+}
+
+/** What the merchant has set on the post screens, by final, so that leaving them (to make an ad again) loses none of it. */
+export interface PostDrafts {
+  channel?: string | null;
+  text: Record<string, string>;
+  times: Record<string, { date: Date; timezone?: string }>;
+  dropped?: string[];
+}
+export const NO_DRAFTS: PostDrafts = { text: {}, times: {} };
+export const withDraft = (d: PostDrafts, p: Partial<PostDrafts>): PostDrafts => ({
+  channel: p.channel ?? d.channel,
+  text: { ...d.text, ...p.text },
+  times: { ...d.times, ...p.times },
+  dropped: p.dropped ?? d.dropped,
+});
+
+/** The ads that go on the post screen: the used ones when that is known, else every one not sent; in the order they were shown. */
+export function postable(view: CreativeView, using: readonly string[] = []): FinalRow[] {
+  const unsent = unsentFinals(view);
+  const mine = unsent.filter((f) => using.includes(f.previewId));
+  const order = view.previews.map((p) => p.id);
+  return [...(mine.length > 0 ? mine : unsent)].sort((a, b) => order.indexOf(a.previewId) - order.indexOf(b.previewId));
+}
+
+/** How long an ad whose words have just been set is waited for before its final is called missing: the api starts it right after. */
+export const GAP_GRACE_MS = 90_000;
+
+export interface EasyNextInput {
+  view?: CreativeView;
+  /** From the session: what was pressed for, what the last press did not start, when each gap was first seen. */
+  using?: readonly string[];
+  refused?: { ids: string[]; message: string };
+  gapSince?: Record<string, number>;
+  fromCreative?: boolean;
+  /** The creative the session names is not there. */
+  gone?: boolean;
+  /** What is open on the page. */
+  editing: string | null;
+  posting: string[] | null;
+  /** The merchant came back from a linked Edit screen to look at the ads. */
+  picking: boolean;
+  /** A priced press is on its way: what was read may be from before it. */
+  busy: boolean;
+  adsOn: boolean;
+  now: number;
+}
+
+export interface EasyNext {
+  stage: Exclude<EasyStage, "sent">;
+  isAds: boolean;
+  editing: string | null;
+  /** The finals being posted (the same list while it holds). */
+  posting: string[] | null;
+  missed: MissedAd[];
+  /** Read the creative again although nothing in it says it is being worked on. */
+  poll: boolean;
+  /** Ads whose gap starts now: their time is to be kept. */
+  stamp: string[];
+  /** ★The work is finished with: it may be forgotten. */
+  clearSession: boolean;
+}
+
+/**
+ * ★WHAT HAPPENS NEXT is decided here and only here, from what the api says, what this browser remembers and what is open. Money hangs on it: an ad paid for must never
+ * drop off the page, and a finished one must never be offered again.
+ */
+export function easyNext(i: EasyNextInput): EasyNext {
+  const { view, using = [], refused } = i;
+  if (!view) return { stage: "start", isAds: false, editing: i.editing, posting: i.posting, missed: [], poll: false, stamp: [], clearSession: !!(i.gone && i.fromCreative) };
+  const raw = easyStage(view);
+  const isAds = hasAds(view) || (view.brief.style === "ad" && i.adsOn && view.previews.length === 0);
+  const landed = pickable(view);
+  const editing = i.busy || !i.editing || landed.some((p) => p.id === i.editing && p.ad) ? i.editing : null;
+
+  const finals = latestByPreview(view.finals);
+  const gap = !isAds
+    ? []
+    : using.filter((id) => {
+        const p = view.previews.find((x) => x.id === id);
+        return !!p?.ad?.opened.words && p.state !== "final_ready" && !finals.has(id) && !refused?.ids.includes(id) && !isOnTheWay(view, id);
+      });
+  const waiting = gap.filter((id) => {
+    const since = i.gapSince?.[id];
+    return since === undefined || i.now - since < GAP_GRACE_MS;
+  });
+  const setting = isAds && (view.jobs.some((j) => j.then === "final") || using.some((id) => isOnTheWay(view, id)) || waiting.length > 0);
+
+  const held = !!editing || !!i.posting || i.busy;
+  let stage: EasyNext["stage"] = raw === "sent" ? (held ? "post" : "start") : raw;
+  if (setting && raw !== "start" && raw !== "making") stage = "finalizing";
+  else if (i.picking && landed.length > 0 && (raw === "post" || raw === "sent")) stage = "pick";
+
+  const list = stage === "post" && isAds && !i.posting ? postable(view, using).map((f) => f.id) : null;
+  const posting = setting ? null : (i.posting ?? (list && list.length > 0 ? list : null));
+  return {
+    stage,
+    isAds,
+    editing,
+    posting,
+    missed: isAds ? missedAds(view, using, refused).filter((m) => !waiting.includes(m.id)) : [],
+    poll: waiting.length > 0,
+    stamp: waiting.filter((id) => i.gapSince?.[id] === undefined),
+    clearSession: raw === "sent" && !i.busy && !posting && !setting && !editing && !(i.picking && landed.length > 0),
+  };
 }
 
 /** Ready finals nothing has been scheduled or posted from. */
@@ -164,6 +272,8 @@ export interface EasySession {
   using?: string[];
   /** Designed ads: the ones the last press did not start, and what it said. */
   refused?: { ids: string[]; message: string };
+  /** Designed ads: when each was first seen with its words set and no final yet (`easyNext`). */
+  gapSince?: Record<string, number>;
   /** Opened from a link to one ad: the plan is read from the saved creative. */
   fromCreative?: boolean;
   /** Designed ads: what is known of each ad's own schedule, by final. */

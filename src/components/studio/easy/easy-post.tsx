@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { API_BASE_URL, ApiError } from "@/lib/api";
 import { studioApi, type CreativeView, type FinalRow } from "@/lib/api/creative-studio";
 import type { EasyPlan } from "@/lib/api/studio-easy";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
-import type { PostAttempt } from "@/lib/studio-easy";
+import type { PostAttempt, PostDrafts } from "@/lib/studio-easy";
 import { metaActionPurpose, withMetaLoginPurpose, type MetaLoginInfo } from "@/lib/integrations-meta";
 import { commitPost, preparePost, refused, wentOf } from "@/lib/studio-post";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
@@ -49,6 +49,8 @@ export function EasyPost({
   plan,
   canMake,
   saved,
+  draft,
+  onDraft,
   onSaved,
   onScheduled,
   onKeep,
@@ -60,6 +62,9 @@ export function EasyPost({
   /** What is known of an earlier schedule of this picture, kept over a reload. */
   saved?: PostAttempt;
   onSaved: (post: PostAttempt | undefined) => void;
+  /** What was set here before, and where it is kept. */
+  draft?: PostDrafts;
+  onDraft?: (p: Partial<PostDrafts>) => void;
   /** `earlier`: an earlier press's words are what is scheduled. `posted`: it is already out. */
   onScheduled: (when: string, channel: string, how?: { earlier?: string; posted?: true }) => void;
   onKeep: () => void;
@@ -70,7 +75,7 @@ export function EasyPost({
   const keys = connected.data ?? [];
   const unsettled = saved?.finalId === final.id && saved.bodies.length > 0;
   // ★Never a channel the plan did not name. When the plan's cannot be used, or it named none (nothing suggested, or a wish Studio can't post to), the merchant chooses.
-  const [choice, setChoice] = useState<string | null>(unsettled ? saved!.bodies[0]!.body.channels[0]!.channel : null);
+  const [choice, setChoice] = useState<string | null>(unsettled ? saved!.bodies[0]!.body.channels[0]!.channel : (draft?.channel ?? null));
   const planned = plan.channel?.key;
   const channel = choice ?? (planned && channelByKey(planned) ? planned : "");
   const label = channel ? channelLabel(channel) : "";
@@ -93,15 +98,19 @@ export function EasyPost({
   });
 
   const zoneState = useBusinessZoneState();
-  const [edited, setEdited] = useState<string | null>(null);
+  const [edited, setEdited] = useState<string | null>(draft?.text[final.id] ?? null);
   const text = edited ?? (ready.data?.caption || headline);
   // A suggested time that has passed is no time at all: the merchant chooses one.
   const suggested = useMemo(() => {
     const d = plan.suggestedAt ? new Date(plan.suggestedAt) : null;
     return d && d.getTime() > Date.now() ? d : null;
   }, [plan.suggestedAt]);
-  const [picked, setPicked] = useState<Date | null>(null);
-  const [zone, setZone] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Date | null>(draft?.times[final.id]?.date ?? null);
+  const [zone, setZone] = useState<string | null>(draft?.times[final.id]?.timezone ?? null);
+  useEffect(
+    () => onDraft?.({ channel: choice, ...(edited !== null ? { text: { [final.id]: edited } } : {}), ...(picked ? { times: { [final.id]: { date: picked, ...(zone ? { timezone: zone } : {}) } } } : {}) }),
+    [onDraft, final.id, choice, edited, picked, zone],
+  );
   const [picking, setPicking] = useState(false);
   const when = picked ?? suggested;
   const timezone = zone ?? zoneState.zone;

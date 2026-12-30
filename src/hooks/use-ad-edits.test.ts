@@ -83,7 +83,7 @@ describe("flush", () => {
 });
 
 describe("leaving the page", () => {
-  it("sends one request holding every pending edit, on the version the one in flight will leave", async () => {
+  it("sends what is pending as moves, then words, one after the other in versions", async () => {
     let release = () => {};
     hold = new Promise<void>((r) => (release = r));
     const e = editor();
@@ -94,15 +94,47 @@ describe("leaving the page", () => {
     e.move("headline", 0.3, 0.3, 400);
     e.flushNow();
     await settle();
-    expect(sent).toHaveLength(2);
-    expect(sent[1]!.base).toBe(2);
-    expect(sent[1]!.op).toEqual([headline("One"), { op: "words.set", part: "offer", text: "Two" }, { op: "part.move", part: "headline", x: 0.3, y: 0.3 }]);
+    expect(sent.slice(1)).toEqual([
+      { base: 2, op: { op: "part.move", part: "headline", x: 0.3, y: 0.3 } },
+      { base: 3, op: [headline("One"), { op: "words.set", part: "offer", text: "Two" }] },
+    ]);
     hold = null;
     release();
     await settle();
-    expect(sent).toHaveLength(2);
     expect(e.snapshot().typed).toEqual({});
     expect(e.snapshot().saving).toBe(false);
+    expect(version).toBe(4);
+  });
+
+  it("does not lose a move to a refused word", async () => {
+    const e = editor();
+    e.type("headline", "Refused");
+    e.move("headline", 0.3, 0.3, 400);
+    refusals = [null, new ApiError("AD_WORDS_TOO_LONG", "long", 422)];
+    e.flushNow();
+    await settle();
+    expect(sent[0]!.op).toMatchObject({ op: "part.move" });
+    expect(version).toBe(2);
+  });
+
+  it("undoes the last edit in order before keeping only the last of each", async () => {
+    let release = () => {};
+    hold = new Promise<void>((r) => (release = r));
+    const e = editor();
+    e.act({ op: "words.colour", part: "offer", paletteKey: "primary" });
+    await settle();
+    e.move("headline", 0.1, 0.1);
+    e.move("offer", 0.5, 0.5);
+    e.move("headline", 0.2, 0.2);
+    e.act({ op: "undo" });
+    e.flushNow();
+    await settle();
+    expect(sent[1]!.op).toEqual([
+      { op: "part.move", part: "headline", x: 0.1, y: 0.1 },
+      { op: "part.move", part: "offer", x: 0.5, y: 0.5 },
+    ]);
+    hold = null;
+    release();
   });
 
   it("tries again on the real version when the one in flight failed", async () => {

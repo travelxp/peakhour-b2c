@@ -10,6 +10,9 @@ import { ApiError } from "@/lib/api";
 const calls: Array<{ method: string; path: string; body?: unknown; headers?: Record<string, string> }> = [];
 type Obj = Record<string, unknown>;
 let view: Obj;
+let refuse: Error | null = null;
+const shortItem = { creativeId: "c1", previewId: "v1", state: "shortlisted", kind: "image" as const, format: "feed" as const, headline: "H", productTitle: null, thumbUrl: null, likedAt: null, lapsed: false, waitingLong: false, ad: { needsReset: true } };
+const batch = { id: "b1", status: "ready", quote: null, products: 1, done: 1, failedProducts: 0, creatives: ["c1"], previews: [{ id: "v1", creativeId: "c1", state: "shortlisted", liked: true, index: 0, thumbUrl: null, productTitle: "Hamper", headline: "H", lapsed: false, ad: { needsReset: true } }] };
 
 async function route(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<unknown> {
   calls.push({ method, path, body, headers });
@@ -19,6 +22,13 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   if (p === "/v1/creative/c1") return view;
   if (p === "/v1/creative/c1/quote") return { main: { action: q.get("kind"), peaks: 190, token: `q-${q.get("kind")}`, expiresAt: Date.now() + 900_000 }, cutout: null, totalPeaks: 190 };
   if (p === "/v1/peaks/quote") return { action: "creative.make_final", peaks: 400 * Number(q.get("units") ?? 1), units: Number(q.get("units") ?? 1), token: "final", expiresAt: Date.now() + 900_000, free: false };
+  if (p === "/v1/creative/shortlist") return { items: [shortItem], count: 1 };
+  if (p === "/v1/creative/batches/b1") return batch;
+  if (p === "/v1/creative/finals" && refuse) {
+    const no = refuse;
+    refuse = null;
+    throw no;
+  }
   if (p === "/v1/creative/finals") return { jobId: "f", jobIds: ["f"], finals: [], opening: [{ creativeId: "c1", previewId: "v1", jobId: "f" }] };
   if (p === "/v1/dashboard/credits") return { remaining: 5000, unlimited: false, state: "active" };
   return {};
@@ -45,6 +55,8 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: str
 const { MakeFinalSheet } = await import("./make-final");
 const { CreativeWorkspace } = await import("./creative-workspace");
 const { studioRefusal } = await import("@/lib/studio-flow");
+const { ShortlistPage } = await import("./shortlist-page");
+const { BatchScreen } = await import("./batch-grid");
 
 let root: Root;
 let host: HTMLDivElement;
@@ -109,6 +121,58 @@ describe("the creative page with a designed ad", () => {
     expect([...document.body.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain("/dashboard/studio?edit=c1&ad=v1");
     expect(document.body.querySelector('[data-slot="studio-tweak"]')).toBeNull();
     expect(document.body.querySelector("details#studio-change-preview")).toBeNull();
+  });
+});
+
+describe("every price of a designed ad holds its words", () => {
+  const aView = () => ({
+    id: "c1",
+    kind: "image",
+    status: "previews_ready",
+    brief: { productIds: ["p1"], count: 4, format: "feed", style: "ad" },
+    approval: { lookApproved: false },
+    palette: [],
+    languages: ["en"],
+    previews: [{ id: "v1", index: 0, state: "ready", imageUrl: "https://x/1.jpg", thumbUrl: "https://x/1t.jpg", headline: "H", offer: null, cta: null, productId: "p1", productTitle: "Hamper", layoutVersion: 1, liked: false, canUndo: false, wordingOptions: [], chosenOption: 0, safety: null, lapsedBecause: null, productCrop: null, headlineBackdrop: null, ad: { stage: "done", needsReset: true } }],
+    earlier: [],
+    finals: [],
+    versions: [],
+    jobs: [],
+    safetySummary: { dropped: 0, notes: [] },
+    lastPress: null,
+  });
+
+  it("on the creative page", async () => {
+    view = aView();
+    await mount(<CreativeWorkspace id="c1" />);
+    expect(text()).toContain("590");
+  });
+
+  it("on a Shortlist item", async () => {
+    await mount(<ShortlistPage />);
+    const make = [...document.body.querySelectorAll("button")].filter((b) => /^Make final/.test(b.textContent ?? ""));
+    expect(make.length).toBeGreaterThan(0);
+    for (const b of make) expect(b.textContent).toContain("590");
+  });
+
+  it("on a batch", async () => {
+    await mount(<BatchScreen id="b1" />);
+    expect(button(/Make 1 final/)!.textContent).toContain("590");
+  });
+
+  it("offers as many as the balance covers, counting each one's own price and taking those without words first", async () => {
+    const of = (previewId: string, needsReset: boolean) => ({ ...shortItem, previewId, state: "shortlisted" as const, ad: { needsReset } });
+    refuse = new ApiError("CREDITS_EXHAUSTED", "out", 402, undefined, { needed: 1390, remaining: 850 });
+    await mount(<MakeFinalSheet open onOpenChange={() => {}} items={[of("v1", true), of("v2", false), of("v3", false)]} onNotReleased={() => {}} />);
+    await act(async () => button(/1,390 Peaks/)!.click());
+    await tick();
+    await act(async () => button(/Make 2 finals instead/)!.click());
+    await tick();
+    await act(async () => button(/800 Peaks/)!.click());
+    await tick();
+    const last = calls.filter((c) => c.path === "/v1/creative/finals").at(-1)!;
+    expect((last.body as { items: Obj[] }).items.map((i) => i.previewId)).toEqual(["v2", "v3"]);
+    expect(last.headers!["x-peaks-quote-words"]).toBeUndefined();
   });
 });
 

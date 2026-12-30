@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import type { EasyPlan } from "@/lib/api/studio-easy";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { adWords, laterDays, SPREAD_DAYS } from "@/lib/studio-ads";
-import type { PostAttempt } from "@/lib/studio-easy";
+import type { PostAttempt, PostDrafts } from "@/lib/studio-easy";
 import { ADS_COPY as A, EASY_COPY as C } from "@/lib/studio-easy-copy";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_PATHS } from "@/lib/studio-flow";
@@ -46,6 +46,8 @@ export function AdsPosts({
   thing,
   canMake,
   saved,
+  draft,
+  onDraft,
   onSaved,
   onScheduled,
   onKeep,
@@ -57,17 +59,20 @@ export function AdsPosts({
   canMake: boolean;
   saved: Record<string, PostAttempt>;
   onSaved: (finalId: string, post: PostAttempt) => void;
+  /** What was set here before, and where it is kept. */
+  draft: PostDrafts;
+  onDraft: (p: Partial<PostDrafts>) => void;
   onScheduled: (done: AdsScheduled) => void;
   onKeep: () => void;
 }) {
   const qc = useQueryClient();
   const connected = useConnectedChannels();
   const metaLogin = useMetaLogin();
-  const [dropped, setDropped] = useState<ReadonlySet<string>>(new Set());
+  const [dropped, setDropped] = useState<ReadonlySet<string>>(() => new Set(draft.dropped));
   const rows = finals.filter((f) => !dropped.has(f.id));
   const posts = useRef<Record<string, PostAttempt>>({ ...saved });
   // An earlier schedule nothing was heard back from says where it was going.
-  const [choice, setChoice] = useState<string | null>(() => finals.map((f) => saved[f.id]?.bodies[0]?.body.channels[0]!.channel).find(Boolean) ?? null);
+  const [choice, setChoice] = useState<string | null>(() => finals.map((f) => saved[f.id]?.bodies[0]?.body.channels[0]!.channel).find(Boolean) ?? draft.channel ?? null);
   const planned = plan.channel?.key;
   const channel = choice ?? (planned && channelByKey(planned) ? planned : "");
   const label = channel ? channelLabel(channel) : "";
@@ -92,9 +97,10 @@ export function AdsPosts({
     const d = plan.suggestedAt ? new Date(plan.suggestedAt) : null;
     return d && !hasPassed(d) ? d : null;
   }, [plan.suggestedAt]);
-  const [times, setTimes] = useState<Record<string, { date: Date; timezone?: string }>>({});
+  const [times, setTimes] = useState<Record<string, { date: Date; timezone?: string }>>(draft.times);
   const [picking, setPicking] = useState<string | null>(null);
-  const [edited, setEdited] = useState<Record<string, string>>({});
+  const [edited, setEdited] = useState<Record<string, string>>(draft.text);
+  useEffect(() => onDraft({ channel: choice, text: edited, times, dropped: [...dropped] }), [onDraft, choice, edited, times, dropped]);
   const [result, setResult] = useState<Record<string, Row>>(() =>
     Object.fromEntries(finals.filter((f) => (saved[f.id]?.bodies.length ?? 0) > 0).map((f) => [f.id, { state: "failed", text: C.scheduleUnsure, calendar: true, retry: true } satisfies Row])),
   );

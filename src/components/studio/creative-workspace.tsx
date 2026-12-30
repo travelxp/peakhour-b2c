@@ -34,10 +34,10 @@ import { TweakPanelView } from "@/components/studio/tweak-panel";
 import { MakeFinalSheet } from "@/components/studio/make-final";
 import { BriefSummary, CreativeList, CreativeMore, PreviewDetail, stepLabels } from "@/components/studio/creative-split";
 import { VersionHistorySheet } from "@/components/studio/version-history";
+import { useFinalPrice } from "@/hooks/use-final-price";
 import { useCancelJob } from "@/hooks/use-jobs";
 import {
   useCreative,
-  useFinalQuote,
   useHeart,
   usePress,
   usePressQuote,
@@ -337,7 +337,10 @@ export function CreativeWorkspace({ id }: { id: string }) {
     setPart(k);
     setPickTick((n) => n + 1);
   };
-  const finalQuote = useFinalQuote(1, !!selectedPreview && isActionable(selectedPreview) && canMake && availability.capabilities.final === "on" && !finalOff);
+  const finalQuote = useFinalPrice(
+    selectedPreview ? [{ creativeId: id, previewId: selectedPreview.id, ad: selectedPreview.ad ? { needsReset: selectedPreview.ad.needsReset } : null }] : [],
+    !!selectedPreview && isActionable(selectedPreview) && canMake && availability.capabilities.final === "on" && !finalOff,
+  );
 
   if (status === "loading" || phase === "brief") {
     return <Skeleton aria-busy="true" aria-label={C.loading} className="h-80 rounded-lg" />;

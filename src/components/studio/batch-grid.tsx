@@ -19,9 +19,10 @@ import { MakeFinalSheet } from "@/components/studio/make-final";
 import { BatchStartFlow, MakeForSeveralButton } from "@/components/studio/batch-start";
 import { QuoteBlock, usePeaksLeft, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { MediaImage } from "@/components/shared/media-image";
+import { useFinalPrice } from "@/hooks/use-final-price";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useBatch, useBatchAction, useRecentBatches } from "@/hooks/use-studio-pro";
-import { FLOW_KEYS, useFinalQuote, usePress, usePressQuote, useStudioAbilities } from "@/hooks/use-studio-flow";
+import { FLOW_KEYS, usePress, usePressQuote, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import type { BatchOp, BatchPreview, BatchView, ShortlistItem } from "@/lib/api/creative-studio";
 import {
@@ -577,7 +578,10 @@ export function BatchScreen({ id }: { id: string }) {
   const batch = q.data;
   const approved = batch ? approvedForFinal(gridTiles(batch)) : [];
   const final: "on" | "coming_soon" | "unknown" = availability.loading ? "unknown" : availability.capabilities.final === "on" && !offNow ? "on" : "coming_soon";
-  const quote = useFinalQuote(Math.min(approved.length, MAX_FINALS_PER_PRESS), final === "on" && canMake && approved.length > 0);
+  const quote = useFinalPrice(
+    approved.slice(0, MAX_FINALS_PER_PRESS).map((t) => ({ creativeId: t.creativeId, previewId: t.id, ad: t.ad })),
+    final === "on" && canMake && approved.length > 0,
+  );
 
   const back = (
     <p className="text-sm">

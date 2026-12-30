@@ -17,7 +17,8 @@ import { Toolbar } from "@/components/console/toolbar";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { StatusPill } from "@/components/console/status-pill";
 import { MakeFinalSheet, useMakeFinalFlow } from "@/components/studio/make-final";
-import { useFinalQuote, usePress, usePressQuote, useRemoveFromShortlist, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
+import { useFinalPrice } from "@/hooks/use-final-price";
+import { usePress, usePressQuote, useRemoveFromShortlist, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import { useLibrary } from "@/hooks/use-studio-library";
 import type { LibraryItem } from "@/lib/api/creative";
@@ -175,7 +176,7 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
   const remove = useRemoveFromShortlist();
   const [open, setOpen] = useState(false);
   const eligible = isEligibleForFinal(item);
-  const quote = useFinalQuote(1, flow.final === "on" && canMake && eligible);
+  const quote = useFinalPrice([item], flow.final === "on" && canMake && eligible);
   const q = quote.quote;
   const title = item.headline || S.untitled;
   const postTitle = item.post?.title ?? "";

@@ -46,23 +46,35 @@ const refusalText = (e: unknown) => (e instanceof ApiError && e.status > 0 && e.
 const slot = (op: TweakOp): string =>
   op.op === "words.set" ? `words-${op.part}` : op.op === "headline.option" ? "words-headline" : op.op === "words.colour" ? `colour-${op.part}` : op.op === "part.move" ? `move-${op.part}` : op.op;
 
-/** Unsent edits as the fewest requests: the last of each kind, together. Undo and Start over cannot go with others, so each stands alone. */
+/** Words can be refused where a move or a colour cannot, so they go on their own. */
+const isWords = (op: TweakOp) => op.op === "words.set" || op.op === "headline.option";
+/** Undo and Start over cannot go with other edits. */
+const isAlone = (op: TweakOp) => op.op === "undo" || op.op === "reset";
+
+/** Unsent edits as the fewest requests: undos taken off the list in order, then the last of each kind together, moves and colours ahead of words. */
 function together(ops: TweakOp[]): TweakOp[][] {
-  let out: TweakOp[][] = [];
-  let group: TweakOp[] = [];
+  const kept: TweakOp[] = [];
   for (const op of ops) {
-    if (op.op === "reset") {
-      out = [[op]];
-      group = [];
-    } else if (op.op === "undo") {
-      // An edit that never left is simply not sent.
-      if (group.length > 0) group.pop();
-      else out.push([op]);
-    } else {
-      group = [...group.filter((g) => slot(g) !== slot(op)), op];
-    }
+    const last = kept[kept.length - 1];
+    if (op.op === "reset") kept.splice(0, kept.length, op);
+    // An edit that never left is simply not sent.
+    else if (op.op === "undo" && last && !isAlone(last)) kept.pop();
+    else kept.push(op);
   }
-  return group.length > 0 ? [...out, group] : out;
+  const out: TweakOp[][] = [];
+  let group: TweakOp[] = [];
+  const close = () => {
+    for (const g of [group.filter((op) => !isWords(op)), group.filter(isWords)]) if (g.length > 0) out.push(g);
+    group = [];
+  };
+  for (const op of kept) {
+    if (isAlone(op)) {
+      close();
+      out.push([op]);
+    } else group = [...group.filter((g) => slot(g) !== slot(op)), op];
+  }
+  close();
+  return out;
 }
 
 interface Queued {
@@ -308,10 +320,13 @@ export class AdEditor {
     pending.forEach((q) => (q.sent = true));
     const after = this.chain;
     const base = this.cachedVersion() + inFlight;
-    together(pending.map((q) => q.op)).forEach((ops, i) => void this.sendNow(ops, base + i, pending, after));
+    let before: Promise<unknown> = after;
+    together(pending.map((q) => q.op)).forEach((ops, i) => {
+      before = Promise.all([after, this.sendNow(ops, base + i, pending, before)]);
+    });
   }
 
-  private async sendNow(ops: TweakOp[], base: number, items: Queued[], after: Promise<void>) {
+  private async sendNow(ops: TweakOp[], base: number, items: Queued[], after: Promise<unknown>) {
     const send = (version: number) => whileKeepalive(() => studioApi.tweak(this.creativeId, this.previewId, version, ops.length === 1 ? ops[0]! : ops));
     const mine = items.filter((q) => ops.includes(q.op));
     try {

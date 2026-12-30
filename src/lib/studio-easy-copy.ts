@@ -240,6 +240,7 @@ export const ADS_COPY = {
   missedRefused: (ad: string, why: string) => `“${ad}” wasn’t started. ${why}`,
   missedLift: (ad: string) => `We couldn't set the words on “${ad}” in a real font, so it wasn't made. You weren't charged.`,
   missedNever: (ad: string) => `“${ad}” wasn’t made. You weren’t charged for it.`,
+  missedWordsSet: (ad: string) => `“${ad}” didn’t come through. Its words were set and charged. Only the full-quality picture wasn’t made, and you weren’t charged for that.`,
   makeAgain: (n: number, peaks: string | null) => `Make ${n === 1 ? "it" : "them"} again · ${peaks === null ? "free" : `${peaks} Peaks`}`,
 } as const;
 

@@ -12,14 +12,14 @@ import { MediaImage } from "@/components/shared/media-image";
 import { QuoteBlock, usePeaksLeft, useStudioNoPlan, WhyTheseSizes, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { ComingSoon } from "@/components/studio/coming-soon";
+import { useFinalPrice, type PriceItem } from "@/hooks/use-final-price";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useFinalQuote, useMakeFinals, usePressQuote, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
+import { useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import type { ShortlistItem } from "@/lib/api/creative-studio";
 import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
-  affordableUnits,
   chosenForFinal,
   isEligibleForFinal,
   MAX_FINALS_PER_PRESS,
@@ -46,23 +46,19 @@ function useDebounced<T>(value: T, ms: number): T {
  * A designed ad whose words are set again in a real font first is charged for that too, once each. ★The merchant sees the whole total before pressing, and the words'
  * receipt goes with the press.
  */
-function useResetPrice(items: ShortlistItem[], enabled: boolean) {
-  const reset = items.filter((i) => i.ad?.needsReset);
-  const first = reset[0];
-  const q = usePressQuote(first?.creativeId, "open_words", undefined, enabled && !!first, undefined, first?.previewId);
-  return {
-    count: reset.length,
-    peaks: reset.length === 0 ? 0 : q.quote ? q.quote.totalPeaks * reset.length : undefined,
-    token: reset.length > 0 ? q.quote?.main.token : undefined,
-    unavailable: reset.length > 0 && q.unavailable,
-  };
-}
-
-/** The finals' price with the words' price added. No figure until both are known. */
-function withReset(base: ReturnType<typeof useFinalQuote>, reset: ReturnType<typeof useResetPrice>) {
-  if (reset.count === 0) return { quote: base.quote, unavailable: base.unavailable };
-  const quote = base.quote && reset.peaks !== undefined ? { ...base.quote, peaks: (base.quote.free ? 0 : base.quote.peaks) + reset.peaks, free: false } : undefined;
-  return { quote, unavailable: base.unavailable || reset.unavailable };
+/**
+ * The most of `items` the balance covers, each at its own price, those with no words to set first. Undefined when that is none, or all of them.
+ */
+function affordable<T extends PriceItem>(items: T[], left: number | undefined, final: number | undefined, words: number): T[] | undefined {
+  if (left === undefined || final === undefined) return undefined;
+  let sum = 0;
+  const take: T[] = [];
+  for (const i of [...items].sort((a, b) => Number(!!a.ad?.needsReset) - Number(!!b.ad?.needsReset))) {
+    sum += final + (i.ad?.needsReset ? words : 0);
+    if (sum > left) break;
+    take.push(i);
+  }
+  return take.length >= 1 && take.length < items.length ? take : undefined;
 }
 
 export interface MakeFinalBarViewProps {
@@ -214,8 +210,7 @@ export function useMakeFinalFlow() {
   // The bar's price: asked once the count has settled, only while the bar is on screen.
   const settled = useDebounced(eligible.length, 300);
   const barOn = final === "on" && canMake && eligible.length > 0 && settled === eligible.length;
-  const finalsQuote = useFinalQuote(Math.min(settled, MAX_FINALS_PER_PRESS), barOn);
-  const barQuote = withReset(finalsQuote, useResetPrice(eligible.slice(0, MAX_FINALS_PER_PRESS), barOn));
+  const barQuote = useFinalPrice(eligible.slice(0, MAX_FINALS_PER_PRESS), barOn);
   return { shortlist, eligible, final, canMake, setOffNow, barQuote, loadingAvailability: availability.loading };
 }
 
@@ -241,11 +236,12 @@ export function MakeFinalSheet({
   // Only what is still waiting counts: a preview that left the shortlist since it was ticked (a teammate, a press that started) drops out of the count and the price.
   const chosen = chosenForFinal(items, picked);
   const selected = new Set(chosen.map((i) => i.previewId));
-  const finalsQuote = useFinalQuote(chosen.length, open && chosen.length > 0 && !off);
-  const reset = useResetPrice(chosen, open && !off);
-  const quote = withReset(finalsQuote, reset);
-  const unitPeaks = quote.quote && chosen.length > 0 ? quote.quote.peaks / chosen.length : undefined;
-  const instead = refusal?.code === "CREDITS_EXHAUSTED" ? affordableUnits(refusal.left, unitPeaks, chosen.length) : undefined;
+  const price = useFinalPrice(chosen, open && !off);
+  const { reset, finals } = price;
+  const quote = price;
+  const finalEach = finals.quote && chosen.length > 0 ? (finals.quote.free ? 0 : finals.quote.peaks / chosen.length) : undefined;
+  const wordsEach = reset.count > 0 ? (reset.peaks ?? 0) / reset.count : 0;
+  const instead = refusal?.code === "CREDITS_EXHAUSTED" ? affordable(chosen, refusal.left, finalEach, wordsEach) : undefined;
 
   const clear = () => {
     setPicked(null);
@@ -317,9 +313,9 @@ export function MakeFinalSheet({
           makeInstead={
             instead !== undefined
               ? {
-                  label: STUDIO_COPY.refusal.makeInstead(instead, instead === 1 ? "final" : "finals"),
+                  label: STUDIO_COPY.refusal.makeInstead(instead.length, instead.length === 1 ? "final" : "finals"),
                   onPress: () => {
-                    setPicked(new Set(chosen.slice(0, instead).map((i) => i.previewId)));
+                    setPicked(new Set(instead.map((i) => i.previewId)));
                     setRefusal(undefined);
                   },
                 }
