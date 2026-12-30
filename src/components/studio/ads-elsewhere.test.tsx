@@ -395,7 +395,10 @@ describe("the way to the ad that stopped a press", () => {
 
 const shortlistReads = () => calls.filter((c) => c.method === "GET" && c.path.startsWith("/v1/creative/shortlist")).length;
 const confirm = async (price: RegExp) => {
-  await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[data-slot="studio-make-final-sheet"] button')].find((b) => price.test(b.textContent ?? ""))!.click());
+  const found = () => [...document.body.querySelectorAll<HTMLButtonElement>('[data-slot="studio-make-final-sheet"] button')].find((b) => price.test(b.textContent ?? "") && !b.disabled);
+  // The price is read before it can be pressed: waited for, however busy the machine is.
+  for (let i = 0; i < 40 && !found(); i++) await tick(5);
+  await act(async () => found()!.click());
   await tick(60);
 };
 const sheetNow = () => document.body.querySelector('[data-slot="studio-make-final-sheet"]');
