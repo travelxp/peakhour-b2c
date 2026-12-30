@@ -15,6 +15,7 @@ import { AsideCard, DriveLink, PickCard, WorkingCard, type ActPrice } from "@/co
 import { EasyPost } from "@/components/studio/easy/easy-post";
 import { AdsPick } from "@/components/studio/easy/ads-pick";
 import { MissedAds } from "@/components/studio/easy/ads-missed";
+import { AdsSteps } from "@/components/studio/easy/ads-steps";
 import { editorFor } from "@/hooks/use-ad-edits";
 import { useEasyDraft } from "@/components/studio/easy/use-easy-draft";
 import { usePlanning } from "@/components/studio/easy/use-easy-planning";
@@ -37,9 +38,9 @@ import { easyApi, type EasyPlan } from "@/lib/api/studio-easy";
 import { lightBoxes, readyCount, unknownBoxes, type LightBox } from "@/lib/studio-first-light";
 import { useBusinessZoneState } from "@/hooks/use-business-zone";
 import { adCaption, adThing, laterDays, SPREAD_DAYS } from "@/lib/studio-ads";
-import { alreadyBought, easyNext, isOpening, NO_DRAFTS, planFromCreative, postable, unsentFinals, withDraft, handOff, markDone, workToResume, EASY_COUNT, EASY_FEWER, easyStage, latestByPreview, pickable, readSession, readyFinal, writeSession, type Bought, type EasySession, type PostDrafts, wasBought } from "@/lib/studio-easy";
+import { alreadyBought, easyNext, isOpening, NO_DRAFTS, planFromCreative, postable, unsentFinals, withDraft, handOff, markDone, workToResume, EASY_COUNT, EASY_FEWER, easyStage, latestByPreview, pickable, readSession, readyFinal, writeSession, type Bought, type EasySession, type PostDrafts, type Round, wasBought } from "@/lib/studio-easy";
 import { ADS_COPY as A, EASY_COPY as C } from "@/lib/studio-easy-copy";
-import { studioApi } from "@/lib/api/creative-studio";
+import { studioApi, type PreviewView } from "@/lib/api/creative-studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
   canMakePictures,
@@ -112,8 +113,11 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
 
   const [session, setSessionState] = useState<EasySession | null>(() => {
     const held = readSession(userId, businessId);
-    if (!link || held?.creativeId === link.creativeId) return held;
-    return { creativeId: link.creativeId, fromCreative: true, plan: { title: C.resumedTitle, why: "", products: [], language: "en", format: "feed", timeZone: "" } };
+    if (!link) return held;
+    // ★A link opens the Edit step with that one ad.
+    const round: Round = { step: "edit", picked: [link.previewId], ready: [], current: link.previewId };
+    if (held?.creativeId === link.creativeId) return { ...held, round };
+    return { creativeId: link.creativeId, fromCreative: true, round, plan: { title: C.resumedTitle, why: "", products: [], language: "en", format: "feed", timeZone: "" } };
   });
   const sessionRef = useRef(session);
   const setSession = useCallback(
@@ -158,17 +162,16 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [refusal, setRefusal] = useState<StudioRefusal | undefined>();
   const [chosen, setChosen] = useState<string | null>(null);
-  // Designed ads. ★Ticks are not remembered: coming back, nothing is ticked.
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
-  const [editing, setEditing] = useState<string | null>(link?.previewId ?? null);
-  const [lifted, setLifted] = useState<{ previewId: string; part: Lift } | null>(null);
+  // Designed ads. What is ticked and the round gone on with are kept in the session (`ticks`, `round`).
+  const [lifted, setLifted] = useState<Record<string, Lift>>({});
+  /** Why the one press for full quality was not taken: which ad, and what is wrong with it. */
+  const [blocked, setBlocked] = useState<string | undefined>();
+  /** A step was taken on this visit, so the screen it leads to takes the focus. */
+  const [moved, setMoved] = useState(false);
   /** The ads being posted, fixed when the post screen opens: scheduling one does not take its row away. */
   const [posting, setPosting] = useState<string[] | null>(null);
   const [drafts, setDrafts] = useState<PostDrafts>(NO_DRAFTS);
   const keepDraft = useCallback((p: Partial<PostDrafts>) => setDrafts((d) => withDraft(d, p)), []);
-  /** Opened from a link, so there is no pick screen behind the Edit screen until Back asks for it. */
-  const [linked] = useState(!!link);
-  const [picking, setPicking] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!link) return;
@@ -177,11 +180,10 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
     onLinkUsed();
   }, [link, onLinkUsed, userId, businessId]);
   const clearAds = useCallback(() => {
-    setTicked(new Set());
-    setEditing(null);
-    setLifted(null);
+    setLifted({});
+    setBlocked(undefined);
+    setMoved(false);
     setPosting(null);
-    setPicking(false);
     setDrafts(NO_DRAFTS);
   }, []);
   const pressing = useRef(false);
@@ -217,15 +219,14 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
     gapSince: session?.gapSince,
     fromCreative: session?.fromCreative,
     gone,
-    editing,
+    round: session?.round,
+    ticks: session?.ticks,
     posting,
-    picking,
     busy,
     adsOn: availability.designedAds,
     now,
   });
   const { stage, isAds, missed } = next;
-  if (next.editing !== editing) setEditing(next.editing);
   if (next.posting !== posting) setPosting(next.posting);
   const making = view && stage === "making" ? lightBoxes(view) : null;
   const makingTotal = view ? makingProgress(view).total : 0;
@@ -368,14 +369,14 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   };
   // Kept for "Try again": the handlers are made new each draw, so the newest price is the one sent.
   const pressed = useRef<
-    { kind: "make"; n: number } | { kind: "use"; previewId: string } | { kind: "useAds"; ids: string[] } | { kind: "lift"; previewId: string; part: Lift; receipts: { main?: string } } | { kind: "more" }
+    { kind: "make"; n: number } | { kind: "use"; previewId: string } | { kind: "useAds"; ids: string[]; strict?: true } | { kind: "lift"; previewId: string; part: Lift; receipts: { main?: string } } | { kind: "more" }
   >(undefined);
 
   const landed = useMemo(() => (view ? pickable(view) : []), [view]);
   const pick = useQuery({
     queryKey: ["studio-easy-pick", creativeId ?? null, landed.map((p) => p.id).join(",")],
     queryFn: () => easyApi.pick(creativeId!),
-    enabled: stage === "pick" && !!creativeId && landed.length > 0,
+    enabled: (stage === "pick" || stage === "edit") && !!creativeId && landed.length > 0,
     retry: false,
     staleTime: Infinity,
   });
@@ -393,13 +394,13 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   });
 
   const finalOn = availability.capabilities.final === "on";
-  // What "Use" is for: the ad being edited, else the ticked ones in the order shown, else the one shown large.
-  const ticks = landed.filter((p) => ticked.has(p.id)).map((p) => p.id);
-  const editPreview = next.editing && stage !== "making" ? landed.find((p) => p.id === next.editing && p.ad) : undefined;
+  // What a press for full quality is for: the round on the Edit step; on Pick the ticked ones in the order shown, else the one shown large.
+  const ticks = landed.filter((p) => next.ticks.includes(p.id)).map((p) => p.id);
+  const editPreview = stage === "edit" ? view?.previews.find((p) => p.id === next.current && p.ad) : undefined;
   // On the way to posting, what can be pressed for is the used ads that have no picture.
-  const again = stage === "post" && !editPreview ? missed.map((m) => m.id) : [];
-  const useIds = editPreview ? [editPreview.id] : stage === "post" ? again : ticks.length > 0 ? ticks : selectedId ? [selectedId] : [];
-  const pricing = stage === "pick" || !!editPreview || again.length > 0;
+  const again = stage === "post" ? missed.map((m) => m.id) : [];
+  const useIds = stage === "edit" ? next.picked : stage === "post" ? again : ticks.length > 0 ? ticks : selectedId ? [selectedId] : [];
+  const pricing = stage === "pick" || stage === "edit" || again.length > 0;
   const units = isAds ? Math.max(1, useIds.length) : 1;
   // A free final needs no plan, so its price is read either way.
   const finalQuote = useFinalQuote(units, pricing && canMake && finalOn);
@@ -427,13 +428,24 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   };
 
   /** Use these ads: each is hearted and made in full quality, in one press. */
-  const takeAds = (ids: string[]) => {
+  const takeAds = (ids: string[], strict?: true) => {
     const shown = finalQuote.quote;
     const reset = resetIds.length > 0 ? resetQuote.quote : undefined;
     if (!shown || !creativeId || ids.length === 0 || (resetIds.length > 0 && !reset)) return;
     void buy(
       { kind: "finals", previewIds: ids },
       async () => {
+        setBlocked(undefined);
+        // ★Every ad's unsaved edits are saved first, not only the one on show: what is bought is what was last done to it.
+        const saved = await Promise.all(ids.map((id) => editorFor(qc, creativeId, id).flush()));
+        const bad = ids.find((_, k) => !saved[k]);
+        // On the Edit step nothing is bought past a question or a change that did not save; "Skip editing" takes each ad as it is saved.
+        if (strict && bad) {
+          const why = editorFor(qc, creativeId, bad).snapshot().notice?.kind;
+          goTo(bad);
+          setBlocked((why === "offer" ? A.blockedOffer : why === "tooLong" ? A.blockedTooLong : A.blockedUnsaved)(label(bad)));
+          return;
+        }
         // Read fresh: an edit just saved moves the look on and takes its heart off.
         const now = (await q.refetch()).data;
         for (const id of ids) if (now?.previews.find((p) => p.id === id)?.state !== "shortlisted") await heart.mutateAsync({ previewId: id, on: true });
@@ -456,9 +468,11 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
           throw e;
         }
         // ★Read before anything is let go: what is open is closed only once what was bought can be seen.
-        if (!(await q.refetch()).isError) setEditing(null);
+        if (!(await q.refetch()).isError) {
+          patchSession({ round: undefined, ticks: undefined });
+          setMoved(true);
+        }
         setPosting(null);
-        setPicking(false);
       },
       "Making a final",
     );
@@ -472,12 +486,12 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
         // What was typed is saved first: the lift works on the look as it is.
         await editorFor(qc, creativeId, previewId).flush();
         patchSession({ using: sessionRef.current?.using?.filter((id) => id !== previewId) });
-        setLifted({ previewId, part });
+        setLifted((l) => ({ ...l, [previewId]: part }));
         try {
           await openPart.mutateAsync({ previewId, part, receipts });
         } catch (e) {
           // Refused: nothing was lifted, so nothing failed. With no answer it may well have started.
-          if (!gotNoAnswer(e)) setLifted(null);
+          if (!gotNoAnswer(e)) setLifted(({ [previewId]: _, ...rest }) => (void _, rest));
           throw e;
         }
       },
@@ -502,9 +516,51 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
     pressed.current = what;
     if (what.kind === "make") make(what.n);
     else if (what.kind === "use") takeOne(what.previewId);
-    else if (what.kind === "useAds") takeAds(what.ids);
+    else if (what.kind === "useAds") takeAds(what.ids, what.strict);
     else if (what.kind === "lift") lift(what.previewId, what.part, what.receipts);
     else more();
+  };
+
+  /** "Our pick", or "Ad N" by its place among the ads. */
+  const label = (id: string) => (id === pickId ? A.ourPick : A.ad(landed.findIndex((p) => p.id === id) + 1));
+  const hearted = (id: string) => view?.previews.find((p) => p.id === id)?.state === "shortlisted";
+  // ★A heart that did not take is made again by the press for full quality, so it stops nothing here.
+  const setHeart = (previewId: string, on: boolean) => void heart.mutateAsync({ previewId, on }).catch(() => undefined);
+  const goRound = (round: Round, more: Partial<EasySession> = {}) => {
+    setRefusal(undefined);
+    setBlocked(undefined);
+    setMoved(true);
+    patchSession({ round, ...more });
+  };
+  const roundNow = (): Round => ({ step: "edit", picked: next.picked, ready: next.ready, current: next.current });
+  const firstLeft = (picked: string[], ready: string[]) => picked.find((id) => !ready.includes(id)) ?? picked[0] ?? null;
+  /** Free: each ticked ad (or the one shown) is shortlisted, and no other heart is touched. */
+  const goOn = () => {
+    const ids = ticks.length > 0 ? ticks : [selectedId];
+    ids.filter((id) => !hearted(id)).forEach((id) => setHeart(id, true));
+    const ready = (session?.round?.ready ?? []).filter((id) => ids.includes(id));
+    goRound({ step: "edit", picked: ids, ready, current: firstLeft(ids, ready) }, { ticks: ids });
+  };
+  const goTo = (id: string) => goRound({ ...roundNow(), current: id });
+  const readyNext = () => {
+    const id = next.current!;
+    // The look as edited is the one approved: its heart goes back on.
+    setHeart(id, true);
+    const ready = [...new Set([...next.ready, id])];
+    goRound({ ...roundNow(), ready, current: firstLeft(next.picked, ready) });
+  };
+  const leaveOut = () => {
+    const id = next.current!;
+    setHeart(id, false);
+    const picked = next.picked.filter((x) => x !== id);
+    const ready = next.ready.filter((x) => x !== id);
+    goRound({ step: "edit", picked, ready, current: firstLeft(picked, ready) }, { ticks: next.ticks.filter((x) => x !== id) });
+  };
+  const liftingOf = (p: PreviewView): Lift | null => {
+    const pressedNow = busy && pressed.current?.kind === "lift" && pressed.current.previewId === p.id;
+    if (!isOpening(p) && !pressedNow) return null;
+    const job = view?.jobs.find((j) => j.kind === "open_words" || j.kind === "open_product")?.kind;
+    return lifted[p.id] ?? (job === "open_product" ? "product" : "words");
   };
 
   // Designed ads: each box says what the api says of that ad, in the shape of a feed post.
@@ -690,37 +746,64 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   }));
 
   if (view && !back && editPreview?.ad) {
-    const openJob = view.jobs.find((j) => j.kind === "open_words" || j.kind === "open_product")?.kind;
-    const pressedHere = lifted?.previewId === editPreview.id ? lifted.part : null;
-    const lifting: Lift | null = isOpening(editPreview) || (busy && !!pressedHere) ? (openJob === "open_product" ? "product" : openJob === "open_words" ? "words" : (pressedHere ?? "words")) : null;
+    const lifting = liftingOf(editPreview);
+    const pressedHere = lifted[editPreview.id] ?? null;
+    const others = next.picked.filter((id) => id !== editPreview.id);
+    const busyElsewhere = others.find((id) => {
+      const p = view.previews.find((x) => x.id === id);
+      return !!p && !!liftingOf(p);
+    });
+    const several = next.picked.length > 1;
+    const unit1 = units > 1 ? oneQuote.quote : finalQuote.quote;
+    const thisReset = editPreview.ad.needsReset ? resetQuote.quote?.totalPeaks : 0;
     return (
-      <AdsEdit
-        key={editPreview.id}
-        creativeId={view.id}
-        preview={editPreview}
-        palette={view.palette ?? []}
-        thing={thing}
-        ads={landed.length}
-        canMake={canMake}
-        noPlan={noPlan}
-        left={left}
-        use={adUse}
-        usePeaks={peaks}
-        lifting={lifting}
-        liftFailed={!lifting && !busy && !refusal && pressedHere && !editPreview.ad.opened[pressedHere] ? pressedHere : null}
-        pending={busy}
-    useWaiting={waitingForReceipt}
-        refusal={refusal}
-        onLift={(part, receipts) => press_({ kind: "lift", previewId: editPreview.id, part, receipts })}
-        onUse={() => press_({ kind: "useAds", ids: [editPreview.id] })}
-        onBack={() => {
-          setRefusal(undefined);
-          setEditing(null);
-          if (linked) setPicking(true);
-        }}
-        onRetry={() => pressed.current && press_(pressed.current)}
-        onRequote={onRequote}
-      />
+      <div className="space-y-4">
+        <AdsSteps at="edit" />
+        <AdsEdit
+          key={editPreview.id}
+          creativeId={view.id}
+          preview={editPreview}
+          palette={view.palette ?? []}
+          thing={thing}
+          ads={landed.length}
+          canMake={canMake}
+          noPlan={noPlan}
+          left={left}
+          use={adUse}
+          usePeaks={unit1 && thisReset !== undefined ? (unit1.free ? 0 : unit1.peaks) + thisReset : undefined}
+          title={several ? A.editTitleOf(next.picked.indexOf(editPreview.id) + 1, next.picked.length) : A.editTitle}
+          strip={
+            several
+              ? next.picked.flatMap((id) => {
+                  const p = view.previews.find((x) => x.id === id);
+                  if (!p) return [];
+                  const part = liftingOf(p);
+                  const status = part ? A.statusLifting(part === "words" ? null : thing) : next.ready.includes(id) ? A.statusReady : id === editPreview.id ? A.statusNow : A.statusLater;
+                  return [{ id, name: label(id), thumb: p.thumbUrl ?? p.imageUrl, status, current: id === editPreview.id }];
+                })
+              : []
+          }
+          onGo={goTo}
+          nextAd={others.some((id) => !next.ready.includes(id))}
+          onNext={readyNext}
+          onLeave={several ? leaveOut : undefined}
+          count={next.picked.length}
+          anyReset={resetIds.length > 0}
+          waiting={busyElsewhere ? A.stillLifting(label(busyElsewhere)) : undefined}
+          blocked={blocked}
+          focus={moved}
+          lifting={lifting}
+          liftFailed={!lifting && !busy && !refusal && pressedHere && !editPreview.ad.opened[pressedHere] ? pressedHere : null}
+          pending={busy}
+          useWaiting={waitingForReceipt}
+          refusal={refusal}
+          onLift={(part, receipts) => press_({ kind: "lift", previewId: editPreview.id, part, receipts })}
+          onUse={() => press_({ kind: "useAds", ids: next.picked, strict: true })}
+          onBack={() => goRound({ ...roundNow(), step: "pick" }, { ticks: next.picked })}
+          onRetry={() => pressed.current && press_(pressed.current)}
+          onRequote={onRequote}
+        />
+      </div>
     );
   }
   if (light.waiting && !back) {
@@ -759,20 +842,17 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
     if (isAds) {
       return (
         <div className="space-y-4">
+        <AdsSteps at="pick" />
         <MissedAds lines={missedLines} />
         <AdsPick
+          focus={moved}
           options={landed}
           currentId={selectedId}
-          ticked={ticked}
+          ticked={new Set(ticks)}
           onShow={setChosen}
           onTick={(id, on) => {
             setChosen(id);
-            setTicked((t) => {
-              const next = new Set(t);
-              if (on) next.add(id);
-              else next.delete(id);
-              return next;
-            });
+            patchSession({ ticks: on ? [...next.ticks.filter((x) => x !== id), id] : next.ticks.filter((x) => x !== id) });
           }}
           pickId={pickId}
           why={pick.data?.why}
@@ -787,11 +867,8 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
           pending={busy}
           useWaiting={waitingForReceipt}
           refusal={refusal}
-          onUse={() => press_({ kind: "useAds", ids: useIds })}
-          onEdit={() => {
-            setRefusal(undefined);
-            setEditing(selectedId);
-          }}
+          onContinue={goOn}
+          onSkip={() => press_({ kind: "useAds", ids: useIds })}
           onMore={() => press_({ kind: "more" })}
           onRetry={() => pressed.current && press_(pressed.current)}
           onRequote={onRequote}
@@ -861,8 +938,10 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   if (view && plan && !back && stage === "post" && several.length > 1) {
     return (
       <div className="space-y-4">
+        <AdsSteps at="post" />
         {missedNote}
         <AdsPosts
+        focus={moved}
         view={view}
         finals={several}
         plan={postPlan!}
@@ -894,8 +973,10 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   if (view && plan && !back && stage === "post" && done) {
     return (
       <div className="space-y-4">
+        {isAds && <AdsSteps at="post" />}
         {missedNote}
         <EasyPost
+        focus={isAds && moved}
         view={view}
         final={done}
         plan={postPlan!}

@@ -1,5 +1,6 @@
 "use client";
 
+import { focusHead } from "@/components/studio/easy/ads-steps";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -51,6 +52,7 @@ export function AdsPosts({
   onSaved,
   onScheduled,
   onKeep,
+  focus,
 }: {
   view: CreativeView;
   finals: FinalRow[];
@@ -64,6 +66,8 @@ export function AdsPosts({
   onDraft: (p: Partial<PostDrafts>) => void;
   onScheduled: (done: AdsScheduled) => void;
   onKeep: () => void;
+  /** Reached by a step: the heading takes the focus. */
+  focus?: boolean;
 }) {
   const qc = useQueryClient();
   const connected = useConnectedChannels();
@@ -211,7 +215,7 @@ export function AdsPosts({
 
   return (
     <section className={CARD} aria-labelledby="studio-easy-post" data-slot="studio-ads-posts">
-      <h2 id="studio-easy-post" className="font-display text-xl font-semibold">
+      <h2 id="studio-easy-post" ref={focus ? focusHead : undefined} tabIndex={-1} className="font-display text-xl font-semibold outline-none">
         {many ? A.postMany(rows.length) : A.postOne}
       </h2>
       {!canMake ? (

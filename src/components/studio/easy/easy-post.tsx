@@ -1,5 +1,6 @@
 "use client";
 
+import { focusHead } from "@/components/studio/easy/ads-steps";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -54,6 +55,7 @@ export function EasyPost({
   onSaved,
   onScheduled,
   onKeep,
+  focus,
 }: {
   view: CreativeView;
   final: FinalRow;
@@ -68,6 +70,8 @@ export function EasyPost({
   /** `earlier`: an earlier press's words are what is scheduled. `posted`: it is already out. */
   onScheduled: (when: string, channel: string, how?: { earlier?: string; posted?: true }) => void;
   onKeep: () => void;
+  /** Reached by a step: the heading takes the focus. */
+  focus?: boolean;
 }) {
   const qc = useQueryClient();
   const connected = useConnectedChannels();
@@ -191,7 +195,7 @@ export function EasyPost({
   const url = ready.data?.media[0]?.url ?? picture.data?.imageUrl;
   return (
     <section className={CARD} aria-labelledby="studio-easy-post" data-slot="studio-easy-post">
-      <h2 id="studio-easy-post" className="font-display text-xl font-semibold">
+      <h2 id="studio-easy-post" ref={focus ? focusHead : undefined} tabIndex={-1} className="font-display text-xl font-semibold outline-none">
         {C.postTitle}
       </h2>
       <div className="grid items-start gap-5 md:grid-cols-[300px_minmax(0,1fr)]">

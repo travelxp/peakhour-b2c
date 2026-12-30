@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { PeaksText } from "@/components/peaks/peaks-text";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { CARD, Picture } from "@/components/studio/easy/easy-start";
+import { focusHead } from "@/components/studio/easy/ads-steps";
 import type { ActPrice } from "@/components/studio/easy/easy-options";
 import type { PreviewView } from "@/lib/api/creative-studio";
 import { NO_PLAN_ACTION, NO_PLAN_COPY, NO_PLAN_HREF } from "@/lib/no-plan";
@@ -37,8 +38,12 @@ export interface AdsPickProps {
   /** The exact price of using them has not arrived: only that button waits. */
   useWaiting?: boolean;
   refusal?: StudioRefusal;
-  onUse: () => void;
-  onEdit: () => void;
+  /** Free: on to the Edit step with what is ticked (or the one shown). */
+  onContinue: () => void;
+  /** Straight to full quality. */
+  onSkip: () => void;
+  /** Reached by a step: the heading takes the focus. */
+  focus?: boolean;
   onMore: () => void;
   onRetry: () => void;
   onRequote: () => void;
@@ -59,7 +64,8 @@ function Hold({ lines, at, className = "" }: { lines: React.ReactNode[]; at: num
   );
 }
 
-const MAIN = "h-11 w-full justify-center md:w-72";
+const MAIN = "h-11 w-full justify-center md:w-64";
+const SECOND = "h-11 w-full justify-center md:w-60";
 
 export function AdsPick(p: AdsPickProps) {
   const [compare, setCompare] = useState(false);
@@ -69,7 +75,7 @@ export function AdsPick(p: AdsPickProps) {
   const current = p.options[at]!;
   return (
     <section className={CARD} aria-labelledby="studio-easy-pick" data-slot="studio-ads-pick">
-      <h2 id="studio-easy-pick" className="font-display text-xl font-semibold">
+      <h2 id="studio-easy-pick" ref={p.focus ? focusHead : undefined} tabIndex={-1} className="font-display text-xl font-semibold outline-none">
         {A.pickTitle}
       </h2>
       {p.cameThrough && (
@@ -142,26 +148,26 @@ export function AdsPick(p: AdsPickProps) {
           {p.canMake ? (
             <>
               <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" className={MAIN} data-slot="studio-ads-continue" disabled={p.pending} onClick={p.onContinue}>
+                  {A.continueWith(p.ticked.size)}
+                </Button>
                 {p.use.state === "noplan" ? (
-                  <Button asChild className={MAIN}>
+                  <Button asChild variant="outline" className={SECOND}>
                     <Link href={NO_PLAN_HREF}>{NO_PLAN_ACTION}</Link>
                   </Button>
                 ) : p.use.state === "short" ? (
-                  <Button asChild className={MAIN}>
+                  <Button asChild variant="outline" className={SECOND}>
                     <Link href={STUDIO_PATHS.buyPeaks}>{C.addPeaks}</Link>
                   </Button>
                 ) : p.use.state === "failed" ? (
-                  <Button type="button" variant="outline" className={MAIN} onClick={p.use.retry}>
+                  <Button type="button" variant="outline" className={SECOND} onClick={p.use.retry}>
                     {C.tryAgain}
                   </Button>
                 ) : p.use.state === "off" ? null : (
-                  <Button type="button" className={MAIN} data-slot="studio-ads-use" disabled={p.pending || p.useWaiting || p.use.state !== "ready"} aria-busy={p.pending || p.useWaiting || p.use.state === "loading"} onClick={p.onUse}>
-                    {p.use.state !== "ready" ? C.pricing : <PeaksText>{A.takeLabel(p.ticked.size, p.use.free ? null : shownPeaks(p.use.peaks))}</PeaksText>}
+                  <Button type="button" variant="outline" className={SECOND} data-slot="studio-ads-use" disabled={p.pending || p.useWaiting || p.use.state !== "ready"} aria-busy={p.pending || p.useWaiting || p.use.state === "loading"} onClick={p.onSkip}>
+                    {p.use.state !== "ready" ? C.pricing : <PeaksText>{A.skip(p.use.free ? null : shownPeaks(p.use.peaks))}</PeaksText>}
                   </Button>
                 )}
-                <Button type="button" variant="outline" className="h-11" onClick={p.onEdit}>
-                  {A.edit}
-                </Button>
                 {p.more.state === "ready" ? (
                   <Button type="button" variant="outline" className="h-11" disabled={p.pending} onClick={p.onMore}>
                     <PeaksText>{A.more(shownPeaksUp(p.more.peaks))}</PeaksText>

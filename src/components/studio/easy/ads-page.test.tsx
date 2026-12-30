@@ -147,8 +147,9 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   }
   if (p === "/v1/creative/studio/c1/pick") return { previewId: "v1", why: "It is closest to the pictures you have kept before: the background is plain." };
   if (/\/shortlist$/.test(p)) {
-    setPreview(p.split("/")[5]!, { state: "shortlisted", liked: true });
-    return { liked: true, shortlistCount: 1 };
+    const on = (body as { on: boolean }).on;
+    setPreview(p.split("/")[5]!, on ? { state: "shortlisted", liked: true } : { state: "ready", liked: false });
+    return { liked: on, shortlistCount: 1 };
   }
   if (p === "/v1/creative/finals") {
     const items = (body as { items: Array<{ previewId: string }> }).items;
@@ -307,7 +308,7 @@ const atPick = async () => {
 /** On the Edit screen of the first ad with its words open. */
 const atEdit = async () => {
   await atPick();
-  await press(/Edit this one/);
+  await press(/Continue with this one/);
   await press(/Change the words/);
   await tick(20);
 };
@@ -378,16 +379,17 @@ describe("start and making", () => {
 describe("pick", () => {
   it("ticks add up, nothing is faded, and one press uses the ticked ads", async () => {
     await atPick();
-    expect(text()).toContain("Your ads are ready. Pick one or more.");
-    expect(button(/^Use this one · 400 Peaks$/)).toBeTruthy();
+    expect(text()).toContain("Your ads are ready. Tick the ones you like.");
+    expect(button(/^Continue with this one$/)).toBeTruthy();
+    expect(button(/^Skip editing · 400 Peaks$/)).toBeTruthy();
     await act(async () => boxes()[1]!.click());
     await tick();
-    expect(button(/Use the ticked one · 400 Peaks/)).toBeTruthy();
+    expect(button(/Continue with the ticked one/)).toBeTruthy();
     await act(async () => boxes()[2]!.click());
     await tick(20);
     // ★Owner, 2026-12-30: an ad that is not ticked is never faded, greyed or dimmed.
     for (const el of host.querySelectorAll('[role="group"] div, [role="group"] button, [role="group"] img')) expect(el.getAttribute("class") ?? "").not.toMatch(/opacity|grayscale|brightness|saturate/);
-    await press(/Use the 2 ticked · 800 Peaks/);
+    await press(/Skip editing · 800 Peaks/);
     const made = sent("POST", /\/v1\/creative\/finals$/);
     expect(made).toHaveLength(1);
     expect((made[0]!.body as { items: Obj[] }).items.map((i) => i.previewId)).toEqual(["v2", "v3"]);
@@ -401,7 +403,7 @@ describe("pick", () => {
     resets = new Set(["v1"]);
     await atPick();
     expect(text()).toContain("Includes setting your words in a real font. You can edit them for free after that.");
-    await press(/Use this one · 590 Peaks/);
+    await press(/Skip editing · 590 Peaks/);
     expect(sent("POST", /\/v1\/creative\/finals$/)[0]!.headers!["x-peaks-quote-words"]).toBe("q-open_words-v1");
   });
 
@@ -409,7 +411,7 @@ describe("pick", () => {
     role = false;
     await atPick();
     expect(text()).toContain("Ask an editor to finish this");
-    expect(button(/Use this one|Edit this one|Make 2 more/)).toBeUndefined();
+    expect(button(/Continue with|Skip editing|Make 2 more/)).toBeUndefined();
     await press(/Compare with your photo/);
     expect(text()).toContain("Look closely at small details");
   });
@@ -451,7 +453,7 @@ describe("edit", () => {
     await type(headlineBox(), "20% off hampers");
     await wait(900);
     expect(text()).toContain("You’ve added an offer that wasn’t in the plan. Is it real, and can customers get it?");
-    expect(button(/^Use this one/)!.parentElement!.className).toContain("invisible");
+    expect(button(/^Make it in full quality/)!.parentElement!.className).toContain("invisible");
     await press(/Yes, it’s a real offer/);
     expect(tweaks()[1]!.op).toEqual({ op: "words.set", part: "headline", text: "20% off hampers", offerConfirmed: true });
   });
@@ -475,7 +477,7 @@ describe("edit", () => {
   it("saves what was typed before using the ad", async () => {
     await atEdit();
     await type(headlineBox(), "Last word");
-    await press(/^Use this one · 400 Peaks$/);
+    await press(/^Make it in full quality · 400 Peaks$/);
     const order = calls.filter((c) => /\/tweak$|\/v1\/creative\/finals$/.test(c.path)).map((c) => c.path.split("/").pop());
     expect(order).toEqual(["tweak", "finals"]);
   });
@@ -496,7 +498,7 @@ describe("not enough Peaks", () => {
   it("says what changing the words costs, and what using the ad as it is needs", async () => {
     balance = 130;
     await atPick();
-    await press(/Edit this one/);
+    await press(/Continue with this one/);
     expect(text()).toContain("Changing the words costs 190 Peaks. You have 130 Peaks. The ad can still be used as it is once you have 400 Peaks.");
     expect(button(/Change the words/)).toBeUndefined();
     expect(button(/Add Peaks/)).toBeTruthy();
@@ -509,7 +511,7 @@ describe("several posts", () => {
     await act(async () => boxes()[0]!.click());
     await act(async () => boxes()[1]!.click());
     await tick(20);
-    await press(/Use the 2 ticked/);
+    await press(/Skip editing · 800 Peaks/);
     await tick(30);
   };
   const committed = () => sent("POST", /\/v1\/scheduler\/plans$/);
@@ -585,7 +587,7 @@ const useBoth = async () => {
   await act(async () => boxes()[0]!.click());
   await act(async () => boxes()[1]!.click());
   await tick(20);
-  await press(/Use the 2 ticked/);
+  await press(/Skip editing · (800|990) Peaks/);
   await tick(30);
 };
 const finalsSent = () => sent("POST", /\/v1\/creative\/finals$/).map((c) => (c.body as { items: Obj[] }).items.map((i) => i.previewId));
@@ -635,7 +637,7 @@ describe("used ads are not lost", () => {
 describe("edit faults", () => {
   it("says nothing of a failed lift when the press was refused", async () => {
     await atPick();
-    await press(/Edit this one/);
+    await press(/Continue with this one/);
     openRefused = new ApiError("QUOTE_NOT_HONOURED", "price", 409);
     await press(/Change the words/);
     await press(/^Retry$/);
@@ -645,7 +647,7 @@ describe("edit faults", () => {
 
   it("keeps the price on the button that tries a failed lift again", async () => {
     await atPick();
-    await press(/Edit this one/);
+    await press(/Continue with this one/);
     openFails = true;
     await press(/Change the words/);
     expect(text()).toContain("We couldn't lift the words off this ad. You weren't charged.");
@@ -686,7 +688,7 @@ describe("edit faults", () => {
     await atPick();
     setPreview("v1", { ad: adOf(0, { opened: { words: true, product: false }, designedColour: { headline: "#aa3311", offer: null } }) });
     await reread();
-    await press(/Edit this one/);
+    await press(/Continue with this one/);
     await tick(20);
     expect(host.querySelector('img[src="https://x/logo.png"]')).toBeTruthy();
     const swatch = host.querySelector<HTMLElement>('[aria-label="Headline colour"] button[aria-label="As designed"] span')!;
@@ -700,7 +702,7 @@ describe("edit faults", () => {
     await act(async () => boxes()[1]!.click());
     await act(async () => boxes()[2]!.click());
     await tick(20);
-    expect((button(/Use the 2 ticked/) as HTMLButtonElement).disabled).toBe(true);
+    expect((button(/Skip editing · 800 Peaks/) as HTMLButtonElement).disabled).toBe(true);
     expect((button(/Make 2 more/) as HTMLButtonElement).disabled).toBe(false);
     release();
     await tick(20);
@@ -712,7 +714,7 @@ describe("edit faults", () => {
     await mount();
     await tick(30);
     expect(text()).toContain("Edit your ad");
-    expect(button(/Use this one · 400 Peaks/)).toBeTruthy();
+    expect(button(/Make it in full quality · 400 Peaks/)).toBeTruthy();
     expect(host.querySelector<HTMLImageElement>('[data-slot="studio-ads-canvas"] img')!.getAttribute("src")).toBe("https://x/2.jpg");
   });
 });
@@ -737,7 +739,7 @@ describe("what happens next", () => {
     await mount();
     let release = () => {};
     holdReadsAfterFinals = new Promise<void>((r) => (release = r));
-    await press(/Use this one · 400 Peaks/);
+    await press(/Make it in full quality · 400 Peaks/);
     await tick(30);
     expect(stored()?.creativeId).toBe("c1");
     holdReadsAfterFinals = null;
@@ -752,7 +754,7 @@ describe("what happens next", () => {
     query = "edit=c1&ad=v2";
     await mount();
     await press(/Back to the/);
-    expect(text()).toContain("Your ads are ready. Pick one or more.");
+    expect(text()).toContain("Your ads are ready. Tick the ones you like.");
     expect(stored()?.creativeId).toBe("c1");
   });
 
@@ -834,7 +836,7 @@ describe("what happens next", () => {
 
   it("still knows a lift failed when the press was never answered", async () => {
     await atPick();
-    await press(/Edit this one/);
+    await press(/Continue with this one/);
     openRefused = new ApiError("NETWORK", "gone", 0);
     await press(/Change the words/);
     await reread();
@@ -854,5 +856,150 @@ describe("a final that could not start after the words were set", () => {
     await reread();
     expect(text()).not.toContain("Making the full-quality pictures");
     expect(text()).toContain(`wasn’t made in full quality. ${message}`);
+  });
+});
+
+describe("the steps: Pick, Edit, Post", () => {
+  const stepNow = () => host.querySelector('[aria-current="step"] b')?.textContent ?? null;
+  const hearts = () => sent("POST", /\/shortlist$/).map((c) => [c.path.split("/")[5], (c.body as { on: boolean }).on]);
+  const rows = () => [...host.querySelectorAll('[aria-label="The ads you picked"] button')].map((b) => b.textContent);
+  const made = () => sent("POST", /\/v1\/creative\/finals$/);
+  const tick2 = async () => {
+    await act(async () => boxes()[0]!.click());
+    await act(async () => boxes()[1]!.click());
+    await tick(20);
+  };
+  const atEdit2 = async () => {
+    await atPick();
+    await tick2();
+    await press(/^Continue with 2 ads$/);
+    await tick(30);
+  };
+  /** Leaves and comes back, as a reload does. */
+  const reload = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    await mount();
+    await tick(30);
+  };
+
+  it("Continue is free: it shortlists the ticked ads and nothing else, and opens Edit with them in a row", async () => {
+    await atPick();
+    expect(stepNow()).toBe("1. Pick");
+    await tick2();
+    await press(/^Continue with 2 ads$/);
+    await tick(30);
+    expect(stepNow()).toBe("2. Edit");
+    expect(text()).toContain("Edit your ads: 1 of 2");
+    expect(rows()).toEqual(["Our pickEditing now", "Ad 2To look at"]);
+    expect(hearts()).toEqual([["v1", true], ["v2", true]]);
+    expect(made()).toHaveLength(0);
+    expect(text()).toContain("Nothing is charged for this step. Your edits save by themselves.");
+    expect(document.activeElement?.id).toBe("studio-easy-edit");
+  });
+
+  it("marks each ad ready, then makes them all with one press", async () => {
+    await atEdit2();
+    await press(/^This one is ready\. Next ad$/);
+    expect(text()).toContain("Edit your ads: 2 of 2");
+    expect(rows()).toEqual(["Our pick✓ Ready", "Ad 2Editing now"]);
+    expect(made()).toHaveLength(0);
+    await press(/^Make both in full quality · 800 Peaks$/);
+    await tick(30);
+    expect(made()).toHaveLength(1);
+    expect((made()[0]!.body as { items: Obj[] }).items.map((i) => i.previewId)).toEqual(["v1", "v2"]);
+    expect(stepNow()).toBe("3. Post");
+    expect(text()).toContain("2 posts are ready. Are they right?");
+    expect(document.activeElement?.id).toBe("studio-easy-post");
+  });
+
+  it("is one ad: no row, one button, and nothing to leave out", async () => {
+    await atPick();
+    await press(/^Continue with this one$/);
+    await tick(30);
+    expect(text()).toContain("Edit your ad");
+    expect(rows()).toEqual([]);
+    expect(button(/^Leave this one out$/)).toBeUndefined();
+    expect(button(/^Make it in full quality · 400 Peaks$/)).toBeTruthy();
+  });
+
+  it("leaves one out: its heart comes off, and Back keeps the rest ticked", async () => {
+    await atEdit2();
+    await press(/^Leave this one out$/);
+    await tick(20);
+    expect(hearts().at(-1)).toEqual(["v1", false]);
+    expect(rows()).toEqual([]);
+    expect(button(/^Make it in full quality/)).toBeTruthy();
+    await press(/^Back to the four ads$/);
+    expect(stepNow()).toBe("1. Pick");
+    expect(boxes().map((b) => b.checked)).toEqual([false, true, false, false]);
+  });
+
+  it("comes back at the step left, with the ticks and the ready marks", async () => {
+    await atEdit2();
+    await press(/^This one is ready\. Next ad$/);
+    await reload();
+    expect(text()).toContain("Edit your ads: 2 of 2");
+    expect(rows()).toEqual(["Our pick✓ Ready", "Ad 2Editing now"]);
+  });
+
+  it("on another device starts at Pick with the hearted ads ticked", async () => {
+    view = { ...ready(), previews: [preview(0), preview(1, { state: "shortlisted", liked: true }), preview(2), preview(3)] };
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+    await mount();
+    await tick(20);
+    expect(stepNow()).toBe("1. Pick");
+    expect(boxes().map((b) => b.checked)).toEqual([false, true, false, false]);
+  });
+
+  it("saves every ad's edits before the one press, not only the one on show", async () => {
+    await atEdit2();
+    await press(/Change the words/);
+    await tick(20);
+    await type(headlineBox(), "Typed on the first");
+    await press(/^Ad 2/);
+    await tick(20);
+    await press(/^This one is ready\. Next ad$/);
+    await press(/^Make both in full quality/);
+    await tick(30);
+    const order = calls.filter((c) => /\/tweak$|\/v1\/creative\/finals$/.test(c.path)).map((c) => c.path.split("/").pop());
+    expect(order).toEqual(["tweak", "finals"]);
+  });
+
+  it("buys nothing while an ad has an unanswered offer question, and goes to that ad", async () => {
+    await atEdit2();
+    await press(/^This one is ready\. Next ad$/);
+    await press(/^Our pick/);
+    await press(/Change the words/);
+    await tick(20);
+    tweakRefusals = [new ApiError("OFFER_NOT_IN_PLAN", "offer", 422)];
+    await type(headlineBox(), "20% off");
+    await wait(900);
+    await press(/^Ad 2/);
+    await press(/^Make both in full quality/);
+    await tick(30);
+    expect(made()).toHaveLength(0);
+    expect(text()).toContain("Edit your ads: 1 of 2");
+    expect(text()).toContain("Our pick has an offer to confirm before it can be made.");
+    expect(button(/Yes, it’s a real offer/)).toBeTruthy();
+  });
+
+  it("waits for words still being lifted on another ad, and says so", async () => {
+    view = { ...ready(), previews: [preview(0), preview(1, { state: "rendering", ad: adOf(1) }), preview(2), preview(3)] };
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true, ticks: ["v1", "v2"], round: { step: "edit", picked: ["v1", "v2"], ready: ["v2"], current: "v1" } }));
+    await mount();
+    await tick(30);
+    expect(rows()).toEqual(["Our pickEditing now", "Ad 2Lifting the words…"]);
+    expect((button(/^Make both in full quality/) as HTMLButtonElement).disabled).toBe(true);
+    expect(text()).toContain("Ad 2 is still being worked on. The button is ready when it is.");
+  });
+
+  it("has no steps on the classic page", async () => {
+    designed = false;
+    view = creative({ brief: { productIds: ["p1"], count: 4, format: "feed" }, status: "previews_ready", previews: [0, 1].map((i) => preview(i, { ad: null })) });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+    await mount();
+    await tick(20);
+    expect(host.querySelector('[data-slot="studio-ads-steps"]')).toBeNull();
   });
 });

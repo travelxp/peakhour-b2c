@@ -14,7 +14,9 @@ const sentAll = view({ status: "has_final", previews: [preview("v1", { state: "f
 const posting = view({ status: "has_final", previews: [preview("v1", { state: "final_ready" }), preview("v2", { state: "final_ready" })], finals: [final("v2"), final("v1")] });
 const gap = view({ previews: [preview("v1", { ad: ad({ opened: { words: true, product: false } }) }), preview("v2")] });
 
-const at = (over: Partial<EasyNextInput> = {}) => easyNext({ view: view(), editing: null, posting: null, picking: false, busy: false, adsOn: true, now: 1_000_000, ...over });
+const editing = (id: string, over: Obj = {}) => ({ round: { step: "edit" as const, picked: [id], ready: [], current: id, ...over } });
+const back = { round: { step: "pick" as const, picked: ["v2"], ready: [], current: "v2" } };
+const at = (over: Partial<EasyNextInput> = {}) => easyNext({ view: view(), posting: null, busy: false, adsOn: true, now: 1_000_000, ...over });
 
 describe("the stage", () => {
   it.each<[string, Partial<EasyNextInput>, string]>([
@@ -24,9 +26,9 @@ describe("the stage", () => {
     ["all sent, nothing open", { view: sentAll }, "start"],
     ["all sent while posting", { view: sentAll, posting: ["f-v1"] }, "post"],
     ["all sent while a press is on its way", { view: sentAll, busy: true }, "post"],
-    ["all sent, editing an ad that can be edited", { view: sentAll, editing: "v2" }, "post"],
-    ["back from a linked Edit screen", { view: sentAll, picking: true }, "pick"],
-    ["back from a linked Edit screen with finals to post", { view: { ...posting, previews: [...posting.previews, preview("v3")] } as CreativeView, picking: true }, "pick"],
+    ["all sent, editing an ad that can be edited", { view: sentAll, ...editing("v2") }, "edit"],
+    ["back from a linked Edit screen", { view: sentAll, ...back }, "pick"],
+    ["back from a linked Edit screen with finals to post", { view: { ...posting, previews: [...posting.previews, preview("v3")] } as CreativeView, ...back, round: { ...back.round, picked: ["v3"], current: "v3" } }, "pick"],
     ["a job that goes on to a final", { view: view({ jobs: [{ kind: "open_words", then: "final", pictures: [{ id: "v1" }] }] }) }, "finalizing"],
     ["between the words being set and the final", { view: gap, using: ["v1"] }, "finalizing"],
   ])("%s", (_, input, stage) => expect(at(input).stage).toBe(stage));
@@ -37,20 +39,19 @@ describe("forgetting the work", () => {
     ["all sent", { view: sentAll }, true],
     ["not while a press is on its way", { view: sentAll, busy: true }, false],
     ["not while posting", { view: sentAll, posting: ["f-v1"] }, false],
-    ["not while an ad is edited", { view: sentAll, editing: "v2" }, false],
-    ["yes when the ad edited is already final", { view: sentAll, editing: "v1" }, true],
-    ["not while looking at the ads left", { view: sentAll, picking: true }, false],
+    ["not while an ad is edited", { view: sentAll, ...editing("v2") }, false],
+    ["yes when the ad edited is already final", { view: sentAll, ...editing("v1") }, true],
+    ["not while looking at the ads left", { view: sentAll, ...back }, false],
     ["a linked creative that is not there", { view: undefined, gone: true, fromCreative: true }, true],
   ])("%s", (_, input, clear) => expect(at(input).clearSession).toBe(clear));
 });
 
 describe("what is edited and posted", () => {
-  it("drops an edit that matches no ad that can be edited, but not while a press is on its way", () => {
-    expect(at({ editing: "nope" }).editing).toBeNull();
-    expect(at({ view: sentAll, editing: "v1" }).editing).toBeNull();
-    expect(at({ editing: "v1" }).editing).toBe("v1");
-    expect(at({ editing: "nope", busy: true }).editing).toBe("nope");
-    expect(at({ view: undefined, editing: "v1" }).editing).toBe("v1");
+  it("drops from the round an ad that can no longer be edited, but not while a press is on its way", () => {
+    expect(at({ ...editing("nope") }).picked).toEqual([]);
+    expect(at({ view: sentAll, ...editing("v1") }).picked).toEqual([]);
+    expect(at({ ...editing("v1") }).current).toBe("v1");
+    expect(at({ view: posting, busy: true, ...editing("v1") }).picked).toEqual(["v1"]);
   });
 
   it("fixes the posted ads once, in the order shown, only the used ones when known", () => {
@@ -107,5 +108,45 @@ describe("a final refused after the words were set", () => {
     const n = at({ view: view({ ...gap, lastPress: { kind: "open_words", finalRefused: no } }), using: ["v1"] });
     expect(n.stage).toBe("finalizing");
     expect(n.missed).toEqual([]);
+  });
+});
+
+describe("the steps: Pick, Edit, Post", () => {
+  const three = view({ previews: [preview("v1"), preview("v2"), preview("v3", { state: "shortlisted", liked: true })] });
+  const round = (over: Obj = {}) => ({ step: "edit" as const, picked: ["v2", "v1"], ready: [], current: null, ...over }) as EasyNextInput["round"];
+
+  it("names the step of the three screens, and none elsewhere", () => {
+    expect(at({ view: three }).step).toBe("pick");
+    expect(at({ view: three, round: round() }).step).toBe("edit");
+    expect(at({ view: posting }).step).toBe("post");
+    expect(at({ view: gap, using: ["v1"] }).step).toBeNull();
+    expect(at({ view: sentAll }).step).toBeNull();
+    expect(at({ view: view({ brief: {}, previews: [preview("v1", { ad: null })] }) }).step).toBeNull();
+  });
+
+  it("keeps the ads of the round in the order shown, with the current one and which are ready", () => {
+    const n = at({ view: three, round: round({ ready: ["v1", "gone"] }) });
+    expect(n.picked).toEqual(["v1", "v2"]);
+    expect(n.ready).toEqual(["v1"]);
+    // none named: the first that is not ready
+    expect(n.current).toBe("v2");
+    expect(at({ view: three, round: round({ current: "v1", ready: ["v1"] }) }).current).toBe("v1");
+    expect(at({ view: three, round: round({ ready: ["v1", "v2"] }) }).current).toBe("v1");
+  });
+
+  it("starts from the hearted ads when this browser has no ticks of its own", () => {
+    expect(at({ view: three }).ticks).toEqual(["v3"]);
+    expect(at({ view: three, ticks: ["v1", "gone"] }).ticks).toEqual(["v1"]);
+    expect(at({ view: three, ticks: [] }).ticks).toEqual([]);
+  });
+
+  it("goes back to Pick when asked, keeping the round", () => {
+    const n = at({ view: three, round: round({ step: "pick" }) });
+    expect(n.stage).toBe("pick");
+    expect(n.picked).toEqual(["v1", "v2"]);
+  });
+
+  it("is at Pick when the round has nothing left in it", () => {
+    expect(at({ view: three, round: round({ picked: ["gone"] }) }).stage).toBe("pick");
   });
 });

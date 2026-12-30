@@ -147,6 +147,14 @@ export function postable(view: CreativeView, using: readonly string[] = []): Fin
 /** How long an ad whose words have just been set is waited for before its final is called missing: the api starts it right after. */
 export const GAP_GRACE_MS = 90_000;
 
+/** The ads picked to go on with, kept per creative: the step left at, which are marked ready and the one being looked at. */
+export interface Round {
+  step: "pick" | "edit";
+  picked: string[];
+  ready: string[];
+  current: string | null;
+}
+
 export interface EasyNextInput {
   view?: CreativeView;
   /** From the session: what was pressed for, what the last press did not start, when each gap was first seen. */
@@ -156,11 +164,11 @@ export interface EasyNextInput {
   fromCreative?: boolean;
   /** The creative the session names is not there. */
   gone?: boolean;
-  /** What is open on the page. */
-  editing: string | null;
+  round?: Round;
+  /** The ticks on Pick as this browser has them; absent: the hearted ads are ticked. */
+  ticks?: string[];
+  /** The finals on the post screen. */
   posting: string[] | null;
-  /** The merchant came back from a linked Edit screen to look at the ads. */
-  picking: boolean;
   /** A priced press is on its way: what was read may be from before it. */
   busy: boolean;
   adsOn: boolean;
@@ -168,9 +176,15 @@ export interface EasyNextInput {
 }
 
 export interface EasyNext {
-  stage: Exclude<EasyStage, "sent">;
+  stage: Exclude<EasyStage, "sent"> | "edit";
+  /** Where the step bar stands; null on every other screen. */
+  step: "pick" | "edit" | "post" | null;
   isAds: boolean;
-  editing: string | null;
+  /** The ads of the round that can still be edited, in the order shown. */
+  picked: string[];
+  ready: string[];
+  current: string | null;
+  ticks: string[];
   /** The finals being posted (the same list while it holds). */
   posting: string[] | null;
   missed: MissedAd[];
@@ -187,12 +201,20 @@ export interface EasyNext {
  * drop off the page, and a finished one must never be offered again.
  */
 export function easyNext(i: EasyNextInput): EasyNext {
-  const { view, using = [], refused } = i;
-  if (!view) return { stage: "start", isAds: false, editing: i.editing, posting: i.posting, missed: [], poll: false, stamp: [], clearSession: !!(i.gone && i.fromCreative) };
+  const { view, using = [], refused, round } = i;
+  if (!view) {
+    const picked = round?.picked ?? [];
+    return { stage: "start", step: null, isAds: false, picked, ready: round?.ready ?? [], current: round?.current ?? null, ticks: i.ticks ?? [], posting: i.posting, missed: [], poll: false, stamp: [], clearSession: !!(i.gone && i.fromCreative) };
+  }
   const raw = easyStage(view);
   const isAds = hasAds(view) || (view.brief.style === "ad" && i.adsOn && view.previews.length === 0);
-  const landed = pickable(view);
-  const editing = i.busy || !i.editing || landed.some((p) => p.id === i.editing && p.ad) ? i.editing : null;
+  const ads = pickable(view).filter((p) => p.ad);
+  const order = view.previews.map((p) => p.id);
+  const known = i.busy ? order : ads.map((p) => p.id);
+  const picked = order.filter((id) => known.includes(id) && !!round?.picked.includes(id));
+  const ready = picked.filter((id) => round?.ready.includes(id));
+  const current = round?.current && picked.includes(round.current) ? round.current : (picked.find((id) => !ready.includes(id)) ?? picked[0] ?? null);
+  const ticks = (i.ticks ?? view.previews.filter((p) => p.liked || p.state === "shortlisted").map((p) => p.id)).filter((id) => ads.some((p) => p.id === id));
 
   const finals = latestByPreview(view.finals);
   const gap = !isAds
@@ -209,22 +231,29 @@ export function easyNext(i: EasyNextInput): EasyNext {
   });
   const setting = isAds && (view.jobs.some((j) => j.then === "final") || using.some((id) => isOnTheWay(view, id)) || waiting.length > 0);
 
-  const held = !!editing || !!i.posting || i.busy;
-  let stage: EasyNext["stage"] = raw === "sent" ? (held ? "post" : "start") : raw;
+  const editing = isAds && round?.step === "edit" && picked.length > 0 && raw !== "start" && raw !== "making";
+  let stage: EasyNext["stage"] = raw === "sent" ? (i.posting || i.busy || editing ? "post" : "start") : raw;
   if (setting && raw !== "start" && raw !== "making") stage = "finalizing";
-  else if (i.picking && landed.length > 0 && (raw === "post" || raw === "sent")) stage = "pick";
+  else if (editing) stage = "edit";
+  // Back from the Edit screen: the ads that are left, though finals are waiting to be posted.
+  else if (round?.step === "pick" && ads.length > 0 && (raw === "post" || raw === "sent")) stage = "pick";
 
   const list = stage === "post" && isAds && !i.posting ? postable(view, using).map((f) => f.id) : null;
   const posting = setting ? null : (i.posting ?? (list && list.length > 0 ? list : null));
+  const step = !isAds ? null : stage === "edit" || stage === "post" ? stage : stage === "pick" && ads.length > 0 ? "pick" : null;
   return {
     stage,
+    step,
     isAds,
-    editing,
+    picked,
+    ready,
+    current,
+    ticks,
     posting,
     missed: isAds ? missedAds(view, using, refused).filter((m) => !waiting.includes(m.id)) : [],
     poll: waiting.length > 0,
     stamp: waiting.filter((id) => i.gapSince?.[id] === undefined),
-    clearSession: raw === "sent" && !i.busy && !posting && !setting && !editing && !(i.picking && landed.length > 0),
+    clearSession: raw === "sent" && !i.busy && !posting && !setting && stage !== "edit" && stage !== "pick",
   };
 }
 
@@ -276,6 +305,9 @@ export interface EasySession {
   /** The idea of a plan that was pressed, waiting to be linked once the api is seen to have accepted the press. */
   idea?: { ideaId: string; ideaKind?: string };
   post?: PostAttempt;
+  /** Designed ads: what is ticked on Pick, and the round gone on with. */
+  ticks?: string[];
+  round?: Round;
   /** Designed ads: the ones pressed for, so their words being set again reads as "being made", and only they are offered to post. */
   using?: string[];
   /** Designed ads: the ones the last press did not start, and what it said. */

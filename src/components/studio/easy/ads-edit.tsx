@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PeaksText } from "@/components/peaks/peaks-text";
 import { RefusalNote } from "@/components/studio/refusal-note";
-import { CARD } from "@/components/studio/easy/easy-start";
+import { CARD, Picture } from "@/components/studio/easy/easy-start";
+import { focusHead } from "@/components/studio/easy/ads-steps";
 import type { ActPrice } from "@/components/studio/easy/easy-options";
 import { NUDGE_WAIT_MS, useAdEditor, type EditState, type WordPart } from "@/hooks/use-ad-edits";
 import { usePressQuote } from "@/hooks/use-studio-flow";
@@ -25,6 +26,8 @@ const STEP_Y = 8 / 1280;
 const LINE_MAX = 70;
 
 type Lift = "words" | "product";
+/** The primary button keeps one width whatever its label says, so nothing beside it moves. */
+const GO = "h-11 w-full md:w-[290px]";
 
 export interface AdsEditProps {
   creativeId: string;
@@ -36,9 +39,26 @@ export interface AdsEditProps {
   canMake: boolean;
   noPlan: boolean;
   left: number | null;
-  /** The price of using this one as it is. */
+  /** The price of making every ad of the round in full quality. */
   use: ActPrice;
-  /** That price as a number, also while the balance does not cover it. */
+  title: string;
+  /** The row of picked ads; empty for one ad. */
+  strip: StripItem[];
+  onGo: (id: string) => void;
+  /** Others are not ready yet: this one is marked ready and the next is shown, free. */
+  nextAd: boolean;
+  onNext: () => void;
+  /** Takes this ad out of the round; absent when it is the only one. */
+  onLeave?: () => void;
+  /** How many the one press makes. */
+  count: number;
+  /** An ad of the round has its words set in a real font as it is made. */
+  anyReset: boolean;
+  /** Why the one press waits, or why it was not taken. */
+  waiting?: string;
+  blocked?: string;
+  focus?: boolean;
+  /** The price of using this one as it is, as a number, also while the balance does not cover it. */
   usePeaks?: number;
   /** The words or the product being lifted now. */
   lifting: Lift | null;
@@ -53,6 +73,14 @@ export interface AdsEditProps {
   onBack: () => void;
   onRetry: () => void;
   onRequote: () => void;
+}
+
+export interface StripItem {
+  id: string;
+  name: string;
+  thumb: string | null;
+  status: string;
+  current: boolean;
 }
 
 interface Box {
@@ -253,7 +281,7 @@ export function AdsEdit(p: AdsEditProps) {
   const use = async () => {
     setUsing(true);
     try {
-      if (await editor.flush()) p.onUse();
+      if (await editor.flush()) (p.nextAd ? p.onNext : p.onUse)();
     } finally {
       setUsing(false);
     }
@@ -263,9 +291,28 @@ export function AdsEdit(p: AdsEditProps) {
 
   return (
     <section className={CARD} aria-labelledby="studio-easy-edit" data-slot="studio-ads-edit">
-      <h2 id="studio-easy-edit" className="font-display text-xl font-semibold">
-        {A.editTitle}
+      <h2 id="studio-easy-edit" ref={p.focus ? focusHead : undefined} tabIndex={-1} className="font-display text-xl font-semibold outline-none">
+        {p.title}
       </h2>
+      {p.strip.length > 0 && (
+        <div role="group" aria-label={A.stripLabel} className="flex flex-wrap gap-1.5 md:gap-2.5">
+          {p.strip.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              aria-current={s.current ? "true" : undefined}
+              onClick={() => p.onGo(s.id)}
+              className="grid min-w-0 flex-[1_1_44%] grid-cols-[52px_minmax(0,1fr)] items-center gap-2.5 rounded-[10px] border bg-card py-1.5 pe-3.5 ps-1.5 text-start text-[13px] aria-[current]:border-foreground aria-[current]:shadow-[0_0_0_1px_var(--foreground)] md:w-52 md:flex-none"
+            >
+              <Picture src={s.thumb} alt="" className="aspect-[4/5]" />
+              <span>
+                <b className="block">{s.name}</b>
+                <span className="text-muted-foreground">{s.status}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="grid items-start gap-5 md:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
         <div>
           <div ref={canvas} className="relative aspect-[4/5] select-none overflow-hidden rounded-[10px] bg-muted" data-slot="studio-ads-canvas" data-composing={composing || undefined}>
@@ -406,24 +453,33 @@ export function AdsEdit(p: AdsEditProps) {
                 </>
               )}
             </div>
+            {(p.blocked || (!p.nextAd && p.waiting)) && (
+              <p role="alert" className="text-sm">
+                {p.blocked || p.waiting}
+              </p>
+            )}
             {p.refusal && <RefusalNote refusal={p.refusal} onRetry={p.onRetry} onRequote={p.onRequote} />}
             <div className="flex flex-wrap items-center gap-2">
               <span className={offerAsked ? "invisible w-full md:w-auto" : "w-full md:w-auto"}>
-                {p.use.state === "noplan" ? (
-                  <Button asChild className="h-11 w-full md:w-64">
+                {p.nextAd ? (
+                  <Button type="button" className={GO} disabled={p.pending || using || !!p.lifting} onClick={() => void use()}>
+                    {A.nextAd}
+                  </Button>
+                ) : p.use.state === "noplan" ? (
+                  <Button asChild className={GO}>
                     <Link href={NO_PLAN_HREF}>{NO_PLAN_ACTION}</Link>
                   </Button>
                 ) : p.use.state === "short" ? (
-                  <Button asChild className="h-11 w-full md:w-64">
+                  <Button asChild className={GO}>
                     <Link href={STUDIO_PATHS.buyPeaks}>{C.addPeaks}</Link>
                   </Button>
                 ) : p.use.state === "failed" ? (
-                  <Button type="button" variant="outline" className="h-11 w-full md:w-64" onClick={p.use.retry}>
+                  <Button type="button" variant="outline" className={GO} onClick={p.use.retry}>
                     {C.tryAgain}
                   </Button>
                 ) : p.use.state === "off" ? null : (
-                  <Button type="button" className="h-11 w-full md:w-64" disabled={p.pending || p.useWaiting || using || !!p.lifting || p.use.state !== "ready"} aria-busy={p.pending || p.useWaiting || using} onClick={() => void use()}>
-                    {p.use.state !== "ready" ? C.pricing : <PeaksText>{A.takeOneLabel(p.use.free ? null : shownPeaks(p.use.peaks))}</PeaksText>}
+                  <Button type="button" className={GO} data-slot="studio-ads-make" disabled={p.pending || p.useWaiting || using || !!p.lifting || !!p.waiting || p.use.state !== "ready"} aria-busy={p.pending || p.useWaiting || using} onClick={() => void use()}>
+                    {p.use.state !== "ready" ? C.pricing : <PeaksText>{A.makeAll(p.count, p.use.free ? null : shownPeaks(p.use.peaks))}</PeaksText>}
                   </Button>
                 )}
               </span>
@@ -435,12 +491,20 @@ export function AdsEdit(p: AdsEditProps) {
               <Button type="button" variant="outline" className="h-11" disabled={!!p.lifting || !changed} onClick={() => editor.act({ op: "reset" })}>
                 {A.startOver}
               </Button>
+              {p.onLeave && (
+                <Button type="button" variant="ghost" className="h-11" disabled={p.pending} onClick={p.onLeave}>
+                  {A.leaveOut}
+                </Button>
+              )}
               <Button type="button" variant="ghost" className="h-11" onClick={p.onBack}>
                 {A.backToAds(p.ads)}
               </Button>
             </div>
-            {ad.needsReset && <p className="text-sm">{A.resetNote}</p>}
-            <p className="text-sm text-muted-foreground">{A.savesItself}</p>
+            {p.anyReset && <p className={`text-sm ${p.nextAd ? "invisible" : ""}`}>{A.resetNote}</p>}
+            <p className="text-sm text-muted-foreground">
+              {p.nextAd ? `${A.noCharge} ` : ""}
+              {A.savesItself}
+            </p>
           </div>
         </div>
       </div>
