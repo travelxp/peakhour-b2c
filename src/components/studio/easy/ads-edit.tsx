@@ -427,7 +427,7 @@ export function AdsEdit(p: AdsEditProps) {
                               // An emptied line has no layer to colour.
                               disabled={frozen || !value(part).trim()}
                               onClick={() => editor.act({ op: "words.colour", part, paletteKey: s.key })}
-                              className="flex size-11 items-center justify-center rounded-full border-2 border-transparent aria-pressed:border-foreground"
+                              className="flex size-11 items-center justify-center rounded-full border-2 border-transparent aria-pressed:border-foreground disabled:opacity-40"
                             >
                               <span
                                 className={`block size-[30px] rounded-full border ${s.hex ? "" : "bg-[linear-gradient(135deg,var(--foreground)_50%,var(--background)_50%)]"}`}
