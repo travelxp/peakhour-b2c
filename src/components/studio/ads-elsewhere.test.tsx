@@ -99,6 +99,16 @@ describe("making a designed ad final away from Make", () => {
   });
 });
 
+describe("an ad whose words did not fit", () => {
+  it("is not priced for setting them again", async () => {
+    const item = { creativeId: "c1", previewId: "v1", state: "shortlisted" as const, headline: "H", productTitle: null, thumbUrl: null, likedAt: null, lapsed: false, waitingLong: false, ad: { needsReset: true, finalRefused: { code: "AD_WORDS_TOO_LONG", message: "Shorten them." } } };
+    await mount(<MakeFinalSheet open onOpenChange={() => {}} items={[item]} onNotReleased={() => {}} />);
+    expect(button(/400 Peaks/)).toBeTruthy();
+    expect(text()).not.toContain("590");
+    expect(text()).not.toContain("Includes setting your words in a real font.");
+  });
+});
+
 describe("the creative page with a designed ad", () => {
   it("has no classic change controls, only the way to its Edit screen", async () => {
     view = {

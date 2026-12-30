@@ -147,9 +147,11 @@ export interface PreviewAd {
   needsReset: boolean;
   designedHeadline: string | null;
   designedSmall: string | null;
-  colours: { headline: string | null; offer: string | null };
+  /** Absent from an api that predates it. */
+  designedCta?: string | null;
+  colours: { headline: string | null; offer: string | null; cta?: string | null };
   /** The colour each lettering part was drawn in ("As designed"); null until the words are open. */
-  designedColour?: { headline: string | null; offer: string | null };
+  designedColour?: { headline: string | null; offer: string | null; cta?: string | null };
   offerConfirmed: boolean;
   /** A full-quality picture that was to follow this ad's words being set and could not start. Null once one is asked for again; absent from an api that predates it. */
   finalRefused?: { code: string; message: string } | null;
@@ -345,7 +347,7 @@ export type TweakOp =
   | { op: "product.swap"; productId: string }
   | { op: "product.size"; step: "smaller" | "bigger" }
   | { op: "words.set"; part: "headline" | "offer" | "cta"; text: string; offerConfirmed?: true }
-  | { op: "words.colour"; part: "headline" | "offer"; paletteKey: string | null }
+  | { op: "words.colour"; part: "headline" | "offer" | "cta"; paletteKey: string | null }
   | { op: "part.move"; part: AdPart; x: number; y: number }
   | { op: "product.scale"; scale: number }
   | { op: "undo" }
@@ -373,7 +375,7 @@ export interface TypedChangeResult {
 
 export interface ShortlistItem {
   /** A designed ad: whether its words are set again (at their price) before it can be final. */
-  ad?: { needsReset: boolean } | null;
+  ad?: { needsReset: boolean; finalRefused?: { code: string; message: string } | null } | null;
   creativeId: string;
   previewId: string;
   state: PreviewState;
@@ -542,7 +544,7 @@ export interface BatchPreview {
   /** The heart was taken off by a change: tap it again to approve the new look. */
   lapsed: boolean;
   /** A designed ad: whether its words are set again (at their price) before it can be final. */
-  ad?: { needsReset: boolean } | null;
+  ad?: { needsReset: boolean; finalRefused?: { code: string; message: string } | null } | null;
 }
 
 export interface BatchView {

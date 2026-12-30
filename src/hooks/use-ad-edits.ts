@@ -93,6 +93,8 @@ export class AdEditor {
   private queued: Queued[] = [];
   private version = 0;
   private generation = 0;
+  /** ★Something was said (a failed save, a question) while this ad was not on screen: kept, and nothing is bought, until it is opened. */
+  private unseen = false;
   /** Counts the saves that did not work, so that one failing during a flush stops it. */
   private failures = 0;
   private timers = new Map<string, { id: ReturnType<typeof setTimeout>; run: () => void }>();
@@ -105,11 +107,14 @@ export class AdEditor {
 
   subscribe = (f: () => void) => {
     this.listeners.add(f);
+    this.unseen = false;
     return () => void this.listeners.delete(f);
   };
   snapshot = () => this.state;
 
   private set(patch: Partial<EditState>) {
+    if (patch.notice && this.listeners.size === 0) this.unseen = true;
+    else if (patch.notice === null) this.unseen = false;
     this.state = { ...this.state, ...patch };
     this.listeners.forEach((f) => f());
   }
@@ -151,7 +156,7 @@ export class AdEditor {
   private saved(r: TweakResult) {
     this.version = r.layoutVersion;
     showLook(this.qc, this.creativeId, this.previewId, r);
-    if (this.state.notice?.kind === "conflict" || this.state.notice?.kind === "failed") this.set({ notice: null });
+    if (!this.unseen && (this.state.notice?.kind === "conflict" || this.state.notice?.kind === "failed")) this.set({ notice: null });
   }
 
   private conflicted() {
@@ -297,6 +302,11 @@ export class AdEditor {
 
   /** Everything typed or moved is sent and answered. False: something is not saved. Judged by what is really unsaved, never by a notice left over from before. */
   async flush(): Promise<boolean> {
+    if (this.unseen) {
+      this.pushTimers();
+      await this.chain;
+      return false;
+    }
     const before = this.failures;
     const n = this.state.notice;
     if (n?.kind === "failed" || n?.kind === "conflict") this.set({ notice: null });
@@ -310,6 +320,7 @@ export class AdEditor {
     }
     await this.chain;
     return (
+      !this.unseen &&
       this.failures === before &&
       this.state.notice?.kind !== "offer" &&
       Object.keys(this.state.typed).length === 0 &&

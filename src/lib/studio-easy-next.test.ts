@@ -15,7 +15,7 @@ const posting = view({ status: "has_final", previews: [preview("v1", { state: "f
 const gap = view({ previews: [preview("v1", { ad: ad({ opened: { words: true, product: false } }) }), preview("v2")] });
 
 const editing = (id: string, over: Obj = {}) => ({ round: { step: "edit" as const, picked: [id], ready: [], current: id, ...over } });
-const back = { round: { step: "pick" as const, picked: ["v2"], ready: [], current: "v2" } };
+const back = { backed: true, round: { step: "pick" as const, picked: ["v2"], ready: [], current: "v2" } };
 const at = (over: Partial<EasyNextInput> = {}) => easyNext({ view: view(), posting: null, busy: false, adsOn: true, now: 1_000_000, ...over });
 
 describe("the stage", () => {
@@ -148,5 +148,18 @@ describe("the steps: Pick, Edit, Post", () => {
 
   it("is at Pick when the round has nothing left in it", () => {
     expect(at({ view: three, round: round({ picked: ["gone"] }) }).stage).toBe("pick");
+  });
+});
+
+describe("ready posts and Pick", () => {
+  const mixed = view({ status: "has_final", previews: [preview("v1", { state: "final_ready" }), preview("v2")], finals: [final("v1")] });
+  it("says how many ads wait to be posted when Back led to Pick", () => {
+    expect(at({ view: mixed, ...back })).toMatchObject({ stage: "pick", toPost: 1 });
+  });
+  it("is the Post step on a new visit, whatever step was left", () => {
+    expect(at({ view: mixed, round: back.round })).toMatchObject({ stage: "post", toPost: 0 });
+  });
+  it("has none to say while nothing is waiting", () => {
+    expect(at({})).toMatchObject({ stage: "pick", toPost: 0 });
   });
 });

@@ -31,6 +31,12 @@ const editor = () => {
   qc.setQueryData(["studio-creative", "o", "b", "c1"], { id: "c1", previews: [{ id: "v1", layoutVersion: 1 }] });
   return new AdEditor(qc, "c1", "v1");
 };
+/** An editor whose ad is on screen, as the Edit step has it. */
+const shown = () => {
+  const e = editor();
+  e.subscribe(() => {});
+  return e;
+};
 const headline = (text: string) => ({ op: "words.set", part: "headline", text });
 const settle = () => new Promise((r) => setTimeout(r, 10));
 
@@ -53,7 +59,7 @@ describe("flush", () => {
 
   it("sends words that failed to save again, and is true once they are saved", async () => {
     refusals = [new ApiError("SERVER", "no", 500)];
-    const e = editor();
+    const e = shown();
     e.type("headline", "Mine");
     expect(await e.flush()).toBe(false);
     expect(await e.flush()).toBe(true);
@@ -63,13 +69,24 @@ describe("flush", () => {
 
   it("does not stay false after a change made elsewhere, or a move that failed", async () => {
     refusals = [new ApiError("VERSION_CONFLICT", "changed", 409)];
-    const e = editor();
+    const e = shown();
     e.type("headline", "Mine");
     expect(await e.flush()).toBe(false);
     expect(await e.flush()).toBe(true);
     refusals = [new ApiError("SERVER", "no", 500)];
     e.move("headline", 0.2, 0.2);
     expect(await e.flush()).toBe(false);
+    expect(await e.flush()).toBe(true);
+  });
+
+  it("stays false, and keeps what was said, until an ad that was not on screen is opened", async () => {
+    refusals = [new ApiError("SERVER", "no", 500)];
+    const e = editor();
+    e.move("headline", 0.2, 0.2);
+    expect(await e.flush()).toBe(false);
+    expect(await e.flush()).toBe(false);
+    expect(e.snapshot().notice).toEqual({ kind: "failed" });
+    e.subscribe(() => {});
     expect(await e.flush()).toBe(true);
   });
 

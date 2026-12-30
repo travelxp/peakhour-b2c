@@ -2,11 +2,13 @@
 
 import { useFinalQuote, usePressQuote } from "@/hooks/use-studio-flow";
 import type { ShortlistItem } from "@/lib/api/creative-studio";
+import { wordsStuck } from "@/lib/studio-ads";
 
 export type PriceItem = Pick<ShortlistItem, "creativeId" | "previewId" | "ad">;
 
 function useResetPrice(items: PriceItem[], enabled: boolean) {
-  const reset = items.filter((i) => i.ad?.needsReset);
+  // ★Not an ad whose words did not fit: they are open already, and nothing is paid to set them again.
+  const reset = items.filter((i) => i.ad?.needsReset && !wordsStuck(i.ad));
   const first = reset[0];
   const q = usePressQuote(first?.creativeId, "open_words", undefined, enabled && !!first, undefined, first?.previewId);
   return {

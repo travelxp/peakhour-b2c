@@ -41,6 +41,10 @@ let finalsFail = new Set<string>();
 let openRefused: ApiError | null = null;
 /** An open that is accepted and then does not work. */
 let openFails = false;
+/** Holds the answer to an open until the test lets it go. */
+let holdOpen: Promise<void> | null = null;
+/** The next press for finals is taken and its answer never arrives. */
+let finalsLost = false;
 /** Holds the price of a final. */
 let holdQuote: Promise<void> | null = null;
 
@@ -63,6 +67,7 @@ const adOf = (i: number, over: Obj = {}) => ({
   headline: HEADLINES[i],
   small: "Packed by hand",
   cta: null,
+  designedCta: null,
   others: ["Open early"],
   check: { words: true, product: true, smallText: i === 3 },
   opened: { words: false, product: false },
@@ -163,6 +168,10 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
     view = { ...view!, status: "has_final", finals: [...rows, ...(view!.finals as Obj[])], jobs: reset.length > 0 ? [{ id: "o", kind: "open_words", state: "running", then: "final", done: 0, total: 1, pictures: reset.map((x) => ({ id: x.previewId, state: "rendering" })) }] : [] };
     for (const r of rows) setPreview(r.previewId, { state: r.state === "ready" ? "final_ready" : "final_failed" });
     for (const x of reset) setPreview(x.previewId, { state: "rendering" });
+    if (finalsLost) {
+      finalsLost = false;
+      throw new ApiError("NETWORK", "gone", 0);
+    }
     return {
       jobId: "f",
       jobIds: ["f"],
@@ -175,6 +184,7 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
     const id = p.split("/")[5]!;
     const part = (body as { part: "words" | "product" }).part;
     const at = previews().findIndex((x) => x.id === id);
+    if (holdOpen) await holdOpen;
     const no = openRefused;
     openRefused = null;
     if (no?.status === 0) setPreview(id, { state: "rendering" });
@@ -202,6 +212,7 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
     if (b.baseVersion !== held.layoutVersion) throw new ApiError("VERSION_CONFLICT", "This was just changed by someone else. Showing the latest.", 409);
     const ad = held.ad as Obj;
     const next = { ...held, layoutVersion: (held.layoutVersion as number) + 1, canUndo: true, ad: b.op.op === "words.set" ? { ...ad, [b.op.part === "headline" ? "headline" : b.op.part === "cta" ? "cta" : "small"]: b.op.part === "cta" && !b.op.text ? null : b.op.text } : ad };
+    if (b.op.op === "words.colour") Object.assign(next, { ad: { ...(ad as Obj), colours: { ...(ad.colours as Obj), [b.op.part as string]: b.op.paletteKey } } });
     // Words that did not fit, typed shorter: they fit now, and the changed look has lost its heart.
     if (b.op.op === "words.set" && (ad.finalRefused as Obj | null | undefined)?.code === "AD_WORDS_TOO_LONG") Object.assign(next, { state: "ready", liked: false, ad: { ...(next.ad as Obj), needsReset: false, finalRefused: null } });
     setPreview(id, next);
@@ -336,6 +347,8 @@ beforeEach(() => {
   openRefused = null;
   openFails = false;
   holdQuote = null;
+  holdOpen = null;
+  finalsLost = false;
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -1073,7 +1086,7 @@ describe("the button words", () => {
 
   it("is saved like the small line, and stays when emptied", async () => {
     view = ready();
-    setPreview("v1", { ad: adOf(0, { cta: "Order now", opened: { words: true, product: false } }) });
+    setPreview("v1", { ad: adOf(0, { cta: "Order now", designedCta: "Order now", opened: { words: true, product: false } }) });
     store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
     await mount();
     await press(/^Continue with this one$/);
@@ -1084,5 +1097,168 @@ describe("the button words", () => {
     expect(tweaks().at(-1)!.op).toEqual({ op: "words.set", part: "cta", text: "" });
     expect(buttonBox()!.value).toBe("");
     expect(text()).toContain("The button words are empty, so they won’t show.");
+  });
+});
+
+const finalsMade = () => sent("POST", /\/v1\/creative\/finals$/);
+const unhearted = () => sent("POST", /\/shortlist$/).filter((c) => !(c.body as { on: boolean }).on).map((c) => c.path.split("/")[5]);
+const atEditTwo = async () => {
+  await atPick();
+  await act(async () => boxes()[0]!.click());
+  await act(async () => boxes()[1]!.click());
+  await tick(20);
+  await press(/^Continue with 2 ads$/);
+  await tick(30);
+};
+const held = () => {
+  let go = () => {};
+  const promise = new Promise<void>((r) => (go = r));
+  return { promise, go: async () => {
+    await act(async () => go());
+    await tick(40);
+  } };
+};
+
+describe("no paid press past a change that is not saved", () => {
+  const boom = () => new ApiError("SERVER", "boom", 500);
+
+  it("buys nothing while a closed ad has a save that failed, and goes to it", async () => {
+    view = ready();
+    setPreview("v1", { state: "shortlisted", liked: true, ad: adOf(0, { opened: { words: true, product: false } }) });
+    setPreview("v2", { state: "shortlisted", liked: true });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true, ticks: ["v1", "v2"], round: { step: "edit", picked: ["v1", "v2"], ready: ["v1", "v2"], current: "v1" } }));
+    await mount();
+    await tick(30);
+    const slow = held();
+    holdTweak = slow.promise;
+    tweakRefusals = [boom()];
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Brand green"]')!.click());
+    await press(/^Ad 2/);
+    holdTweak = null;
+    await slow.go();
+    await press(/^Make both in full quality/);
+    await tick(30);
+    expect(finalsMade()).toHaveLength(0);
+    expect(text()).toContain("Edit your ads: 1 of 2");
+    expect(text()).toContain("A change on Our pick wasn’t saved.");
+  });
+
+  it("holds the row, Leave this one out, Back and the boxes while the one press is on its way", async () => {
+    await atEditTwo();
+    await press(/^This one is ready\. Next ad$/);
+    await press(/Change the words/);
+    await tick(20);
+    const slow = held();
+    holdTweak = slow.promise;
+    await type(headlineBox(), "Typed just before");
+    await press(/^Make both in full quality/);
+    for (const name of [/^Our pick/, /^Leave this one out$/, /^Back to the four ads$/]) expect((button(name) as HTMLButtonElement).disabled).toBe(true);
+    expect(headlineBox().disabled).toBe(true);
+    holdTweak = null;
+    await slow.go();
+    expect(finalsMade()).toHaveLength(1);
+  });
+
+  it("Skip editing stops at an unanswered offer and opens that ad", async () => {
+    await atEdit();
+    tweakRefusals = [new ApiError("OFFER_NOT_IN_PLAN", "offer", 422)];
+    await type(headlineBox(), "20% off");
+    await wait(900);
+    await press(/^Back to the four ads$/);
+    await press(/^Skip editing/);
+    await tick(30);
+    expect(finalsMade()).toHaveLength(0);
+    expect(text()).toContain("Edit your ad");
+    expect(text()).toContain("Our pick has an offer to confirm before it can be made.");
+  });
+
+  it("a failed save on a stuck ad gives its reason", async () => {
+    view = ready();
+    setPreview("v1", { state: "shortlisted", liked: true, ad: stuckAd() });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true, ticks: ["v1"], round: { step: "edit", picked: ["v1"], ready: [], current: "v1" } }));
+    await mount();
+    await tick(30);
+    tweakRefusals = [boom()];
+    await type(headlineBox(), "क्रिसमस");
+    await wait(900);
+    expect(text()).toContain("We couldn't save that change.");
+  });
+});
+
+describe("after the press", () => {
+  it("clears the round when the answer is lost and the finals are there", async () => {
+    await atEditTwo();
+    await press(/^This one is ready\. Next ad$/);
+    finalsLost = true;
+    await press(/^Make both in full quality/);
+    await tick(40);
+    await wait(100);
+    expect(text()).toContain("2 posts are ready");
+    expect(finalsMade()).toHaveLength(1);
+  });
+
+  it("says on Pick that an ad waits to be posted, and goes there", async () => {
+    view = { ...ready(), status: "has_final", previews: [preview(0, { state: "final_ready" }), preview(1), preview(2), preview(3)], finals: [{ id: "f-v1", previewId: "v1", state: "ready" }] };
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true, using: ["v1"], round: { step: "edit", picked: ["v2"], ready: [], current: "v2" } }));
+    await mount();
+    await tick(30);
+    await press(/^Back to the/);
+    expect(text()).toContain("1 ad is ready to post.");
+    await press(/^Go to Post$/);
+    await tick(30);
+    expect(text()).toContain("Ready to post. Is this right?");
+  });
+
+  it("a refused lift stays with its own ad", async () => {
+    await atEditTwo();
+    const slow = held();
+    holdOpen = slow.promise;
+    openRefused = new ApiError("CREDITS_EXHAUSTED", "You need 190 Peaks.", 402);
+    await press(/Change the words/);
+    await press(/^Ad 2/);
+    await slow.go();
+    expect(text()).toContain("Edit your ads: 2 of 2");
+    expect(text()).not.toContain("You need 190");
+    expect(button(/^Try again$/)).toBeUndefined();
+    await press(/^Our pick/);
+    expect(text()).toContain("You need 190");
+    expect(sent("POST", /\/open$/)).toHaveLength(1);
+  });
+});
+
+describe("hearts this flow gave", () => {
+  it("come off when the ad is unticked, and no others do", async () => {
+    view = { ...ready(), previews: [preview(0), preview(1, { state: "shortlisted", liked: true }), preview(2), preview(3)] };
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+    await mount();
+    await tick(20);
+    await act(async () => boxes()[0]!.click());
+    await tick(10);
+    await press(/^Continue with 2 ads$/);
+    await tick(30);
+    await press(/^Back to the four ads$/);
+    await act(async () => boxes()[1]!.click());
+    await tick(20);
+    expect(unhearted()).toEqual([]);
+    await act(async () => boxes()[0]!.click());
+    await tick(20);
+    expect(unhearted()).toEqual(["v1"]);
+  });
+});
+
+describe("designed button words", () => {
+  it("keeps the field after it was emptied and opened again, with colours like the small line", async () => {
+    view = ready();
+    setPreview("v1", { ad: adOf(0, { cta: null, designedCta: "Order now", opened: { words: true, product: false } }) });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+    await mount();
+    await press(/^Continue with this one$/);
+    await tick(30);
+    expect(host.querySelector('input[id$="-cta"]')).not.toBeNull();
+    const group = host.querySelector('[aria-label="Button words colour"]')!;
+    await act(async () => group.querySelector<HTMLButtonElement>('[aria-label="Brand green"]')!.click());
+    await tick(20);
+    expect(tweaks().at(-1)!.op).toEqual({ op: "words.colour", part: "cta", paletteKey: "primary" });
+    expect(group.querySelector('[aria-label="Brand green"]')!.getAttribute("aria-pressed")).toBe("true");
   });
 });

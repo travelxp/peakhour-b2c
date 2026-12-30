@@ -338,7 +338,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
     setPickTick((n) => n + 1);
   };
   const finalQuote = useFinalPrice(
-    selectedPreview ? [{ creativeId: id, previewId: selectedPreview.id, ad: selectedPreview.ad ? { needsReset: selectedPreview.ad.needsReset } : null }] : [],
+    selectedPreview ? [{ creativeId: id, previewId: selectedPreview.id, ad: selectedPreview.ad ? { needsReset: selectedPreview.ad.needsReset, finalRefused: selectedPreview.ad.finalRefused } : null }] : [],
     !!selectedPreview && isActionable(selectedPreview) && canMake && availability.capabilities.final === "on" && !finalOff,
   );
 
@@ -437,7 +437,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
     );
   };
   const finalItems: ShortlistItem[] = selected
-    ? [{ creativeId: id, previewId: selected.id, state: "shortlisted", headline: selected.headline ?? "", productTitle: selected.productTitle, thumbUrl: selected.thumbUrl, likedAt: null, lapsed: false, waitingLong: false, ad: selected.ad ? { needsReset: selected.ad.needsReset } : null }]
+    ? [{ creativeId: id, previewId: selected.id, state: "shortlisted", headline: selected.headline ?? "", productTitle: selected.productTitle, thumbUrl: selected.thumbUrl, likedAt: null, lapsed: false, waitingLong: false, ad: selected.ad ? { needsReset: selected.ad.needsReset, finalRefused: selected.ad.finalRefused } : null }]
     : [];
 
   return (

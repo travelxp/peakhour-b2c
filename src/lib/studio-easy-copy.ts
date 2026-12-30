@@ -194,6 +194,8 @@ export const ADS_COPY = {
   nextAd: "This one is ready. Next ad",
   noCharge: "Nothing is charged for this step.",
   leaveOut: "Leave this one out",
+  toPost: (n: number) => (n === 1 ? "1 ad is ready to post." : `${n} ads are ready to post.`),
+  goToPost: "Go to Post",
   stillLifting: (ad: string) => `${ad} is still being worked on. The button is ready when it is.`,
   blockedOffer: (ad: string) => `${ad} has an offer to confirm before it can be made.`,
   blockedTooLong: (ad: string) => `The words on ${ad} are too long. Make them shorter first.`,

@@ -132,7 +132,7 @@ export function AdsPick(p: AdsPickProps) {
                   </button>
                   {p.canMake ? (
                     <label className={`flex min-h-11 cursor-pointer items-center gap-1.5 text-[13px] ${on ? "font-bold" : ""}`}>
-                      <input type="checkbox" className="m-0 size-5 flex-none accent-foreground" checked={on} onChange={(e) => p.onTick(o.id, e.target.checked)} />
+                      <input type="checkbox" className="m-0 size-5 flex-none accent-foreground" checked={on} disabled={p.pending} onChange={(e) => p.onTick(o.id, e.target.checked)} />
                       {/* Bold must not change the width of the line: the bold width is always kept. */}
                       <span data-label={name} className="grid after:invisible after:col-start-1 after:row-start-1 after:h-0 after:font-bold after:content-[attr(data-label)]">
                         <span className="col-start-1 row-start-1">{name}</span>

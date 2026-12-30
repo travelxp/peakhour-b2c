@@ -13,6 +13,7 @@ import { QuoteBlock, usePeaksLeft, useStudioNoPlan, WhyTheseSizes, type QuoteBlo
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { ComingSoon } from "@/components/studio/coming-soon";
 import { useFinalPrice, type PriceItem } from "@/hooks/use-final-price";
+import { wordsStuck } from "@/lib/studio-ads";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
@@ -53,8 +54,9 @@ function affordable<T extends PriceItem>(items: T[], left: number | undefined, f
   if (left === undefined || final === undefined) return undefined;
   let sum = 0;
   const take: T[] = [];
-  for (const i of [...items].sort((a, b) => Number(!!a.ad?.needsReset) - Number(!!b.ad?.needsReset))) {
-    sum += final + (i.ad?.needsReset ? words : 0);
+  const set = (i: T) => !!i.ad?.needsReset && !wordsStuck(i.ad);
+  for (const i of [...items].sort((a, b) => Number(set(a)) - Number(set(b)))) {
+    sum += final + (set(i) ? words : 0);
     if (sum > left) break;
     take.push(i);
   }

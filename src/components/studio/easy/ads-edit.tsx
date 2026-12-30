@@ -16,7 +16,7 @@ import { studioApi, type AdPart, type PreviewView, type Swatch } from "@/lib/api
 import { NO_PLAN_ACTION, NO_PLAN_COPY, NO_PLAN_HREF } from "@/lib/no-plan";
 import { formatPeaks } from "@/lib/pricing";
 import { ADS_COPY as A, EASY_COPY as C } from "@/lib/studio-easy-copy";
-import { wordsStuck } from "@/lib/studio-easy";
+import { wordsStuck } from "@/lib/studio-ads";
 import { receiptsOf, STUDIO_PATHS, type StudioRefusal } from "@/lib/studio-flow";
 import { shownPeaks } from "@/lib/studio-peaks";
 
@@ -69,6 +69,8 @@ export interface AdsEditProps {
   lifting: Lift | null;
   liftFailed: Lift | null;
   pending: boolean;
+  /** The press that buys is on its way: nothing about the ads can be changed until it is answered. */
+  buying?: boolean;
   /** The exact price of using it has not arrived: only that button waits. */
   useWaiting?: boolean;
   refusal?: StudioRefusal;
@@ -168,7 +170,7 @@ export function AdsEdit(p: AdsEditProps) {
   const canvas = useRef<HTMLDivElement>(null);
   const start = (item: Item, e: React.PointerEvent<HTMLDivElement>) => {
     const rect = canvas.current?.getBoundingClientRect();
-    if (!rect?.width || p.lifting) return;
+    if (!rect?.width || frozen) return;
     e.preventDefault();
     const el = e.currentTarget;
     el.focus({ preventScroll: true });
@@ -200,7 +202,7 @@ export function AdsEdit(p: AdsEditProps) {
     const step = { ArrowLeft: [-STEP_X, 0], ArrowRight: [STEP_X, 0], ArrowUp: [0, -STEP_Y], ArrowDown: [0, STEP_Y] }[e.key];
     if (!step) return;
     e.preventDefault();
-    if (p.lifting) return;
+    if (frozen) return;
     editor.move(item.part, clamp(item.x + step[0]!, item.w), clamp(item.y + step[1]!, item.h), NUDGE_WAIT_MS);
   };
 
@@ -275,10 +277,7 @@ export function AdsEdit(p: AdsEditProps) {
   };
 
   const value = (part: WordPart) => state.typed[part] ?? (part === "headline" ? ad.headline : part === "offer" ? ad.small : ad.cta) ?? "";
-  // The api sends no designed button words, so an emptied field is kept by remembering that there was one.
-  const [hadButton, setHadButton] = useState(ad.cta !== null);
-  if (!hadButton && ad.cta !== null) setHadButton(true);
-  const lines: WordPart[] = ["headline", ...(ad.designedSmall || ad.small ? (["offer"] as const) : []), ...(hadButton ? (["cta"] as const) : [])];
+  const lines: WordPart[] = ["headline", ...(ad.designedSmall || ad.small ? (["offer"] as const) : []), ...(ad.designedCta || ad.cta ? (["cta"] as const) : [])];
   // ★Words that did not fit: said at the field to shorten. The line still drawn as lettering (a picture, not a drawing of ours) is the one; else every line in that script.
   const stuck = wordsStuck(ad);
   const foreign = stuck ? lines.filter((part) => OTHER_SCRIPT.test((part === "headline" ? ad.headline : part === "offer" ? ad.small : ad.cta) ?? "")) : [];
@@ -287,9 +286,10 @@ export function AdsEdit(p: AdsEditProps) {
   const first = toShorten[0] ?? (stuck ? "headline" : undefined);
   const toFix = useRef<HTMLInputElement>(null);
   const blocked = p.blocked;
+  const buying = p.buying;
   useEffect(() => {
-    if (blocked && stuck) toFix.current?.focus();
-  }, [blocked, stuck]);
+    if (blocked && stuck && !buying) toFix.current?.focus();
+  }, [blocked, stuck, buying]);
   const product = data?.product;
   const size = Math.round((state.moves.product?.scale ?? product?.scale ?? 1) * 100);
   const offerAsked = state.notice?.kind === "offer";
@@ -306,6 +306,9 @@ export function AdsEdit(p: AdsEditProps) {
     }
   };
 
+  // ★While the edits are being saved for the press, and while it is on its way, what is being bought does not change.
+  const held_ = using || !!p.buying;
+  const frozen = !!p.lifting || held_;
   const hint = ad.opened.words && ad.opened.product ? A.hintBoth(thing) : ad.opened.words ? A.hintWords : ad.opened.product ? A.hintThing(thing) : A.hintNone;
 
   return (
@@ -319,6 +322,7 @@ export function AdsEdit(p: AdsEditProps) {
             <button
               key={s.id}
               type="button"
+              disabled={held_}
               aria-current={s.current ? "true" : undefined}
               onClick={() => p.onGo(s.id)}
               className="grid min-w-0 flex-[1_1_44%] grid-cols-[52px_minmax(0,1fr)] items-center gap-2.5 rounded-[10px] border bg-card py-1.5 pe-3.5 ps-1.5 text-start text-[13px] aria-[current]:border-foreground aria-[current]:shadow-[0_0_0_1px_var(--foreground)] md:w-52 md:flex-none"
@@ -378,8 +382,6 @@ export function AdsEdit(p: AdsEditProps) {
                   <h3 className="text-[15px] font-semibold">{A.wordsFree}</h3>
                   {lines.map((part) => {
                     const label = part === "headline" ? A.headline : part === "offer" ? A.smallLine : A.buttonWords;
-                    // The api reads back no colour for the button words, so they have no swatches.
-                    const swatched = part === "cta" ? null : part;
                     const wrong = toShorten.includes(part) || first === part;
                     return (
                       <div key={part} className="space-y-2.5">
@@ -392,7 +394,7 @@ export function AdsEdit(p: AdsEditProps) {
                           className="h-11 text-base"
                           maxLength={part === "cta" ? BUTTON_MAX : LINE_MAX}
                           value={value(part)}
-                          disabled={!!p.lifting}
+                          disabled={frozen}
                           aria-invalid={wrong || undefined}
                           aria-describedby={wrong ? `${boxId}-stuck` : undefined}
                           onChange={(e) => editor.type(part, e.target.value)}
@@ -406,24 +408,23 @@ export function AdsEdit(p: AdsEditProps) {
                           <div role="group" aria-label={A.others} className="flex flex-wrap gap-2">
                             {preview.wordingOptions.map((t, index) =>
                               t === value("headline") ? null : (
-                                <button key={t} type="button" disabled={!!p.lifting} className="min-h-9 rounded-full border bg-card px-3.5 text-start text-[13px] hover:bg-accent" onClick={() => editor.act({ op: "headline.option", index })}>
+                                <button key={t} type="button" disabled={frozen} className="min-h-9 rounded-full border bg-card px-3.5 text-start text-[13px] hover:bg-accent" onClick={() => editor.act({ op: "headline.option", index })}>
                                   {t}
                                 </button>
                               ),
                             )}
                           </div>
                         )}
-                        {swatched && (
                         <div role="group" aria-label={A.colour(label)} className="flex flex-wrap gap-1">
-                          {[{ key: null, name: A.asDesigned, hex: ad.designedColour?.[swatched] ?? "" }, ...p.palette].map((s) => (
+                          {[{ key: null, name: A.asDesigned, hex: ad.designedColour?.[part] ?? "" }, ...p.palette].map((s) => (
                             <button
                               key={s.key ?? "designed"}
                               type="button"
                               title={s.name}
                               aria-label={s.name}
-                              aria-pressed={(ad.colours[swatched] ?? null) === s.key}
-                              disabled={!!p.lifting}
-                              onClick={() => editor.act({ op: "words.colour", part: swatched, paletteKey: s.key })}
+                              aria-pressed={(ad.colours[part] ?? null) === s.key}
+                              disabled={frozen}
+                              onClick={() => editor.act({ op: "words.colour", part, paletteKey: s.key })}
                               className="flex size-11 items-center justify-center rounded-full border-2 border-transparent aria-pressed:border-foreground"
                             >
                               <span
@@ -433,7 +434,6 @@ export function AdsEdit(p: AdsEditProps) {
                             </button>
                           ))}
                         </div>
-                        )}
                       </div>
                     );
                   })}
@@ -455,7 +455,7 @@ export function AdsEdit(p: AdsEditProps) {
                       <input
                         type="range"
                         className="block h-8 w-full accent-foreground"
-                        disabled={!!p.lifting}
+                        disabled={frozen}
                         min={Math.round(Math.max(0.5, product.minScale) * 100)}
                         max={Math.round(Math.min(1.25, product.maxScale) * 100)}
                         value={size}
@@ -522,19 +522,19 @@ export function AdsEdit(p: AdsEditProps) {
                 )}
               </span>
               {changed && (
-                <Button type="button" variant="outline" className="h-11" disabled={!!p.lifting} onClick={() => editor.act({ op: "undo" })}>
+                <Button type="button" variant="outline" className="h-11" disabled={frozen} onClick={() => editor.act({ op: "undo" })}>
                   {A.undo}
                 </Button>
               )}
-              <Button type="button" variant="outline" className="h-11" disabled={!!p.lifting || !changed} onClick={() => editor.act({ op: "reset" })}>
+              <Button type="button" variant="outline" className="h-11" disabled={frozen || !changed} onClick={() => editor.act({ op: "reset" })}>
                 {A.startOver}
               </Button>
               {p.onLeave && (
-                <Button type="button" variant="ghost" className="h-11" disabled={p.pending} onClick={p.onLeave}>
+                <Button type="button" variant="ghost" className="h-11" disabled={p.pending || using} onClick={p.onLeave}>
                   {A.leaveOut}
                 </Button>
               )}
-              <Button type="button" variant="ghost" className="h-11" onClick={p.onBack}>
+              <Button type="button" variant="ghost" className="h-11" disabled={held_} onClick={p.onBack}>
                 {A.backToAds(p.ads)}
               </Button>
             </div>
@@ -559,10 +559,10 @@ export function checkLine(state: EditState, ad: NonNullable<PreviewView["ad"]>, 
   const n = state.notice;
   if (n?.kind === "offer") return A.offer;
   if (n?.kind === "tooLong") return A.tooLong(SAID[n.part]);
-  // Said at the field itself.
-  if (wordsStuck(ad)) return "";
   if (n?.kind === "conflict") return A.changedElsewhere;
   if (n?.kind === "failed") return n.message ?? A.saveFailed;
+  // Said at the field itself.
+  if (wordsStuck(ad)) return "";
   if (ad.opened.words && !headline.trim()) return A.empty("headline");
   if (ad.opened.words && small !== null && !small.trim()) return A.empty("small line");
   if (ad.opened.words && button !== null && !button.trim()) return A.empty("button words");

@@ -104,14 +104,6 @@ export interface MissedAd {
 }
 
 /** ★A used ad is never just gone: the ones with no full-quality picture and none on the way. */
-/**
- * Words that were opened and did not fit as live text in the space there was: the api says both `needsReset` and why. ★Nothing is paid to set them again (the words are
- * open already), and no full-quality picture can be made until the merchant types shorter ones, which is free.
- */
-export function wordsStuck(ad: { needsReset: boolean; finalRefused?: { code: string } | null } | null | undefined): boolean {
-  return !!ad?.needsReset && ad.finalRefused?.code === "AD_WORDS_TOO_LONG";
-}
-
 export function missedAds(view: CreativeView, using: readonly string[], refused?: { ids: string[]; message: string }): MissedAd[] {
   const finals = latestByPreview(view.finals);
   const failed = [...finals.values()].filter((f) => f.state === "failed" || f.state === "blocked").map((f) => f.previewId);
@@ -173,6 +165,8 @@ export interface EasyNextInput {
   /** The creative the session names is not there. */
   gone?: boolean;
   round?: Round;
+  /** Back was pressed on this visit: Pick is shown though posts are waiting. A new visit goes to them. */
+  backed?: boolean;
   /** The ticks on Pick as this browser has them; absent: the hearted ads are ticked. */
   ticks?: string[];
   /** The finals on the post screen. */
@@ -196,6 +190,8 @@ export interface EasyNext {
   /** The finals being posted (the same list while it holds). */
   posting: string[] | null;
   missed: MissedAd[];
+  /** On Pick: how many ready ads wait to be posted, so the screen can lead back to them. */
+  toPost: number;
   /** Read the creative again although nothing in it says it is being worked on. */
   poll: boolean;
   /** Ads whose gap starts now: their time is to be kept. */
@@ -212,7 +208,7 @@ export function easyNext(i: EasyNextInput): EasyNext {
   const { view, using = [], refused, round } = i;
   if (!view) {
     const picked = round?.picked ?? [];
-    return { stage: "start", step: null, isAds: false, picked, ready: round?.ready ?? [], current: round?.current ?? null, ticks: i.ticks ?? [], posting: i.posting, missed: [], poll: false, stamp: [], clearSession: !!(i.gone && i.fromCreative) };
+    return { stage: "start", step: null, isAds: false, picked, ready: round?.ready ?? [], current: round?.current ?? null, ticks: i.ticks ?? [], posting: i.posting, missed: [], toPost: 0, poll: false, stamp: [], clearSession: !!(i.gone && i.fromCreative) };
   }
   const raw = easyStage(view);
   const isAds = hasAds(view) || (view.brief.style === "ad" && i.adsOn && view.previews.length === 0);
@@ -244,7 +240,7 @@ export function easyNext(i: EasyNextInput): EasyNext {
   if (setting && raw !== "start" && raw !== "making") stage = "finalizing";
   else if (editing) stage = "edit";
   // Back from the Edit screen: the ads that are left, though finals are waiting to be posted.
-  else if (round?.step === "pick" && ads.length > 0 && (raw === "post" || raw === "sent")) stage = "pick";
+  else if (i.backed && round?.step === "pick" && ads.length > 0 && (raw === "post" || raw === "sent")) stage = "pick";
 
   const list = stage === "post" && isAds && !i.posting ? postable(view, using).map((f) => f.id) : null;
   const posting = setting ? null : (i.posting ?? (list && list.length > 0 ? list : null));
@@ -259,6 +255,7 @@ export function easyNext(i: EasyNextInput): EasyNext {
     ticks,
     posting,
     missed: isAds ? missedAds(view, using, refused).filter((m) => !waiting.includes(m.id)) : [],
+    toPost: isAds && stage === "pick" && raw === "post" ? postable(view, using).length : 0,
     poll: waiting.length > 0,
     stamp: waiting.filter((id) => i.gapSince?.[id] === undefined),
     clearSession: raw === "sent" && !i.busy && !posting && !setting && stage !== "edit" && stage !== "pick",
@@ -313,6 +310,8 @@ export interface EasySession {
   /** The idea of a plan that was pressed, waiting to be linked once the api is seen to have accepted the press. */
   idea?: { ideaId: string; ideaKind?: string };
   post?: PostAttempt;
+  /** Designed ads: the hearts this flow gave, so unticking takes back only those. */
+  hearted?: string[];
   /** Designed ads: what is ticked on Pick, and the round gone on with. */
   ticks?: string[];
   round?: Round;

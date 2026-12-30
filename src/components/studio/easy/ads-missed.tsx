@@ -10,6 +10,19 @@ import { ADS_COPY as A, EASY_COPY as C } from "@/lib/studio-easy-copy";
 import { STUDIO_PATHS, type StudioRefusal } from "@/lib/studio-flow";
 import { shownPeaks } from "@/lib/studio-peaks";
 
+/** Ready ads not yet posted, said on Pick with the way to them. */
+export function WaitingPosts(p: { count: number; onGo: () => void }) {
+  if (p.count === 0) return null;
+  return (
+    <div role="status" className="space-y-2 rounded-lg border p-3 text-sm" data-slot="studio-ads-to-post">
+      <p>{A.toPost(p.count)}</p>
+      <Button type="button" variant="outline" className="h-11" onClick={p.onGo}>
+        {A.goToPost}
+      </Button>
+    </div>
+  );
+}
+
 /**
  * The ads that were used and have no full-quality picture: each is named with why, so none of them just disappears, and they can be made again from here (before the
  * post is finished with). Without `use` it only says them.
