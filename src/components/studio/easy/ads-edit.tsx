@@ -104,7 +104,7 @@ export function AdsEdit(p: AdsEditProps) {
     if (failures === 0) void layers.refetch();
   };
   /** Parts put somewhere the api's picture does not show yet: then the page draws the layers itself. */
-  const composing = !!data && !broken && (!!drag || Object.values(state.moves).some((m) => m.version === undefined || m.version > shown));
+  const composing = !!data?.plateUrl && !broken && (!!drag || Object.values(state.moves).some((m) => m.version === undefined || m.version > shown));
   useEffect(() => {
     if (data) editor.settle(Math.min(shown, data.layoutVersion));
   }, [editor, data, shown, state.moves]);
@@ -122,11 +122,13 @@ export function AdsEdit(p: AdsEditProps) {
   };
 
   const items: Item[] = [];
-  if (data?.product && ad.opened.product) items.push({ part: "product", src: data.product.url, name: A.thingHead(thing), alt: thing || "product", ...place("product", data.product) });
+  if (data?.product?.url && ad.opened.product) items.push({ part: "product", src: data.product.url, name: A.thingHead(thing), alt: thing || "product", ...place("product", data.product) });
   if (data && ad.opened.words) {
     for (const w of data.words) {
       const words = w.part === "headline" ? ad.headline : w.part === "offer" ? ad.small : ad.cta;
-      items.push({ part: w.part, src: w.dataUrl ?? w.url, name: w.part === "headline" ? A.headline : w.part === "offer" ? A.smallLine : (words ?? ""), alt: words ?? "", ...place(w.part, w) });
+      const src = w.dataUrl ?? w.url;
+      if (!src) continue;
+      items.push({ part: w.part, src, name: w.part === "headline" ? A.headline : w.part === "offer" ? A.smallLine : (words ?? ""), alt: words ?? "", ...place(w.part, w) });
     }
   }
 
@@ -273,7 +275,7 @@ export function AdsEdit(p: AdsEditProps) {
             )}
             {data && (
               // eslint-disable-next-line @next/next/no-img-element -- as above; loaded before the first drag, seen only while one is on
-              <img key={layers.dataUpdatedAt} src={data.plateUrl} alt="" className={`pointer-events-none absolute inset-0 size-full object-cover ${composing ? "" : "opacity-0"}`} onError={plateFailed} />
+              <img key={layers.dataUpdatedAt} src={data.plateUrl ?? undefined} alt="" className={`pointer-events-none absolute inset-0 size-full object-cover ${composing ? "" : "opacity-0"}`} onError={plateFailed} />
             )}
             {items.map((it) => (
               <div

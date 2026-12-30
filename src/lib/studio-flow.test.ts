@@ -448,3 +448,9 @@ describe("a Content Plan idea starts a plan", () => {
     expect(long.endsWith("…")).toBe(true);
   });
 });
+
+describe("a language we cannot set words in yet", () => {
+  it("says so plainly, and that nothing was charged", () => {
+    expect(studioRefusal(new ApiError("SCRIPT_NOT_SUPPORTED", "x", 422))).toEqual({ code: "SCRIPT_NOT_SUPPORTED", tone: "error", text: "We can't set words in this language yet, so this can't be done. You weren't charged." });
+  });
+});

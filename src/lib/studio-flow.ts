@@ -100,6 +100,8 @@ export function studioRefusal(error: unknown, what = "That", words = false): Stu
       return { code: error.code, tone: "error", text: C.alreadyRunning, action: "see_progress" };
     case "QUOTE_NOT_HONOURED":
       return { code: error.code, tone: "error", text: C.priceChangedNoFigure, action: "requote" };
+    case "SCRIPT_NOT_SUPPORTED":
+      return { code: error.code, tone: "error", text: C.scriptNotSupported };
     case "FORBIDDEN":
       return { code: error.code, tone: "error", text: C.askAnEditor };
     case "STUDIO_CAP_REACHED": {

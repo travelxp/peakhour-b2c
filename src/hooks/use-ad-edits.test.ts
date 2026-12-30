@@ -168,3 +168,17 @@ describe("another headline", () => {
     expect(sent.map((s) => (s.op as { op: string }).op)).toEqual(["words.set", "headline.option"]);
   });
 });
+
+describe("another headline with an offer in it", () => {
+  it("asks, and on yes sends the same choice as confirmed", async () => {
+    refusals = [new ApiError("OFFER_NOT_IN_PLAN", "confirm it", 422)];
+    const e = editor();
+    e.act({ op: "headline.option", index: 1 });
+    expect(await e.flush()).toBe(false);
+    expect(e.snapshot().notice).toMatchObject({ kind: "offer", part: "headline" });
+    e.confirmOffer();
+    expect(await e.flush()).toBe(true);
+    expect(sent.map((s) => s.op)).toEqual([{ op: "headline.option", index: 1 }, { op: "headline.option", index: 1, offerConfirmed: true }]);
+    expect(e.snapshot().typed).toEqual({});
+  });
+});

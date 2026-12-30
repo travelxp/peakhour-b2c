@@ -17,7 +17,8 @@ export const TYPE_WAIT_MS = 700;
 export const NUDGE_WAIT_MS = 400;
 
 export type EditNotice =
-  | { kind: "offer"; part: WordPart; text: string }
+  /** `option`: another headline was chosen (no typed words). */
+  | { kind: "offer"; part: WordPart; text: string; option?: number }
   | { kind: "tooLong"; part: WordPart }
   | { kind: "conflict" }
   | { kind: "failed"; message?: string };
@@ -209,6 +210,7 @@ export class AdEditor {
   confirmOffer() {
     const n = this.state.notice;
     if (n?.kind !== "offer") return;
+    if (n.option !== undefined) return this.act({ op: "headline.option", index: n.option, offerConfirmed: true });
     this.set({ notice: null, typed: { ...this.state.typed, [n.part]: n.text } });
     this.words(n.part, n.text, true);
   }
@@ -261,13 +263,17 @@ export class AdEditor {
     this.pushTimers();
     // Taking it back: the boxes show the api's words again.
     if (op.op === "undo" || op.op === "reset") this.set({ typed: {}, notice: null });
+    // The question about the chosen headline is answered.
+    if (op.op === "headline.option" && this.state.notice?.kind === "offer" && this.state.notice.option === op.index) this.set({ notice: null });
     this.enqueue(
       op,
       () => {
         if (op.op === "undo" || op.op === "reset") this.set({ moves: {}, typed: {} });
       },
       (e) => {
-        if (!(e instanceof ApiError && e.code === "NOTHING_TO_UNDO")) this.failed(e);
+        if (op.op === "headline.option" && e instanceof ApiError && e.code === "OFFER_NOT_IN_PLAN") this.set({ notice: { kind: "offer", part: "headline", text: "", option: op.index } });
+        else if (op.op === "headline.option" && e instanceof ApiError && e.code === TOO_LONG) this.set({ notice: { kind: "tooLong", part: "headline" } });
+        else if (!(e instanceof ApiError && e.code === "NOTHING_TO_UNDO")) this.failed(e);
       },
     );
   }

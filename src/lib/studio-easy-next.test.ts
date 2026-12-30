@@ -90,3 +90,17 @@ describe("the gap between the words being set and the final", () => {
     expect(got.missed[0]!.why).toBe("refused");
   });
 });
+
+describe("a final refused after the words were set", () => {
+  const refused = view({ ...gap, lastPress: { kind: "open_words", state: "done", failed: 0, finalRefused: { code: "CREDITS_EXHAUSTED", message: "no" } } });
+  it("is named at once with its reason, not waited for", () => {
+    const n = at({ view: refused, using: ["v1"] });
+    expect(n.stage).toBe("pick");
+    expect(n.poll).toBe(false);
+    expect(n.missed).toEqual([{ id: "v1", why: "finalRefused", code: "CREDITS_EXHAUSTED", message: "no", wordsSet: true }]);
+  });
+  it("is still waited for while a later open goes on to its final", () => {
+    const running = view({ ...refused, jobs: [{ kind: "open_words", then: "final" }] });
+    expect(at({ view: running, using: ["v1"] }).stage).toBe("finalizing");
+  });
+});

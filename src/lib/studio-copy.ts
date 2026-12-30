@@ -202,6 +202,7 @@ export const STUDIO_COPY = {
     priceChanged: (peaks: string) => `The price changed. It's now ${peaks} Peaks.`,
     priceChangedNoFigure: "The price changed. Check the new price, then press again.",
     askAnEditor: "Ask an editor to do this.",
+    scriptNotSupported: "We can't set words in this language yet, so this can't be done. You weren't charged.",
     askAnEditorToMake: "Ask an editor to make this.",
     askAnEditorToShortlist: "Ask an editor to shortlist.",
     capReached: (cap: string) => `You've reached your Studio limit for this month (${cap} Peaks).`,

@@ -238,6 +238,15 @@ export const ADS_COPY = {
 
   missedFinal: (ad: string) => `“${ad}” didn’t come through. You weren’t charged for it.`,
   missedRefused: (ad: string, why: string) => `“${ad}” wasn’t started. ${why}`,
+  missedFinalRefused: (ad: string, why: string) => `“${ad}” wasn’t made in full quality. Its words were set and charged. ${why}`,
+  /** Why, by the api's code. Its own sentences for these say nothing was charged, which the words make untrue: any other code is said in the api's words. */
+  finalRefusedWhy: {
+    CREDITS_EXHAUSTED: "There weren’t enough Peaks for the full-quality picture.",
+    QUOTE_NOT_HONOURED: "The price changed before the full-quality picture could start.",
+    PLAN_INACTIVE: "Your plan isn’t active, so the full-quality picture couldn’t start.",
+    STUDIO_CAP_REACHED: "The full-quality picture would have gone over this month’s Studio limit.",
+    SCRIPT_NOT_SUPPORTED: "We can’t set words in this language yet.",
+  } as Record<string, string>,
   missedLift: (ad: string) => `We couldn't set the words on “${ad}” in a real font, so it wasn't made. You weren't charged.`,
   missedNever: (ad: string) => `“${ad}” wasn’t made. You weren’t charged for it.`,
   missedWordsSet: (ad: string) => `“${ad}” didn’t come through. Its words were set and charged. Only the full-quality picture wasn’t made, and you weren’t charged for that.`,

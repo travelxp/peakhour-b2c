@@ -156,9 +156,9 @@ export interface PreviewAd {
 /** What the Edit screen drags: the picture without the parts, and the parts. Every place and size is a fraction (0..1) of the picture. */
 export interface AdLayers {
   layoutVersion: number;
-  plateUrl: string;
-  product: { url: string; x: number; y: number; w: number; h: number; scale: number; minScale: number; maxScale: number } | null;
-  words: Array<{ part: "headline" | "offer" | "cta"; url?: string; dataUrl?: string; x: number; y: number; w: number; h: number }>;
+  plateUrl: string | null;
+  product: { url: string | null; x: number; y: number; w: number; h: number; scale: number; minScale: number; maxScale: number } | null;
+  words: Array<{ part: "headline" | "offer" | "cta"; url?: string | null; dataUrl?: string; x: number; y: number; w: number; h: number }>;
   /** The logo, its own layer: drawn while something is dragged. */
   logo?: { url: string; x: number; y: number; w: number; h: number } | null;
 }
@@ -250,6 +250,8 @@ export interface LastPress {
   dropped: number | null;
   failed: number | null;
   charged: { peaks: number; units: number } | null;
+  /** A full-quality picture that was to follow this press (the words being set) and could not start. Absent from an api that predates it. */
+  finalRefused?: { code: string; message: string } | null;
 }
 
 export interface CreativeView {
@@ -331,7 +333,7 @@ export interface PressStarted {
 
 export type TweakOp =
   | { op: "headline.set"; text: string }
-  | { op: "headline.option"; index: number }
+  | { op: "headline.option"; index: number; offerConfirmed?: true }
   | { op: "offer.set"; text: string }
   | { op: "cta.set"; text: string }
   | { op: "text.shorter" }
