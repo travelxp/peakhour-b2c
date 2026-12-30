@@ -9,7 +9,8 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-const { MakeFinalBarView, MakeFinalSheetView, mayPress } = await import("./make-final");
+const { MakeFinalBarView } = await import("./make-final");
+const { MakeFinalSheetView, mayPress } = await import("./make-final-sheet");
 const { ShortlistView, groupByCreative } = await import("./shortlist-screen");
 const { QuoteBlock } = await import("./studio-quote");
 

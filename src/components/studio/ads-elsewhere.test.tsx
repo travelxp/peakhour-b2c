@@ -84,7 +84,8 @@ vi.mock("@/providers/auth-provider", () => ({
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), usePathname: () => "/dashboard/studio/c/c1", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 
-const { MakeFinalSheet, MakeFinalBar } = await import("./make-final");
+const { MakeFinalBar } = await import("./make-final");
+const { MakeFinalSheet } = await import("./make-final-sheet");
 const { FLOW_KEYS } = await import("@/hooks/use-studio-flow");
 const { CreativeWorkspace } = await import("./creative-workspace");
 const { studioRefusal } = await import("@/lib/studio-flow");
