@@ -378,6 +378,10 @@ afterEach(async () => {
 // The whole page is mounted and typing is saved after a real 700 ms: on a loaded machine a long journey passes 5 s, and one timed-out test fails the next.
 vi.setConfig({ testTimeout: 20_000 });
 
+// The day is written in the locale of the machine that runs this (12 Dec, or Dec 12).
+const FRI = /Fri, (12 Dec|Dec 12)/;
+const MON = /Mon, (15 Dec|Dec 15)/;
+
 describe("start and making", () => {
   it("saves a designed brief and shows the drawn button and line", async () => {
     await mount();
@@ -561,8 +565,8 @@ describe("several posts", () => {
     expect(text()).toContain("2 posts are ready. Are they right?");
     const areas = [...host.querySelectorAll("textarea")];
     expect(areas.map((a) => a.value)).toEqual([`${HEADLINES[0]}\nPacked by hand`, `${HEADLINES[1]}\nPacked by hand`]);
-    expect(text()).toContain("Fri, 12 Dec");
-    expect(text()).toContain("Mon, 15 Dec");
+    expect(text()).toMatch(FRI);
+    expect(text()).toMatch(MON);
     expect(text()).toContain("the same Christmas hamper twice in a day");
     await press(/Approve and schedule both · free/);
     await tick(30);
@@ -599,8 +603,8 @@ describe("several posts", () => {
     await mount();
     await tick(30);
     expect(text()).toContain("Ready to post. Is this right?");
-    expect(text()).toContain("Mon, 15 Dec");
-    expect(text()).not.toContain("Fri, 12 Dec");
+    expect(text()).toMatch(MON);
+    expect(text()).not.toMatch(FRI);
   });
 
   it("leaves one out", async () => {

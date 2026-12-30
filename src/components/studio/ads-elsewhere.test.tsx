@@ -404,7 +404,7 @@ const shortlistReads = () => calls.filter((c) => c.method === "GET" && c.path.st
 const confirm = async (price: RegExp) => {
   const found = () => [...document.body.querySelectorAll<HTMLButtonElement>('[data-slot="studio-make-final-sheet"] button')].find((b) => price.test(b.textContent ?? "") && !b.disabled);
   // The price is read before it can be pressed: waited for, however busy the machine is.
-  for (let i = 0; i < 40 && !found(); i++) await tick(5);
+  for (let i = 0; i < 400 && !found(); i++) await tick(5);
   await act(async () => found()!.click());
   await tick(60);
 };
