@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { CHARGES_CSV_PATH, chargeAmount, chargeCount, chargeStatusText, chargeWhen, shopperChargesCopy, shopperReplyPeaks } from "@/lib/charge-record";
+import { CHARGES_CSV_PATH, chargeAmount, chargeAmountSpoken, chargeCount, chargeStatusText, chargeWhen, shopperChargesCopy, shopperReplyPeaks } from "@/lib/charge-record";
 
 describe("chargeWhen", () => {
   it("prints a charge the same way whatever the host locale, in a zone that is named", () => {
@@ -54,11 +54,20 @@ describe("chargeCount", () => {
     expect(chargeCount(3, 1, 2)).toBe("3 charges, 1 refund and 2 bonus lines");
   });
 
-  it("writes credits given back with a minus sign and a charge as a plain figure", () => {
-    expect(chargeAmount(25)).toBe("25");
-    expect(chargeAmount(1500)).toBe("1,500");
-    expect(chargeAmount(-25)).toBe("-25");
-    expect(chargeAmount(-1500)).toBe("-1,500");
+  it("signs Peaks going out with a minus and Peaks coming in with a plus, and zero with neither", () => {
+    expect(chargeAmount(25)).toBe("-25");
+    expect(chargeAmount(1500)).toBe("-1,500");
+    expect(chargeAmount(-25)).toBe("+25");
+    expect(chargeAmount(-1500)).toBe("+1,500");
+    expect(chargeAmount(0)).toBe("0");
+    expect(chargeAmount(-0)).toBe("0");
+  });
+
+  it("says the direction in words for a screen reader", () => {
+    expect(chargeAmountSpoken(25)).toBe("25 Peaks out");
+    expect(chargeAmountSpoken(-1500)).toBe("1,500 Peaks in");
+    expect(chargeAmountSpoken(0)).toBe("0 Peaks");
+    expect(chargeAmountSpoken(Number.NaN)).toBe("");
   });
 
   it("a refund line says which charge it is for, when it was made, and why", () => {
