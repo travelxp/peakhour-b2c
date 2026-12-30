@@ -4,6 +4,7 @@ import { fmtNum } from "@/lib/number-format";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -38,8 +39,10 @@ import {
   type AddBusinessPreview,
   type CatalogPlan,
 } from "@/lib/add-business";
-import { endingSentence } from "@/lib/discount-ending";
 import { useAddedBusinessArrival } from "@/hooks/use-added-business-arrival";
+
+// Its own chunk: the claim pages sell through this dialog, and the date wording must not weigh on their first load.
+const EndingLine = dynamic(() => import("./ending-line"), { ssr: false });
 
 /**
  * AddBusinessDialog — buy a plan for ANOTHER business (billing plan P3.2, on
@@ -190,7 +193,7 @@ export function AddBusinessDialog({
     setInvoiceNote(null);
     const forName = cleanName;
     buyMut.mutate(
-      { name: forName, tier: chosen.tier, term: chosen.term, ...(preview?.kind === "new" && preview.price ? { shownAmount: preview.price.amount } : {}) },
+      { name: forName, tier: chosen.tier, term: chosen.term, shownAmount: price?.amount },
       {
         onSuccess: (res) => {
           const out = addBusinessOutcome(res, forName);
@@ -257,7 +260,6 @@ export function AddBusinessDialog({
   const price = preview?.kind === "new" ? preview.price : undefined;
   const parts = price ? priceParts(price, money) : null;
   const offer = offerLine(price);
-  const ends = price ? endingSentence(price, price.currency, price.interval) : null;
 
   return (
     <>
@@ -375,7 +377,7 @@ export function AddBusinessDialog({
                           {parts.was ? <s className="text-xs text-muted-foreground">{parts.was}</s> : null}
                         </div>
                         {offer ? <p className="mt-1 text-xs text-success-on-tint">{offer}</p> : null}
-                        {ends ? <p className="mt-1 text-xs">{ends}</p> : null}
+                        {price?.discountFullPriceAt ? <EndingLine quote={price} currency={price.currency} interval={price.interval} /> : null}
                         {price?.taxLabel ? <p className="mt-1 text-xs text-muted-foreground">{price.taxLabel}</p> : null}
                       </>
                     ) : previewWaiting ? (
