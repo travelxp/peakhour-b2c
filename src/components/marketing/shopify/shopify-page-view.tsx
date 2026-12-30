@@ -17,6 +17,7 @@ import { CHANNELS, suiteModuleSlugs } from "@/lib/pricing-catalog";
 import {
   findBundleTier,
   formatMonthly,
+  endingLine,
   formatOfferMonthly,
   formatPeaks,
   hasMonthlyOffer,
@@ -110,11 +111,12 @@ export function ShopifyPageView({
     signup,
   });
   const peaks = typeof suite?.peaksIncluded === "number" ? formatPeaks(suite.peaksIncluded) : null;
+  const suiteEnds = suite ? endingLine(suite.pricing, "monthly") : null;
   // The cost answer is the catalog's: price (campaign price when one is live), yearly price and Peaks allowance.
   const cost = suite
     ? `${suite.name} is ${hasMonthlyOffer(suite.pricing) ? formatOfferMonthly(suite.pricing) : formatMonthly(suite.pricing)} a month${
         yearlyPrice(suite.pricing) ? `, or ${yearlyPrice(suite.pricing)?.price} a year` : ""
-      }${peaks ? `, with ${peaks} Peaks a month` : ""}.`
+      }${peaks ? `, with ${peaks} Peaks a month` : ""}.${suiteEnds ? ` The monthly price holds ${suiteEnds.replace(/^For/, "for").replace(/\.$/, "")}.` : ""}`
     : null;
   const faqs = shopifyFaq({ trialDays, peaksIncluded: peaks, cost, comingSoon });
   const jsonLd = shopifyJsonLd({

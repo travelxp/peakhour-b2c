@@ -53,7 +53,7 @@ describe("each Pay surface: the latch while the POST is in flight, state while a
   it("the plan picker: refuses while a payload is open or the latch is taken; released when the mutation settles; disabled while a payload is open", () => {
     const s = code("components/upgrade/upgrade-plan-dialog.tsx");
     expect(between(s, "const startCheckout", "checkoutMut.mutate(")).toContain("if (checkout || !press.take()) return;");
-    expect(s).toContain("startCheckout(selected, selectedPrice.term)");
+    expect(s).toContain("startCheckout(selected, selectedPrice.term, selectedPrice.amount)");
     expect(s).not.toMatch(/onClick=\{[^}]*checkoutMut\.mutate\(/);
     expect(s).toContain("onSettled: () => press.release(),");
     expect(s).toMatch(/disabled=\{[^}]*\|\| !!checkout \|\|/);
