@@ -98,7 +98,11 @@ export function BatchTile({ preview: p, selected, focusable, canMake, onSelect, 
       <div className="relative aspect-4/5 w-full bg-muted">
         {p.thumbUrl ? <MediaImage src={p.thumbUrl} alt={[p.productTitle, p.headline].filter(Boolean).join(": ")} width={256} height={320} className="size-full object-cover" /> : null}
         <Checkbox checked={selected} disabled={!actionable} onCheckedChange={onSelect} aria-label={B.selectTile(name)} className="absolute start-2 top-2 size-6 bg-background" />
-        {p.liked && <Badge className="absolute end-2 top-2">{B.approvedBadge}</Badge>}
+        {p.finalEnded && p.state !== "final_blocked" && p.state !== "final_failed" ? (
+          <Badge className="absolute end-2 top-2">{STUDIO_COPY.shortlist.chip.made}</Badge>
+        ) : (
+          p.liked && <Badge className="absolute end-2 top-2">{B.approvedBadge}</Badge>
+        )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-2 p-2">
         <div className="min-w-0">

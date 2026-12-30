@@ -182,6 +182,8 @@ function Detail({ item, groupSize, memory, onMake }: { item: ShortlistItem; grou
   const { canMake } = useStudioAbilities();
   const remove = useRemoveFromShortlist();
   const eligible = isEligibleForFinal(item);
+  // A look that has its final offers no other: the row says so.
+  const made = shortlistChip(item) === "made";
   const quote = useFinalPrice([item], flow.final === "on" && canMake && eligible);
   const q = quote.quote;
   const title = item.headline || S.untitled;
@@ -205,7 +207,7 @@ function Detail({ item, groupSize, memory, onMake }: { item: ShortlistItem; grou
         <div className="flex flex-wrap items-center gap-2">
           {item.kind === "words" ? (
             <p className="text-sm text-muted-foreground">Words have no final to make. Open it to use them in a post.</p>
-          ) : (
+          ) : made ? null : (
             <PriceButton peaksIcon
               type="button"
               disabled={!eligible || flow.final !== "on" || !canMake || !q}
@@ -233,7 +235,7 @@ function Detail({ item, groupSize, memory, onMake }: { item: ShortlistItem; grou
         </div>
         {(item.kind !== "words" || groupSize > 1) && (
         <p className="text-sm text-muted-foreground">
-          {item.kind !== "words" && `Each final is made from the exact preview you picked. ${finalLands(item)}`}
+          {item.kind !== "words" && !made && `Each final is made from the exact preview you picked. ${finalLands(item)}`}
           {groupSize > 1 ? `${item.kind !== "words" ? " " : ""}The other ${groupSize - 1} kept ${groupSize - 1 === 1 ? "preview stays" : "previews stay"} here until you remove ${groupSize - 1 === 1 ? "it" : "them"}.` : ""}
         </p>
         )}

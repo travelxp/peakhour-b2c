@@ -35,7 +35,7 @@ import {
   chosenForFinal,
   MAX_FINALS_PER_PRESS,
   STUDIO_PATHS,
-  endedIn,
+  endedIds,
   gotNoAnswer,
   NO_ANSWER,
   runningIn,
@@ -321,7 +321,8 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
           if (r.tone === "not_released") onNotReleased();
           // ★Already being made is not a failure: it is said as it is, with nothing to try again.
           const already = r.code === "ACT_ALREADY_RUNNING";
-          const ended = chosen.find((i) => i.previewId === endedIn(e, ids));
+          const stop = endedIds(e, ids);
+          const ended = chosen.length > 1 ? chosen.find((i) => i.previewId === stop[0]) : undefined;
           const text = already ? runningLine(runningIn(e, ids)) : ended ? `${ended.headline || S.untitled}: ${r.text} ${S.restNotStarted}` : r.text;
           if (gone()) {
             if (already) toast(text);
@@ -329,6 +330,8 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
           } else if (r.tone === "not_released") setOff(true);
           else if (already) setStopped({ line: text });
           else setRefusal(ended ? { ...r, text } : r);
+          // ★Those alone are unticked (the lists are read again with every answer), so the next press can go.
+          if (!gone() && stop.length > 0) setPicked(new Set(ids.filter((id) => !stop.includes(id))));
         },
       );
   };

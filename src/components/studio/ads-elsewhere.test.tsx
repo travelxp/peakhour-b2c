@@ -913,3 +913,49 @@ describe("what a press that failed leaves held, and what Try again buys", () => 
     flush.mockRestore();
   });
 });
+
+describe("a look that already has its final", () => {
+  const trio = () => [item({ headline: "First" }), item({ previewId: "v2", headline: "Second" }), item({ previewId: "v3", headline: "Third" })];
+
+  it("is not counted, priced or offered on the Shortlist, and its row says why", async () => {
+    waiting = [item({ headline: "Done one", finalEnded: true }), item({ previewId: "v2", headline: "Second" })];
+    await mount(
+      <>
+        <ShortlistHeaderActions />
+        <ShortlistPage />
+      </>,
+    );
+    expect(text()).toContain("Already made");
+    expect(text()).not.toContain("800 Peaks");
+    expect(calls.filter((c) => c.path.startsWith("/v1/peaks/quote")).every((c) => c.path.includes("units=1"))).toBe(true);
+    expect(button(/^Make final/)?.textContent ?? "").not.toContain("2");
+  });
+
+  it("is not in a batch's finals, and its tile says why", async () => {
+    const made = { ...batch.previews[0]!, finalEnded: true };
+    batch.previews.push({ ...made, id: "v2", finalEnded: false } as (typeof batch.previews)[number]);
+    batch.previews[0] = made;
+    try {
+      await mount(<BatchScreen id="b1" />);
+      await act(async () => button(/^Approved 2/)!.click());
+      await tick();
+      expect(text()).toContain("Already made");
+      expect(button(/Make 1 final/)).toBeTruthy();
+      expect(button(/Make 2 finals/)).toBeUndefined();
+    } finally {
+      batch.previews.length = 1;
+      delete (batch.previews[0] as Obj).finalEnded;
+    }
+  });
+
+  it("is unticked after the api refuses for it, so the next press goes without it", async () => {
+    view = looks(["v1", false], ["v2", false], ["v3", false]);
+    refuse = new ApiError("FINAL_EXISTS", "This picture already has its final.", 409, undefined, { previewId: "v2", previewIds: ["v2", "v3"] });
+    await mount(sheet({ items: trio() }));
+    await confirm(/1,200 Peaks/);
+    expect(sheetNow()!.textContent).toContain("Second: This picture already has its final. The rest were not started.");
+    expect([...sheetNow()!.querySelectorAll('[role="checkbox"]')].map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    await confirm(/400 Peaks/);
+    expect(sentIds()[1]).toEqual(["v1"]);
+  });
+});

@@ -80,11 +80,12 @@ export const runningIn = (error: unknown, pressed: string[]): string | undefined
   return typeof id === "string" && pressed.includes(id) ? id : pressed.length === 1 ? pressed[0] : undefined;
 };
 
-/** Of several pressed, the one whose final has ended: it alone refused the press, so it is named and the rest are said not to have started. */
-export const endedIn = (error: unknown, pressed: string[]): string | undefined => {
-  if (pressed.length < 2 || !(error instanceof ApiError) || !/^FINAL_(EXISTS|BLOCKED|FAILED)$/.test(error.code)) return undefined;
-  const id = (error.details as { previewId?: unknown } | undefined)?.previewId;
-  return typeof id === "string" && pressed.includes(id) ? id : undefined;
+/** The ads pressed that the api refused because their final has ended. The first is the one its code and sentence are about. */
+export const endedIds = (error: unknown, pressed: string[]): string[] => {
+  if (!(error instanceof ApiError) || !/^FINAL_(EXISTS|BLOCKED|FAILED)$/.test(error.code)) return [];
+  const d = (error.details ?? {}) as { previewId?: unknown; previewIds?: unknown };
+  const ids = [d.previewId, ...(Array.isArray(d.previewIds) ? d.previewIds : [])];
+  return [...new Set(ids.filter((id): id is string => typeof id === "string" && pressed.includes(id)))];
 };
 
 /**
@@ -345,7 +346,7 @@ export const isLandedTile = (p: PreviewView): boolean => LANDED_PREVIEW_STATES.i
 // ── Finals ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** A shortlist row the Make final bar can make final: hearted, and not already on its way or made. */
-export const isEligibleForFinal = (i: ShortlistItem): boolean => i.state === "shortlisted" && !i.lapsed && i.kind !== "words";
+export const isEligibleForFinal = (i: ShortlistItem): boolean => i.state === "shortlisted" && !i.lapsed && i.kind !== "words" && !i.finalEnded;
 
 /**
  * The previews the choose sheet will make final: all of them by default (up to one press), or the ones the merchant left ticked. Only what is
@@ -357,7 +358,7 @@ export function chosenForFinal<T extends { previewId: string }>(items: T[], pick
   return picked ? items.filter((i) => picked.has(i.previewId)) : items.slice(0, max);
 }
 
-export type ShortlistChip = "waiting" | "making" | "ready" | "blocked" | "failed" | "changed" | "posted" | "scheduled";
+export type ShortlistChip = "waiting" | "making" | "ready" | "blocked" | "failed" | "changed" | "made" | "posted" | "scheduled";
 
 /** What a words option's send makes it: "posted" once any channel took it, else "scheduled", else null (unused; an ad row alone is not a post). One rule for the chip, the badge and the ask. */
 export function sentState(sent: WordsSent | null | undefined): "posted" | "scheduled" | null {
@@ -381,7 +382,7 @@ export function shortlistChip(i: ShortlistItem): ShortlistChip {
     case "final_failed":
       return "failed";
     default:
-      return "waiting";
+      return i.finalEnded ? "made" : "waiting";
   }
 }
 

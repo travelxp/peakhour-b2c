@@ -549,6 +549,7 @@ export const STUDIO_COPY = {
       blocked: "Didn't match. Not charged.",
       failed: "Didn't work. Not charged.",
       changed: "Changed. Tap the heart again.",
+      made: "Already made",
       posted: "Posted",
       scheduled: "Scheduled",
     },

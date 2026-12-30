@@ -46,7 +46,7 @@ import { studioApi, type PreviewView } from "@/lib/api/creative-studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
   canMakePictures,
-  endedIn,
+  endedIds,
   finalsSummary,
   gotNoAnswer,
   makingProgress,
@@ -392,14 +392,27 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
       } else {
         const r = studioRefusal(e, what);
         const running = bought.kind === "finals" && bought.previewIds.length > 1 ? runningIn(e, bought.previewIds) : undefined;
-        const ended = bought.kind === "finals" ? endedIn(e, bought.previewIds) : undefined;
+        const stop = bought.kind === "finals" ? endedIds(e, bought.previewIds) : [];
+        const ended = bought.kind === "finals" && bought.previewIds.length > 1 ? stop[0] : undefined;
         const text = running ? STUDIO_COPY.shortlist.alreadyOne(label(running)) : ended ? `${label(ended)}: ${r.text} ${STUDIO_COPY.shortlist.restNotStarted}` : r.text;
+        if (bought.kind === "finals" && stop.length > 0) untick(bought.previewIds, stop);
         setRefusal({ ...r, text });
       }
     } finally {
       pressing.current = false;
       setBusy(false);
     }
+  };
+
+  /** The ads the api will not make are taken out of what was chosen, so the next press is for the rest. */
+  const untick = (pressedIds: string[], stop: string[]) => {
+    const keep = (ids: string[]) => ids.filter((id) => !stop.includes(id));
+    const round = sessionRef.current?.round;
+    if (round?.step !== "edit") return patchSession({ ticks: keep(pressedIds) });
+    const picked = keep(round.picked);
+    const ready = keep(round.ready);
+    const current = picked.find((id) => id === round.current) ?? picked.find((id) => !ready.includes(id)) ?? picked[0] ?? null;
+    patchSession({ round: picked.length > 0 ? { step: "edit", picked, ready, current } : { ...round, step: "pick" }, ticks: picked });
   };
 
   const make = (n: number) => {

@@ -1539,3 +1539,18 @@ describe("this page's own press, once it has an answer or none", () => {
     expect(finalsMade()).toHaveLength(0);
   });
 });
+
+describe("a press refused for a look that already has its final", () => {
+  it("unticks that one, so the next press goes without it", async () => {
+    await atEditTwo();
+    await press(/^This one is ready\. Next ad$/);
+    finalsError = new ApiError("FINAL_EXISTS", "This picture already has its final.", 409, undefined, { previewId: "v2", previewIds: ["v2"] });
+    await press(/^Make both in full quality/);
+    await tick(40);
+    expect(text()).toContain("Ad 2: This picture already has its final. The rest were not started.");
+    expect((session().round as Obj).picked).toEqual(["v1"]);
+    await press(/in full quality/);
+    await tick(40);
+    expect((finalsMade()[1]!.body as { items: Obj[] }).items.map((i) => i.previewId)).toEqual(["v1"]);
+  });
+});

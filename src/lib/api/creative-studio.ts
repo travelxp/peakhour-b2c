@@ -404,6 +404,8 @@ export interface ShortlistItem {
   format?: PostFormat;
   /** The line under the name (the preview's own offer line), or null. */
   note?: string | null;
+  /** This look already has a final that has ended, so a press would refuse it. Absent from an api that predates it. */
+  finalEnded?: boolean;
 }
 
 export interface ShortlistPost {
@@ -545,6 +547,8 @@ export interface BatchPreview {
   lapsed: boolean;
   /** A designed ad: whether its words are set again (at their price) before it can be final. */
   ad?: { needsReset: boolean; finalRefused?: { code: string; message: string } | null } | null;
+  /** As on a Shortlist row. */
+  finalEnded?: boolean;
 }
 
 export interface BatchView {
