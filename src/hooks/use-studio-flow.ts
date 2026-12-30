@@ -97,12 +97,12 @@ export function useCreative(id: string | undefined) {
  * The price of a press, fetched when the surface opens (`enabled`) and kept fresh every five minutes while open: ONE total to show and the
  * receipts to send back. A switched-off use case is `notReleased`, never an error and never a price.
  */
-export function usePressQuote(id: string | undefined, kind: QuoteKind, count: number | undefined, enabled: boolean, version?: string): PressQuoteState & { refetch: () => Promise<unknown> } {
+export function usePressQuote(id: string | undefined, kind: QuoteKind, count: number | undefined, enabled: boolean, version?: string, previewId?: string): PressQuoteState & { refetch: () => Promise<unknown> } {
   const s = useScope();
   const on = enabled && s.ready && !!id;
   const q = useQuery<PressQuote>({
-    queryKey: [FLOW_KEYS.pressQuote, s.org, s.business, id ?? null, kind, count ?? null, version ?? null],
-    queryFn: () => studioApi.pressQuote(id!, kind, count),
+    queryKey: [FLOW_KEYS.pressQuote, s.org, s.business, id ?? null, kind, count ?? null, version ?? null, previewId ?? null],
+    queryFn: () => studioApi.pressQuote(id!, kind, count, previewId),
     enabled: on,
     retry: false,
     staleTime: 5 * 60 * 1000,
@@ -275,7 +275,7 @@ export function usePress() {
 }
 
 /** Put a changed look in place of the old one everywhere it is shown. */
-function showLook(qc: QueryClient, creativeId: string, previewId: string, r: TweakResult) {
+export function showLook(qc: QueryClient, creativeId: string, previewId: string, r: TweakResult) {
   qc.setQueriesData<CreativeView>({ queryKey: [FLOW_KEYS.creative] }, (old) =>
     old && old.id === creativeId
       ? {
@@ -398,15 +398,33 @@ export function useSkip(creativeId: string) {
 export function useMakeFinals() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { items: Array<{ creativeId: string; previewId: string }>; quoteToken: string | undefined }) =>
-      studioApi.makeFinals(v.items, v.quoteToken),
-    onSettled: () => {
+    mutationFn: (v: { items: Array<{ creativeId: string; previewId: string }>; quoteToken: string | undefined; wordsToken?: string }) =>
+      studioApi.makeFinals(v.items, v.quoteToken, v.wordsToken),
+    onSettled: (_data, _error, v) => {
+      // The receipt for setting words again is spent with the press (or refused): the next press asks again.
+      if (v.wordsToken) void qc.resetQueries({ predicate: (q) => q.queryKey[0] === FLOW_KEYS.pressQuote && q.queryKey[4] === "open_words" });
       void qc.invalidateQueries({ queryKey: jobsKeys.all });
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.shortlist] });
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.batch] });
       void qc.invalidateQueries({ queryKey: ["peaks-quote"] });
       void qc.invalidateQueries({ queryKey: [CREDITS_KEY] });
+    },
+  });
+}
+
+/** Opening the words or the product of one designed ad: one click, one Idempotency-Key, the receipt that was shown. */
+export function useOpenPart(creativeId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { previewId: string; part: "words" | "product"; receipts: PressReceipts }) => studioApi.openPart(creativeId, v.previewId, v.part, v.receipts),
+    onSettled: (_data, error) => {
+      void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
+      void qc.invalidateQueries({ queryKey: [CREDITS_KEY] });
+      if (!error) void qc.invalidateQueries({ queryKey: jobsKeys.all });
+      if (!error || (error instanceof ApiError && error.code === "QUOTE_NOT_HONOURED")) {
+        void qc.resetQueries({ predicate: (q) => q.queryKey[0] === FLOW_KEYS.pressQuote && q.queryKey[3] === creativeId });
+      }
     },
   });
 }

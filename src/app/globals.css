@@ -767,6 +767,7 @@
   border-radius: 0.75rem;
   background: #2b1c10;
 }
+.first-light[data-shape="portrait"] { aspect-ratio: 4 / 5; }
 .first-light-sky-top { stop-color: #2b1c10; }
 .first-light-sky-mid { stop-color: #6b3d14; }
 .first-light-sky-low { stop-color: #d97a06; }

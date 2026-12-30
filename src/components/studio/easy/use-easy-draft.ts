@@ -14,10 +14,29 @@ const gone = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.cod
  * The plan on screen, saved as ONE draft brief (free), because the price of a press is asked of a saved plan: changing the plan changes that draft, so looking through
  * suggestions leaves one draft and not one per suggestion. One save at a time; the newest plan is sent next. `synced` is true when the api holds this plan.
  */
-export function useEasyDraft({ plan, creativeId, enabled, onCreated }: { plan: EasyPlan | undefined; creativeId: string | undefined; enabled: boolean; onCreated: (id: string) => void }) {
+export function useEasyDraft({
+  plan,
+  creativeId,
+  enabled,
+  onCreated,
+  ads = false,
+  draftStyle,
+}: {
+  plan: EasyPlan | undefined;
+  creativeId: string | undefined;
+  enabled: boolean;
+  onCreated: (id: string) => void;
+  /** Designed ads are on: a new draft says so. */
+  ads?: boolean;
+  /** The style the api holds for `creativeId`. */
+  draftStyle?: string;
+}) {
   const create = useCreateBrief();
   const patch = usePatchBrief(creativeId);
-  const snapshot = plan ? JSON.stringify(briefFromPlan(plan)) : "";
+  const snapshot = plan ? JSON.stringify(briefFromPlan(plan, false, ads)) : "";
+  const wantsAd = !!plan && briefFromPlan(plan, false, ads).style === "ad";
+  /** Drafts made here as designed ads, before the api has been read back. */
+  const made = useRef(new Set<string>());
   const [saved, setSaved] = useState<{ id: string; snapshot: string } | null>(null);
   const [failed, setFailed] = useState<{ snapshot: string; notReleased: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -37,6 +56,8 @@ export function useEasyDraft({ plan, creativeId, enabled, onCreated }: { plan: E
       setSaved(null);
       try {
         let id = creativeId;
+        // ★`style` is sent only when a brief is made: a draft saved without it is left as it is, and a designed one is made.
+        if (id && wantsAd && draftStyle !== "ad" && !made.current.has(id)) id = undefined;
         if (id) {
           try {
             await patch.mutateAsync(patchFromPlan(plan));
@@ -46,7 +67,8 @@ export function useEasyDraft({ plan, creativeId, enabled, onCreated }: { plan: E
           }
         }
         if (!id) {
-          id = (await create.mutateAsync(briefFromPlan(plan))).creativeId;
+          id = (await create.mutateAsync(briefFromPlan(plan, false, ads))).creativeId;
+          if (wantsAd) made.current.add(id);
           created.current(id);
         }
         setSaved({ id, snapshot });

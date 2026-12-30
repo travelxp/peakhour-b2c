@@ -17,7 +17,7 @@ const cut = (s: string | undefined, max: number): string => Array.from((s ?? "")
  * The plan as a brief. The idea it came from is NOT part of the draft (`withIdea` false): Content Plan would say "Plan started" about an idea the merchant only looked at.
  * It is added by the press. A plan with no product must still say something, so the title stands in for a missing description.
  */
-export function briefFromPlan(plan: EasyPlan, withIdea = false): BriefBody {
+export function briefFromPlan(plan: EasyPlan, withIdea = false, ads = false): BriefBody {
   // ★The api pairs photos with products by position, so products with a chosen photo go first: then no chosen photo is ever dropped while another product has none.
   const products = plan.products.slice(0, MAX_BRIEF_PRODUCTS).sort((a, b) => Number(!a.mediaId) - Number(!b.mediaId));
   const scene = cut(plan.scene, SCENE_MAX) || (products.length === 0 ? cut(plan.line || plan.title, SCENE_MAX) : "");
@@ -31,11 +31,13 @@ export function briefFromPlan(plan: EasyPlan, withIdea = false): BriefBody {
     format: plan.format,
     photoMediaIds: products.flatMap((p) => (p.mediaId ? [p.mediaId] : [])),
     count: EASY_COUNT,
+    ...(ads && plan.format === "feed" ? { style: "ad" as const } : {}),
   };
 }
 
 /** The same brief as a change to the draft already saved: an emptied description is cleared, not kept. */
 export function patchFromPlan(plan: EasyPlan): BriefPatch {
+  // `style` is set when the draft is made and never by a change (`use-easy-draft`).
   const { kind: _kind, ...rest } = briefFromPlan(plan);
   void _kind;
   // ★The draft is shared with Advanced, which can give it a reference and a use. A plan from here has neither, and the api refuses a reference beside a product.
@@ -63,6 +65,8 @@ export function easyStage(view: CreativeView): EasyStage {
   const finals = [...latestByPreview(view.finals).values()];
   if (finals.some((f) => f.state === "queued" || f.state === "making" || f.state === "checking")) return "finalizing";
   const ready = readyFinal(view);
+  // Designed ads are posted one each: the creative is done with only when no ready one is left to post.
+  if (ready && hasAds(view)) return unsentFinals(view).length > 0 ? "post" : "sent";
   if (ready) return view.versions.some((v) => v.finalId === ready.id && (v.state === "scheduled" || v.state === "published")) ? "sent" : "post";
   if (pickable(view).length > 0) return "pick";
   // Options came through and none is left to take: each was "Not for me" (the api moves those to `earlier`, and drops the old ones from the view). The status says so; it
@@ -72,7 +76,16 @@ export function easyStage(view: CreativeView): EasyStage {
 
 /** The pictures a merchant can still take to a final: one whose final did not come through is offered again. */
 export function pickable(view: CreativeView): PreviewView[] {
-  return view.previews.filter((p) => isLandedTile(p) && p.state !== "finalizing" && p.state !== "final_ready");
+  // A designed ad whose words or product are being lifted is still the same ad: it stays where it is.
+  return view.previews.filter((p) => (isLandedTile(p) && p.state !== "finalizing" && p.state !== "final_ready") || isOpening(p));
+}
+
+export const hasAds = (view: CreativeView): boolean => view.previews.some((p) => !!p.ad);
+export const isOpening = (p: PreviewView): boolean => p.state === "rendering" && p.ad?.stage === "done";
+
+/** Ready finals nothing has been scheduled or posted from. */
+export function unsentFinals(view: CreativeView): FinalRow[] {
+  return [...latestByPreview(view.finals).values()].filter((f) => f.state === "ready" && !view.versions.some((v) => v.finalId === f.id && (v.state === "scheduled" || v.state === "published")));
 }
 
 export function readyFinal(view: CreativeView): FinalRow | undefined {
@@ -80,13 +93,25 @@ export function readyFinal(view: CreativeView): FinalRow | undefined {
 }
 
 /** What a press is for, so a lost answer can be checked against what is really there before anything is pressed again. */
-export type Bought = { kind: "previews" } | { kind: "more"; had: number } | { kind: "final"; previewId: string };
+export type Bought =
+  | { kind: "previews" }
+  | { kind: "more"; had: number }
+  | { kind: "final"; previewId: string }
+  /** Several ads in one press. */
+  | { kind: "finals"; previewIds: string[] }
+  | { kind: "open"; previewId: string; part: "words" | "product" };
 
 export function wasBought(view: CreativeView, b: Bought): boolean {
   if (b.kind === "previews") return view.status !== "brief" && view.status !== "previews_failed";
   if (b.kind === "more") return view.jobs.some((j) => j.kind === "more" || j.kind === "previews") || view.previews.length > b.had;
-  const f = latestByPreview(view.finals).get(b.previewId);
-  return (!!f && f.state !== "failed" && f.state !== "blocked") || view.previews.some((p) => p.id === b.previewId && (p.state === "finalizing" || p.state === "final_ready"));
+  if (b.kind === "open") return view.previews.some((p) => p.id === b.previewId && (isOpening(p) || !!p.ad?.opened[b.part]));
+  const finals = latestByPreview(view.finals);
+  const bought = (id: string) => {
+    const f = finals.get(id);
+    // A designed ad being set in a real font first has no final yet: it is being worked on.
+    return (!!f && f.state !== "failed" && f.state !== "blocked") || view.previews.some((p) => p.id === id && (p.state === "finalizing" || p.state === "final_ready" || isOpening(p)));
+  };
+  return (b.kind === "final" ? [b.previewId] : b.previewIds).some(bought);
 }
 
 /** ★NEVER BUY IT TWICE. Reads the creative; a read that fails throws, and then nothing is pressed. */
@@ -106,6 +131,10 @@ export interface EasySession {
   /** The idea of a plan that was pressed, waiting to be linked once the api is seen to have accepted the press. */
   idea?: { ideaId: string; ideaKind?: string };
   post?: PostAttempt;
+  /** Designed ads: the ones pressed for, so their words being set again reads as "being made", and only they are offered to post. */
+  using?: string[];
+  /** Designed ads: what is known of each ad's own schedule, by final. */
+  posts?: Record<string, PostAttempt>;
 }
 
 /** A schedule that may or may not have been made. `attempt` is part of its Idempotency-Key; `bodies` are what was sent under that key, each with the picture size it carried. */

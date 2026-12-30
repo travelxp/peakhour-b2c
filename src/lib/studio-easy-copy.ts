@@ -50,8 +50,9 @@ export const EASY_COPY = {
   askEditor: "Ask an editor to make this",
   askEditorNote: "Only an editor can make pictures. Ask an editor of this business to open Studio.",
   show: "Show the options",
-  makingTitle: (n: number, title: string) => `Making ${n} options for your ${title} post`,
-  makingMore: (n: number, title: string) => `Making ${n} more options for your ${title} post`,
+  // `product` is a product's own name, never a plan's title: a title ("A post for X") read as "your A post for X post".
+  makingTitle: (n: number, product: string) => `Making ${n} options for your ${product ? `${product} ` : ""}post`,
+  makingMore: (n: number, product: string) => `Making ${n} more options for your ${product ? `${product} ` : ""}post`,
   makingLine: (done: number, total: number) => `${done} of ${total} ready. This takes about 2 minutes. You can leave this page; come back to Make to pick one.`,
   madeLine: (ready: number, total: number) => (ready === total ? `All ${total} are ready.` : `${ready} of ${total} came through.`),
   makingNote: "Only options that come through are charged.",
@@ -130,3 +131,116 @@ export const EASY_COPY = {
   cantPost: (channel: string) => `Studio can't post to ${channel}. Choose where to post.`,
   whereToPost: "Choose where to post.",
 } as const;
+
+/**
+ * Designed ads (owner approved screens and prices 2026-12-30, prototype `#studio-ads`): the words as drawn. `thing` is the product as the page names it
+ * (`adThing`); where the drawing says "hamper" it goes there. The SMALL LINE is the api's role `offer`; only the screen calls it that.
+ */
+export const ADS_COPY = {
+  /** A designed ad is a 4:5 post. */
+  postKind: "portrait post",
+  make: (n: number, peaks: string) => `Make ${n} ads · up to ${peaks} Peaks`,
+  makeFree: (n: number) => `Make ${n} ads · free`,
+  different: "You get four different ads, each with its own idea, headline and look, in your brand colours.",
+  shortOf: (n: number, need: string, have: string) => `${n} ads need up to ${need} Peaks. You have ${have} Peaks.`,
+  show: "Show the ads",
+  makingTitle: (n: number, product: string) => `Making ${n} ads for your ${product || "post"}`,
+  makingMore: (n: number, product: string) => `Making ${n} more ads for your ${product || "post"}`,
+  makingLine: (done: number, total: number) => `${done} of ${total} ready. This takes about a minute.`,
+  madeLine: (ready: number, total: number) => (ready === total ? `All ${total} are ready.` : `${ready} of ${total} came through.`),
+  makingNote: "You can leave this page; come back to Make to pick one. Only ads that come through are charged.",
+  group: "Your ads",
+  stage: {
+    idea: "Finding an idea",
+    designing: (headline: string | null) => (headline ? `Designing: “${headline}”` : "Designing"),
+    checking: (thing: string) => (thing ? `Checking the words and the ${thing}` : "Checking the words"),
+    ready: "Ready",
+    failed: "Didn't come through",
+  },
+  pickTitle: "Your ads are ready. Pick one or more.",
+  pickGroup: (n: number) => (n === 4 ? "The four ads" : "The ads"),
+  ourPick: "Our pick",
+  ad: (n: number) => `Ad ${n}`,
+  see: (headline: string) => `See: ${headline}`,
+  wouldUse: "We’d use this one.",
+  takeLabel: (ticked: number, peaks: string | null) =>
+    `${ticked === 0 ? "Use this one" : ticked === 1 ? "Use the ticked one" : `Use the ${ticked} ticked`} · ${peaks === null ? "free" : `${peaks} Peaks`}`,
+  edit: "Edit this one",
+  more: (peaks: string) => `Make 2 more · up to ${peaks} Peaks`,
+  several: "Want more than one? Tick each ad you’d like to use. Each is made in full quality and gets its own day to post. The others are kept.",
+  resetNote: "Includes setting your words in a real font. You can edit them for free after that.",
+  wordsMatch: "✓ The words match your plan.",
+  productMatches: (thing: string) => `✓ The ${thing || "product"} matches your photo.`,
+  smallHard: "The small line is hard to read on a phone.",
+  compare: "Compare with your photo",
+  compareAlt: (thing: string) => (thing ? `Your store photo of the ${thing}` : "Your store photo"),
+  compareText: "AI redraws your product to fit each scene. Look closely at small details, such as patterns, stones and labels, before you post.",
+  askEditor: "Ask an editor to finish this",
+  noneTitle: "None of the ads came through",
+  finalizingMany: "Making the full-quality pictures",
+
+  editTitle: "Edit your ad",
+  words: "Words",
+  wordsFree: "Words · free to change",
+  changeWords: "Change the words",
+  payOnceWords: "Pay once for this ad. After that, new words, colours and positions are free.",
+  liftingWords: "Lifting the words off the picture…",
+  thingHead: (thing: string) => capital(thing || "product"),
+  thingFree: (thing: string) => `${capital(thing || "product")} · free to change`,
+  moveThing: (thing: string) => `Move or resize the ${thing || "product"}`,
+  payOnceThing: "Pay once for this ad. After that, moving and resizing are free.",
+  liftingThing: (thing: string) => `Lifting the ${thing || "product"} off the picture…`,
+  liftNote: "This takes about a minute. You’re not charged if it doesn’t work.",
+  price: (peaks: string) => `${peaks} Peaks`,
+  liftFailedWords: "We couldn't lift the words off this ad. You weren't charged.",
+  liftFailedThing: (thing: string) => `We couldn't lift the ${thing || "product"} off this ad. You weren't charged.`,
+  shortWords: (cost: string, have: string, use: string | null) => `Changing the words costs ${cost} Peaks. You have ${have} Peaks. ${asItIs(use)}`,
+  shortThing: (thing: string, cost: string, have: string, use: string | null) => `Moving or resizing the ${thing || "product"} costs ${cost} Peaks. You have ${have} Peaks. ${asItIs(use)}`,
+  headline: "Headline",
+  smallLine: "Small line",
+  others: "Other headlines",
+  colour: (of: string) => `${of} colour`,
+  asDesigned: "As designed",
+  closestFont: "New words are set in the closest font we have, so they can look a little different from the drawn lettering.",
+  size: "Size",
+  dragName: (name: string) => `${name}. Drag it, or use the arrow keys.`,
+  hintBoth: (thing: string) => `Drag the words or the ${thing || "product"}.`,
+  hintWords: "Drag the words to move them.",
+  hintThing: (thing: string) => `Drag the ${thing || "product"} to move it.`,
+  hintNone: "Choose what you want to change.",
+  fits: "✓ The words fit and can be read.",
+  empty: (part: "headline" | "small line") => `The ${part} is empty, so it won’t show.`,
+  tooLong: (part: "headline" | "small line") => `This ${part} is too long to read on a phone. Try fewer words.`,
+  offer: "You’ve added an offer that wasn’t in the plan. Is it real, and can customers get it?",
+  offerYes: "Yes, it’s a real offer",
+  takeOneLabel: (peaks: string | null) => `Use this one · ${peaks === null ? "free" : `${peaks} Peaks`}`,
+  undo: "Undo",
+  startOver: "Start over",
+  backToAds: (n: number) => (n === 4 ? "Back to the four ads" : "Back to the ads"),
+  savesItself: "Your edits save by themselves. The ad as it was designed is kept too.",
+  changedElsewhere: "This was just changed by someone else. Showing the latest.",
+  saveFailed: "We couldn't save that change.",
+  layersFailed: "We couldn't read the parts of this ad.",
+
+  postOne: "Ready to post. Is this right?",
+  postMany: (n: number) => `${n} posts are ready. Are they right?`,
+  approveMany: (n: number) => `Approve and schedule ${n === 1 ? "" : n === 2 ? "both " : `all ${n} `}· free`,
+  keepMany: "Don't post, just keep the pictures",
+  dontPost: "Don't post this one",
+  spread: (thing: string) => `We spread them out so your followers don’t see the same ${thing || "product"} twice in a day. A picture you don’t post stays in your Drive.`,
+  rowDone: (when: string) => `Scheduled for ${when}.`,
+  rowPosted: "Already posted.",
+  someFailed: (n: number) => (n === 1 ? "One post wasn't scheduled. The others are." : `${n} posts weren't scheduled. The others are.`),
+  doneTitle: (n: number, when: string) => (n > 1 ? `${n} posts are scheduled` : `Scheduled for ${when}`),
+  doneText: (channel: string, days: string[]) =>
+    days.length > 1 ? `They go to ${channel} by themselves, on ${days.slice(0, -1).join(", ")} and ${days.at(-1)}. You can change or stop this in ` : `It goes to ${channel} by itself. You can change or stop this in `,
+  savedText: "Nothing was posted. Find what you made in ",
+} as const;
+
+function capital(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+/** The drawn second sentence names the price of using it; said only while the balance does not cover that. */
+function asItIs(use: string | null): string {
+  return use === null ? "The ad can still be used as it is." : `The ad can still be used as it is once you have ${use} Peaks.`;
+}

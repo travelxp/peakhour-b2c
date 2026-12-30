@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
@@ -11,6 +12,8 @@ import { PlanningCard } from "@/components/studio/easy/easy-planning";
 import { useFirstLight } from "@/components/studio/easy/first-light";
 import { AsideCard, DriveLink, PickCard, WorkingCard, type ActPrice } from "@/components/studio/easy/easy-options";
 import { EasyPost } from "@/components/studio/easy/easy-post";
+import { AdsPick } from "@/components/studio/easy/ads-pick";
+import { editorFor } from "@/hooks/use-ad-edits";
 import { useEasyDraft } from "@/components/studio/easy/use-easy-draft";
 import { usePlanning } from "@/components/studio/easy/use-easy-planning";
 import {
@@ -19,6 +22,7 @@ import {
   useFinalQuote,
   useHeart,
   useMakeFinals,
+  useOpenPart,
   usePatchBrief,
   usePress,
   usePressQuote,
@@ -28,9 +32,12 @@ import { useStudioAvailability } from "@/hooks/use-studio";
 import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/lib/api";
 import { easyApi, type EasyPlan } from "@/lib/api/studio-easy";
-import { lightBoxes, readyCount, unknownBoxes } from "@/lib/studio-first-light";
-import { alreadyBought, handOff, markDone, workToResume, EASY_COUNT, EASY_FEWER, easyStage, latestByPreview, pickable, readSession, readyFinal, writeSession, type Bought, type EasySession, wasBought } from "@/lib/studio-easy";
-import { EASY_COPY as C } from "@/lib/studio-easy-copy";
+import { lightBoxes, readyCount, unknownBoxes, type LightBox } from "@/lib/studio-first-light";
+import { useBusinessZoneState } from "@/hooks/use-business-zone";
+import { adCaption, adThing, laterDays, SPREAD_DAYS } from "@/lib/studio-ads";
+import { alreadyBought, hasAds, isOpening, unsentFinals, handOff, markDone, workToResume, EASY_COUNT, EASY_FEWER, easyStage, latestByPreview, pickable, readSession, readyFinal, writeSession, type Bought, type EasySession, wasBought } from "@/lib/studio-easy";
+import { ADS_COPY as A, EASY_COPY as C } from "@/lib/studio-easy-copy";
+import { studioApi } from "@/lib/api/creative-studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
   canMakePictures,
@@ -43,6 +50,10 @@ import {
 } from "@/lib/studio-flow";
 import { formatInBusinessZone } from "@/lib/zoned-format";
 
+// Loaded when first needed: the Edit screen and several posts.
+const AdsEdit = dynamic(() => import("@/components/studio/easy/ads-edit").then((m) => m.AdsEdit), { ssr: false, loading: () => <LoadingState shape="split" label={C.loading} /> });
+const AdsPosts = dynamic(() => import("@/components/studio/easy/ads-posts").then((m) => m.AdsPosts), { ssr: false, loading: () => <LoadingState shape="split" label={C.loading} /> });
+
 const subscribeNever = () => () => {};
 const NO_ANSWER: StudioRefusal = { code: "NETWORK", tone: "error", text: STUDIO_COPY.refusal.noAnswer, action: "retry" };
 
@@ -54,7 +65,12 @@ export function EasyMake() {
   return <EasyFlow key={`${user._id}.${business._id}`} userId={user._id} businessId={business._id} />;
 }
 
-type Outcome = { kind: "done"; when: string; channel: string; plan: EasyPlan; earlier?: string } | { kind: "posted"; channel: string } | { kind: "saved" };
+type Outcome =
+  | { kind: "done"; when: string; channel: string; plan: EasyPlan; earlier?: string }
+  | { kind: "scheduled"; channel: string; whens: string[] }
+  | { kind: "posted"; channel: string }
+  | { kind: "saved"; ads?: boolean };
+type Lift = "words" | "product";
 
 function EasyFlow({ userId, businessId }: { userId: string; businessId: string }) {
   const qc = useQueryClient();
@@ -72,6 +88,7 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   });
   const list = suggestions.data?.suggestions ?? [];
   const [at, setAt] = useState(0);
+  const businessZone = useBusinessZoneState().zone;
 
   const [session, setSessionState] = useState<EasySession | null>(() => readSession(userId, businessId));
   const sessionRef = useRef(session);
@@ -117,6 +134,18 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [refusal, setRefusal] = useState<StudioRefusal | undefined>();
   const [chosen, setChosen] = useState<string | null>(null);
+  // Designed ads. ★Ticks are not remembered: coming back, nothing is ticked.
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [editing, setEditing] = useState<string | null>(null);
+  const [lifted, setLifted] = useState<{ previewId: string; part: Lift } | null>(null);
+  /** The ads being posted, fixed when the post screen opens: scheduling one does not take its row away. */
+  const [posting, setPosting] = useState<string[] | null>(null);
+  const clearAds = useCallback(() => {
+    setTicked(new Set());
+    setEditing(null);
+    setLifted(null);
+    setPosting(null);
+  }, []);
   const pressing = useRef(false);
 
   /** A plan that is not the one being worked on: its draft is kept only while nothing has been made from it. */
@@ -130,9 +159,10 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
       setChosen(null);
       setBack(false);
       setOutcome(null);
+      clearAds();
       setSession(next ? { plan: next, ...(asked ? { asked } : {}), ...(keep ? { creativeId: s.creativeId } : {}) } : null);
     },
-    [qc, setSession, userId, businessId],
+    [qc, setSession, userId, businessId, clearAds],
   );
 
   const planning = usePlanning(useCallback((p: EasyPlan) => showPlan(p, true), [showPlan]));
@@ -145,7 +175,13 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   const stage = viewStage === "sent" || !viewStage ? "start" : viewStage;
   const making = view && stage === "making" ? lightBoxes(view) : null;
   const makingTotal = view ? makingProgress(view).total : 0;
-  const makingTitle = (view?.jobs.some((j) => j.kind === "more") ? C.makingMore : C.makingTitle)(making?.length ?? makingTotal, plan?.products[0]?.title || plan?.title || "");
+  // Designed ads: the api's own `ad` on a preview; before there is one, what was asked for while they are on.
+  const isAds = !!view && (hasAds(view) || (view.brief.style === "ad" && availability.designedAds && view.previews.length === 0));
+  const adsPlan = availability.designedAds && plan?.format === "feed";
+  const productTitle = plan?.products[0]?.title || "";
+  const thing = adThing(productTitle);
+  const words = isAds ? A : C;
+  const makingTitle = (view?.jobs.some((j) => j.kind === "more") ? words.makingMore : words.makingTitle)(making?.length ?? makingTotal, productTitle);
   const light = useFirstLight(making && view ? { creativeId: view.id, title: makingTitle, boxes: making } : null, stage === "making" || stage === "pick" ? view : undefined, stage === "pick");
 
   // Posted or scheduled on an earlier visit: forgotten, so Make opens on a suggestion.
@@ -159,6 +195,8 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
     plan,
     creativeId,
     enabled: canMake && !busy && !!plan && !started && !outcome && !planning.planning && !noPlan && !availability.loading && picturesOn && (!creativeId || !!view || gone),
+    ads: availability.designedAds,
+    draftStyle: view?.brief.style,
     onCreated: (id) => {
       setCreatedHere(id);
       setSession({ plan: plan!, ...(sessionRef.current?.asked ? { asked: true } : {}), creativeId: id });
@@ -177,6 +215,7 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   const patch = usePatchBrief(creativeId);
   const heart = useHeart(creativeId ?? "");
   const finals = useMakeFinals();
+  const openPart = useOpenPart(creativeId ?? "");
 
   // ★A lost press that the page now SHOWS was made is settled: its "Try again" goes, and the next press is a new one and is not swallowed.
   const lostPress = session?.lost;
@@ -199,7 +238,9 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   }, [idea?.ideaId, creativeId, started]);
 
   // What "Advanced" opens is what is on the screen now.
-  const handed = plan ? JSON.stringify({ plan, ...(creativeId && draft.synced && !started ? { creativeId } : {}) }) : "";
+  // ★Never a designed draft: Advanced makes classic pictures.
+  const handOver = creativeId && draft.synced && !started && !adsPlan && view?.brief.style !== "ad";
+  const handed = plan ? JSON.stringify({ plan, ...(handOver ? { creativeId } : {}) }) : "";
   useEffect(() => {
     handOff(businessId, handed ? (JSON.parse(handed) as { plan: EasyPlan; creativeId?: string }) : null);
   }, [handed, businessId]);
@@ -262,7 +303,9 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
     );
   };
   // Kept for "Try again": the handlers are made new each draw, so the newest price is the one sent.
-  const pressed = useRef<{ kind: "make"; n: number } | { kind: "use"; previewId: string } | { kind: "more" }>(undefined);
+  const pressed = useRef<
+    { kind: "make"; n: number } | { kind: "use"; previewId: string } | { kind: "useAds"; ids: string[] } | { kind: "lift"; previewId: string; part: Lift; receipts: { main?: string } } | { kind: "more" }
+  >(undefined);
 
   const landed = useMemo(() => (view ? pickable(view) : []), [view]);
   const pick = useQuery({
@@ -275,9 +318,28 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
   const pickId = pick.data?.previewId && landed.some((p) => p.id === pick.data.previewId) ? pick.data.previewId : null;
   const selectedId = (chosen && landed.some((p) => p.id === chosen) ? chosen : null) ?? pickId ?? landed[0]?.id ?? "";
 
+  // A plan read back from a saved creative has no photo address: it is looked up for "Compare with your photo".
+  const productId = plan?.products[0]?.id;
+  const photo = useQuery({
+    queryKey: ["studio-easy-photo", org?._id ?? null, business?._id ?? null, productId ?? null],
+    queryFn: () => studioApi.productImages({ productId: productId!, limit: 1 }).then((r) => r.items?.[0]?.media.publicUrl ?? null),
+    enabled: isAds && stage === "pick" && !!productId && !plan?.products[0]?.photoUrl,
+    retry: false,
+    staleTime: 60_000,
+  });
+
   const finalOn = availability.capabilities.final === "on";
+  // What "Use" is for: the ad being edited, else the ticked ones in the order shown, else the one shown large.
+  const ticks = landed.filter((p) => ticked.has(p.id)).map((p) => p.id);
+  const editPreview = editing && stage === "pick" ? landed.find((p) => p.id === editing && p.ad) : undefined;
+  const useIds = editPreview ? [editPreview.id] : ticks.length > 0 ? ticks : selectedId ? [selectedId] : [];
+  const units = isAds ? Math.max(1, useIds.length) : 1;
   // A free final needs no plan, so its price is read either way.
-  const finalQuote = useFinalQuote(1, stage === "pick" && canMake && finalOn);
+  const finalQuote = useFinalQuote(units, stage === "pick" && canMake && finalOn);
+  const oneQuote = useFinalQuote(1, stage === "pick" && canMake && finalOn && units > 1);
+  // Ads whose words are set again in a real font first: that price is added, once each, and its receipt goes with the press.
+  const resetIds = isAds ? useIds.filter((id) => landed.find((p) => p.id === id)?.ad?.needsReset) : [];
+  const resetQuote = usePressQuote(creativeId, "open_words", undefined, stage === "pick" && canMake && !noPlan && resetIds.length > 0, undefined, resetIds[0]);
   const moreQuote = usePressQuote(creativeId, "more", EASY_FEWER, (stage === "pick" || stage === "aside") && canMake && picturesOn && !noPlan);
 
   const takeOne = (previewId: string) => {
@@ -294,6 +356,42 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
         if (r.refused) throw new ApiError(r.refused.code, r.refused.message, 402);
       },
       "Making a final",
+    );
+  };
+
+  /** Use these ads: each is hearted and made in full quality, in one press. */
+  const takeAds = (ids: string[]) => {
+    const shown = finalQuote.quote;
+    const reset = resetIds.length > 0 ? resetQuote.quote : undefined;
+    if (!shown || !creativeId || ids.length === 0 || (resetIds.length > 0 && !reset)) return;
+    void buy(
+      { kind: "finals", previewIds: ids },
+      async () => {
+        // Read fresh: an edit just saved moves the look on and takes its heart off.
+        const now = (await q.refetch()).data;
+        for (const id of ids) if (now?.previews.find((p) => p.id === id)?.state !== "shortlisted") await heart.mutateAsync({ previewId: id, on: true });
+        patchSession({ using: ids });
+        const r = await finals.mutateAsync({ items: ids.map((previewId) => ({ creativeId, previewId })), quoteToken: shown.token, ...(reset ? { wordsToken: reset.main.token } : {}) });
+        if (r.refused) throw new ApiError(r.refused.code, r.refused.message, 402);
+        setEditing(null);
+        setPosting(null);
+      },
+      "Making a final",
+    );
+  };
+
+  const lift = (previewId: string, part: Lift, receipts: { main?: string }) => {
+    if (!creativeId) return;
+    void buy(
+      { kind: "open", previewId, part },
+      async () => {
+        // What was typed is saved first: the lift works on the look as it is.
+        await editorFor(qc, creativeId, previewId).flush();
+        patchSession({ using: undefined });
+        setLifted({ previewId, part });
+        await openPart.mutateAsync({ previewId, part, receipts });
+      },
+      part === "words" ? "Changing the words" : "Moving the product",
     );
   };
 
@@ -314,8 +412,15 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
     pressed.current = what;
     if (what.kind === "make") make(what.n);
     else if (what.kind === "use") takeOne(what.previewId);
+    else if (what.kind === "useAds") takeAds(what.ids);
+    else if (what.kind === "lift") lift(what.previewId, what.part, what.receipts);
     else more();
   };
+
+  // Designed ads: each box says what the api says of that ad, in the shape of a feed post.
+  const adLight = isAds
+    ? { portrait: true, label: A.group, caption: (b: LightBox) => adCaption(b, view?.previews.find((p) => p.id === b.id), thing) }
+    : undefined;
 
   if (outcome?.kind === "posted") {
     return (
@@ -349,6 +454,28 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
       </section>
     );
   }
+  if (outcome?.kind === "scheduled") {
+    return (
+      <section className={CARD} aria-labelledby="studio-easy-done">
+        <h2 id="studio-easy-done" className="font-display text-xl font-semibold">
+          {A.doneTitle(outcome.whens.length, outcome.whens[0] ?? "")}
+        </h2>
+        <p className="text-sm">
+          {A.doneText(
+            outcome.channel,
+            outcome.whens.map((w) => w.slice(0, w.lastIndexOf(","))),
+          )}
+          <Link href="/dashboard/content/plan" className="underline underline-offset-2">
+            {C.contentPlan}
+          </Link>
+          {C.doneUntil}
+        </p>
+        <Button type="button" className="h-11" onClick={() => showPlan(null)}>
+          {C.doneForNow}
+        </Button>
+      </section>
+    );
+  }
   if (outcome?.kind === "saved") {
     return (
       <section className={CARD} aria-labelledby="studio-easy-saved">
@@ -356,7 +483,7 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
           {C.savedTitle}
         </h2>
         <p className="text-sm">
-          {C.savedText}
+          {outcome.ads ? A.savedText : C.savedText}
           <DriveLink />.
         </p>
         <Button type="button" className="h-11" onClick={() => showPlan(null)}>
@@ -441,12 +568,16 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
 
   if (light.waiting && !back) {
     const { boxes, title } = light.waiting;
-    const line = stage === "making" ? C.makingLine(readyCount(boxes), boxes.length) : C.madeLine(readyCount(boxes), boxes.length);
-    return <WorkingCard title={title} line={line} note={C.makingNote} boxes={boxes} onShown={light.onShown} onBack={() => setBack(true)} />;
+    const line = stage === "making" ? words.makingLine(readyCount(boxes), boxes.length) : words.madeLine(readyCount(boxes), boxes.length);
+    return <WorkingCard title={title} line={line} note={words.makingNote} boxes={boxes} onShown={light.onShown} onBack={() => setBack(true)} light={adLight} />;
   }
   // Making, and nothing known of the pictures yet.
-  if (view && !back && stage === "making") return <WorkingCard title={makingTitle} line={C.makingLine(0, makingTotal)} note={C.makingNote} boxes={unknownBoxes(makingTotal)} onBack={() => setBack(true)} />;
-  if (view && !back && stage === "finalizing") return <WorkingCard title={C.finalizing} line={C.finalizingNote} note={STUDIO_COPY.quote.chargedOnlyIfItWorks} onBack={() => setBack(true)} />;
+  if (view && !back && stage === "making") return <WorkingCard title={makingTitle} line={words.makingLine(0, makingTotal)} note={words.makingNote} boxes={unknownBoxes(makingTotal)} onBack={() => setBack(true)} light={adLight} />;
+  // Words being set in a real font on the way to full quality: there is no final yet, and it is still being made.
+  const setting = isAds && !!session?.using?.some((id) => view.previews.some((p) => p.id === id && isOpening(p)));
+  const beingMade = isAds && (session?.using?.length ?? 0) > 1;
+  if (view && !back && (stage === "finalizing" || (stage === "pick" && setting)))
+    return <WorkingCard title={beingMade ? A.finalizingMany : C.finalizing} line={C.finalizingNote} note={STUDIO_COPY.quote.chargedOnlyIfItWorks} onBack={() => setBack(true)} />;
   if (view && !back && stage === "pick" && landed.length > 0) {
     const last = view.lastPress;
     const lost = (last?.failed ?? 0) + (last?.dropped ?? 0);
@@ -461,6 +592,101 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
         : finalQuote.unavailable
           ? { state: "failed", retry: () => void qc.invalidateQueries({ queryKey: ["peaks-quote"] }) }
           : { state: "loading" };
+    const cameThrough = last && lost > 0 && last.delivered !== null ? C.cameThrough(last.delivered, last.delivered + lost, last.charged?.units ?? null) : undefined;
+    const note = finalsSummary([...latestByPreview(view.finals).values()]) ?? undefined;
+    if (isAds) {
+      // The price is final (and words, for an ad that needs them). Shown from the price of one until the receipt for this many has arrived; nothing is pressed without it.
+      const unit = units > 1 ? oneQuote.quote : finalQuote.quote;
+      const finalPeaks = finalQuote.quote?.peaks ?? (unit ? unit.peaks * units : undefined);
+      const resetPeaks = resetIds.length === 0 ? 0 : resetQuote.quote ? resetQuote.quote.totalPeaks * resetIds.length : undefined;
+      const free = !!(finalQuote.quote ?? unit)?.free && resetIds.length === 0;
+      const peaks = finalPeaks !== undefined && resetPeaks !== undefined ? ((finalQuote.quote ?? unit)?.free ? 0 : finalPeaks) + resetPeaks : undefined;
+      const adUse: ActPrice = !finalOn
+        ? { state: "off" }
+        : noPlan && !free
+          ? { state: "noplan" }
+          : peaks !== undefined
+            ? left !== null && peaks > left
+              ? { state: "short" }
+              : { state: "ready", peaks, free }
+            : finalQuote.unavailable || (resetIds.length > 0 && resetQuote.unavailable)
+              ? { state: "failed", retry: () => void Promise.all([qc.invalidateQueries({ queryKey: ["peaks-quote"] }), resetQuote.refetch()]) }
+              : { state: "loading" };
+      const waitingForReceipt = !finalQuote.quote || (resetIds.length > 0 && !resetQuote.quote);
+      const openJob = view.jobs.find((j) => j.kind === "open_words" || j.kind === "open_product")?.kind;
+      // A lift that did not work when an ad was being made ready for full quality.
+      const resetFailed = view.lastPress?.kind === "open_words" && !!view.lastPress.failed && !!session?.using?.length ? A.liftFailedWords : undefined;
+      if (editPreview?.ad) {
+        const pressedHere = lifted?.previewId === editPreview.id ? lifted.part : null;
+        const lifting: Lift | null = isOpening(editPreview) || (busy && !!pressedHere) ? (openJob === "open_product" ? "product" : openJob === "open_words" ? "words" : (pressedHere ?? "words")) : null;
+        return (
+          <AdsEdit
+            key={editPreview.id}
+            creativeId={view.id}
+            preview={editPreview}
+            palette={view.palette ?? []}
+            thing={thing}
+            ads={landed.length}
+            canMake={canMake}
+            noPlan={noPlan}
+            left={left}
+            use={adUse}
+            usePeaks={peaks}
+            lifting={lifting}
+            liftFailed={!lifting && !busy && !refusal && pressedHere && !editPreview.ad.opened[pressedHere] ? pressedHere : null}
+            pending={busy || waitingForReceipt}
+            refusal={refusal}
+            onLift={(part, receipts) => press_({ kind: "lift", previewId: editPreview.id, part, receipts })}
+            onUse={() => press_({ kind: "useAds", ids: [editPreview.id] })}
+            onBack={() => {
+              setRefusal(undefined);
+              setEditing(null);
+            }}
+            onRetry={() => pressed.current && press_(pressed.current)}
+            onRequote={onRequote}
+          />
+        );
+      }
+      return (
+        <AdsPick
+          options={landed}
+          currentId={selectedId}
+          ticked={ticked}
+          onShow={setChosen}
+          onTick={(id, on) => {
+            setChosen(id);
+            setTicked((t) => {
+              const next = new Set(t);
+              if (on) next.add(id);
+              else next.delete(id);
+              return next;
+            });
+          }}
+          pickId={pickId}
+          why={pick.data?.why}
+          thing={thing}
+          productPhoto={plan?.products[0]?.photoUrl ?? photo.data ?? undefined}
+          canMake={canMake}
+          use={adUse}
+          reset={resetIds.length > 0}
+          more={more_}
+          cameThrough={cameThrough}
+          note={resetFailed ?? note}
+          pending={busy || waitingForReceipt}
+          refusal={refusal}
+          onUse={() => press_({ kind: "useAds", ids: useIds })}
+          onEdit={() => {
+            setRefusal(undefined);
+            setEditing(selectedId);
+          }}
+          onMore={() => press_({ kind: "more" })}
+          onRetry={() => pressed.current && press_(pressed.current)}
+          onRequote={onRequote}
+          onBack={() => setBack(true)}
+          onAnother={another}
+        />
+      );
+    }
     return (
       <PickCard
         options={landed}
@@ -473,8 +699,8 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
         canMake={canMake}
         use={use_}
         more={more_}
-        cameThrough={last && lost > 0 && last.delivered !== null ? C.cameThrough(last.delivered, last.delivered + lost, last.charged?.units ?? null) : undefined}
-        note={finalsSummary([...latestByPreview(view.finals).values()]) ?? undefined}
+        cameThrough={cameThrough}
+        note={note}
         pending={busy}
         refusal={refusal}
         onUse={() => press_({ kind: "use", previewId: selectedId })}
@@ -501,26 +727,66 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
       />
     );
   }
-  const done = view ? readyFinal(view) : undefined;
+  if (view && plan && !back && stage === "post" && isAds && !posting) {
+    // Only the ads pressed for, when that is known; in the order they were shown.
+    const unsent = unsentFinals(view);
+    const mine = unsent.filter((f) => session?.using?.includes(f.previewId));
+    const order = view.previews.map((p) => p.id);
+    setPosting((mine.length > 0 ? mine : unsent).sort((a, b) => order.indexOf(a.previewId) - order.indexOf(b.previewId)).map((f) => f.id));
+  }
+  const several = isAds && posting ? posting.flatMap((id) => view!.finals.filter((f) => f.id === id)) : [];
+  // Ads already scheduled keep their days: the ones still to post start after them, on this visit and on a later one.
+  const sentBefore = view && isAds && stage === "post" ? [...latestByPreview(view.finals).values()].filter((f) => f.state === "ready" && !unsentFinals(view).includes(f) && !posting?.includes(f.id)).length : 0;
+  const zone = plan?.timeZone || businessZone;
+  const postPlan = plan && sentBefore > 0 && plan.suggestedAt && zone ? { ...plan, suggestedAt: laterDays(new Date(plan.suggestedAt), sentBefore * SPREAD_DAYS, zone).toISOString() } : plan;
+  if (view && plan && !back && stage === "post" && several.length > 1) {
+    return (
+      <AdsPosts
+        view={view}
+        finals={several}
+        plan={postPlan!}
+        thing={thing}
+        canMake={canMake}
+        saved={session?.posts ?? {}}
+        onSaved={(finalId, post) => patchSession({ posts: { ...sessionRef.current?.posts, [finalId]: post } })}
+        onScheduled={({ channel, whens }) => {
+          markDone(userId, businessId, view.id);
+          clearAds();
+          setSession(null);
+          setOutcome({ kind: "scheduled", channel, whens });
+          void suggestions.refetch();
+        }}
+        onKeep={() => {
+          markDone(userId, businessId, view.id);
+          clearAds();
+          setSession(null);
+          setOutcome({ kind: "saved", ads: true });
+        }}
+      />
+    );
+  }
+  const done = several[0] ?? (view ? readyFinal(view) : undefined);
   if (view && plan && !back && stage === "post" && done) {
     return (
       <EasyPost
         view={view}
         final={done}
-        plan={plan}
+        plan={postPlan!}
         canMake={canMake}
-        saved={session?.post}
+        saved={session?.post ?? session?.posts?.[done.id]}
         onSaved={(post) => patchSession({ post })}
         onScheduled={(when, channel, how) => {
           markDone(userId, businessId, view.id);
+          clearAds();
           setSession(null);
           setOutcome(how?.posted ? { kind: "posted", channel } : { kind: "done", when, channel, plan, earlier: how?.earlier });
           void suggestions.refetch();
         }}
         onKeep={() => {
           markDone(userId, businessId, view.id);
+          clearAds();
           setSession(null);
-          setOutcome({ kind: "saved" });
+          setOutcome({ kind: "saved", ...(isAds ? { ads: true } : {}) });
         }}
       />
     );
@@ -542,11 +808,12 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
         ? { state: "failed", text: C.priceFailed, retry: () => void quote.refetch() }
         : { state: "loading" };
 
+  const made_ = back && started;
   return (
     <div className="space-y-4">
       {failedMade && view && (
         <div role="alert" className="rounded-lg border p-3 text-sm">
-          <p className="font-semibold">{C.noneTitle}</p>
+          <p className="font-semibold">{isAds ? A.noneTitle : C.noneTitle}</p>
           <p>{view.safetySummary.notes.join(" ") || STUDIO_COPY.creative.allFailed.title}</p>
         </div>
       )}
@@ -560,6 +827,7 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
             setRefusal(undefined);
             setChosen(null);
             setBack(false);
+            clearAds();
             setSession(resume.data!);
           }}
         >
@@ -580,6 +848,7 @@ function EasyFlow({ userId, businessId }: { userId: string; businessId: string }
           pending={busy}
           refusal={refusal}
           count={count}
+          ads={adsPlan || (made_ && isAds)}
           onMake={(n) => press_({ kind: "make", n })}
           onRetry={() => pressed.current && press_(pressed.current)}
           onPhoto={(productId, photo) =>
