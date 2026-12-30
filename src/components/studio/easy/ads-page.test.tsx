@@ -371,6 +371,9 @@ afterEach(async () => {
   host.remove();
 });
 
+// The whole page is mounted and typing is saved after a real 700 ms: on a loaded machine a long journey passes 5 s, and one timed-out test fails the next.
+vi.setConfig({ testTimeout: 20_000 });
+
 describe("start and making", () => {
   it("saves a designed brief and shows the drawn button and line", async () => {
     await mount();
