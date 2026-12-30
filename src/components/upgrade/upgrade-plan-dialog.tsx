@@ -24,6 +24,7 @@ import { endingSentence } from "@/lib/discount-ending";
 import {
   TERM_LABEL,
   currentOnTerm,
+  heldLinePrice,
   priceForTerm,
   termOptions,
   termSuffix,
@@ -32,6 +33,7 @@ import {
 } from "@/lib/billing-terms";
 
 import { formatInBusinessZone, DATE_FULL } from "@/lib/zoned-format";
+import { useBillingSummary } from "@/hooks/use-billing-summary";
 /**
  * UpgradePlanDialog — the plan-picker that replaces the old mailto on
  * Settings › Billing. Lists the purchasable plans (GET /v1/billing/plans,
@@ -93,7 +95,9 @@ function formatPrice(amount: number, currency: string): string {
     return fmtNum(amount, {
       style: "currency",
       currency,
-      maximumFractionDigits: 0,
+      // whole amounts read without pence; a price that has them keeps both
+      minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+      maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
     });
   } catch {
     return `${currency} ${amount}`;
@@ -210,6 +214,8 @@ export function UpgradePlanDialog({
   // 410 — a trial is a property of checkout, so both paths run through
   // checkoutMut above and the card is always collected first.
 
+  // the plan they hold is shown at what they pay for it (the version they hold), not at the newest version's price
+  const summary = useBillingSummary().data;
   const plans = plansQ.data?.plans ?? [];
   const purchasable = plansQ.data?.purchasable ?? true;
   const selectedPlan = plans.find((p) => p.tier === selected) ?? null;
@@ -345,6 +351,9 @@ export function UpgradePlanDialog({
                         // The plan held on this very term is not for sale again;
                         // the same plan on another term is a switch (D21).
                         const current = currentOnTerm(p, price?.term);
+                        // ★HELD ON THIS TERM: the amount is the summary's. Not told (a failed or unpriced line) shows no amount, never the newest one.
+                        const holds = current && !!price && p.heldTerm === price.term;
+                        const paid = holds ? heldLinePrice(summary, p.tier, price.term) : null;
                         // A contact-sales plan has nothing to select — its action
                         // is an email, not a checkout — so it is never disabled
                         // for being unpurchasable, only for being current. A plan
@@ -413,18 +422,18 @@ export function UpgradePlanDialog({
                               <div className="text-lg font-semibold">
                                 {p.contactSales ? (
                                   <span className="text-base">Contact sales</span>
-                                ) : price ? (
+                                ) : price && (!holds || paid) ? (
                                   <>
-                                    {formatPrice(price.amount, p.currency)}
+                                    {paid ? formatPrice(paid.amount, paid.currency) : formatPrice(price.amount, p.currency)}
                                     <span className="text-xs font-normal text-muted-foreground">
                                       {termSuffix(price.term)}
                                     </span>
                                   </>
-                                ) : (
+                                ) : holds ? null : (
                                   <span className="text-base">Not available</span>
                                 )}
                               </div>
-                              {price && endingSentence(price, p.currency, price.term) && (
+                              {price && !holds && endingSentence(price, p.currency, price.term) && (
                                 <div className="text-xs text-muted-foreground">{endingSentence(price, p.currency, price.term)}</div>
                               )}
                               {/* Not sold on the picked term (Agency is quarterly

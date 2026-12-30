@@ -20,11 +20,25 @@ const h = vi.hoisted(() => ({
   rulesQ: { data: [] as unknown[] | undefined, isError: false },
   auth: { org: { _id: "o1" } as unknown, business: { _id: "b1" } as unknown, isLoading: false },
   cardState: { isLoading: false, isPending: false, isError: false },
+  price: { data: null as unknown, isError: false, refetch: vi.fn() },
+  toast: vi.fn(),
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: h.toast, error: vi.fn() } }));
+vi.mock("@/hooks/use-price-change", () => ({ PRICE_CHANGE_KEY: "pc", usePriceChange: () => h.price }));
+vi.mock("next/dynamic", () => ({
+  default: () =>
+    function Notice(p: { change: { headline: string }; cancel?: { label: string; open: () => void } }) {
+      return (
+        <div data-slot="price-change">
+          {p.change.headline}
+          {p.cancel ? <button onClick={p.cancel.open}>offer: {p.cancel.label}</button> : null}
+        </div>
+      );
+    },
+}));
 vi.mock("@/lib/api", () => ({ api: { post: (...a: unknown[]) => h.confirm(...a) }, ApiError: class extends Error {} }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d, formatDateOrNull: (d: string | null) => d || null, formatNumber: (n: number) => String(n) }) }));
 vi.mock("@/components/dashboard/page-shell", () => ({ PageShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, PageHeader: () => null }));
@@ -32,7 +46,7 @@ vi.mock("@/components/console/confirm-action", () => ({
   ConfirmAction: (p: { open: boolean; title: string; what: string; stops: string; cancelLabel: string }) =>
     p.open ? <div data-slot="confirm">{[p.title, p.what, p.stops, p.cancelLabel].join(" | ")}</div> : null,
 }));
-vi.mock("@/components/console/page-states", () => ({ ErrorState: () => <p data-slot="card-error">error</p>, EmptyState: ({ title }: { title: string }) => <p data-slot="no-business">{title}</p> }));
+vi.mock("@/components/console/page-states", () => ({ ErrorState: ({ what, onRetry }: { what: string; onRetry?: () => void }) => <p data-slot="card-error">error {what}<button onClick={onRetry}>Try again</button></p>, EmptyState: ({ title }: { title: string }) => <p data-slot="no-business">{title}</p> }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => h.auth }));
 vi.mock("@/components/upgrade/upgrade-plan-dialog", () => ({ UpgradePlanDialog: () => null }));
 vi.mock("@/components/dashboard/keyed-by-business", () => ({ KeyedByBusiness: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
@@ -86,6 +100,7 @@ vi.mock("./_components/invoice-details-card", async (orig) => {
 
 const { default: BillingPage } = await import("./page");
 const { resetArrivals } = await import("@/lib/checkout-arrival");
+const { approvalStarted, awaitingProvider } = await import("@/lib/price-approval-return");
 
 const view = (legalName: string) => ({ billingProfile: { legalName }, tax: { country: "IN", label: "GSTIN", number: null } });
 
@@ -119,6 +134,8 @@ beforeEach(() => {
   h.arrive.mockClear();
   h.confirm.mockReset();
   h.mutate.mockReset();
+  h.price = { data: null, isError: false, refetch: vi.fn() };
+  h.toast.mockClear();
   h.profile = { data: view("Old Ltd"), isLoading: false, isError: false, refetch: vi.fn() };
   h.rulesQ = { data: [], isError: false };
   window.history.replaceState({}, "", "/dashboard/settings/billing");
@@ -339,5 +356,53 @@ describe("the subscription read's own states (round 11)", () => {
     m = mount();
     expect([...m.host.querySelectorAll("button")].some((b) => b.textContent === "Cancel subscription")).toBe(true);
     m.done();
+  });
+});
+
+describe("a change to the price", () => {
+  const change = { id: "m1", productKey: "growth", headline: "HEADLINE" };
+  const slot = (host: HTMLElement) => host.querySelector('[data-slot="price-change"]');
+  it("★a failed read is said, with a retry; no change shows nothing", () => {
+    const none = mount();
+    expect(slot(none.host)).toBeNull();
+    expect(none.host.querySelector('[data-slot="card-error"]')).toBeNull();
+    none.done();
+    h.price = { data: undefined, isError: true, refetch: vi.fn() };
+    const { host, done } = mount();
+    expect(host.textContent).toContain("error changes to your price");
+    act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === "Try again")!.click());
+    expect(h.price.refetch).toHaveBeenCalled();
+    done();
+  });
+  it("offers the page's own cancel, opening its confirm, only to who may and only for that line", () => {
+    h.price = { data: change, isError: false, refetch: vi.fn() };
+    h.card = { plan: { name: "Growth", renewsAt: "2027-01-10" }, addOns: [], billedBy: "web", cancelProductKey: "growth", canCancel: true };
+    const { host, done } = mount();
+    act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === "offer: Cancel subscription")!.click());
+    expect(host.querySelector('[data-slot="confirm"]')!.textContent).toContain("Cancel Growth?");
+    done();
+    h.card = { plan: { name: "Growth", renewsAt: null }, addOns: [], billedBy: "web", cancelProductKey: "growth", canCancel: false };
+    const editor = mount();
+    expect(slot(editor.host)!.textContent).toBe("HEADLINE");
+    editor.done();
+  });
+  it("★back from a redirecting provider it never says the subscription is now active", async () => {
+    approvalStarted("m1");
+    window.history.replaceState({}, "", "/dashboard/settings/billing?checkout=success&session_id=cs_9");
+    h.confirm.mockResolvedValue({ activated: true });
+    const { done } = mount();
+    await act(async () => {});
+    expect(h.confirm).toHaveBeenCalled();
+    expect(h.toast).not.toHaveBeenCalled();
+    expect(awaitingProvider("m1")).toBe(true);
+    done();
+  });
+  it("any other purchase is still told", async () => {
+    window.history.replaceState({}, "", "/dashboard/settings/billing?checkout=success&session_id=cs_8");
+    h.confirm.mockResolvedValue({ activated: true });
+    const { done } = mount();
+    await act(async () => {});
+    expect(h.toast).toHaveBeenCalled();
+    done();
   });
 });

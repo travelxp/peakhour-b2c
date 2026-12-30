@@ -25,6 +25,7 @@ import { AskBox } from "./_components/ask-box";
 import { DidCard } from "./_components/did-card";
 import { PauseNotice } from "./_components/pause-notice";
 import { Performance } from "./_components/performance";
+import { PriceChangeHome } from "./_components/price-change-home";
 import { QuickActions } from "./_components/quick-actions";
 import { Recommends } from "./_components/recommends";
 import { SetupCard } from "./_components/setup-card";
@@ -94,6 +95,7 @@ function HomePage() {
       />
 
       <PauseNotice />
+      <PriceChangeHome />
 
       {pending?.activeJob && <DiscoveryProgressStrip jobId={pending.activeJob.jobId} />}
 
