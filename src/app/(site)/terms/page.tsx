@@ -9,7 +9,7 @@ export default function TermsPage() {
   return (
     <LegalPage
       title="Terms of Service"
-      lastUpdated={SITE.legalLastUpdated}>
+      lastUpdated={SITE.termsLastUpdated}>
           <section>
             <h2 className="text-lg font-semibold text-foreground">1. Agreement to Terms</h2>
             <p className="mt-2">
@@ -192,8 +192,8 @@ export default function TermsPage() {
             <h2 className="text-lg font-semibold text-foreground">8. Fees and Payment</h2>
             <ul className="mt-2 list-disc space-y-1 pl-6">
               <li>
-                Service fees are as described on our pricing page. We reserve the right to
-                change pricing with 30 days&apos; notice.
+                Service fees are as described on our pricing page. Section 8.4 says how they
+                can change.
               </li>
               <li>
                 Payments are processed by third-party payment providers, which vary by the
@@ -250,6 +250,30 @@ export default function TermsPage() {
                 others at the start of your next billing cycle. Something you add during a
                 cycle may be charged at once, in proportion to the time left in it.
               </li>
+            </ul>
+
+            {/* Owner decision 2026-12-30: what was promised on the day of purchase holds until a renewal at least 30 days after the notice. */}
+            <h3 className="mt-4 font-medium text-foreground">8.4 Renewal and Changes to Your Plan</h3>
+            <ul className="mt-2 list-disc space-y-1 pl-6">
+              <li>
+                Paid plans renew automatically at the end of each billing period until you
+                cancel. You can cancel at any time before a renewal. Your plan then stays
+                active until the end of the period you have paid for, and you are not charged
+                again.
+              </li>
+              <li>
+                If we raise the price of your plan, reduce its monthly Peaks or remove a
+                feature from it, we will tell you by email or in the Service at least 30 days
+                before. The change starts on your first renewal after those 30 days, never
+                during a period you have already paid for.
+              </li>
+              <li>
+                If you do not agree with a change, you can cancel before that renewal. If you
+                do not cancel, your plan renews with the change. Where your payment provider
+                needs your approval for a higher price, the higher price is not charged until
+                you approve it.
+              </li>
+              <li>We may increase your monthly Peaks or add features at any time.</li>
             </ul>
           </section>
 
