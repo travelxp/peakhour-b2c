@@ -27,6 +27,7 @@ import { usePeaksQuote } from "@/hooks/use-peaks-quote";
 import { STUDIO_ACTIONS } from "@/lib/api/peaks";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { derivePressQuote, gotNoAnswer, groupProducts, isWorking, paletteFromKit, pollInterval, type PressQuoteState } from "@/lib/studio-flow";
+import { holdOnItsWay, withTimeLimit } from "@/lib/studio-on-the-way";
 import { studioConnectedChannels } from "@/lib/studio-publish";
 import type { MetaPublishAnswer } from "@/lib/channel-connection";
 import { useAuth } from "@/providers/auth-provider";
@@ -397,16 +398,25 @@ export function useSkip(creativeId: string) {
 /** Make final for the chosen previews: one press, finals made one after another. */
 export function useMakeFinals() {
   const qc = useQueryClient();
+  const businessId = useAuth().business?._id ?? "";
   return useMutation({
     mutationFn: (v: { items: Array<{ creativeId: string; previewId: string }>; quoteToken: string | undefined; wordsToken?: string }) =>
-      studioApi.makeFinals(v.items, v.quoteToken, v.wordsToken),
-    onSettled: (_data, _error, v) => {
+      withTimeLimit(studioApi.makeFinals(v.items, v.quoteToken, v.wordsToken)),
+    // Held from the press until what it did can be read: success, refusal or no answer alike.
+    onMutate: (v) => {
+      const ids = v.items.map((i) => i.previewId);
+      holdOnItsWay(qc, businessId, ids, true);
+      return { businessId, ids };
+    },
+    onSettled: (_data, _error, v, held) => {
       // The receipt for setting words again is spent with the press (or refused): the next press asks again.
       if (v.wordsToken) void qc.resetQueries({ predicate: (q) => q.queryKey[0] === FLOW_KEYS.pressQuote && q.queryKey[4] === "open_words" });
       void qc.invalidateQueries({ queryKey: jobsKeys.all });
-      void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
-      void qc.invalidateQueries({ queryKey: [FLOW_KEYS.shortlist] });
-      void qc.invalidateQueries({ queryKey: [FLOW_KEYS.batch] });
+      const lists = Promise.all([FLOW_KEYS.creative, FLOW_KEYS.shortlist, FLOW_KEYS.batch].map((key) => qc.invalidateQueries({ queryKey: [key] })));
+      // ★Never held for ever: a read that does not come back lets go at the same limit.
+      void withTimeLimit(lists)
+        .catch(() => undefined)
+        .finally(() => held && holdOnItsWay(qc, held.businessId, held.ids, false));
       void qc.invalidateQueries({ queryKey: ["peaks-quote"] });
       void qc.invalidateQueries({ queryKey: [CREDITS_KEY] });
     },

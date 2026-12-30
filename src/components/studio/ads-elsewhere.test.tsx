@@ -18,6 +18,8 @@ let holdTweak: Promise<void> | null = null;
 let readFails = false;
 /** Holds the answer to a press for finals until the test lets it go. */
 let holdFinals: Promise<void> | null = null;
+/** What the next press for finals answers, when it is not the usual. */
+let finalsAnswer: Obj | null = null;
 const toasts = vi.hoisted(() => ({ plain: vi.fn(), success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast: Object.assign((t: string) => toasts.plain(t), { success: toasts.success, error: toasts.error }) }));
 /** What is waiting on the Shortlist. */
@@ -57,6 +59,7 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
     refuse = null;
     throw no;
   }
+  if (p === "/v1/creative/finals" && finalsAnswer) return finalsAnswer;
   if (p === "/v1/creative/finals") return { jobId: "f", jobIds: ["f"], finals: [], opening: [{ creativeId: "c1", previewId: "v1", jobId: "f" }] };
   if (p === "/v1/dashboard/credits") return { remaining: 5000, unlimited: false, state: "active" };
   return {};
@@ -111,6 +114,7 @@ beforeEach(() => {
   holdTweak = null;
   readFails = false;
   holdFinals = null;
+  finalsAnswer = null;
   refuse = null;
   Object.values(toasts).forEach((t) => t.mockClear());
   waiting = [shortItem];
@@ -273,7 +277,7 @@ describe("the looks are read again before anything is bought", () => {
   });
 
   it("stops and names an ad that is no longer waiting", async () => {
-    view = looks(["v1", false, { state: "finalizing" }]);
+    view = looks(["v1", false, { state: "rendering" }]);
     await pressIt();
     expect(finalsSent()).toHaveLength(0);
     expect(text()).toContain("H: This was just changed by someone else. Showing the latest.");
@@ -565,7 +569,12 @@ describe("a press still on its way belongs to the sheet it was made on", () => {
 
   it("cannot be bought a second time by opening the same ad again", async () => {
     const go = await pressThenReopen(A);
-    expect(button(/400 Peaks/)!.disabled).toBe(true);
+    const box = sheetNow()!.querySelector<HTMLButtonElement>('[role="checkbox"]')!;
+    expect(box.disabled).toBe(true);
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    expect(sheetNow()!.textContent).toContain("Making final");
+    expect(sheetNow()!.textContent).not.toContain("Choose at least one preview.");
+    await act(async () => [...sheetNow()!.querySelectorAll<HTMLButtonElement>("button")].filter((b) => /Make final|Choose/.test(b.textContent ?? "")).forEach((b) => b.click()));
     await go();
     expect(finalsSent()).toHaveLength(1);
   });
@@ -578,5 +587,115 @@ describe("a press still on its way belongs to the sheet it was made on", () => {
     expect(sheetNow()!.textContent).not.toContain("Choose at least one preview.");
     expect(text()).not.toContain("Untick any you want to leave out");
     expect([...sheetNow()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Cancel"]);
+  });
+});
+
+describe("one record of what is on its way, for every sheet", () => {
+  const first = item({ headline: "First" });
+  const second = item({ previewId: "v2", headline: "Second" });
+  const sheets = () => [...document.body.querySelectorAll<HTMLElement>('[data-slot="studio-make-final-sheet"]')];
+  const rows = (s: HTMLElement) => [...s.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')].map((b) => [b.disabled, b.getAttribute("aria-checked")]);
+  const pressIn = async (s: HTMLElement, price: RegExp) => {
+    await act(async () => [...s.querySelectorAll<HTMLButtonElement>("button")].find((b) => price.test(b.textContent ?? ""))!.click());
+    await tick(60);
+  };
+  const two = (a: ReturnType<typeof item>[], b: ReturnType<typeof item>[]) => (
+    <>
+      <MakeFinalSheet open onOpenChange={() => {}} items={a} onNotReleased={() => {}} />
+      <MakeFinalSheet open onOpenChange={() => {}} items={b} onNotReleased={() => {}} />
+    </>
+  );
+  beforeEach(() => {
+    view = looks(["v1", false], ["v2", false]);
+  });
+  const held = () => {
+    let go = () => {};
+    holdFinals = new Promise<void>((r) => (go = r));
+    return async () => {
+      await act(async () => go());
+      await tick(60);
+    };
+  };
+
+  it("holds just that ad on the other sheet, and lets it go once it is answered", async () => {
+    const go = held();
+    await mount(two([first], [first, second]));
+    await pressIn(sheets()[0]!, /400 Peaks/);
+    expect(rows(sheets()[1]!)).toEqual([[true, "false"], [false, "true"]]);
+    expect(sheets()[1]!.textContent).toContain("400 Peaks");
+    await go();
+    expect(rows(sheets()[1]!)).toEqual([[false, "true"], [false, "true"]]);
+  });
+
+  it.each<[string, () => void]>([
+    ["refused", () => (refuse = new ApiError("INTERNAL", "boom", 500))],
+    ["never answered", () => (refuse = new ApiError("NETWORK", "gone", 0))],
+  ])("lets it go when the press is %s", async (_, set) => {
+    set();
+    await mount(two([first], [first]));
+    await pressIn(sheets()[0]!, /400 Peaks/);
+    expect(rows(sheets()[1]!)).toEqual([[false, "true"]]);
+  });
+
+  it("stops a press whose ad was taken by the other sheet while it was still being checked", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let saved = () => {};
+    const spy = vi.spyOn(editorFor(client, "c1", "v1"), "flush").mockImplementationOnce(() => new Promise<boolean>((r) => (saved = () => r(true))));
+    const go = held();
+    await mount(two([first], [first]), client);
+    await pressIn(sheets()[0]!, /400 Peaks/);
+    await pressIn(sheets()[1]!, /400 Peaks/);
+    await act(async () => saved());
+    await tick(60);
+    await go();
+    expect(finalsSent()).toHaveLength(1);
+    spy.mockRestore();
+  });
+
+  it("reads an ad that the engine already has as on its way, never as a failure to try again", async () => {
+    refuse = new ApiError("ACT_ALREADY_RUNNING", "This is already being made. You'll be charged once.", 409);
+    await mount(sheet({ items: [first] }));
+    await confirm(/400 Peaks/);
+    expect(sheetNow()!.textContent).toContain("This is already being made. You'll be charged once.");
+    expect(button(/^Try again$/)).toBeUndefined();
+    expect(document.body.querySelector('[data-slot="studio-refusal"]')).toBeNull();
+  });
+
+  it("says the same of a read that finds it being made", async () => {
+    view = looks(["v1", false, { state: "finalizing" }]);
+    await mount(sheet({ items: [first] }));
+    await confirm(/400 Peaks/);
+    expect(sheetNow()!.textContent).toContain("First: This is already being made.");
+    expect(finalsSent()).toHaveLength(0);
+  });
+});
+
+describe("what is heard once the sheet is closed", () => {
+  const pressAndClose = async (set: () => void) => {
+    view = looks(["v1", false], ["v2", false]);
+    let go = () => {};
+    holdFinals = new Promise<void>((r) => (go = r));
+    set();
+    await mount(sheet({ items: [item(), item({ previewId: "v2" })] }));
+    await confirm(/800 Peaks/);
+    await act(async () => button(/^Cancel$/)!.click());
+    await act(async () => go());
+    await tick(60);
+  };
+
+  it("says the rest were not started when only some were", async () => {
+    await pressAndClose(() => (finalsAnswer = { jobId: "f", jobIds: ["f"], finals: [{ creativeId: "c1", previewId: "v1", jobId: "f" }], refused: { code: "CREDITS_EXHAUSTED", message: "out" } }));
+    expect(toasts.plain).toHaveBeenCalledWith("1 final is on the way. They're made one after another. Your Peaks cover 1 of these. The rest were not started.");
+  });
+
+  it("says finals are switched off", async () => {
+    await pressAndClose(() => (refuse = new ApiError("CREATIVE_NOT_RELEASED", "off", 409)));
+    expect(toasts.error).toHaveBeenCalledWith("Making a final isn't available yet. You weren't charged.");
+  });
+
+  it("does not call an ad already being made a failure", async () => {
+    await pressAndClose(() => (refuse = new ApiError("ACT_ALREADY_RUNNING", "x", 409)));
+    expect(toasts.error).not.toHaveBeenCalled();
+    expect(toasts.plain).toHaveBeenCalledWith("This is already being made. You'll be charged once.");
   });
 });

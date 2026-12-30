@@ -277,6 +277,7 @@ vi.mock("next/dynamic", async () => {
 });
 
 const { EasyMake } = await import("./easy-page");
+const { holdOnItsWay } = await import("@/lib/studio-on-the-way");
 
 let root: Root;
 let host: HTMLDivElement;
@@ -288,11 +289,13 @@ const wait = async (ms: number) => {
   await tick();
 };
 let rerender = async () => {};
+/** The client of the page on screen, for what is shared with the rest of Studio. */
+let shared: QueryClient;
 const mount = async () => {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = (shared = new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   rerender = async () => {
     await act(async () =>
       root.render(
@@ -1454,5 +1457,31 @@ describe("leaving the page stops the press that was on its way", () => {
     holdHeart = null;
     await leaveThen(slow.go);
     expect(finalsMade()).toHaveLength(0);
+  });
+});
+
+describe("an ad another screen has on its way", () => {
+  it("is not bought from Make: said as on its way, with no heart and no Try again", async () => {
+    await atPick();
+    await act(async () => holdOnItsWay(shared, "b1", ["v1"], true));
+    await press(/^Skip editing/);
+    await tick(30);
+    expect(finalsMade()).toHaveLength(0);
+    expect(heartCalls()).toEqual([]);
+    expect(text()).toContain("This is already being made. You'll be charged once.");
+    expect(button(/^Try again$/)).toBeUndefined();
+  });
+
+  it("is not bought from the classic page either", async () => {
+    designed = false;
+    view = creative({ brief: { productIds: ["p1"], count: 4, format: "feed" }, status: "previews_ready", previews: [0, 1].map((i) => preview(i, { ad: null })) });
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+    await mount();
+    await tick(20);
+    await act(async () => holdOnItsWay(shared, "b1", ["v1"], true));
+    await press(/^Use this/);
+    await tick(30);
+    expect(finalsMade()).toHaveLength(0);
+    expect(heartCalls()).toEqual([]);
   });
 });

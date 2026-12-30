@@ -16,6 +16,8 @@ import { ComingSoon } from "@/components/studio/coming-soon";
 import { useFinalPrice, type PriceItem } from "@/hooks/use-final-price";
 import { wordsStuck } from "@/lib/studio-stuck";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useAuth } from "@/providers/auth-provider";
+import { isOnItsWay, useOnItsWay } from "@/lib/studio-on-the-way";
 import { FLOW_KEYS, useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import { ApiError } from "@/lib/api";
@@ -143,6 +145,8 @@ export interface MakeFinalSheetViewProps {
   refusal?: StudioRefusal;
   /** An item among the ticked has its words set again first. */
   resets?: boolean;
+  /** The ads already being bought: shown as on their way, and not to be ticked. */
+  onItsWay?: (previewId: string) => boolean;
   /** ...and the receipt for that price is not in hand. */
   wordsMissing?: boolean;
   /** Why nothing was bought: a ticked designed ad with a change that was not saved, or one that is not as it was shown. `item`: the one to open. */
@@ -184,7 +188,7 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
           <ul aria-label={S.list} className="min-h-0 flex-1 space-y-2 overflow-y-auto">
             {items.map((it) => (
               <li key={it.previewId} className="flex items-center gap-3 rounded-lg border p-2">
-                <Checkbox id={`studio-final-${it.previewId}`} checked={p.selected.has(it.previewId)} disabled={p.pending} onCheckedChange={() => p.onToggle(it.previewId)} />
+                <Checkbox id={`studio-final-${it.previewId}`} checked={p.selected.has(it.previewId)} disabled={p.pending || p.onItsWay?.(it.previewId)} onCheckedChange={() => p.onToggle(it.previewId)} />
                 <Label htmlFor={`studio-final-${it.previewId}`} className="flex min-w-0 flex-1 items-center gap-3 py-1">
                   <span className="size-14 shrink-0 overflow-hidden rounded-md bg-muted">
                     {it.thumbUrl && <MediaImage src={it.thumbUrl} alt="" width={56} height={56} className="size-full object-cover" />}
@@ -192,12 +196,13 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">{it.headline || S.untitled}</span>
                     {it.productTitle && <span className="block truncate text-xs text-muted-foreground">{it.productTitle}</span>}
+                    {p.onItsWay?.(it.previewId) && <span className="block text-xs font-medium">{S.chip.making}</span>}
                   </span>
                 </Label>
               </li>
             ))}
           </ul>
-          {n === 0 && !nothing && <p className="text-sm text-muted-foreground">{S.selectNone}</p>}
+          {n === 0 && items.some((i) => !p.onItsWay?.(i.previewId)) && <p className="text-sm text-muted-foreground">{S.selectNone}</p>}
           {nothing && !p.stopped && !p.refusal && p.startedShort === undefined && <p className="text-sm text-muted-foreground">{S.nothingLeft}</p>}
           {n > MAX_FINALS_PER_PRESS && <p className="text-sm text-muted-foreground">{S.tooMany(MAX_FINALS_PER_PRESS)}</p>}
           {n > 0 && n <= MAX_FINALS_PER_PRESS && (
@@ -276,19 +281,10 @@ export function MakeFinalSheet(props: SheetProps) {
     setWasOpen(props.open);
     if (props.open) setOpening((n) => n + 1);
   }
-  // What is being bought is the one thing that outlives a sheet: the same ad opened again meanwhile is not bought twice.
-  const [buying, setBuying] = useState<ReadonlySet<string>>(new Set());
-  const onBuying = (ids: string[], on: boolean) =>
-    setBuying((was) => {
-      const next = new Set(was);
-      for (const id of ids) if (on) next.add(id);
-        else next.delete(id);
-      return next;
-    });
-  return <Opening key={opening} {...props} buying={buying} onBuying={onBuying} />;
+  return <Opening key={opening} {...props} />;
 }
 
-function Opening({ open, onOpenChange, items, onNotReleased, buying, onBuying }: SheetProps & { buying: ReadonlySet<string>; onBuying: (ids: string[], on: boolean) => void }) {
+function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
   const mobile = useIsMobile();
   const left = usePeaksLeft();
   const make = useMakeFinals();
@@ -310,7 +306,11 @@ function Opening({ open, onOpenChange, items, onNotReleased, buying, onBuying }:
   };
   // All ticked by default; unticking is remembered until the sheet closes. The first MAX_FINALS_PER_PRESS fit one press.
   // Only what is still waiting counts: a preview that left the shortlist since it was ticked (a teammate, a press that started) drops out of the count and the price.
-  const chosen = chosenForFinal(items, picked);
+  // An ad already being bought, from this screen or another, is shown as on its way and is not among them.
+  const businessId = useAuth().business?._id ?? "";
+  const onItsWay = useOnItsWay(qc, businessId);
+  const waiting = items.filter((i) => !onItsWay(i.previewId));
+  const chosen = chosenForFinal(waiting, picked);
   const selected = new Set(chosen.map((i) => i.previewId));
   const price = useFinalPrice(chosen, open && !off);
   const { reset, finals } = price;
@@ -322,7 +322,7 @@ function Opening({ open, onOpenChange, items, onNotReleased, buying, onBuying }:
   const noPlan = useStudioNoPlan() && !quote.quote?.free;
   const state: QuoteBlockState = quote.quote ? "quote" : quote.unavailable ? "unavailable" : "loading";
   const wordsMissing = reset.count > 0 && !reset.token;
-  const pending = make.isPending || checking !== undefined || chosen.some((i) => buying.has(i.previewId));
+  const pending = make.isPending || checking !== undefined;
 
   /**
    * ★NOTHING IS BOUGHT PAST A CHANGE, from wherever it is pressed: a designed ad's unsaved edits are saved, then each look is read again. Any one that is not as it was
@@ -361,7 +361,7 @@ function Opening({ open, onOpenChange, items, onNotReleased, buying, onBuying }:
       const named = (why: string) => `${item.headline || S.untitled}: ${why}`;
       // The heart lapsed (a link approval ended): it is the merchant's to give again.
       if (look && (look.state === "ready" || (look.state === "shortlisted" && !look.liked))) return { line: named(STUDIO_COPY.refusal.notApproved) };
-      if (look?.state !== "shortlisted") return { line: named(STUDIO_COPY.refusal.conflict) };
+      if (look?.state !== "shortlisted") return { line: named(look?.state === "finalizing" ? STUDIO_COPY.refusal.alreadyRunning : STUDIO_COPY.refusal.conflict) };
       if (wordsStuck(look.ad)) return { item, line: named(look.ad!.finalRefused!.message) };
       // The words are set again, at their price, for an ad that did not need it when the price was shown (or the other way round).
       if (!!look.ad?.needsReset !== (!!item.ad?.needsReset && !wordsStuck(item.ad))) priceChanged = true;
@@ -394,12 +394,12 @@ function Opening({ open, onOpenChange, items, onNotReleased, buying, onBuying }:
       setChecking((c) => (c === mine ? undefined : c));
     }
     if (gone()) return;
+    // Another screen bought one of these while they were being checked.
+    if (!stop && chosen.some((i) => isOnItsWay(qc, businessId, i.previewId))) stop = { line: STUDIO_COPY.refusal.alreadyRunning };
     if (stop) {
       reread();
       return setStopped(stop);
     }
-    const ids = chosen.map((i) => i.previewId);
-    onBuying(ids, true);
     // ★An answer is the sheet's only while the press is still its own. After that the merchant hears it as a toast, and nothing open is closed or marked.
     void make
       .mutateAsync({ items: chosen.map((i) => ({ creativeId: i.creativeId, previewId: i.previewId })), quoteToken: quote.quote?.token, ...(reset.token ? { wordsToken: reset.token } : {}) })
@@ -408,8 +408,12 @@ function Opening({ open, onOpenChange, items, onNotReleased, buying, onBuying }:
           // An ad whose words are being set first is started too: its final follows by itself.
           const started = r.finals.length + (r.opening?.length ?? 0);
           if (r.refused) {
-            if (!gone()) setShort(started);
-            toast(S.started(started));
+            // With the sheet closed the toast is all there is: it says what was not started too.
+            if (gone()) toast(`${S.started(started)} ${S.shortSome(started)}`);
+            else {
+              setShort(started);
+              toast(S.started(started));
+            }
             return;
           }
           toast.success(S.started(started));
@@ -419,13 +423,16 @@ function Opening({ open, onOpenChange, items, onNotReleased, buying, onBuying }:
           const r = studioRefusal(e, "Making a final");
           // Switched off is true of the whole screen, whichever sheet heard it.
           if (r.tone === "not_released") onNotReleased();
+          // ★Already being made is not a failure: it is said as it is, with nothing to try again.
+          const already = r.code === "ACT_ALREADY_RUNNING";
           if (gone()) {
-            if (r.tone !== "not_released") toast.error(r.text);
+            if (already) toast(r.text);
+            else toast.error(r.text);
           } else if (r.tone === "not_released") setOff(true);
+          else if (already) setStopped({ line: r.text });
           else setRefusal(r);
         },
-      )
-      .finally(() => onBuying(ids, false));
+      );
   };
 
   return (
@@ -450,6 +457,7 @@ function Opening({ open, onOpenChange, items, onNotReleased, buying, onBuying }:
             setStopped(undefined);
           }}
           final={off ? "off" : "on"}
+          onItsWay={onItsWay}
           quote={{ state, peaks: quote.quote?.peaks, free: quote.quote?.free }}
           left={left}
           pending={pending}

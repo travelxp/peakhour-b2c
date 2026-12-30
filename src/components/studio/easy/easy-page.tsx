@@ -33,6 +33,7 @@ import {
 } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import { useAuth } from "@/providers/auth-provider";
+import { isOnItsWay } from "@/lib/studio-on-the-way";
 import { ApiError } from "@/lib/api";
 import { easyApi, type EasyPlan } from "@/lib/api/studio-easy";
 import { lightBoxes, readyCount, unknownBoxes, type LightBox } from "@/lib/studio-first-light";
@@ -446,6 +447,11 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   const resetQuote = usePressQuote(creativeId, "open_words", undefined, pricing && canMake && !noPlan && resetIds.length > 0, undefined, resetIds[0]);
   const moreQuote = usePressQuote(creativeId, "more", EASY_FEWER, (stage === "pick" || stage === "aside") && canMake && picturesOn && !noPlan);
 
+  /** ★Another screen of Studio has one of these on its way: said so, and nothing is hearted or bought. */
+  const notAlready = (ids: string[]) => {
+    if (ids.some((id) => isOnItsWay(qc, businessId, id))) throw new ApiError("ACT_ALREADY_RUNNING", STUDIO_COPY.refusal.alreadyRunning, 409);
+  };
+
   const takeOne = (previewId: string) => {
     const shown = finalQuote.quote;
     const preview = landed.find((p) => p.id === previewId);
@@ -454,6 +460,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
     void buy(
       { kind: "final", previewId: preview.id },
       async (gone) => {
+        notAlready([preview.id]);
         // The heart is the merchant's yes to this picture; the final is made from it.
         if (preview.state !== "shortlisted") await heart.mutateAsync({ previewId: preview.id, on: true });
         if (gone()) return;
@@ -500,6 +507,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
         // ★An ad whose words did not fit cannot be made: it is opened at the words to shorten (which is free).
         const stuck = ids.find((id) => wordsStuck(now?.previews.find((p) => p.id === id)?.ad));
         if (stuck) return openAt(stuck, ids, A.blockedTooLong(label(stuck)));
+        notAlready(ids);
         // ★THE ONE PLACE THIS FLOW GIVES A HEART: inside the paid press, for just the ads being bought that lack one. It never takes one off, so a refused press leaves it:
         // the merchant did choose to buy that ad.
         for (const id of ids) {
@@ -522,7 +530,8 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
           // Only some started: the rest are named, with why, on the screens that follow.
           if (r.refused) patchSession({ refused: { ids: [...notAsked, ...ids.filter((id) => !started.has(id))], message: r.refused.message } });
         } catch (e) {
-          if (!gotNoAnswer(e)) patchSession({ using: before, refused: left });
+          // Already being made is not a failure: the ads stay the ones being waited for.
+          if (!gotNoAnswer(e) && !(e instanceof ApiError && e.code === "ACT_ALREADY_RUNNING")) patchSession({ using: before, refused: left });
           throw e;
         }
         // ★Read before anything is let go: what is open is closed only once what was bought can be seen (else once a later read shows it).
