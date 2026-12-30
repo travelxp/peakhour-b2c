@@ -151,6 +151,8 @@ export interface PreviewAd {
   /** The colour each lettering part was drawn in ("As designed"); null until the words are open. */
   designedColour?: { headline: string | null; offer: string | null };
   offerConfirmed: boolean;
+  /** A full-quality picture that was to follow this ad's words being set and could not start. Null once one is asked for again; absent from an api that predates it. */
+  finalRefused?: { code: string; message: string } | null;
 }
 
 /** What the Edit screen drags: the picture without the parts, and the parts. Every place and size is a fraction (0..1) of the picture. */

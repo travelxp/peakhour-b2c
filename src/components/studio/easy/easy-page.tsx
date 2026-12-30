@@ -681,7 +681,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
       m.why === "refused"
         ? A.missedRefused(adName(m.id), m.message ?? "")
         : m.why === "finalRefused"
-          ? A.missedFinalRefused(adName(m.id), A.finalRefusedWhy[m.code ?? ""] ?? m.message ?? "")
+          ? A.missedFinalRefused(adName(m.id), m.message ?? "")
           : m.why === "lift"
           ? A.missedLift(adName(m.id))
           : m.wordsSet

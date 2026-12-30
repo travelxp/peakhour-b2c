@@ -94,11 +94,10 @@ export function isOnTheWay(view: CreativeView, previewId: string): boolean {
 export interface MissedAd {
   id: string;
   /**
-   * final: it did not come through. refused: it was never started (`message`). finalRefused: its words were set and the final then could not start (`code`, `message`).
+   * final: it did not come through. refused: it was never started (`message`). finalRefused: its words were set and the final then could not start (`message`).
    * lift: its words could not be set first. never: no final and nothing on the way.
    */
   why: "final" | "refused" | "finalRefused" | "lift" | "never";
-  code?: string;
   message?: string;
   /** Its words were set in a real font and charged: only the full-quality picture was not made. */
   wordsSet?: true;
@@ -108,15 +107,16 @@ export interface MissedAd {
 export function missedAds(view: CreativeView, using: readonly string[], refused?: { ids: string[]; message: string }): MissedAd[] {
   const finals = latestByPreview(view.finals);
   const failed = [...finals.values()].filter((f) => f.state === "failed" || f.state === "blocked").map((f) => f.previewId);
-  return [...new Set([...using, ...(refused?.ids ?? []), ...failed])].flatMap((id): MissedAd[] => {
+  const notStarted = view.previews.filter((p) => p.ad?.finalRefused).map((p) => p.id);
+  return [...new Set([...using, ...(refused?.ids ?? []), ...failed, ...notStarted])].flatMap((id): MissedAd[] => {
     const p = view.previews.find((x) => x.id === id);
     const f = finals.get(id);
     if (!p || p.state === "final_ready" || f?.state === "ready" || isOnTheWay(view, id)) return [];
     const wordsSet = p.ad?.opened.words ? { wordsSet: true as const } : {};
     if (f && (f.state === "failed" || f.state === "blocked")) return [{ id, why: "final", ...wordsSet }];
     if (refused?.ids.includes(id)) return [{ id, why: "refused", message: refused.message }];
-    const after = view.lastPress?.finalRefused;
-    if (after && p.ad?.opened.words) return [{ id, why: "finalRefused", code: after.code, message: after.message, ...wordsSet }];
+    const after = p.ad?.finalRefused;
+    if (after) return [{ id, why: "finalRefused", message: after.message, ...wordsSet }];
     return [{ id, why: view.lastPress?.kind === "open_words" && !!view.lastPress.failed && p.ad?.needsReset ? "lift" : "never", ...wordsSet }];
   });
 }
@@ -201,10 +201,9 @@ export function easyNext(i: EasyNextInput): EasyNext {
         const p = view.previews.find((x) => x.id === id);
         return !!p?.ad?.opened.words && p.state !== "final_ready" && !finals.has(id) && !refused?.ids.includes(id) && !isOnTheWay(view, id);
       });
-  // ★A final the api says it could not start is not waited for, unless another open is still on its way to one.
-  const notComing = !!view.lastPress?.finalRefused && !view.jobs.some((j) => j.then === "final");
   const waiting = gap.filter((id) => {
-    if (notComing) return false;
+    // ★A final the api says it could not start is not waited for.
+    if (view.previews.find((p) => p.id === id)?.ad?.finalRefused) return false;
     const since = i.gapSince?.[id];
     return since === undefined || i.now - since < GAP_GRACE_MS;
   });

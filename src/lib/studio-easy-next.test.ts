@@ -92,15 +92,20 @@ describe("the gap between the words being set and the final", () => {
 });
 
 describe("a final refused after the words were set", () => {
-  const refused = view({ ...gap, lastPress: { kind: "open_words", state: "done", failed: 0, finalRefused: { code: "CREDITS_EXHAUSTED", message: "no" } } });
-  it("is named at once with its reason, not waited for", () => {
-    const n = at({ view: refused, using: ["v1"] });
-    expect(n.stage).toBe("pick");
-    expect(n.poll).toBe(false);
-    expect(n.missed).toEqual([{ id: "v1", why: "finalRefused", code: "CREDITS_EXHAUSTED", message: "no", wordsSet: true }]);
+  const no = { code: "CREDITS_EXHAUSTED", message: "no" };
+  const set = (id: string, over: Obj = {}) => preview(id, { ad: ad({ opened: { words: true, product: false }, ...over }) });
+  const refused = view({ previews: [set("v1", { finalRefused: no }), set("v2")] });
+  it("is named at once with its reason, not waited for, and only for the ad that says so", () => {
+    const n = at({ view: refused, using: ["v1", "v2"] });
+    expect(n.stamp).toEqual(["v2"]);
+    expect(n.missed).toEqual([{ id: "v1", why: "finalRefused", message: "no", wordsSet: true }]);
   });
-  it("is still waited for while a later open goes on to its final", () => {
-    const running = view({ ...refused, jobs: [{ kind: "open_words", then: "final" }] });
-    expect(at({ view: running, using: ["v1"] }).stage).toBe("finalizing");
+  it("is named even when this browser did not press for it", () => {
+    expect(at({ view: refused }).missed).toMatchObject([{ id: "v1", why: "finalRefused" }]);
+  });
+  it("is not named for an ad that only the last press's answer mentions", () => {
+    const n = at({ view: view({ ...gap, lastPress: { kind: "open_words", finalRefused: no } }), using: ["v1"] });
+    expect(n.stage).toBe("finalizing");
+    expect(n.missed).toEqual([]);
   });
 });

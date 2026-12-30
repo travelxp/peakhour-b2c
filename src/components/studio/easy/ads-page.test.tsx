@@ -845,18 +845,14 @@ describe("what happens next", () => {
 });
 
 describe("a final that could not start after the words were set", () => {
-  it.each([
-    ["CREDITS_EXHAUSTED", "You need 400 and have 0. Nothing was started and nothing was charged.", "There weren’t enough Peaks for the full-quality picture."],
-    ["QUOTE_NOT_HONOURED", "quote", "The price changed before the full-quality picture could start."],
-    ["FINAL_NOT_STARTED", "We couldn't start the full-quality picture. Ask for it again.", "We couldn't start the full-quality picture. Ask for it again."],
-  ])("says why at once: %s", async (code, message, reason) => {
+  it("says the ad's own reason at once, as the api wrote it", async () => {
     resets = new Set(["v1"]);
     await useBoth();
-    view = { ...view!, jobs: [], lastPress: { kind: "open_words", state: "done", delivered: 1, dropped: 0, failed: 0, charged: null, finalRefused: { code, message } } };
-    setPreview("v1", { state: "shortlisted", ad: adOf(0, { opened: { words: true, product: false }, needsReset: false }) });
+    const message = "You need 400 and have 0. Your words are set. The full-quality picture wasn't charged.";
+    view = { ...view!, jobs: [] };
+    setPreview("v1", { state: "shortlisted", ad: adOf(0, { opened: { words: true, product: false }, needsReset: false, finalRefused: { code: "CREDITS_EXHAUSTED", message } }) });
     await reread();
     expect(text()).not.toContain("Making the full-quality pictures");
-    expect(text()).toContain(`Its words were set and charged. ${reason}`);
-    expect(text()).not.toContain("nothing was charged");
+    expect(text()).toContain(`wasn’t made in full quality. ${message}`);
   });
 });
