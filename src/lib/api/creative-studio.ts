@@ -83,7 +83,7 @@ export interface BriefBody {
 }
 
 /** `platform: null` puts the choice back to none chosen; `use: null` and `referenceMediaId: null` take theirs away. */
-export type BriefPatch = Partial<Omit<BriefBody, "kind" | "planId" | "platform" | "use" | "referenceMediaId">> & { platform?: string | null; use?: BriefUse | null; referenceMediaId?: string | null };
+export type BriefPatch = Partial<Omit<BriefBody, "kind" | "planId" | "platform" | "use" | "referenceMediaId" | "style">> & { platform?: string | null; use?: BriefUse | null; referenceMediaId?: string | null; style?: "ad" | null };
 
 export interface CreatedBrief {
   creativeId: string;
@@ -148,6 +148,8 @@ export interface PreviewAd {
   designedHeadline: string | null;
   designedSmall: string | null;
   colours: { headline: string | null; offer: string | null };
+  /** The colour each lettering part was drawn in ("As designed"); null until the words are open. */
+  designedColour?: { headline: string | null; offer: string | null };
   offerConfirmed: boolean;
 }
 
@@ -157,6 +159,8 @@ export interface AdLayers {
   plateUrl: string;
   product: { url: string; x: number; y: number; w: number; h: number; scale: number; minScale: number; maxScale: number } | null;
   words: Array<{ part: "headline" | "offer" | "cta"; url?: string; dataUrl?: string; x: number; y: number; w: number; h: number }>;
+  /** The logo, its own layer: drawn while something is dragged. */
+  logo?: { url: string; x: number; y: number; w: number; h: number } | null;
 }
 
 /** One preview as the polling read sends it. A `dropped` one never comes back as a tile. */
@@ -231,6 +235,8 @@ export interface JobRow {
   setId: string;
   kind: PressKind;
   state: "queued" | "running";
+  /** An open that goes on to the full-quality picture. */
+  then?: "final";
   done: number;
   total: number;
   /** Every picture of this press, in order, also one the safety check stopped (`previews` leaves those out). Absent from an api that predates it. */
@@ -362,6 +368,8 @@ export interface TypedChangeResult {
 }
 
 export interface ShortlistItem {
+  /** A designed ad: whether its words are set again (at their price) before it can be final. */
+  ad?: { needsReset: boolean } | null;
   creativeId: string;
   previewId: string;
   state: PreviewState;
@@ -410,6 +418,8 @@ export interface ShortlistResponse {
 export interface FinalsStarted {
   jobId: string | null;
   jobIds: string[];
+  /** Designed ads whose words are set again first: their final starts when that is done. */
+  opening?: Array<{ creativeId: string; previewId: string; jobId: string | null }>;
   finals: Array<{ id: string; creativeId: string; previewId: string }>;
   /** The Peaks ran short part way: the finals before it are waiting their turn, this one and the rest were not started. */
   refused?: { code: string; message: string };
@@ -527,6 +537,8 @@ export interface BatchPreview {
   headline: string | null;
   /** The heart was taken off by a change: tap it again to approve the new look. */
   lapsed: boolean;
+  /** A designed ad: whether its words are set again (at their price) before it can be final. */
+  ad?: { needsReset: boolean } | null;
 }
 
 export interface BatchView {
@@ -615,9 +627,9 @@ export const studioApi = {
   /** The polling read: everything the creative page draws, in one call. */
   creative: (id: string) => api.get<CreativeView>(`/v1/creative/${id}`),
 
-  /** The price of one press and the receipts for it. 409 CREATIVE_NOT_RELEASED while the use case is off. An open also names its ad (`for` is the designed-ads name of `kind`). */
+  /** The price of one press and the receipts for it. 409 CREATIVE_NOT_RELEASED while the use case is off. An open also names its ad. */
   pressQuote: (id: string, kind: QuoteKind, count?: number, previewId?: string) =>
-    api.get<PressQuote>(`/v1/creative/${id}/quote?kind=${kind}${count !== undefined ? `&count=${count}` : ""}${previewId ? `&for=${kind}&previewId=${previewId}` : ""}`),
+    api.get<PressQuote>(`/v1/creative/${id}/quote?kind=${kind}${count !== undefined ? `&count=${count}` : ""}${previewId ? `&previewId=${previewId}` : ""}`),
 
   /** Takes the words or the product of a designed ad off the picture (charged once per ad, only if it works). 202, like the other presses. */
   openPart: (id: string, previewId: string, part: "words" | "product", receipts: PressReceipts) =>
@@ -639,8 +651,9 @@ export const studioApi = {
   newWording: (id: string, receipts: PressReceipts) =>
     api.post<PressStarted>(`/v1/creative/${id}/wording`, undefined, pressHeaders(receipts)),
 
-  tweak: (id: string, previewId: string, baseVersion: number, op: TweakOp) =>
-    api.patch<TweakResult>(`/v1/creative/${id}/previews/${previewId}/tweak`, { baseVersion, op }),
+  /** A list is made as one change, all of it or none (a designed ad only). */
+  tweak: (id: string, previewId: string, baseVersion: number, op: TweakOp | TweakOp[]) =>
+    api.patch<TweakResult>(`/v1/creative/${id}/previews/${previewId}/tweak`, Array.isArray(op) ? { baseVersion, ops: op } : { baseVersion, op }),
 
   /** One typed request, charged for being read. */
   typedChange: (id: string, previewId: string, baseVersion: number, text: string, receipts: PressReceipts) =>

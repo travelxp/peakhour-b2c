@@ -20,23 +20,17 @@ export function useEasyDraft({
   enabled,
   onCreated,
   ads = false,
-  draftStyle,
 }: {
   plan: EasyPlan | undefined;
   creativeId: string | undefined;
   enabled: boolean;
   onCreated: (id: string) => void;
-  /** Designed ads are on: a new draft says so. */
+  /** Designed ads are on: the draft says which style it is. */
   ads?: boolean;
-  /** The style the api holds for `creativeId`. */
-  draftStyle?: string;
 }) {
   const create = useCreateBrief();
   const patch = usePatchBrief(creativeId);
   const snapshot = plan ? JSON.stringify(briefFromPlan(plan, false, ads)) : "";
-  const wantsAd = !!plan && briefFromPlan(plan, false, ads).style === "ad";
-  /** Drafts made here as designed ads, before the api has been read back. */
-  const made = useRef(new Set<string>());
   const [saved, setSaved] = useState<{ id: string; snapshot: string } | null>(null);
   const [failed, setFailed] = useState<{ snapshot: string; notReleased: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -56,11 +50,9 @@ export function useEasyDraft({
       setSaved(null);
       try {
         let id = creativeId;
-        // ★`style` is sent only when a brief is made: a draft saved without it is left as it is, and a designed one is made.
-        if (id && wantsAd && draftStyle !== "ad" && !made.current.has(id)) id = undefined;
         if (id) {
           try {
-            await patch.mutateAsync(patchFromPlan(plan));
+            await patch.mutateAsync(patchFromPlan(plan, ads));
           } catch (e) {
             if (!gone(e)) throw e;
             id = undefined;
@@ -68,7 +60,6 @@ export function useEasyDraft({
         }
         if (!id) {
           id = (await create.mutateAsync(briefFromPlan(plan, false, ads))).creativeId;
-          if (wantsAd) made.current.add(id);
           created.current(id);
         }
         setSaved({ id, snapshot });

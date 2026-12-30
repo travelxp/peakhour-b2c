@@ -8,7 +8,7 @@ import { FLOW_KEYS, showLook } from "@/hooks/use-studio-flow";
 
 /**
  * The free edits of one designed ad. ★One save at a time, each made against the version the one before it left, so two edits never race each other; typing is held back a
- * moment; what is still unsaved is sent when the screen or the page is left. It lives beside the screen, not in it, so leaving the screen loses nothing.
+ * moment; what is still unsaved is sent when the screen or the page is left, then all of it in ONE request. It lives beside the screen, not in it, so leaving the screen loses nothing.
  */
 
 export type WordPart = "headline" | "offer";
@@ -37,7 +37,33 @@ export interface EditState {
   saving: boolean;
 }
 
-const TOO_LONG = /TOO_LONG|TOO_SMALL|WONT_FIT|DOES_NOT_FIT/;
+const TOO_LONG = "AD_WORDS_TOO_LONG";
+const WORD_PARTS: readonly WordPart[] = ["headline", "offer"];
+
+const refusalText = (e: unknown) => (e instanceof ApiError && e.status > 0 && e.status < 500 ? { message: e.message } : {});
+
+/** What one edit replaces when both are still unsent. */
+const slot = (op: TweakOp): string =>
+  op.op === "words.set" ? `words-${op.part}` : op.op === "headline.option" ? "words-headline" : op.op === "words.colour" ? `colour-${op.part}` : op.op === "part.move" ? `move-${op.part}` : op.op;
+
+/** Unsent edits as the fewest requests: the last of each kind, together. Undo and Start over cannot go with others, so each stands alone. */
+function together(ops: TweakOp[]): TweakOp[][] {
+  let out: TweakOp[][] = [];
+  let group: TweakOp[] = [];
+  for (const op of ops) {
+    if (op.op === "reset") {
+      out = [[op]];
+      group = [];
+    } else if (op.op === "undo") {
+      // An edit that never left is simply not sent.
+      if (group.length > 0) group.pop();
+      else out.push([op]);
+    } else {
+      group = [...group.filter((g) => slot(g) !== slot(op)), op];
+    }
+  }
+  return group.length > 0 ? [...out, group] : out;
+}
 
 interface Queued {
   op: TweakOp;
@@ -54,6 +80,8 @@ export class AdEditor {
   private queued: Queued[] = [];
   private version = 0;
   private generation = 0;
+  /** Counts the saves that did not work, so that one failing during a flush stops it. */
+  private failures = 0;
   private timers = new Map<string, { id: ReturnType<typeof setTimeout>; run: () => void }>();
 
   constructor(
@@ -102,23 +130,36 @@ export class AdEditor {
     });
   }
 
+  private failed(e: unknown) {
+    this.failures++;
+    this.set({ notice: { kind: "failed", ...refusalText(e) } });
+  }
+
+  private saved(r: TweakResult) {
+    this.version = r.layoutVersion;
+    showLook(this.qc, this.creativeId, this.previewId, r);
+    if (this.state.notice?.kind === "conflict" || this.state.notice?.kind === "failed") this.set({ notice: null });
+  }
+
+  private conflicted() {
+    this.generation++;
+    this.failures++;
+    this.version = 0;
+    this.timers.forEach((t) => clearTimeout(t.id));
+    this.timers.clear();
+    this.set({ typed: {}, moves: {}, notice: { kind: "conflict" } });
+  }
+
   private async send(item: Queued) {
     item.sent = true;
     try {
       await this.qc.cancelQueries({ queryKey: [FLOW_KEYS.creative] });
       const r = await studioApi.tweak(this.creativeId, this.previewId, this.cachedVersion(), item.op);
-      this.version = r.layoutVersion;
-      showLook(this.qc, this.creativeId, this.previewId, r);
-      if (this.state.notice?.kind === "conflict" || this.state.notice?.kind === "failed") this.set({ notice: null });
+      this.saved(r);
       item.onDone(r);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409 && e.code === "VERSION_CONFLICT") {
-        this.generation++;
-        this.version = 0;
-        this.timers.forEach((t) => clearTimeout(t.id));
-        this.timers.clear();
-        this.set({ typed: {}, moves: {}, notice: { kind: "conflict" } });
-      } else item.onFail(e);
+      if (e instanceof ApiError && e.status === 409 && e.code === "VERSION_CONFLICT") this.conflicted();
+      else item.onFail(e);
       // Whatever is really there now.
       await this.qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
     }
@@ -127,7 +168,8 @@ export class AdEditor {
   /** A box was typed in: shown at once, saved a moment after the typing stops. */
   type(part: WordPart, text: string) {
     const notice = this.state.notice;
-    this.set({ typed: { ...this.state.typed, [part]: text }, ...(notice && "part" in notice && notice.part === part ? { notice: null } : {}) });
+    const stale = notice && (!("part" in notice) || notice.part === part);
+    this.set({ typed: { ...this.state.typed, [part]: text }, ...(stale ? { notice: null } : {}) });
     this.later(part, TYPE_WAIT_MS, () => this.words(part, text));
   }
 
@@ -145,8 +187,8 @@ export class AdEditor {
         // Typed on since: the newer words are on their way and are judged themselves.
         if (this.state.typed[part] !== text) return;
         if (e instanceof ApiError && e.code === "OFFER_NOT_IN_PLAN") this.set({ notice: { kind: "offer", part, text } });
-        else if (e instanceof ApiError && TOO_LONG.test(e.code)) this.set({ notice: { kind: "tooLong", part } });
-        else this.set({ notice: { kind: "failed", ...(e instanceof ApiError && e.status > 0 && e.status < 500 ? { message: e.message } : {}) } });
+        else if (e instanceof ApiError && e.code === TOO_LONG) this.set({ notice: { kind: "tooLong", part } });
+        else this.failed(e);
       },
     );
   }
@@ -175,7 +217,7 @@ export class AdEditor {
       },
       (e) => {
         this.moved(part, null);
-        this.set({ notice: { kind: "failed", ...(e instanceof ApiError && e.status > 0 && e.status < 500 ? { message: e.message } : {}) } });
+        this.failed(e);
       },
     );
   }
@@ -202,6 +244,8 @@ export class AdEditor {
 
   /** Colour, another headline, undo, start over: after whatever is still being typed. */
   act(op: TweakOp) {
+    // Another headline takes the place of whatever was typed there, and of any question about it.
+    if (op.op === "headline.option") this.forget("headline");
     this.pushTimers();
     // Taking it back: the boxes show the api's words again.
     if (op.op === "undo" || op.op === "reset") this.set({ typed: {}, notice: null });
@@ -210,8 +254,20 @@ export class AdEditor {
       () => {
         if (op.op === "undo" || op.op === "reset") this.set({ moves: {}, typed: {} });
       },
-      (e) => this.set({ notice: { kind: "failed", ...(e instanceof ApiError && e.status > 0 && e.status < 500 ? { message: e.message } : {}) } }),
+      (e) => {
+        if (!(e instanceof ApiError && e.code === "NOTHING_TO_UNDO")) this.failed(e);
+      },
     );
+  }
+
+  private forget(part: WordPart) {
+    const held = this.timers.get(part);
+    if (held) clearTimeout(held.id);
+    this.timers.delete(part);
+    const typed = { ...this.state.typed };
+    delete typed[part];
+    const n = this.state.notice;
+    this.set({ typed, ...(n && "part" in n && n.part === part ? { notice: null } : {}) });
   }
 
   private pushTimers() {
@@ -221,24 +277,54 @@ export class AdEditor {
     }
   }
 
-  /** Everything typed or moved is sent and answered. False: something is not saved (an offer to confirm, or a save that failed). */
+  /** Everything typed or moved is sent and answered. False: something is not saved. Judged by what is really unsaved, never by a notice left over from before. */
   async flush(): Promise<boolean> {
+    const before = this.failures;
+    const n = this.state.notice;
+    if (n?.kind === "failed" || n?.kind === "conflict") this.set({ notice: null });
     this.pushTimers();
+    // Words whose save did not work are sent again (not the ones waiting on an answer, or that cannot be saved as they are).
+    for (const part of WORD_PARTS) {
+      const text = this.state.typed[part];
+      const held = this.state.notice;
+      if (text === undefined || (held && "part" in held && held.part === part)) continue;
+      if (!this.queued.some((q) => q.op.op === "words.set" && q.op.part === part)) this.words(part, text);
+    }
     await this.chain;
-    const kind = this.state.notice?.kind;
-    return kind !== "offer" && kind !== "failed" && kind !== "conflict";
+    return (
+      this.failures === before &&
+      this.state.notice?.kind !== "offer" &&
+      Object.keys(this.state.typed).length === 0 &&
+      Object.values(this.state.moves).every((m) => m.version !== undefined)
+    );
   }
 
-  /** The page is going away: everything not yet sent goes now, each against the version the one before it will leave. */
+  /** The page is going away: everything not yet sent goes now, together, on the version the save in flight will leave. */
   flushNow() {
     this.pushTimers();
-    const inFlight = this.queued.filter((q) => q.sent).length;
-    let version = this.cachedVersion() + inFlight;
-    for (const q of this.queued) {
-      if (q.sent || q.generation !== this.generation) continue;
-      q.sent = true;
-      const base = version++;
-      void whileKeepalive(() => studioApi.tweak(this.creativeId, this.previewId, base, q.op)).catch(() => undefined);
+    const pending = this.queued.filter((q) => !q.sent && q.generation === this.generation);
+    if (pending.length === 0) return;
+    const inFlight = this.queued.some((q) => q.sent) ? 1 : 0;
+    pending.forEach((q) => (q.sent = true));
+    const after = this.chain;
+    const base = this.cachedVersion() + inFlight;
+    together(pending.map((q) => q.op)).forEach((ops, i) => void this.sendNow(ops, base + i, pending, after));
+  }
+
+  private async sendNow(ops: TweakOp[], base: number, items: Queued[], after: Promise<void>) {
+    const send = (version: number) => whileKeepalive(() => studioApi.tweak(this.creativeId, this.previewId, version, ops.length === 1 ? ops[0]! : ops));
+    const mine = items.filter((q) => ops.includes(q.op));
+    try {
+      const r = await send(base).catch(async (e: unknown) => {
+        // The page is still here and the one before did not leave the version guessed: sent again on the real one.
+        if (!(e instanceof ApiError && e.code === "VERSION_CONFLICT")) throw e;
+        await after;
+        return send(this.cachedVersion());
+      });
+      this.saved(r);
+      mine.forEach((q) => q.onDone(r));
+    } catch (e) {
+      mine.forEach((q) => q.onFail(e));
     }
   }
 }

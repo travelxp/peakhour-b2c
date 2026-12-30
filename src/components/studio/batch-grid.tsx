@@ -667,6 +667,7 @@ export function BatchScreen({ id }: { id: string }) {
     likedAt: null,
     lapsed: false,
     waitingLong: false,
+    ad: t.ad,
   }));
 
   // After a reload the page still offers to put the previews set aside back: the api names them.

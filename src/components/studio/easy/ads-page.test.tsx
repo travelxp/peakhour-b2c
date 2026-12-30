@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 
 /**
@@ -30,6 +30,16 @@ let resets = new Set<string>();
 const plans = new Map<string, { body: string; id: string }>();
 /** Commits whose caption holds this are refused. */
 let refuseCaption: string | null = null;
+let query = "";
+/** The next press for finals starts only the first of these and says this. */
+let finalsRefused: { code: string; message: string } | null = null;
+/** Previews whose final does not come through on the next press. */
+let finalsFail = new Set<string>();
+let openRefused: ApiError | null = null;
+/** An open that is accepted and then does not work. */
+let openFails = false;
+/** Holds the price of a final. */
+let holdQuote: Promise<void> | null = null;
 
 const PLAN = {
   title: "A first look at your Christmas hamper",
@@ -124,6 +134,7 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   }
   if (p === "/v1/peaks/quote") {
     const units = Number(q.get("units") ?? 1);
+    if (holdQuote && units > 1) await holdQuote;
     return { action: "creative.make_final", peaks: 400 * units, units, token: `final-${units}`, expiresAt: Date.now() + 900_000, free: false };
   }
   if (p === "/v1/creative/c1/previews" && method === "POST") {
@@ -137,14 +148,32 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   }
   if (p === "/v1/creative/finals") {
     const items = (body as { items: Array<{ previewId: string }> }).items;
-    view = { ...view!, status: "has_final", finals: items.map((x) => ({ id: `f-${x.previewId}`, previewId: x.previewId, state: "ready" })) };
-    for (const x of items) setPreview(x.previewId, { state: "final_ready" });
-    return { jobId: "f", jobIds: ["f"], finals: [] };
+    const refused = finalsRefused;
+    finalsRefused = null;
+    const taken = refused ? items.slice(0, 1) : items;
+    const reset = taken.filter((x) => resets.has(x.previewId));
+    const plain = taken.filter((x) => !resets.has(x.previewId));
+    const rows = plain.map((x) => ({ id: (view!.finals as Obj[]).some((f) => f.previewId === x.previewId) ? `f-${x.previewId}-again` : `f-${x.previewId}`, previewId: x.previewId, state: finalsFail.has(x.previewId) ? "failed" : "ready" }));
+    finalsFail = new Set();
+    view = { ...view!, status: "has_final", finals: [...rows, ...(view!.finals as Obj[])], jobs: reset.length > 0 ? [{ id: "o", kind: "open_words", state: "running", then: "final", done: 0, total: 1, pictures: reset.map((x) => ({ id: x.previewId, state: "rendering" })) }] : [] };
+    for (const r of rows) setPreview(r.previewId, { state: r.state === "ready" ? "final_ready" : "final_failed" });
+    for (const x of reset) setPreview(x.previewId, { state: "rendering" });
+    return {
+      jobId: "f",
+      jobIds: ["f"],
+      finals: rows.map((r) => ({ id: r.id, creativeId: "c1", previewId: r.previewId })),
+      ...(reset.length > 0 ? { opening: reset.map((x) => ({ creativeId: "c1", previewId: x.previewId, jobId: "o" })) } : {}),
+      ...(refused ? { refused } : {}),
+    };
   }
   if (/\/open$/.test(p)) {
     const id = p.split("/")[5]!;
     const part = (body as { part: "words" | "product" }).part;
     const at = previews().findIndex((x) => x.id === id);
+    const no = openRefused;
+    openRefused = null;
+    if (no) throw no;
+    if (openFails) return { creativeId: "c1", jobId: "o", setId: "s", previewIds: [id], repeated: false };
     setPreview(id, { ad: adOf(at, { opened: { words: part === "words", product: part === "product" } }) });
     return { creativeId: "c1", jobId: "o", setId: "s", previewIds: [id], repeated: false };
   }
@@ -154,6 +183,7 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
       plateUrl: "https://x/plate.jpg",
       product: null,
       words: [{ part: "headline", url: "https://x/h.webp", x: 0.1, y: 0.1, w: 0.5, h: 0.2 }],
+      logo: { url: "https://x/logo.png", x: 0.7, y: 0.9, w: 0.2, h: 0.05 },
     };
   }
   if (/\/tweak$/.test(p)) {
@@ -206,7 +236,7 @@ vi.mock("@/providers/auth-provider", () => ({
   useAuth: () => ({ isAuthenticated: true, isLoading: false, user: { _id: "u1" }, org: { _id: "o1" }, business: { _id: "b1", name: "B" }, orgs: [{ _id: "o1", role: role ? "editor" : "viewer" }] }),
   useOptionalAuth: () => null,
 }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), usePathname: () => "/dashboard/studio", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(query), usePathname: () => "/dashboard/studio", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 // The two screens loaded on demand are loaded at once here.
 vi.mock("next/dynamic", async () => {
   const edit = await import("./ads-edit");
@@ -286,6 +316,12 @@ beforeEach(() => {
   resets = new Set();
   plans.clear();
   refuseCaption = null;
+  query = "";
+  finalsRefused = null;
+  finalsFail = new Set();
+  openRefused = null;
+  openFails = false;
+  holdQuote = null;
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -309,12 +345,12 @@ describe("start and making", () => {
     expect(text()).not.toContain("four different ads");
   });
 
-  it("does not patch a draft saved as classic: a designed one is made", async () => {
+  it("says the style on the draft already saved, and makes no second one", async () => {
     view = creative({ brief: { productIds: ["p1"], count: 4, format: "feed" } });
     store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
     await mount();
-    expect(sent("PATCH", /\/brief$/)).toHaveLength(0);
-    expect((sent("POST", /\/briefs$/)[0]!.body as Obj).style).toBe("ad");
+    expect((sent("PATCH", /\/brief$/)[0]!.body as Obj).style).toBe("ad");
+    expect(sent("POST", /\/briefs$/)).toHaveLength(0);
   });
 
   it("says each ad's own stage while they are made", async () => {
@@ -521,5 +557,160 @@ describe("several posts", () => {
     await press(/Approve and schedule · free/);
     await tick(30);
     expect(committed()).toHaveLength(1);
+  });
+});
+
+/** The page reads the creative again, as when the window is looked at again. */
+const reread = async () => {
+  await act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await tick(30);
+  focusManager.setFocused(undefined);
+};
+const useBoth = async () => {
+  await atPick();
+  await act(async () => boxes()[0]!.click());
+  await act(async () => boxes()[1]!.click());
+  await tick(20);
+  await press(/Use the 2 ticked/);
+  await tick(30);
+};
+const finalsSent = () => sent("POST", /\/v1\/creative\/finals$/).map((c) => (c.body as { items: Obj[] }).items.map((i) => i.previewId));
+
+describe("used ads are not lost", () => {
+  it("stays on the full-quality screen while an ad is still having its words set, then offers both", async () => {
+    resets = new Set(["v1"]);
+    await useBoth();
+    expect(text()).toContain("Making the full-quality pictures");
+    expect(text()).not.toContain("Ready to post");
+    view = { ...view!, jobs: [], finals: [{ id: "f-v1", previewId: "v1", state: "ready" }, ...(view!.finals as Obj[])] };
+    setPreview("v1", { state: "final_ready" });
+    await reread();
+    expect(text()).toContain("2 posts are ready. Are they right?");
+  });
+
+  it("says which ad was not started and why, and makes it again", async () => {
+    finalsRefused = { code: "CREDITS_EXHAUSTED", message: "You're out of Peaks." };
+    await useBoth();
+    expect(text()).toContain("Ready to post. Is this right?");
+    expect(text()).toContain("“The first hamper” wasn’t started. You're out of Peaks.");
+    await press(/Make it again · 400 Peaks/);
+    await tick(30);
+    expect(finalsSent().at(-1)).toEqual(["v2"]);
+    expect(text()).toContain("2 posts are ready. Are they right?");
+    expect(text()).not.toContain("wasn’t started");
+  });
+
+  it("names an ad whose final did not come through, and offers it again", async () => {
+    finalsFail = new Set(["v2"]);
+    await useBoth();
+    expect(text()).toContain("“The first hamper” didn’t come through. You weren’t charged for it.");
+    await press(/Make it again · 400 Peaks/);
+    await tick(30);
+    expect(finalsSent().at(-1)).toEqual(["v2"]);
+    expect(text()).toContain("2 posts are ready. Are they right?");
+  });
+
+  it("does not end the posting screen when everything reads as sent", async () => {
+    await useBoth();
+    view = { ...view!, versions: [{ id: "a", finalId: "f-v1", state: "scheduled" }, { id: "b", finalId: "f-v2", state: "scheduled" }] };
+    await reread();
+    expect(text()).toContain("2 posts are ready. Are they right?");
+  });
+});
+
+describe("edit faults", () => {
+  it("says nothing of a failed lift when the press was refused", async () => {
+    await atPick();
+    await press(/Edit this one/);
+    openRefused = new ApiError("QUOTE_NOT_HONOURED", "price", 409);
+    await press(/Change the words/);
+    await press(/^Retry$/);
+    expect(text()).not.toContain("We couldn't lift the words");
+    expect(button(/^Change the words · 190 Peaks/)).toBeTruthy();
+  });
+
+  it("keeps the price on the button that tries a failed lift again", async () => {
+    await atPick();
+    await press(/Edit this one/);
+    openFails = true;
+    await press(/Change the words/);
+    expect(text()).toContain("We couldn't lift the words off this ad. You weren't charged.");
+    const again = button(/^Try again · 190 Peaks/);
+    expect(again).toBeTruthy();
+    expect(again!.querySelector("svg, img")).toBeTruthy();
+  });
+
+  it("holds the colours, headlines and dragging while something is being lifted", async () => {
+    await atEdit();
+    view = { ...view!, jobs: [{ id: "o", kind: "open_product", state: "running", done: 0, total: 1, pictures: [{ id: "v1", state: "rendering" }] }] };
+    setPreview("v1", { state: "rendering" });
+    await reread();
+    expect(headlineBox().disabled).toBe(true);
+    const colours = [...host.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Headline colour"] button')];
+    expect(colours.every((b) => b.disabled)).toBe(true);
+    expect(button(/^Open early$/) as HTMLButtonElement).toHaveProperty("disabled", true);
+    await act(async () => void host.querySelector('[data-part="headline"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    await wait(600);
+    expect(tweaks()).toHaveLength(0);
+  });
+
+  it("asks for the background once more when it cannot be loaded, then says so", async () => {
+    await atEdit();
+    const plate = () => host.querySelector<HTMLImageElement>('img[src="https://x/plate.jpg"]')!;
+    const before = sent("GET", /\/layers$/).length;
+    await act(async () => void plate().dispatchEvent(new Event("error")));
+    await tick(20);
+    await act(async () => void plate().dispatchEvent(new Event("error")));
+    await tick(20);
+    await act(async () => void plate().dispatchEvent(new Event("error")));
+    await tick(20);
+    expect(sent("GET", /\/layers$/)).toHaveLength(before + 1);
+    expect(text()).toContain("We couldn't read the parts of this ad.");
+  });
+
+  it("draws the logo with the layers, and the designed colour on As designed", async () => {
+    await atPick();
+    setPreview("v1", { ad: adOf(0, { opened: { words: true, product: false }, designedColour: { headline: "#aa3311", offer: null } }) });
+    await reread();
+    await press(/Edit this one/);
+    await tick(20);
+    expect(host.querySelector('img[src="https://x/logo.png"]')).toBeTruthy();
+    const swatch = host.querySelector<HTMLElement>('[aria-label="Headline colour"] button[aria-label="As designed"] span')!;
+    expect(swatch.style.background).toBe("rgb(170, 51, 17)");
+  });
+
+  it("keeps everything but Use open while the price is on its way", async () => {
+    let release = () => {};
+    holdQuote = new Promise<void>((r) => (release = r));
+    await atPick();
+    await act(async () => boxes()[1]!.click());
+    await act(async () => boxes()[2]!.click());
+    await tick(20);
+    expect((button(/Use the 2 ticked/) as HTMLButtonElement).disabled).toBe(true);
+    expect((button(/Make 2 more/) as HTMLButtonElement).disabled).toBe(false);
+    release();
+    await tick(20);
+  });
+
+  it("opens the Edit screen of the ad an address names", async () => {
+    view = ready();
+    query = "edit=c1&ad=v2";
+    await mount();
+    await tick(30);
+    expect(text()).toContain("Edit your ad");
+    expect(button(/Use this one · 400 Peaks/)).toBeTruthy();
+    expect(host.querySelector<HTMLImageElement>('[data-slot="studio-ads-canvas"] img')!.getAttribute("src")).toBe("https://x/2.jpg");
+  });
+});
+
+describe("what came through", () => {
+  it("is said only of a press that made previews", async () => {
+    view = { ...ready(), lastPress: { kind: "open_words", state: "done", delivered: 0, dropped: 0, failed: 1, charged: null } };
+    store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+    await mount();
+    expect(text()).not.toMatch(/came through/i);
   });
 });

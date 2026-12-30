@@ -44,6 +44,8 @@ export interface AdsEditProps {
   lifting: Lift | null;
   liftFailed: Lift | null;
   pending: boolean;
+  /** The exact price of using it has not arrived: only that button waits. */
+  useWaiting?: boolean;
   refusal?: StudioRefusal;
   onLift: (part: Lift, receipts: { main?: string }) => void;
   /** Called once everything typed is saved. */
@@ -91,8 +93,18 @@ export function AdsEdit(p: AdsEditProps) {
   const [shown, setShown] = useState(0);
 
   const [drag, setDrag] = useState<(Box & { part: AdPart }) | null>(null);
+  // A background that will not load is asked for once more (its address may have run out), then said, never asked for over and over.
+  const [plate, setPlate] = useState({ version: -1, failures: 0 });
+  const broken = !!data && plate.version === data.layoutVersion && plate.failures > 1;
+  const plateFailed = () => {
+    if (!data) return;
+    const failures = plate.version === data.layoutVersion ? plate.failures : 0;
+    if (failures > 1) return;
+    setPlate({ version: data.layoutVersion, failures: failures + 1 });
+    if (failures === 0) void layers.refetch();
+  };
   /** Parts put somewhere the api's picture does not show yet: then the page draws the layers itself. */
-  const composing = !!data && (!!drag || Object.values(state.moves).some((m) => m.version === undefined || m.version > shown));
+  const composing = !!data && !broken && (!!drag || Object.values(state.moves).some((m) => m.version === undefined || m.version > shown));
   useEffect(() => {
     if (data) editor.settle(Math.min(shown, data.layoutVersion));
   }, [editor, data, shown, state.moves]);
@@ -121,7 +133,7 @@ export function AdsEdit(p: AdsEditProps) {
   const canvas = useRef<HTMLDivElement>(null);
   const start = (item: Item, e: React.PointerEvent<HTMLDivElement>) => {
     const rect = canvas.current?.getBoundingClientRect();
-    if (!rect?.width) return;
+    if (!rect?.width || p.lifting) return;
     e.preventDefault();
     const el = e.currentTarget;
     el.focus({ preventScroll: true });
@@ -153,6 +165,7 @@ export function AdsEdit(p: AdsEditProps) {
     const step = { ArrowLeft: [-STEP_X, 0], ArrowRight: [STEP_X, 0], ArrowUp: [0, -STEP_Y], ArrowDown: [0, STEP_Y] }[e.key];
     if (!step) return;
     e.preventDefault();
+    if (p.lifting) return;
     editor.move(item.part, clamp(item.x + step[0]!, item.w), clamp(item.y + step[1]!, item.h), NUDGE_WAIT_MS);
   };
 
@@ -213,14 +226,10 @@ export function AdsEdit(p: AdsEditProps) {
               >
                 {!q.quote ? (
                   C.pricing
-                ) : p.liftFailed === part ? (
-                  C.tryAgain
                 ) : (
-                  <>
-                    <span>
-                      {words ? A.changeWords : A.moveThing(thing)} · <PeaksText>{A.price(shownPeaks(q.quote.totalPeaks))}</PeaksText>
-                    </span>
-                  </>
+                  <span>
+                    {p.liftFailed === part ? C.tryAgain : words ? A.changeWords : A.moveThing(thing)} · <PeaksText>{A.price(shownPeaks(q.quote.totalPeaks))}</PeaksText>
+                  </span>
                 )}
               </Button>
             )}
@@ -264,7 +273,7 @@ export function AdsEdit(p: AdsEditProps) {
             )}
             {data && (
               // eslint-disable-next-line @next/next/no-img-element -- as above; loaded before the first drag, seen only while one is on
-              <img src={data.plateUrl} alt="" className={`pointer-events-none absolute inset-0 size-full object-cover ${composing ? "" : "opacity-0"}`} onError={() => void layers.refetch()} />
+              <img key={layers.dataUpdatedAt} src={data.plateUrl} alt="" className={`pointer-events-none absolute inset-0 size-full object-cover ${composing ? "" : "opacity-0"}`} onError={plateFailed} />
             )}
             {items.map((it) => (
               <div
@@ -284,6 +293,10 @@ export function AdsEdit(p: AdsEditProps) {
                 )}
               </div>
             ))}
+            {data?.logo && (
+              // eslint-disable-next-line @next/next/no-img-element -- the logo's own layer, so it stays while something is dragged
+              <img src={data.logo.url} alt="" className={`pointer-events-none absolute ${composing ? "" : "opacity-0"}`} style={{ left: pct(data.logo.x), top: pct(data.logo.y), width: pct(data.logo.w), height: pct(data.logo.h) }} />
+            )}
           </div>
           <p className="mt-2 text-sm text-muted-foreground">{hint}</p>
         </div>
@@ -308,7 +321,7 @@ export function AdsEdit(p: AdsEditProps) {
                           <div role="group" aria-label={A.others} className="flex flex-wrap gap-2">
                             {preview.wordingOptions.map((t, index) =>
                               t === value("headline") ? null : (
-                                <button key={t} type="button" className="min-h-9 rounded-full border bg-card px-3.5 text-start text-[13px] hover:bg-accent" onClick={() => editor.act({ op: "headline.option", index })}>
+                                <button key={t} type="button" disabled={!!p.lifting} className="min-h-9 rounded-full border bg-card px-3.5 text-start text-[13px] hover:bg-accent" onClick={() => editor.act({ op: "headline.option", index })}>
                                   {t}
                                 </button>
                               ),
@@ -316,13 +329,14 @@ export function AdsEdit(p: AdsEditProps) {
                           </div>
                         )}
                         <div role="group" aria-label={A.colour(label)} className="flex flex-wrap gap-1">
-                          {[{ key: null, name: A.asDesigned, hex: "" }, ...p.palette].map((s) => (
+                          {[{ key: null, name: A.asDesigned, hex: ad.designedColour?.[part] ?? "" }, ...p.palette].map((s) => (
                             <button
                               key={s.key ?? "designed"}
                               type="button"
                               title={s.name}
                               aria-label={s.name}
                               aria-pressed={(colour ?? null) === s.key}
+                              disabled={!!p.lifting}
                               onClick={() => editor.act({ op: "words.colour", part, paletteKey: s.key })}
                               className="flex size-11 items-center justify-center rounded-full border-2 border-transparent aria-pressed:border-foreground"
                             >
@@ -354,6 +368,7 @@ export function AdsEdit(p: AdsEditProps) {
                       <input
                         type="range"
                         className="block h-8 w-full accent-foreground"
+                        disabled={!!p.lifting}
                         min={Math.round(Math.max(0.5, product.minScale) * 100)}
                         max={Math.round(Math.min(1.25, product.maxScale) * 100)}
                         value={size}
@@ -365,10 +380,14 @@ export function AdsEdit(p: AdsEditProps) {
               )}
             </div>
           )}
-          {layers.isError && opened && (
+          {(layers.isError || broken) && opened && (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
               <span>{A.layersFailed}</span>
-              <Button type="button" variant="outline" className="h-11" onClick={() => void layers.refetch()}>
+              <Button type="button" variant="outline" className="h-11" onClick={() => {
+                  setPlate({ version: -1, failures: 0 });
+                  void layers.refetch();
+                }}
+              >
                 {C.tryAgain}
               </Button>
             </div>
@@ -401,7 +420,7 @@ export function AdsEdit(p: AdsEditProps) {
                     {C.tryAgain}
                   </Button>
                 ) : p.use.state === "off" ? null : (
-                  <Button type="button" className="h-11 w-full md:w-64" disabled={p.pending || using || !!p.lifting || p.use.state !== "ready"} aria-busy={p.pending || using} onClick={() => void use()}>
+                  <Button type="button" className="h-11 w-full md:w-64" disabled={p.pending || p.useWaiting || using || !!p.lifting || p.use.state !== "ready"} aria-busy={p.pending || p.useWaiting || using} onClick={() => void use()}>
                     {p.use.state !== "ready" ? C.pricing : <PeaksText>{A.takeOneLabel(p.use.free ? null : shownPeaks(p.use.peaks))}</PeaksText>}
                   </Button>
                 )}

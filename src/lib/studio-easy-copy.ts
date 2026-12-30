@@ -235,6 +235,12 @@ export const ADS_COPY = {
   doneText: (channel: string, days: string[]) =>
     days.length > 1 ? `They go to ${channel} by themselves, on ${days.slice(0, -1).join(", ")} and ${days.at(-1)}. You can change or stop this in ` : `It goes to ${channel} by itself. You can change or stop this in `,
   savedText: "Nothing was posted. Find what you made in ",
+
+  missedFinal: (ad: string) => `“${ad}” didn’t come through. You weren’t charged for it.`,
+  missedRefused: (ad: string, why: string) => `“${ad}” wasn’t started. ${why}`,
+  missedLift: (ad: string) => `We couldn't set the words on “${ad}” in a real font, so it wasn't made. You weren't charged.`,
+  missedNever: (ad: string) => `“${ad}” wasn’t made. You weren’t charged for it.`,
+  makeAgain: (n: number, peaks: string | null) => `Make ${n === 1 ? "it" : "them"} again · ${peaks === null ? "free" : `${peaks} Peaks`}`,
 } as const;
 
 function capital(s: string): string {

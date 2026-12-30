@@ -34,6 +34,8 @@ export interface AdsPickProps {
   cameThrough?: string;
   note?: string;
   pending: boolean;
+  /** The exact price of using them has not arrived: only that button waits. */
+  useWaiting?: boolean;
   refusal?: StudioRefusal;
   onUse: () => void;
   onEdit: () => void;
@@ -153,7 +155,7 @@ export function AdsPick(p: AdsPickProps) {
                     {C.tryAgain}
                   </Button>
                 ) : p.use.state === "off" ? null : (
-                  <Button type="button" className={MAIN} data-slot="studio-ads-use" disabled={p.pending || p.use.state !== "ready"} aria-busy={p.pending || p.use.state === "loading"} onClick={p.onUse}>
+                  <Button type="button" className={MAIN} data-slot="studio-ads-use" disabled={p.pending || p.useWaiting || p.use.state !== "ready"} aria-busy={p.pending || p.useWaiting || p.use.state === "loading"} onClick={p.onUse}>
                     {p.use.state !== "ready" ? C.pricing : <PeaksText>{A.takeLabel(p.ticked.size, p.use.free ? null : shownPeaks(p.use.peaks))}</PeaksText>}
                   </Button>
                 )}

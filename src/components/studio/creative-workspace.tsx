@@ -301,7 +301,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
     if (focusTick === 0) return;
     const el = document.getElementById("studio-change-preview");
     el?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-    el?.querySelector<HTMLElement>("summary")?.focus();
+    el?.querySelector<HTMLElement>("summary, a")?.focus();
   }, [focusTick]);
 
   // After the picked part has rendered: its controls are what is measured, not the part that was there before.
@@ -434,7 +434,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
     );
   };
   const finalItems: ShortlistItem[] = selected
-    ? [{ creativeId: id, previewId: selected.id, state: "shortlisted", headline: selected.headline ?? "", productTitle: selected.productTitle, thumbUrl: selected.thumbUrl, likedAt: null, lapsed: false, waitingLong: false }]
+    ? [{ creativeId: id, previewId: selected.id, state: "shortlisted", headline: selected.headline ?? "", productTitle: selected.productTitle, thumbUrl: selected.thumbUrl, likedAt: null, lapsed: false, waitingLong: false, ad: selected.ad ? { needsReset: selected.ad.needsReset } : null }]
     : [];
 
   return (
@@ -531,9 +531,17 @@ export function CreativeWorkspace({ id }: { id: string }) {
                   onHeart={(on) => onHeart(selected, on)}
                   onSkip={() => setSkipId(selected.id)}
                   onLook={() => setViewerId(selected.id)}
-                  picking={isActionable(selected) && canMake ? { part: shownPart(selected, part), onPick: pickPart } : undefined}
+                  picking={isActionable(selected) && canMake && !selected.ad ? { part: shownPart(selected, part), onPick: pickPart } : undefined}
                 />
-                {isActionable(selected) && canMake && (
+                {isActionable(selected) && canMake && selected.ad && (
+                  // A designed ad takes none of the classic changes: its own Edit screen is the one place.
+                  <div id="studio-change-preview" className="scroll-mt-20 rounded-lg border p-3" data-slot="studio-change-preview">
+                    <Button asChild variant="outline" className="h-11">
+                      <Link href={STUDIO_PATHS.editAd(id, selected.id)}>{STUDIO_COPY.shortlist.editAd}</Link>
+                    </Button>
+                  </div>
+                )}
+                {isActionable(selected) && canMake && !selected.ad && (
                   <details open id="studio-change-preview" className="scroll-mt-20 rounded-lg border px-3" data-slot="studio-change-preview">
                     <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{P.change.summary}</summary>
                     <div className="pb-3">

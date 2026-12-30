@@ -13,7 +13,7 @@ import { QuoteBlock, usePeaksLeft, useStudioNoPlan, WhyTheseSizes, type QuoteBlo
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { ComingSoon } from "@/components/studio/coming-soon";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useFinalQuote, useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
+import { useFinalQuote, useMakeFinals, usePressQuote, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import type { ShortlistItem } from "@/lib/api/creative-studio";
 import { shownPeaks } from "@/lib/studio-peaks";
@@ -40,6 +40,29 @@ function useDebounced<T>(value: T, ms: number): T {
     return () => clearTimeout(t);
   }, [value, ms]);
   return v;
+}
+
+/**
+ * A designed ad whose words are set again in a real font first is charged for that too, once each. ★The merchant sees the whole total before pressing, and the words'
+ * receipt goes with the press.
+ */
+function useResetPrice(items: ShortlistItem[], enabled: boolean) {
+  const reset = items.filter((i) => i.ad?.needsReset);
+  const first = reset[0];
+  const q = usePressQuote(first?.creativeId, "open_words", undefined, enabled && !!first, undefined, first?.previewId);
+  return {
+    count: reset.length,
+    peaks: reset.length === 0 ? 0 : q.quote ? q.quote.totalPeaks * reset.length : undefined,
+    token: reset.length > 0 ? q.quote?.main.token : undefined,
+    unavailable: reset.length > 0 && q.unavailable,
+  };
+}
+
+/** The finals' price with the words' price added. No figure until both are known. */
+function withReset(base: ReturnType<typeof useFinalQuote>, reset: ReturnType<typeof useResetPrice>) {
+  if (reset.count === 0) return { quote: base.quote, unavailable: base.unavailable };
+  const quote = base.quote && reset.peaks !== undefined ? { ...base.quote, peaks: (base.quote.free ? 0 : base.quote.peaks) + reset.peaks, free: false } : undefined;
+  return { quote, unavailable: base.unavailable || reset.unavailable };
 }
 
 export interface MakeFinalBarViewProps {
@@ -102,6 +125,8 @@ export interface MakeFinalSheetViewProps {
   left: number | null;
   pending: boolean;
   refusal?: StudioRefusal;
+  /** An item among the ticked has its words set again first. */
+  resets?: boolean;
   makeInstead?: { label: string; onPress: () => void };
   /** The Peaks ran short part way: how many were started, and the rest were not. */
   startedShort?: number;
@@ -152,6 +177,7 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
           {n > 0 && n <= MAX_FINALS_PER_PRESS && (
             <QuoteBlock state={p.quote.state} peaks={p.quote.peaks} units={n} kind="finals" free={p.quote.free} left={p.left} help />
           )}
+          {p.resets && <p className="text-sm">{S.resetNote}</p>}
           {p.startedShort !== undefined && <p role="status" className="text-sm">{S.shortSome(p.startedShort)}</p>}
           {p.refusal && <RefusalNote refusal={p.refusal} onRetry={p.onConfirm} onRequote={p.onClearRefusal} makeInstead={p.makeInstead} />}
           <div className="flex gap-2">
@@ -187,7 +213,9 @@ export function useMakeFinalFlow() {
   const final: "on" | "coming_soon" | "unknown" = availability.loading ? "unknown" : caps === "on" && !offNow ? "on" : "coming_soon";
   // The bar's price: asked once the count has settled, only while the bar is on screen.
   const settled = useDebounced(eligible.length, 300);
-  const barQuote = useFinalQuote(Math.min(settled, MAX_FINALS_PER_PRESS), final === "on" && canMake && eligible.length > 0 && settled === eligible.length);
+  const barOn = final === "on" && canMake && eligible.length > 0 && settled === eligible.length;
+  const finalsQuote = useFinalQuote(Math.min(settled, MAX_FINALS_PER_PRESS), barOn);
+  const barQuote = withReset(finalsQuote, useResetPrice(eligible.slice(0, MAX_FINALS_PER_PRESS), barOn));
   return { shortlist, eligible, final, canMake, setOffNow, barQuote, loadingAvailability: availability.loading };
 }
 
@@ -213,11 +241,13 @@ export function MakeFinalSheet({
   // Only what is still waiting counts: a preview that left the shortlist since it was ticked (a teammate, a press that started) drops out of the count and the price.
   const chosen = chosenForFinal(items, picked);
   const selected = new Set(chosen.map((i) => i.previewId));
-  const quote = useFinalQuote(chosen.length, open && chosen.length > 0 && !off);
+  const finalsQuote = useFinalQuote(chosen.length, open && chosen.length > 0 && !off);
+  const reset = useResetPrice(chosen, open && !off);
+  const quote = withReset(finalsQuote, reset);
   const unitPeaks = quote.quote && chosen.length > 0 ? quote.quote.peaks / chosen.length : undefined;
   const instead = refusal?.code === "CREDITS_EXHAUSTED" ? affordableUnits(refusal.left, unitPeaks, chosen.length) : undefined;
 
-  const reset = () => {
+  const clear = () => {
     setPicked(null);
     setRefusal(undefined);
     setShort(undefined);
@@ -226,16 +256,18 @@ export function MakeFinalSheet({
   const confirm = () => {
     setRefusal(undefined);
     make.mutate(
-      { items: chosen.map((i) => ({ creativeId: i.creativeId, previewId: i.previewId })), quoteToken: quote.quote?.token },
+      { items: chosen.map((i) => ({ creativeId: i.creativeId, previewId: i.previewId })), quoteToken: quote.quote?.token, ...(reset.token ? { wordsToken: reset.token } : {}) },
       {
         onSuccess: (r) => {
+          // An ad whose words are being set first is started too: its final follows by itself.
+          const started = r.finals.length + (r.opening?.length ?? 0);
           if (r.refused) {
-            setShort(r.finals.length);
-            toast(S.started(r.finals.length));
+            setShort(started);
+            toast(S.started(started));
             return;
           }
-          toast.success(S.started(r.finals.length));
-          reset();
+          toast.success(S.started(started));
+          clear();
           onOpenChange(false);
         },
         onError: (e) => {
@@ -253,7 +285,7 @@ export function MakeFinalSheet({
     <Sheet
       open={open}
       onOpenChange={(o) => {
-        if (!o) reset();
+        if (!o) clear();
         onOpenChange(o);
       }}
     >
@@ -281,6 +313,7 @@ export function MakeFinalSheet({
           left={left}
           pending={make.isPending}
           refusal={refusal}
+          resets={reset.count > 0}
           makeInstead={
             instead !== undefined
               ? {

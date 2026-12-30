@@ -37,6 +37,8 @@ export const STUDIO_PATHS = {
   home: "/dashboard/studio",
   /** The four-step Make page; the home address is the simple one. */
   advanced: "/dashboard/studio/advanced",
+  /** The Edit screen of one designed ad, on the simple page. */
+  editAd: (creativeId: string, previewId: string) => `/dashboard/studio?edit=${encodeURIComponent(creativeId)}&ad=${encodeURIComponent(previewId)}`,
   shortlist: "/dashboard/studio/shortlist",
   creative: (id: string) => `/dashboard/studio/c/${encodeURIComponent(id)}`,
   batch: (id: string) => `/dashboard/studio/batches/${encodeURIComponent(id)}`,
@@ -148,6 +150,18 @@ export function studioRefusal(error: unknown, what = "That", words = false): Stu
     case "CUTOUT_MISSING":
     case "NEEDS_EXTEND":
     case "RENDER_FAILED":
+    // Designed ads.
+    case "NOT_FOR_DESIGNED":
+    case "NOT_FOR_THIS_PICTURE":
+    case "NOT_DESIGNED":
+    case "NOT_OPEN":
+    case "ALREADY_OPEN":
+    case "NO_PRODUCT":
+    case "OPEN_FAILED":
+    case "AD_WORDS_TOO_LONG":
+    case "OFFER_NOT_IN_PLAN":
+    case "AVOIDED_WORD":
+    case "CLAIM_NOT_ALLOWED":
       return { code: error.code, tone: "error", text: error.message };
     case "VALIDATION_ERROR":
       // The plan says nothing yet: the screen's own words, in the kind the merchant is making.

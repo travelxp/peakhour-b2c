@@ -35,13 +35,12 @@ export function briefFromPlan(plan: EasyPlan, withIdea = false, ads = false): Br
   };
 }
 
-/** The same brief as a change to the draft already saved: an emptied description is cleared, not kept. */
-export function patchFromPlan(plan: EasyPlan): BriefPatch {
-  // `style` is set when the draft is made and never by a change (`use-easy-draft`).
-  const { kind: _kind, ...rest } = briefFromPlan(plan);
+/** The same brief as a change to the draft already saved: an emptied description is cleared, not kept. `ads`: designed ads are on, so the style is said either way. */
+export function patchFromPlan(plan: EasyPlan, ads = false): BriefPatch {
+  const { kind: _kind, style, ...rest } = briefFromPlan(plan, false, ads);
   void _kind;
   // ★The draft is shared with Advanced, which can give it a reference and a use. A plan from here has neither, and the api refuses a reference beside a product.
-  return { ...rest, scene: rest.scene ?? "", referenceMediaId: null, use: null };
+  return { ...rest, scene: rest.scene ?? "", referenceMediaId: null, use: null, ...(ads ? { style: style ?? null } : {}) };
 }
 
 /** "Christmas hamper · Large, in warm morning light". */
@@ -82,6 +81,36 @@ export function pickable(view: CreativeView): PreviewView[] {
 
 export const hasAds = (view: CreativeView): boolean => view.previews.some((p) => !!p.ad);
 export const isOpening = (p: PreviewView): boolean => p.state === "rendering" && p.ad?.stage === "done";
+
+/** A used ad still on its way to its full-quality picture: its words or product being set, or its final being made. */
+export function isOnTheWay(view: CreativeView, previewId: string): boolean {
+  const p = view.previews.find((x) => x.id === previewId);
+  const f = latestByPreview(view.finals).get(previewId);
+  if (p && (isOpening(p) || p.state === "finalizing")) return true;
+  if (f && (f.state === "queued" || f.state === "making" || f.state === "checking")) return true;
+  return view.jobs.some((j) => j.then === "final" && !!j.pictures?.some((x) => x.id === previewId));
+}
+
+export interface MissedAd {
+  id: string;
+  /** final: it did not come through. refused: it was never started (`message`). lift: its words could not be set first. never: no final and nothing on the way. */
+  why: "final" | "refused" | "lift" | "never";
+  message?: string;
+}
+
+/** ★A used ad is never just gone: the ones with no full-quality picture and none on the way. */
+export function missedAds(view: CreativeView, using: readonly string[], refused?: { ids: string[]; message: string }): MissedAd[] {
+  const finals = latestByPreview(view.finals);
+  const failed = [...finals.values()].filter((f) => f.state === "failed" || f.state === "blocked").map((f) => f.previewId);
+  return [...new Set([...using, ...(refused?.ids ?? []), ...failed])].flatMap((id): MissedAd[] => {
+    const p = view.previews.find((x) => x.id === id);
+    const f = finals.get(id);
+    if (!p || p.state === "final_ready" || f?.state === "ready" || isOnTheWay(view, id)) return [];
+    if (f && (f.state === "failed" || f.state === "blocked")) return [{ id, why: "final" }];
+    if (refused?.ids.includes(id)) return [{ id, why: "refused", message: refused.message }];
+    return [{ id, why: view.lastPress?.kind === "open_words" && !!view.lastPress.failed && p.ad?.needsReset ? "lift" : "never" }];
+  });
+}
 
 /** Ready finals nothing has been scheduled or posted from. */
 export function unsentFinals(view: CreativeView): FinalRow[] {
@@ -133,6 +162,10 @@ export interface EasySession {
   post?: PostAttempt;
   /** Designed ads: the ones pressed for, so their words being set again reads as "being made", and only they are offered to post. */
   using?: string[];
+  /** Designed ads: the ones the last press did not start, and what it said. */
+  refused?: { ids: string[]; message: string };
+  /** Opened from a link to one ad: the plan is read from the saved creative. */
+  fromCreative?: boolean;
   /** Designed ads: what is known of each ad's own schedule, by final. */
   posts?: Record<string, PostAttempt>;
 }

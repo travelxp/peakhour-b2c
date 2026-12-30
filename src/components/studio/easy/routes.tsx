@@ -36,7 +36,8 @@ export function SimpleMakeRoute() {
   if (chosen === null && !availability.loading) setChosen(availability.advancedMake);
   // A return from connecting an account lands here to finish the post, whatever this person usually opens. ★Latched: the confirmation below takes the word off the address.
   const [returned, setReturned] = useState(false);
-  if (!returned && params.has("integration")) setReturned(true);
+  // (a link to one ad's Edit screen is also for this page)
+  if (!returned && (params.has("integration") || params.has("edit"))) setReturned(true);
   const toAdvanced = isAdvancedLink(params) || (chosen === true && !returned);
   const choosing = chosen === null && !toAdvanced && !returned;
   useEffect(() => {

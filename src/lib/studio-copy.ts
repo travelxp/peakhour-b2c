@@ -505,6 +505,9 @@ export const STUDIO_COPY = {
 
   /** S9 and S10: the Shortlist, the Make final bar and the choose sheet. */
   shortlist: {
+    /** A designed ad away from Make: the words-set-again price is in the total, and its one Edit screen. */
+    resetNote: "Includes setting your words in a real font. You can edit them for free after that.",
+    editAd: "Edit this one",
     barCount: (n: number) => `${n} shortlisted`,
     makeFinal: "Make final",
     finalSoon: "Final opens soon",
