@@ -16,6 +16,10 @@ let tweakFails = false;
 let holdTweak: Promise<void> | null = null;
 /** The read of the creative does not come through. */
 let readFails = false;
+/** Holds the answer to a press for finals until the test lets it go. */
+let holdFinals: Promise<void> | null = null;
+const toasts = vi.hoisted(() => ({ plain: vi.fn(), success: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: Object.assign((t: string) => toasts.plain(t), { success: toasts.success, error: toasts.error }) }));
 /** What is waiting on the Shortlist. */
 let waiting: Obj[] = [];
 /** Creatives that are not there any more: a read of one is a 404, and its ads leave the Shortlist. */
@@ -47,6 +51,7 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   if (p === "/v1/peaks/quote") return { action: "creative.make_final", peaks: 400 * Number(q.get("units") ?? 1), units: Number(q.get("units") ?? 1), token: "final", expiresAt: Date.now() + 900_000, free: false };
   if (p === "/v1/creative/shortlist") return { items: waiting, count: waiting.length };
   if (p === "/v1/creative/batches/b1") return batch;
+  if (p === "/v1/creative/finals" && holdFinals) await holdFinals;
   if (p === "/v1/creative/finals" && refuse) {
     const no = refuse;
     refuse = null;
@@ -79,7 +84,7 @@ const { MakeFinalSheet, MakeFinalBar } = await import("./make-final");
 const { CreativeWorkspace } = await import("./creative-workspace");
 const { studioRefusal } = await import("@/lib/studio-flow");
 const { editorFor } = await import("@/hooks/use-ad-edits");
-const { ShortlistPage } = await import("./shortlist-page");
+const { ShortlistPage, ShortlistHeaderActions } = await import("./shortlist-page");
 const { BatchScreen } = await import("./batch-grid");
 
 let root: Root;
@@ -105,6 +110,9 @@ beforeEach(() => {
   tweakFails = false;
   holdTweak = null;
   readFails = false;
+  holdFinals = null;
+  refuse = null;
+  Object.values(toasts).forEach((t) => t.mockClear());
   waiting = [shortItem];
   deleted = [];
   view = looks(["v1", true]);
@@ -433,6 +441,7 @@ describe("the reason stays when nothing is left to make", () => {
     expect(sheetNow()).not.toBeNull();
     expect(sheetNow()!.textContent).toContain("H: This preview is gone or not yours.");
     expect(sheetNow()!.textContent).not.toContain("Choose at least one preview.");
+    expect(text()).not.toContain("Untick any you want to leave out");
     expect([...sheetNow()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Cancel"]);
   };
 
@@ -454,5 +463,120 @@ describe("the reason stays when nothing is left to make", () => {
     await tick();
     await confirm(/400 Peaks/);
     stays();
+  });
+});
+
+const workspace = (): Obj => ({
+  id: "c1",
+  kind: "image",
+  status: "previews_ready",
+  brief: { productIds: ["p1"], count: 4, format: "feed", style: "ad" },
+  approval: { lookApproved: true },
+  palette: [],
+  languages: ["en"],
+  previews: [{ id: "v1", index: 0, state: "shortlisted", imageUrl: "https://x/1.jpg", thumbUrl: "https://x/1t.jpg", headline: "H", offer: null, cta: null, productId: "p1", productTitle: "Hamper", layoutVersion: 1, liked: true, canUndo: false, wordingOptions: [], chosenOption: 0, safety: null, lapsedBecause: null, productCrop: null, headlineBackdrop: null, ad: { stage: "done", needsReset: true } }],
+  earlier: [],
+  finals: [],
+  versions: [],
+  jobs: [],
+  safetySummary: { dropped: 0, notes: [] },
+  lastPress: null,
+});
+
+describe.each<[string, () => React.ReactNode, RegExp]>([
+  ["the Make final bar", () => <MakeFinalBar />, /^Make final$/],
+  ["the Shortlist panel", () => <ShortlistPage />, /^Make final/],
+  ["the Shortlist header", () => <ShortlistHeaderActions />, /^Make 1 final/],
+  ["a batch", () => <BatchScreen id="b1" />, /^Make 1 final/],
+  ["the creative page", () => <CreativeWorkspace id="c1" />, /^Make (this )?final/i],
+])("each opening of the sheet is its own: %s", (_, host_, opener) => {
+  it("keeps nothing of the one before: no unticking, no refusal", async () => {
+    view = workspace();
+    refuse = new ApiError("INTERNAL", "boom", 500);
+    await mount(host_());
+    const open = async () => {
+      await act(async () => [...document.body.querySelectorAll("button")].find((b) => opener.test(b.textContent ?? "") && !b.closest('[data-slot="studio-make-final-sheet"]'))!.click());
+      await tick(40);
+    };
+    const boxes = () => [...sheetNow()!.querySelectorAll('[role="checkbox"]')];
+    await open();
+    await confirm(/590 Peaks/);
+    expect(button(/^Try again$/)).toBeTruthy();
+    await act(async () => (boxes()[0] as HTMLButtonElement).click());
+    await tick();
+    await act(async () => (boxes()[0] as HTMLButtonElement).click());
+    await act(async () => (boxes()[0] as HTMLButtonElement).click());
+    await tick();
+    expect(boxes()[0]!.getAttribute("aria-checked")).toBe("false");
+    await act(async () => button(/^Cancel$/)!.click());
+    await tick();
+    await open();
+    expect(boxes()[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(button(/^Try again$/)).toBeUndefined();
+  });
+});
+
+describe("a press still on its way belongs to the sheet it was made on", () => {
+  let shut = 0;
+  let setOpen: (o: boolean) => void = () => {};
+  let setItems: (i: ReturnType<typeof item>[]) => void = () => {};
+  const A = item({ headline: "First" });
+  const B = item({ previewId: "v2", headline: "Second" });
+  function Held() {
+    const [open, o] = useState(true);
+    const [items, i] = useState([A]);
+    setOpen = o;
+    setItems = i;
+    return <MakeFinalSheet open={open} onOpenChange={(v) => (v || shut++, o(v))} items={items} onNotReleased={() => {}} />;
+  }
+  const pressThenReopen = async (next: ReturnType<typeof item>) => {
+    view = looks(["v1", false], ["v2", false]);
+    let go = () => {};
+    holdFinals = new Promise<void>((r) => (go = r));
+    shut = 0;
+    await mount(<Held />);
+    await confirm(/400 Peaks/);
+    await act(async () => button(/^Cancel$/)!.click());
+    await act(async () => setItems([next]));
+    await act(async () => setOpen(true));
+    await tick();
+    return async () => {
+      await act(async () => go());
+      await tick(60);
+    };
+  };
+
+  it("does not close the next one when it goes through: only the toast", async () => {
+    const go = await pressThenReopen(B);
+    expect(button(/400 Peaks/)!.disabled).toBe(false);
+    await go();
+    expect(shut).toBe(1);
+    expect(sheetNow()!.textContent).toContain("Second");
+    expect(toasts.success).toHaveBeenCalled();
+  });
+
+  it("does not mark the next one when it is refused: only the toast", async () => {
+    refuse = new ApiError("INTERNAL", "boom", 500);
+    const go = await pressThenReopen(B);
+    await go();
+    expect(button(/^Try again$/)).toBeUndefined();
+    expect(toasts.error).toHaveBeenCalled();
+  });
+
+  it("cannot be bought a second time by opening the same ad again", async () => {
+    const go = await pressThenReopen(A);
+    expect(button(/400 Peaks/)!.disabled).toBe(true);
+    await go();
+    expect(finalsSent()).toHaveLength(1);
+  });
+
+  it("shows a plain reason and only Cancel when the list empties, whatever emptied it", async () => {
+    await mount(<Held />);
+    await act(async () => setItems([]));
+    await tick();
+    expect(sheetNow()!.textContent).toContain("Nothing here is waiting to be made final.");
+    expect(sheetNow()!.textContent).not.toContain("Choose at least one preview.");
+    expect(text()).not.toContain("Untick any you want to leave out");
+    expect([...sheetNow()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Cancel"]);
   });
 });

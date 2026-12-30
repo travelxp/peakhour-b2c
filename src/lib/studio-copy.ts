@@ -519,6 +519,7 @@ export const STUDIO_COPY = {
     confirm: (peaks: string) => `Make final · ${peaks} Peaks`,
     cancel: "Cancel",
     selectNone: "Choose at least one preview.",
+    nothingLeft: "Nothing here is waiting to be made final.",
     tooMany: (max: number) => `You can make up to ${max} at a time. Untick some.`,
     reminder: "These have been waiting a while. Make them final or remove them.",
     moreLikeThis: "Make 2 more like this",

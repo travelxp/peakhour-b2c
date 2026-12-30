@@ -126,6 +126,11 @@ interface Read {
   error?: unknown;
 }
 
+/** ★WHETHER A PRESS MAY GO, asked in one place by the button, every "Try again" and the press itself: nothing is bought without the whole price on show. */
+export function mayPress(p: { count: number; state: QuoteBlockState; noPlan: boolean; pending: boolean; wordsMissing: boolean }): boolean {
+  return p.count > 0 && p.count <= MAX_FINALS_PER_PRESS && p.state === "quote" && !p.noPlan && !p.pending && !p.wordsMissing;
+}
+
 export interface MakeFinalSheetViewProps {
   items: ShortlistItem[];
   selected: ReadonlySet<string>;
@@ -138,6 +143,8 @@ export interface MakeFinalSheetViewProps {
   refusal?: StudioRefusal;
   /** An item among the ticked has its words set again first. */
   resets?: boolean;
+  /** ...and the receipt for that price is not in hand. */
+  wordsMissing?: boolean;
   /** Why nothing was bought: a ticked designed ad with a change that was not saved, or one that is not as it was shown. `item`: the one to open. */
   stopped?: Stopped;
   /** "Edit this one" was pressed. */
@@ -161,8 +168,9 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
   // A1: no active plan: no figure on the confirm button and the confirm is held (a free step keeps its word and its button).
   const sheetNoPlan = useStudioNoPlan() && !p.quote.free;
   const items = p.items;
-  // What it was open for is no longer there to make: the reason stays, with nothing to buy.
-  const nothing = items.length === 0 && !!p.stopped;
+  // Nothing left to make, for whatever reason: the reason is said, and there is nothing to buy.
+  const nothing = items.length === 0;
+  const ready = mayPress({ count: n, state: p.quote.state, noPlan: sheetNoPlan, pending: p.pending, wordsMissing: !!p.wordsMissing });
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-slot="studio-make-final-sheet">
       {p.final === "off" ? (
@@ -190,6 +198,7 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
             ))}
           </ul>
           {n === 0 && !nothing && <p className="text-sm text-muted-foreground">{S.selectNone}</p>}
+          {nothing && !p.stopped && !p.refusal && p.startedShort === undefined && <p className="text-sm text-muted-foreground">{S.nothingLeft}</p>}
           {n > MAX_FINALS_PER_PRESS && <p className="text-sm text-muted-foreground">{S.tooMany(MAX_FINALS_PER_PRESS)}</p>}
           {n > 0 && n <= MAX_FINALS_PER_PRESS && (
             <QuoteBlock state={p.quote.state} peaks={p.quote.peaks} units={n} kind="finals" free={p.quote.free} left={p.left} help />
@@ -201,7 +210,7 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
               <span>
                 <PeaksText>{p.stopped.line}</PeaksText>
               </span>
-              {p.stopped.item && (
+              {p.stopped.item && !nothing && (
                 <Button asChild variant="outline" className="h-11">
                   <Link href={STUDIO_PATHS.editAd(p.stopped.item.creativeId, p.stopped.item.previewId)} onClick={p.onEdit}>
                     {S.editAd}
@@ -210,13 +219,13 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
               )}
             </div>
           )}
-          {p.refusal && <RefusalNote refusal={p.refusal} onRetry={items.length > 0 ? p.onConfirm : undefined} onRequote={p.onClearRefusal} makeInstead={p.makeInstead} />}
+          {p.refusal && <RefusalNote refusal={p.refusal} onRetry={ready ? p.onConfirm : undefined} onRequote={p.onClearRefusal} makeInstead={p.makeInstead} />}
           <div className="flex gap-2">
             {!nothing && (
               <Button
                 type="button"
                 className="h-12 flex-1"
-                disabled={n === 0 || n > MAX_FINALS_PER_PRESS || p.pending || p.quote.state !== "quote" || sheetNoPlan}
+                disabled={!ready}
                 onClick={p.onConfirm}
               >
                 <PeaksText>{n > 0 && n <= MAX_FINALS_PER_PRESS && p.quote.state === "quote" && p.quote.peaks !== undefined && !sheetNoPlan ? S.confirm(shownPeaks(p.quote.peaks)) : S.chooseTitle}</PeaksText>
@@ -251,17 +260,35 @@ export function useMakeFinalFlow() {
   return { shortlist, eligible, final, canMake, setOffNow, barQuote, loadingAvailability: availability.loading };
 }
 
-export function MakeFinalSheet({
-  open,
-  onOpenChange,
-  items,
-  onNotReleased,
-}: {
+interface SheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   items: ShortlistItem[];
   onNotReleased: () => void;
-}) {
+}
+
+/** The choose sheet as a screen mounts it. */
+export function MakeFinalSheet(props: SheetProps) {
+  // ★EACH OPENING IS A SHEET OF ITS OWN (the key): nothing ticked, refused or said on one is ever seen on the next.
+  const [opening, setOpening] = useState(0);
+  const [wasOpen, setWasOpen] = useState(props.open);
+  if (wasOpen !== props.open) {
+    setWasOpen(props.open);
+    if (props.open) setOpening((n) => n + 1);
+  }
+  // What is being bought is the one thing that outlives a sheet: the same ad opened again meanwhile is not bought twice.
+  const [buying, setBuying] = useState<ReadonlySet<string>>(new Set());
+  const onBuying = (ids: string[], on: boolean) =>
+    setBuying((was) => {
+      const next = new Set(was);
+      for (const id of ids) if (on) next.add(id);
+        else next.delete(id);
+      return next;
+    });
+  return <Opening key={opening} {...props} buying={buying} onBuying={onBuying} />;
+}
+
+function Opening({ open, onOpenChange, items, onNotReleased, buying, onBuying }: SheetProps & { buying: ReadonlySet<string>; onBuying: (ids: string[], on: boolean) => void }) {
   const mobile = useIsMobile();
   const left = usePeaksLeft();
   const make = useMakeFinals();
@@ -273,20 +300,13 @@ export function MakeFinalSheet({
   /** The press whose checks are running. */
   const [checking, setChecking] = useState<number>();
   const [stopped, setStopped] = useState<Stopped>();
-  // ★A PRESS THE MERCHANT TOOK BACK BUYS NOTHING. Each press has an id; closing, opening again, opening an ad and leaving the page each move it on.
+  // ★A PRESS THE MERCHANT TOOK BACK BUYS NOTHING. Each press has an id; closing, opening an ad and leaving the page each move it on, and an answer that comes after
+  // that acts on no sheet.
   const pressId = useRef(0);
   useEffect(() => () => void pressId.current++, [open]);
-  // Closed or opened again by whoever holds the sheet: nothing of the press before is left on it.
-  const [wasOpen, setWasOpen] = useState(open);
-  if (wasOpen !== open) {
-    setWasOpen(open);
-    setChecking(undefined);
-    setStopped(undefined);
-  }
-  const cancelPress = () => {
+  const close = () => {
     pressId.current++;
-    setChecking(undefined);
-    setStopped(undefined);
+    onOpenChange(false);
   };
   // All ticked by default; unticking is remembered until the sheet closes. The first MAX_FINALS_PER_PRESS fit one press.
   // Only what is still waiting counts: a preview that left the shortlist since it was ticked (a teammate, a press that started) drops out of the count and the price.
@@ -299,12 +319,10 @@ export function MakeFinalSheet({
   const wordsEach = reset.count > 0 ? (reset.peaks ?? 0) / reset.count : 0;
   const instead = refusal?.code === "CREDITS_EXHAUSTED" ? affordable(chosen, refusal.left, finalEach, wordsEach) : undefined;
 
-  const clear = () => {
-    setPicked(null);
-    setRefusal(undefined);
-    setShort(undefined);
-    cancelPress();
-  };
+  const noPlan = useStudioNoPlan() && !quote.quote?.free;
+  const state: QuoteBlockState = quote.quote ? "quote" : quote.unavailable ? "unavailable" : "loading";
+  const wordsMissing = reset.count > 0 && !reset.token;
+  const pending = make.isPending || checking !== undefined || chosen.some((i) => buying.has(i.previewId));
 
   /**
    * ★NOTHING IS BOUGHT PAST A CHANGE, from wherever it is pressed: a designed ad's unsaved edits are saved, then each look is read again. Any one that is not as it was
@@ -352,7 +370,7 @@ export function MakeFinalSheet({
   };
 
   const confirm = async () => {
-    if (checking !== undefined || chosen.length === 0) return;
+    if (!mayPress({ count: chosen.length, state, noPlan, pending, wordsMissing })) return;
     const mine = ++pressId.current;
     const gone = () => pressId.current !== mine;
     setRefusal(undefined);
@@ -380,44 +398,45 @@ export function MakeFinalSheet({
       reread();
       return setStopped(stop);
     }
-    make.mutate(
-      { items: chosen.map((i) => ({ creativeId: i.creativeId, previewId: i.previewId })), quoteToken: quote.quote?.token, ...(reset.token ? { wordsToken: reset.token } : {}) },
-      {
-        onSuccess: (r) => {
+    const ids = chosen.map((i) => i.previewId);
+    onBuying(ids, true);
+    // ★An answer is the sheet's only while the press is still its own. After that the merchant hears it as a toast, and nothing open is closed or marked.
+    void make
+      .mutateAsync({ items: chosen.map((i) => ({ creativeId: i.creativeId, previewId: i.previewId })), quoteToken: quote.quote?.token, ...(reset.token ? { wordsToken: reset.token } : {}) })
+      .then(
+        (r) => {
           // An ad whose words are being set first is started too: its final follows by itself.
           const started = r.finals.length + (r.opening?.length ?? 0);
           if (r.refused) {
-            setShort(started);
+            if (!gone()) setShort(started);
             toast(S.started(started));
             return;
           }
           toast.success(S.started(started));
-          clear();
-          onOpenChange(false);
+          if (!gone()) close();
         },
-        onError: (e) => {
+        (e) => {
           const r = studioRefusal(e, "Making a final");
-          if (r.tone === "not_released") {
-            setOff(true);
-            onNotReleased();
-          } else setRefusal(r);
+          // Switched off is true of the whole screen, whichever sheet heard it.
+          if (r.tone === "not_released") onNotReleased();
+          if (gone()) {
+            if (r.tone !== "not_released") toast.error(r.text);
+          } else if (r.tone === "not_released") setOff(true);
+          else setRefusal(r);
         },
-      },
-    );
+      )
+      .finally(() => onBuying(ids, false));
   };
 
   return (
     <Sheet
       open={open}
-      onOpenChange={(o) => {
-        if (!o) clear();
-        onOpenChange(o);
-      }}
+      onOpenChange={(o) => (o ? onOpenChange(o) : close())}
     >
-      <SheetContent side={mobile ? "bottom" : "right"} className={cn("gap-3 p-4", mobile ? "h-[92dvh]" : "sm:max-w-lg")}>
+      <SheetContent side={mobile ? "bottom" : "right"} className={cn("gap-3 p-4", mobile ? "h-[92dvh]" : "sm:max-w-lg")} {...(items.length === 0 ? { "aria-describedby": undefined } : {})}>
         <SheetHeader className="p-0">
           <SheetTitle>{S.chooseTitle}</SheetTitle>
-          <SheetDescription>{S.chooseDescription}</SheetDescription>
+          {items.length > 0 && <SheetDescription>{S.chooseDescription}</SheetDescription>}
         </SheetHeader>
         <MakeFinalSheetView
           items={items}
@@ -431,20 +450,14 @@ export function MakeFinalSheet({
             setStopped(undefined);
           }}
           final={off ? "off" : "on"}
-          quote={{
-            state: quote.quote ? "quote" : quote.unavailable ? "unavailable" : "loading",
-            peaks: quote.quote?.peaks,
-            free: quote.quote?.free,
-          }}
+          quote={{ state, peaks: quote.quote?.peaks, free: quote.quote?.free }}
           left={left}
-          pending={make.isPending || checking !== undefined}
+          pending={pending}
           stopped={stopped}
-          onEdit={() => {
-            clear();
-            onOpenChange(false);
-          }}
+          onEdit={close}
           refusal={refusal}
           resets={reset.count > 0}
+          wordsMissing={wordsMissing}
           makeInstead={
             instead !== undefined
               ? {
@@ -458,10 +471,7 @@ export function MakeFinalSheet({
           }
           startedShort={short}
           onConfirm={confirm}
-          onCancel={() => {
-            cancelPress();
-            onOpenChange(false);
-          }}
+          onCancel={close}
           onClearRefusal={() => setRefusal(undefined)}
         />
         <SheetFooter className="p-0 pb-[env(safe-area-inset-bottom)]" />
