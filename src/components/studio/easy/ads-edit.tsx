@@ -209,6 +209,11 @@ export function AdsEdit(p: AdsEditProps) {
   const wordsQuote = usePressQuote(p.creativeId, "open_words", undefined, p.canMake && !p.noPlan && ad.canOpen.words && !ad.opened.words && !p.lifting, undefined, preview.id);
   const thingQuote = usePressQuote(p.creativeId, "open_product", undefined, p.canMake && !p.noPlan && ad.canOpen.product && !ad.opened.product && !p.lifting, undefined, preview.id);
 
+  const [using, setUsing] = useState(false);
+  // ★While the edits are being saved for the press, and while it is on its way, what is being bought does not change.
+  const held_ = using || !!p.buying;
+  const frozen = !!p.lifting || held_;
+
   const lock = (part: Lift) => {
     const words = part === "words";
     const q = words ? wordsQuote : thingQuote;
@@ -257,7 +262,7 @@ export function AdsEdit(p: AdsEditProps) {
                 type="button"
                 variant="outline"
                 className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-start"
-                disabled={p.pending || !!p.lifting || !q.quote}
+                disabled={p.pending || frozen || !q.quote}
                 aria-busy={!q.quote}
                 onClick={() => q.quote && p.onLift(part, receiptsOf(q.quote))}
               >
@@ -296,7 +301,6 @@ export function AdsEdit(p: AdsEditProps) {
   const check = checkLine(state, ad, lines.includes("offer") ? value("offer") : null, value("headline"), lines.includes("cta") ? value("cta") : null);
   const changed = preview.canUndo || Object.keys(state.typed).length > 0;
   const boxId = useId();
-  const [using, setUsing] = useState(false);
   const use = async () => {
     setUsing(true);
     try {
@@ -306,9 +310,6 @@ export function AdsEdit(p: AdsEditProps) {
     }
   };
 
-  // ★While the edits are being saved for the press, and while it is on its way, what is being bought does not change.
-  const held_ = using || !!p.buying;
-  const frozen = !!p.lifting || held_;
   const hint = ad.opened.words && ad.opened.product ? A.hintBoth(thing) : ad.opened.words ? A.hintWords : ad.opened.product ? A.hintThing(thing) : A.hintNone;
 
   return (
@@ -423,7 +424,8 @@ export function AdsEdit(p: AdsEditProps) {
                               title={s.name}
                               aria-label={s.name}
                               aria-pressed={(ad.colours[part] ?? null) === s.key}
-                              disabled={frozen}
+                              // An emptied line has no layer to colour.
+                              disabled={frozen || !value(part).trim()}
                               onClick={() => editor.act({ op: "words.colour", part, paletteKey: s.key })}
                               className="flex size-11 items-center justify-center rounded-full border-2 border-transparent aria-pressed:border-foreground"
                             >

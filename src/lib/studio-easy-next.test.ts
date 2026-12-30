@@ -163,3 +163,12 @@ describe("ready posts and Pick", () => {
     expect(at({})).toMatchObject({ stage: "pick", toPost: 0 });
   });
 });
+
+describe("all sent, with ads left, after Back", () => {
+  it("stays on Pick on a reload, and is not forgotten", () => {
+    expect(at({ view: sentAll, round: back.round })).toMatchObject({ stage: "pick", clearSession: false });
+  });
+  it("shows the posting screen while this visit is still posting", () => {
+    expect(at({ view: sentAll, round: back.round, posting: ["f-v1"] })).toMatchObject({ stage: "post" });
+  });
+});

@@ -45,6 +45,12 @@ let openFails = false;
 let holdOpen: Promise<void> | null = null;
 /** The next press for finals is taken and its answer never arrives. */
 let finalsLost = false;
+/** The next press for finals is refused with this. */
+let finalsError: ApiError | null = null;
+/** Holds the answer to a heart until the test lets it go. */
+let holdHeart: Promise<void> | null = null;
+/** A tweak takes the heart off, as for a look approved through a link. */
+let lapses = false;
 /** Holds the price of a final. */
 let holdQuote: Promise<void> | null = null;
 
@@ -153,10 +159,14 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   if (p === "/v1/creative/studio/c1/pick") return { previewId: "v1", why: "It is closest to the pictures you have kept before: the background is plain." };
   if (/\/shortlist$/.test(p)) {
     const on = (body as { on: boolean }).on;
+    if (holdHeart) await holdHeart;
     setPreview(p.split("/")[5]!, on ? { state: "shortlisted", liked: true } : { state: "ready", liked: false });
     return { liked: on, shortlistCount: 1 };
   }
   if (p === "/v1/creative/finals") {
+    const no = finalsError;
+    finalsError = null;
+    if (no) throw no;
     const items = (body as { items: Array<{ previewId: string }> }).items;
     const refused = finalsRefused;
     finalsRefused = null;
@@ -212,6 +222,9 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
     if (b.baseVersion !== held.layoutVersion) throw new ApiError("VERSION_CONFLICT", "This was just changed by someone else. Showing the latest.", 409);
     const ad = held.ad as Obj;
     const next = { ...held, layoutVersion: (held.layoutVersion as number) + 1, canUndo: true, ad: b.op.op === "words.set" ? { ...ad, [b.op.part === "headline" ? "headline" : b.op.part === "cta" ? "cta" : "small"]: b.op.part === "cta" && !b.op.text ? null : b.op.text } : ad };
+    // As the api does: an emptied line has no layer to colour.
+    if (b.op.op === "words.colour" && !(ad as Obj)[b.op.part === "headline" ? "headline" : b.op.part === "cta" ? "cta" : "small"]) throw new ApiError("LAYER_MISSING", "This ad has no place for that.", 422);
+    if (lapses) Object.assign(next, { state: "ready", liked: false });
     if (b.op.op === "words.colour") Object.assign(next, { ad: { ...(ad as Obj), colours: { ...(ad.colours as Obj), [b.op.part as string]: b.op.paletteKey } } });
     // Words that did not fit, typed shorter: they fit now, and the changed look has lost its heart.
     if (b.op.op === "words.set" && (ad.finalRefused as Obj | null | undefined)?.code === "AD_WORDS_TOO_LONG") Object.assign(next, { state: "ready", liked: false, ad: { ...(next.ad as Obj), needsReset: false, finalRefused: null } });
@@ -349,6 +362,9 @@ beforeEach(() => {
   holdQuote = null;
   holdOpen = null;
   finalsLost = false;
+  finalsError = null;
+  holdHeart = null;
+  lapses = false;
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -1249,7 +1265,7 @@ describe("hearts this flow gave", () => {
 describe("designed button words", () => {
   it("keeps the field after it was emptied and opened again, with colours like the small line", async () => {
     view = ready();
-    setPreview("v1", { ad: adOf(0, { cta: null, designedCta: "Order now", opened: { words: true, product: false } }) });
+    setPreview("v1", { ad: adOf(0, { cta: "Order now", designedCta: "Order now", opened: { words: true, product: false } }) });
     store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
     await mount();
     await press(/^Continue with this one$/);
@@ -1260,5 +1276,115 @@ describe("designed button words", () => {
     await tick(20);
     expect(tweaks().at(-1)!.op).toEqual({ op: "words.colour", part: "cta", paletteKey: "primary" });
     expect(group.querySelector('[aria-label="Brand green"]')!.getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+const hearted = () => previews().filter((x) => x.state === "shortlisted").map((x) => x.id);
+const twoWithOwnHeart = async (own: "v1" | "v2") => {
+  view = ready();
+  setPreview(own, { state: "shortlisted", liked: true });
+  store.set("studio.easy.u1.b1", JSON.stringify({ plan: PLAN, creativeId: "c1", asked: true }));
+  await mount();
+  await tick(20);
+  await act(async () => boxes()[own === "v1" ? 1 : 0]!.click());
+  await tick(20);
+  await press(/^Continue with 2 ads$/);
+  await tick(30);
+};
+
+describe("hearts and retries", () => {
+  it("leaving one out keeps a heart the merchant gave", async () => {
+    await twoWithOwnHeart("v1");
+    await press(/^Leave this one out$/);
+    await tick(20);
+    expect(unhearted()).toEqual([]);
+    expect(hearted()).toContain("v1");
+  });
+
+  it("an untick before the heart has been answered still takes it off", async () => {
+    await atPick();
+    const slow = held();
+    holdHeart = slow.promise;
+    await act(async () => boxes()[0]!.click());
+    await press(/^Continue with the ticked one$/);
+    await press(/^Back to the four ads$/);
+    await act(async () => boxes()[0]!.click());
+    await tick(20);
+    holdHeart = null;
+    await slow.go();
+    expect(unhearted()).toEqual(["v1"]);
+    expect(hearted()).toEqual([]);
+  });
+
+  it("the merchant's own heart is not ours after an edit lapsed it", async () => {
+    await twoWithOwnHeart("v1");
+    lapses = true;
+    await press(/Change the words/);
+    await tick(20);
+    await type(headlineBox(), "New words");
+    await wait(900);
+    await press(/^This one is ready\. Next ad$/);
+    await tick(20);
+    lapses = false;
+    await press(/^Back to the four ads$/);
+    await act(async () => boxes()[0]!.click());
+    await tick(20);
+    expect(unhearted()).toEqual([]);
+  });
+
+  it("a tick after a refused Skip editing drops its Try again, which held the old ticks", async () => {
+    await atPick();
+    await act(async () => boxes()[0]!.click());
+    await tick(20);
+    finalsError = new ApiError("INTERNAL", "Something went wrong.", 500);
+    await press(/^Skip editing/);
+    await tick(30);
+    expect(button(/^Try again$/)).toBeTruthy();
+    await act(async () => boxes()[1]!.click());
+    await tick(20);
+    expect(button(/^Try again$/)).toBeUndefined();
+  });
+
+  it("a lift drops the line that stopped the press before", async () => {
+    await atEditTwo();
+    await press(/^This one is ready\. Next ad$/);
+    await press(/^Our pick/);
+    await press(/Change the words/);
+    await tick(20);
+    tweakRefusals = [new ApiError("OFFER_NOT_IN_PLAN", "offer", 422)];
+    await type(headlineBox(), "20% off");
+    await wait(900);
+    await press(/^Ad 2/);
+    await press(/^Make both in full quality/);
+    await tick(30);
+    expect(text()).toContain("has an offer to confirm");
+    await press(/Yes, it’s a real offer/);
+    await tick(20);
+    await press(/^Move or resize/);
+    await tick(20);
+    expect(text()).not.toContain("has an offer to confirm");
+  });
+
+  it("has no colour to press on a line with no words", async () => {
+    await atEdit();
+    await type(smallBox(), "");
+    await wait(900);
+    const swatches = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Small line colour"] button')];
+    expect(swatches.length).toBeGreaterThan(0);
+    expect(swatches.every((b) => b.disabled)).toBe(true);
+    expect([...host.querySelectorAll<HTMLButtonElement>('[aria-label="Headline colour"] button')].some((b) => b.disabled)).toBe(false);
+  });
+
+  it("holds the paid lift while the edits are being saved", async () => {
+    await atEditTwo();
+    await press(/Change the words/);
+    await tick(20);
+    const slow = held();
+    holdTweak = slow.promise;
+    await type(headlineBox(), "Typed just before");
+    await press(/^This one is ready\. Next ad$/);
+    expect((button(/^Move or resize/) as HTMLButtonElement).disabled).toBe(true);
+    holdTweak = null;
+    await slow.go();
   });
 });

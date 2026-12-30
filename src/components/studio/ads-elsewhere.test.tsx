@@ -11,6 +11,7 @@ const calls: Array<{ method: string; path: string; body?: unknown; headers?: Rec
 type Obj = Record<string, unknown>;
 let view: Obj;
 let refuse: Error | null = null;
+let tweakFails = false;
 const shortItem = { creativeId: "c1", previewId: "v1", state: "shortlisted", kind: "image" as const, format: "feed" as const, headline: "H", productTitle: null, thumbUrl: null, likedAt: null, lapsed: false, waitingLong: false, ad: { needsReset: true } };
 const batch = { id: "b1", status: "ready", quote: null, products: 1, done: 1, failedProducts: 0, creatives: ["c1"], previews: [{ id: "v1", creativeId: "c1", state: "shortlisted", liked: true, index: 0, thumbUrl: null, productTitle: "Hamper", headline: "H", lapsed: false, ad: { needsReset: true } }] };
 
@@ -20,6 +21,7 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   const q = new URLSearchParams(qs);
   if (p === "/v1/creative/studio/availability") return { capabilities: { previews: "on", final: "on" }, designedAds: "on", settings: {} };
   if (p === "/v1/creative/c1") return view;
+  if (/\/tweak$/.test(p) && tweakFails) throw new ApiError("SERVER", "boom", 500);
   if (p === "/v1/creative/c1/quote") return { main: { action: q.get("kind"), peaks: 190, token: `q-${q.get("kind")}`, expiresAt: Date.now() + 900_000 }, cutout: null, totalPeaks: 190 };
   if (p === "/v1/peaks/quote") return { action: "creative.make_final", peaks: 400 * Number(q.get("units") ?? 1), units: Number(q.get("units") ?? 1), token: "final", expiresAt: Date.now() + 900_000, free: false };
   if (p === "/v1/creative/shortlist") return { items: [shortItem], count: 1 };
@@ -55,6 +57,7 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: str
 const { MakeFinalSheet } = await import("./make-final");
 const { CreativeWorkspace } = await import("./creative-workspace");
 const { studioRefusal } = await import("@/lib/studio-flow");
+const { editorFor } = await import("@/hooks/use-ad-edits");
 const { ShortlistPage } = await import("./shortlist-page");
 const { BatchScreen } = await import("./batch-grid");
 
@@ -63,11 +66,11 @@ let host: HTMLDivElement;
 const tick = async (n = 25) => {
   for (let i = 0; i < n; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 };
-const mount = async (node: React.ReactNode) => {
+const mount = async (node: React.ReactNode, client?: QueryClient) => {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client ??= new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => root.render(<QueryClientProvider client={client}>{node}</QueryClientProvider>));
   await tick();
 };
@@ -78,6 +81,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as never;
   calls.length = 0;
+  tweakFails = false;
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -189,5 +193,20 @@ describe("every price of a designed ad holds its words", () => {
 describe("what a refused designed-ad change says", () => {
   it.each(["NOT_FOR_DESIGNED", "NOT_OPEN", "ALREADY_OPEN", "NO_PRODUCT", "OPEN_FAILED", "NOT_DESIGNED", "AVOIDED_WORD", "CLAIM_NOT_ALLOWED", "AD_WORDS_TOO_LONG"])("%s: the api's own sentence", (code) => {
     expect(studioRefusal(new ApiError(code, "Plain words.", 422)).text).toBe("Plain words.");
+  });
+});
+
+describe("an ad with a change that was not saved", () => {
+  it("is not made final from here: it is named, with its Edit screen", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    tweakFails = true;
+    editorFor(client, "c1", "v1").move("headline", 0.2, 0.2);
+    const item = { creativeId: "c1", previewId: "v1", state: "shortlisted" as const, headline: "H", productTitle: null, thumbUrl: null, likedAt: null, lapsed: false, waitingLong: false, ad: { needsReset: false } };
+    await mount(<MakeFinalSheet open onOpenChange={() => {}} items={[item]} onNotReleased={() => {}} />, client);
+    await act(async () => button(/400 Peaks/)!.click());
+    await tick(60);
+    expect(calls.some((c) => c.path === "/v1/creative/finals")).toBe(false);
+    expect(text()).toContain("A change on H wasn’t saved. Check it, then press again.");
+    expect([...document.body.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain("/dashboard/studio?edit=c1&ad=v1");
   });
 });

@@ -311,6 +311,14 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
     [patchSession],
   );
 
+  // ★A heart this flow did not give is the merchant's: noted as soon as it is seen, before any edit can take it off.
+  useEffect(() => {
+    const s = sessionRef.current;
+    if (!view || s?.creativeId !== view.id) return;
+    const theirs = view.previews.filter((p) => p.state === "shortlisted" && !s.hearted?.includes(p.id) && !s.own?.includes(p.id)).map((p) => p.id);
+    if (theirs.length > 0) patchSession({ own: [...(s.own ?? []), ...theirs] });
+  }, [view, patchSession]);
+
   // ★A lost press that the page now SHOWS was made is settled: its "Try again" goes, and the next press is a new one and is not swallowed.
   const lostPress = session?.lost;
   useEffect(() => {
@@ -525,6 +533,7 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
     void buy(
       { kind: "open", previewId, part },
       async () => {
+        setBlocked(undefined);
         // What was typed is saved first: the lift works on the look as it is. ★Never a paid press past a change that did not save.
         if (!(await editorFor(qc, creativeId, previewId).flush())) return openAt(previewId, next.picked, unsavedOf(previewId));
         patchSession({ using: sessionRef.current?.using?.filter((id) => id !== previewId) });
@@ -567,18 +576,28 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
   /** "Our pick", or "Ad N" by its place among the ads. */
   const label = (id: string) => (id === pickId ? A.ourPick : A.ad(landed.findIndex((p) => p.id === id) + 1));
   const hearted = (id: string) => view?.previews.find((p) => p.id === id)?.state === "shortlisted";
-  /** The hearts this flow gave are remembered, so that unticking takes back those and no others. */
+  const forget = (previewId: string) => patchSession({ hearted: sessionRef.current?.hearted?.filter((id) => id !== previewId) });
+  /** The hearts this flow gave are remembered (before the answer, so a reload keeps it), and only those are ever taken back. */
   const giveHeart = async (previewId: string) => {
-    await heart.mutateAsync({ previewId, on: true });
-    patchSession({ hearted: [...new Set([...(sessionRef.current?.hearted ?? []), previewId])] });
+    const s = sessionRef.current;
+    const ours = !s?.own?.includes(previewId) && !s?.hearted?.includes(previewId);
+    if (ours) patchSession({ hearted: [...(s?.hearted ?? []), previewId] });
+    try {
+      await heart.mutateAsync({ previewId, on: true });
+    } catch (e) {
+      if (ours) forget(previewId);
+      throw e;
+    }
   };
   // ★A heart that did not take is made again by the press for full quality, so it stops nothing here.
   const setHeart = (previewId: string, on: boolean) => {
     hearting.current = hearting.current
       .then(async () => {
-        if (on) return void (await (hearted(previewId) ? heart.mutateAsync({ previewId, on }) : giveHeart(previewId)));
+        if (on) return giveHeart(previewId);
+        // ★Decided here, after whatever was queued before it: an untick made before the heart was answered still takes it off.
+        if (!sessionRef.current?.hearted?.includes(previewId)) return;
         await heart.mutateAsync({ previewId, on });
-        patchSession({ hearted: sessionRef.current?.hearted?.filter((id) => id !== previewId) });
+        forget(previewId);
       })
       .catch(() => undefined);
   };
@@ -924,7 +943,10 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
           onShow={setChosen}
           onTick={(id, on) => {
             setChosen(id);
-            if (!on && session?.hearted?.includes(id)) setHeart(id, false);
+            // A refusal and its "Try again" were for the ticks as they were.
+            setRefusal(undefined);
+            setRefusedPress(undefined);
+            if (!on) setHeart(id, false);
             patchSession({ ticks: on ? [...next.ticks.filter((x) => x !== id), id] : next.ticks.filter((x) => x !== id) });
           }}
           pickId={pickId}

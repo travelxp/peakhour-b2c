@@ -239,8 +239,8 @@ export function easyNext(i: EasyNextInput): EasyNext {
   let stage: EasyNext["stage"] = raw === "sent" ? (i.posting || i.busy || editing ? "post" : "start") : raw;
   if (setting && raw !== "start" && raw !== "making") stage = "finalizing";
   else if (editing) stage = "edit";
-  // Back from the Edit screen: the ads that are left, though finals are waiting to be posted.
-  else if (i.backed && round?.step === "pick" && ads.length > 0 && (raw === "post" || raw === "sent")) stage = "pick";
+  // Left on Pick with ads to choose from: Pick while this visit went Back to it, or once nothing is waiting to be posted.
+  else if (round?.step === "pick" && ads.length > 0 && ((i.backed && raw === "post") || (raw === "sent" && !i.posting))) stage = "pick";
 
   const list = stage === "post" && isAds && !i.posting ? postable(view, using).map((f) => f.id) : null;
   const posting = setting ? null : (i.posting ?? (list && list.length > 0 ? list : null));
@@ -312,6 +312,8 @@ export interface EasySession {
   post?: PostAttempt;
   /** Designed ads: the hearts this flow gave, so unticking takes back only those. */
   hearted?: string[];
+  /** Designed ads: the hearts that were there already, the merchant's own: never ours, also after an edit takes one off and it is given again. */
+  own?: string[];
   /** Designed ads: what is ticked on Pick, and the round gone on with. */
   ticks?: string[];
   round?: Round;

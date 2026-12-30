@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
@@ -125,6 +126,8 @@ export interface MakeFinalSheetViewProps {
   refusal?: StudioRefusal;
   /** An item among the ticked has its words set again first. */
   resets?: boolean;
+  /** A ticked designed ad with a change that was not saved. */
+  unsaved?: { item: ShortlistItem; line: string };
   makeInstead?: { label: string; onPress: () => void };
   /** The Peaks ran short part way: how many were started, and the rest were not. */
   startedShort?: number;
@@ -157,7 +160,7 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
           <ul aria-label={S.list} className="min-h-0 flex-1 space-y-2 overflow-y-auto">
             {items.map((it) => (
               <li key={it.previewId} className="flex items-center gap-3 rounded-lg border p-2">
-                <Checkbox id={`studio-final-${it.previewId}`} checked={p.selected.has(it.previewId)} onCheckedChange={() => p.onToggle(it.previewId)} />
+                <Checkbox id={`studio-final-${it.previewId}`} checked={p.selected.has(it.previewId)} disabled={p.pending} onCheckedChange={() => p.onToggle(it.previewId)} />
                 <Label htmlFor={`studio-final-${it.previewId}`} className="flex min-w-0 flex-1 items-center gap-3 py-1">
                   <span className="size-14 shrink-0 overflow-hidden rounded-md bg-muted">
                     {it.thumbUrl && <MediaImage src={it.thumbUrl} alt="" width={56} height={56} className="size-full object-cover" />}
@@ -177,6 +180,14 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
           )}
           {p.resets && <p className="text-sm">{S.resetNote}</p>}
           {p.startedShort !== undefined && <p role="status" className="text-sm">{S.shortSome(p.startedShort)}</p>}
+          {p.unsaved && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+              <span>{p.unsaved.line}</span>
+              <Button asChild variant="outline" className="h-11">
+                <Link href={STUDIO_PATHS.editAd(p.unsaved.item.creativeId, p.unsaved.item.previewId)}>{S.editAd}</Link>
+              </Button>
+            </div>
+          )}
           {p.refusal && <RefusalNote refusal={p.refusal} onRetry={p.onConfirm} onRequote={p.onClearRefusal} makeInstead={p.makeInstead} />}
           <div className="flex gap-2">
             <Button
@@ -234,6 +245,14 @@ export function MakeFinalSheet({
   const [refusal, setRefusal] = useState<StudioRefusal | undefined>();
   const [short, setShort] = useState<number | undefined>();
   const [off, setOff] = useState(false);
+  const qc = useQueryClient();
+  const [checking, setChecking] = useState(false);
+  /** The designed ad whose change was not saved: nothing is bought until it is looked at. */
+  const [unsaved, setUnsaved] = useState<{ item: ShortlistItem; line: string } | undefined>();
+  const shown = useRef(open);
+  useEffect(() => {
+    shown.current = open;
+  }, [open]);
   // All ticked by default; unticking is remembered until the sheet closes. The first MAX_FINALS_PER_PRESS fit one press.
   // Only what is still waiting counts: a preview that left the shortlist since it was ticked (a teammate, a press that started) drops out of the count and the price.
   const chosen = chosenForFinal(items, picked);
@@ -249,10 +268,35 @@ export function MakeFinalSheet({
     setPicked(null);
     setRefusal(undefined);
     setShort(undefined);
+    setUnsaved(undefined);
   };
 
-  const confirm = () => {
+  /** ★NOTHING IS BOUGHT PAST A CHANGE THAT IS NOT SAVED, from wherever it is pressed: the first designed ad with one. (Loaded when pressed, not with the page.) */
+  const firstUnsaved = async () => {
+    const ads = chosen.filter((i) => i.ad);
+    if (ads.length === 0) return undefined;
+    const { editorFor } = await import("@/hooks/use-ad-edits");
+    const saved = await Promise.all(ads.map((i) => editorFor(qc, i.creativeId, i.previewId).flush()));
+    const item = ads.find((_, k) => !saved[k]);
+    if (!item) return undefined;
+    const { ADS_COPY } = await import("@/lib/studio-easy-copy");
+    return { item, line: ADS_COPY.blockedUnsaved(item.headline || S.untitled) };
+  };
+
+  const confirm = async () => {
+    if (checking) return;
     setRefusal(undefined);
+    setUnsaved(undefined);
+    setChecking(true);
+    let stop: Awaited<ReturnType<typeof firstUnsaved>>;
+    try {
+      stop = await firstUnsaved();
+    } finally {
+      setChecking(false);
+    }
+    if (stop) return setUnsaved(stop);
+    // Closed while the edits were being saved: nothing is bought.
+    if (!shown.current) return;
     make.mutate(
       { items: chosen.map((i) => ({ creativeId: i.creativeId, previewId: i.previewId })), quoteToken: quote.quote?.token, ...(reset.token ? { wordsToken: reset.token } : {}) },
       {
@@ -301,6 +345,7 @@ export function MakeFinalSheet({
             else next.add(id);
             setPicked(next);
             setRefusal(undefined);
+            setUnsaved(undefined);
           }}
           final={off ? "off" : "on"}
           quote={{
@@ -309,7 +354,8 @@ export function MakeFinalSheet({
             free: quote.quote?.free,
           }}
           left={left}
-          pending={make.isPending}
+          pending={make.isPending || checking}
+          unsaved={unsaved}
           refusal={refusal}
           resets={reset.count > 0}
           makeInstead={
