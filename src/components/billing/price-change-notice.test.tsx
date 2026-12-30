@@ -73,6 +73,13 @@ afterEach(() => {
 });
 
 describe("what the merchant sees", () => {
+  it("a plan Shopify bills is approved in Shopify: no button here, and it says where", () => {
+    render({ ...rise, rail: "shopify" });
+    expect(button("Approve the new price")).toBeUndefined();
+    expect(text()).toContain("Approve this price from Peakhour in your Shopify admin.");
+    expect(button("See what changes")).toBeDefined();
+  });
+
   it("says the api's words and both buttons", () => {
     render(rise);
     expect(text()).toContain("HEADLINE");

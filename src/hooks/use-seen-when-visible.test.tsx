@@ -26,8 +26,8 @@ const visibility = (v: "visible" | "hidden") => {
 };
 const wait = (ms = SEEN_AFTER_MS) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
-function Box({ id = "m1", seen = false }: { id?: string; seen?: boolean }) {
-  const ref = useSeenWhenVisible(id, seen);
+function Box({ id = "m1", seen = false, onSeen }: { id?: string; seen?: boolean; onSeen?: () => void }) {
+  const ref = useSeenWhenVisible(id, seen, onSeen);
   return <div ref={ref}>notice</div>;
 }
 let root: Root;
@@ -51,6 +51,20 @@ afterEach(() => {
 });
 
 describe("seen is said only for what was really on screen", () => {
+  it("the change is read again once it is recorded, and not when it could not be", async () => {
+    const onSeen = vi.fn();
+    post.mockRejectedValueOnce(new Error("down"));
+    mount(<Box onSeen={onSeen} />);
+    see(1);
+    await wait();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(onSeen).not.toHaveBeenCalled();
+    see(0);
+    see(1);
+    await wait();
+    expect(onSeen).toHaveBeenCalledTimes(1);
+  });
+
   it("once, after a moment half in view", async () => {
     mount(<Box />);
     await wait();

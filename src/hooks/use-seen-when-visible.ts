@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 
 /** On screen this long, so a notice scrolled past or flashed by is not "seen". */
@@ -13,10 +13,14 @@ export const forgetPosted = () => posted.clear();
 /**
  * Tells the api the notice was looked at, once. ★IT COUNTS AS THE NOTICE A PRICE MAY NOT RISE WITHOUT, so it is said only for what was really on screen: the element
  * at least half in view (or filling half the window) with the tab visible, for a moment. A prefetch, a hidden tab or a render that failed says nothing. The api
- * decides whether this person counts. Returns the ref to put on the notice.
+ * decides whether this person counts. `onSeen` runs once it is recorded: being told can be what opens the approval. Returns the ref to put on the notice.
  */
-export function useSeenWhenVisible(id: string, alreadySeen: boolean): (el: HTMLElement | null) => void {
+export function useSeenWhenVisible(id: string, alreadySeen: boolean, onSeen?: () => void): (el: HTMLElement | null) => void {
   const [el, setEl] = useState<HTMLElement | null>(null);
+  const told = useRef(onSeen);
+  useEffect(() => {
+    told.current = onSeen;
+  }, [onSeen]);
   useEffect(() => {
     if (!el || alreadySeen || typeof IntersectionObserver === "undefined") return;
     let inView = false;
@@ -34,7 +38,10 @@ export function useSeenWhenVisible(id: string, alreadySeen: boolean): (el: HTMLE
         if (posted.has(id)) return; // said once, however often it comes back into view
         posted.add(id);
         // a send that failed is not "said": the next time it is on screen it is sent again
-        api.post(`/v1/billing/price-change/${encodeURIComponent(id)}/seen`, {}).catch(() => posted.delete(id));
+        api.post(`/v1/billing/price-change/${encodeURIComponent(id)}/seen`, {}).then(
+          () => told.current?.(),
+          () => posted.delete(id),
+        );
       }, SEEN_AFTER_MS);
     };
     const io = new IntersectionObserver(

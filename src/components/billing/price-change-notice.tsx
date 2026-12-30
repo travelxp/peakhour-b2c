@@ -33,7 +33,7 @@ export interface CancelOffer {
  */
 export function PriceChangeNotice({ change, cancel, onChanged }: { change: MerchantPriceChange; cancel?: CancelOffer; onChanged: () => void }) {
   const titleId = useId();
-  const seenRef = useSeenWhenVisible(change.id, change.seen);
+  const seenRef = useSeenWhenVisible(change.id, change.seen, onChanged);
   const { canManage } = useRoleAbilities();
   const waiting = useAwaitingProvider(change);
   const [comparing, setComparing] = useState(false);
@@ -47,7 +47,9 @@ export function PriceChangeNotice({ change, cancel, onChanged }: { change: Merch
   }, [change.id, change.state]);
 
   const askable = change.needsApproval && !waiting && !invoiced;
-  const canPress = askable && change.canApproveNow && canManage === true;
+  // a plan Shopify bills is approved in Shopify's own admin; the api refuses it from here with these words
+  const inShopify = change.rail === "shopify";
+  const canPress = askable && change.canApproveNow && canManage === true && !inShopify;
   const offerCancel = !!cancel && cancel.productKey === change.productKey && cancelAvoids(change);
 
   const approve = async () => {
@@ -92,7 +94,8 @@ export function PriceChangeNotice({ change, cancel, onChanged }: { change: Merch
       ) : change.approvalText ? (
         <p className="text-xs text-muted-foreground">{change.approvalText}</p>
       ) : null}
-      {askable && canManage === false ? <p className="text-xs text-muted-foreground">{onlyOwnerOrAdmin("approve the new price")}</p> : null}
+      {askable && inShopify ? <p className="text-xs text-muted-foreground">Approve this price from Peakhour in your Shopify admin.</p> : null}
+      {askable && !inShopify && canManage === false ? <p className="text-xs text-muted-foreground">{onlyOwnerOrAdmin("approve the new price")}</p> : null}
       {problem ? <p role="alert" className="text-xs text-destructive">{problem}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         {canPress ? (
