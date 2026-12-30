@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act, useState } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { FINALS_LIMIT_MS, holdOnItsWay, isOnItsWay } from "@/lib/studio-on-the-way";
 import { ApiError } from "@/lib/api";
 
 /** A designed ad met outside the simple Make page: making it final from the Shortlist or the creative page, and the creative page's change panel. */
@@ -84,6 +85,7 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams()
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 
 const { MakeFinalSheet, MakeFinalBar } = await import("./make-final");
+const { FLOW_KEYS } = await import("@/hooks/use-studio-flow");
 const { CreativeWorkspace } = await import("./creative-workspace");
 const { studioRefusal } = await import("@/lib/studio-flow");
 const { editorFor } = await import("@/hooks/use-ad-edits");
@@ -700,5 +702,200 @@ describe("what is heard once the sheet is closed", () => {
     await pressAndClose(() => (refuse = new ApiError("ACT_ALREADY_RUNNING", "x", 409)));
     expect(toasts.error).not.toHaveBeenCalled();
     expect(toasts.plain).toHaveBeenCalledWith("This is already being made. You'll be charged once.");
+  });
+});
+
+/** Keeps the Shortlist's re-read from ever coming back, so what is still held can be seen. */
+function HungRead() {
+  useQuery({ queryKey: [FLOW_KEYS.shortlist, "hung"], queryFn: () => new Promise<number>(() => {}), initialData: 0, staleTime: Infinity });
+  return null;
+}
+const freshClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const pair = () => [item({ headline: "First" }), item({ previewId: "v2", headline: "Second" })];
+const sentIds = () => finalsSent().map((c) => (c.body as { items: Obj[] }).items.map((i) => i.previewId));
+const heard = () => [...toasts.plain.mock.calls.map((c) => ["plain", c[0]]), ...toasts.success.mock.calls.map((c) => ["success", c[0]]), ...toasts.error.mock.calls.map((c) => ["error", c[0]])];
+
+const STARTED1 = "1 final is on the way. They're made one after another.";
+const STARTED2 = "2 finals are on the way. They're made one after another.";
+const NO_ANSWER_LINE = "We didn't hear back, so we can't tell if this started. Try again: we check first, so you don't pay twice.";
+const RUNNING = "Second is already being made. You'll be charged for it once. The rest were not started.";
+const one = { creativeId: "c1", previewId: "v1", jobId: "f" };
+const partly = (code: string, message: string) => () => void (finalsAnswer = { jobId: "f", jobIds: ["f"], finals: [one], refused: { code, message } });
+const fails = (e: Error) => () => void (refuse = e);
+
+describe("every outcome of a press says what is true of the money", () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  it.each<[string, () => void, string, [string, string], string, [string, string]]>([
+    [
+      "started",
+      () => void (finalsAnswer = { jobId: "f", jobIds: ["f"], finals: [one, { ...one, previewId: "v2" }] }),
+      "",
+      ["success", STARTED2],
+      "",
+      ["success", STARTED2],
+    ],
+    [
+      "part started, out of Peaks",
+      partly("CREDITS_EXHAUSTED", "out"),
+      "Your Peaks cover 1 of these. The rest were not started.",
+      ["plain", STARTED1],
+      "",
+      ["plain", `${STARTED1} Your Peaks cover 1 of these. The rest were not started.`],
+    ],
+    [
+      "part started, another reason",
+      partly("QUOTE_NOT_HONOURED", "That price changed."),
+      `${STARTED1} The rest were not started. That price changed.`,
+      ["plain", STARTED1],
+      "",
+      ["plain", `${STARTED1} The rest were not started. That price changed.`],
+    ],
+    ["refused", fails(new ApiError("SOMETHING", "x", 422)), "Something went wrong. You weren't charged.", ["", ""], "", ["error", "Something went wrong. You weren't charged."]],
+    ["already running", fails(new ApiError("ACT_ALREADY_RUNNING", "x", 409, undefined, { previewId: "v2" })), RUNNING, ["", ""], "", ["plain", RUNNING]],
+    ["no answer", fails(new ApiError("NETWORK", "gone", 0)), NO_ANSWER_LINE, ["", ""], "", ["error", NO_ANSWER_LINE]],
+    ["a gateway error", fails(new ApiError("PARSE_ERROR", "html", 502)), NO_ANSWER_LINE, ["", ""], "", ["error", NO_ANSWER_LINE]],
+    ["offline", () => (onlineManager.setOnline(false), void (refuse = new TypeError("Failed to fetch"))), NO_ANSWER_LINE, ["", ""], "", ["error", NO_ANSWER_LINE]],
+    [
+      "switched off",
+      fails(new ApiError("CREATIVE_NOT_RELEASED", "off", 409)),
+      "Making a final isn't available yet. You weren't charged.",
+      ["", ""],
+      "",
+      ["error", "Making a final isn't available yet. You weren't charged."],
+    ],
+  ])("%s", async (name, set, openSheet, openToast, _closedSheet, closedToast) => {
+    for (const closed of [false, true]) {
+      view = looks(["v1", false], ["v2", false]);
+      Object.values(toasts).forEach((t) => t.mockClear());
+      onlineManager.setOnline(true);
+      let shut = 0;
+      let go = () => {};
+      holdFinals = new Promise<void>((r) => (go = r));
+      // Offline is set after the price is read, as it happens to a merchant.
+      const offline = name === "offline";
+      if (!offline) set();
+      await mount(sheet({ items: pair(), onOpenChange: (o) => void (o || shut++) }));
+      if (offline) set();
+      await confirm(/800 Peaks/);
+      if (closed) await act(async () => button(/^Cancel$/)!.click());
+      await act(async () => go());
+      await tick(60);
+      const shown = sheetNow()?.textContent ?? "";
+      if (!closed) {
+        if (openSheet) expect(shown).toContain(openSheet);
+        if (name === "started") expect(shut).toBe(1);
+        expect(heard()).toEqual(openToast[0] ? [openToast] : []);
+      } else expect(heard()).toEqual([closedToast]);
+      if (name === "no answer" || name === "a gateway error" || name === "offline") expect(shown + JSON.stringify(heard())).not.toContain("weren't charged");
+      if (closed === false) {
+        await act(async () => root.unmount());
+        host.remove();
+      }
+    }
+  });
+});
+
+describe("what a press that failed leaves held, and what Try again buys", () => {
+  const many = () => Array.from({ length: 30 }, (_, i) => item({ previewId: `v${i + 1}`, headline: `Ad ${i + 1}` }));
+  const first24 = Array.from({ length: 24 }, (_, i) => `v${i + 1}`);
+  let setItems: (i: ReturnType<typeof item>[]) => void = () => {};
+  function Listed({ start }: { start: ReturnType<typeof item>[] }) {
+    const [items, i] = useState(start);
+    setItems = i;
+    return <MakeFinalSheet open onOpenChange={() => {}} items={items} onNotReleased={() => {}} />;
+  }
+  beforeEach(() => {
+    view = looks(...Array.from({ length: 30 }, (_, i) => [`v${i + 1}`, false] as [string, boolean]));
+  });
+
+  it("buys exactly the ones pressed, less any no longer waiting, at the price of that many", async () => {
+    refuse = new ApiError("NETWORK", "gone", 0);
+    const client = freshClient();
+    await mount(<Listed start={many()} />, client);
+    await confirm(/9,600 Peaks/);
+    // Three are taken elsewhere, and the list comes back in another order.
+    await act(async () => holdOnItsWay(client, "b1", ["v1", "v2", "v3"], true));
+    await act(async () => setItems(many().reverse()));
+    await tick(40);
+    await confirm(/8,400 Peaks/);
+    expect(sentIds()[1]!.slice().sort()).toEqual(first24.slice(3).sort());
+  });
+
+  it("offers no other ad when every one pressed has left the list, and drops the no-answer line", async () => {
+    refuse = new ApiError("NETWORK", "gone", 0);
+    await mount(<Listed start={many()} />);
+    await confirm(/9,600 Peaks/);
+    expect(sheetNow()!.textContent).toContain(NO_ANSWER_LINE);
+    await act(async () => setItems(many().slice(24)));
+    await tick(40);
+    expect(sheetNow()!.textContent).not.toContain(NO_ANSWER_LINE);
+    expect(sheetNow()!.textContent).toContain("Choose at least one preview.");
+    expect(button(/^Try again$/)).toBeUndefined();
+  });
+
+  it.each<[string, Error, boolean, boolean]>([
+    ["refused", new ApiError("SOMETHING", "x", 422), false, false],
+    ["already running", new ApiError("ACT_ALREADY_RUNNING", "x", 409, undefined, { previewId: "v2" }), false, true],
+    ["not answered", new ApiError("NETWORK", "gone", 0), true, true],
+  ])("when %s", async (_, error, firstHeld, secondHeld) => {
+    refuse = error;
+    const client = freshClient();
+    await mount(
+      <>
+        <HungRead />
+        {sheet({ items: pair() })}
+      </>,
+      client,
+    );
+    await confirm(/800 Peaks/);
+    expect([isOnItsWay(client, "b1", "v1"), isOnItsWay(client, "b1", "v2")]).toEqual([firstHeld, secondHeld]);
+  });
+
+  it("when part started", async () => {
+    finalsAnswer = { jobId: "f", jobIds: ["f"], finals: [one], refused: { code: "CREDITS_EXHAUSTED", message: "out" } };
+    const client = freshClient();
+    await mount(
+      <>
+        <HungRead />
+        {sheet({ items: pair() })}
+      </>,
+      client,
+    );
+    await confirm(/800 Peaks/);
+    expect([isOnItsWay(client, "b1", "v1"), isOnItsWay(client, "b1", "v2")]).toEqual([true, false]);
+  });
+
+  it("says no answer after the time limit, never that nothing was charged, and reads the lists again when the answer comes", async () => {
+    const real = globalThis.setTimeout;
+    const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((f: () => void, ms?: number) => real(f, ms === FINALS_LIMIT_MS ? 20 : ms)) as typeof setTimeout);
+    let go = () => {};
+    holdFinals = new Promise<void>((r) => (go = r));
+    const client = freshClient();
+    await mount(sheet({ items: [item()] }), client);
+    await confirm(/400 Peaks/);
+    await act(async () => void (await new Promise((r) => real(r, 80))));
+    await tick();
+    expect(sheetNow()!.textContent).toContain(NO_ANSWER_LINE);
+    expect(sheetNow()!.textContent).not.toContain("weren't charged");
+    const reads = vi.spyOn(client, "invalidateQueries");
+    await act(async () => go());
+    await tick(40);
+    expect(reads.mock.calls.map((c) => c[0]?.queryKey?.[0])).toEqual(expect.arrayContaining([FLOW_KEYS.shortlist, FLOW_KEYS.creative, FLOW_KEYS.batch]));
+    spy.mockRestore();
+  });
+
+  it("is never sent later by itself when the line drops during the checks", async () => {
+    const client = freshClient();
+    let saved = () => {};
+    const flush = vi.spyOn(editorFor(client, "c1", "v1"), "flush").mockImplementationOnce(() => new Promise<boolean>((r) => (saved = () => r(true))));
+    await mount(sheet({ items: [item()] }), client);
+    await confirm(/400 Peaks/);
+    onlineManager.setOnline(false);
+    await act(async () => saved());
+    await tick(60);
+    expect(finalsSent()).toHaveLength(1);
+    onlineManager.setOnline(true);
+    flush.mockRestore();
   });
 });

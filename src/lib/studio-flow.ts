@@ -70,6 +70,16 @@ const num = (v: unknown): number | undefined => (typeof v === "number" && Number
 /** The call got no answer from the api itself (a dropped connection, a gateway page, a server error): what it asked for may still have happened. */
 export const gotNoAnswer = (error: unknown): boolean => !(error instanceof ApiError) || error.code === "PARSE_ERROR" || error.status === 0 || error.status === 408 || error.status >= 500;
 
+/** A paid press that got no answer: said as such, and it can be tried again. */
+export const NO_ANSWER: StudioRefusal = { code: "NETWORK", tone: "error", text: STUDIO_COPY.refusal.noAnswer, action: "retry" };
+
+/** The ad the api says is already being made, of the ones pressed. */
+export const runningIn = (error: unknown, pressed: string[]): string | undefined => {
+  if (!(error instanceof ApiError) || error.code !== "ACT_ALREADY_RUNNING") return undefined;
+  const id = (error.details as { previewId?: unknown } | undefined)?.previewId;
+  return typeof id === "string" && pressed.includes(id) ? id : pressed.length === 1 ? pressed[0] : undefined;
+};
+
 /**
  * What a refused or failed call says. Unknown failures say "Something went wrong. You weren't charged." and offer Try again.
  * `what` names the thing for the not-available sentence: "Making previews".

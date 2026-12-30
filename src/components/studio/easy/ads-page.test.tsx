@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
-import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 
 /**
@@ -277,7 +277,7 @@ vi.mock("next/dynamic", async () => {
 });
 
 const { EasyMake } = await import("./easy-page");
-const { holdOnItsWay } = await import("@/lib/studio-on-the-way");
+const { holdOnItsWay, isOnItsWay } = await import("@/lib/studio-on-the-way");
 
 let root: Root;
 let host: HTMLDivElement;
@@ -1483,5 +1483,59 @@ describe("an ad another screen has on its way", () => {
     await tick(30);
     expect(finalsMade()).toHaveLength(0);
     expect(heartCalls()).toEqual([]);
+  });
+});
+
+describe("this page's own press, once it has an answer or none", () => {
+  const skip = async () => {
+    await press(/^Skip editing/);
+    await tick(30);
+  };
+  afterEach(() => onlineManager.setOnline(true));
+
+  it("lets go at once when the api refused, so the next press is not told one is being made", async () => {
+    await atPick();
+    holdReadsAfterFinals = new Promise<void>(() => {});
+    finalsError = new ApiError("SOMETHING", "x", 422);
+    await skip();
+    expect(isOnItsWay(shared, "b1", "v1")).toBe(false);
+  });
+
+  it("stays busy after a lost answer until what is there has been read", async () => {
+    await atPick();
+    let read = () => {};
+    holdReadsAfterFinals = new Promise<void>((r) => (read = r));
+    finalsLost = true;
+    await skip();
+    expect(text()).toContain("We didn't hear back, so we can't tell if this started.");
+    expect((button(/^Skip editing/) as HTMLButtonElement).disabled).toBe(true);
+    if (button(/^Try again$/)) await press(/^Try again$/);
+    expect(text()).not.toContain("This is already being made.");
+    expect(finalsMade()).toHaveLength(1);
+    holdReadsAfterFinals = null;
+    await act(async () => read());
+    await tick(60);
+    expect(isOnItsWay(shared, "b1", "v1")).toBe(false);
+  });
+
+  it("names the one already being made, says the rest were not started, and waits only for that one", async () => {
+    await atEditTwo();
+    await press(/^This one is ready\. Next ad$/);
+    finalsError = new ApiError("ACT_ALREADY_RUNNING", "x", 409, undefined, { previewId: "v2" });
+    await press(/^Make both in full quality/);
+    await tick(40);
+    expect(text()).toContain("Ad 2 is already being made. You'll be charged for it once. The rest were not started.");
+    expect(session().using).toEqual(["v2"]);
+  });
+
+  it("buys nothing offline, then or later", async () => {
+    await atPick();
+    onlineManager.setOnline(false);
+    await skip();
+    expect(text()).toContain("Something went wrong. You weren't charged.");
+    await act(async () => onlineManager.setOnline(true));
+    await tick(60);
+    expect(heartCalls()).toEqual([]);
+    expect(finalsMade()).toHaveLength(0);
   });
 });

@@ -29,6 +29,9 @@ import {
   isEligibleForFinal,
   MAX_FINALS_PER_PRESS,
   STUDIO_PATHS,
+  gotNoAnswer,
+  NO_ANSWER,
+  runningIn,
   studioRefusal,
   type StudioRefusal,
 } from "@/lib/studio-flow";
@@ -123,6 +126,9 @@ export function mayPress(p: { count: number; state: QuoteBlockState; noPlan: boo
   return p.count > 0 && p.count <= MAX_FINALS_PER_PRESS && p.state === "quote" && !p.noPlan && !p.pending && !p.wordsMissing;
 }
 
+/** Some started: the Peaks ran short, or the api's own reason for the rest, said after how many did start. */
+const partLine = (started: number, why: string | undefined): string => (why === undefined ? S.shortSome(started) : `${S.started(started)} ${S.restNotStarted} ${why}`);
+
 export interface MakeFinalSheetViewProps {
   items: ShortlistItem[];
   selected: ReadonlySet<string>;
@@ -144,8 +150,9 @@ export interface MakeFinalSheetViewProps {
   /** "Edit this one" was pressed. */
   onEdit?: () => void;
   makeInstead?: { label: string; onPress: () => void };
-  /** The Peaks ran short part way: how many were started, and the rest were not. */
+  /** Some were started and the rest were not: how many, and why when it was not the Peaks. */
   startedShort?: number;
+  startedWhy?: string;
   onConfirm: () => void;
   onCancel: () => void;
   /** After "the price changed": drop the sentence; the price is already being asked again. */
@@ -179,7 +186,8 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
             {items.map((it) => (
               <li key={it.previewId} className="flex items-center gap-3 rounded-lg border p-2">
                 <Checkbox id={`studio-final-${it.previewId}`} checked={p.selected.has(it.previewId)} disabled={p.pending || p.onItsWay?.(it.previewId)} onCheckedChange={() => p.onToggle(it.previewId)} />
-                <Label htmlFor={`studio-final-${it.previewId}`} className="flex min-w-0 flex-1 items-center gap-3 py-1">
+                {/* ★An ad that is not ticked, or cannot be just now, is never faded (owner). */}
+                <Label htmlFor={`studio-final-${it.previewId}`} className="flex min-w-0 flex-1 items-center gap-3 py-1 peer-disabled:opacity-100">
                   <span className="size-14 shrink-0 overflow-hidden rounded-md bg-muted">
                     {it.thumbUrl && <MediaImage src={it.thumbUrl} alt="" width={56} height={56} className="size-full object-cover" />}
                   </span>
@@ -192,14 +200,14 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
               </li>
             ))}
           </ul>
-          {n === 0 && items.some((i) => !p.onItsWay?.(i.previewId)) && <p className="text-sm text-muted-foreground">{S.selectNone}</p>}
+          {n === 0 && !p.pending && items.some((i) => !p.onItsWay?.(i.previewId)) && <p className="text-sm text-muted-foreground">{S.selectNone}</p>}
           {nothing && !p.stopped && !p.refusal && p.startedShort === undefined && <p className="text-sm text-muted-foreground">{S.nothingLeft}</p>}
           {n > MAX_FINALS_PER_PRESS && <p className="text-sm text-muted-foreground">{S.tooMany(MAX_FINALS_PER_PRESS)}</p>}
           {n > 0 && n <= MAX_FINALS_PER_PRESS && (
             <QuoteBlock state={p.quote.state} peaks={p.quote.peaks} units={n} kind="finals" free={p.quote.free} left={p.left} help />
           )}
           {p.resets && <p className="text-sm">{S.resetNote}</p>}
-          {p.startedShort !== undefined && <p role="status" className="text-sm">{S.shortSome(p.startedShort)}</p>}
+          {p.startedShort !== undefined && <p role="status" className="text-sm">{partLine(p.startedShort, p.startedWhy)}</p>}
           {p.stopped && (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
               <span>
@@ -280,7 +288,7 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
   const make = useMakeFinals();
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const [refusal, setRefusal] = useState<StudioRefusal | undefined>();
-  const [short, setShort] = useState<number | undefined>();
+  const [short, setShort] = useState<{ started: number; why?: string }>();
   const [off, setOff] = useState(false);
   const qc = useQueryClient();
   /** The press whose checks are running. */
@@ -318,10 +326,19 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
   const check = async (): Promise<Stopped | undefined> =>
     chosen.some((i) => i.ad) ? (await import("@/lib/studio-final-check")).checkBeforeBuying(qc, chosen) : undefined;
 
+  /** One of the ads pressed is being made already. Of several, it is named: the api starts none of the others. */
+  const runningLine = (id: string | undefined): string => {
+    const it = chosen.length > 1 ? chosen.find((i) => i.previewId === id) : undefined;
+    return it ? S.alreadyOne(it.headline || S.untitled) : STUDIO_COPY.refusal.alreadyRunning;
+  };
+
   const confirm = async () => {
     if (!mayPress({ count: chosen.length, state, noPlan, pending, wordsMissing })) return;
     const mine = ++pressId.current;
     const gone = () => pressId.current !== mine;
+    // ★Fixed at the press: "Try again" is for exactly these, less any no longer waiting, never the next in the list.
+    const ids = chosen.map((i) => i.previewId);
+    setPicked(new Set(ids));
     setRefusal(undefined);
     setStopped(undefined);
     setChecking(mine);
@@ -344,7 +361,8 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
     }
     if (gone()) return;
     // Another screen bought one of these while they were being checked.
-    if (!stop && chosen.some((i) => isOnItsWay(qc, businessId, i.previewId))) stop = { line: STUDIO_COPY.refusal.alreadyRunning };
+    const taken = chosen.find((i) => isOnItsWay(qc, businessId, i.previewId));
+    if (!stop && taken) stop = { line: runningLine(taken.previewId) };
     if (stop) {
       reread();
       return setStopped(stop);
@@ -357,10 +375,11 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
           // An ad whose words are being set first is started too: its final follows by itself.
           const started = r.finals.length + (r.opening?.length ?? 0);
           if (r.refused) {
+            const why = r.refused.code === "CREDITS_EXHAUSTED" ? undefined : r.refused.message;
             // With the sheet closed the toast is all there is: it says what was not started too.
-            if (gone()) toast(`${S.started(started)} ${S.shortSome(started)}`);
+            if (gone()) toast(why === undefined ? `${S.started(started)} ${S.shortSome(started)}` : partLine(started, why));
             else {
-              setShort(started);
+              setShort({ started, why });
               toast(S.started(started));
             }
             return;
@@ -369,16 +388,18 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
           if (!gone()) close();
         },
         (e) => {
-          const r = studioRefusal(e, "Making a final");
+          // ★No answer is not a refusal: it may have started, so it is never said that nothing was charged.
+          const r = gotNoAnswer(e) ? NO_ANSWER : studioRefusal(e, "Making a final");
           // Switched off is true of the whole screen, whichever sheet heard it.
           if (r.tone === "not_released") onNotReleased();
           // ★Already being made is not a failure: it is said as it is, with nothing to try again.
           const already = r.code === "ACT_ALREADY_RUNNING";
+          const text = already ? runningLine(runningIn(e, ids)) : r.text;
           if (gone()) {
-            if (already) toast(r.text);
-            else toast.error(r.text);
+            if (already) toast(text);
+            else toast.error(text);
           } else if (r.tone === "not_released") setOff(true);
-          else if (already) setStopped({ line: r.text });
+          else if (already) setStopped({ line: text });
           else setRefusal(r);
         },
       );
@@ -412,7 +433,8 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
           pending={pending}
           stopped={stopped}
           onEdit={close}
-          refusal={refusal}
+          // After no answer, once none of those pressed is listed any more there is nothing to try again.
+          refusal={refusal === NO_ANSWER && !items.some((i) => picked?.has(i.previewId)) ? undefined : refusal}
           resets={reset.count > 0}
           wordsMissing={wordsMissing}
           makeInstead={
@@ -426,7 +448,8 @@ function Opening({ open, onOpenChange, items, onNotReleased }: SheetProps) {
                 }
               : undefined
           }
-          startedShort={short}
+          startedShort={short?.started}
+          startedWhy={short?.why}
           onConfirm={confirm}
           onCancel={close}
           onClearRefusal={() => setRefusal(undefined)}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useCallback } from "react";
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, onlineManager, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import type { MetaLoginInfo } from "@/lib/integrations-meta";
 import { getBrandKit, BRAND_KIT_QUERY_KEY } from "@/lib/api/brand-kit";
@@ -26,7 +26,7 @@ import { CREDITS_KEY } from "@/hooks/use-credits";
 import { usePeaksQuote } from "@/hooks/use-peaks-quote";
 import { STUDIO_ACTIONS } from "@/lib/api/peaks";
 import { driveAbilities } from "@/lib/drive/files-state";
-import { derivePressQuote, gotNoAnswer, groupProducts, isWorking, paletteFromKit, pollInterval, type PressQuoteState } from "@/lib/studio-flow";
+import { derivePressQuote, gotNoAnswer, groupProducts, isWorking, paletteFromKit, pollInterval, runningIn, type PressQuoteState } from "@/lib/studio-flow";
 import { holdOnItsWay, withTimeLimit } from "@/lib/studio-on-the-way";
 import { studioConnectedChannels } from "@/lib/studio-publish";
 import type { MetaPublishAnswer } from "@/lib/channel-connection";
@@ -399,26 +399,49 @@ export function useSkip(creativeId: string) {
 export function useMakeFinals() {
   const qc = useQueryClient();
   const businessId = useAuth().business?._id ?? "";
+  /** What a press for finals can change, read again. Settles with the lists. */
+  const reread = () => {
+    void qc.invalidateQueries({ queryKey: jobsKeys.all });
+    void qc.invalidateQueries({ queryKey: ["peaks-quote"] });
+    void qc.invalidateQueries({ queryKey: [CREDITS_KEY] });
+    return Promise.all([FLOW_KEYS.creative, FLOW_KEYS.shortlist, FLOW_KEYS.batch].map((key) => qc.invalidateQueries({ queryKey: [key] })));
+  };
   return useMutation({
-    mutationFn: (v: { items: Array<{ creativeId: string; previewId: string }>; quoteToken: string | undefined; wordsToken?: string }) =>
-      withTimeLimit(studioApi.makeFinals(v.items, v.quoteToken, v.wordsToken)),
-    // Held from the press until what it did can be read: success, refusal or no answer alike.
+    // ★NEVER PARKED FOR LATER: offline a press fails at once. Queued, it would buy by itself when the line came back.
+    networkMode: "always",
+    mutationFn: async (v: { items: Array<{ creativeId: string; previewId: string }>; quoteToken: string | undefined; wordsToken?: string }) => {
+      const sent = studioApi.makeFinals(v.items, v.quoteToken, v.wordsToken);
+      let answered = false;
+      const done = () => void (answered = true);
+      void sent.then(done, done);
+      try {
+        return await withTimeLimit(sent);
+      } catch (e) {
+        // Given up on, not cancelled: what it did is read when its answer does come.
+        if (!answered) void sent.then(reread, reread);
+        throw e;
+      }
+    },
+    // Held from the press until it is known what it did.
     onMutate: (v) => {
       const ids = v.items.map((i) => i.previewId);
       holdOnItsWay(qc, businessId, ids, true);
       return { businessId, ids };
     },
-    onSettled: (_data, _error, v, held) => {
+    onSettled: (data, error, v, held) => {
       // The receipt for setting words again is spent with the press (or refused): the next press asks again.
       if (v.wordsToken) void qc.resetQueries({ predicate: (q) => q.queryKey[0] === FLOW_KEYS.pressQuote && q.queryKey[4] === "open_words" });
-      void qc.invalidateQueries({ queryKey: jobsKeys.all });
-      const lists = Promise.all([FLOW_KEYS.creative, FLOW_KEYS.shortlist, FLOW_KEYS.batch].map((key) => qc.invalidateQueries({ queryKey: [key] })));
+      const lists = reread();
+      if (!held) return;
+      // ★What the api is known not to have taken is let go at once, so the next press is never told it is being made. After no answer, all may have been
+      // (not offline: nothing can be read then).
+      const running = runningIn(error, held.ids);
+      const taken = data ? [...data.finals, ...(data.opening ?? [])].map((x) => x.previewId) : running ? [running] : gotNoAnswer(error) && onlineManager.isOnline() ? held.ids : [];
+      holdOnItsWay(qc, held.businessId, held.ids.filter((id) => !taken.includes(id)), false);
       // ★Never held for ever: a read that does not come back lets go at the same limit.
       void withTimeLimit(lists)
         .catch(() => undefined)
-        .finally(() => held && holdOnItsWay(qc, held.businessId, held.ids, false));
-      void qc.invalidateQueries({ queryKey: ["peaks-quote"] });
-      void qc.invalidateQueries({ queryKey: [CREDITS_KEY] });
+        .finally(() => holdOnItsWay(qc, held.businessId, taken, false));
     },
   });
 }

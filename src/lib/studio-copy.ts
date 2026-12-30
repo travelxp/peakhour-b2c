@@ -554,6 +554,10 @@ export const STUDIO_COPY = {
     },
     started: (n: number) => `${n} ${n === 1 ? "final is" : "finals are"} on the way. They're made one after another.`,
     shortSome: (k: number) => `Your Peaks cover ${k} of these. The rest were not started.`,
+    /** Some started and the rest were not, for another reason than Peaks: the api's own sentence follows. */
+    restNotStarted: "The rest were not started.",
+    /** One of several is already being made: the api starts none of the others. */
+    alreadyOne: (name: string) => `${name} is already being made. You'll be charged for it once. The rest were not started.`,
     list: "Shortlisted previews",
   },
 

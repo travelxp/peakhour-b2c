@@ -63,3 +63,18 @@ export function withTimeLimit<T>(work: Promise<T>, ms: number = FINALS_LIMIT_MS)
     work.then(resolve, reject).finally(() => clearTimeout(timer));
   });
 }
+
+/** Settles once none of these is held: the press that held them has read what is there, or given up reading. */
+export function whenLetGo(qc: QueryClient, businessId: string, previewIds: readonly string[]): Promise<void> {
+  const r = recordOf(qc);
+  const held = () => previewIds.some((id) => r.keys.has(keyOf(businessId, id)));
+  if (!held()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const seen = () => {
+      if (held()) return;
+      r.listeners.delete(seen);
+      resolve();
+    };
+    r.listeners.add(seen);
+  });
+}

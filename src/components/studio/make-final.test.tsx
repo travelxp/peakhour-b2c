@@ -165,6 +165,12 @@ describe("the choose sheet (S9, S10)", () => {
     expect(sheet({ startedShort: 1 })).toContain("Your Peaks cover 1 of these. The rest were not started.");
   });
 
+  it("while pressing, no ad is faded and it never asks to choose one", () => {
+    const html = sheet({ pending: true, selected: new Set() });
+    expect(html).toContain("peer-disabled:opacity-100");
+    expect(html).not.toContain("Choose at least one preview.");
+  });
+
   it("while pressing, the confirm is off (one click, one charge)", () => {
     expect(sheet({ pending: true })).toMatch(/disabled=""[^>]*>Make final · 800 Peaks/);
   });

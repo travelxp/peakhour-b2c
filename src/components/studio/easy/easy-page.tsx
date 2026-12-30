@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
@@ -33,7 +33,7 @@ import {
 } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import { useAuth } from "@/providers/auth-provider";
-import { isOnItsWay } from "@/lib/studio-on-the-way";
+import { isOnItsWay, whenLetGo } from "@/lib/studio-on-the-way";
 import { ApiError } from "@/lib/api";
 import { easyApi, type EasyPlan } from "@/lib/api/studio-easy";
 import { lightBoxes, readyCount, unknownBoxes, type LightBox } from "@/lib/studio-first-light";
@@ -49,7 +49,9 @@ import {
   finalsSummary,
   gotNoAnswer,
   makingProgress,
+  NO_ANSWER,
   receiptsOf,
+  runningIn,
   studioRefusal,
   type StudioRefusal,
 } from "@/lib/studio-flow";
@@ -60,7 +62,6 @@ const AdsEdit = dynamic(() => import("@/components/studio/easy/ads-edit").then((
 const AdsPosts = dynamic(() => import("@/components/studio/easy/ads-posts").then((m) => m.AdsPosts), { ssr: false, loading: () => <LoadingState shape="split" label={C.loading} /> });
 
 const subscribeNever = () => () => {};
-const NO_ANSWER: StudioRefusal = { code: "NETWORK", tone: "error", text: STUDIO_COPY.refusal.noAnswer, action: "retry" };
 
 /** The simple Make page (owner approved 2026-12-29). It is drawn once the person and business are known: what it remembers is theirs. */
 export function EasyMake() {
@@ -357,6 +358,8 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
     // ★A refusal belongs to the press it answered: its "Try again" presses that again, never whatever was pressed since.
     setRefusedPress(pressed.current);
     try {
+      // ★Offline nothing is pressed: a read or a heart would wait for the line and the press would buy by itself later.
+      if (!onlineManager.isOnline()) return void setRefusal(sessionRef.current?.lost ? NO_ANSWER : studioRefusal(new Error("offline"), what));
       const lost = sessionRef.current?.lost;
       if (lost) {
         let there: boolean;
@@ -383,7 +386,13 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
       if (gotNoAnswer(e)) {
         patchSession({ lost: bought });
         setRefusal(NO_ANSWER);
-      } else setRefusal(studioRefusal(e, what));
+        // ★Busy until what is there has been read: a press before that would be told it is being made.
+        await whenLetGo(qc, businessId, bought.kind === "finals" ? bought.previewIds : bought.kind === "final" ? [bought.previewId] : []);
+      } else {
+        const r = studioRefusal(e, what);
+        const running = bought.kind === "finals" && bought.previewIds.length > 1 ? runningIn(e, bought.previewIds) : undefined;
+        setRefusal(running ? { ...r, text: STUDIO_COPY.shortlist.alreadyOne(label(running)) } : r);
+      }
     } finally {
       pressing.current = false;
       setBusy(false);
@@ -449,7 +458,8 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
 
   /** ★Another screen of Studio has one of these on its way: said so, and nothing is hearted or bought. */
   const notAlready = (ids: string[]) => {
-    if (ids.some((id) => isOnItsWay(qc, businessId, id))) throw new ApiError("ACT_ALREADY_RUNNING", STUDIO_COPY.refusal.alreadyRunning, 409);
+    const running = ids.find((id) => isOnItsWay(qc, businessId, id));
+    if (running) throw new ApiError("ACT_ALREADY_RUNNING", STUDIO_COPY.refusal.alreadyRunning, 409, undefined, { previewId: running });
   };
 
   const takeOne = (previewId: string) => {
@@ -530,8 +540,9 @@ function EasyFlow({ userId, businessId, link, onLinkUsed }: { userId: string; bu
           // Only some started: the rest are named, with why, on the screens that follow.
           if (r.refused) patchSession({ refused: { ids: [...notAsked, ...ids.filter((id) => !started.has(id))], message: r.refused.message } });
         } catch (e) {
-          // Already being made is not a failure: the ads stay the ones being waited for.
-          if (!gotNoAnswer(e) && !(e instanceof ApiError && e.code === "ACT_ALREADY_RUNNING")) patchSession({ using: before, refused: left });
+          // Already being made is not a failure: that one stays waited for. The api started none of the others.
+          const running = runningIn(e, ids);
+          if (!gotNoAnswer(e)) patchSession({ using: running ? [...new Set([...(before ?? []), ...waiting, running])] : before, refused: left });
           throw e;
         }
         // ★Read before anything is let go: what is open is closed only once what was bought can be seen (else once a later read shows it).
