@@ -51,6 +51,22 @@ describe("the Subscription card for a Shopify-billed subscription", () => {
   });
 });
 
+describe("the Subscription card while an approved price change waits for its day", () => {
+  const ending = card({ billedBy: "web", plan: { ...card().plan, channel: "web", endsAt: "2027-01-22T00:00:00Z" }, addOns: [] });
+  const approved = { productKey: "suite" };
+  const drawApproved = (c: SubscriptionCardView, a?: typeof approved) => renderToStaticMarkup(<SubscriptionCard card={c} approved={a} summary={undefined} selfServeExtensionUsed={false} onChange={() => undefined} onChanged={() => undefined} />);
+  it("★says it renews, not that the subscription is ending", () => {
+    const html = drawApproved(ending, approved);
+    expect(html).toContain("renews 2027-01-05");
+    expect(html).not.toContain("does not renew");
+    expect(html).not.toContain(">Ending<");
+  });
+  it("any other ending line still says so", () => {
+    expect(drawApproved(ending)).toContain("does not renew");
+    expect(drawApproved(ending, { ...approved, productKey: "other" })).toContain("does not renew");
+  });
+});
+
 describe("the payment method card", () => {
   it("a failed read shows the error with Retry and the support link", () => {
     h.method = { isError: true, data: undefined, refetch: vi.fn() };

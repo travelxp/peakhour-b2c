@@ -13,8 +13,11 @@ export function PeaksAmount({ children }: { children: ReactNode }) {
 }
 
 const NUMBER = String.raw`\d[\d,]*(?:\.\d+)?`;
-/** "240 Peaks", "1 Peak", "40 of 500 Peaks", and the balance in "You need 240 Peaks and have 100." which is an amount without its word. */
-const AMOUNT = new RegExp(String.raw`((?:${NUMBER} of )?${NUMBER} Peaks?\b|(?<=Peaks and have )${NUMBER})`);
+/**
+ * "240 Peaks", "1 Peak", "40 of 500 Peaks", and two amounts written without their word: the balance in "You need 240 Peaks and have 100." and the old one in the api's
+ * "8,000 Peaks a month instead of 10,000".
+ */
+const AMOUNT = new RegExp(String.raw`((?:${NUMBER} of )?${NUMBER} Peaks?\b|(?<=Peaks and have |Peaks a month instead of )${NUMBER})`);
 
 /**
  * A finished sentence or label with the icon put before each Peaks amount in it, so the copy stays one plain string (aria-labels and toasts

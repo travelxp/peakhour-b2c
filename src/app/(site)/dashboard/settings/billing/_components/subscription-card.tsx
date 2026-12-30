@@ -30,6 +30,7 @@ export function SubscriptionCard({
   selfServeExtensionUsed,
   onChange,
   onChanged,
+  approved,
 }: {
   card: SubscriptionCardView;
   summary: BillingSummary | undefined;
@@ -38,15 +39,20 @@ export function SubscriptionCard({
   onChange: () => void;
   /** After an add-on cancel: refresh every billing read together. */
   onChanged: () => void;
+  /** An approved price change that has not started: the line it replaces is set to end on that day, which is a handover and not a cancel. */
+  approved?: { productKey: string };
 }) {
   const { formatDateOrNull, formatNumber } = useLocale();
   const date = (iso: string | null | undefined) => formatDateOrNull(iso, DATE);
   // never throws on a missing or odd currency: it falls back to "<code> <amount>", or the bare number
   const money = (amount: number, currency: string) => safeMoney(amount, currency, formatNumber);
   const { plan } = card;
-  const pill = statusPill(plan);
+  // ★AN APPROVED CHANGE IS NOT AN ENDING PLAN (a cancel would have dropped the approval): no "does not renew". The notice above says the new price and its day.
+  const handover = !!approved && !!card.cancelProductKey && approved.productKey === card.cancelProductKey && (!!plan.endsAt || plan.cancelAtPeriodEnd);
+  const shown = handover ? { ...plan, endsAt: null, cancelAtPeriodEnd: false } : plan;
+  const pill = statusPill(shown);
   const includes = includesLine(card.includes, (n) => formatNumber(n));
-  const renews = renewalText(plan, date);
+  const renews = renewalText(shown, date);
   const note = trialNote(card, date);
   const shopify = card.billedBy === "shopify";
   const extend = useExtendTrial();
@@ -130,7 +136,7 @@ export function SubscriptionCard({
                 {card.addOns.map((a) => {
                   const priced = priceByKey.get(lineOf(a));
                   const cost = lineCostText(priced, (amount) => money(amount, priced?.currency ?? ""));
-                  const endsOn = a.endsAt ? date(a.endsAt) : null;
+                  const endsOn = a.endsAt && a.productKey !== approved?.productKey ? date(a.endsAt) : null;
                   const ending = endsOn ? `ends ${endsOn}` : null;
                   return (
                     <li key={lineOf(a) + "|" + a.name} className="flex items-center justify-between gap-2 text-sm">
