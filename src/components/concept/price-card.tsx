@@ -2,6 +2,7 @@ import Link from "next/link";
 import { PriceScope } from "@/components/marketing/pricing/price-scope";
 import type { SignupCta } from "@/lib/catalog";
 import {
+  endingLine,
   formatMonthly,
   formatOfferMonthly,
   formatPeaks,
@@ -81,6 +82,7 @@ export function ConceptPriceCard({
             </span>
           )}
         </div>
+        {endingLine(p, "monthly") && <p className="yr">{endingLine(p, "monthly")}</p>}
         {yearly && (
           <p className="yr">
             {yearly.price} billed yearly
@@ -91,6 +93,7 @@ export function ConceptPriceCard({
                 <s>{yearly.list}</s>
               </>
             )}
+            {yearly.ends && <span style={{ display: "block" }}>{yearly.ends}</span>}
           </p>
         )}
         <div className="scope">

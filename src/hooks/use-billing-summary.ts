@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import type { DiscountEnds } from "@/lib/discount-ending";
 import { useAuth } from "@/providers/auth-provider";
 
 /**
@@ -33,6 +34,8 @@ export interface BillingSummaryProduct {
   renewsAt: string | null;
   /** When a scheduled cancel or plan change ends the line (D21). */
   endsAt?: string | null;
+  /** A discount on this line that has not ended yet; null or absent otherwise. */
+  discountEnds?: DiscountEnds | null;
   /** Null when the line could not be priced for this country (api#1510):
    *  unknown, never 0. */
   amount: number | null;

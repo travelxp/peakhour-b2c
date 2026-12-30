@@ -44,6 +44,10 @@ export interface PricingEntry {
    *  e.g. "Founding price: Peakhour Suite"), or null. The page shows it in
    *  place of copy of its own (owner, 2026-10-06: offers come from campaigns). */
   monthlyCampaignLabel: string | null;
+  /** Months a monthly discount that ends holds for; absent = for life. */
+  monthlyDiscountDurationTerms?: number;
+  /** The same for yearly, in years. */
+  yearlyDiscountDurationTerms?: number;
   /** The same for the YEARLY term, whose campaign may be another one. */
   yearlyCampaignLabel: string | null;
   billingProviderKey: string;
@@ -287,7 +291,8 @@ export function formatYearly(p: PricingEntry): string {
  * each term's percent and label from the api's campaign resolver — the same
  * resolver web checkout and Shopify subscribe charge by, so this page and the
  * charge cannot disagree. The api reports only discounts the web checkout
- * honours (life-of-subscription ones), and floors exactly as `applyDiscount`.
+ * honours (for life, or ending where the payment provider can end them, with
+ * the length), and floors exactly as `applyDiscount`.
  *
  * ★NAMED FOR THE TERM, NEVER FOR ONE CAMPAIGN (owner, 2026-10-06: offers come
  * from campaigns and are never hard-coded). These were `hasFoundingOffer` and
@@ -350,6 +355,15 @@ export function formatOfferYearly(p: PricingEntry): string {
   return `${p.displayPrefix ?? ""}${formatNumber(offerYearly(p))}`;
 }
 
+/** "For your first 3 months, then £19 a month.": what a discount that ends is said as beside its price. Null for one for life, or none. */
+export function endingLine(p: PricingEntry, term: "monthly" | "yearly"): string | null {
+  const terms = term === "monthly" ? p.monthlyDiscountDurationTerms : p.yearlyDiscountDurationTerms;
+  if (!terms || !(term === "monthly" ? hasMonthlyOffer(p) : hasYearlyOffer(p))) return null;
+  const unit = term === "monthly" ? "month" : "year";
+  const then = term === "monthly" ? formatMonthly(p) : formatYearly(p);
+  return `For your first ${terms === 1 ? unit : `${terms} ${unit}s`}, then ${then} a ${unit}.`;
+}
+
 /** A campaign label worth printing: trimmed, or null for none or a blank one. */
 function shownLabel(label: string | null | undefined): string | null {
   return typeof label === "string" && label.trim() !== "" ? label.trim() : null;
@@ -407,15 +421,16 @@ export function offerBadge(p: PricingEntry): string | null {
  */
 export function yearlyPrice(
   p: PricingEntry,
-): { price: string; list: string | null; offer: string | null } | null {
+): { price: string; list: string | null; offer: string | null; ends: string | null } | null {
   if (!(p.yearly > 0)) return null;
   return hasYearlyOffer(p)
     ? {
         price: formatOfferYearly(p),
         list: formatYearly(p),
         offer: withLabel(offerLabels(p).yearly, `${p.yearlyDiscountPct}% off yearly`),
+        ends: endingLine(p, "yearly"),
       }
-    : { price: formatYearly(p), list: null, offer: null };
+    : { price: formatYearly(p), list: null, offer: null, ends: null };
 }
 
 /**
@@ -481,7 +496,7 @@ export function suiteCtaLabel(trialDays: number): string {
  */
 export function agencyCardPrice(
   agency: ResolvedProductTier | undefined,
-): { price: string; list: string | null; offer: string | null; per: string } | null {
+): { price: string; list: string | null; offer: string | null; ends: string | null; per: string } | null {
   const y = agency ? yearlyPrice(agency.pricing) : null;
   return y ? { ...y, per: "/ year per business, or billed quarterly" } : null;
 }

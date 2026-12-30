@@ -38,6 +38,7 @@ import {
   type AddBusinessPreview,
   type CatalogPlan,
 } from "@/lib/add-business";
+import { endingSentence } from "@/lib/discount-ending";
 import { useAddedBusinessArrival } from "@/hooks/use-added-business-arrival";
 
 /**
@@ -167,7 +168,7 @@ export function AddBusinessDialog({
   const previewFailed = previewQ.data === undefined && previewQ.errorUpdatedAt > 0 && !previewQ.isFetching;
 
   const buyMut = useMutation({
-    mutationFn: (body: { name: string; tier: string; term: BillingTerm }) =>
+    mutationFn: (body: { name: string; tier: string; term: BillingTerm; shownAmount?: number }) =>
       api.post<AddBusinessAnswer>("/v1/billing/add-business", body),
   });
 
@@ -189,7 +190,7 @@ export function AddBusinessDialog({
     setInvoiceNote(null);
     const forName = cleanName;
     buyMut.mutate(
-      { name: forName, tier: chosen.tier, term: chosen.term },
+      { name: forName, tier: chosen.tier, term: chosen.term, ...(preview?.kind === "new" && preview.price ? { shownAmount: preview.price.amount } : {}) },
       {
         onSuccess: (res) => {
           const out = addBusinessOutcome(res, forName);
@@ -217,6 +218,7 @@ export function AddBusinessDialog({
         onError: (e: Error) => {
           const code = e instanceof ApiError ? e.code : undefined;
           setPayError(addBusinessErrorCopy(code, e.message));
+          if (code === "PRICE_CHANGED") void previewQ.refetch();
         },
         onSettled: () => {
           starting.current = false;
@@ -255,6 +257,7 @@ export function AddBusinessDialog({
   const price = preview?.kind === "new" ? preview.price : undefined;
   const parts = price ? priceParts(price, money) : null;
   const offer = offerLine(price);
+  const ends = price ? endingSentence(price, price.currency, price.interval) : null;
 
   return (
     <>
@@ -372,6 +375,7 @@ export function AddBusinessDialog({
                           {parts.was ? <s className="text-xs text-muted-foreground">{parts.was}</s> : null}
                         </div>
                         {offer ? <p className="mt-1 text-xs text-success-on-tint">{offer}</p> : null}
+                        {ends ? <p className="mt-1 text-xs">{ends}</p> : null}
                         {price?.taxLabel ? <p className="mt-1 text-xs text-muted-foreground">{price.taxLabel}</p> : null}
                       </>
                     ) : previewWaiting ? (

@@ -13,6 +13,7 @@ import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { intervalSuffix } from "@/lib/billing-terms";
+import { endingSentence } from "@/lib/discount-ending";
 import { fmtNum } from "@/lib/number-format";
 
 import { formatInBusinessZone } from "@/lib/zoned-format";
@@ -42,6 +43,10 @@ export interface CheckoutSummary {
   credits?: number;
   amount: number;
   currency: string;
+  /** A discount that ends: how long it holds, the day it ends and the price after it (the api's). */
+  discountDurationTerms?: number | null;
+  discountFullPriceAt?: string;
+  listAmount?: number;
   /** ABSENT on a one-time pack. Rendering "/mo" beside a one-off price would
    *  tell the buyer they are starting a subscription they are not. */
   interval?: "month" | "quarter" | "year";
@@ -150,6 +155,9 @@ function SummaryLine({ summary }: { summary: CheckoutSummary }) {
           {summary.interval ? intervalSuffix(summary.interval) : ""}
         </span>
       </div>
+      {summary.interval && endingSentence(summary, summary.currency, summary.interval) ? (
+        <p className="mt-1 text-xs">{endingSentence(summary, summary.currency, summary.interval)}</p>
+      ) : null}
       {/* The card is collected now, and nothing is charged until the date:
           the trial's end (owner answer 1) or the plan held running out (D21). */}
       {summary.startsAt ? (
