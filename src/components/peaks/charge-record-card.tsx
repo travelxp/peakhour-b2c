@@ -11,7 +11,7 @@ import { API_BASE_URL } from "@/lib/api";
 import { downloadBlob } from "@/lib/download";
 import { PeaksAmount } from "@/components/peaks/peaks-text";
 import { useCreditCharges, useCreditsRateCard } from "@/hooks/use-credits";
-import { CHARGES_CSV_PATH, chargeAmount, chargeCount, chargeStatusText, chargeWhen, shopperChargesCopy, shopperReplyPeaks } from "@/lib/charge-record";
+import { CHARGES_CSV_PATH, chargeAmount, chargeAmountSpoken, chargeCount, chargeStatusText, chargeWhen, shopperChargesCopy, shopperReplyPeaks } from "@/lib/charge-record";
 
 /**
  * Every charge, one line each: what was done, when, how many Peaks, and whether it
@@ -99,7 +99,10 @@ export function ChargeRecordCard() {
                       <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{chargeWhen(c.at)}</TableCell>
                       <TableCell className="font-medium">{c.task}</TableCell>
                       <TableCell className="text-right tabular-nums">
-                        <PeaksAmount>{chargeAmount(c.credits)}</PeaksAmount>
+                        <PeaksAmount>
+                          <span aria-hidden="true">{chargeAmount(c.credits)}</span>
+                          <span className="sr-only">{chargeAmountSpoken(c.credits)}</span>
+                        </PeaksAmount>
                       </TableCell>
                       <TableCell>
                         {!chargeStatusText(c) ? null : c.status === "charged" ? <span className="text-xs text-muted-foreground">{chargeStatusText(c)}</span> : <Badge variant="secondary">{chargeStatusText(c)}</Badge>}

@@ -61,10 +61,22 @@ export function chargeStatusText(line: Pick<ChargeLine, "status" | "refund" | "r
   return `${line.refund?.automatic ? "Refunded automatically" : "Refunded"}${why}`;
 }
 
-/** The amount column: a charge as a number, credits given back with a minus sign (grouping pinned, like every Peaks figure). */
+/**
+ * The amount column, signed by which way the Peaks went (owner, 2026-12-30): "-25" for Peaks going out (a charge, a bonus taken back), "+500"
+ * for Peaks coming in (a bonus, a refund). Zero has no sign. ★The api's `credits` keeps the ledger's own sign (a charge is positive), so it
+ * is turned here. Grouping pinned, like every Peaks figure.
+ */
 export function chargeAmount(credits: number): string {
   if (typeof credits !== "number" || !Number.isFinite(credits)) return "";
-  return credits < 0 ? `-${formatPeaks(-credits)}` : formatPeaks(credits);
+  const sign = credits > 0 ? "-" : credits < 0 ? "+" : "";
+  return `${sign}${formatPeaks(Math.abs(credits))}`;
+}
+
+/** The same amount as a screen reader hears it: a sign is not reliably read out, so the direction is said in words. */
+export function chargeAmountSpoken(credits: number): string {
+  if (typeof credits !== "number" || !Number.isFinite(credits)) return "";
+  const way = credits > 0 ? " out" : credits < 0 ? " in" : "";
+  return `${formatPeaks(Math.abs(credits))} Peaks${way}`;
 }
 
 /** "1 charge" / "25 charges", with the refunds and bonus lines when there are any, for the count under the table. */
