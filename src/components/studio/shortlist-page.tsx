@@ -170,11 +170,16 @@ export function MoreLikeThis({ creativeId, canMake, whole = false }: { creativeI
   );
 }
 
-function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: number; memory: Parameters<typeof WhyCard>[0]["memory"] }) {
+/** The one preview a sheet was opened for, and how its page hears that finals are switched off. */
+interface Making {
+  previewId: string;
+  off: () => void;
+}
+
+function Detail({ item, groupSize, memory, onMake }: { item: ShortlistItem; groupSize: number; memory: Parameters<typeof WhyCard>[0]["memory"]; onMake: (m: Making) => void }) {
   const flow = useMakeFinalFlow();
   const { canMake } = useStudioAbilities();
   const remove = useRemoveFromShortlist();
-  const [open, setOpen] = useState(false);
   const eligible = isEligibleForFinal(item);
   const quote = useFinalPrice([item], flow.final === "on" && canMake && eligible);
   const q = quote.quote;
@@ -204,7 +209,7 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
               type="button"
               disabled={!eligible || flow.final !== "on" || !canMake || !q}
               price={q ? (q.free ? 0 : q.peaks) : undefined}
-              onClick={() => setOpen(true)}
+              onClick={() => onMake({ previewId: item.previewId, off: () => flow.setOffNow(true) })}
             >
               {flow.final === "coming_soon" ? S.finalSoon : "Make final"}
             </PriceButton>
@@ -233,7 +238,6 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
         )}
         {!canMake && <p className="text-sm text-muted-foreground">{STUDIO_COPY.refusal.askAnEditorToMake}</p>}
       </section>
-      <MakeFinalSheet open={open} onOpenChange={setOpen} items={[item]} onNotReleased={() => flow.setOffNow(true)} />
       <WhyCard why={item.why ?? []} memory={memory} />
     </>
   );
@@ -272,6 +276,7 @@ function ShortlistBody() {
   const tab: ShortlistTab = isShortlistTab(urlTab) ? urlTab : "waiting";
   const [filters, setFilters] = useState<Omit<ShortlistFilters, "tab">>(NO_FILTERS);
   const finals = useLibrary({ view: "made", page: 1 });
+  const [making, setMaking] = useState<Making | null>(null);
   const setTab = (key: string) => {
     if (!isShortlistTab(key)) return;
     const next = new URLSearchParams(params.toString());
@@ -426,7 +431,7 @@ function ShortlistBody() {
               </span>
             </span>
           )}
-          renderDetail={(r) => <Detail key={r.item.previewId} item={r.item} groupSize={r.siblings} memory={memory} />}
+          renderDetail={(r) => <Detail key={r.item.previewId} item={r.item} groupSize={r.siblings} memory={memory} onMake={setMaking} />}
         />
       </>
     );
@@ -436,6 +441,13 @@ function ShortlistBody() {
       {toolbar}
       {channelRow}
       {body}
+      {/* ★Held by the page, not the preview's panel: a preview that leaves the list takes its panel with it, and an open sheet must stay to say why. */}
+      <MakeFinalSheet
+        open={making !== null}
+        onOpenChange={(o) => !o && setMaking(null)}
+        items={items.filter((i) => i.previewId === making?.previewId && isEligibleForFinal(i))}
+        onNotReleased={() => making?.off()}
+      />
     </div>
   );
 }

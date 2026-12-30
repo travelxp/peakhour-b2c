@@ -16,6 +16,10 @@ let tweakFails = false;
 let holdTweak: Promise<void> | null = null;
 /** The read of the creative does not come through. */
 let readFails = false;
+/** What is waiting on the Shortlist. */
+let waiting: Obj[] = [];
+/** Creatives that are not there any more: a read of one is a 404, and its ads leave the Shortlist. */
+let deleted: string[] = [];
 const shortItem = { creativeId: "c1", previewId: "v1", state: "shortlisted", kind: "image" as const, format: "feed" as const, headline: "H", productTitle: null, thumbUrl: null, likedAt: null, lapsed: false, waitingLong: false, ad: { needsReset: true } };
 const batch = { id: "b1", status: "ready", quote: null, products: 1, done: 1, failedProducts: 0, creatives: ["c1"], previews: [{ id: "v1", creativeId: "c1", state: "shortlisted", liked: true, index: 0, thumbUrl: null, productTitle: "Hamper", headline: "H", lapsed: false, ad: { needsReset: true } }] };
 
@@ -27,6 +31,10 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   const [p, qs] = path.split("?") as [string, string?];
   const q = new URLSearchParams(qs);
   if (p === "/v1/creative/studio/availability") return { capabilities: { previews: "on", final: "on" }, designedAds: "on", settings: {} };
+  if (deleted.some((id) => p === `/v1/creative/${id}`)) {
+    waiting = waiting.filter((i) => p !== `/v1/creative/${i.creativeId}`);
+    throw new ApiError("NOT_FOUND", "Not found", 404);
+  }
   if (p === "/v1/creative/c1") {
     if (readFails) throw new ApiError("SERVER", "boom", 500);
     return view;
@@ -37,7 +45,7 @@ async function route(method: string, path: string, body?: unknown, headers?: Rec
   if (/\/tweak$/.test(p) && tweakFails) throw new ApiError("SERVER", "boom", 500);
   if (p === "/v1/creative/c1/quote") return { main: { action: q.get("kind"), peaks: 190, token: `q-${q.get("kind")}`, expiresAt: Date.now() + 900_000 }, cutout: null, totalPeaks: 190 };
   if (p === "/v1/peaks/quote") return { action: "creative.make_final", peaks: 400 * Number(q.get("units") ?? 1), units: Number(q.get("units") ?? 1), token: "final", expiresAt: Date.now() + 900_000, free: false };
-  if (p === "/v1/creative/shortlist") return { items: [shortItem], count: 1 };
+  if (p === "/v1/creative/shortlist") return { items: waiting, count: waiting.length };
   if (p === "/v1/creative/batches/b1") return batch;
   if (p === "/v1/creative/finals" && refuse) {
     const no = refuse;
@@ -67,7 +75,7 @@ vi.mock("@/providers/auth-provider", () => ({
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), usePathname: () => "/dashboard/studio/c/c1", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 
-const { MakeFinalSheet } = await import("./make-final");
+const { MakeFinalSheet, MakeFinalBar } = await import("./make-final");
 const { CreativeWorkspace } = await import("./creative-workspace");
 const { studioRefusal } = await import("@/lib/studio-flow");
 const { editorFor } = await import("@/hooks/use-ad-edits");
@@ -97,6 +105,8 @@ beforeEach(() => {
   tweakFails = false;
   holdTweak = null;
   readFails = false;
+  waiting = [shortItem];
+  deleted = [];
   view = looks(["v1", true]);
 });
 afterEach(async () => {
@@ -368,5 +378,81 @@ describe("the way to the ad that stopped a press", () => {
     await act(async () => [...document.body.querySelectorAll("a")].find((a) => a.textContent === "Edit this one")!.click());
     await tick();
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});
+
+const shortlistReads = () => calls.filter((c) => c.method === "GET" && c.path.startsWith("/v1/creative/shortlist")).length;
+const confirm = async (price: RegExp) => {
+  await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[data-slot="studio-make-final-sheet"] button')].find((b) => price.test(b.textContent ?? ""))!.click());
+  await tick(60);
+};
+const sheetNow = () => document.body.querySelector('[data-slot="studio-make-final-sheet"]');
+
+describe("an ad whose creative is not there", () => {
+  beforeEach(() => {
+    view = looks(["v1", false]);
+  });
+
+  it("is named, and the lists are read again", async () => {
+    deleted = ["c2"];
+    await mount(
+      <>
+        <MakeFinalBar />
+        <MakeFinalSheet open onOpenChange={() => {}} items={[item(), item({ creativeId: "c2", previewId: "v9", headline: "Second" })]} onNotReleased={() => {}} />
+      </>,
+    );
+    const before = shortlistReads();
+    await confirm(/800 Peaks/);
+    expect(finalsSent()).toHaveLength(0);
+    expect(text()).toContain("Second: This preview is gone or not yours.");
+    expect(shortlistReads()).toBeGreaterThan(before);
+  });
+
+  it("reads the lists again when a read fails some other way", async () => {
+    readFails = true;
+    await mount(
+      <>
+        <MakeFinalBar />
+        {sheet()}
+      </>,
+    );
+    const before = shortlistReads();
+    await confirm(/400 Peaks/);
+    expect(button(/^Try again$/)).toBeTruthy();
+    expect(shortlistReads()).toBeGreaterThan(before);
+  });
+});
+
+describe("the reason stays when nothing is left to make", () => {
+  beforeEach(() => {
+    waiting = [item()];
+    deleted = ["c1"];
+  });
+  const stays = () => {
+    expect(finalsSent()).toHaveLength(0);
+    expect(sheetNow()).not.toBeNull();
+    expect(sheetNow()!.textContent).toContain("H: This preview is gone or not yours.");
+    expect(sheetNow()!.textContent).not.toContain("Choose at least one preview.");
+    expect([...sheetNow()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Cancel"]);
+  };
+
+  it("on the Make final bar", async () => {
+    await mount(<MakeFinalBar />);
+    await act(async () => button(/^Make final$/)!.click());
+    await tick();
+    await confirm(/400 Peaks/);
+    stays();
+    await act(async () => button(/^Cancel$/)!.click());
+    await tick();
+    expect(sheetNow()).toBeNull();
+    expect(button(/^Make final$/)).toBeUndefined();
+  });
+
+  it("on the Shortlist page", async () => {
+    await mount(<ShortlistPage />);
+    await act(async () => button(/^Make final/)!.click());
+    await tick();
+    await confirm(/400 Peaks/);
+    stays();
   });
 });

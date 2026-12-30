@@ -18,6 +18,7 @@ import { wordsStuck } from "@/lib/studio-stuck";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { FLOW_KEYS, useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
+import { ApiError } from "@/lib/api";
 import { studioApi, type ShortlistItem } from "@/lib/api/creative-studio";
 import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
@@ -154,6 +155,8 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
   // A1: no active plan: no figure on the confirm button and the confirm is held (a free step keeps its word and its button).
   const sheetNoPlan = useStudioNoPlan() && !p.quote.free;
   const items = p.items;
+  // What it was open for is no longer there to make: the reason stays, with nothing to buy.
+  const nothing = items.length === 0 && !!p.stopped;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-slot="studio-make-final-sheet">
       {p.final === "off" ? (
@@ -180,7 +183,7 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
               </li>
             ))}
           </ul>
-          {n === 0 && <p className="text-sm text-muted-foreground">{S.selectNone}</p>}
+          {n === 0 && !nothing && <p className="text-sm text-muted-foreground">{S.selectNone}</p>}
           {n > MAX_FINALS_PER_PRESS && <p className="text-sm text-muted-foreground">{S.tooMany(MAX_FINALS_PER_PRESS)}</p>}
           {n > 0 && n <= MAX_FINALS_PER_PRESS && (
             <QuoteBlock state={p.quote.state} peaks={p.quote.peaks} units={n} kind="finals" free={p.quote.free} left={p.left} help />
@@ -201,16 +204,18 @@ export function MakeFinalSheetView(p: MakeFinalSheetViewProps) {
               )}
             </div>
           )}
-          {p.refusal && <RefusalNote refusal={p.refusal} onRetry={p.onConfirm} onRequote={p.onClearRefusal} makeInstead={p.makeInstead} />}
+          {p.refusal && <RefusalNote refusal={p.refusal} onRetry={items.length > 0 ? p.onConfirm : undefined} onRequote={p.onClearRefusal} makeInstead={p.makeInstead} />}
           <div className="flex gap-2">
-            <Button
-              type="button"
-              className="h-12 flex-1"
-              disabled={n === 0 || n > MAX_FINALS_PER_PRESS || p.pending || p.quote.state !== "quote" || sheetNoPlan}
-              onClick={p.onConfirm}
-            >
-              <PeaksText>{n > 0 && n <= MAX_FINALS_PER_PRESS && p.quote.state === "quote" && p.quote.peaks !== undefined && !sheetNoPlan ? S.confirm(shownPeaks(p.quote.peaks)) : S.chooseTitle}</PeaksText>
-            </Button>
+            {!nothing && (
+              <Button
+                type="button"
+                className="h-12 flex-1"
+                disabled={n === 0 || n > MAX_FINALS_PER_PRESS || p.pending || p.quote.state !== "quote" || sheetNoPlan}
+                onClick={p.onConfirm}
+              >
+                <PeaksText>{n > 0 && n <= MAX_FINALS_PER_PRESS && p.quote.state === "quote" && p.quote.peaks !== undefined && !sheetNoPlan ? S.confirm(shownPeaks(p.quote.peaks)) : S.chooseTitle}</PeaksText>
+              </Button>
+            )}
             <Button type="button" variant="ghost" className="h-12" onClick={p.onCancel}>
               {S.cancel}
             </Button>
@@ -309,10 +314,26 @@ export function MakeFinalSheet({
       const { ADS_COPY } = await import("@/lib/studio-easy-copy");
       return { item: unsaved, line: ADS_COPY.blockedUnsaved(unsaved.headline || S.untitled) };
     }
-    const views = new Map(await Promise.all([...new Set(ads.map((i) => i.creativeId))].map(async (id) => [id, await studioApi.creative(id)] as const)));
+    // ★Each creative is read on its own: one that is not there names its ad, and does not fail the others without a word.
+    const reads = new Map(
+      await Promise.all(
+        [...new Set(ads.map((i) => i.creativeId))].map(async (id) => {
+          try {
+            return [id, { view: await studioApi.creative(id) }] as const;
+          } catch (error) {
+            return [id, { error }] as const;
+          }
+        }),
+      ),
+    );
+    const isGone = (e: unknown) => e instanceof ApiError && e.status === 404;
+    const missing = ads.find((i) => isGone(reads.get(i.creativeId)!.error));
+    if (missing) return { line: `${missing.headline || S.untitled}: ${STUDIO_COPY.refusal.gone}` };
+    // Any other read that failed: nothing is known, so it is tried again.
+    for (const r of reads.values()) if (r.error) throw r.error;
     let priceChanged = false;
     for (const item of ads) {
-      const look = views.get(item.creativeId)?.previews.find((x) => x.id === item.previewId);
+      const look = reads.get(item.creativeId)!.view?.previews.find((x) => x.id === item.previewId);
       const named = (why: string) => `${item.headline || S.untitled}: ${why}`;
       // The heart lapsed (a link approval ended): it is the merchant's to give again.
       if (look && (look.state === "ready" || (look.state === "shortlisted" && !look.liked))) return { line: named(STUDIO_COPY.refusal.notApproved) };
@@ -325,26 +346,32 @@ export function MakeFinalSheet({
   };
 
   const confirm = async () => {
-    if (checking !== undefined) return;
+    if (checking !== undefined || chosen.length === 0) return;
     const mine = ++pressId.current;
     const gone = () => pressId.current !== mine;
     setRefusal(undefined);
     setStopped(undefined);
     setChecking(mine);
+    // What is on the sheet, and its price, are read again.
+    const reread = () => {
+      for (const key of [FLOW_KEYS.shortlist, FLOW_KEYS.batch, FLOW_KEYS.creative]) void qc.invalidateQueries({ queryKey: [key] });
+    };
     let stop: Stopped | undefined;
     try {
       stop = await check();
     } catch (e) {
       // ★A check that could not be made is not a yes: nothing is bought, and it can be tried again.
-      if (!gone()) setRefusal(studioRefusal(e, "Making a final"));
+      if (!gone()) {
+        reread();
+        setRefusal(studioRefusal(e, "Making a final"));
+      }
       return;
     } finally {
       setChecking((c) => (c === mine ? undefined : c));
     }
     if (gone()) return;
     if (stop) {
-      // What is on the sheet, and its price, are read again.
-      for (const key of [FLOW_KEYS.shortlist, FLOW_KEYS.batch, FLOW_KEYS.creative]) void qc.invalidateQueries({ queryKey: [key] });
+      reread();
       return setStopped(stop);
     }
     make.mutate(
@@ -451,22 +478,28 @@ export function MakeFinalBar() {
   const onShortlist = pathname.startsWith("/dashboard/studio/shortlist");
   // The simple Make page has its own two priced buttons and no third.
   const onSimple = pathname === "/dashboard/studio";
-  if (onPlan || onShortlist || onSimple || flow.eligible.length === 0) return null;
+  // ★An open sheet stays when nothing is left to make: it is saying why.
+  const waiting = flow.eligible.length > 0;
+  if (onPlan || onShortlist || onSimple || (!waiting && !open)) return null;
   const quote = flow.barQuote;
   return (
     <>
-      <div aria-hidden="true" className="h-24 md:h-20" />
-      <MakeFinalBarView
-        count={flow.eligible.length}
-        final={flow.final}
-        quote={{
-          state: quote.quote ? "quote" : quote.unavailable ? "unavailable" : "loading",
-          peaks: quote.quote?.peaks,
-          free: quote.quote?.free,
-        }}
-        canMake={flow.canMake}
-        onMake={() => setOpen(true)}
-      />
+      {waiting && (
+        <>
+          <div aria-hidden="true" className="h-24 md:h-20" />
+          <MakeFinalBarView
+            count={flow.eligible.length}
+            final={flow.final}
+            quote={{
+              state: quote.quote ? "quote" : quote.unavailable ? "unavailable" : "loading",
+              peaks: quote.quote?.peaks,
+              free: quote.quote?.free,
+            }}
+            canMake={flow.canMake}
+            onMake={() => setOpen(true)}
+          />
+        </>
+      )}
       <MakeFinalSheet open={open} onOpenChange={setOpen} items={flow.eligible} onNotReleased={() => flow.setOffNow(true)} />
     </>
   );

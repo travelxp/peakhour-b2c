@@ -217,6 +217,7 @@ export const STUDIO_COPY = {
     wordsOnly: "That is for pictures. For words only, write more options instead.",
     photoMissing: (title: string) => `Add a photo of ${title} so the picture shows the real one.`,
     notApproved: "Tap the heart on a preview to approve its look first.",
+    gone: "This preview is gone or not yours.",
     conflict: "This was just changed by someone else. Showing the latest.",
     textDoesNotFit: "That wording doesn't fit this layout. Try something shorter.",
     fontMissingGlyph: "This font can't show one of those letters. Try another word.",
