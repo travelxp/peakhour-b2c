@@ -404,7 +404,7 @@ const shortlistReads = () => calls.filter((c) => c.method === "GET" && c.path.st
 const confirm = async (price: RegExp) => {
   const found = () => [...document.body.querySelectorAll<HTMLButtonElement>('[data-slot="studio-make-final-sheet"] button')].find((b) => price.test(b.textContent ?? "") && !b.disabled);
   // The price is read before it can be pressed: waited for, however busy the machine is.
-  for (let i = 0; i < 400 && !found(); i++) await tick(5);
+  for (const end = Date.now() + 5_000; Date.now() < end && !found(); ) await tick(5);
   await act(async () => found()!.click());
   await tick(60);
 };
@@ -509,7 +509,10 @@ describe.each<[string, () => React.ReactNode, RegExp]>([
     refuse = new ApiError("INTERNAL", "boom", 500);
     await mount(host_());
     const open = async () => {
-      await act(async () => [...document.body.querySelectorAll("button")].find((b) => opener.test(b.textContent ?? "") && !b.closest('[data-slot="studio-make-final-sheet"]'))!.click());
+      const way = () => [...document.body.querySelectorAll("button")].find((b) => opener.test(b.textContent ?? "") && !b.closest('[data-slot="studio-make-final-sheet"]') && !b.disabled);
+      // The price is asked once the count has held still for 300 ms, and a header button waits for it: by the clock, not by turns (a fast machine was too early).
+      for (const end = Date.now() + 5_000; Date.now() < end && !way(); ) await tick(5);
+      await act(async () => way()!.click());
       await tick(40);
     };
     const boxes = () => [...sheetNow()!.querySelectorAll('[role="checkbox"]')];
